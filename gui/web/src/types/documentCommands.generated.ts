@@ -377,6 +377,8 @@ export interface AddOverlayPayload {
   media_path?: string | null;
   /** B-roll only: the second of its clip it starts at. */
   source_start?: number | null;
+  /** B-roll only: true plays its file's own sound too, on a track of its own that follows the b-roll. It is silent without this. */
+  sound?: boolean | null;
   /** Lower third only: the name to show for the speaker's own. */
   name?: string | null;
   /** Lower third only: a smaller line under the name. */
@@ -1806,6 +1808,8 @@ export interface UpdateOverlayPayload {
   z?: number | null;
   /** The second of its clip b-roll starts at. Without it, a new start time that changes the length moves this along, and another ref starts at 0. */
   source_start?: number | null;
+  /** As in AddOverlay. false takes the sound off its track again. */
+  sound?: boolean | null;
   /** "" shows the speaker's own name again. */
   name?: string | null;
   /** "" takes the line away. */

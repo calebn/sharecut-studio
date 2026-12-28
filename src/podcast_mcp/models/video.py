@@ -346,6 +346,15 @@ class Shot(SparseModel):
         return self
 
 
+class OverlaySound(SparseModel):
+    """The sound of b-roll's own file, which plays on a track and follows the b-roll."""
+
+    #: The source with the sound: its second *t* is second *t* of the b-roll's file.
+    ref: EntityId
+    #: What brings it to the level of the talk where it is put on the track anew.
+    gain_db: float = Field(default=0.0, allow_inf_nan=False)
+
+
 class Overlay(SparseModel):
     id: EntityId
     kind: OverlayKind
@@ -356,6 +365,8 @@ class Overlay(SparseModel):
     framing: dict[Aspect, FrameBox] | None = None
     #: For b-roll: the second of its clip it starts at.
     source_start: NonNegativeSeconds = 0.0
+    #: For b-roll that plays its own sound too (``edits/overlay_sound.py``).
+    sound: OverlaySound | None = None
     #: For a lower third: the name to show for *ref*'s own, the line under it, and its side.
     name: str | None = None
     subtitle: str | None = None

@@ -142,6 +142,7 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
     !isTextOrNone(value.name) ||
     !isTextOrNone(value.subtitle) ||
     (value.source_start !== undefined && !isFiniteNum(value.source_start)) ||
+    (value.sound !== undefined && typeof value.sound !== "boolean") ||
     (value.align !== undefined &&
       (typeof value.align !== "string" || !ALIGNMENTS.has(value.align)))
   ) {
@@ -254,6 +255,8 @@ export type OverlayFileChoice = {
   readonly kind: OverlayMediaKind;
   /** A picture has none. */
   readonly durationSec: number | null;
+  /** Whether it is a video with sound that b-roll can play too. */
+  readonly hasSound: boolean;
 };
 
 export type OverlayPickResult =
@@ -290,13 +293,21 @@ export function pickOverlayFile(
       if (isRecord(body)) {
         if (body.unavailable === true) return { unavailable: true };
         if (body.cancelled === true) return { cancelled: true };
-        const { path, kind: found, duration_sec: seconds } = body;
+        const {
+          path,
+          kind: found,
+          duration_sec: seconds,
+          has_sound: hasSound,
+        } = body;
         if (
           typeof path === "string" &&
           isMediaKind(found) &&
-          (seconds === null || isFiniteNum(seconds))
+          (seconds === null || isFiniteNum(seconds)) &&
+          typeof hasSound === "boolean"
         ) {
-          return { chosen: { path, kind: found, durationSec: seconds } };
+          return {
+            chosen: { path, kind: found, durationSec: seconds, hasSound },
+          };
         }
       }
       throw new Error("The file window's answer was unreadable.");
@@ -307,12 +318,20 @@ export function pickOverlayFile(
 /**
  * Keeps the file of an overlay in the project folder, copying it when it is somewhere
  * else, and answers the `ref` and `media_path` that an overlay command takes
- * (`POST /api/video/overlays/files`). *copyId* is new for each copy.
+ * (`POST /api/video/overlays/files`). *copyId* is new for each copy. With *sound* the sound of
+ * a video is made ready too, for b-roll that plays it.
  */
 export async function keepOverlayFile(
   projectPath: string,
-  file: string,
-  kind: OverlayMediaKind,
+  {
+    file,
+    kind,
+    sound,
+  }: {
+    readonly file: string;
+    readonly kind: OverlayMediaKind;
+    readonly sound: boolean;
+  },
   copyId: string,
   signal?: AbortSignal,
 ): Promise<OverlayFileResponse> {
@@ -323,7 +342,7 @@ export async function keepOverlayFile(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ file, kind, copy_id: copyId }),
+      body: JSON.stringify({ file, kind, sound, copy_id: copyId }),
       signal,
     },
   );
@@ -332,11 +351,17 @@ export async function keepOverlayFile(
     !isRecord(body) ||
     typeof body.ref !== "string" ||
     typeof body.media_path !== "string" ||
-    !isMediaKind(body.kind)
+    !isMediaKind(body.kind) ||
+    !isTextOrNone(body.note)
   ) {
     throw new Error("The overlay file's answer was unreadable.");
   }
-  return { ref: body.ref, media_path: body.media_path, kind: body.kind };
+  return {
+    ref: body.ref,
+    media_path: body.media_path,
+    kind: body.kind,
+    note: typeof body.note === "string" ? body.note : null,
+  };
 }
 
 const copyPath = (copyId: string) =>

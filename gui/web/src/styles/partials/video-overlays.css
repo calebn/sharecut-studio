@@ -177,6 +177,19 @@
   flex: 2 1 16rem;
 }
 
+.video-overlays-sound {
+  align-items: center;
+}
+
+.video-overlays-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--control-height);
+  font-size: var(--font-size-small);
+  color: var(--color-text-primary);
+}
+
 .video-overlays-input {
   box-sizing: border-box;
   inline-size: 100%;
@@ -219,6 +232,7 @@
 }
 
 @media (pointer: coarse) {
+  .video-overlays-check,
   .video-overlays-panel .ui-segmented,
   .video-overlays-panel .ui-segmented > .ui-control {
     min-block-size: var(--touch-min);

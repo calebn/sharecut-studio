@@ -17,10 +17,11 @@ const start = (signal = new AbortController().signal) =>
       path: "/Users/ada/a.mov",
       kind: "broll",
       overlayId: null,
+      sound: false,
     },
     signal,
   );
-const sentId = () => vi.mocked(keepOverlayFile).mock.calls[0]?.[3];
+const sentId = () => vi.mocked(keepOverlayFile).mock.calls[0]?.[2];
 
 describe("copyOverlayFile", () => {
   beforeEach(() => {
@@ -28,7 +29,7 @@ describe("copyOverlayFile", () => {
     vi.mocked(keepOverlayFile)
       .mockReset()
       .mockImplementation(
-        (_path, _file, _kind, _copyId, signal) =>
+        (_path, _file, _copyId, signal) =>
           new Promise((_, reject) => {
             signal?.addEventListener("abort", () => reject(signal.reason));
           }),

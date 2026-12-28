@@ -53,10 +53,17 @@ export async function copyOverlayFile(
     readonly path: string;
     readonly kind: OverlayMediaKind;
     readonly overlayId: string | null;
+    /** Makes the sound of a video ready too. */
+    readonly sound: boolean;
   },
   signal: AbortSignal,
-): Promise<{ readonly ref: string; readonly media_path: string }> {
-  const { projectPath, overlayId } = file;
+): Promise<{
+  readonly ref: string;
+  readonly media_path: string;
+  /** What to tell about its sound. */
+  readonly note: string | null;
+}> {
+  const { projectPath, overlayId, kind, sound } = file;
   const id = randomUuid();
   const copy = {
     id,
@@ -78,13 +85,16 @@ export async function copyOverlayFile(
   try {
     const kept = await keepOverlayFile(
       projectPath,
-      file.path,
-      file.kind,
+      { file: file.path, kind, sound },
       id,
       own,
     );
     own.throwIfAborted();
-    return { ref: kept.ref, media_path: kept.media_path };
+    return {
+      ref: kept.ref,
+      media_path: kept.media_path,
+      note: kept.note ?? null,
+    };
   } finally {
     signal.removeEventListener("abort", end);
     window.removeEventListener("pagehide", cancel);

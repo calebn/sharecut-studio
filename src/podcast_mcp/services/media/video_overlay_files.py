@@ -27,11 +27,17 @@ from podcast_mcp.engines.media_names import (
 from podcast_mcp.engines.video_identity import VIDEO_MEDIA_EXTENSIONS, compute_quick_fp
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_ingest_plan import check_video_codec_policy
-from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
+from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
+from podcast_mcp.engines.video_sound import video_sound
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._camera_files import FileToRead, ready_files
 from podcast_mcp.services.media.video_ingest import stream_descriptor
+from podcast_mcp.services.media.video_overlay_sound import (
+    OVERLAY_FOLDER,
+    KeptSound,
+    keep_overlay_sound,
+)
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.write_failure import project_write_failed
@@ -40,7 +46,6 @@ OverlayMediaKind = Literal["broll", "still"]
 
 _PICTURE_TYPES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _PICTURE_CODECS = frozenset({"png", "jpeg", "webp"})
-_FOLDER = Path("raw") / "overlays"
 _ID_RE = re.compile(r"[^a-z0-9]+")
 # `%` too: an older FFmpeg takes the %20d of a downloaded picture for a frame number.
 _NAME_RE = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*%]')
@@ -57,6 +62,8 @@ class OverlayFile:
     path: Path
     kind: OverlayMediaKind
     duration_sec: float | None
+    #: Whether it is a video with sound that b-roll can play too.
+    has_sound: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,8 @@ class KeptOverlayFile:
     ref: str
     media_path: str
     kind: OverlayMediaKind
+    #: What to tell about its sound, where that was asked for.
+    note: str | None = None
 
 
 def overlay_file_types(kind: OverlayMediaKind | None) -> frozenset[str]:
@@ -107,7 +116,9 @@ def read_overlay_file(path: Path, kind: OverlayMediaKind | None = None) -> Overl
     if picture is not None and picture.codec in _PICTURE_CODECS:
         found = OverlayFile(path.resolve(), "still", None)
     elif path.suffix.lower() in VIDEO_MEDIA_EXTENSIONS:
-        found = OverlayFile(path.resolve(), "broll", _video_length(path))
+        meta = _video_facts(path)
+        has_sound = video_sound(meta.audio_streams) is not None
+        found = OverlayFile(path.resolve(), "broll", meta.duration_sec, has_sound)
     else:
         raise _refuse(
             f"{path.name} isn't a picture or video that ShareCut can show. Use a PNG, JPEG or "
@@ -122,7 +133,7 @@ def read_overlay_file(path: Path, kind: OverlayMediaKind | None = None) -> Overl
     return found
 
 
-def _video_length(path: Path) -> float:
+def _video_facts(path: Path) -> VideoProbeMetadata:
     try:
         meta = parse_video_probe_payload(FFmpegEngine().probe_video_json(path))
     except (OSError, RuntimeError, ValueError) as exc:
@@ -132,7 +143,7 @@ def _video_length(path: Path) -> float:
         raise _refuse(policy.reason)
     if not meta.duration_sec:
         raise _refuse(f"{path.name} reports no duration. Export it again and choose it then.")
-    return meta.duration_sec
+    return meta
 
 
 def keep_overlay_file(
@@ -141,13 +152,15 @@ def keep_overlay_file(
     kind: OverlayMediaKind,
     *,
     anywhere: bool,
+    sound: bool = False,
     on_bytes: Callable[[int, int], None] = lambda _read, _of: None,
 ) -> KeptOverlayFile:
     """Give the show the file: as it is when the project folder has it, else as a copy.
 
     A file the show already has keeps its source. Without *anywhere*, only a file in the
-    project folder is taken. *on_bytes* is told how much of a copy is done and of how much, and
-    may raise to stop it, which leaves nothing in the project folder.
+    project folder is taken. With *sound* the sound of a video is made ready too, before the
+    project is held for the edit. *on_bytes* is told how much is done and of how much, and may
+    raise to stop it, which leaves nothing in the project folder.
     """
     root = ws.path.parent.expanduser().resolve()
     with _reading(path):
@@ -159,21 +172,45 @@ def keep_overlay_file(
             "invalid_path",
         )
     file = read_overlay_file(path, kind)
+    heard: KeptSound | None = None
+    before = 0
+
+    def hearing(written: int, of: int) -> None:
+        nonlocal before
+        before = of
+        on_bytes(written, of + to_copy)
+
     try:
-        kept = file.path if inside else _copy(ws.project, file.path, root, on_bytes)
-    except OSError as exc:
+        to_copy = 0 if inside else file.path.stat().st_size
+        if sound and kind == "broll":
+            heard = keep_overlay_sound(root, file.path, _kept_stem(path), hearing)
+        kept = (
+            file.path
+            if inside
+            else _copy(
+                ws.project, file.path, root, lambda read, of: on_bytes(before + read, before + of)
+            )
+        )
+    except BaseException as exc:
+        if heard is not None and heard.made:
+            heard.path.unlink(missing_ok=True)
+        if not isinstance(exc, OSError):
+            raise
         raise project_write_failed(exc, root) or _refuse(
             f"{path.name} could not be copied into the project folder.", "source_unreadable"
         ) from exc
     return KeptOverlayFile(
-        _source_id(ws.project, root, kept), kept.relative_to(root).as_posix(), kind
+        _source_id(ws.project, root, kept),
+        kept.relative_to(root).as_posix(),
+        kind,
+        heard.note if heard is not None else None,
     )
 
 
 def _copy(
     project: EpisodeProject, path: Path, root: Path, on_bytes: Callable[[int, int], None]
 ) -> Path:
-    folder = root / _FOLDER
+    folder = root / OVERLAY_FOLDER
     with _reading(path):
         fingerprint = compute_quick_fp(path)
     names = partial(numbered_names, folder, _kept_name(path))
@@ -195,9 +232,12 @@ def _copy(
         return fill_claimed(dest, partial(publish_completed_file, ready.staged))
 
 
+def _kept_stem(path: Path) -> str:
+    return _NAME_RE.sub("_", path.stem).encode()[:_NAME_MAX_BYTES].decode(errors="ignore")
+
+
 def _kept_name(path: Path) -> str:
-    stem = _NAME_RE.sub("_", path.stem).encode()[:_NAME_MAX_BYTES].decode(errors="ignore")
-    return stem + _NAME_RE.sub("_", path.suffix)[:_ENDING_MAX]
+    return _kept_stem(path) + _NAME_RE.sub("_", path.suffix)[:_ENDING_MAX]
 
 
 def _source_id(project: EpisodeProject, root: Path, kept: Path) -> str:

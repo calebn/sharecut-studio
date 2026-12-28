@@ -51,7 +51,10 @@ function kindTone(kind: OverlayKindWire): PillTone {
   return "neutral";
 }
 
-/** `Ann · Host · 0:10 to 0:14`, with the row when it is not the one at the bottom. */
+/**
+ * `Ann · Host · 0:10 to 0:14`, with the row when it is not the one at the bottom, and whether
+ * b-roll is heard.
+ */
 function overlaySummary(
   overlay: OverlayEntryResponse,
   people: readonly VideoOverlayPerson[],
@@ -61,6 +64,7 @@ function overlaySummary(
     ...(overlay.subtitle ? [overlay.subtitle] : []),
     overlaySpanText(overlay),
     ...(overlay.z > 0 ? [`Row ${overlay.z + 1}`] : []),
+    ...(overlay.sound ? ["With sound"] : []),
   ].join(" · ");
 }
 
@@ -103,9 +107,10 @@ function OverlayInlineEditForm({
         onRow={model.setEditRowText}
         onClipStart={model.setEditSourceStartText}
         onTypeFile={model.setEditMediaPath}
-        onChooseFile={(file) => model.setEditMediaPath(file.path)}
+        onChooseFile={model.chooseEditFile}
         onText={model.setEditText}
         onWhole={model.setEditWhole}
+        onSound={model.setEditSound}
       />
       {model.isPhone && overlay.z > 0 ? (
         <p className="video-overlays-meta">
@@ -317,6 +322,7 @@ export function VideoOverlaysPanelView({
           onChooseFile={model.chooseFile}
           onText={model.setText}
           onWhole={model.setWhole}
+          onSound={model.setSound}
         >
           {getPlayheadSec ? (
             <Button

@@ -29,7 +29,7 @@ _OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
     "update": "UpdateOverlay",
     "remove": "RemoveOverlay",
 }
-_OVERLAY_LOOK = {"framing", "whole", "source_start", "name", "subtitle", "align"}
+_OVERLAY_LOOK = {"framing", "whole", "source_start", "sound", "name", "subtitle", "align"}
 _PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
     "frame_shot": "SetShotFraming",
     "frame_camera": "SetCameraFraming",
@@ -290,11 +290,11 @@ def register(mcp: MCPServer) -> None:
             "speaker or track id for lower_third, which shows that speaker's name. look is an "
             "object with, for broll and still, whole (true shows all of the picture with black beside it, false fills the frame and crops it; "
             "a new still shows whole and new broll fills unless told otherwise), framing (a box per aspect, {} to clear), for broll source_start (the "
-            "second of its clip it starts at) and, for a lower_third, name "
+            "second of its clip it starts at) and sound (true plays its file's own sound too, on a track of its own that follows the b-roll, false leaves it silent, as new broll is) and, for a lower_third, name "
             "(shown for the speaker's own), subtitle (a smaller line under it, such as a role) "
             'and align (left, center or right); "" clears name or subtitle. media_path '
             "names a file inside the project folder and adds it as source ref in the same step. "
-            "The reply names the new overlay_id, and source_id if a source was added. action "
+            "The reply names the new overlay_id, and source_id if a source was added; note, if set, tells about the sound. action "
             "move: overlay_id, start and optional z; it keeps its length. action trim: "
             "overlay_id and start, end or both; trimming the start of b-roll skips that much of "
             "its clip, and it goes back no further than the clip's first frame. action update: overlay_id and any of ref, media_path, look, start, end and z, "

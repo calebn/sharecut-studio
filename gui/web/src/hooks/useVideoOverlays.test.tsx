@@ -315,6 +315,8 @@ describe("useVideoOverlays", () => {
       rowText: "1",
       sourceStartText: "0:00.0",
       whole: false,
+      sound: false,
+      hasSound: null,
       name: "",
       subtitle: "",
       alignment: "left",
@@ -435,7 +437,12 @@ describe("useVideoOverlays", () => {
     });
     const file = "/Users/ada/Movies/Beach.mov";
     act(() =>
-      result.current.chooseFile({ path: file, kind: "broll", durationSec: 6 }),
+      result.current.chooseFile({
+        path: file,
+        kind: "broll",
+        durationSec: 6,
+        hasSound: true,
+      }),
     );
     expect(result.current.draft).toMatchObject({
       kind: "broll",
@@ -451,8 +458,7 @@ describe("useVideoOverlays", () => {
     await waitFor(() => expect(result.current.copyId).not.toBeNull());
     expect(keepOverlayFile).toHaveBeenCalledWith(
       PROJECT_A,
-      file,
-      "broll",
+      { file, kind: "broll", sound: false },
       result.current.copyId,
       expect.any(AbortSignal),
     );
@@ -536,6 +542,7 @@ describe("useVideoOverlays", () => {
           path: "/Users/ada/Beach.mov",
           kind: "broll",
           durationSec: 6,
+          hasSound: true,
         }),
       );
       await pressAndCut(() => result.current.addOverlay());
@@ -857,7 +864,7 @@ describe("useVideoOverlays", () => {
     ]);
     let ended: AbortSignal | undefined;
     vi.mocked(keepOverlayFile).mockImplementation(
-      (_path, _file, _kind, _copyId, signal) =>
+      (_path, _file, _copyId, signal) =>
         new Promise((_, reject) => {
           ended = signal;
           signal?.addEventListener("abort", () => reject(signal.reason));
@@ -1279,6 +1286,7 @@ describe("useVideoOverlays", () => {
         path: "/Users/ada/Beach.mov",
         kind: "broll",
         durationSec: 6,
+        hasSound: true,
       }),
     );
     let done!: Promise<void>;

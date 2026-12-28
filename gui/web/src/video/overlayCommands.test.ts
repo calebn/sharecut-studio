@@ -37,6 +37,7 @@ const kept = {
   sourceStartSec: 0,
   sourceStartTyped: false,
   whole: null as boolean | null,
+  sound: null as boolean | null,
   text,
 };
 
@@ -87,6 +88,12 @@ describe("overlayEditCommand", () => {
       { kind: "update", payload: { overlay_id: "ov-broll", whole: true } },
     ],
     ["sends nothing for the fit it has", { whole: false }, null],
+    [
+      "lets b-roll play its sound",
+      { sound: true },
+      { kind: "update", payload: { overlay_id: "ov-broll", sound: true } },
+    ],
+    ["sends nothing for the sound it has", { sound: false }, null],
     [
       "updates where the clip starts",
       { sourceStartSec: 2.5 },

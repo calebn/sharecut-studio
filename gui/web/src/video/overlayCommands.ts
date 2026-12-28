@@ -80,6 +80,8 @@ export function overlayEditCommand(
     readonly sourceStartTyped: boolean;
     /** Shows all of its picture. Without it, or with null, that stays as it is. */
     readonly whole?: boolean | null;
+    /** B-roll plays its own sound. Without it, or with null, that stays as it is. */
+    readonly sound?: boolean | null;
     readonly text: LowerThirdTextDraft;
   },
 ): OverlayCommand | null {
@@ -102,6 +104,9 @@ export function overlayEditCommand(
       (next.ref === overlay.ref ? (overlay.source_start ?? 0) : 0) ||
     (next.sourceStartTyped && shift !== 0)
       ? { source_start: next.sourceStartSec }
+      : {}),
+    ...(next.sound != null && next.sound !== (overlay.sound ?? false)
+      ? { sound: next.sound }
       : {}),
     ...(overlay.kind === "lower_third"
       ? textChanges(overlay, next.text)

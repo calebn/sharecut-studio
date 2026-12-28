@@ -211,7 +211,9 @@ class FFmpegSelf(Protocol):
         total_sec: float | None = None,
     ) -> dict[str, float | None] | None: ...
 
-    def measure_loudness_screen(self, path: Path) -> dict[str, float] | None: ...
+    def measure_loudness_screen(
+        self, path: Path, part: tuple[float, float] | None = None
+    ) -> dict[str, float] | None: ...
 
     def _render_af(
         self,

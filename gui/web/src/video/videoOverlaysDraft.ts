@@ -17,6 +17,13 @@ export type LowerThirdTextDraft = {
 
 export const LOWER_THIRD_TEXT_MAX = 60;
 
+/** Whether b-roll plays its file's own sound. */
+export type BrollSoundDraft = {
+  readonly sound: boolean;
+  /** Whether the file has any; null for one that nothing has looked into. */
+  readonly hasSound: boolean | null;
+};
+
 export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly startText: string;
   readonly endText: string;
@@ -29,7 +36,7 @@ export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly sourceStartText: string;
   /** Shows all of the picture; null is what its kind does by itself (`showsWhole`). */
   readonly whole: boolean | null;
-};
+} & BrollSoundDraft;
 
 /** The form of a new overlay. */
 export type VideoOverlayDraft = LowerThirdTextDraft & {
@@ -41,7 +48,11 @@ export type VideoOverlayDraft = LowerThirdTextDraft & {
   readonly sourceStartText: string;
   readonly rowText: string;
   readonly whole: boolean | null;
-};
+} & BrollSoundDraft;
+
+/** Whether b-roll with these choices plays a sound. A file without one has none to play. */
+export const playsSound = ({ sound, hasSound }: BrollSoundDraft): boolean =>
+  sound && hasSound !== false;
 
 /** Whether an overlay shows all of its picture. Until someone chooses, a new still does. */
 export const showsWhole = (kind: OverlayKindWire, whole: boolean | null) =>
@@ -194,7 +205,10 @@ export function validateAddInputs(
 /** Validate an inline edit of *overlay*. */
 export function validateEditInputs(
   overlay: Pick<OverlayEntryResponse, "kind"> & SavedTimes,
-  draft: Omit<VideoOverlayEditDraft, keyof LowerThirdTextDraft | "whole">,
+  draft: Omit<
+    VideoOverlayEditDraft,
+    keyof LowerThirdTextDraft | keyof BrollSoundDraft | "whole"
+  >,
   options?: { readonly phoneSingleRow?: boolean },
 ): OverlayPlaceValidation {
   return validateOverlayPlace(
@@ -337,6 +351,8 @@ export function seedEditDraft(
     mediaPath: overlay.media_path ?? overlay.ref,
     sourceStartText: timeFieldText(overlay.source_start ?? 0),
     whole: overlayFits(overlay, true),
+    sound: overlay.sound ?? false,
+    hasSound: null,
     name: overlay.name ?? "",
     subtitle: overlay.subtitle ?? "",
     alignment: overlay.align ?? "left",
@@ -374,6 +390,8 @@ export const NEW_OVERLAY_DRAFT: VideoOverlayDraft = {
   mediaPath: "",
   sourceStartText: CLIP_BEGINNING,
   whole: null,
+  sound: false,
+  hasSound: null,
   name: "",
   subtitle: "",
   alignment: "left",

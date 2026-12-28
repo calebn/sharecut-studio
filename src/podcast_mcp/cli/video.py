@@ -210,6 +210,8 @@ def _overlay_edit(
         typer.echo(json.dumps(dict(result), indent=2))
         return
     typer.echo(f"{done if result['changed'] else 'unchanged'} {result['overlay_id']}")
+    if result.get("note"):
+        typer.echo(result["note"])
 
 
 def _framing(text: str) -> Any:
@@ -235,6 +237,7 @@ def overlay_list_cmd(
         typer.echo(
             f"{item.id} · {item.kind} {item.ref} · "
             f"{item.start_sec:g}s to {item.end_sec:g}s · row {item.z}"
+            f"{' · plays its sound' if item.sound else ''}"
         )
     if not found.overlays:
         typer.echo("no overlays")
@@ -363,6 +366,20 @@ def overlay_fit_cmd(
 ) -> None:
     """Show all of a picture, or fill the frame with it. A new still shows whole, new b-roll fills."""
     payload = {"overlay_id": overlay, "whole": whole}
+    _overlay_edit(project, "UpdateOverlay", "changed", json_out, **payload)
+
+
+@overlay_app.command("sound")
+def overlay_sound_cmd(
+    overlay: str = typer.Argument(..., help="Id of b-roll"),
+    project: Path = typer.Option(..., "--project"),
+    on: bool = typer.Option(
+        ..., "--on/--off", help="Play the sound of its file too, or only show the picture"
+    ),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Play b-roll's own sound, on the track B-roll sound. It follows the b-roll. New b-roll is silent."""
+    payload = {"overlay_id": overlay, "sound": on}
     _overlay_edit(project, "UpdateOverlay", "changed", json_out, **payload)
 
 

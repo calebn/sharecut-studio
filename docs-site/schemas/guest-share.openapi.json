@@ -1040,6 +1040,18 @@
             "title": "Ref",
             "type": "string"
           },
+          "sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B-roll only: true plays its file's own sound too, on a track of its own that follows the b-roll. It is silent without this.",
+            "title": "Sound"
+          },
           "source_start": {
             "anyOf": [
               {
@@ -30173,6 +30185,18 @@
             ],
             "description": "Another media source, speaker or track.",
             "title": "Ref"
+          },
+          "sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As in AddOverlay. false takes the sound off its track again.",
+            "title": "Sound"
           },
           "source_start": {
             "anyOf": [

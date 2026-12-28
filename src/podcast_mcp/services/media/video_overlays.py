@@ -28,6 +28,7 @@ from podcast_mcp.project.history.program_times import overlay_times
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media.video_export import _resolve_contained_path
+from podcast_mcp.services.media.video_overlay_sound import TALK_LUFS, sound_to_play
 from podcast_mcp.util.coded_error import CodedValueError
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -65,6 +66,8 @@ class OverlayEntryView(_DictResult):
     subtitle: str | None = None
     align: _vo.LowerThirdAlign = "left"
     source_start: float = 0.0
+    #: Whether b-roll plays its file's own sound.
+    sound: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,8 @@ class OverlayEditOutcome:
     overlay_id: str
     changed: bool = True
     source_id: str | None = None
+    #: What to tell about its sound: which sound track it is, or what is missing of it.
+    note: str | None = None
 
 
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -202,6 +207,49 @@ def _set_source_start(
     row.source_start = seconds
 
 
+@dataclass(frozen=True)
+class _SoundSet:
+    #: The source with the sound, where the show does not have it yet.
+    source: SourceRecording | None = None
+    note: str | None = None
+
+
+def _set_sound(
+    project: EpisodeProject,
+    ws_root: Path,
+    row: Overlay,
+    wanted: bool | None,
+    added: SourceRecording | None,
+    talk_lufs: float,
+    now: Overlay | None = None,
+) -> _SoundSet:
+    """Let b-roll play its file's own sound, or not; without *wanted* as it was *now*.
+
+    ``edits/overlay_sound.py`` puts the sound on a track at the end of the edit.
+    """
+    if wanted and row.kind != "broll":
+        raise _err("Only b-roll has a sound of its own.")
+    held = now.sound if now is not None else None
+    if wanted is False or (wanted is None and held is None):
+        return _SoundSet()
+    if held is not None and now is not None and now.ref == row.ref:
+        row.sound = held
+        return _SoundSet()
+    video = added or project.source_by_id(row.ref)
+    if video is None or added is None:
+        _resolve_media(project, ws_root, row.kind, row.ref, None)
+    assert video is not None
+    try:
+        made = sound_to_play(project, ws_root, row, video, talk_lufs)
+    except CodedValueError as exc:
+        if wanted or exc.code != "invalid_audio":
+            raise
+        # Another file took the place of one with sound, and has none.
+        return _SoundSet(note=str(exc))
+    row.sound = made.sound
+    return _SoundSet(made.source, made.note)
+
+
 def _sort_key(ov: Overlay) -> tuple[int, float, float, str]:
     return (ov.z, ov.start, ov.end, ov.id)
 
@@ -217,7 +265,7 @@ def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
     )
     src = project.source_by_id(ov.ref) if ov.kind in ("broll", "still") else None
     head = (ov.id, ov.kind, ov.start, ov.end, ov.end - ov.start, ov.ref, ov.z)
-    text = (ov.name, ov.subtitle, ov.align, ov.source_start)
+    text = (ov.name, ov.subtitle, ov.align, ov.source_start, ov.sound is not None)
     return OverlayEntryView(*head, fr, src.path if src else None, *text)
 
 
@@ -269,10 +317,9 @@ def _find_overlay(project: EpisodeProject, overlay_id: str) -> Overlay:
 
 
 def _store(
-    project: EpisodeProject, overlays: Sequence[Overlay], source: SourceRecording | None = None
+    project: EpisodeProject, overlays: Sequence[Overlay], *sources: SourceRecording | None
 ) -> None:
-    if source is not None:
-        project.sources.append(source)
+    project.sources.extend(source for source in sources if source is not None)
     project.timeline.program.overlays = sorted(overlays, key=_sort_key)
 
 
@@ -285,7 +332,10 @@ def overlay_label(project: EpisodeProject, overlay: Overlay) -> str:
 
 
 def apply_add_overlay(
-    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+    project: EpisodeProject,
+    ws_root: Path,
+    payload: Mapping[str, Any],
+    talk_lufs: float = TALK_LUFS,
 ) -> OverlayEditOutcome:
     """Add an overlay, registering ``media_path`` as source ``ref`` when the project lacks it."""
     _require_video(project)
@@ -331,8 +381,9 @@ def apply_add_overlay(
     _set_whole(row, whole)
     _set_text(row, payload)
     _set_source_start(project, row, payload.get("source_start"), source)
-    _store(project, [*overlays, row], source)
-    return OverlayEditOutcome(overlay_id, source_id=source.id if source else None)
+    sound = _set_sound(project, ws_root, row, payload.get("sound"), source, talk_lufs)
+    _store(project, [*overlays, row], source, sound.source)
+    return OverlayEditOutcome(overlay_id, source_id=source.id if source else None, note=sound.note)
 
 
 def _check_in_show(project: EpisodeProject, start: float, end: float) -> None:
@@ -368,7 +419,10 @@ def _check_place(
 
 
 def apply_update_overlay(
-    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+    project: EpisodeProject,
+    ws_root: Path,
+    payload: Mapping[str, Any],
+    talk_lufs: float = TALK_LUFS,
 ) -> OverlayEditOutcome:
     """Change what ``payload`` names on one overlay; an empty ``framing`` clears it."""
     target = _find_overlay(project, payload["overlay_id"])
@@ -411,11 +465,12 @@ def apply_update_overlay(
         row.source_start = trimmed
     else:
         _set_source_start(project, row, source_start, source)
+    sound = _set_sound(project, ws_root, row, payload.get("sound"), source, talk_lufs, target)
     if row == target and source is None:
         return OverlayEditOutcome(target.id, changed=False)
     others = [o for o in project.timeline.program.overlays if o.id != target.id]
-    _store(project, [*others, row], source)
-    return OverlayEditOutcome(target.id, source_id=source.id if source else None)
+    _store(project, [*others, row], source, sound.source)
+    return OverlayEditOutcome(target.id, source_id=source.id if source else None, note=sound.note)
 
 
 def apply_move_overlay(

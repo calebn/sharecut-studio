@@ -327,6 +327,7 @@ if TYPE_CHECKING:
         read_overlay_file,
     )
     from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
+    from podcast_mcp.services.media.video_overlay_sound import TALK_LUFS
     from podcast_mcp.services.media.video_overlays import (
         OverlayEditOutcome,
         apply_add_overlay,
@@ -416,6 +417,7 @@ __all__ = [
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
     "SPLIT_COMMAND",
+    "TALK_LUFS",
     "AdminCredentials",
     "AlignMode",
     "BounceRequest",

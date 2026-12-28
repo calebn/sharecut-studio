@@ -6,6 +6,7 @@ import type {
 } from "../api";
 import { SegmentedControl, ToggleButton } from "../ui";
 import {
+  type BrollSoundDraft,
   type LowerThirdTextDraft,
   NOT_IN_EPISODE,
   personOf,
@@ -124,6 +125,36 @@ function PictureFitField({
   );
 }
 
+/** Whether b-roll is heard too. Most of it goes under talk, so it is silent until someone asks. */
+function BrollSoundField({
+  sound,
+  hasSound,
+  onChoose,
+}: BrollSoundDraft & { readonly onChoose: (sound: boolean) => void }) {
+  const noteId = useId();
+  if (hasSound === false) {
+    return <p className="video-overlays-meta">This video has no sound.</p>;
+  }
+  return (
+    <div className="video-overlays-row video-overlays-sound">
+      <label className="video-overlays-check">
+        <input
+          type="checkbox"
+          checked={sound}
+          aria-describedby={noteId}
+          onChange={(event) => onChoose(event.target.checked)}
+        />
+        <span>Play its sound</span>
+      </label>
+      <span id={noteId} className="video-overlays-meta">
+        {sound
+          ? "It follows the video on a track of its own, B-roll sound. Set its volume there."
+          : "Without it, the video is silent."}
+      </span>
+    </div>
+  );
+}
+
 /** Who or what an overlay shows, when and on which row, in the add form and in the edit form. */
 export function VideoOverlayFields({
   kind,
@@ -142,6 +173,7 @@ export function VideoOverlayFields({
   onChooseFile,
   onText,
   onWhole,
+  onSound,
   children,
 }: {
   readonly kind: OverlayKindWire;
@@ -162,6 +194,7 @@ export function VideoOverlayFields({
   readonly onChooseFile: (file: OverlayFileChoice) => void;
   readonly onText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly onWhole: (whole: boolean) => void;
+  readonly onSound: (sound: boolean) => void;
   /** At the end of the row with the times. */
   readonly children?: ReactNode;
 }) {
@@ -217,6 +250,13 @@ export function VideoOverlayFields({
           onChoose={onWhole}
         />
       )}
+      {kind === "broll" ? (
+        <BrollSoundField
+          sound={draft.sound}
+          hasSound={draft.hasSound}
+          onChoose={onSound}
+        />
+      ) : null}
     </>
   );
 }
