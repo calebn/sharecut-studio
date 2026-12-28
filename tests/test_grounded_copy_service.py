@@ -36,6 +36,7 @@ from podcast_mcp.services.document import (
     GroundedCopyService,
     PublishedFeedService,
 )
+from podcast_mcp.services.document_sync import submit_host_document_command
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -268,6 +269,16 @@ def test_approved_clip_copy_syncs_title_and_enriches_exported_sidecar(
     )
     assert sidecar["accepted_copy"]["id"] == cc["id"]
     assert sidecar["accepted_copy"]["grounded"] is True
+
+    submit_host_document_command(
+        ws.path,
+        "UpdateSocialClipDetails",
+        {"id": "clip_approved", "title": "Three mics, less noise"},
+    )
+    ws.reload()
+    exported = ClipService(ws).export(ids=["clip_approved"])
+    sidecar = json.loads(Path(exported[0]["json"]).read_text(encoding="utf-8"))
+    assert sidecar["title_suggestion"] == "Three mics, less noise"
 
 
 def test_store_rejects_symlinks_and_check_revalidates(tmp_path: Path) -> None:
