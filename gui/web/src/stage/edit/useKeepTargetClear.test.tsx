@@ -213,5 +213,18 @@ describe("useKeepTargetClear", () => {
       expect(script.hasAttribute("data-header-yields")).toBe(false);
       expect(hook.result.current).toBe(false);
     });
+
+    it("releases the header when the selected word is no longer drawn", () => {
+      const script = mount("half");
+      const hook = renderHook(
+        ({ key }) => useKeepTargetClear(WORDS, false, key),
+        { initialProps: { key: "a" } },
+      );
+      expect(script.hasAttribute("data-header-yields")).toBe(true);
+      script.querySelector("[data-selected]")!.remove();
+      hook.rerender({ key: "b" });
+      expect(script.hasAttribute("data-header-yields")).toBe(false);
+      expect(hook.result.current).toBe(false);
+    });
   });
 });

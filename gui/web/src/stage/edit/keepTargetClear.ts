@@ -68,7 +68,10 @@ export function keepTargetClear(locate: string): boolean {
   const scroller = first?.closest<HTMLElement>(SCROLLERS);
   const panel = inspectorSheetPanel();
   const sheetTop = inspectorSheetTop();
-  if (!first || !last || !scroller || !panel || sheetTop === null) return false;
+  if (!first || !last || !scroller || !panel || sheetTop === null) {
+    releaseScriptHeaders();
+    return false;
+  }
   const inScript = scroller.matches(".sys-script-body");
   const yielded =
     inScript && yieldScriptHeader(scroller, last, panel, sheetTop);

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { inspectSelection, openPanel, openProject } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
@@ -102,4 +102,65 @@ test.describe("Script grips 320x640", () => {
       await expect(header).toBeVisible();
     });
   }
+
+  async function selectLastAtHalf(page: Page) {
+    await openProject(page, e2eProjectPath);
+    await openPanel(page, "transcript");
+    const words = page.locator(".sys-script-body .sys-script-word");
+    await expect(words.first()).toBeVisible();
+    const word = words.nth((await words.count()) - 1);
+    await selectWord(page, word);
+    await inspectSelection(page);
+    await expect(page.locator(".sys-script-header")).toBeHidden();
+    return word;
+  }
+
+  test("closing Find at half puts focus on the Find button", async ({
+    page,
+  }) => {
+    await selectLastAtHalf(page);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(page.locator(".sys-edit-find input").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".sys-edit-find")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Find in transcript" }),
+    ).toBeFocused();
+  });
+
+  test("a status that arrives at half is shown", async ({ page }) => {
+    await selectLastAtHalf(page);
+    await page.locator(".sys-script-notice").evaluate((el) => {
+      el.append(document.createElement("button"));
+      el.lastElementChild!.textContent = "Update";
+    });
+    await expect(page.getByRole("button", { name: "Update" })).toBeVisible();
+  });
+
+  test("the dock Clear keeps focus on the word", async ({ page }) => {
+    const word = await selectLastAtHalf(page);
+    const sheet = page.locator(".sys-inspector--phone");
+    await sheet.getByRole("button", { name: "Clear selection" }).tap();
+    await expect(sheet).toBeHidden();
+    await expect(word).toBeFocused();
+  });
+
+  test("a turn and back after the dock detent hides the header again", async ({
+    page,
+  }) => {
+    await selectLastAtHalf(page);
+    const grip = page.getByRole("slider", { name: "Sheet height" });
+    const header = page.locator(".sys-script-header");
+    await grip.press("Home");
+    await expect(header).toBeVisible();
+    await grip.press("ArrowUp");
+    await expect(header).toBeHidden();
+    await page.setViewportSize({ width: 640, height: 320 });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(page.locator(".sys-inspector--phone")).toHaveAttribute(
+      "data-detent",
+      "half",
+    );
+    await expect(header).toBeHidden();
+  });
 });

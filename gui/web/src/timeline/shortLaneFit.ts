@@ -1,9 +1,10 @@
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { isTypingTarget } from "../keymap/typing";
 import { isFrameFolded } from "../stage/frame/useShortFrame";
 import { useDawStore } from "../state/dawStore";
 import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import { scriptColumnShown } from "../utils/editArrangement";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
 import { FIT_GUTTER, RULER_HEIGHT } from "../utils/layout";
 import {
@@ -162,6 +163,13 @@ export function useShortLaneRefit(
   scroller: RefObject<HTMLElement | null>,
   refit: () => void,
 ): void {
+  const scriptShown = useDawStore(scriptColumnShown);
+  const fittedShown = useRef(scriptShown);
+  useLayoutEffect(() => {
+    if (fittedShown.current === scriptShown) return;
+    fittedShown.current = scriptShown;
+    refit();
+  }, [scriptShown, refit]);
   useResizeObserver(() => scroller.current?.closest(STACKED), refit);
   useEffect(() => {
     // Any arrangement: a side-by-side workspace can become stacked while mounted.
