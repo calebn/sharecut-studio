@@ -1025,11 +1025,12 @@ def test_a_guest_waits_for_an_export_started_after_a_cancelled_one(
     assert during.headers["X-Sharecut-Error-Code"] == "source_restoring", during.text
 
 
-def test_a_guest_cancelling_their_export_does_not_stop_other_guests_fetching(
+def test_a_guest_cancelling_their_export_stops_only_their_own_fetching(
     api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
 ) -> None:
     path = freed[0]
     token = _share_token(path, sample_wav, REVIEW_ROLE_CAPABILITIES[ReviewRole.EDITOR])
+    other = _share_token(path, sample_wav)
     gate = _Gate(store)
     export = f"/api/review/{token}/daw/export"
 
@@ -1040,10 +1041,12 @@ def test_a_guest_cancelling_their_export_does_not_stop_other_guests_fetching(
     assert cancelled.status_code == 200, cancelled.text
     gate.open.set()
     _settle()
-    again = api.get(_manifest_url(token), params={"restore": "true"})
+    mine = api.get(_manifest_url(token), params={"restore": "true"})
+    theirs = api.get(_manifest_url(other), params={"restore": "true"})
     _settle()
 
-    assert again.headers["X-Sharecut-Error-Code"] == "source_restoring", again.text
+    assert mine.headers["X-Sharecut-Error-Code"] == "source_released", mine.text
+    assert theirs.headers["X-Sharecut-Error-Code"] == "source_restoring", theirs.text
 
 
 def _free_the_track_media(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
