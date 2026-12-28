@@ -6,7 +6,6 @@ takes a path from the client.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -34,6 +33,7 @@ from podcast_mcp.services.collaboration import (
     GUEST_OWNER_ROUTES,
     GuestEditImpactRequest,
     GuestEditImpactResult,
+    GuestExportFilesResult,
     GuestExportRequest,
     GuestExportTranscriptView,
     GuestJobEnvelope,
@@ -57,6 +57,7 @@ from podcast_mcp.services.collaboration import (
     guest_cancel_job,
     guest_deliver_status_view,
     guest_edit_impact_view,
+    guest_export_files_view,
     guest_export_transcript,
     guest_job_status_view,
     guest_move_lane_span,
@@ -70,6 +71,7 @@ from podcast_mcp.services.collaboration import (
     guest_social_clip_view,
     guest_start_export,
     guest_start_pipeline_run,
+    guest_start_render_preview,
     guest_start_speaker_split,
     guest_vocabulary,
     guest_word_timing_context,
@@ -77,7 +79,6 @@ from podcast_mcp.services.collaboration import (
     require_share_edit,
     share_review_source,
 )
-from podcast_mcp.services.document import ExportFilesService
 from podcast_mcp.services.jobs import (
     GUEST_EXPORT_KINDS,
     GUEST_PIPELINE_KINDS,
@@ -85,9 +86,8 @@ from podcast_mcp.services.jobs import (
     GUEST_SPEAKER_KINDS,
     GuestJobsStatus,
     Job,
-    guest_job_view,
 )
-from podcast_mcp.util.guest_render import guest_render_enabled, require_guest_render
+from podcast_mcp.util.guest_render import require_guest_render
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -293,16 +293,8 @@ def _projected(job: Job, scope: GuestJobScope) -> GuestJobEnvelope:
 )
 def post_daw_render_preview(request: Request, ws: RenderPreviewWorkspace) -> GuestJobEnvelope:
     """Uses the same ``JobManager`` lock as the host GUI so concurrent host and guest renders cannot race."""
-    share_id = getattr(ws, "share_author", None)
-    with guest_boundary(log, "review render"):
-        job = request.app.state.jobs.start_render_preview(ws.path, share_id=share_id)
-
-    projected = guest_job_view(job, ws.path, GUEST_RENDER_KINDS, share_id=share_id)
-    if projected is None:
-        raise coded_http_error(
-            500, "Render preview job unavailable", code="render_preview_job_unavailable"
-        )
-    return {"job": projected}
+    with _guest_call("review render"):
+        return guest_start_render_preview(request.app.state.jobs, ws)
 
 
 @router.get(
@@ -423,22 +415,17 @@ def get_daw_export_files(
     token: str,
     scope: ExportFilesScope,
     after: Annotated[str | None, Query(max_length=64)] = None,
-) -> dict[str, Any]:
+) -> GuestExportFilesResult:
     """List exports, whether one is running and whether this link may start one, or only a revision."""
     row, ws = scope
     with guest_boundary(log, "review export files"):
-        exporting = request.app.state.jobs.export_running(ws)
-        guest_render = guest_render_enabled()
-        flags = {"exporting": exporting, "guest_render": guest_render}
-        if after is None:
-            return {**list_exported_files(ws, guest_row=row), **flags}
-        stamp = ExportFilesService(ws).publication_stamp()
-        revision = hashlib.sha256(
-            repr((token, ws.path, stamp, exporting, guest_render)).encode()
-        ).hexdigest()
-        if after == revision:
-            return {"revision": revision}
-        return {"revision": revision, **list_exported_files(ws, guest_row=row), **flags}
+        return guest_export_files_view(
+            request.app.state.jobs,
+            ws,
+            token=token,
+            after=after,
+            list_files=lambda: list_exported_files(ws, guest_row=row),
+        )
 
 
 @router.get("/api/review/{token}/daw/export/files/{file_id:path}")
