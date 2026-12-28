@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isPermanentRejection } from "../utils/apiError";
 import type { ByteSink } from "./keeper/store";
 import { lastUnsentVideoTake } from "./keeper/videoCopies";
@@ -148,14 +148,22 @@ export function useRemovedSend({
   const [phase, setPhase] = useState<RemovedSendPhase>({ kind: "none" });
   const [found, setFound] = useState<RemovedSend["found"]>(null);
   const [run, setRun] = useState(0);
+  /**
+   * What this page's passes found on the device, kept across Try saving
+   * again: a pass that fails before it looks says nothing new.
+   */
+  const seen = useRef({ key: "", audio: false, video: false });
 
   useEffect(() => {
     if (!seat || !settled || !sink) return;
+    const key = `${token}\u0000${seat.participantId}`;
+    if (seen.current.key !== key) {
+      seen.current = { key, audio: false, video: false };
+    }
+    const known = seen.current;
     const abort = new AbortController();
     let timer: number | undefined;
     let running = false;
-    let hasVideo = false;
-    let hasAudio = false;
     let grantEnded = false;
     const transport = guestRecordUploadTransport(
       token,
@@ -192,8 +200,8 @@ export function useRemovedSend({
               ...next
             }) => {
               if (abort.signal.aborted || grantEnded) return;
-              hasVideo ||= withVideo;
-              hasAudio ||= withAudio;
+              known.video ||= withVideo;
+              known.audio ||= withAudio;
               setFound(next);
               setPhase((current) => {
                 if (current.kind === "none") {
@@ -224,6 +232,10 @@ export function useRemovedSend({
           },
         });
         if (abort.signal.aborted) return;
+        if (result.kind === "unsent") {
+          known.audio ||= result.audio;
+          known.video ||= result.videoUnsent;
+        }
         if (result.kind === "pending") again(CONFIRM_MS);
         else setPhase(result);
         if (result.kind === "saved") {
@@ -250,9 +262,9 @@ export function useRemovedSend({
           current.kind === "sending"
             ? {
                 kind: "unsent",
-                videoUnsent: hasVideo,
+                videoUnsent: known.video,
                 videoHeld: NO_PARTS,
-                audio: hasAudio,
+                audio: known.audio,
               }
             : current,
         );

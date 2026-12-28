@@ -170,6 +170,40 @@ describe("useRemovedSend", () => {
     });
   });
 
+  it.each([
+    [
+      "a dropped pass",
+      async ({ watch }: { watch: RemovedSendWatch }) => {
+        watch.onFiles({ ...found, hasVideo: true, hasAudio: true });
+        throw new TypeError("offline");
+      },
+    ],
+    [
+      "an unsent result",
+      async () => ({ ...unsent, videoUnsent: true, audio: true }),
+    ],
+  ])(
+    "keeps what %s found when Try saving again fails before it looks",
+    async (_how, first) => {
+      pass
+        .mockImplementationOnce(first)
+        .mockRejectedValue(new TypeError("offline"));
+      const { result } = renderHook(() => useRemovedSend(args));
+      await turn();
+      await act(async () => {
+        result.current.retry();
+      });
+      await turn();
+      expect(pass).toHaveBeenCalledTimes(2);
+      expect(result.current.phase).toMatchObject({
+        kind: "unsent",
+        videoUnsent: true,
+        audio: true,
+      });
+      expect(removedSendAtRisk(result.current.phase, false)).toBe(true);
+    },
+  );
+
   it("closes saying this device's storage could not be read", async () => {
     pass.mockRejectedValue(new ApiError("gone", "invalid_lease", 403));
     const sink = new MemorySink();
