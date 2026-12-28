@@ -1,4 +1,4 @@
-"""The episode as it was at another step of History, for reading its timeline and words only."""
+"""The episode as it was at another step of History, to read only."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from functools import cached_property
 from typing import Any
 
 from podcast_mcp.edits.comment_versions import seen_episode
+from podcast_mcp.models.editorial import EditorialSection, SocialSection
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectStateSnapshot, baseline_entry_id
 from podcast_mcp.models.timeline import TimelineSection
 from podcast_mcp.models.transcript import TranscriptsSection
@@ -34,9 +36,8 @@ class Past:
         project, history = self.project, self.project.history
         if step == history.head_id():
             return project
-        entry = baseline_entry_id(history.entries) if step == HISTORY_ROOT_ID else step
         try:
-            saved = self._manager.target(project, entry_id=entry, snapshot_id=None).snapshot
+            saved = self._snapshot(step)
             timeline = TimelineSection.model_validate(saved.timeline)
             said = self._said(saved) if words else project.transcript_data
         except ValueError:  # gone from History, or its file can't be read
@@ -46,6 +47,34 @@ class Past:
         if said is project.transcript_data:
             return then
         return then.model_copy(update={"transcript_data": said})
+
+    def saved(self, step: str) -> EpisodeProject | None:
+        """*project* with the name, timeline, notes, social clips and listing it had at *step*.
+
+        None when they are unknown.
+        """
+        project = self.project
+        if step == project.history.head_id():
+            return project
+        try:
+            then = self._snapshot(step)
+            return project.model_copy(
+                update={
+                    "meta": project.meta.model_copy(update={"name": (then.meta or {})["name"]}),
+                    "timeline": TimelineSection.model_validate(then.timeline),
+                    "editorial": EditorialSection.model_validate(then.editorial),
+                    "social": SocialSection.model_validate(then.social),
+                    "feed": FeedSection.model_validate(then.feed),
+                }
+            )
+        except (KeyError, ValueError):
+            log.info("an earlier step can't be read", exc_info=True)
+            return None
+
+    def _snapshot(self, step: str) -> ProjectStateSnapshot:
+        entries = self.project.history.entries
+        entry = baseline_entry_id(entries) if step == HISTORY_ROOT_ID else step
+        return self._manager.target(self.project, entry_id=entry, snapshot_id=None).snapshot
 
     @cached_property
     def _stored_now(self) -> dict[str, Any]:
