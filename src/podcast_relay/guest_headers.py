@@ -32,7 +32,7 @@ _FORBIDDEN_ORIGIN_CHARS = frozenset(";,\\'\"*@% \t\r\n")
 _DNS_HOST_RE = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
 )
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
 _NON_PUBLIC_SUFFIXES = (".localhost", ".local", ".internal", ".arpa")
 
 
@@ -58,17 +58,16 @@ def _parse_origin(raw: object) -> tuple[str, str, int | None] | None:
         return None
     if parts.username is not None or parts.password is not None or not parts.hostname:
         return None
-    if port == 0 or len(parts.hostname) > 253:
+    if port == 0 or len(parts.hostname) > 253 or ":" in parts.hostname:
         return None
     return scheme, parts.hostname.lower(), port
 
 
 def _format_origin(scheme: str, host: str, port: int | None) -> str:
-    rendered_host = f"[{host}]" if ":" in host else host
     default_port = 443 if scheme == "https" else 80
     if port is None or port == default_port:
-        return f"{scheme}://{rendered_host}"
-    return f"{scheme}://{rendered_host}:{port}"
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 def _is_ip_literal(host: str) -> bool:
@@ -95,8 +94,8 @@ def valid_tunnel_object_store_origin(
 ) -> str | None:
     """Validate a host-declared object-store origin for guest CSP ``connect-src``.
 
-    Production relays accept only exact ``https://`` public DNS origins (no IP literals,
-    loopback, or local suffixes) so a tunnel cannot expose LAN or loopback targets.
+    ``https://`` needs a DNS name of two or more labels outside ``_NON_PUBLIC_SUFFIXES``. Names
+    are not resolved, so one that points at a private or loopback address passes.
     """
     parsed = _parse_origin(raw)
     if parsed is None:

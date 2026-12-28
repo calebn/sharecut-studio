@@ -7,7 +7,11 @@ from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import urlparse
 
-from podcast_mcp.config.runtime import RuntimeConfigError, load_object_store_config
+from podcast_mcp.config.runtime import (
+    ObjectStoreConfig,
+    RuntimeConfigError,
+    load_object_store_config,
+)
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER, VIDEO_SPENT_HEADER
 from podcast_mcp.util.relay_protocol.protocol import ENCODED_OK, VideoBudget
 
@@ -23,12 +27,17 @@ def _origin_of(url: str | None) -> str | None:
     return None
 
 
+def host_object_store() -> ObjectStoreConfig | None:
+    """The configured object store, or None when there is none or its settings are invalid."""
+    try:
+        return load_object_store_config()
+    except RuntimeConfigError:
+        return None
+
+
 def host_object_store_origins() -> tuple[str, ...]:
     """Presigned GET/PUT origins guests need in CSP ``connect-src`` when object storage is set."""
-    try:
-        cfg = load_object_store_config()
-    except RuntimeConfigError:
-        return ()
+    cfg = host_object_store()
     if cfg is None:
         return ()
     urls: list[str] = []

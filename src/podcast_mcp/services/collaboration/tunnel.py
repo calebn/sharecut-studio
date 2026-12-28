@@ -238,9 +238,10 @@ class TunnelClient:
         except Exception:
             log.exception("Could not load shares from project")
             return False
+        store_origins = await asyncio.to_thread(host_object_store_origins)
         if self._send is not send:
             return False
-        await send(msg("register", shares=shares))
+        await send(msg("register", shares=shares, object_store_origins=list(store_origins)))
         return True
 
     async def _proxy_http(
