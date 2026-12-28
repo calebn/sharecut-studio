@@ -435,6 +435,7 @@ describe("Export on the Deliver stage", () => {
           history: {
             ...project.history,
             head_id: "after-the-export" as HistoryEntryId,
+            edit_head_id: "after-the-export" as HistoryEntryId,
           },
         },
       }),
@@ -444,7 +445,7 @@ describe("Export on the Deliver stage", () => {
   });
 
   it("stays Exported when only a mix rebuild entry lands while it runs", async () => {
-    const setHistory = (head: string, groups: object[]) => {
+    const setHistory = (head: string, editHead = head) => {
       const project = useDawStore.getState().project;
       if (!project) throw new Error("fixture");
       act(() =>
@@ -454,20 +455,16 @@ describe("Export on the Deliver stage", () => {
             history: {
               ...project.history,
               head_id: head as HistoryEntryId,
-              groups: groups as typeof project.history.groups,
+              edit_head_id: editHead as HistoryEntryId,
             },
           },
         }),
       );
     };
-    const cut = { kind: "snapshot", id: "e1", operation: "cut" };
-    setHistory("e1", [cut]);
+    setHistory("e1");
     render(<Host />);
     await pressExport();
-    setHistory("p1", [
-      cut,
-      { kind: "snapshot", id: "p1", operation: "render_preview" },
-    ]);
+    setHistory("p1", "e1");
     await act(async () =>
       server.settle({
         ...EXPORT_FINISHED,
@@ -749,9 +746,7 @@ describe("Export on the Deliver stage", () => {
             history: {
               ...project.history,
               head_id: head as HistoryEntryId,
-              groups: [
-                { kind: "snapshot", id: head, operation: "cut" },
-              ] as typeof project.history.groups,
+              edit_head_id: head as HistoryEntryId,
             },
           },
         }),

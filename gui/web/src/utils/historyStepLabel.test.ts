@@ -268,6 +268,19 @@ describe("where the project is", () => {
   });
 });
 
+describe("keep_export_facts history step", () => {
+  it("says what an export saved by itself", () => {
+    const group = {
+      operation: "keep_export_facts",
+      label: "before minting the episode id",
+    };
+    expect(step(group)).toEqual({
+      label: "Saved the export's details",
+      hidden: false,
+    });
+  });
+});
+
 describe("set_deliver_skip history step", () => {
   it.each([
     [

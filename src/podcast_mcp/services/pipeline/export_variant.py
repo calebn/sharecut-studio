@@ -56,6 +56,7 @@ from podcast_mcp.util.wav import rendered_wav_is_complete
 
 from .export_config import ExportSettingsEvidence, export_settings_evidence, require_source_config
 from .export_variant_receipt import AdmittedBundle, InvalidReceipt, _finite, admit_bundle
+from .export_variant_refusal import failed_qc
 
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
@@ -225,6 +226,8 @@ class VariantFile:
     size: int
     content_sha256: str
     path: Path
+    tags_current: bool
+    """Whether the title and show name in the file are the project's."""
 
 
 class _SourcePayload(TypedDict):
@@ -801,13 +804,6 @@ def _variant_error(message: str, code: str) -> CodedValueError:
     return CodedValueError(message, code=code)
 
 
-def _qc_number(value: float | None) -> str:
-    if value is None:
-        return "unavailable"
-    text = format(value, ".6g")
-    return text if "." in text or "e" in text else text + ".0"
-
-
 def _result(bundle: AdmittedBundle, edit_head_id: str | None) -> VariantExportResult:
     return VariantExportResult(
         tuple(f"variants/{bundle.identity}/{audio.name}" for audio in bundle.audio),
@@ -895,12 +891,7 @@ def export_variant_bundle(
                 measured, master_result, request.master_target, request.limits
             )
             if qc.issues:
-                measured_lufs = _qc_number(qc.measured.get("integrated_lufs"))
-                measured_peak = _qc_number(qc.measured.get("true_peak_db"))
-                raise _variant_error(
-                    f"Loudness QC failed. Requested {request.master_target.integrated_lufs:.6g} LUFS and at most {request.master_target.true_peak_db:.6g} dBTP; measured {measured_lufs!s} LUFS and {measured_peak!s} dBTP. No variant was published.",
-                    "export_variant_qc_failed",
-                )
+                raise failed_qc(qc, request.master_target)
             raise_if_cancel_requested(cancel_check, "Export cancelled")
             outputs = [(spec, stage / f"audio.{spec.ext}") for spec in request.formats]
             try:
@@ -1007,6 +998,7 @@ def completed_variant_files(project: EpisodeProject) -> tuple[VariantFile, ...]:
             continue
     if not admitted:
         return ()
+    tags = audio_tags(project)
     entries: list[VariantFile] = []
     for directory, bundle in admitted:
         for audio in bundle.audio:
@@ -1020,6 +1012,7 @@ def completed_variant_files(project: EpisodeProject) -> tuple[VariantFile, ...]:
                     audio.size,
                     audio.sha256,
                     directory / audio.name,
+                    dict(bundle.metadata) == tags,
                 )
             )
     return tuple(entries)

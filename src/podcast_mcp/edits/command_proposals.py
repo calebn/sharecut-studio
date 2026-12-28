@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -18,8 +17,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 PROPOSE_OPERATION = "propose_command"
 APPROVE_OPERATION = "approve_command"
-_NOTE = re.compile(r"\bcomment\b")
-_UNCOUNTED_OPERATIONS = frozenset({PROPOSE_OPERATION, "render_preview"})
 
 
 def _new_id(project: EpisodeProject) -> str:
@@ -104,9 +101,9 @@ def changes_since(project: EpisodeProject, proposal: CommandProposal) -> int | N
 
 def _changes_the_episode(entry: HistoryEntry) -> bool:
     """Whether a step is an edit, and not a note, a preview or a state that was saved as found."""
-    if entry.operation is not None:
-        return entry.operation not in _UNCOUNTED_OPERATIONS
-    return entry.label.startswith("after ") and not _NOTE.search(entry.label)
+    if entry.operation is None and not entry.label.startswith("after "):
+        return False
+    return entry.operation != PROPOSE_OPERATION and entry.edits_the_episode
 
 
 def require_editable(decision: EditDecision) -> None:

@@ -236,8 +236,8 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
         op["value"] for op in event["snapshot"]["delta"]["operations"] if op["section"] == "history"
     )
     assert set(history) == {"head_id", "edit_head_id", "cursor", "can_undo", "can_redo"}
-    assert history["edit_head_id"] == host_history["edit_head_id"] == result["history_head_id"]
-    assert history["head_id"] == history["edit_head_id"] != old_head
+    assert history["edit_head_id"] == host_history["edit_head_id"] != history["head_id"]
+    assert history["head_id"] == result["history_head_id"] != old_head
     assert "_guest_snapshot" not in guest
     assert "_frozen_snapshot" not in guest
     assert "_guest_snapshot" not in host_document_event(event)

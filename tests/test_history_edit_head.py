@@ -65,3 +65,25 @@ def test_edit_head_matches_the_shared_fixture(case: dict) -> None:
         cursor=case["cursor"],
     )
     assert history.edit_head_id() == case["expected"]
+
+
+def test_comments_and_social_clips_do_not_move_the_edit_head() -> None:
+    def entry(id_: str, label: str) -> HistoryEntry:
+        return HistoryEntry.model_construct(id=id_, label=label, operation=None)
+
+    asides = [
+        *("after add comment", "after add comment reply", "after resolve comment"),
+        *("after comment action done", "after approve social clips"),
+        "after update social clip details",
+    ]
+    labels = ["after cut", *asides, "after comment out the intro"]
+    history = ProjectHistory.model_construct(
+        entries=[entry(str(index), label) for index, label in enumerate(labels)], cursor=6
+    )
+    assert history.edit_head_id() == "0"
+    assert all(history.same_export(str(index)) for index in range(7))
+    assert not history.same_export("7")
+    assert not history.same_export("gone")
+    history.cursor = 7
+    assert history.edit_head_id() == "7"
+    assert not history.same_export("0")

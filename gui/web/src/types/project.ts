@@ -638,7 +638,7 @@ export interface ProjectView
     cursor: number;
     /** The entry the project holds now; unlike `cursor`, it never names a different entry. */
     head_id: HistoryEntryId;
-    /** The current edit head, excluding preview-render entries. */
+    /** The latest entry that changed the episode: no mix rebuild, Deliver skip, comment or social clip. */
     edit_head_id?: HistoryEntryId;
     can_undo: boolean;
     can_redo: boolean;

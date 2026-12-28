@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -15,6 +16,22 @@ never names an entry; a caller that saw an empty history sends it, and the guard
 once any entry exists instead of treating "no head" as "do not check"."""
 
 HISTORY_ENTRY_LIMIT = 400
+
+EXPORT_FACTS_OPERATION = "keep_export_facts"
+"""On an entry for a state saved without a step: all that changed since the entry under it is what
+an export noted down."""
+
+MERGED_HISTORY_LABEL = "after merging concurrent edits"
+"""Label of the entry a save makes when it takes in what someone else saved meanwhile."""
+
+_UNEDITED_OPERATIONS = frozenset({"render_preview", "set_deliver_skip", EXPORT_FACTS_OPERATION})
+
+_NOT_EXPORTED = re.compile(
+    r"after [\w-]+ comment(?: action| reply)?|after comment action done"
+    r"|after [\w-]+ social clips?(?: details)?"
+)
+"""Labels of the steps that change nothing in the episode's files: a comment, or a social clip,
+which has files of its own."""
 
 TOGETHER_OPERATIONS = frozenset({"land_video_segment"})
 """Operations whose consecutive entries with the same params and author move as one step."""
@@ -48,6 +65,14 @@ class HistoryEntry(BaseModel):
     params: dict[str, Any] | None = None
     author: str | None = None
     undone_by: str | None = None
+
+    @property
+    def edits_the_episode(self) -> bool:
+        """Whether what an export holds changed: not by a comment or a social clip, nor by a
+        step the app took itself."""
+        if self.operation is not None:
+            return self.operation not in _UNEDITED_OPERATIONS
+        return _NOT_EXPORTED.fullmatch(self.label) is None
 
     @property
     def asked(self) -> dict[str, Any] | None:
@@ -157,17 +182,30 @@ class ProjectHistory(BaseModel):
         return StepOwners(undo.author if undo else None, redo.undone_by if redo else None)
 
     def edit_head_id(self) -> str:
-        """Id of the latest entry at or below the cursor that changes editable content
-        (skipping automatic ``render_preview`` and ``set_deliver_skip``), or ``head_id()``
-        when there is none.
+        """Id of the latest entry at or below the cursor that changes the episode (see
+        ``HistoryEntry.edits_the_episode``), or ``head_id()`` when there is none.
 
-        A mix rebuild or Deliver skip/include adds an entry without changing what the project
+        A mix rebuild, a Deliver skip or a comment adds an entry without changing what the project
         holds for export, so something that depends on the edits compares this, not ``head_id()``.
         """
         for i in range(min(self.cursor, len(self.entries) - 1), -1, -1):
-            if self.entries[i].operation not in {"render_preview", "set_deliver_skip"}:
+            if self.entries[i].edits_the_episode:
                 return self.entries[i].id
         return self.head_id()
+
+    def same_export(self, exported: str) -> bool:
+        """Whether files made when the head was ``exported`` still hold what the project does:
+        no step that edits the episode came since, and none from before was undone."""
+        if exported == self.edit_head_id():
+            return True
+        ids = [entry.id for entry in self.entries]
+        if exported == HISTORY_ROOT_ID:
+            first = baseline_entry_id(self.entries, entry_limit=HISTORY_ENTRY_LIMIT)
+            exported = first if first is not None else exported
+        if exported not in ids:
+            return False
+        here, there = sorted((ids.index(exported), min(self.cursor, len(ids) - 1)))
+        return not any(entry.edits_the_episode for entry in self.entries[here + 1 : there + 1])
 
     def head_id(self) -> str:
         """Id of the entry the project currently holds (the cursor's), or ``HISTORY_ROOT_ID``

@@ -95,7 +95,11 @@ function cutAway(upTo: readonly number[], newHead: string) {
   useDawStore.setState({
     project: {
       ...project!,
-      history: { ...project!.history!, head_id: head(newHead) },
+      history: {
+        ...project!.history!,
+        head_id: head(newHead),
+        edit_head_id: head(newHead),
+      },
       transcript: {
         utterances: project!.transcript!.utterances.map((u) => ({
           ...u,
@@ -557,6 +561,7 @@ describe("Tab after a words cut", () => {
               history: {
                 ...project!.history!,
                 head_id: head("root"),
+                edit_head_id: head("root"),
                 can_redo: true,
               },
             },
@@ -709,7 +714,11 @@ describe("Tab after a words cut", () => {
     useDawStore.setState({
       project: {
         ...project!,
-        history: { ...project!.history!, head_id: head("h2") },
+        history: {
+          ...project!.history!,
+          head_id: head("h2"),
+          edit_head_id: head("h2"),
+        },
         transcript: {
           utterances: project!.transcript!.utterances.map((u) => ({
             ...u,
@@ -947,7 +956,11 @@ describe("Tab after a words cut", () => {
     useDawStore.setState({
       project: {
         ...project!,
-        history: { ...project!.history!, head_id: head("h0") },
+        history: {
+          ...project!.history!,
+          head_id: head("h0"),
+          edit_head_id: head("h0"),
+        },
       },
     });
     expect(tab().defaultPrevented).toBe(false);
@@ -964,7 +977,11 @@ describe("Tab after a words cut", () => {
       batchDawWrites(() => {
         state().setProject({
           ...original,
-          history: { ...original.history, head_id: head("h2") },
+          history: {
+            ...original.history,
+            head_id: head("h2"),
+            edit_head_id: head("h2"),
+          },
         });
         state().setProject({
           ...original,

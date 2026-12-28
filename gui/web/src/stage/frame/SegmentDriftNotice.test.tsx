@@ -399,7 +399,10 @@ describe("SegmentDriftNotice", () => {
       if (!project || !head)
         throw new Error("Expected current project and head");
       useDawStore.setState({
-        project: { ...project, history: { ...project.history, head_id: head } },
+        project: {
+          ...project,
+          history: { ...project.history, head_id: head, edit_head_id: head },
+        },
       });
     });
     await waitFor(() => expect(loadSegmentDrift).toHaveBeenCalledTimes(2));

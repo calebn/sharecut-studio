@@ -1,5 +1,5 @@
 {
-  "note": "History entries, the cursor, and the edit head both ProjectHistory.edit_head_id (Python) and editHeadOf over the projection's groups (web) must report.",
+  "note": "History entries, the cursor, and the edit head ProjectHistory.edit_head_id must report.",
   "cases": [
     { "name": "no entries", "entries": [], "cursor": -1, "expected": "root" },
     {

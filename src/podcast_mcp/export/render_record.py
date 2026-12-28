@@ -16,7 +16,6 @@ from podcast_mcp.engines.mastering import MasterQcLimits, MasterTarget
 from podcast_mcp.engines.play_audit import mastered_path, read_mastered_hash
 from podcast_mcp.export.audio import ExportFormatSpec
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.history import HISTORY_ROOT_ID, baseline_entry_id
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.binaries import (
     IN_PROCESS_LABEL,
@@ -404,7 +403,13 @@ def write_export_render(
                 kept_inputs[name] = digest
 
     previous = read_export_render(project)
-    if previous is not None and previous["edit_head_id"] == head:
+    if previous is not None and (
+        previous["edit_head_id"] == head
+        or (
+            head == project.history.edit_head_id()
+            and edit_head_matches_record(project, previous["edit_head_id"])
+        )
+    ):
         prev_inputs = previous.get("audio_inputs") or {}
         prev_ctimes = previous.get("audio_ctimes") or {}
         for name, stamp in previous["files"].items():
@@ -447,11 +452,8 @@ def write_export_render(
 
 
 def edit_head_matches_record(project: EpisodeProject, recorded_head: str) -> bool:
-    """Whether *project*'s editable history head still matches *recorded_head*."""
-    edit_head = project.history.edit_head_id()
-    if recorded_head == HISTORY_ROOT_ID:
-        return edit_head in (HISTORY_ROOT_ID, baseline_entry_id(project.history.entries))
-    return recorded_head == edit_head
+    """Whether *project* still holds what it exported at *recorded_head*."""
+    return project.history.same_export(recorded_head)
 
 
 def _record_evidence(record: Mapping[str, Any]) -> ExportRenderEvidence | None:

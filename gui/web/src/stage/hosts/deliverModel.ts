@@ -7,7 +7,6 @@ import type {
 import type {
   ChapterMarker,
   CombinedUtterance,
-  HistoryGroup,
   SocialClipView,
 } from "../../types/project";
 import type { StageId } from "../../types/stage";
@@ -302,42 +301,4 @@ export function sameClips(a: readonly Clip[], b: readonly Clip[]) {
         shownTitle(c.title) === shownTitle(b[i]?.title),
     )
   );
-}
-
-const NON_EDIT_HEAD_OPS = new Set(["render_preview", "set_deliver_skip"]);
-
-export function editHeadOf(history: {
-  head_id: string;
-  groups: readonly Pick<
-    HistoryGroup,
-    "operation" | "id" | "before_id" | "after_id"
-  >[];
-}): string | undefined {
-  if (history.groups.length === 0 && history.head_id !== "root")
-    return undefined;
-  let latest: string | null = null;
-  for (const group of history.groups) {
-    const isEditOp = !NON_EDIT_HEAD_OPS.has(group.operation ?? "");
-    const entries =
-      group.id !== undefined
-        ? [{ id: group.id, edit: isEditOp }]
-        : [
-            ...(group.before_id === undefined
-              ? []
-              : [{ id: group.before_id, edit: true }]),
-            ...(group.after_id === undefined
-              ? []
-              : [
-                  {
-                    id: group.after_id,
-                    edit: isEditOp,
-                  },
-                ]),
-          ];
-    for (const entry of entries) {
-      if (entry.edit) latest = entry.id;
-      if (entry.id === history.head_id) return latest ?? history.head_id;
-    }
-  }
-  return history.head_id;
 }

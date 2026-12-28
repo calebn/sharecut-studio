@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Chapter } from "../../stages/deliver/deliverLogic";
-import { at } from "../../test/at";
 import { chapterEditRefusal } from "../../utils/chapterRules";
 import {
   type ChapterOp,
@@ -11,7 +9,6 @@ import {
   clipWordsOf,
   deliverFacts,
   deliverPeakFacts,
-  editHeadOf,
   fixRoute,
   sameClips,
 } from "./deliverModel";
@@ -372,99 +369,6 @@ describe("fixRoute", () => {
   });
 });
 
-describe("editHeadOf", () => {
-  const cut = { id: "e1", operation: "cut" };
-  const preview = { id: "p1", operation: "render_preview" };
-  it("is the head when it is an edit", () => {
-    expect(editHeadOf({ head_id: "e1", groups: [cut] })).toBe("e1");
-  });
-  it("skips mix rebuild entries", () => {
-    expect(editHeadOf({ head_id: "p1", groups: [cut, preview] })).toBe("e1");
-    expect(
-      editHeadOf({
-        head_id: "p1",
-        groups: [{ before_id: "b", after_id: "a", operation: "cut" }, preview],
-      }),
-    ).toBe("a");
-  });
-  it("counts the state before a mix rebuild as the edit head", () => {
-    expect(
-      editHeadOf({
-        head_id: "p2",
-        groups: [
-          { before_id: "p1", after_id: "p2", operation: "render_preview" },
-        ],
-      }),
-    ).toBe("p1");
-  });
-  it("stops at the head, so an undone edit is not counted", () => {
-    expect(
-      editHeadOf({
-        head_id: "e1",
-        groups: [cut, { id: "e2", operation: "cut" }],
-      }),
-    ).toBe("e1");
-  });
-  it("falls back to the head with no groups", () => {
-    expect(editHeadOf({ head_id: "root", groups: [] })).toBe("root");
-  });
-  it("does not know the edit head of a history shown without groups", () => {
-    expect(editHeadOf({ head_id: "p1", groups: [] })).toBeUndefined();
-  });
-
-  type FixtureEntry = {
-    id: string;
-    label: string;
-    operation: string | null;
-  };
-  function groupsOf(entries: FixtureEntry[]) {
-    const groups: {
-      id?: string;
-      before_id?: string;
-      after_id?: string;
-      operation: string | null;
-    }[] = [];
-    for (let i = 0; i < entries.length; i += 1) {
-      const entry = at(entries, i);
-      const next = entries[i + 1];
-      if (
-        next &&
-        entry.label.startsWith("before ") &&
-        next.label.startsWith("after ")
-      ) {
-        groups.push({
-          before_id: entry.id,
-          after_id: next.id,
-          operation: next.operation,
-        });
-        i += 1;
-      } else {
-        groups.push({ id: entry.id, operation: entry.operation });
-      }
-    }
-    return groups;
-  }
-  const fixture = JSON.parse(
-    readFileSync(
-      `${process.cwd()}/../../tests/fixtures/edit_head/cases.json`,
-      "utf8",
-    ),
-  ) as {
-    cases: {
-      name: string;
-      entries: FixtureEntry[];
-      cursor: number;
-      expected: string;
-    }[];
-  };
-  it.each(fixture.cases)("agrees with the server on $name", (c) => {
-    const head = c.entries[c.cursor]?.id ?? "root";
-    expect(editHeadOf({ head_id: head, groups: groupsOf(c.entries) })).toBe(
-      c.expected,
-    );
-  });
-});
-
 describe("sameClips", () => {
   it("is true for the same clips, whatever else changed", () => {
     expect(sameClips([lineA, lineB], [lineA, lineB])).toBe(true);
@@ -534,34 +438,6 @@ describe("clipWordsOf", () => {
       { track_id: "t", speaker: "A", start: 0, end: 9, text: "" },
     ] as unknown as Parameters<typeof clipWordsOf>[0];
     expect(clipWordsOf(bare)).toBeUndefined();
-  });
-});
-
-describe("editHeadOf", () => {
-  it("ignores render_preview and set_deliver_skip groups when computing the export head", () => {
-    expect(
-      editHeadOf({
-        head_id: "e3",
-        groups: [
-          {
-            operation: "initial",
-            id: "e0",
-          },
-          {
-            operation: "trim_clip",
-            id: "e1",
-          },
-          {
-            operation: "render_preview",
-            id: "e2",
-          },
-          {
-            operation: "set_deliver_skip",
-            id: "e3",
-          },
-        ],
-      }),
-    ).toBe("e1");
   });
 });
 

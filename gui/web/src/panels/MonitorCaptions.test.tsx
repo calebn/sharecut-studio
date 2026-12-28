@@ -83,7 +83,11 @@ describe("MonitorCaptions", () => {
       useDawStore.setState({
         project: {
           ...project,
-          history: { ...project.history, head_id: "h2" as HistoryEntryId },
+          history: {
+            ...project.history,
+            head_id: "h2" as HistoryEntryId,
+            edit_head_id: "h2" as HistoryEntryId,
+          },
         },
       }),
     );

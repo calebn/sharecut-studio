@@ -193,7 +193,11 @@ describe("useVideoMonitorOverlays", () => {
         useDawStore.setState({
           project: {
             ...project,
-            history: { ...project.history, head_id: head as HistoryEntryId },
+            history: {
+              ...project.history,
+              head_id: head as HistoryEntryId,
+              edit_head_id: head as HistoryEntryId,
+            },
           },
         }),
       );

@@ -9,6 +9,7 @@ from typing import Any, Literal
 from podcast_mcp.edits.timeline_moves import take_for_history
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
+    MERGED_HISTORY_LABEL,
     HistoryEntry,
     HistoryNavigation,
     ProjectHistory,
@@ -18,6 +19,7 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.project.history.author import current_history_author
+from podcast_mcp.project.history.export_facts import operation_of_unrecorded_state
 from podcast_mcp.project.history.moves import with_moves
 from podcast_mcp.project.object_store import MemoryObjects, ObjectUnavailableError
 from podcast_mcp.project.snapshot_objects import publish_snapshot
@@ -327,6 +329,11 @@ class HistoryManager:
         moves = take_for_history(project)
         if not force and self._head_matches(project, history, snap):
             return history.entries[history.cursor]
+        found = label.startswith("before ") or label == MERGED_HISTORY_LABEL
+        if operation is None and found and history.cursor >= 0:
+            operation = operation_of_unrecorded_state(
+                project, history.entries[history.cursor], snap
+            )
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)

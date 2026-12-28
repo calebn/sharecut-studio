@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +17,15 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project, save_project
+from podcast_mcp.export.render_record import inspect_export_currency
+from podcast_mcp.models import (
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ExportFilesService
@@ -128,8 +137,8 @@ def _record_head(ws: ProjectWorkspace, head: str) -> None:
 def test_a_root_record_is_stale_after_undo_to_a_pruned_non_initial_first_entry(
     ws, master, monkeypatch
 ) -> None:
+    from podcast_mcp.models import history as history_model
     from podcast_mcp.models.history import HISTORY_ROOT_ID
-    from podcast_mcp.services.document import export_files
 
     PipelineService(ws).export_audio([{"ext": "mp3"}])
     _fader(ws, -6.0)
@@ -138,7 +147,7 @@ def test_a_root_record_is_stale_after_undo_to_a_pruned_non_initial_first_entry(
     history.entries = history.entries[1:]  # pruning drops the initial baseline
     history.cursor = 0
     assert history.entries[0].label != "initial"
-    monkeypatch.setattr(export_files, "HISTORY_ENTRY_LIMIT", len(history.entries))
+    monkeypatch.setattr(history_model, "HISTORY_ENTRY_LIMIT", len(history.entries))
     _record_head(ws, HISTORY_ROOT_ID)
 
     assert _audio(ws) == _both(ws, False)
@@ -205,3 +214,81 @@ def test_a_malformed_record_reads_as_none_and_the_audio_lists_as_current(
 
     assert read_export_render(ws.project) is None
     assert _audio(ws) == _both(ws, True)
+
+
+def test_comments_and_social_clips_leave_an_export_current(ws, master) -> None:
+    from podcast_mcp.services.document import ClipService, CommentService
+
+    _fader(ws, -3.0)
+    PipelineService(ws).export_audio([{"ext": "mp3"}])
+
+    comments = CommentService(ws)
+    note = comments.add(body="Love this", timeline_start=0.2, author="Ana")
+    comments.add_reply(note.id, body="Thanks", author="Host")
+    comments.resolve(note.id, by="Host")
+    ClipService(ws).add_manual(track_id="host", start=0.0, end=0.8, title="Teaser")
+    assert _audio(ws) == _both(ws, True)
+    assert inspect_export_currency(ws.project).status != "edited"
+
+    for _ in range(4):
+        ws.undo()
+    assert _audio(ws) == _both(ws, True)
+    ws.undo()
+    assert _audio(ws) == _both(ws, False)
+
+
+def test_an_edit_among_comments_makes_an_export_stale(ws, master) -> None:
+    from podcast_mcp.services.document import CommentService
+
+    comments = CommentService(ws)
+    comments.add(body="Before", timeline_start=0.1, author="Ana")
+    PipelineService(ws).export_audio([{"ext": "mp3"}])
+    comments.add(body="Louder?", timeline_start=0.2, author="Ana")
+    _fader(ws, -3.0)
+    comments.add(body="Better", timeline_start=0.3, author="Ana")
+    assert _audio(ws) == _both(ws, False)
+    assert inspect_export_currency(ws.project).status == "edited"
+
+
+def test_another_format_exported_after_a_comment_keeps_the_first_one_current(ws, master) -> None:
+    from podcast_mcp.services.document import CommentService
+
+    PipelineService(ws).export_audio([{"ext": "mp3"}])
+    CommentService(ws).add(body="Nice", timeline_start=0.2, author="Ana")
+    PipelineService(ws).export_audio([{"ext": "flac"}])
+    assert set(_audio(ws).values()) == {True}
+
+
+def _save_beside_history(ws: ProjectWorkspace, change: Callable[[EpisodeProject], None]) -> None:
+    """Save a change with no step of its own, as an export notes down what it made."""
+    change(ws.project)
+    ws.save_merged()
+
+
+def _set_exported(project: EpisodeProject, path: str) -> None:
+    project.social_clip_candidates[0].exported_path = path
+
+
+def test_a_comment_after_a_social_clip_was_exported_leaves_the_audio_current(ws, master) -> None:
+    from podcast_mcp.services.document import ClipService, CommentService
+
+    _fader(ws, -3.0)
+    clip = ClipService(ws).add_manual(track_id="host", start=0.0, end=0.8, title="Teaser")
+    ClipService(ws).approve([clip.id])
+    PipelineService(ws).export_audio([{"ext": "mp3"}])
+    _save_beside_history(ws, lambda p: _set_exported(p, "export/clips/teaser.wav"))
+    CommentService(ws).add(body="Nice clip", timeline_start=0.1, author="Ana")
+    assert _audio(ws) == _both(ws, True)
+    ws.undo()
+    assert _audio(ws) == _both(ws, True)
+    assert ws.project.social_clip_candidates[0].exported_path == "export/clips/teaser.wav"
+
+
+def test_an_edit_saved_beside_history_still_makes_the_audio_stale(ws, master) -> None:
+    from podcast_mcp.services.document import CommentService
+
+    _fader(ws, -3.0)
+    PipelineService(ws).export_audio([{"ext": "mp3"}])
+    _save_beside_history(ws, lambda p: setattr(p.track_by_id("host"), "fader_db", -9.0))
+    CommentService(ws).add(body="Louder?", timeline_start=0.1, author="Ana")
+    assert _audio(ws) == _both(ws, False)

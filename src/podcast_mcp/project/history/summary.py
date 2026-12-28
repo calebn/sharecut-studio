@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
+from podcast_mcp.models.history import EXPORT_FACTS_OPERATION
 from podcast_mcp.util.timebase import clock_label
 
 
@@ -60,6 +61,8 @@ def format_history_group_title(
         return f"Added Session {int(params['session_number'])}"
     if operation == "remap_session_track" and params.get("title"):
         return str(params["title"])
+    if operation == EXPORT_FACTS_OPERATION:
+        return "Saved the export's details"
     if operation == "restore_history" and params.get("to_title"):
         return f"Went back to {params['to_title']}"
     op = _human_op(operation, label)

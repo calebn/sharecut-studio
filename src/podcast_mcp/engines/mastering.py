@@ -193,6 +193,9 @@ class MasterQcLimits:
         )
 
 
+DYNAMIC_FALLBACK_ISSUE = "Loudnorm fell back to dynamic mode instead of linear gain"
+
+
 def master_qc_issues(
     measured: Mapping[str, float | None],
     target: MasterTarget,
@@ -230,5 +233,5 @@ def master_qc_issues(
             f"by more than {limits.true_peak_tolerance_db} dB"
         )
     if normalization_type == "dynamic" and plan in (None, LoudnormPlan.kind):
-        issues.append("Loudnorm fell back to dynamic mode instead of linear gain")
+        issues.append(DYNAMIC_FALLBACK_ISSUE)
     return issues

@@ -356,6 +356,7 @@ export function episode(overrides: Partial<ProjectView> = {}): ProjectView {
     history: {
       cursor: HISTORY_GROUPS.length,
       head_id: entryId("h3"),
+      edit_head_id: entryId("h3"),
       can_undo: true,
       can_redo: false,
       groups: HISTORY_GROUPS,
@@ -380,6 +381,7 @@ export function emptyEpisode(): ProjectView {
     history: {
       cursor: 0,
       head_id: HISTORY_ROOT_ID,
+      edit_head_id: HISTORY_ROOT_ID,
       can_undo: false,
       can_redo: false,
       groups: [],
