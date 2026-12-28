@@ -68,7 +68,7 @@ In the loaded project, `transcripts.per_track[].archived_words` retains words re
 
 Cuts remove overlapping words from the active `words` list and retain them in this archive. Boundary expansion restores a word only when matching source clips cover its entire source span. Partial restoration keeps it archived. Archived words stay out of combined text, search, and export until restored. Existing cuts made before archival have no automatic word recovery; History undo can recover the original transcript snapshot.
 
-`transcripts.combined` holds time-ordered utterances for search, NL cuts, and SRT export. Exports map these to the timeline clock at write time.
+`transcripts.combined` holds time-ordered utterances for search, NL cuts, and SRT export. A caption ends where the show has more than 0.8 s between two words, such as a pause or a sting that was put in. One that is too short to read on its own still joins its neighbour. Exports map these to the timeline clock at write time.
 
 Files under `transcripts/` are **ASR and prosody caches only**. The words and the combined transcript live in `objects/`, referenced by `episode.sharecut`; no per-track or combined JSON copy is written.
 
