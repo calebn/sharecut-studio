@@ -15,7 +15,6 @@ from huggingface_hub.errors import DryRunError, OfflineModeIsEnabled
 from podcast_mcp.engines.models import registry
 from podcast_mcp.services.jobs import Job, JobManager
 from podcast_mcp.services.pipeline import bootstrap as boot
-from podcast_mcp.services.pipeline import install_failure
 from podcast_mcp.services.pipeline.install_failure import (
     InstallFailure,
     NetworkCause,
@@ -193,12 +192,27 @@ def test_nothing_of_the_exception_text_reaches_the_failure(exc: Exception) -> No
     assert all(name.isidentifier() for name in failure.chain)
 
 
-def test_the_plain_sentences_are_unchanged() -> None:
-    assert install_failure._PLAIN["network"] == (
-        "Couldn't reach the download server. Check your internet connection and try again."
-    )
-    failure = classify(CASES[0][1], label=LABEL, fix="f")
-    assert failure is not None and failure.plain == install_failure._PLAIN["network"]
+UNREACHABLE = "Couldn't reach the download server. Check your internet connection and try again."
+INSECURE = (
+    "Couldn't make a secure connection to the download server."
+    " Check this device's date and time, then try again."
+)
+SECURE_CONNECTION_CAUSES = {"tls_verify", "tls_handshake", "trust_store_missing"}
+
+
+@pytest.mark.parametrize(("exc", "cause"), [pytest.param(c[1], c[2], id=c[0]) for c in CASES])
+def test_only_a_failed_secure_connection_says_so(exc: Exception, cause: str) -> None:
+    failure = classify(exc, label=LABEL, fix="f")
+    assert failure is not None
+    assert failure.plain == (INSECURE if cause in SECURE_CONNECTION_CAUSES else UNREACHABLE)
+
+
+@pytest.mark.parametrize("cause", sorted(SECURE_CONNECTION_CAUSES | {"dns"}))
+def test_the_download_childs_cause_picks_the_sentence(cause: str) -> None:
+    child = HubChildError("network", "boom", cause=cause)
+    failure = classify(child, label=LABEL, fix="f")
+    assert failure is not None
+    assert failure.plain == (INSECURE if cause in SECURE_CONNECTION_CAUSES else UNREACHABLE)
 
 
 def test_the_nearest_cause_in_a_chain_wins() -> None:
@@ -333,7 +347,7 @@ def test_the_bootstrap_record_carries_the_cause_for_network_only(
     assert network["failure"] == {
         "kind": "network",
         "status": None,
-        "plain": install_failure._PLAIN["network"],
+        "plain": INSECURE,
         "cause": "tls_verify",
     }
     monkeypatch.setattr(boot, "model_spec", lambda _id: _spec_raising(http_404))
