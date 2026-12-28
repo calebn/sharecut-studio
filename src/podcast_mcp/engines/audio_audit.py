@@ -1,10 +1,10 @@
+"""Acoustic signal auditing, RMS caches, timeline level probes, and cleanup facade."""
+
 from __future__ import annotations
 
 import contextlib
 import logging
-import math
-from collections.abc import Callable, Collection, Hashable, Sequence
-from itertools import pairwise
+from collections.abc import Collection, Hashable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,20 +13,33 @@ import numpy as np
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import audibility_reuse
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.analysis_policy import AnalysisPolicy
-from podcast_mcp.engines.asr_timing import (
-    ANOMALOUS_WORD_DURATION_REASON,
-    word_duration_is_anomalous,
+from podcast_mcp.engines.audio_audit_audibility import (
+    _FLAGGED_STATUSES,
+    _MIN_WORD_RMS_DUR_SEC,
+    _SHORT_WORD_AUDIBILITY_MAX_SEC,
+    _SHORT_WORD_FRAME_SEC,
+    _classify_word_audibility,
+    _inaudibility_floors,
+    _measure_word_audibility,
+    _speech_voice_offsets,
+    _track_has_gate,
+    _track_levels,
+    _voice_floors,
+    _voice_offsets,
+    compute_word_audibility_map,
+    list_bleed_words,
+    list_flagged_words,
+    list_low_audibility_words,
 )
-from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.audio_audit_cleanup import (
+    _noise_gate_overreach,
+    _summarize_report,
+    analyze_cleanup,
+    analyze_gate_overreach,
+    fade_ms_for_level_jump,
+    recommend_boundary_fades,
+)
 from podcast_mcp.engines.health_diagnostics import mains_hum_stream
-from podcast_mcp.engines.lane_words import (
-    WordKey,
-    lane_transcripts,
-    lanes_transcripts,
-    transcript_word_key,
-    word_timeline_window,
-)
 from podcast_mcp.engines.level_profile import file_level_profile
 from podcast_mcp.engines.main_play import source_span_timeline_bounds
 from podcast_mcp.engines.pcm_cache import (
@@ -41,7 +54,7 @@ from podcast_mcp.engines.sparse_voice_offsets import (
 )
 from podcast_mcp.engines.timemap import lane_to_source
 from podcast_mcp.engines.ungated_audio import mono_chunks, raw_tracks_on_timeline
-from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     SPEECH_BAND,
@@ -50,15 +63,9 @@ from podcast_mcp.util.dsp import (
     rms_db,
 )
 from podcast_mcp.util.hardware import cpu_budget
-from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
-from podcast_mcp.util.progress import (
-    ProgressReporter,
-    raise_if_cancel_requested,
-    resolve_progress_task,
-)
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path, track_audio_path
 from podcast_mcp.util.workspace_paths import raise_if_released
 
@@ -68,10 +75,49 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.track_evidence import WindowPlan
     from podcast_mcp.engines.windowed_rms import TimelineWindow, WindowedTrackRmsCache
 
-# Acoustic statuses that call for transcript suppression (used both for the flagged/
-# bleed report and, via `word_targets`, for suggest-mode's suppression_recommendations).
-_FLAGGED_STATUSES = ("inaudible", "bleed")
+__all__ = [
+    "CLIPPING_MIN_PEAK_DB",
+    "CLIPPING_PEAK_LEVEL_DB",
+    "analyze_cleanup",
+    "analyze_gate_overreach",
+    "audio_identity",
+    "build_reconciliation_caches",
+    "build_track_rms_caches",
+    "clipping_indicated",
+    "compute_word_audibility_map",
+    "detect_mains_hum",
+    "fade_ms_for_level_jump",
+    "file_level_profile",
+    "has_active_chain",
+    "list_bleed_words",
+    "list_flagged_words",
+    "list_low_audibility_words",
+    "measure_timeline_rms_db",
+    "measure_window_rms_db",
+    "recommend_boundary_fades",
+    "timeline_frame_levels_db",
+    "timeline_window_samples",
+]
 
+# Silence vulture on legacy private re-exports kept for callers/tests.
+_REEXPORTS = (
+    _FLAGGED_STATUSES,
+    _MIN_WORD_RMS_DUR_SEC,
+    _SHORT_WORD_AUDIBILITY_MAX_SEC,
+    _SHORT_WORD_FRAME_SEC,
+    _classify_word_audibility,
+    _inaudibility_floors,
+    _measure_word_audibility,
+    _noise_gate_overreach,
+    _speech_voice_offsets,
+    _summarize_report,
+    _track_has_gate,
+    _track_levels,
+    _voice_floors,
+    _voice_offsets,
+    _elevate_sparse_voice_offsets,
+    lane_to_source,
+)
 
 # Peak at/above this dBFS, or a positive flat_factor, counts as clipping.
 # ``peak_count`` is occasions at the file's own peak, not digital max — do not
@@ -574,1014 +620,3 @@ def measure_timeline_rms_db(
     return _rms_for_track_at_timeline(
         project, track_id, t_start, t_end, caches=caches, floor_db=floor_db, defaults=defaults
     )
-
-
-def _classify_word_audibility(
-    own_track_id: str,
-    own_rms: float | None,
-    track_rms: dict[str, float],
-    *,
-    policy: AnalysisPolicy,
-    bleed_sources: Collection[str],
-    voice_floors: dict[str, float],
-    own_speech_level: float | None = None,
-    inaudibility_floors: dict[str, float] | None = None,
-) -> tuple[str, str | None]:
-    """The acoustic verdict for one word window.
-
-    A word is ``inaudible`` under its own track's voice floor and a mic is a bleed source
-    only while it sounds above its own (``voice_floors``, effective dBFS per track; a
-    track with no floor never judges a word inaudible).
-
-    ``bleed`` needs a louder mic *and* a measured bleed path from that mic to this one
-    (``bleed_sources``): a word quieter than another mic on a pair with no path is two
-    people talking, not a copy, and keeps its own audibility (#774). A source mic's
-    level is read at its copy lag (#1052). The levels stay in the row's
-    ``track_rms_db`` for review.
-
-    Bleed dominance uses full-band levels and floors. The inaudible verdict alone can use
-    ``own_speech_level`` and ``inaudibility_floors`` (speech-band) so low-band room
-    noise does not mask whispered speech (#1377).
-    """
-    if own_rms is None:
-        return "inaudible", None
-
-    dominant_tid = max(track_rms, key=lambda tid: track_rms.get(tid, -math.inf))
-    dominant_rms = track_rms.get(dominant_tid, -math.inf)
-
-    if dominant_tid != own_track_id and dominant_tid in bleed_sources:
-        own_val = track_rms.get(own_track_id, own_rms)
-        if dominant_rms - own_val >= policy.bleed_dominance_db and dominant_rms >= voice_floors.get(
-            dominant_tid, -math.inf
-        ):
-            return "bleed", dominant_tid
-
-    if own_rms < voice_floors.get(own_track_id, -math.inf):
-        if (
-            own_speech_level is not None
-            and inaudibility_floors is not None
-            and own_speech_level >= inaudibility_floors.get(own_track_id, -math.inf)
-        ):
-            return "audible", None
-        return "inaudible", None
-
-    return "audible", None
-
-
-def _voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) -> dict[str, float]:
-    """Fixed per-track offset (dB) onto the common voice scale (``live_reference_db``, #1495, #5629)."""
-    return {
-        tid: cache.profile.live_reference_db
-        for tid in track_ids
-        if (cache := caches.get(tid)) is not None
-    }
-
-
-def _voice_floors(
-    track_ids: Collection[str], caches: TrackRmsCacheSet, offsets: dict[str, float]
-) -> dict[str, float]:
-    return {
-        tid: cache.profile.audibility_floor_db - offsets.get(tid, 0.0)
-        for tid in track_ids
-        if (cache := caches.get(tid)) is not None
-    }
-
-
-def _speech_voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) -> dict[str, float]:
-    return {
-        tid: cache.speech_profile.live_reference_db
-        for tid in track_ids
-        if (cache := caches.get(tid)) is not None
-    }
-
-
-def _inaudibility_floors(
-    track_ids: Collection[str], caches: TrackRmsCacheSet, speech_offsets: dict[str, float]
-) -> dict[str, float]:
-    return {
-        tid: cache.speech_profile.audibility_floor_db - speech_offsets.get(tid, 0.0)
-        for tid in track_ids
-        if (cache := caches.get(tid)) is not None
-    }
-
-
-# Short words (about 40-100 ms) dilute in a span mean; read the loudest frame instead (#1594).
-_SHORT_WORD_AUDIBILITY_MAX_SEC = 0.10
-_SHORT_WORD_FRAME_SEC = 0.01
-_MIN_WORD_RMS_DUR_SEC = 0.005
-
-
-def _track_levels(
-    project: EpisodeProject,
-    track_ids: list[str],
-    t_start: float,
-    t_end: float,
-    lags: dict[str, float],
-    caches: TrackRmsCacheSet,
-    offsets: dict[str, float],
-    *,
-    word_dur: float | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, float]:
-    """Each track's level for a timeline window on the voice scale, a lagged source read later."""
-    use_peak = (
-        word_dur is not None and _MIN_WORD_RMS_DUR_SEC < word_dur <= _SHORT_WORD_AUDIBILITY_MAX_SEC
-    )
-    levels: dict[str, float] = {}
-    for tid in track_ids:
-        lag = lags.get(tid, 0.0)
-        win_start, win_end = t_start + lag, t_end + lag
-        if use_peak:
-            frame_levels = timeline_frame_levels_db(
-                project,
-                tid,
-                win_start,
-                win_end,
-                frame_sec=_SHORT_WORD_FRAME_SEC,
-                hop_sec=_SHORT_WORD_FRAME_SEC,
-                caches=caches,
-                recorded_gain=False,
-                defaults=defaults,
-            )
-            if frame_levels is not None and frame_levels.size:
-                levels[tid] = float(frame_levels.max()) - offsets.get(tid, 0.0)
-                continue
-        rms = _rms_for_track_at_timeline(
-            project, tid, win_start, win_end, caches=caches, recorded_gain=False, defaults=defaults
-        )
-        if rms is not None:
-            levels[tid] = rms - offsets.get(tid, 0.0)
-    return levels
-
-
-def compute_word_audibility_map(
-    project: EpisodeProject,
-    *,
-    track_id: str | None = None,
-    policy: AnalysisPolicy | None = None,
-    progress: ProgressReporter | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    """Per-word audibility across all dialogue tracks at each word's timeline window.
-
-    The ``inaudible`` verdict alone compares speech-band level to a speech-band floor so
-    low-band room noise does not mask whispered speech (#1377). Bleed dominance still
-    uses full-band levels and floors.
-
-    A ``bleed`` verdict needs a measured path from the louder mic into the word's own
-    (``TrackRmsCacheSet.echo_pairs``), so it needs rendered stems for both mics.
-
-    A path's source is read at its copy lag (``TrackRmsCacheSet.copy_path``): a remote
-    participant's own track can trail their voice on an in-room mic, so at 0 lag their
-    copy reads as the mic owner's word and an owner's word just after them reads as
-    theirs (#1052). The lag can only take a word the 0-lag reading leaves with its owner
-    when the word also carries the source's fine spectrum, at least the copy's
-    likeness: during crosstalk a soft own word sits under a louder peer at the lag but
-    sounds like its own speaker. Such a word keeps its 0-lag verdict, ``reason:
-    unlike_copy``. ``copy_lag_ms`` reports the lags used.
-
-    A track without a cache is read window by window from its clips, with the same
-    samples a cache serves (#1560). Voice floors and mic paths come from the caches, so a
-    set with no cache for a track cannot judge ``inaudible`` or ``bleed`` there.
-    """
-    pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    if pol.transcript_mode == "off":
-        return []
-
-    caches = caches if caches is not None else build_track_rms_caches(project, defaults=defaults)
-    if track_id is not None:
-        return _measure_word_audibility(project, track_id, pol, progress, caches, defaults)
-    return audibility_reuse.shared_rows(
-        project,
-        lanes_transcripts(project, dialogue_track_ids(project)),
-        identity=caches.audio_identity,
-        policy=pol,
-        defaults=defaults,
-        build=lambda: _measure_word_audibility(project, None, pol, progress, caches, defaults),
-    )
-
-
-def _measure_word_audibility(
-    project: EpisodeProject,
-    track_id: str | None,
-    pol: AnalysisPolicy,
-    progress: ProgressReporter | None,
-    caches: TrackRmsCacheSet,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    st = SessionTimeline(project, frozen=True)
-    out: list[dict[str, Any]] = []
-    all_tracks = dialogue_track_ids(project)
-    targets = [track_id] if track_id else all_tracks
-    offsets = _elevate_sparse_voice_offsets(
-        project,
-        st,
-        all_tracks,
-        caches,
-        _voice_offsets(all_tracks, caches),
-        pol.max_word_audibility_sec,
-    )
-    floors = _voice_floors(all_tracks, caches, offsets)
-    speech_offsets = _speech_voice_offsets(all_tracks, caches)
-    inaudibility_floors = _inaudibility_floors(all_tracks, caches, speech_offsets)
-
-    lanes = lanes_transcripts(project, targets)
-    total_words = sum(len(lane.transcript.words) for lane in lanes)
-
-    # RMS windows shorter than this cannot be measured (see TrackRmsCache.rms_db).
-    _min_rms_dur = _MIN_WORD_RMS_DUR_SEC
-
-    with resolve_progress_task(
-        "audibility",
-        "Analyzing word audibility",
-        total=total_words or None,
-        prefer_parent=False,
-        progress=progress,
-    ) as task:
-        done = 0
-
-        def _tick() -> None:
-            if done % 50 == 0 or done == total_words:
-                task.advance_to(done, total=total_words)
-
-        def _speech_if_quiet(
-            tid: str, tl_start: float, tl_end: float, own_level: float | None
-        ) -> float | None:
-            if own_level is None or own_level >= floors.get(tid, -math.inf):
-                return None
-            raw = _speech_rms_for_track_at_timeline(
-                project,
-                tid,
-                tl_start,
-                tl_end,
-                caches=caches,
-                recorded_gain=False,
-                defaults=defaults,
-            )
-            return None if raw is None else raw - speech_offsets.get(tid, 0.0)
-
-        def _unmeasured_row(
-            tid: str, tr: Any, i: int, w: Any, status: str, reason: str
-        ) -> dict[str, Any]:
-            return {
-                "track_id": tid,
-                "source_id": tr.source_id,
-                "word_index": i,
-                "text": w.text,
-                "start": w.start,
-                "end": w.end,
-                "own_rms_db": None,
-                "track_rms_db": {},
-                "audibility_status": status,
-                "dominant_track": None,
-                "suppressed": w.suppressed,
-                "reason": reason,
-            }
-
-        for lane in lanes:
-            tid, tr = lane.track_id, lane.transcript
-            paths = caches.leak_paths(tid)
-            steady_lags = {src: path.lag_sec for src, path in paths.items() if path.lag_sec}
-            segment_lags = {src: caches.lane_lag_steps(project, src) for src in steady_lags}
-            for i, w in enumerate(tr.words):
-                # Degenerate ASR timestamps (start==end) never produce an RMS window.
-                # Isolated junk → inaudible/suppress. Sandwiched between normal-duration
-                # neighbors → deferred so merge keeps glue words (e.g. "what").
-                if w.end <= w.start + _min_rms_dur:
-                    sandwiched = (
-                        i > 0
-                        and i < len(tr.words) - 1
-                        and tr.words[i - 1].end > tr.words[i - 1].start + _min_rms_dur
-                        and tr.words[i + 1].end > tr.words[i + 1].start + _min_rms_dur
-                    )
-                    out.append(
-                        _unmeasured_row(
-                            tid,
-                            tr,
-                            i,
-                            w,
-                            "deferred" if sandwiched else "inaudible",
-                            "sandwiched_zero_duration_word" if sandwiched else "zero_duration_word",
-                        )
-                    )
-                    done += 1
-                    _tick()
-                    continue
-
-                word_dur = w.end - w.start
-                if word_duration_is_anomalous(word_dur, pol.max_word_audibility_sec):
-                    # Full-span mean RMS on stretched ASR tokens is unreliable (speech +
-                    # silence + peer talk). Do not suppress from that mean.
-                    out.append(
-                        _unmeasured_row(tid, tr, i, w, "deferred", ANOMALOUS_WORD_DURATION_REASON)
-                    )
-                    done += 1
-                    _tick()
-                    continue
-
-                tl_span = word_timeline_window(st, lane, w.start, w.end)
-                if tl_span is None:
-                    done += 1
-                    _tick()
-                    continue
-                tl_start, tl_end = tl_span
-                from podcast_mcp.engines.bleed_audibility_lag import copy_lag_at_timeline
-
-                tl_mid = (tl_start + tl_end) / 2
-                lags = {
-                    src: copy_lag_at_timeline(
-                        project,
-                        caches,
-                        src,
-                        tid,
-                        tl_mid,
-                        lag_steps=segment_lags,
-                    )
-                    for src in steady_lags
-                }
-                track_rms = _track_levels(
-                    project,
-                    all_tracks,
-                    tl_start,
-                    tl_end,
-                    lags,
-                    caches,
-                    offsets,
-                    word_dur=word_dur,
-                    defaults=defaults,
-                )
-                own_rms = track_rms.get(tid)
-                own_speech = _speech_if_quiet(tid, tl_start, tl_end, own_rms)
-                status, dominant = _classify_word_audibility(
-                    tid,
-                    own_rms,
-                    track_rms,
-                    policy=pol,
-                    bleed_sources=paths,
-                    voice_floors=floors,
-                    own_speech_level=own_speech,
-                    inaudibility_floors=inaudibility_floors,
-                )
-                unlike_copy = False
-                if status == "bleed" and dominant in lags:
-                    at_zero = _track_levels(
-                        project,
-                        all_tracks,
-                        tl_start,
-                        tl_end,
-                        {},
-                        caches,
-                        offsets,
-                        word_dur=word_dur,
-                        defaults=defaults,
-                    )
-                    zero_speech = _speech_if_quiet(tid, tl_start, tl_end, at_zero.get(tid))
-                    zero = _classify_word_audibility(
-                        tid,
-                        at_zero.get(tid),
-                        at_zero,
-                        policy=pol,
-                        bleed_sources=paths,
-                        voice_floors=floors,
-                        own_speech_level=zero_speech,
-                        inaudibility_floors=inaudibility_floors,
-                    )
-                    unlike_copy = zero[0] != "bleed" and not paths[dominant].carries(
-                        caches.copy_match(dominant, tid, tl_start, tl_end, lag_sec=lags[dominant])
-                    )
-                    if unlike_copy:
-                        status, dominant = zero
-
-                entry: dict[str, Any] = {
-                    "track_id": tid,
-                    "source_id": tr.source_id,
-                    "word_index": i,
-                    "text": w.text,
-                    "start": w.start,
-                    "end": w.end,
-                    "own_rms_db": round(own_rms, 2) if own_rms is not None else None,
-                    "track_rms_db": {k: round(v, 2) for k, v in track_rms.items()},
-                    "audibility_status": status,
-                    "dominant_track": dominant,
-                    "suppressed": w.suppressed,
-                }
-                if steady_lags:
-                    entry["copy_lag_ms"] = {k: round(v * 1000) for k, v in lags.items()}
-                if status == "inaudible":
-                    entry["reason"] = "below_audibility_threshold"
-                elif status == "bleed":
-                    entry["reason"] = "cross_track_bleed"
-                elif unlike_copy:
-                    entry["reason"] = "unlike_copy"
-                out.append(entry)
-                done += 1
-                _tick()
-
-    return out
-
-
-def list_bleed_words(
-    project: EpisodeProject,
-    *,
-    track_id: str | None = None,
-    policy: AnalysisPolicy | None = None,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    return [
-        row
-        for row in compute_word_audibility_map(
-            project, track_id=track_id, policy=policy, defaults=defaults
-        )
-        if row["audibility_status"] == "bleed"
-    ]
-
-
-def list_flagged_words(
-    project: EpisodeProject,
-    *,
-    track_id: str | None = None,
-    policy: AnalysisPolicy | None = None,
-    progress: ProgressReporter | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    return [
-        row
-        for row in compute_word_audibility_map(
-            project,
-            track_id=track_id,
-            policy=policy,
-            progress=progress,
-            caches=caches,
-            defaults=defaults,
-        )
-        if row["audibility_status"] in _FLAGGED_STATUSES
-    ]
-
-
-def _track_has_gate(project: EpisodeProject, track_id: str) -> bool:
-    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
-    if not chain:
-        return False
-    return any(e.effect == "agate" for e in chain.effects)
-
-
-def list_low_audibility_words(
-    project: EpisodeProject,
-    *,
-    track_id: str | None = None,
-    progress: ProgressReporter | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    """Flag transcript words whose timeline windows are under their track's voice floor."""
-
-    caches = caches if caches is not None else build_track_rms_caches(project, defaults=defaults)
-    st = SessionTimeline(project, frozen=True)
-    out: list[dict[str, Any]] = []
-    tracks = [track_id] if track_id else dialogue_track_ids(project)
-    lanes = lanes_transcripts(project, tracks)
-    total_words = sum(len([w for w in lane.transcript.words if not w.suppressed]) for lane in lanes)
-
-    with resolve_progress_task(
-        "low-audibility",
-        "Scanning low audibility",
-        total=total_words or None,
-        prefer_parent=False,
-        progress=progress,
-    ) as task:
-        done = 0
-
-        def _tick() -> None:
-            if done % 50 == 0 or done == total_words:
-                task.advance_to(done, total=total_words)
-
-        for lane in lanes:
-            tid, tr = lane.track_id, lane.transcript
-            proc_cache = caches.get(tid)
-            floor_db: float | None = proc_cache.profile.audibility_floor_db if proc_cache else None
-            for i, w in enumerate(tr.words):
-                if w.suppressed:
-                    continue
-                word_dur = w.end - w.start
-                tl_span = word_timeline_window(st, lane, w.start, w.end)
-                rms: float | None
-                if proc_cache is not None:
-                    if tl_span is None:
-                        done += 1
-                        _tick()
-                        continue
-                    if (
-                        _MIN_WORD_RMS_DUR_SEC < word_dur <= _SHORT_WORD_AUDIBILITY_MAX_SEC
-                        and (
-                            frame_levels := timeline_frame_levels_db(
-                                project,
-                                tid,
-                                tl_span[0],
-                                tl_span[1],
-                                frame_sec=_SHORT_WORD_FRAME_SEC,
-                                hop_sec=_SHORT_WORD_FRAME_SEC,
-                                caches=caches,
-                                defaults=defaults,
-                            )
-                        )
-                        is not None
-                        and frame_levels.size
-                    ):
-                        rms = float(frame_levels.max())
-                    else:
-                        rms = proc_cache.rms_db(tl_span[0], tl_span[1])
-                else:
-                    try:
-                        path = track_audio_path(project, tid)
-                        rms = measure_window_rms_db(path, w.start, w.end)
-                        if floor_db is None:
-                            floor_db = file_level_profile(
-                                path, sample_rate=RMS_SAMPLE_RATE
-                            ).audibility_floor_db
-                    except Exception:
-                        _LOG.debug("Word RMS probe failed for %s", tid, exc_info=True)
-                        done += 1
-                        _tick()
-                        continue
-                done += 1
-                _tick()
-                if rms is None or floor_db is None or rms >= floor_db:
-                    continue
-                ctx_before = " ".join(
-                    x.text for x in tr.words[max(0, i - 3) : i] if not x.suppressed
-                )
-                ctx_after = " ".join(
-                    x.text for x in tr.words[i + 1 : min(len(tr.words), i + 4)] if not x.suppressed
-                )
-                out.append(
-                    {
-                        "track_id": tid,
-                        "source_id": tr.source_id,
-                        "word_index": i,
-                        "text": w.text,
-                        "start": w.start,
-                        "end": w.end,
-                        "rms_db": round(rms, 2),
-                        "threshold_db": round(floor_db, 2),
-                        "context_before": ctx_before,
-                        "context_after": ctx_after,
-                        "reason": "below_audibility_threshold",
-                    }
-                )
-
-    return out
-
-
-def analyze_gate_overreach(
-    project: EpisodeProject,
-    track_id: str,
-    *,
-    policy: AnalysisPolicy | None = None,
-    progress: ProgressReporter | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, Any]:
-    """Detect likely noise-gate clipping on syllable onsets/offsets."""
-    pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    return _noise_gate_overreach(
-        project, track_id, policy=pol, progress=progress, caches=caches, defaults=defaults
-    )
-
-
-def _noise_gate_overreach(
-    project: EpisodeProject,
-    track_id: str,
-    *,
-    policy: AnalysisPolicy | None = None,
-    progress: ProgressReporter | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, Any]:
-    """Detect likely gate clipping on syllable onsets/offsets."""
-    pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    if not _track_has_gate(project, track_id):
-        return {
-            "track_id": track_id,
-            "gate_present": False,
-            "risk": "none",
-            "issues": [],
-            "advice": "No noise gate on this track.",
-        }
-
-    tr = project.transcript_for_track(track_id)
-    if not tr or not tr.words:
-        return {
-            "track_id": track_id,
-            "gate_present": True,
-            "risk": "unknown",
-            "issues": [],
-            "advice": "No transcript words to analyze gate behavior.",
-        }
-
-    issues: list[dict[str, Any]] = []
-    st = SessionTimeline(project, frozen=True)
-    proc = _processed_track_path(project, track_id)
-    proc_cache = None
-    if proc is not None:
-        proc_cache = caches.get(track_id) if caches is not None else None
-        if proc_cache is None:
-            proc_cache = TrackRmsCache.from_timeline_stem(proc)
-
-    raw_path: Path | None
-    try:
-        raw_path = track_audio_path(project, track_id)
-    except Exception:
-        _LOG.debug("Raw audio path unavailable for %s", track_id, exc_info=True)
-        raw_path = None
-    raw_cache: TrackRmsCache | None = None
-    if raw_path is not None:
-        with contextlib.suppress(Exception):
-            raw_cache = TrackRmsCache.from_recording(raw_path)
-
-    candidates = [
-        (i, w) for i, w in enumerate(tr.words) if not w.suppressed and w.end - w.start >= 0.08
-    ]
-
-    with resolve_progress_task(
-        "gate-overreach",
-        f"Analyzing gate on {track_id}",
-        total=len(candidates) or None,
-        prefer_parent=False,
-        progress=progress,
-    ) as task:
-        for n, (i, w) in enumerate(candidates, start=1):
-            src_start, src_end = w.start, w.end
-            tl_span = _word_timeline_span(st, track_id, src_start, src_end)
-
-            body_start = src_start + (src_end - src_start) * 0.35
-            body_end = src_start + (src_end - src_start) * 0.65
-            onset_end = min(src_start + 0.03, body_start)
-
-            if raw_path is not None:
-                body_db = measure_window_rms_db(raw_path, body_start, body_end, cache=raw_cache)
-                onset_db = measure_window_rms_db(raw_path, src_start, onset_end, cache=raw_cache)
-            else:
-                body_db = onset_db = None
-            if body_db is None or onset_db is None:
-                if n % 50 == 0 or n == len(candidates):
-                    task.advance_to(n, total=len(candidates))
-                continue
-
-            if body_db - onset_db >= pol.gate_onset_drop_db:
-                issues.append(
-                    {
-                        "word_index": i,
-                        "text": w.text,
-                        "start": w.start,
-                        "end": w.end,
-                        "kind": "clipped_onset",
-                        "body_rms_db": round(body_db, 2),
-                        "onset_rms_db": round(onset_db, 2),
-                        "drop_db": round(body_db - onset_db, 2),
-                    }
-                )
-
-            if proc_cache is not None and tl_span is not None:
-                tl_start, tl_end = tl_span
-                tl_onset = proc_cache.rms_db(tl_start, min(tl_start + 0.03, tl_end))
-                tl_body = proc_cache.rms_db(
-                    tl_start + (tl_end - tl_start) * 0.35,
-                    tl_start + (tl_end - tl_start) * 0.65,
-                )
-                if (
-                    tl_onset is not None
-                    and tl_body is not None
-                    and tl_body - tl_onset >= pol.gate_onset_drop_db + 3
-                ):
-                    issues.append(
-                        {
-                            "word_index": i,
-                            "text": w.text,
-                            "start": w.start,
-                            "end": w.end,
-                            "kind": "processed_onset_chop",
-                            "body_rms_db": round(tl_body, 2),
-                            "onset_rms_db": round(tl_onset, 2),
-                        }
-                    )
-
-            if n % 50 == 0 or n == len(candidates):
-                task.advance_to(n, total=len(candidates))
-
-    risk = "none"
-    if len(issues) >= 5:
-        risk = "high"
-    elif issues:
-        risk = "moderate"
-
-    advice = "Gate settings look acceptable for analyzed words."
-    if risk == "high":
-        advice = (
-            "Lower gate threshold, increase hold (80-120 ms) and release (200-400 ms); "
-            "audition with play --source processed:<track>."
-        )
-    elif risk == "moderate":
-        advice = "Review flagged words; consider slightly longer hold/release."
-
-    return {
-        "track_id": track_id,
-        "gate_present": True,
-        "risk": risk,
-        "issue_count": len(issues),
-        "issues": issues[:30],
-        "advice": advice,
-    }
-
-
-def fade_ms_for_level_jump(jump_db: float, policy: AnalysisPolicy | None = None) -> int:
-    """Scale boundary fade length with measured level jump (same idea as cut fades)."""
-    pol = policy or AnalysisPolicy()
-    base = int(pol.recommended_fade_ms)
-    if jump_db < float(pol.boundary_jump_db):
-        return base
-    # ~2 ms per dB of jump, floored at recommended_fade_ms, capped for dialogue.
-    return max(base, min(int(pol.harsh_fade_max_ms), int(jump_db * 2)))
-
-
-def recommend_boundary_fades(
-    project: EpisodeProject,
-    *,
-    policy: AnalysisPolicy | None = None,
-    track_id: str | None = None,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> list[dict[str, Any]]:
-    """Recommend clip fades where joins have large level jumps or no fades."""
-    # Deferred: engines/clips_ops.py sits behind the edits package __init__, which
-    # imports edits/cut_quality.py, which imports back from this module -- a
-    # module-level import here would make that a real circular import depending
-    # on which module a process happens to touch first. Deferring it until this
-    # function actually runs sidesteps the cycle: by then audio_audit has already
-    # finished initializing.
-    from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track
-
-    pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    recs: list[dict[str, Any]] = []
-    tracks = [track_id] if track_id else dialogue_track_ids(project)
-
-    for tid in tracks:
-        clips = clips_for_track(project, tid)
-        if len(clips) < 2:
-            continue
-        proc = _processed_track_path(project, tid)
-        audio_path = proc
-        use_timeline = proc is not None
-        track = project.track_by_id(tid)
-
-        # One join-audio source per track (the processed stem, or else the track's
-        # raw media) -- decode it once instead of spawning an ffmpeg subprocess per
-        # clip join below. A join in a clip that plays another recording reads that
-        # recording without the cache. Falls back to per-call reads if decoding fails.
-        join_cache: TrackRmsCache | None = None
-        if use_timeline and caches is not None:
-            join_cache = caches.get(tid)
-        if join_cache is None and (use_timeline or (track is not None and track.media is not None)):
-            with contextlib.suppress(Exception):
-                join_cache = (
-                    TrackRmsCache.from_timeline_stem(audio_path)
-                    if use_timeline and audio_path
-                    else TrackRmsCache.from_recording(track_audio_path(project, tid))
-                )
-
-        to_source = lane_to_source(project, tid)
-        for left, right in pairwise(clips):
-            if not clips_abut(left, right):
-                gap = right.timeline_start - left.timeline_end
-                recs.append(
-                    {
-                        "track_id": tid,
-                        "clip_id": right.id,
-                        "timeline_time": right.timeline_start,
-                        "kind": "gap_between_clips",
-                        "gap_sec": round(gap, 3),
-                        "recommended_fade_in_ms": pol.recommended_fade_ms,
-                        "recommended_fade_out_ms": pol.recommended_fade_ms,
-                        "reason": "Timeline gap between clips; fade to silence or fill room tone.",
-                    }
-                )
-                continue
-
-            needs_fade = left.fade_out_ms < pol.min_fade_ms or right.fade_in_ms < pol.min_fade_ms
-            pre: float | None = None
-            post: float | None = None
-            if use_timeline and audio_path:
-                t_join = left.timeline_end
-                pre = measure_window_rms_db(
-                    audio_path, max(0.0, t_join - 0.05), t_join, cache=join_cache
-                )
-                post = measure_window_rms_db(
-                    audio_path, t_join, min(t_join + 0.05, t_join + 0.1), cache=join_cache
-                )
-            else:
-                if track:
-                    raw_pair: tuple[Path, float, Path, float] | None = None
-                    try:
-                        raw_pair = (
-                            *to_source(left.timeline_end, end=True),
-                            *to_source(right.timeline_start),
-                        )
-                    except Exception:
-                        _LOG.debug(
-                            "Timeline-to-source mapping failed for %s at %.3f",
-                            tid,
-                            left.timeline_end,
-                            exc_info=True,
-                        )
-                    if raw_pair:
-                        lp, ls, rp, rs = raw_pair
-                        raw = track_audio_path(project, tid) if track.media is not None else None
-                        c_l = join_cache if raw and same_recording(lp, raw) else None
-                        c_r = join_cache if raw and same_recording(rp, raw) else None
-                        pre = measure_window_rms_db(lp, max(0.0, ls - 0.05), ls, cache=c_l)
-                        post = measure_window_rms_db(rp, rs, rs + 0.05, cache=c_r)
-
-            jump = 0.0
-            if pre is not None and post is not None:
-                jump = abs(post - pre)
-
-            harsh = jump >= pol.boundary_jump_db
-
-            if not needs_fade and not harsh:
-                continue
-
-            reason_parts = []
-            if harsh:
-                reason_parts.append(f"level jump ~{jump:.1f} dB at join")
-            if needs_fade:
-                reason_parts.append("missing boundary fades")
-            fade_ms = fade_ms_for_level_jump(jump, pol) if harsh else int(pol.recommended_fade_ms)
-            recs.append(
-                {
-                    "track_id": tid,
-                    "clip_id": right.id,
-                    "left_clip_id": left.id,
-                    "timeline_time": left.timeline_end,
-                    "kind": "harsh_join",
-                    "level_jump_db": round(jump, 2) if harsh else None,
-                    "recommended_fade_in_ms": fade_ms,
-                    "recommended_fade_out_ms": fade_ms,
-                    "current_fade_in_ms": right.fade_in_ms,
-                    "current_fade_out_ms": left.fade_out_ms,
-                    "reason": "; ".join(reason_parts),
-                }
-            )
-
-    return recs
-
-
-def analyze_cleanup(
-    project: EpisodeProject,
-    *,
-    track_id: str | None = None,
-    policy: AnalysisPolicy | None = None,
-    progress: ProgressReporter | None = None,
-    cancel_check: Callable[[], bool] | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, Any]:
-    """Full cleanup analysis report for one or all dialogue tracks.
-
-    ``cancel_check`` is polled before each track; true raises ``CancelledProgress``.
-    """
-
-    pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    tracks = [track_id] if track_id else dialogue_track_ids(project)
-    caches = build_track_rms_caches(project, defaults=defaults)
-    per_track: list[dict[str, Any]] = []
-
-    raise_if_cancel_requested(cancel_check, "Cleanup analysis cancelled")
-    flagged_by_track: dict[str, list[dict[str, Any]]] = {}
-    targets: dict[WordKey, dict[str, Any]] = {}
-    if pol.transcript_mode != "off":
-        # Whole project, not just `tracks`: a text-match loser's winner may sit on a
-        # track outside this report's scope, and `word_targets` judges every pair
-        # regardless of scope (#805, #806). Computed once and reused below instead of
-        # a second per-track acoustic pass.
-        audibility_map = compute_word_audibility_map(
-            project, policy=pol, progress=None, caches=caches, defaults=defaults
-        )
-        for row in audibility_map:
-            if row["audibility_status"] in _FLAGGED_STATUSES:
-                flagged_by_track.setdefault(row["track_id"], []).append(row)
-
-        from podcast_mcp.engines.transcript_reconcile import word_targets
-
-        targets = word_targets(
-            project, policy=pol, audibility_map=audibility_map, caches=caches, defaults=defaults
-        )
-
-    with resolve_progress_task(
-        "analyze-cleanup",
-        "Running cleanup analysis",
-        total=len(tracks) or None,
-        prefer_parent=True,
-        progress=progress,
-    ) as task:
-        for tid in tracks:
-            raise_if_cancel_requested(cancel_check, "Cleanup analysis cancelled")
-            track = project.track_by_id(tid)
-            if not track or track.role != TrackRole.DIALOGUE:
-                task.advance(1, total=len(tracks), message=f"track {tid}")
-                continue
-            gate = analyze_gate_overreach(
-                project, tid, policy=pol, progress=None, caches=caches, defaults=defaults
-            )
-            low_aud = list_low_audibility_words(
-                project, track_id=tid, progress=None, caches=caches, defaults=defaults
-            )
-            flagged = flagged_by_track.get(tid, [])
-            bleed = [f for f in flagged if f["audibility_status"] == "bleed"]
-            lanes = lane_transcripts(project, tid)
-            total_words = sum(len(lane.transcript.words) for lane in lanes)
-            bleed_ratio = round(len(bleed) / total_words, 3) if total_words else None
-            fades = recommend_boundary_fades(
-                project, policy=pol, track_id=tid, caches=caches, defaults=defaults
-            )
-            chain = next((c for c in project.processing_chains if c.track_id == tid), None)
-            effects = [e.effect for e in chain.effects] if chain else []
-
-            proc_path = _processed_track_path(project, tid)
-            health: dict[str, Any] | None = None
-            if proc_path is not None:
-                stats: dict[str, Any] = dict(FFmpegEngine.astats(proc_path))
-                stats["hum"] = detect_mains_hum(proc_path)
-                voice = file_level_profile(proc_path).voice_db
-                stats["voice_db"] = round(voice, 2) if math.isfinite(voice) else None
-                health = stats
-
-            track_row: dict[str, Any] = {
-                "track_id": tid,
-                "effects": effects,
-                "health": health,
-                "gate_analysis": gate,
-                "low_audibility_count": len(low_aud),
-                "low_audibility_sample": low_aud[:10],
-                "flagged_count": len(flagged),
-                "bleed_count": len(bleed),
-                "bleed_ratio": bleed_ratio,
-                "flagged_sample": flagged[:10],
-                "fade_recommendations": fades,
-            }
-            if bleed_ratio is not None and bleed_ratio >= pol.bleed_ratio_warn_threshold:
-                track_row["high_bleed_warning"] = (
-                    f"{bleed_ratio:.0%} of words are cross-track bleed - this looks like a "
-                    "multi-mic bleed session, not isolated crosstalk. Transcript suppression "
-                    "alone won't remove it from the audio; see podcast-mute-bleed to gate "
-                    "stems, and check mic gain staging/placement for future recordings."
-                )
-            if pol.transcript_mode == "suggest" and lanes:
-                recs = [
-                    {"track_id": tid, "source_id": lane.transcript.source_id, "word_index": i}
-                    for lane in lanes
-                    for i, w in enumerate(lane.transcript.words)
-                    if not (w.ignored or w.audibility_locked or w.suppressed)
-                    and (target := targets.get(transcript_word_key(lane.transcript, i))) is not None
-                    and target["audibility_status"] in _FLAGGED_STATUSES
-                ]
-                if recs:
-                    track_row["suppression_recommendations"] = recs
-            per_track.append(track_row)
-            task.advance(1, total=len(tracks), message=f"track {tid}")
-
-    from podcast_mcp.engines.reconciliation_state import reconciliation_status
-
-    return {
-        "tracks": per_track,
-        "policy": {
-            "bleed_dominance_db": pol.bleed_dominance_db,
-            "bleed_ratio_warn_threshold": pol.bleed_ratio_warn_threshold,
-            "ml_backend": pol.ml_backend,
-            "transcript_mode": pol.transcript_mode,
-            "reconcile_on_render": pol.reconcile_on_render,
-        },
-        "reconciliation": reconciliation_status(project, defaults=defaults),
-        "summary": _summarize_report(per_track),
-    }
-
-
-def _summarize_report(per_track: list[dict[str, Any]]) -> str:
-    if not per_track:
-        return "No dialogue tracks to analyze."
-    parts: list[str] = []
-    for row in per_track:
-        tid = row["track_id"]
-        gate = row["gate_analysis"]
-        if gate.get("risk") in ("moderate", "high"):
-            parts.append(f"{tid}: gate risk {gate['risk']}")
-        if row["low_audibility_count"]:
-            parts.append(f"{tid}: {row['low_audibility_count']} low-audibility words")
-        if row.get("flagged_count"):
-            parts.append(f"{tid}: {row['flagged_count']} flagged words")
-        if row.get("bleed_count"):
-            parts.append(f"{tid}: {row['bleed_count']} bleed words")
-        if row.get("high_bleed_warning"):
-            parts.append(f"{tid}: HIGH BLEED ({row['bleed_ratio']:.0%} of words)")
-        if row["fade_recommendations"]:
-            parts.append(f"{tid}: {len(row['fade_recommendations'])} boundary fade suggestions")
-    return "; ".join(parts) if parts else "No significant cleanup issues detected."
