@@ -78,6 +78,17 @@ def refuse_agent_export_args(ws: ProjectWorkspace, formats: list[dict[str, Any]]
         refuse_agent_extra_args(run_defaults_for(ws.path) if formats is None else asked)
 
 
+def _refuse_new_extra_args(merged: Mapping[str, Any], current: Mapping[str, Any]) -> None:
+    if _extra_args(merged) != _extra_args(current):
+        refuse_agent_extra_args(merged)
+
+
+def refuse_agent_staged_extra_args(ws: ProjectWorkspace, overrides: Mapping[str, Any]) -> None:
+    """Refuse an agent ``extra_args`` it would leave staged for the host's next export."""
+    if must_ask(Effect.ANY_FILE):
+        _refuse_new_extra_args(merge_pipeline_config(overrides), run_defaults_for(ws.path))
+
+
 def held_agent_config(
     overrides: Mapping[str, Any], current: Mapping[str, Any]
 ) -> Mapping[str, Any]:
@@ -86,8 +97,7 @@ def held_agent_config(
     Refuses an override that would change one of them; repeating the current value is fine.
     """
     merged = dict(merge_pipeline_config(overrides))
-    if _extra_args(merged) != _extra_args(current):
-        refuse_agent_extra_args(merged)
+    _refuse_new_extra_args(merged, current)
     given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
         raise _refuse(

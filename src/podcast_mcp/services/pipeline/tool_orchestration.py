@@ -27,6 +27,7 @@ from podcast_mcp.services.pipeline.agent_limits import (
     held_agent_run_config,
     held_agent_skip_steps,
     refuse_agent_export_args,
+    refuse_agent_staged_extra_args,
     refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
@@ -194,6 +195,7 @@ def prepare_agent_run_configs(
 
     staged: Mapping[str, Any] | None = None
     if request.config is not None:
+        refuse_agent_staged_extra_args(ws, request.config)
         staged = dict(
             held_agent_config(request.config, run_defaults_for(ws.path))
             if held
@@ -469,6 +471,8 @@ def update_working_pipeline_config(
     staged_config = dict(config) if config is not None else None
     if reset and must_ask(Effect.STAGED_SETTINGS):
         refuse_held_agent_run_settings(unattended=None, reset=True)
+    if config is not None:
+        refuse_agent_staged_extra_args(ws, config)
     if agent_is_held(ws.project):
         refuse_held_agent_run_settings(unattended=unattended)
         current = run_defaults_for(ws.path)

@@ -43,7 +43,7 @@ from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import video_render
-from podcast_mcp.services.pipeline import held_export, held_export_run_files
+from podcast_mcp.services.pipeline import config_store, held_export, held_export_run_files
 from podcast_mcp.services.pipeline import service as pipeline_service
 from polling import wait_for
 from ripple_helpers import ripple_cut
@@ -428,10 +428,8 @@ def _writes_outside(path: Path) -> tuple[Path, list[dict[str, Any]]]:
     return victim, [{"ext": "wav", "codec": "pcm_s16le", "extra_args": [str(victim)]}]
 
 
-async def _stage_while_off(path: Path, formats: list[dict[str, Any]]) -> None:
-    _review(path, "off")
-    await _ok(path, "pipeline_set_config_tool", config={"export": {"formats": formats}})
-    _review(path, "required")
+def _host_stages(path: Path, formats: list[dict[str, Any]]) -> None:
+    config_store().put(path, config={"export": {"formats": formats}})
 
 
 async def _assert_refused(path: Path, victim: Path, tool: str, **arguments: Any) -> None:
@@ -477,14 +475,14 @@ async def test_staged_extra_args_do_not_run_for_an_assistant(
     project: Path, tool: str, arguments: dict[str, Any]
 ) -> None:
     victim, formats = _writes_outside(project)
-    await _stage_while_off(project, formats)
+    _host_stages(project, formats)
 
     await _assert_refused(project, victim, tool, **arguments)
 
 
 async def test_an_assistants_own_formats_run_past_staged_extra_args(project: Path) -> None:
     victim, formats = _writes_outside(project)
-    await _stage_while_off(project, formats)
+    _host_stages(project, formats)
 
     await _ok(project, "export_audio_tool", formats=[{"ext": "mp3"}])
 
