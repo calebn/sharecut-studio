@@ -12,7 +12,8 @@ import {
 } from "../commands/envelopes";
 import { useDawStore } from "../state/dawStore";
 import type { EnvelopeChange } from "../system/Envelope";
-import { dbToGain, gainToDb } from "../system/envelopeMath";
+import { dbToGain, gainToDb, pointBounds } from "../system/envelopeMath";
+import { round3 } from "../system/rulerMath";
 import type { AutomationPoint } from "../types/project";
 import { findVolumeEnvelope } from "../utils/envelopes";
 import { editFor, type PointPreview, selectedPointId } from "./envelopePoints";
@@ -73,6 +74,8 @@ export function useEnvelopeEdits(
   const previewRef = useRef<PointPreview | null>(null);
   const dragging = useRef(false);
   const last = useRef<EnvelopeChange | null>(null);
+  /** Where the point was when the gesture began: someone else's cut may move it meanwhile. */
+  const began = useRef<number | null>(null);
   const release = useRef<(() => void) | null>(null);
   const saved = useRef<{
     stored: readonly AutomationPoint[];
@@ -181,7 +184,7 @@ export function useEnvelopeEdits(
   );
 
   const onDragStart = useCallback(
-    (_id: string) => {
+    (id: string) => {
       if (readOnly) return false;
       if (envelopeSaveInFlight(trackId)) {
         useDawStore.getState().announceStatus(SAVING, { tone: "error" });
@@ -190,6 +193,7 @@ export function useEnvelopeEdits(
       if (previewRef.current || saved.current) return false;
       dragging.current = true;
       last.current = null;
+      began.current = liveStored(trackId, id)?.time ?? null;
       release.current = hold?.() ?? null;
       return true;
     },
@@ -210,6 +214,7 @@ export function useEnvelopeEdits(
           ? previewRef.current
           : startOf(trackId, id);
       if (!from) return false;
+      if (from !== previewRef.current) began.current = from.time;
       setPreview({
         id,
         time: change.timeSeconds ?? from.time,
@@ -222,9 +227,10 @@ export function useEnvelopeEdits(
   const onDragEnd = useCallback(
     (id: string, committed: boolean) => {
       dragging.current = false;
-      const change = last.current;
-      last.current = null;
       const point = liveStored(trackId, id);
+      const change =
+        last.current && carried(trackId, last.current, began.current, point);
+      last.current = null;
       const edit = committed && change && point ? editFor(change, point) : null;
       if (!point) {
         drop();
@@ -253,7 +259,15 @@ export function useEnvelopeEdits(
       if (!p || p.id !== id || saved.current) return;
       const point = liveStored(trackId, id);
       const edit = point
-        ? editFor({ timeSeconds: p.time, db: p.db }, point)
+        ? editFor(
+            carried(
+              trackId,
+              { timeSeconds: p.time, db: p.db },
+              began.current,
+              point,
+            ),
+            point,
+          )
         : null;
       if (!edit) {
         drop();
@@ -306,6 +320,33 @@ export function useEnvelopeEdits(
     onNudgeEnd,
     onRemove,
     onAdd,
+  };
+}
+
+/** `change` as far from the point as it was made, wherever the point is now, short of its neighbours. */
+function carried(
+  trackId: string,
+  change: EnvelopeChange,
+  began: number | null,
+  point: AutomationPoint | undefined,
+): EnvelopeChange {
+  if (change.timeSeconds === undefined || began === null || !point)
+    return change;
+  if (change.timeSeconds === began)
+    return { ...change, timeSeconds: point.time };
+  const project = useDawStore.getState().project;
+  const points = [
+    ...(findVolumeEnvelope(project?.envelopes, trackId)?.points ?? []),
+  ].sort((a, b) => a.time - b.time);
+  const [min, max] = pointBounds(
+    points.map((p) => ({ id: p.id, time: p.time, db: 0 })),
+    points.findIndex((p) => p.id === point.id),
+    project?.timeline_duration_sec ?? 0,
+  );
+  const time = change.timeSeconds + point.time - began;
+  return {
+    ...change,
+    timeSeconds: round3(Math.min(max, Math.max(min, time))),
   };
 }
 
