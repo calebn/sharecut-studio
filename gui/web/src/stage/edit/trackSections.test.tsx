@@ -554,6 +554,27 @@ describe("track content", () => {
     ).toBeVisible();
     expect(screen.queryByText(/^Balance/)).toBeNull();
   });
+  it.each<[TrackView["missing_cleaned_files"], string]>([
+    [
+      ["debleed"],
+      "Plays the raw recording, because its bleed removal file is missing. Run Prepare to make it again.",
+    ],
+    [
+      ["debleed", "gate_fill"],
+      "Plays the raw recording, because its bleed removal and gap fill files are missing. Run Prepare to make them again.",
+    ],
+    [
+      ["gate_fill"],
+      "Plays without its gap fill, because that file is missing. Run Prepare to make it again.",
+    ],
+  ])("says what a track plays without %s", (missing, text) => {
+    const track: TrackView = { ...hostTrack, missing_cleaned_files: missing };
+    const view = open(track);
+    expect(screen.getByText(text)).toBeVisible();
+    view.unmount();
+    open(track, [], "view");
+    expect(screen.queryByText(text)).toBeNull();
+  });
   it("tells a read-only guest a saved mute cannot be undone", () => {
     open({ ...hostTrack, muted: true }, [], "view");
     const reason = screen.getByText(SAVED_MUTE_READ_ONLY_NOTE);

@@ -41,7 +41,7 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import freed_sound_paths, project_basis
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
-from podcast_mcp.util.tracks import track_has_audio
+from podcast_mcp.util.tracks import missing_cleaned_files, track_has_audio
 
 __all__ = ["build_project_view", "dump_project_projection"]
 
@@ -181,6 +181,7 @@ def build_track_views(
                 speaker_split_id=split.id if split else None,
                 speaker_audio_sec=split_lane_audio_sec(project, track, split) if split else None,
                 room_tone_kind=_room_tone_kind(track),
+                missing_cleaned_files=missing_cleaned_files(project, track),
             )
         )
     return track_views

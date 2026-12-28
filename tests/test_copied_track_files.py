@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.pipeline_restorers import apply_and_archive_debleed
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.gate_fill import current_gate_fill_path, fill_gate_holes
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
+from podcast_mcp.gui.assembler import build_track_views
+from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.pipeline.steps import write_export_qc
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, load_project, save_project, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import AnalysisService
+from podcast_mcp.services.document import AnalysisService, EditService
+from podcast_mcp.util.tracks import missing_cleaned_files
 from test_debleed_pipeline import _make_lab_bleed_workspace
 from test_gate_fill import _defaults, _gated_track, _project
 
@@ -28,9 +34,7 @@ def _rendered(project_file: Path, track_id: str) -> bytes:
 
 def test_a_copy_keeps_its_bleed_removal(tmp_path: Path) -> None:
     source = _make_lab_bleed_workspace(tmp_path)
-    with write_grant(WriteGrantKind.DISPATCHER):
-        rows = AnalysisService(ProjectWorkspace.open(source)).debleed_tracks()["tracks"]
-    track_id = next(row["track_id"] for row in rows if row["status"] == "applied")
+    track_id = _debleed(ProjectWorkspace.open(source))
 
     copy = copy_relocated_workspace(source, tmp_path / "copy", name="Copy")
     project = load_project(copy)
@@ -50,6 +54,59 @@ def test_a_copy_keeps_the_filled_gaps_of_a_gated_guest(tmp_path: Path) -> None:
     path = current_gate_fill_path(copied, copied.track_by_id("guest"))
     assert path is not None and path.is_relative_to(copy.parent)
     assert _rendered(copy, "guest") == _rendered(source, "guest")
+
+
+def _debleed(ws: ProjectWorkspace) -> str:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        rows = AnalysisService(ws).debleed_tracks()["tracks"]
+    return next(row["track_id"] for row in rows if row["span_count"])
+
+
+def test_a_missing_file_is_told_until_it_is_made_again(tmp_path: Path) -> None:
+    ws = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path))
+    track_id = _debleed(ws)
+
+    def told() -> tuple[list[str], list[str]]:
+        view = next(view for view in build_track_views(ws) if view.id == track_id)
+        told = write_export_qc(ws.project, defaults=load_defaults())["warnings"]
+        return view.missing_cleaned_files, [text for text in told if "file is missing" in text]
+
+    assert told() == ([], [])
+    shutil.rmtree(ws.path.parent / "artifacts" / "debleed")
+    names, warnings = told()
+    assert names == ["debleed"]
+    assert len(warnings) == 1 and "bleed removal" in warnings[0]
+    music = ws.project.track_by_id(track_id).model_copy(update={"role": TrackRole.MUSIC})
+    assert missing_cleaned_files(ws.project, music) == []
+
+    _debleed(ws)
+    assert told() == ([], [])
+
+
+def test_going_back_to_a_file_that_a_copy_lacks_is_refused(tmp_path: Path) -> None:
+    ws = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path))
+    track_id = _debleed(ws)
+    first = ws.project.track_by_id(track_id).debleed
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before", "after", lambda project: _another_run(project, track_id))
+    (record,) = ws.project.editorial.edit_log[-1:]
+
+    copy = ProjectWorkspace.open(copy_relocated_workspace(ws.path, tmp_path / "copy", name="Copy"))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        refused = EditService(copy).revert_applied([record.id])
+        assert [row["code"] for row in refused["conflicts"]] == ["cleaned_file_missing"]
+        assert EditService(ws).revert_applied([record.id])["conflicts"] == []
+    assert ws.project.track_by_id(track_id).debleed == first
+
+
+def _another_run(project: EpisodeProject, track_id: str) -> None:
+    track = project.track_by_id(track_id)
+    earlier = track.debleed
+    path = project.workspace_path() / earlier.path
+    shutil.copyfile(path, path.with_name("later.wav"))
+    later = earlier.model_copy(update={"path": f"{Path(earlier.path).parent.as_posix()}/later.wav"})
+    track.debleed = later
+    apply_and_archive_debleed(project, [(track, earlier, later)])
 
 
 @pytest.mark.parametrize("stored", ["../secret.wav", "artifacts/../../secret.wav", "{abs}"])

@@ -7,6 +7,15 @@ import {
   trackOutputGainDb,
 } from "../../utils/audio";
 
+function withoutCleanedFiles(missing: TrackView["missing_cleaned_files"]) {
+  const gaps = missing?.includes("gate_fill");
+  if (missing?.includes("debleed"))
+    return `Plays the raw recording, because its bleed removal ${gaps ? "and gap fill files are" : "file is"} missing. Run Prepare to make ${gaps ? "them" : "it"} again.`;
+  return gaps
+    ? "Plays without its gap fill, because that file is missing. Run Prepare to make it again."
+    : null;
+}
+
 export function TrackLevelNote({
   track,
   editable,
@@ -18,6 +27,7 @@ export function TrackLevelNote({
 }) {
   const envelopeDb = useVolumeEnvelopeDb(track.id);
   const fader = trackFaderDb(track);
+  const cleanedNote = withoutCleanedFiles(track.missing_cleaned_files);
   const balance = track.role === "dialogue" ? track : null;
   return (
     <>
@@ -32,6 +42,9 @@ export function TrackLevelNote({
           ? ""
           : ` with the volume envelope at ${formatGainDb(envelopeDb)} at the playhead`}
       </p>
+      {editable && cleanedNote ? (
+        <p className="sys-inspector-note">{cleanedNote}</p>
+      ) : null}
       {!editable && track.muted ? (
         <p className="sys-inspector-note" id={muteNoteId}>
           {SAVED_MUTE_READ_ONLY_NOTE}

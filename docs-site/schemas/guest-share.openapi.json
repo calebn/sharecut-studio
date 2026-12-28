@@ -28233,6 +28233,17 @@
             ],
             "title": "Media Path"
           },
+          "missing_cleaned_files": {
+            "items": {
+              "enum": [
+                "debleed",
+                "gate_fill"
+              ],
+              "type": "string"
+            },
+            "title": "Missing Cleaned Files",
+            "type": "array"
+          },
           "muted": {
             "default": false,
             "title": "Muted",
