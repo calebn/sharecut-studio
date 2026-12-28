@@ -358,7 +358,7 @@ podcast play --project ./my_episode/episode.sharecut \
 | `--analysis-duration` | `90` | Window length (sec) |
 | `--sweep-min` / `--sweep-max` / `--sweep-step` | `0` / `240` / `5` | Guest `session_start_in_file_sec` candidates |
 | `--waveform-top` | `3` | PNG stacks for top N candidates |
-| `--diag-dir` | workspace `artifacts/alignment` | Output directory for PNGs |
+| `--diag-dir` | workspace `artifacts/alignment` | Output directory for PNGs. A coding agent may name only a new or empty one, here, in `ingest verify` and in the MCP tools' `diag_dir` |
 
 Suggest sweeps **each** non-reference guest independently. Cost is O(guests × sweep). Narrow `--sweep-max` / `--sweep-step` for interactive packs.
 

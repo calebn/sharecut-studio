@@ -13,7 +13,8 @@ from podcast_mcp.services.document_sync import submit_host_command_result
 def episode_create(workspace_dir: str, name: str = "episode") -> str:
     """Create a new episode project in a workspace folder and return its path.
 
-    ``workspace_dir`` must be a full path (``~`` is allowed); a relative one is refused.
+    ``workspace_dir`` must be a full path (``~`` is allowed); a relative one is refused. So is a
+    folder that still holds another episode's ``history/`` or ``artifacts/session/``.
     """
     ws = ProjectWorkspace.create_new(resolve_workspace_dir(workspace_dir), name=name)
     return str(ws.path)

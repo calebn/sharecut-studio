@@ -5,6 +5,8 @@ from pathlib import Path
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PlayRequest, PlayService
 from podcast_mcp.services.media import (
@@ -16,6 +18,19 @@ from podcast_mcp.services.media import (
     suggest_result_to_dict,
     verify_result_to_dict,
 )
+from podcast_mcp.util.atomic_file import folder_in_use
+from podcast_mcp.util.coded_error import CodedPermissionError
+
+
+def _refuse_used_diag_dir(diag_dir: str | None) -> None:
+    """The waveform file names are fixed, so an assistant draws only into a new or empty folder."""
+    if diag_dir and must_ask(Effect.REPLACE_FILE) and folder_in_use(Path(diag_dir)):
+        raise CodedPermissionError(
+            f"{diag_dir} is not a new or empty folder, and an assistant draws no waveforms there: "
+            "a picture could replace a file, and Undo does not bring the old one back. "
+            "Nothing was changed. Name a new or empty folder, or leave diag_dir out.",
+            code="actor_not_permitted",
+        )
 
 
 def ingest_import_folder_tool(
@@ -50,7 +65,12 @@ def ingest_suggest_alignment_tool(
     waveform_top_n: int = 3,
     diag_dir: str | None = None,
 ) -> str:
-    """Propose session_start offsets for multitrack ingest before consolidate."""
+    """Propose session_start offsets for multitrack ingest before consolidate.
+
+    It draws waveform PNGs. Leave ``diag_dir`` out to use the episode's ``artifacts/alignment``;
+    a named folder has to be new or empty.
+    """
+    _refuse_used_diag_dir(diag_dir)
     manifest = IngestManifest.load(Path(manifest_path))
     result = suggest_alignment_for_manifest(
         manifest,
@@ -73,7 +93,13 @@ def ingest_verify_alignment_tool(
     write_waveforms: bool = True,
     diag_dir: str | None = None,
 ) -> str:
-    """Audit consolidated dialogue tracks with VAD overlap on a timeline window."""
+    """Audit consolidated dialogue tracks with VAD overlap on a timeline window.
+
+    Leave ``diag_dir`` out to draw the waveforms in ``artifacts/alignment``; a named folder has
+    to be new or empty.
+    """
+    if write_waveforms:
+        _refuse_used_diag_dir(diag_dir)
     ws = ProjectWorkspace.open(project_path)
     result = IngestService(ws).verify_alignment(
         window_start_sec=window_start_sec,
