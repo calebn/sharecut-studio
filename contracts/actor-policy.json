@@ -1,5 +1,5 @@
 {
-  "agent_review_off": "hold, hold_if and propose read as allow; allow and refuse unchanged; a command with an agent_off rule reads as that rule",
+  "agent_review_off": "hold, hold_if and propose read as allow; allow and refuse unchanged; a command with an agent_off rule reads as that rule; a command with loses reads as hold",
   "commands": {
     "AcceptSessionSuggestion": {
       "agent": {
@@ -103,10 +103,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -118,7 +115,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -501,10 +498,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "reviewer_approval",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -516,7 +510,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -767,6 +761,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "replace_file",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -778,7 +773,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -786,6 +781,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "replace_file",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -797,7 +793,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -805,6 +801,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "replace_file",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -816,7 +813,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -824,6 +821,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "replace_file",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -835,7 +833,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -843,6 +841,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "replace_file",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -854,7 +853,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -1436,10 +1435,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -1451,7 +1447,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -1796,10 +1792,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "links_play",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -1811,7 +1804,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -2105,10 +2098,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -2120,7 +2110,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -2394,10 +2384,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -2409,7 +2396,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -2689,10 +2676,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -2704,7 +2688,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },
@@ -2788,6 +2772,10 @@
     "TransferOriginals": {
       "agent": {
         "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "copies or fetches; deletes and overwrites nothing",
+        "rule": "allow"
       },
       "verdicts": {
         "guest_commenter": "refuse",
@@ -3073,6 +3061,7 @@
       "agent": {
         "rule": "hold"
       },
+      "loses": "feed",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -3084,7 +3073,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     }

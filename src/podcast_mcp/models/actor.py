@@ -11,6 +11,7 @@ from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.models.episode import EpisodeProject
+    from podcast_mcp.models.irreversible import Effect
 
 HOST_AUTHOR = "host"
 AGENT_AUTHOR: Literal["agent"] = "agent"
@@ -123,6 +124,11 @@ def writer_label(person: _Label) -> _Label | Literal["agent"]:
 
 def agent_is_held(project: EpisodeProject) -> bool:
     return isinstance(peek_actor(), HostAgent) and project.meta.agent_review == "required"
+
+
+def must_ask(effect: Effect) -> bool:
+    """Whether the caller has to ask before ``effect``, whatever the project's review setting."""
+    return isinstance(peek_actor(), HostAgent)
 
 
 def current_history_author() -> str:

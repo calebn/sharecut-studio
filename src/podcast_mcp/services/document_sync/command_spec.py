@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from podcast_mcp.models.agent_policy import AgentRule, Allow, AllowOwn, Hold, Refuse
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync.command_summary import (
@@ -126,6 +127,8 @@ class CommandSpec:
     the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
     ``agent_off`` is the rule once the host lets agents apply directly; ``None`` derives it
     (Hold, HoldIf and Propose become Allow, the rest stay).
+    ``loses`` names what Undo cannot bring back, so the agent is held at both settings;
+    ``None`` says Undo reverses the command or nothing is lost.
     ``render_lock`` marks a command whose handler rerenders stems: ``_submit`` and
     ``approve_held`` take the render lock before the project lock, which lock order requires.
     ``prepare`` makes the files that the command needs before the project is held, where that takes
@@ -151,6 +154,7 @@ class CommandSpec:
     preview: PreviewHandler | None = None
     agent: AgentRule = field(kw_only=True)
     agent_off: AgentRule | None = field(default=None, kw_only=True)
+    loses: Effect | None = field(default=None, kw_only=True)
     render_lock: bool = field(default=False, kw_only=True)
     reads_originals: bool = field(default=False, kw_only=True)
     prepare: Callable[[ProjectWorkspace, Mapping[str, Any]], None] | None = field(
@@ -167,6 +171,13 @@ class CommandSpec:
     def __post_init__(self) -> None:
         if self.describe is default_describer:
             object.__setattr__(self, "describe", generic_describer(self.payload.__name__))
+        if self.loses is not None and (
+            not isinstance(self.agent, Hold) or self.agent_off is not None
+        ):
+            raise CodedValueError(
+                "a command that loses something is held at both settings",
+                code="command_spec_invalid",
+            )
         if self.guest is ReviewRole.VIEWER:
             raise CodedValueError("a Viewer runs no document command", code="command_spec_invalid")
         if self.commenter_own_only and not (

@@ -24,7 +24,7 @@ RULE_NAMES = {
 }
 AGENT_REVIEW_OFF = (
     "hold, hold_if and propose read as allow; allow and refuse unchanged; a command with an "
-    "agent_off rule reads as that rule"
+    "agent_off rule reads as that rule; a command with loses reads as hold"
 )
 
 
@@ -49,6 +49,8 @@ def generate() -> str:
                 "rule": RULE_NAMES[type(spec.agent_off).__name__],
                 **asdict(spec.agent_off),
             }
+        if spec.loses is not None:
+            entry["loses"] = spec.loses.value
         commands[command_type] = entry
     model = {"agent_review_off": AGENT_REVIEW_OFF, "commands": commands}
     return json.dumps(model, indent=2, sort_keys=True) + "\n"
