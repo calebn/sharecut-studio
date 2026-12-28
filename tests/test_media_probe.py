@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
-from podcast_mcp.engines.media_probe import probe_first_audio_duration_sec, probe_media
+from podcast_mcp.engines.media_probe import (
+    has_several_audio_streams,
+    probe_first_audio_duration_sec,
+    probe_media,
+)
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
 
 
@@ -170,3 +174,47 @@ def test_first_audio_duration_refuses_ffprobe_na_extent(
     monkeypatch.setattr("podcast_mcp.engines.ffmpeg.runtime.run", lambda *_args, **_kwargs: result)
     assert probe_wav_duration_sec(path) == 3
     assert probe_first_audio_duration_sec(path) is None
+
+
+@pytest.mark.parametrize(
+    "magic", [b"RIFF\x24\x00\x00\x00WAVEfmt ", b"RF64\xff\xff\xff\xffWAVEds64"]
+)
+def test_has_several_audio_streams_skips_probe_for_riff_and_rf64_wave(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, magic: bytes
+) -> None:
+    wav = tmp_path / "single.wav"
+    wav.write_bytes(magic)
+
+    def fail_probe(*_args: object) -> AudioProbe:
+        pytest.fail("RIFF/RF64 WAVE must not spawn FFmpegEngine.probe")
+
+    monkeypatch.setattr(FFmpegEngine, "probe", fail_probe)
+    assert has_several_audio_streams(wav) is False
+
+
+def test_has_several_audio_streams_probes_non_wave_media(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    multi = tmp_path / "multi.m4a"
+    multi.write_bytes(b"\x00\x00\x00\x18ftypM4A ")
+    riff_avi = tmp_path / "clip.avi"
+    riff_avi.write_bytes(b"RIFF\x24\x00\x00\x00AVI LIST")
+    probed: list[Path] = []
+
+    def fake_probe(_engine: FFmpegEngine, selected: Path) -> AudioProbe:
+        probed.append(selected)
+        streams = 2 if selected.name == "multi.m4a" else 1
+        return AudioProbe(
+            duration_sec=2.0,
+            sample_rate=48000,
+            channels=1,
+            audio_duration_sec=2.0,
+            audio_stream_count=streams,
+            audio_start_sec=0.0,
+            rebases_audio_reads=False,
+        )
+
+    monkeypatch.setattr(FFmpegEngine, "probe", fake_probe)
+    assert has_several_audio_streams(multi) is True
+    assert has_several_audio_streams(riff_avi) is False
+    assert [p.name for p in probed] == ["multi.m4a", "clip.avi"]

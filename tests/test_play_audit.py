@@ -634,3 +634,262 @@ def test_hashless_premix_is_stale_for_unmuted_segment_lane_at_zero_db(
     os.utime(bed_stem, ns=(st.st_atime_ns, st.st_mtime_ns - 10_000_000))
 
     assert premix_stale_vs_mix(project, defaults=defaults) is True
+
+
+def test_mute_regions_and_fade_curve_payloads() -> None:
+    from podcast_mcp.engines.mute_regions import (
+        mute_regions_payload,
+        nonlinear_fade_curves_payload,
+    )
+    from podcast_mcp.models import ClipMuteRegion, FadeCurve, RoomToneFill
+
+    assert mute_regions_payload([]) == []
+    one = ClipMuteRegion(start_s=2.0, end_s=3.0, fade_out_ms=10, fade_in_ms=15, gain_db=-12.0)
+    assert mute_regions_payload([one]) == [
+        {
+            "start_s": 2.0,
+            "end_s": 3.0,
+            "fade_out_ms": 10,
+            "fade_in_ms": 15,
+            "gain_db": -12.0,
+        }
+    ]
+    fill = RoomToneFill(start_s=0.1, end_s=0.6, source_id="bed")
+    early = ClipMuteRegion(start_s=0.5, end_s=1.0, fade_out_ms=5, fade_in_ms=5, fill=fill)
+    assert mute_regions_payload([one, early]) == [
+        {
+            "start_s": 0.5,
+            "end_s": 1.0,
+            "fade_out_ms": 5,
+            "fade_in_ms": 5,
+            "fill": fill.model_dump(),
+        },
+        {
+            "start_s": 2.0,
+            "end_s": 3.0,
+            "fade_out_ms": 10,
+            "fade_in_ms": 15,
+            "gain_db": -12.0,
+        },
+    ]
+
+    base = Clip(id="c0", track_id="host", source_start=0.0, source_end=1.0, timeline_start=0.0)
+    assert nonlinear_fade_curves_payload(base) == {}
+    assert nonlinear_fade_curves_payload(
+        base.model_copy(update={"fade_in_curve": FadeCurve.EQUAL_POWER})
+    ) == {"fade_in_curve": "equal_power"}
+    assert nonlinear_fade_curves_payload(
+        base.model_copy(update={"fade_out_curve": FadeCurve.S})
+    ) == {"fade_out_curve": "s"}
+    assert nonlinear_fade_curves_payload(
+        base.model_copy(
+            update={"fade_in_curve": FadeCurve.EQUAL_POWER, "fade_out_curve": FadeCurve.S}
+        )
+    ) == {"fade_in_curve": "equal_power", "fade_out_curve": "s"}
+
+
+def test_audio_state_fingerprint_bit_identical_to_raw_json(tmp_path: Path) -> None:
+    import json
+
+    from podcast_mcp.engines.mute_regions import (
+        mute_regions_payload,
+        nonlinear_fade_curves_payload,
+        nonzero_gain_payload,
+    )
+    from podcast_mcp.engines.reconciliation_state import _clip_fingerprint_json
+    from podcast_mcp.models import ClipMuteRegion, FadeCurve, RoomToneFill
+    from podcast_mcp.util.hashing import short_digest
+
+    project = EpisodeProject.create("fp-bit", str(tmp_path))
+    project.timeline.tracks = [
+        Track(id="host", label="Host", role=TrackRole.DIALOGUE),
+        Track(id="guest", label="Guest", role=TrackRole.DIALOGUE),
+        Track(id="bed", label="Bed", role=TrackRole.MUSIC),
+    ]
+    fill = RoomToneFill(start_s=0.2, end_s=0.7, source_id="bed")
+    clips = [
+        Clip(id="c_default", track_id="host", source_start=0.0, source_end=1.0, timeline_start=0.0),
+        Clip(
+            id="c_int_fades",
+            track_id="host",
+            source_start=1.0,
+            source_end=2.0,
+            timeline_start=1.0,
+            fade_in_ms=15,
+            fade_out_ms=25,
+        ),
+        Clip.model_construct(
+            id="c_neg_zero",
+            track_id="guest",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            fade_in_ms=-0.0,
+            fade_out_ms=0.0,
+            fade_in_curve=FadeCurve.LINEAR,
+            fade_out_curve=FadeCurve.LINEAR,
+            gain_db=0.0,
+            mute_regions=[],
+        ),
+        Clip(
+            id="c_rich",
+            track_id="guest",
+            source_start=1.0,
+            source_end=3.0,
+            timeline_start=1.0,
+            fade_in_ms=10,
+            fade_out_ms=20,
+            fade_in_curve=FadeCurve.EQUAL_POWER,
+            fade_out_curve=FadeCurve.S,
+            gain_db=-3.5,
+            mute_regions=[
+                ClipMuteRegion(start_s=2.0, end_s=2.5, fill=fill),
+                ClipMuteRegion(start_s=1.2, end_s=1.5, gain_db=-18.0),
+            ],
+        ),
+        Clip(
+            id="c_bed",
+            track_id="bed",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=0.0,
+            gain_db=-6.0,
+        ),
+    ]
+    project.timeline.clips = clips
+    defaults = load_defaults()
+    hashes = dialogue_render_hashes(project, defaults=defaults)
+
+    raw_parts: list[str] = []
+    for tid in ("guest", "host"):
+        raw_parts.append(hashes[tid])
+        for clip in sorted((c for c in clips if c.track_id == tid), key=lambda c: c.id):
+            expected_json = json.dumps(
+                {
+                    "fade_in_ms": clip.fade_in_ms,
+                    "fade_out_ms": clip.fade_out_ms,
+                    "mute_regions": mute_regions_payload(clip.mute_regions),
+                    **nonzero_gain_payload(clip),
+                    **nonlinear_fade_curves_payload(clip),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            assert _clip_fingerprint_json(clip) == expected_json
+            raw_parts.append(expected_json)
+
+    assert audio_state_fingerprint(project, hashes, defaults=defaults) == short_digest(
+        "|".join(raw_parts)
+    )
+
+
+def test_dialogue_render_hashes_and_audio_basis_parity_and_freshness(tmp_path: Path) -> None:
+    import json
+
+    from podcast_mcp.config.defaults import mix_peak_ceiling_db
+    from podcast_mcp.engines.audio_basis import audio_basis
+    from podcast_mcp.engines.play_audit import mix_gains, track_audio_payload
+    from podcast_mcp.models import (
+        ClipJoinMode,
+        ClipMuteRegion,
+        FadeCurve,
+        Transcript,
+        TranscriptWord,
+    )
+    from podcast_mcp.util.hashing import short_digest
+
+    ws = tmp_path / "ws_parity"
+    (ws / "raw").mkdir(parents=True)
+    for name in ("host.wav", "guest.wav", "bed.wav"):
+        (ws / "raw" / name).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+
+    project = EpisodeProject.create("parity", str(ws))
+    project.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=6.0),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=6.0),
+        ),
+        Track(
+            id="bed",
+            label="Bed",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(path="raw/bed.wav", duration_sec=6.0),
+        ),
+    ]
+    project.timeline.clips = [
+        Clip(
+            id="h1",
+            track_id="host",
+            source_start=0.5,
+            source_end=2.5,
+            timeline_start=0.0,
+            fade_out_ms=20,
+            mute_regions=[ClipMuteRegion(start_s=1.0, end_s=1.2)],
+        ),
+        Clip(
+            id="h2",
+            track_id="host",
+            source_start=3.0,
+            source_end=5.0,
+            timeline_start=2.0,
+            fade_in_ms=20,
+            join_in_mode=ClipJoinMode.CROSSFADE,
+            fade_in_curve=FadeCurve.EQUAL_POWER,
+            gain_db=-2.0,
+        ),
+        Clip(
+            id="g1",
+            track_id="guest",
+            source_start=0.0,
+            source_end=4.0,
+            timeline_start=0.0,
+            auto_reduction=False,
+        ),
+        Clip(id="b1", track_id="bed", source_start=0.0, source_end=4.0, timeline_start=0.0),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[TranscriptWord(text="um", start=0.7, end=0.9, ignored=True)],
+        )
+    ]
+
+    defaults = load_defaults()
+    expected_hashes = {
+        tid: track_render_hash(project, tid, defaults=defaults) for tid in ("host", "guest")
+    }
+    first_hashes = dialogue_render_hashes(project, defaults=defaults)
+    assert first_hashes == expected_hashes
+
+    gains = mix_gains(project)
+    expected_basis = short_digest(
+        json.dumps(
+            {
+                "peak_ceiling_db": round(mix_peak_ceiling_db(defaults=defaults), 2),
+                "gains": sorted((tid, round(g, 4)) for tid, g in gains.items()),
+                "tracks": {
+                    tid: track_audio_payload(project, tid, defaults=defaults, stable=True)
+                    for tid in sorted(gains)
+                },
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    )
+    first_basis = audio_basis(project, defaults=defaults)
+    assert first_basis == expected_basis
+
+    # Mutating a clip after one call must not read stale frozen entries on the next call.
+    project.timeline.clips[0].gain_db = 1.5
+    second_hashes = dialogue_render_hashes(project, defaults=defaults)
+    assert second_hashes["host"] != first_hashes["host"]
+    assert second_hashes["guest"] == first_hashes["guest"]
+    assert audio_basis(project, defaults=defaults) != first_basis
