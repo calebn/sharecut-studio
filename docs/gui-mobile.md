@@ -436,7 +436,7 @@ arrow keys, Home and End step it from the keyboard or a screen reader. There
 are no Expand or Collapse buttons. The timeline scrolls the selection above the
 sheet when it opens and when it changes height, and the Script scrolls the
 selected words above it when it opens, when it changes height, and when
-another word or range is picked (`useKeepTargetClear`, `--sheet-clearance`), far enough that the selection grips under the last word (1.25 rem) clear the sheet too, wherever the body shows room for the word, its grips and the 8 px gap. Where only the Script header's row is in the way at half (a 320 by 640 phone shows 31 px of Script above the half sheet), the header is not drawn and the sheet's dock shows **Clear** for the selected words; the header, with Find, returns when the sheet is lowered to the dock. It returns while Find is open, it shows a transcript status, or one of its controls has focus, and gives way again when they end: closing Find, or **Update**, then puts focus on the selected word instead of the Find button. **Clear** in the dock puts focus on the first word that was selected. When the sheet reaches the top of
+another word or range is picked (`useKeepTargetClear`, `--sheet-clearance`), far enough that the selection grips under the last word (1.25 rem) clear the sheet too, wherever the body shows room for the word, its grips and the 8 px gap. Where only the Script header's row is in the way at half (a 320 by 640 phone shows 31 px of Script above the half sheet), the header is not drawn and the sheet's dock shows **Clear** for the selected words; the header, with Find, returns when the sheet is lowered to the dock. It returns while Find is open, it shows a transcript status, or one of its controls has focus, and gives way again when they end: closing Find, or **Update**, with the sheet open then puts focus on the selected word instead of the Find button. Opening Find lowers the sheet to its dock, so the Find bar, the match and the selection stay on screen; closing Find puts the sheet back at its earlier height, unless the person moved it while Find was open. **Clear** in the dock puts focus on the first word that was selected. When the sheet reaches the top of
 the Script body, the Script is not scrolled further for it, and lowering the
 sheet reveals the word. Undo and Redo stay in the App
 header, which the sheet never covers; the sheet carries no history controls.
@@ -620,6 +620,8 @@ card's horizontal footprint. Comment fields, the latest pressed control and Play
 affect vertical placement only when they intersect that footprint. A desktop
 comment composer beside the card does not lift it (`feedback/toastDock.ts`,
 #2221).
+
+The trim handles and fade corners of a selected clip take the same protection as comment fields, on every frame, so the card rests above or below that lane, over the header on a short screen if it has to.
 
 On phones the dock measures bottom chrome (the tab bar, or the Player, which is
 the Listen dock on a phone Viewer or Commenter link), the host Record room's dock

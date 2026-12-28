@@ -1650,6 +1650,31 @@ describe("a timeline target on the phone opens the Inspector sheet with its dock
     },
   );
 
+  it("rests at the dock while Find is open, unless moved, then returns", async () => {
+    stubViewportShell("phone");
+    useDawStore.setState({ selection: CLIP });
+    render(<EditWorkspace />);
+    await inspect();
+    const sheet = screen.getByRole("dialog", { name: "Inspector" });
+    const find = (open: boolean) =>
+      act(() => useDawStore.getState().setTranscriptFindReplaceOpen(open));
+    find(true);
+    expect(sheet).toHaveAttribute("data-detent", "dock");
+    find(false);
+    expect(sheet).toHaveAttribute("data-detent", "half");
+    find(true);
+    fireEvent.click(
+      within(sheet).getByRole("slider", { name: "Sheet height" }),
+    );
+    expect(sheet).toHaveAttribute("data-detent", "half");
+    fireEvent.keyDown(
+      within(sheet).getByRole("slider", { name: "Sheet height" }),
+      { key: "End" },
+    );
+    find(false);
+    expect(sheet).toHaveAttribute("data-detent", "full");
+  });
+
   it("has no Expand or Collapse buttons", async () => {
     stubViewportShell("phone");
     useDawStore.setState({ selection: CLIP });

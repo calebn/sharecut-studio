@@ -531,6 +531,15 @@ function Phone({
   dockClear: boolean;
 }) {
   const [detent, setDetent] = useState<InspectorDetent>("half");
+  const finding = useDaw((s) => s.chrome.transcriptFindReplaceOpen);
+  const [movedInFind, setMovedInFind] = useState(false);
+  if (!finding && movedInFind) setMovedInFind(false);
+  const shownDetent = finding && !movedInFind ? "dock" : detent;
+  const moveTo = (next: InspectorDetent) => {
+    chosen.current = true;
+    setMovedInFind(finding);
+    setDetent(next);
+  };
   const [tight, setTight] = useState(false);
   const history = useTakeoverHistory();
   const [slotTooShort, setSlotTooShort] = useState(false);
@@ -594,19 +603,18 @@ function Phone({
   useResizeObserver([lanes, fullBody], fit);
   // Only once the slot is found: the takeover leaves no phone sheet to read it from.
   const takeover = slotTooShort || (cramped && lanes !== null);
-  const dockShown = !(detent === "full" && tight);
+  const dockShown = !(shownDetent === "full" && tight);
   // A verb that opens the Inspector's fields (Fix text on a chapter, Adjust
   // bounds, a track's Level) raises a sheet resting on its dock, and the field
   // takes focus.
   const [focusFields, setFocusFields] = useState(false);
-  const raiseForFields = useCallback((id: BarId) => {
+  const raiseForFields = (id: BarId) => {
     const fields = FIELD_VERBS.has(id);
     if (!fields && id !== "level") return;
-    chosen.current = true;
-    setDetent((now) => (now === "dock" ? "half" : now));
+    moveTo(shownDetent === "dock" ? "half" : shownDetent);
     // Level puts focus on its own field (openTrackLevel in commands/editVerbs.ts).
     if (fields) setFocusFields(true);
-  }, []);
+  };
   useEffect(() => {
     if (!focusFields) return;
     setFocusFields(false);
@@ -660,11 +668,8 @@ function Phone({
                 )
               : null
           }
-          detent={detent}
-          onDetentChange={(next) => {
-            chosen.current = true;
-            setDetent(next);
-          }}
+          detent={shownDetent}
+          onDetentChange={moveTo}
           onDismiss={sheet.dismiss}
           onClose={closeInspector}
         />
