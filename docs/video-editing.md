@@ -914,7 +914,9 @@ of its own: cameras, shots, b-roll and stills borrow the one of 9:16 there, then
 A box with `whole` `true` shows all of the picture in its shape instead of a crop, such as an upright
 phone in a wide show: as large as it fits, in the middle, black beside it, and in a grid inside its
 own tile. It follows the rules of a crop (per shape, the camera's or the shot's own, Undo, Clear), and
-the `cx`, `cy` and `zoom` beside it stay for **Fill the frame**. `Camera.crop_for` lends another shape
+the `cx`, `cy` and `zoom` beside it stay for **Fill the frame**. A framing that names `whole`, true or
+false, keeps what it leaves out of the crop that showed (`FrameBox.over`), so `--whole` and then
+`--fill` in `podcast video framing` bring the same crop back; one without `whole` is a new crop. `Camera.crop_for` lends another shape
 the center only, never `whole`. One rule gives the place, to the even pixel: `fit_inside` in
 `engines/video_reframe.py`, which `WholePicture` has FFmpeg count and `wholeRect` in
 `video/compositorLayout.ts` draws; `fits` in `contracts/video-plan.json` holds all of them to the same

@@ -313,7 +313,7 @@ def register(mcp: MCPServer) -> None:
             "captions, their colors and font, and the export frame rates. Read them with video_program_tool action "
             "show. framing is one crop box: aspect (16:9, 9:16 or 1:1), cx and cy (the center, "
             "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1), or whole true "
-            "to show all of the picture with black beside it, as for an upright phone in a wide show. action "
+            "to show all of the picture with black beside it, as for an upright phone in a wide show; its crop stays for whole false. action "
             "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
             "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
             "The crop is for camera_id, or for the camera the shot shows now, and is refused once "

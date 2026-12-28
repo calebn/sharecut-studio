@@ -154,6 +154,63 @@ def test_all_of_the_picture_is_one_undo_step_and_the_crop_stays_beside_it(
     assert held() == {}
 
 
+_UPRIGHT = {"aspect": "9:16", "cx": 0.3, "cy": 0.6, "zoom": 1.5}
+
+
+@pytest.mark.parametrize("by", ["cli", "tool"])
+@pytest.mark.parametrize("kind", ["shot", "camera"])
+def test_fill_the_frame_brings_back_the_crop_there_was_before_show_all_of_it(
+    tmp_path: Path, by: str, kind: str
+) -> None:
+    path = _episode(tmp_path)
+    target = "s1" if kind == "shot" else "camA"
+
+    def frame(**box: Any) -> None:
+        if by == "tool":
+            _tool(path, f"frame_{kind}", **{f"{kind}_id": target}, framing=box)
+            return
+        whole = {None: (), True: ("--whole",), False: ("--fill",)}[box.pop("whole", None)]
+        given = [text for name, value in box.items() for text in (f"--{name}", str(value))]
+        _cli(path, "framing", kind, target, *given, *whole)
+
+    def held() -> FrameBox:
+        project = load_project(path)
+        owner = _shot(path) if kind == "shot" else project.timeline.cameras[0]
+        return (owner.framing or {})["9:16"]
+
+    crop = FrameBox.model_validate(_UPRIGHT)
+    frame(**_UPRIGHT)
+    frame(aspect="9:16", whole=True)
+    assert held() == crop.model_copy(update={"whole": True})
+    frame(aspect="9:16", whole=False)
+    assert held() == crop
+    # What is given counts, also where it is what a crop has by itself.
+    frame(aspect="9:16", whole=True, cx=0.5, zoom=1.0)
+    assert held() == FrameBox(aspect="9:16", cy=0.6, whole=True)
+    # A crop that says nothing of it is a new one.
+    frame(aspect="9:16", cx=0.7)
+    assert held() == FrameBox(aspect="9:16", cx=0.7)
+
+
+def test_a_shot_that_shows_whole_keeps_the_crop_its_camera_lent_it(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": _UPRIGHT})
+    for whole in (True, False):
+        box = {"aspect": "9:16", "whole": whole}
+        _send(path, "SetShotFraming", {"shot_id": "s1", "framing": box})
+        kept = FrameBox.model_validate({**_UPRIGHT, "whole": whole})
+        assert _shot(path).framing == {"9:16": kept}
+
+
+def test_a_held_show_all_of_it_keeps_the_crop_there_is_when_it_is_approved(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    whole = {"aspect": "9:16", "zoom": 1.0, "whole": True}
+    _submit(path, "SetShotFraming", {"shot_id": "s1", "framing": whole}, "agent", HOST_AGENT)
+    _send(path, "SetShotFraming", {"shot_id": "s1", "framing": _UPRIGHT})
+    _submit(path, "ApproveEdits", {"ids": [_held(path)]}, "host", HOST_PERSON)
+    assert _shot(path).framing == {"9:16": FrameBox.model_validate({**_UPRIGHT, **whole})}
+
+
 def test_a_shot_can_crop_a_camera_that_shows_whole_and_the_other_way_round(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     whole = {"aspect": "9:16", "whole": True}
@@ -362,6 +419,11 @@ def test_an_audio_only_project_is_refused(
             {"camera_id": "camA", "framing": {"aspect": "1:1", "whole": True}},
             "Show all of the picture of camera camA at 1:1",
         ),
+        (
+            "SetShotFraming",
+            {"shot_id": "s1", "framing": {"aspect": "9:16", "cx": 0.2, "whole": False}},
+            "Fill the frame with shot s1 at 9:16 again: cx 0.2",
+        ),
         (*COMMANDS[2], "Set captions (enabled True, style_id bold, max_lines 3)"),
         (*COMMANDS[3], "Export 9:16 at 29.97 fps, 16:9 at 25 fps"),
         (*COMMANDS[4], "Set the video colors: text #FFEE00, highlight #00FF88"),
@@ -481,6 +543,10 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
         assert _cli(path, "framing", kind, name, *whole) == f"framed {name} 1:1\n"
         both = _cli(path, "framing", kind, name, *whole, "--clear", exit_code=2)
         assert "not both" in both
+        refill = _cli(
+            path, "framing", kind, name, "--aspect", "1:1", "--fill", "--clear", exit_code=2
+        )
+        assert "not both" in refill
     square = {"1:1": FrameBox(aspect="1:1", whole=True)}
     assert _shot(path).framing == square == load_project(path).timeline.cameras[0].framing
     assert _cli(path, "captions", "--on", "--style", "bold") == "captions changed\n"

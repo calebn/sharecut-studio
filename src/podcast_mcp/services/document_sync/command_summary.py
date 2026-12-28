@@ -355,6 +355,10 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
     box = FrameBox.model_validate(framing)
     if box.whole:
         return Summary(_clip(f"Show all of the picture of {target} at {box.aspect}"), None, ())
+    given = [f"{k} {framing[k]:g}" for k in ("cx", "cy", "zoom") if k in framing]
+    if "whole" in framing and len(given) < 3:  # The rest of the crop stays.
+        line = f"Fill the frame with {target} at {box.aspect} again"
+        return Summary(_clip(": ".join([line, *filter(None, [", ".join(given)])])), None, ())
     crop = f"center {box.cx:g}, {box.cy:g}, zoom {box.zoom:g}"
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
 

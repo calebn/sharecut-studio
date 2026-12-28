@@ -391,23 +391,33 @@ def _picture_edit(
 
 
 def _framing_change(
-    aspect: str, crop: tuple[float, float, float], whole: bool, clear: bool
+    aspect: str,
+    crop: tuple[float | None, float | None, float | None],
+    whole: bool | None,
+    clear: bool,
 ) -> dict[str, object]:
     if clear:
-        if whole:
-            raise typer.BadParameter("give --clear or --whole, not both")
+        if whole is not None:
+            flag = "--whole" if whole else "--fill"
+            raise typer.BadParameter(f"give --clear or {flag}, not both")
         return {"clear": aspect}
     cx, cy, zoom = crop
-    box = {"aspect": aspect, "cx": cx, "cy": cy, "zoom": zoom}
-    return {"framing": {**box, "whole": True} if whole else box}
+    box = {"aspect": aspect, "cx": cx, "cy": cy, "zoom": zoom, "whole": whole}
+    return {"framing": {k: v for k, v in box.items() if v is not None}}
 
 
 _ASPECT = typer.Option(..., "--aspect", help="16:9, 9:16 or 1:1")
-_CX = typer.Option(0.5, "--cx", help="Center across the frame, 0 (left) to 1 (right)")
-_CY = typer.Option(0.5, "--cy", help="Center down the frame, 0 (top) to 1 (bottom)")
-_ZOOM = typer.Option(1.0, "--zoom", help="1 or more")
+_CX = typer.Option(
+    None, "--cx", help="Center across the frame, 0 (left) to 1 (right)", show_default="0.5"
+)
+_CY = typer.Option(
+    None, "--cy", help="Center down the frame, 0 (top) to 1 (bottom)", show_default="0.5"
+)
+_ZOOM = typer.Option(None, "--zoom", help="1 or more", show_default="1")
 _WHOLE = typer.Option(
-    False, "--whole", help="Show all of the picture, black beside it, instead of a crop"
+    None,
+    "--whole/--fill",
+    help="Show all of the picture, black beside it, or fill the frame with the crop it had",
 )
 
 
@@ -416,10 +426,10 @@ def framing_shot_cmd(
     shot: str = typer.Argument(..., help="Shot id. A crop also pins the shot"),
     project: Path = typer.Option(..., "--project"),
     aspect: str = _ASPECT,
-    cx: float = _CX,
-    cy: float = _CY,
-    zoom: float = _ZOOM,
-    whole: bool = _WHOLE,
+    cx: float | None = _CX,
+    cy: float | None = _CY,
+    zoom: float | None = _ZOOM,
+    whole: bool | None = _WHOLE,
     clear: bool = typer.Option(False, "--clear", help="Remove the shot's crop for this aspect"),
     camera: str | None = typer.Option(
         None, "--camera", help="The camera the crop is for: refused once the shot shows another"
@@ -438,10 +448,10 @@ def framing_camera_cmd(
     camera: str = typer.Argument(..., help="Camera id"),
     project: Path = typer.Option(..., "--project"),
     aspect: str = typer.Option("16:9", "--aspect", help="16:9, 9:16 or 1:1"),
-    cx: float = _CX,
-    cy: float = _CY,
-    zoom: float = _ZOOM,
-    whole: bool = _WHOLE,
+    cx: float | None = _CX,
+    cy: float | None = _CY,
+    zoom: float | None = _ZOOM,
+    whole: bool | None = _WHOLE,
     clear: bool = typer.Option(False, "--clear", help="Remove the camera's crop for this aspect"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:

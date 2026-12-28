@@ -1,8 +1,16 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+    model_validator,
+)
 
 from podcast_mcp.models.video import (
     MAX_FPS,
@@ -192,6 +200,12 @@ def _repeats(cam: str, also: list[str]) -> bool:
 class FramingBox(FrameBox):
     model_config = ConfigDict(extra="forbid")
 
+    @model_serializer(mode="wrap")
+    def _keep_what_was_given(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Also where it is the default: ``FrameBox.over`` keeps what was left out."""
+        data: dict[str, Any] = handler(self)
+        return {key: value for key, value in data.items() if key in self.model_fields_set}
+
 
 _BOX = "A crop, or with whole all of the picture, black beside it."
 
@@ -365,7 +379,8 @@ class SetShotFramingPayload(BaseModel):
     framing: FramingBox | None = Field(
         default=None,
         description="The crop for its aspect; the shot's other aspects keep theirs. "
-        "With whole it shows all of the picture instead, black beside it. "
+        "With whole true it shows all of the picture instead, black beside it, and with whole "
+        "false it fills the frame again. What such a box leaves out of the crop stays. "
         "The shot becomes pinned.",
     )
     clear: Aspect | None = Field(
@@ -387,8 +402,9 @@ class SetCameraFramingPayload(BaseModel):
     framing: FramingBox | None = Field(
         default=None,
         description="The crop, for its aspect, of this camera's shots that have none of their own. "
-        "The camera's other aspects keep theirs. With whole they show all of the picture instead, "
-        "black beside it.",
+        "The camera's other aspects keep theirs. With whole true they show all of the picture "
+        "instead, black beside it, and with whole false they fill the frame again. What such a box "
+        "leaves out of the crop stays.",
     )
     clear: Aspect | None = Field(
         default=None, description="Instead of framing: the aspect whose crop to remove."
