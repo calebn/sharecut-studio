@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -12,12 +13,13 @@ from podcast_mcp.models import (
     EditTimebase,
     EpisodeProject,
 )
-from podcast_mcp.models.history import HISTORY_ROOT_ID
+from podcast_mcp.models.history import HISTORY_ROOT_ID, HistoryEntry
 from podcast_mcp.util.coded_error import CodedValueError
 
 PROPOSE_OPERATION = "propose_command"
 APPROVE_OPERATION = "approve_command"
-_UNCOUNTED_OPERATIONS = frozenset({None, PROPOSE_OPERATION, "render_preview"})
+_NOTE = re.compile(r"\bcomment\b")
+_UNCOUNTED_OPERATIONS = frozenset({PROPOSE_OPERATION, "render_preview"})
 
 
 def _new_id(project: EpisodeProject) -> str:
@@ -97,7 +99,14 @@ def changes_since(project: EpisodeProject, proposal: CommandProposal) -> int | N
         after = seen[ids.index(proposal.base_head_id) + 1 :]
     else:
         return None
-    return sum(1 for entry in after if entry.operation not in _UNCOUNTED_OPERATIONS)
+    return sum(1 for entry in after if _changes_the_episode(entry))
+
+
+def _changes_the_episode(entry: HistoryEntry) -> bool:
+    """Whether a step is an edit, and not a note, a preview or a state that was saved as found."""
+    if entry.operation is not None:
+        return entry.operation not in _UNCOUNTED_OPERATIONS
+    return entry.label.startswith("after ") and not _NOTE.search(entry.label)
 
 
 def require_editable(decision: EditDecision) -> None:

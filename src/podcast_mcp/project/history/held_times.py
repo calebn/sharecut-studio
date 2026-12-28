@@ -33,6 +33,7 @@ from podcast_mcp.project.history.held_words import (
     without_word_places,
     words_now,
 )
+from podcast_mcp.project.history.held_writes import require_nothing_newer
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -213,7 +214,11 @@ def without_place(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def with_times_now(past: Past, held: CommandProposal, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """*payload* of *held* with its times where the show has them now, for its approval."""
+    """*payload* of *held* with its times where the show has them now, for its approval.
+
+    It raises when the show, or what the command would replace, isn't what it was made for.
+    """
+    require_nothing_newer(past, held, payload)
     kind = held.command_type
     if kind in PHRASES or kind in WORD_KINDS:
         return _with_words_now(past, held, payload)

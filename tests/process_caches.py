@@ -140,6 +140,9 @@ SHARED: dict[str, str] = {
     "podcast_mcp.services.record.live_place:_PLACES": (
         "Keyed by the workspace, the takes' places, every clip and the edits of the log."
     ),
+    "podcast_mcp.project.history.held_writes:at": (
+        "A new one for each approval, which it doesn't outlive."
+    ),
     "podcast_mcp.util.binaries:_PAIR_CACHE": (
         "Keyed by the selectors, PATH, working directory and the stat identity of every candidate."
     ),
