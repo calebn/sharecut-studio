@@ -549,7 +549,7 @@ A removed participant's room tone lands only beside a take of theirs that is kep
 
 Files are taken in the order they were completed, keeper files first and then room tone. If an earlier one fails to download, a later one can be added first, and the take can then hold more than the total.
 
-Ending the room, opening a new one or restarting Studio changes none of this. To refuse what is still in temporary storage, the host uses `refuse_removed_audio` (the Remove confirm's box, **Stop adding recordings** on the person's row, `record refuse-removed-audio` or `record_refuse_removed_audio_tool`): one person in one session, final.
+Ending the room, opening a new one or restarting Studio changes none of this. To refuse what is still in temporary storage, the host uses `refuse_removed_audio` (the Remove confirm's box, **Stop adding recordings** on the person's row, `record refuse-removed-audio` or `record_refuse_removed_audio_tool`): one person in one session, final. Known limit: the row offers **Stop adding recordings** only once temporary storage is set up (an inbox key exists, `refusable_people`) or holds an item of theirs, so in every build today the host refuses through the Remove confirm's box, the CLI or the MCP tool.
 
 ### Studio storage
 
