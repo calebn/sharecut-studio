@@ -84,7 +84,7 @@ Media and compression libraries (contracts/ffmpeg-build.json)
                       (c) The FreeType Project (www.freetype.org). All rights reserved.
   HarfBuzz 15.2.0     MIT (Old MIT)
   FriBidi 1.0.18      LGPL-2.1-or-later
-  nv-codec-headers 13.0.19.0  MIT
+  nv-codec-headers n13.0.19.0  MIT
 
   Their license texts are in the bundled FFmpeg folder, under notices/.
 
