@@ -9,7 +9,7 @@ import { commandLabel } from "../../commands/labels";
 import { executePointerCommand } from "../../commands/pointer";
 import { saveClipEdge, TRIM_MODE } from "../../edit/clipEdgeSave";
 import { CLIP_HANDLE_STEPS } from "../../edit/clipHandleSteps";
-import { cancelClipPlacement } from "../../edit/clipPlacement";
+import { cancelClipPlacement, sayClipMoved } from "../../edit/clipPlacement";
 import { edgeFadeMaxMs, maxFadeMs } from "../../edit/fadeLimits";
 import {
   blendsIn,
@@ -316,7 +316,6 @@ export function useClipSections(
         unit="s"
         step={CLIP_HANDLE_STEPS.trim.small}
         decimals={3}
-        skipUnchanged
         min={stuck ? undefined : limits?.lo}
         max={stuck ? undefined : limits?.hi}
         readOnly={locked || stuck}
@@ -338,6 +337,7 @@ export function useClipSections(
     value: number,
     offset: number,
     toLength: (value: number) => number,
+    basis?: number,
   ) => (
     <ScrubField
       label={label}
@@ -345,7 +345,6 @@ export function useClipSections(
       unit="s"
       step={CLIP_HANDLE_STEPS.trim.small}
       decimals={3}
-      skipUnchanged
       min={
         outLimits && outRange
           ? scale === 1
@@ -362,6 +361,8 @@ export function useClipSections(
       }
       readOnly={locked || timed || !outRange}
       describedBy={timed || !outRange ? undefined : waitDescription}
+      basis={basis}
+      onBasisMoved={sayClipMoved}
       onCommit={(next) =>
         void trim("out", clip.source_start + toLength(next) / scale)
       }
@@ -372,6 +373,8 @@ export function useClipSections(
     clip.timeline_end,
     clip.timeline_start,
     (value) => value - clip.timeline_start,
+    // Where the recording lies in the show: a cut before the clip moves it.
+    clip.timeline_start - clip.source_start * scale,
   );
   const lengthField = outEdgeField(
     "Length",
@@ -441,7 +444,6 @@ export function useClipSections(
       step={CLIP_GAIN_STEP_DB}
       defaultValue={0}
       value={gainDraft?.clipId === clip.id ? gainDraft.db : clipGainDb(clip)}
-      skipUnchanged
       readOnly={locked}
       describedBy={waitDescription}
       onPreview={(db) => {

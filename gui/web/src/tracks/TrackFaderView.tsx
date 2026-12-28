@@ -47,7 +47,6 @@ export function TrackFaderView({
         step={FADER_STEP_DB}
         defaultValue={0}
         value={draftDb ?? savedDb}
-        skipUnchanged
         readOnly={access.kind !== "edit"}
         describedBy={access.kind !== "edit" ? noteId : undefined}
         onPreview={setDraftDb}

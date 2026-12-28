@@ -66,9 +66,17 @@ export type ScrubFieldProps = ScrubRange & {
   onPreview?: (value: number) => void;
   /** Fires once per gesture, so one drag, key press or typed value is one undo step. */
   onCommit: (value: number) => void;
+  /**
+   * What the value counts from, such as the start of its clip. When an edit from elsewhere moves
+   * it under a drag or an open field, `onBasisMoved` is called and nothing is committed.
+   */
+  basis?: number;
+  onBasisMoved?: () => void;
   /** Reset action for the dot (and level double-activation); defaults to committing `defaultValue`. */
   onReset?: () => void;
+  /** Text left as it was shown saves nothing, also when the value changed meanwhile. On by default. */
   skipUnchanged?: boolean;
+  /** Enter on the shown value commits it. */
   commitUnchanged?: boolean;
   /** Refuses a typed number with a fraction instead of rounding it. */
   integerOnly?: boolean;
@@ -89,6 +97,7 @@ type Drag = {
   raw: number;
   current: number;
   active: boolean;
+  basis: number | undefined;
   stop?: AbortController;
 };
 
@@ -129,8 +138,10 @@ export function ScrubField({
   onCommit,
   onReset,
   onCancel,
-  skipUnchanged = false,
+  basis,
+  onBasisMoved,
   commitUnchanged = false,
+  skipUnchanged = !commitUnchanged,
   integerOnly = false,
   snap,
   commitOnUnmount = false,
@@ -158,6 +169,7 @@ export function ScrubField({
   const levelReset = useRef<LevelResetSequence | null>(null);
   const draftRef = useRef<string | null>(null);
   const openedText = useRef<string | null>(null);
+  const openedBasis = useRef(basis);
   const refocus = useRef(false);
   const latestCancel = useRef(onCancel);
   const [rejected, setRejected] = useState(false);
@@ -167,7 +179,10 @@ export function ScrubField({
   } | null>(null);
   const draft = draftState?.text ?? null;
   const setDraft = (next: string | null) => {
-    if (draftRef.current === null) openedText.current = next;
+    if (draftRef.current === null) {
+      openedText.current = next;
+      openedBasis.current = basis;
+    }
     draftRef.current = next;
     if (next === null) setRejected(false);
     setDraftState(
@@ -176,6 +191,10 @@ export function ScrubField({
         : { text: next, unchanged: next === openedText.current },
     );
   };
+
+  /** Whether what the value counts from moved since *from*, so that its number means another place. */
+  const basisMoved = (from: number | undefined) =>
+    from !== undefined && basis !== undefined && Math.abs(basis - from) > 1e-6;
 
   const clearLevelReset = () => {
     levelReset.current = null;
@@ -234,6 +253,7 @@ export function ScrubField({
       const text = draftRef.current;
       if (!commitOnUnmount || text === null || readOnly) return;
       if (skipUnchanged && text === openedText.current) return;
+      if (basisMoved(openedBasis.current)) return;
       const next = resolveDraft(text);
       if (next !== null && next !== value) onCommit(next);
     };
@@ -294,6 +314,7 @@ export function ScrubField({
       raw: base,
       current: base,
       active: false,
+      basis,
     };
   };
 
@@ -367,6 +388,11 @@ export function ScrubField({
         clearLevelReset();
       }
       setDraft(nextDraft);
+      return;
+    }
+    if (basisMoved(gesture.basis)) {
+      onBasisMoved?.();
+      onCancel?.();
       return;
     }
     const start = gesture.start ?? base;
@@ -550,6 +576,12 @@ export function ScrubField({
     if (readOnly || (exactBounds && unchanged)) {
       refocus.current = how !== "blur";
       setDraft(null);
+      return;
+    }
+    if (!unchanged && how !== "escape" && basisMoved(openedBasis.current)) {
+      refocus.current = how !== "blur";
+      setDraft(null);
+      onBasisMoved?.();
       return;
     }
     const next = resolveDraft(text);

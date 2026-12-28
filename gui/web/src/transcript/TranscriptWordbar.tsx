@@ -501,7 +501,6 @@ function TimingEditor({
                   : undefined
             }
             readOnly={disabled}
-            skipUnchanged
             onPreview={(value) => change(field, value)}
             onCancel={cancel}
             onCommit={(value) => commitField(field, value)}

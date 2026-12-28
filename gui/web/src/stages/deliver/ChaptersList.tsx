@@ -70,7 +70,6 @@ function ChapterTime({
       format={formatClock}
       unit="s"
       decimals={3}
-      skipUnchanged
       commitOnUnmount
       min={0}
       max={total}

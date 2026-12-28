@@ -609,7 +609,6 @@ export function PendingEditBody({
                 step={0.01}
                 decimals={6}
                 min={0}
-                skipUnchanged
                 readOnly={timingBusy}
                 describedBy={timingNoteId}
                 onCommit={(value) => void commitSplit(value)}
@@ -647,7 +646,6 @@ export function PendingEditBody({
                   step={0.01}
                   decimals={6}
                   min={0}
-                  skipUnchanged
                   readOnly={timingBusy}
                   describedBy={timingNoteId}
                   onCommit={(value) => void commitEdge(edge, value)}

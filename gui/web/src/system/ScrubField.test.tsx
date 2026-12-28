@@ -1023,10 +1023,10 @@ describe("ScrubField typing", () => {
     expect(field()).toHaveFocus();
   });
 
-  it("with skipUnchanged commits nothing for text left as it was shown, even after the value refreshes", async () => {
+  it("commits nothing for text left as it was shown, even after the value refreshes", async () => {
     const user = userEvent.setup();
     const onCommit = vi.fn();
-    const props = { label: "Offset", unit: "s", onCommit, skipUnchanged: true };
+    const props = { label: "Offset", unit: "s", onCommit };
     const { rerender } = render(<ScrubField {...props} value={1.5} />);
     screen.getByRole("spinbutton", { name: "Offset" }).focus();
     await user.keyboard("{Enter}");
@@ -1035,10 +1035,15 @@ describe("ScrubField typing", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it("without skipUnchanged an unchanged Enter on a refreshed value commits as before", async () => {
+  it("with skipUnchanged off an unchanged Enter on a refreshed value commits", async () => {
     const user = userEvent.setup();
     const onCommit = vi.fn();
-    const props = { label: "Offset", unit: "s", onCommit };
+    const props = {
+      label: "Offset",
+      unit: "s",
+      onCommit,
+      skipUnchanged: false,
+    };
     const { rerender } = render(<ScrubField {...props} value={1.5} />);
     screen.getByRole("spinbutton", { name: "Offset" }).focus();
     await user.keyboard("{Enter}");
