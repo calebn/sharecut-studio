@@ -32,6 +32,7 @@ from podcast_mcp.services.media._video_shown_camera import (
     shown_windows,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import plain_name
 
 _HANDOFF_EPS = 1e-9
 #: So many are no jump to see.
@@ -261,7 +262,7 @@ def _build_camera_shot_clips(
     meta: Mapping[str, Any] | None,
 ) -> list[_vh.HandoffClip]:
     clips: list[_vh.HandoffClip] = []
-    cam_name = cam.label or cam.id
+    cam_name = plain_name(cam.label) or cam.id
     for part_idx, (asset, tl_s0, tl_dur, src_s) in enumerate(segments):
         cid = base_clip_id if part_idx == 0 else f"{base_clip_id}__part{part_idx + 1}"
         clips.append(

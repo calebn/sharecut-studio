@@ -80,6 +80,22 @@ def has_meaningful_text(text: str) -> bool:
     )
 
 
+#: What breaks a line or has no place in an XML file, with the blanks around it.
+_NOT_IN_A_NAME = re.compile("\\s*[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\ufffe\\uffff]+\\s*")
+#: Letters and signs that show nothing by themselves, though Unicode doesn't call them invisible.
+_BLANK_LETTERS = re.compile("[\\u034f\\u115f\\u1160\\u2800\\u3164\\uffa0\\ufe00-\\ufe0f]")
+
+
+def plain_name(name: str) -> str:
+    """*name* on one line and trimmed, or empty when nothing of it would show.
+
+    A line break or a control character in it becomes a space. Marks that belong to a name, such
+    as those for text from right to left, stay.
+    """
+    line = _NOT_IN_A_NAME.sub(" ", name).strip()
+    return line if has_meaningful_text(_BLANK_LETTERS.sub("", line)) else ""
+
+
 def count_noun(n: int, noun: str) -> str:
     """`1 issue` / `2 issues` / `0 issues` (regular English plural: appends `s` unless *n* == 1)."""
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"

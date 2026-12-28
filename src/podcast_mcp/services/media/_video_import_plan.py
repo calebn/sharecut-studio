@@ -41,7 +41,7 @@ from podcast_mcp.services.media.video_ingest import (
 )
 from podcast_mcp.services.media.video_sound_file import SoundToMake
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.text import free_name, name_key
+from podcast_mcp.util.text import free_name, name_key, plain_name
 
 __all__ = ["CameraImportPlan", "PlannedCameraFile", "PlannedPerson", "plan_camera_import"]
 
@@ -164,9 +164,9 @@ def _new_people(
     The recordings of one person follow each other. Two that ran at the same time are of two
     people, whatever their files are called.
     """
-    if label is not None and label.strip():
+    if label is not None and (typed := plain_name(label)):
         files = [path for group in groups for path in group.files]
-        return [(label.strip(), files)] if files else []
+        return [(typed, files)] if files else []
     people: list[tuple[str, list[CameraChapterGroup]]] = []
     for group in groups:
         name, meta = person_of(group), [metas[path] for path in group.files]
@@ -210,7 +210,7 @@ def plan_camera_import(
     """
     requested = requested_storage_mode(storage_mode)
     if people_from and label is not None:
-        refuse_long_name(label.strip())
+        refuse_long_name(plain_name(label))
     opts = options if options is not None else VideoImportOptions()
     probe = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     known = known_camera(ws.project, camera_id) if camera_id is not None else None

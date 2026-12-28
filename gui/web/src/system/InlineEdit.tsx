@@ -110,7 +110,10 @@ export function InlineEdit({
     }
     if (next !== text) setText(next);
     lastSent.current = next;
-    if (onCommit(next) === false) setText(value);
+    if (onCommit(next) === false) {
+      setText(value);
+      setDraft(null);
+    }
   };
   const leave = useRef(() => {});
   useEffect(() => {

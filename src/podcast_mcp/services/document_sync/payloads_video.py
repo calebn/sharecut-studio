@@ -57,8 +57,13 @@ class SetCameraLabelPayload(BaseModel):
 
     camera_id: str = Field(min_length=1, description="The camera.")
     label: str = Field(
-        description="Its new name, up to 100 characters. Buttons, shots, messages and hand-off "
-        "files use it. Cameras can share a name; they are then told apart by their number."
+        description="Its new name, up to 100 characters. Buttons, shots and messages use it, and "
+        "add the camera's number where cameras share a name. Hand-off files have the name alone."
+    )
+    instead_of: str | None = Field(
+        default=None,
+        description="What the camera was called when this name was picked. Where it has another "
+        "name by now, that one stays: camera_name_changed.",
     )
 
 

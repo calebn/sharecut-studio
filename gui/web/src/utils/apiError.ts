@@ -41,6 +41,9 @@ export const CROP_CHANGED_CODE = "crop_changed";
 export const isCropChanged = (failure: unknown): boolean =>
   failure instanceof ApiError && failure.code === CROP_CHANGED_CODE;
 
+/** The camera that a new name was for has another name by now, or is another camera. */
+export const CAMERA_NAME_CHANGED_CODE = "camera_name_changed";
+
 /** An Undo or Redo the server declined in plain words; nothing changed and nothing needs attention. */
 export const HISTORY_REFUSAL_CODES: ReadonlySet<string | null> = new Set([
   HISTORY_STALE_CODE,

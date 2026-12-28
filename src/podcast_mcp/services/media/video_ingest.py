@@ -69,6 +69,7 @@ from podcast_mcp.services.media._camera_files import (
     refuse_changed,
 )
 from podcast_mcp.services.media._video_new_person import (
+    NAME_NEEDED,
     add_person,
     known_start,
     refuse_long_name,
@@ -93,7 +94,7 @@ from podcast_mcp.services.media.video_sound_file import (
 from podcast_mcp.util.atomic_file import publish_completed_file, retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import FileRevision, file_revision, project_commit_lock
-from podcast_mcp.util.text import size_of_text, sizes_apart
+from podcast_mcp.util.text import plain_name, size_of_text, sizes_apart
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import workspace_relpath
 from podcast_mcp.util.write_failure import project_write_failed
@@ -572,8 +573,8 @@ def check_camera_import(
 ) -> _Checked:
     """Refuse at once what ``import_video_camera`` can't import. Reads no file in full."""
     requested = requested_storage_mode(storage_mode)
-    if label is not None and (not isinstance(label, str) or not label.strip()):
-        raise _refuse("label must be a non-empty string.")
+    if label is not None and (not isinstance(label, str) or not plain_name(label)):
+        raise _refuse(NAME_NEEDED)
     known = known_camera(ws.project, camera_id) if camera_id is not None else None
     if known is not None:
         if follows_track_id is not None or label is not None:
@@ -621,8 +622,9 @@ def check_camera_import(
         for path in group.files
     )
     default = short_name(person_of(groups[0])) if new_person else inspected[0].path.stem
+    name = plain_name(label or default)
     if new_person:
-        refuse_long_name((label or default).strip())
+        refuse_long_name(name)
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
     sounds = tuple(sound_of_person(i.path, i.meta) for i in inspected) if new_person else ()
     preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested, sounds)
@@ -635,11 +637,7 @@ def check_camera_import(
             for item, mode in zip(inspected, modes, strict=True)
         ],
         follows_track_id=follows_track_id,
-        label=(
-            camera_name(known, ws.project.timeline.cameras)
-            if known is not None
-            else (label or default).strip()
-        ),
+        label=(camera_name(known, ws.project.timeline.cameras) if known is not None else name),
         had=held.keys(),
         sounds=sounds,
     )

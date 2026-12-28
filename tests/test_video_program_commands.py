@@ -17,6 +17,7 @@ from tests.video_fixtures import (
 )
 
 from actors import HOST_AGENT, guest_actor
+from hold_support import held_items, hold, host_reply
 from podcast_mcp.edits.program_direct import locks, redirect_after_edit
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.engines.camera_frame import camera_syncs
@@ -42,6 +43,7 @@ from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
     submit_host_document_command,
 )
+from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.media import apply_camera_label
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
 from podcast_mcp.util.coded_error import CodedError
@@ -282,6 +284,7 @@ def test_two_cameras_can_share_a_name_and_messages_tell_them_apart(tmp_path: Pat
     ("camera", "label", "said"),
     [
         ("camB", " ", "Type a name for the camera."),
+        ("camB", "\u200b\u200f \u3164\ufe0f\n", "Type a name for the camera."),
         ("camB", "n" * 101, "This name is too long. Use up to 100 characters."),
         ("nobody", "Ann", "No camera nobody."),
     ],
@@ -295,6 +298,56 @@ def test_a_name_that_can_not_be_used_is_refused_in_words(
     assert str(refused.value) == said
     with pytest.raises(CodedError, match="can't be saved"):
         apply_camera_label(load_project(path), "camB", "a\ud800")
+
+
+@pytest.mark.parametrize(
+    ("typed", "saved"),
+    [
+        ("Ann\r\n Side\u2028cam\x00", "Ann Side cam"),
+        ("Ann\uffff", "Ann"),
+        # Marks that a name from right to left or an emoji needs.
+        ("\u200fדנה (Side)\u200e", "\u200fדנה (Side)\u200e"),
+        ("👩\u200d💻", "👩\u200d💻"),
+    ],
+)
+def test_a_name_stays_on_one_line_and_keeps_its_marks(
+    tmp_path: Path, typed: str, saved: str
+) -> None:
+    path = _manual(tmp_path)
+    _send(path, "SetCameraLabel", {"camera_id": "camB", "label": typed})
+    assert load_project(path).timeline.cameras[1].label == saved
+
+
+def test_a_held_name_goes_only_to_the_camera_it_was_meant_for(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    names = {"camera_id": "camB", "instead_of": "camB"}
+    held = hold(svc, "SetCameraLabel", label="Bobby", **names)
+    (item,) = held_items(svc)
+    assert item.command_proposal.summary == "Rename camera camB to Bobby"
+    # The free id is another camera's by now.
+    _send(path, "SetCameraLabel", {"camera_id": "camB", "label": "Cleo"})
+
+    svc = DocumentSyncService.open(path)
+    result = host_reply(svc, "ApproveEdits", ids=[held], hold_blocked=True)["review_result"]
+    assert result["approved_ids"] == []
+    assert [row["reason"] for row in result["held"]] == [
+        "This camera is called Cleo now, so it keeps that name. "
+        "If it is the one you mean, rename it again."
+    ]
+    assert load_project(path).timeline.cameras[1].label == "Cleo"
+    assert _refused(path, "SetCameraLabel", {**names, "label": "Bobby"}) == "camera_name_changed"
+    names["instead_of"] = "Cleo"
+    assert _send(path, "SetCameraLabel", {**names, "label": "Bobby"})["changed"] is True
+    assert _send(path, "SetCameraLabel", {**names, "label": "Bobby"})["changed"] is False
+
+
+def test_a_request_to_rename_a_camera_says_both_names() -> None:
+    describe = COMMANDS["SetCameraLabel"].describe
+    payload = {"camera_id": "cam-1", "label": " Bobby\n"}
+    assert describe({**payload, "instead_of": "Ann"}).text == "Rename camera Ann to Bobby"
+    assert describe({**payload, "instead_of": ""}).text == "Rename camera cam-1 to Bobby"
+    assert describe(payload).text == "Rename camera cam-1 to Bobby"
 
 
 def _split_mic(tmp_path: Path) -> Path:

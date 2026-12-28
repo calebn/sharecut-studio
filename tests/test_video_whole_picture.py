@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -303,9 +304,29 @@ def test_a_hand_off_says_which_pictures_show_whole(tmp_path: Path) -> None:
     assert render_fcpxml(spec).count('<adjust-conform type="fit"') == 1
 
 
-def test_a_hand_off_calls_a_camera_by_its_new_name(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("typed", "written"),
+    [
+        ("Side cam", "Side cam"),
+        ("\u200fדנה\u200e", "\u200fדנה\u200e"),
+        ("a\u200d\ufdd0\U0001ffff\x07", "a\u200d\ufdd0\U0001ffff"),
+    ],
+)
+def test_a_hand_off_calls_a_camera_by_its_new_name(
+    tmp_path: Path, typed: str, written: str
+) -> None:
     ws = _show(tmp_path / "ep", [Shot(id="s1", start=0.0, end=3.0, cam="b")])
-    apply_camera_label(ws.project, "b", "Side cam")
+    apply_camera_label(ws.project, "b", typed)
     spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
-    assert spec.video_clips[0].name == "Side cam"
-    assert 'name="Side cam"' in render_fcpxml(spec)
+    assert spec.video_clips[0].name == written
+    xml = render_fcpxml(spec)
+    assert f'name="{written}"' in xml
+    ET.fromstring(xml)
+    render_otio(spec)
+
+
+def test_a_hand_off_works_with_an_older_name_that_shows_nothing(tmp_path: Path) -> None:
+    ws = _show(tmp_path / "ep", [Shot(id="s1", start=0.0, end=3.0, cam="b")])
+    ws.project.timeline.cameras[1].label = "\x07\uffff"
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    assert spec.video_clips[0].name == "b"

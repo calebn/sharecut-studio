@@ -252,7 +252,8 @@ for _mod, _syms in (
     (
         "video_program",
         "ProgramEditOutcome ProgramMode apply_camera_follows apply_camera_label "
-        "apply_camera_wide apply_director_params apply_pin_edit apply_program_mode apply_shot_framing",
+        "apply_camera_wide apply_director_params apply_pin_edit apply_program_mode "
+        "apply_shot_framing camera_label",
     ),
     (
         "video_frame_shots",

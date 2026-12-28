@@ -17,6 +17,7 @@ from podcast_mcp.services.media import (
     CameraFileRow,
     CameraToImport,
     RefusedCamera,
+    camera_label,
     cameras_in_folder,
     check_camera_paths,
     find_missing_media,
@@ -32,6 +33,7 @@ from podcast_mcp.services.media import (
     use_changed_file,
 )
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.text import plain_name
 
 camera_app = typer.Typer(
     help="The show's cameras: list, check files, import, rename, sync, relink, remove."
@@ -293,11 +295,12 @@ def camera_rename_cmd(
     json_out: bool = _JSON,
 ) -> None:
     """Give a camera another name. Its shots, messages and hand-off files use it."""
+    before = camera_label(ProjectWorkspace.open(project, adopt=False), camera)
     done = submit_host_command_result(
-        project, "SetCameraLabel", {"camera_id": camera, "label": name}
+        project, "SetCameraLabel", {"camera_id": camera, "label": name, "instead_of": before}
     )
     state = "is now called" if done["changed"] else "is already called"
-    _say(dict(done), json_out, f"{camera} {state} {name.strip()}")
+    _say(dict(done), json_out, f"{camera} {state} {plain_name(name)}")
 
 
 @camera_app.command("sync")

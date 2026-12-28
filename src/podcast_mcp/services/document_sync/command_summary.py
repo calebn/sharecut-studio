@@ -8,7 +8,7 @@ from typing import Any
 
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.video import FrameBox
-from podcast_mcp.util.text import count_noun
+from podcast_mcp.util.text import count_noun, plain_name
 
 MAX_TEXT = 160
 MAX_NAME = 40
@@ -386,7 +386,8 @@ def describe_set_camera_follows(payload: Mapping[str, Any]) -> Summary:
 
 
 def describe_set_camera_label(payload: Mapping[str, Any]) -> Summary:
-    line = f'Rename camera {payload.get("camera_id")} to "{str(payload.get("label")).strip()}"'
+    before = plain_name(str(payload.get("instead_of") or "")) or payload.get("camera_id")
+    line = f"Rename camera {before} to {plain_name(str(payload.get('label')))}"
     return Summary(_clip(line), None, ())
 
 

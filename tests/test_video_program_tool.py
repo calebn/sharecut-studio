@@ -154,6 +154,24 @@ def test_mcp_and_cli_rename_a_camera(tmp_path: Path) -> None:
         _mcp(path, "rename", cam="camB")
 
 
+def test_mcp_and_cli_send_the_name_that_a_camera_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _manual(tmp_path)
+    sent: list[dict[str, Any]] = []
+
+    def submit(_path: object, _command: str, payload: dict[str, Any]) -> dict[str, Any]:
+        sent.append(payload)
+        return {"changed": True}
+
+    monkeypatch.setattr("podcast_mcp.mcp.tools.video.submit_host_command_result", submit)
+    monkeypatch.setattr("podcast_mcp.cli.video_camera.submit_host_command_result", submit)
+    _mcp(path, "rename", cam="camB", name="Side cam")
+    argv = ["video", "camera", "rename", "camB", "Side cam", "--project", str(path)]
+    assert runner.invoke(app, argv).exit_code == 0
+    assert sent == [{"camera_id": "camB", "label": "Side cam", "instead_of": "camB"}] * 2
+
+
 def _program(path: Path) -> str:
     program = load_project(path).timeline.program
     return program.model_copy(update={"shots": alike(program.shots)}).model_dump_json()

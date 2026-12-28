@@ -31,11 +31,11 @@ from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
 from podcast_mcp.project.history.program_times import Span, pin_spans, time_put_in
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
-from podcast_mcp.services.media._video_new_person import refuse_long_name
+from podcast_mcp.services.media._video_new_person import NAME_NEEDED, refuse_long_name
 from podcast_mcp.services.media._video_shown_camera import listed
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.text import is_utf8
+from podcast_mcp.util.text import is_utf8, plain_name
 
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
@@ -276,18 +276,37 @@ def apply_camera_follows(
     return _set_on_camera(project, camera_id, "follows_track_id", track_id)
 
 
-def apply_camera_label(project: EpisodeProject, camera_id: str, label: str) -> ProgramEditOutcome:
-    """Call a camera *label*, by the rules an import has for it. The shots stay as they are."""
+def apply_camera_label(
+    project: EpisodeProject, camera_id: str, label: str, *, instead_of: str | None = None
+) -> ProgramEditOutcome:
+    """Call a camera *label*, by the rules an import has for it. The shots stay as they are.
+
+    One that was asked for while the camera was called *instead_of* is refused when it has another
+    name by now: a camera that is removed leaves its id to the next one.
+    """
     camera = _camera(project, camera_id)
-    name = label.strip()
+    name = plain_name(label)
     if not name:
-        raise _refuse("Type a name for the camera.")
+        raise _refuse(NAME_NEEDED)
     refuse_long_name(name)
     if not is_utf8(name):
         raise _refuse("This name has a character that can't be saved. Type it again without it.")
     changed = camera.label != name
+    if changed and instead_of is not None and camera.label.strip() != instead_of.strip():
+        called = camera_name(camera, project.timeline.cameras)
+        raise _refuse(
+            f"This camera is called {called} now, so it keeps that name. "
+            "If it is the one you mean, rename it again.",
+            code="camera_name_changed",
+        )
     camera.label = name
     return ProgramEditOutcome(changed, switch_count(project.timeline.program.shots))
+
+
+def camera_label(ws: ProjectWorkspace, camera_id: str) -> str | None:
+    """What a camera is called now, to send with another name for it (``apply_camera_label``)."""
+    cameras = ws.project.timeline.cameras
+    return next((camera.label for camera in cameras if camera.id == camera_id), None)
 
 
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:

@@ -362,6 +362,7 @@ if TYPE_CHECKING:
         apply_pin_edit,
         apply_program_mode,
         apply_shot_framing,
+        camera_label,
     )
     from podcast_mcp.services.media.video_proxies import (
         CameraVideoSource,
@@ -558,6 +559,7 @@ __all__ = [
     "cached_guest_put_cors",
     "camera_file_name",
     "camera_file_state",
+    "camera_label",
     "camera_of_shot",
     "camera_places",
     "camera_syncs",

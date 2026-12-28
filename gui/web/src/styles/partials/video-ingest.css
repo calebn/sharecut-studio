@@ -55,6 +55,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Without a text it takes no gap in the row, and stays there to be read out once it has one. */
+.video-ingest-row > .sys-inline-edit-conflict:empty {
+  position: absolute;
+}
+
 .sys-inline-edit.video-ingest-name {
   min-inline-size: min(8rem, 100%);
   max-inline-size: 100%;

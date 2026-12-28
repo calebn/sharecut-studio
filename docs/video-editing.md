@@ -172,7 +172,10 @@ of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (it shows everyon
 with such a camera, W switches to it, and it is a person's own angle only when they have no other. `SetCameraFollows` changes
 `follows_track_id`, from **Follows** on a camera there: after a speaker split, or a wrong pick at the import.
 `SetCameraLabel` changes `label`, from the name of a camera there. The label is read where it is shown, so buttons, shots,
-messages and hand-off files have the new one at once; two cameras can share one, and `camera_name` then adds their number.
+messages and hand-off files have the new one at once. Two cameras can share one, and `camera_name` then adds their number,
+except in a hand-off file. A name is one line (`plain_name` in `util/text.py`, also for an import): a line break or a control
+character becomes a space, and one that shows nothing counts as empty. Each request sends the name that the camera
+had (`instead_of`), so one that waited for the host is refused when the camera, or its id, has another name by now.
 A camera holds no clips. A lane with a recording and no clips plays it whole from the
 start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
@@ -659,7 +662,10 @@ all in the folders that were typed or chosen (`POST /api/video/cameras/relink/ru
 `services/media/camera_relink.py`). It is one `video_relink` job with one bar over all of them ("3 of 24: Reading
 C0003.MP4, 12 of 40 GB"), and each file is told by the same rules as with **Find**. What is found is saved in one undo
 step, also when the rest isn't there: "Found 22 of 24 camera files. Still missing: C0012.MP4 and C0031.MP4." A file
-that could be there and wasn't taken says why on a line of its own. A cancel changes nothing. On the command line
+that could be there and wasn't taken says why on a line of its own, also one that can't be read, and the others are
+kept. A folder that can't be read, or a drive that was pulled out, is named, here and with **Find**: "ShareCut couldn't
+read Backup, where they could be. Check the drive or the permissions, then try again." A camera that was removed
+during the search isn't counted. A cancel changes nothing. On the command line
 it is `podcast video camera relink FOLDERS` without `--camera` and `--file`, which exits 1 while some are missing.
 
 A camera file that isn't where it was stops its previews at the first try (`video_file_missing`, with the name in
