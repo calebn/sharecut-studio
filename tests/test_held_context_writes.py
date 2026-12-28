@@ -24,7 +24,11 @@ from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
-from podcast_mcp.services.media import GlossaryLearnService, SpeakerService
+from podcast_mcp.services.media import (
+    GlossaryLearnService,
+    SpeakerService,
+    TranscriptPrecorrectService,
+)
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.project_state import ProjectBusyError
 
@@ -309,9 +313,13 @@ async def test_an_old_term_over_the_limit_does_not_refuse_a_new_guest_name(
 @pytest.mark.parametrize(
     ("terms", "names", "text"),
     [
-        (["A", "B", "Zed"], ["Bo"], "add 1 term (Zed)"),
-        (["B"], ["Bo", "Cy"], "remove 1 term (A); add 1 guest name (Cy)"),
-        (["Y", "Z"], [], "remove 2 terms (A, B); remove 1 guest name (Bo); add 2 terms (Y, Z)"),
+        (["A", "B", "Zed"], ["Bo"], "add 1 term: Zed"),
+        (["B"], ["Bo", "Cy"], "remove 1 term, add 1 guest name: removing A; adding Cy"),
+        (
+            ["Y", "Z"],
+            [],
+            "remove 2 terms and 1 guest name, add 2 terms: removing A, B, Bo; adding Y, Z",
+        ),
         (["B", "A"], ["Bo"], "same terms and guest names, in a new order or spacing"),
     ],
 )
@@ -323,6 +331,38 @@ def test_a_held_vocabulary_names_what_it_adds_and_removes(
         {"terms": terms, "guest_names": names, **pinned}
     )
     assert summary.text == f"Change the transcript vocabulary: {text}"
+
+
+def test_a_long_held_vocabulary_keeps_every_count_when_the_line_is_cut() -> None:
+    removed = [f"removed term number {n}" for n in range(12)]
+    summary = COMMANDS["SetTranscriptVocabulary"].describe(
+        {
+            "terms": ["Zed"],
+            "guest_names": ["Ana"],
+            "base_revision": None,
+            "base_terms": removed,
+            "base_guest_names": [],
+        }
+    )
+    assert summary.text.startswith(
+        "Change the transcript vocabulary: remove 12 terms, add 1 term and 1 guest name: "
+    )
+    assert summary.text.endswith("…")
+
+
+@pytest.mark.asyncio
+async def test_a_hand_typed_number_or_no_is_read_as_text_by_an_assistant_and_the_host(
+    svc: DocumentSyncService,
+) -> None:
+    _sidecar(svc).write_text("terms: [1984]\nguest_names: [No]\n", encoding="utf-8")
+    asked = {"terms": ["1984", "Zed"], "guest_names": ["False"], "base_revision": None}
+    (item_id,) = (await _call(svc, "set_transcript_vocabulary_tool", **asked))["proposal_ids"]
+    svc.ws.reload()
+    assert _approve(svc, [item_id])["approved_ids"] == [item_id]
+    _sidecar(svc).write_text("terms: [1984]\nguest_names: [No]\n", encoding="utf-8")
+    TranscriptPrecorrectService(svc.ws).update_context(values={"show_title": "Show"})
+    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
+    assert (saved["terms"], saved["guest_names"]) == (["1984"], ["False"])
 
 
 @pytest.mark.asyncio
