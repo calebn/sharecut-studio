@@ -464,50 +464,57 @@ for (const [name, size, opts] of [
   });
 }
 
-test("844x390 at 200% text hides the Script so both lanes are whole", async ({
-  page,
-}) => {
-  await openShort(
+for (const [label, px, lanePx] of [
+  ["175%", 28, 91],
+  ["200%", 32, 104],
+] as const) {
+  test(`844x390 at ${label} text hides the Script so both lanes are whole`, async ({
     page,
-    { width: 844, height: 390 },
-    async () => {
-      await expect(script(page)).toBeHidden();
-      await expect.poll(() => laneHeight(page)).toBe(104);
-      await page.screenshot({
-        path: test.info().outputPath("844x390-200.png"),
-      });
-      await page.getByRole("button", { name: /^Tools/ }).tap();
-      const toggle = page.getByRole("button", { name: "Show or hide Script" });
-      await expect(toggle).toHaveAttribute("aria-pressed", "false");
-      await toggle.tap();
-      await expect(focusedWorkspace(page)).toBeVisible();
-      await expect(page.locator(".edit-script-body")).toBeVisible();
-      await toggle.tap();
-      await expect(focusedWorkspace(page)).toHaveCount(0);
-      await expect(script(page)).toBeHidden();
-      await page
-        .getByRole("dialog", { name: "Tools" })
-        .getByRole("button", { name: "Close" })
-        .tap();
-      await expectEveryLaneWhole(page);
-      await page
-        .locator(".stage-frame-header")
-        .getByRole("button", { name: "aligned dialogue" })
-        .tap();
-      await page
-        .getByRole("menuitem", { name: "Commands and shortcuts" })
-        .tap();
-      await page
-        .getByRole("dialog", { name: "Commands and shortcuts" })
-        .getByRole("option", { name: /Find/ })
-        .first()
-        .tap();
-      await expect(focusedWorkspace(page)).toBeVisible();
-      await expect(page.locator(".edit-script input").first()).toBeVisible();
-    },
-    { px: 32 },
-  );
-});
+  }) => {
+    await openShort(
+      page,
+      { width: 844, height: 390 },
+      async () => {
+        await expect(script(page)).toBeHidden();
+        await expect.poll(() => laneHeight(page)).toBe(lanePx);
+        await page.screenshot({
+          path: test.info().outputPath(`844x390-${px}.png`),
+        });
+        await page.getByRole("button", { name: /^Tools/ }).tap();
+        const toggle = page.getByRole("button", {
+          name: "Show or hide Script",
+        });
+        await expect(toggle).toHaveAttribute("aria-pressed", "false");
+        await toggle.tap();
+        await expect(focusedWorkspace(page)).toBeVisible();
+        await expect(page.locator(".edit-script-body")).toBeVisible();
+        await toggle.tap();
+        await expect(focusedWorkspace(page)).toHaveCount(0);
+        await expect(script(page)).toBeHidden();
+        await page
+          .getByRole("dialog", { name: "Tools" })
+          .getByRole("button", { name: "Close" })
+          .tap();
+        await expectEveryLaneWhole(page);
+        await page
+          .locator(".stage-frame-header")
+          .getByRole("button", { name: "aligned dialogue" })
+          .tap();
+        await page
+          .getByRole("menuitem", { name: "Commands and shortcuts" })
+          .tap();
+        await page
+          .getByRole("dialog", { name: "Commands and shortcuts" })
+          .getByRole("option", { name: /Find/ })
+          .first()
+          .tap();
+        await expect(focusedWorkspace(page)).toBeVisible();
+        await expect(page.locator(".edit-script input").first()).toBeVisible();
+      },
+      { px },
+    );
+  });
+}
 
 test("852x269 at 150% text keeps the floor and the Script", async ({
   page,

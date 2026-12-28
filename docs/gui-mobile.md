@@ -160,9 +160,9 @@ held sideways) compact the editor:
   words have loaded.) A focused text field in the Script keeps the pane until it
   loses focus. Otherwise the lanes keep 72px. With large text the lane is 3.25rem
   (`shortTouchFloorPx`), so the 2.75rem identity chip and its meter stay whole
-  (104px at a 32px root); a shrunk lane never goes below that either. With text at 200%
-  or more, where that leaves nothing to shrink and two or more tracks fit at it only without the
-  Script (two tracks at 844 x 390 with 200% text), the lanes keep their height and
+  (104px at a 32px root); a shrunk lane never goes below that either. Where large text
+  leaves nothing to shrink and two or more tracks fit at it only without the
+  Script (two tracks at 844 x 390 with 175% or 200% text), the lanes keep their height and
   the Script pane is not drawn, opening the same ways. On the phone, track headers switch to the 56px avatar-only form;
   off the phone, from 150% text the Edit stage keeps the default header
   (see Large text in the Edit stage below), and a sideways pane at least 50rem
