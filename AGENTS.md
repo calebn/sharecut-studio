@@ -47,7 +47,7 @@ Before coding, state the outcome, acceptance proof, affected areas and non-goals
 
 - Update a doc only if a reader would now be misled, and fix it before you finish. Rewrite the sentence instead of appending to it.
   Doc bodies carry no history, issue numbers or past fixes (decision blocks keep their evidence).
-- Run `python3 scripts/docs_sync.py check --staged` before you commit, or `make docs-sync` after. It names the docs to read for your change.
+- Run `python3 scripts/docs_sync.py check --staged` before you commit, or `make docs-sync` after. For a rule your change has not met, it names the docs to read.
   CI fails a fired gate rule with no doc change: update the doc, or waive it with a `Docs-Sync-Waive: <rule-id> <reason>` commit trailer.
 - **The stage specs are not documentation of the code.** `docs/design/stages/` is the design. Never edit it to match what shipped.
   When code and spec disagree, put the gap on the spec-deviation list and fix the code, or ask the owner. An edit there needs a

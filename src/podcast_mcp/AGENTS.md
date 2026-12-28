@@ -23,5 +23,6 @@ Full layering and history rules: [engineering standards](../../.agents/rules/eng
 
 - Ask `host_platform.current()`, never `sys.platform`, `os.name` or `platform.*` (Ruff TID251).
   See [contributing § Host platform](../../docs/contributing.md#host-platform).
-- Native iOS/Android engine and in-app BYOK agent are deferred: do not implement them now. Keep ffmpeg behind `FFmpegEngine`, and guest MCP is not
+- Android and the in-app BYOK agent are deferred: do not implement them now. Native iOS is in beta
+  ([scope](../../docs/beta-plan.md#not-in-beta)). Keep ffmpeg behind `FFmpegEngine`, and guest MCP is not
   the owner device ([cross-platform BYOK](../../docs/cross-platform-byok.md)).
