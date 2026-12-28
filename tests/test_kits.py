@@ -8,6 +8,7 @@ import asyncio
 import json
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from mcp.client import Client
@@ -1598,9 +1599,9 @@ def test_the_apply_route_applies_once_when_two_posts_race(
     both_past_the_offer_check = threading.Barrier(2, timeout=60)
     real = kit_apply.submit_kit_apply
 
-    def together(*args: object, **kwargs: object):
+    def together(*args: Any, **kwargs: Any):
         both_past_the_offer_check.wait()
-        return real(*args, **kwargs)  # type: ignore[arg-type]
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(kit_apply, "submit_kit_apply", together)
     kit = _show_kit(library)
@@ -1631,11 +1632,11 @@ def test_the_apply_route_refuses_when_another_writer_applies_after_its_offer_che
     real = kit_apply.submit_segment_insert
     calls: list[int] = []
 
-    def after_another_writer(*args: object, **kwargs: object) -> object:
+    def after_another_writer(*args: Any, **kwargs: Any) -> object:
         calls.append(1)
         if len(calls) == 1:
             submit_kit_apply(project, kit.id, client_id="mcp:host")
-        return real(*args, **kwargs)  # type: ignore[arg-type]
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(kit_apply, "submit_segment_insert", after_another_writer)
     res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
