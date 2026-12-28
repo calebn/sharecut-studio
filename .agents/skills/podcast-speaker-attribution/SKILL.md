@@ -22,7 +22,7 @@ Reconcile tags bleed by **which mic is louder** (RMS dominance). Same-room recor
 
 ## Ask for speaker count (interactive)
 
-Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with MCP `speaker_set_count_tool` (the host may run `podcast speaker set-speaker-count`). An agent's `speaker_set_count_tool` call is held for the host by default (`pending_host_approval`; stop and wait, do not retry) and is recorded as an agent count (`speaker_count_source: agent`), which `speaker_split_tool` does not trust: pass `speaker_count` to the split yourself. A count the host sets is trusted. The CLI forms (`podcast transcript glossary add|remove`, `podcast transcript context set`, `podcast speaker set-speaker-count`) wait for the host from your terminal by default, as the MCP tools do; `context set` is refused if it would change more than terms and guest names. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
+Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with MCP `speaker_set_count_tool` (the host may run `podcast speaker set-speaker-count`). An agent's `speaker_set_count_tool` call is held for the host at either agent review setting (`pending_host_approval`; stop and wait, do not retry) and is recorded as an agent count (`speaker_count_source: agent`), which `speaker_split_tool` does not trust: pass `speaker_count` to the split yourself. A count the host sets is trusted. The CLI forms (`podcast transcript glossary add|remove`, `podcast transcript context set`, `podcast speaker set-speaker-count`) wait for the host from your terminal at either agent review setting, as the MCP tools do; `context set` is refused if it would change more than terms and guest names. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
 
 ## Standalone vs precorrect
 
@@ -39,7 +39,7 @@ Before enroll/compare on a new episode, ask how many distinct speakers (and name
 
 ## Commands
 
-Host CLI (from your terminal `set-speaker-count`, `move-lane-span` and the `--apply` forms of `gate-track`, `attribute` and `split` wait for the host by default; an agent uses `speaker_set_count_tool`, `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool` and `speaker_move_lane_span_tool`):
+Host CLI (from your terminal `set-speaker-count` waits for the host at either setting, and `move-lane-span` and the `--apply` forms of `gate-track`, `attribute` and `split` by default; an agent uses `speaker_set_count_tool`, `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool` and `speaker_move_lane_span_tool`):
 
 ```bash
 podcast speaker doctor

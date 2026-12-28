@@ -2134,7 +2134,7 @@ as accessible descriptions. One status announces the temporary wait. A
 take-specific reason takes priority, and normal help returns when the hold ends.
 The help keeps its existing space during the wait so the focused toggle stays in view.
 
-**CLI and MCP.** The host MCP lets an assistant make and end rooms and start, resume and record room tone on its own (owner, 2026-12-24); at the default agent review it refuses `record_guests_see_notes_tool` with `enabled=true` and `record_discard_take_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
+**CLI and MCP.** The host MCP lets an assistant make and end rooms and start, resume and record room tone on its own (owner, 2026-12-24); at either agent review setting it refuses `record_guests_see_notes_tool` with `enabled=true` and `record_discard_take_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `RecordControlService.start(quiet_please=False, without=())` is immediate by
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
 announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
 when the room is in the lobby with no take, the setting is on and no room-tone round is

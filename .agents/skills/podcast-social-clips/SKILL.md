@@ -24,7 +24,7 @@ description: >-
 4. `social_clip_report_tool` — present top candidates with score, timestamps, title/caption suggestions.
 5. The user picks clips and the host approves them in Studio or with `podcast clips approve`; approval is the host's decision, not an agent step.
 6. Optional: draft transcript-grounded clip titles and short posts for approved clips via `podcast-show-notes` (`propose_grounded_copy_tool`, then the host accepts in Studio or with `podcast feed copy accept`); accepted copy updates clip titles and enriches exported JSON sidecars.
-7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip. After an edit it mixes the episode again first, which can take minutes on a long one. While `agent_review` is `required`, a call that would replace a file replies `pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in Studio. Export clips that have no files yet in a separate call.
+7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip. After an edit it mixes the episode again first, which can take minutes on a long one. At either agent review setting, a call that would replace a file replies `pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in Studio. Export clips that have no files yet in a separate call.
 
 ## Agent refinement
 
@@ -34,7 +34,7 @@ description: >-
 
 ## Video
 
-When the episode has cameras, `export_video_tool` with `clip_id` (CLI `podcast video clip ID`) writes the clip as an MP4 to `export/clips/`, on the clip's own range and with the current mix. `preset` picks the shape: `social_vertical` (9:16, the usual one), `social_square` or `social_portrait` (4:5). `burn_captions` draws the captions and marks the word being said. `all_clips` instead of `clip_id` (CLI `podcast video clip --all`) makes every approved clip in one go, named after their titles, with the same `preset` and captions; pass on `summary` and `warnings`, which say what wasn't exported and why. Crops come from the Reframe tab or `video_picture_tool`. Without cameras it answers `no_video`: export audio instead. At agent review `required`, if an MP4 it would write is already there the reply is `pending_host_approval` and nothing is rendered: stop, do not retry.
+When the episode has cameras, `export_video_tool` with `clip_id` (CLI `podcast video clip ID`) writes the clip as an MP4 to `export/clips/`, on the clip's own range and with the current mix. `preset` picks the shape: `social_vertical` (9:16, the usual one), `social_square` or `social_portrait` (4:5). `burn_captions` draws the captions and marks the word being said. `all_clips` instead of `clip_id` (CLI `podcast video clip --all`) makes every approved clip in one go, named after their titles, with the same `preset` and captions; pass on `summary` and `warnings`, which say what wasn't exported and why. Crops come from the Reframe tab or `video_picture_tool`. Without cameras it answers `no_video`: export audio instead. At either agent review setting, if an MP4 it would write is already there the reply is `pending_host_approval` and nothing is rendered: stop, do not retry.
 
 ## Clocks
 

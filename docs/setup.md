@@ -780,20 +780,34 @@ rules its MCP tools follow:
 `segment remove` belong to no episode, so an assistant is always refused. So is replacing a file
 with a command that names no episode, such as `kit export`.
 
-With agent review `off`, the refusals above are gone except those that apply always or at either
-setting. The command still runs as the assistant, not as the host:
+At either setting an assistant still asks before anything Undo cannot reverse
+([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)):
+
+- These wait for the host: `align done` and `waive`, `transcript refine-done`, `refine-waive`,
+  `context set`, `glossary add` and `remove`, `speaker set-speaker-count`, and `feed write`,
+  `review set-active` and `review approval clear`.
+- These are refused: replacing a file (and export formats with `extra_args`); `review
+  update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
+  `refuse-removed-audio` and `guests-see-notes` on; `storage collect`, `release-local` and
+  `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
+  `reject`; `fixture seed-transcript`; `episode mark-streams-current`; and the
+  commands above that belong to no episode.
+- `pipeline run` runs its other steps and then exports only new files: a taken name is refused and
+  the command exits 1.
+
+With agent review `off`, the other refusals above are gone, except those that always apply. The
+command still runs as the assistant, not as the host:
 
 - A document command follows the rules the assistant has over MCP at `off`. Most apply at once
   under its name. It cannot run `set-agent-review` or `history restore`. `undo` and `redo` move
   only a step it wrote or undid, and it can approve, change or delete only its own items: not the
   host's comment, snapshot or edit.
 - What it records about who did it names the assistant: `set-speaker-count` saves an agent count,
-  which a split does not trust, and `edit join-label` and the `align` and `refine` `done` and
-  `waive` stamps save `source: agent`.
+  which a split does not trust, and `edit join-label` saves `source: agent`.
 - As over MCP, `feed set show` links an existing show and does not create one, and
   `feed copy propose --replace-pending` keeps the host's proposals.
 - The other commands refused at `required` run, also where the MCP tool is refused at both settings,
-  for example `storage set-mode --apply` and `episode add-track`.
+  for example `episode add-track`.
 
 A command an extension adds is not in these lists and runs at either setting. The extension answers
 for what it writes, as it does for its MCP tools.
