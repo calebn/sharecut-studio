@@ -132,6 +132,8 @@ def speaker_set_count_cmd(
     ws = ProjectWorkspace.open(project)
     result: Mapping[str, Any]
     if agent_is_held(ws.project):
+        if not 1 <= speakers <= 64:
+            raise typer.BadParameter("--speakers must be 1 to 64")
         result = submit_host_command_result(project, "SetExpectedSpeakerCount", {"count": speakers})
     else:
         result = SpeakerService(ws).set_expected_speaker_count(speakers)
@@ -197,6 +199,8 @@ def speaker_move_lane_span_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     if agent_is_held(ws.project):
+        if start < 0:
+            raise typer.BadParameter("--start must be 0 or more")
         result = submit_lane_move(
             ws,
             from_lane,

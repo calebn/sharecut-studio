@@ -388,7 +388,7 @@ def refuse_waiting_command(op: str, params: Params) -> None:
 def refuse_beyond_vocabulary(settings: Collection[str]) -> NoReturn:
     why = (
         "Only terms and guest names can wait for the host, and this would also change "
-        f"{', '.join(settings)}. With that, "
+        f"{', '.join(settings)}. Leave that out to ask for the terms and guest names. With it, "
     )
     raise _refusal("transcript.context.set", current_actor(), None, why)
 

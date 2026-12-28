@@ -24559,6 +24559,21 @@
       "SetTranscriptVocabularyPayload": {
         "additionalProperties": false,
         "properties": {
+          "base_guest_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved guest names when this was held; filled in if left out.",
+            "title": "Base Guest Names"
+          },
           "base_revision": {
             "anyOf": [
               {
@@ -24571,6 +24586,21 @@
             ],
             "description": "The vocabulary revision the caller read; null only when that read had none.",
             "title": "Base Revision"
+          },
+          "base_terms": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved terms when this was held; filled in if left out. Approval refuses others.",
+            "title": "Base Terms"
           },
           "guest_names": {
             "items": {

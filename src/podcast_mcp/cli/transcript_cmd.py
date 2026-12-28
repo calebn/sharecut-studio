@@ -567,6 +567,8 @@ def transcript_context_set_cmd(
         terms=held.terms,
         guest_names=held.guest_names,
         base_revision=held.base_revision,
+        base_terms=held.base_terms,
+        base_guest_names=held.base_guest_names,
     )
     typer.echo(json.dumps(saved, indent=2))
 

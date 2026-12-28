@@ -150,7 +150,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
 | `SetTrackMeta` | `track_id` (string) | `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
 | `SetTrackMute` | `muted` (boolean), `track_id` (string) | — |
-| `SetTranscriptVocabulary` | `base_revision` (string \| null), `guest_names` (array[string]), `terms` (array[string]) | — |
+| `SetTranscriptVocabulary` | `base_revision` (string \| null), `guest_names` (array[string]), `terms` (array[string]) | `base_guest_names` (array \| null), `base_terms` (array \| null) |
 | `SetTranscriptWordAutomatic` | `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetTranscriptWordSuppressed` | `suppressed` (boolean), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetTranscriptWordTiming` | `end` (number), `expected_token` (string), `start` (number), `target` (object) | — |

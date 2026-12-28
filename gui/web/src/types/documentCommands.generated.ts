@@ -1478,6 +1478,10 @@ export interface SetTranscriptVocabularyPayload {
   guest_names: Array<string>;
   /** The vocabulary revision the caller read; null only when that read had none. */
   base_revision: string | null;
+  /** The saved terms when this was held; filled in if left out. Approval refuses others. */
+  base_terms?: Array<string> | null;
+  /** The saved guest names when this was held; filled in if left out. */
+  base_guest_names?: Array<string> | null;
 }
 
 export interface SetTranscriptWordAutomaticPayload {
