@@ -8,10 +8,11 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import duplicate_segment, insert_gap, move_segment
 from podcast_mcp.engines.video_caption_text import columns
 from podcast_mcp.engines.video_captions import default_caption_style
-from podcast_mcp.export.heard_runs import heard_word_runs, plays_out_of_order
+from podcast_mcp.export.heard_runs import heard_word_runs, turns_play_in_pieces
 from podcast_mcp.export.transcript import (
     CaptionLimits,
     captions_match,
+    combined_transcript_markdown,
     timeline_utterances,
     utterances_to_srt,
 )
@@ -82,7 +83,7 @@ def _stretches(p: EpisodeProject) -> list[tuple[float, float, str]]:
 
 def test_a_copied_part_gets_its_own_captions_where_it_plays(project):
     duplicate_segment(project, 3.0, 4.0, 20.0, defaults=load_defaults())
-    assert plays_out_of_order(project)
+    assert turns_play_in_pieces(project)
     assert _stretches(project) == [(2.0, 5.9, " ".join(WORDS)), (20.0, 20.9, "charlie delta")]
     srt = utterances_to_srt(project)
     assert "00:00:20,000 --> " in srt
@@ -188,7 +189,6 @@ def test_a_word_split_by_a_move_is_captioned_once_where_most_of_it_plays(project
 def test_an_episode_that_plays_forwards_keeps_its_runs(project):
     ripple_cut(project, 3.0, 3.5, use_inaudible_opt=False)
     insert_gap(project, 4.0, 0.5, defaults=load_defaults())
-    assert not plays_out_of_order(project)
     ((_, words),) = heard_word_runs(project)
     assert [w.word.text for w in words] == [t for t in WORDS if t != "charlie"]
 
@@ -245,7 +245,7 @@ def test_a_retake_inside_a_sentence_keeps_its_own_caption(project):
                 timeline_start=at + 0.5,
             ),
         ]
-        assert not plays_out_of_order(project)
+        assert not turns_play_in_pieces(project)
         assert captions_match(utterances_to_srt(project), project), hole
 
 
@@ -294,3 +294,21 @@ def test_a_pause_that_was_put_in_ends_the_caption(project) -> None:
     assert "00:00:06,000 --> " in srt
     assert srt.split("00:00:06,000 --> ")[1].splitlines()[1].startswith("charlie delta")
     assert captions_match(srt, project)
+
+
+def test_a_turn_ends_where_a_part_of_someone_else_was_put_in(project) -> None:
+    said = _turns(project)
+    assert said == [(2.0, " ".join(WORDS))]
+    insert_gap(project, 3.0, 3.0, defaults=load_defaults())
+    assert _turns(project) == [(2.0, "alpha bravo"), (6.0, " ".join(WORDS[2:]))]
+    markdown = combined_transcript_markdown(project, load_defaults())
+    assert "**Host** [0:06]: charlie delta" in markdown
+
+
+def test_a_short_pause_that_was_put_in_keeps_the_turn(project) -> None:
+    insert_gap(project, 3.0, 0.5, defaults=load_defaults())
+    assert _turns(project) == [(2.0, " ".join(WORDS))]
+
+
+def _turns(project: EpisodeProject) -> list[tuple[float, str]]:
+    return [(u.start, u.text) for u in timeline_utterances(project, load_defaults())]

@@ -148,27 +148,42 @@ def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
     return out
 
 
-def plays_out_of_order(project: EpisodeProject) -> bool:
-    """Whether the episode repeats a part of a transcribed recording, or plays parts in another order
-    or on top of each other."""
-    return bool(_shuffled_tracks(SessionTimeline(project, frozen=True)))
+def turns_play_in_pieces(project: EpisodeProject) -> bool:
+    """Whether a turn can play twice, out of order, or with a pause that was put in it."""
+    timeline = SessionTimeline(project, frozen=True)
+    return any(
+        not _in_order(clips)
+        or any(clip.timing is not None for clip in clips)
+        or any(_pause_added(a, b) for a, b in pairwise(clips))
+        for transcript in project.transcripts
+        if (clips := _played_clips(timeline, transcript.track_id, transcript.source_id))
+    )
+
+
+def _pause_added(a: Clip, b: Clip) -> bool:
+    added = (b.timeline_start - a.timeline_end) - (b.source_start - a.source_end)
+    return added > _BACKWARDS_SEC
 
 
 def _shuffled_tracks(timeline: SessionTimeline) -> set[str]:
     return {
         transcript.track_id
         for transcript in timeline.project.transcripts
-        if not _plays_forwards(timeline, transcript.track_id, transcript.source_id)
+        if not _in_order(_played_clips(timeline, transcript.track_id, transcript.source_id))
     }
 
 
-def _plays_forwards(timeline: SessionTimeline, track_id: str, source_id: str | None) -> bool:
+def _played_clips(timeline: SessionTimeline, track_id: str, source_id: str | None) -> list[Clip]:
+    """The clips of a recording, as the show plays them."""
     ids = timeline.equivalent_source_ids(track_id, source_id)
     plays = timeline.lane_player()
-    clips = sorted(
+    return sorted(
         (c for c in timeline.project.clips if c.source_id in ids and plays(c, track_id)),
         key=lambda clip: clip.timeline_start,
     )
+
+
+def _in_order(clips: list[Clip]) -> bool:
     return all(
         b.source_start >= a.source_end - _BACKWARDS_SEC
         and b.timeline_start >= a.timeline_end - _BACKWARDS_SEC

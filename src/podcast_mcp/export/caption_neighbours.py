@@ -22,6 +22,19 @@ _TOUCH_SEC = 0.01
 """A word may end this long after the run that cuts it off starts, by a rounding."""
 
 
+def split_at_pauses(words: list[_Word], longest: float) -> list[list[_Word]]:
+    """A run's words, cut where the show has more than *longest* seconds between two of them.
+
+    A pause, or a part of someone else, was put in there.
+    """
+    parts: list[list[_Word]] = []
+    for word in words:
+        if not parts or word.start - parts[-1][-1].end > longest:
+            parts.append([])
+        parts[-1].append(word)
+    return parts
+
+
 def split_where_others_start(words: list[_Word], starts: Sequence[float]) -> list[list[_Word]]:
     """A run's words, cut where another run of its track starts between two of them.
 
