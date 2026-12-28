@@ -6,6 +6,7 @@
  */
 
 import { GRIP_REACH_REM } from "../../system/handleHintPlace";
+import { stickyFindHeight } from "../../system/scriptReading";
 import { inspectorSheetPanel, inspectorSheetTop } from "../../ui/compactSheet";
 import { pinnedChromeBottom } from "../../utils/timelineChrome";
 
@@ -79,8 +80,10 @@ export function keepTargetClear(locate: string): boolean {
     "--sheet-clearance",
     `${Math.max(0, Math.round(shownBottom - sheetTop))}px`,
   );
-  if (inScript && sheetTop - KEEP_CLEAR_PX <= box.top) return yielded;
-  const chrome = inScript ? box.top : pinnedChromeBottom(scroller);
+  const chrome = inScript
+    ? box.top + stickyFindHeight(scroller)
+    : pinnedChromeBottom(scroller);
+  if (inScript && sheetTop - KEEP_CLEAR_PX <= chrome) return yielded;
   const match = inScript
     ? scroller.querySelector('[data-found="current"]')
     : null;

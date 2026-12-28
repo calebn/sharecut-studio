@@ -127,6 +127,17 @@ html[data-frame-short] .sys-script[data-layout="phone"] .sys-script-chrome {
   margin-inline: calc(var(--space-4) * -1);
 }
 
+html[data-frame-short] .sys-script-body > .sys-edit-find {
+  position: sticky;
+  inset-block-start: calc(var(--space-1) * -1);
+  z-index: 3;
+  margin-inline: calc(var(--space-6) * -1);
+}
+
+html[data-frame-short] .sys-script[data-layout="phone"] .sys-edit-find {
+  margin-inline: calc(var(--space-4) * -1);
+}
+
 html[data-frame-short] .sys-script-header {
   min-block-size: var(--touch-fixed);
 }

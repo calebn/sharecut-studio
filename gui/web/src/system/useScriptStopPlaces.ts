@@ -67,7 +67,7 @@ export function useStalePlaces({
   bodyShown,
 }: {
   bodyRef: RefObject<HTMLDivElement | null>;
-  headerInBody: () => Element | null | undefined;
+  headerInBody: () => readonly Element[];
   stale: () => void;
   piecesByTurn: readonly ScriptPiece[][];
   layout: "desktop" | "phone";

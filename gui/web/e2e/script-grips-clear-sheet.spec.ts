@@ -272,6 +272,17 @@ for (const { width, height, px } of [
       await expect(sheet).toBeVisible();
       await page.keyboard.press("ControlOrMeta+f");
       await expect(sheet).toHaveAttribute("data-detent", "dock");
+      expect(
+        await page
+          .locator(".sys-script-header")
+          .evaluate((header) =>
+            Boolean(
+              header.compareDocumentPosition(
+                document.querySelector(".sys-edit-find")!,
+              ) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          ),
+      ).toBe(true);
       const input = page.locator(".sys-edit-find input").first();
       const close = page.getByRole("button", { name: "Close find" });
       for (const control of [input, close]) {
