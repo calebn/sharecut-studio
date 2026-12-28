@@ -55,7 +55,6 @@ export type AfterExport =
     }
   | { kind: "archive"; archive: ExportArchive; onStarted?: () => void };
 
-/** Whether the last whole export still stands, in this visit or from the server after a reload. */
 export function exportStands(
   { phase }: ExportState,
   currency: DeliverExportStatus["currency"] | undefined,
