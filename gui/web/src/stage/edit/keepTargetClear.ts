@@ -16,6 +16,43 @@ const KEEP_CLEAR_PX = 8;
 
 const SCROLLERS = ".timeline-scroll, .sys-script-body";
 
+const HEADER_YIELDS = "data-header-yields";
+
+function gripReachPx(): number {
+  return (
+    GRIP_REACH_REM *
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+  );
+}
+
+function releaseScriptHeaders(): void {
+  for (const script of document.querySelectorAll(`[${HEADER_YIELDS}]`)) {
+    script.removeAttribute(HEADER_YIELDS);
+  }
+}
+
+function yieldScriptHeader(
+  scroller: HTMLElement,
+  word: Element,
+  panel: HTMLElement,
+  sheetTop: number,
+): boolean {
+  releaseScriptHeaders();
+  const script = scroller.closest(".sys-script");
+  const header = script?.querySelector(":scope > .sys-script-header");
+  if (!script || !header || panel.dataset.detent !== "half") return false;
+  if (script.querySelector(".sys-edit-find, .sys-script-notice > *")) {
+    return false;
+  }
+  const room = sheetTop - KEEP_CLEAR_PX - scroller.getBoundingClientRect().top;
+  const need = word.getBoundingClientRect().height + gripReachPx();
+  if (room >= need || room + header.getBoundingClientRect().height < need) {
+    return false;
+  }
+  script.setAttribute(HEADER_YIELDS, "");
+  return true;
+}
+
 /**
  * Scrolls the elements `locate` matches, inside their scroller, clear of the
  * Inspector sheet; the scroller gets bottom padding as deep as the sheet covers
@@ -24,36 +61,37 @@ const SCROLLERS = ".timeline-scroll, .sys-script-body";
  * reaches the top of the Script body no scroll could clear the target, so the
  * Script gets the padding but is not scrolled further.
  */
-export function keepTargetClear(locate: string): void {
+export function keepTargetClear(locate: string): boolean {
   const targets = document.querySelectorAll(locate);
   const first = targets[0];
   const last = targets[targets.length - 1];
   const scroller = first?.closest<HTMLElement>(SCROLLERS);
   const panel = inspectorSheetPanel();
   const sheetTop = inspectorSheetTop();
-  if (!first || !last || !scroller || !panel || sheetTop === null) return;
-  const box = scroller.getBoundingClientRect();
+  if (!first || !last || !scroller || !panel || sheetTop === null) return false;
   const inScript = scroller.matches(".sys-script-body");
+  const yielded =
+    inScript && yieldScriptHeader(scroller, last, panel, sheetTop);
+  const box = scroller.getBoundingClientRect();
   scroller.style.setProperty(
     "--sheet-clearance",
     `${Math.max(0, Math.round(box.bottom - sheetTop))}px`,
   );
-  if (inScript && sheetTop - KEEP_CLEAR_PX <= box.top) return;
+  if (inScript && sheetTop - KEEP_CLEAR_PX <= box.top) return yielded;
   const chrome = inScript ? box.top : pinnedChromeBottom(scroller);
   const top = first.getBoundingClientRect().top;
   const bottom = last.getBoundingClientRect().bottom;
-  const gripReach = inScript
-    ? GRIP_REACH_REM *
-      Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
-    : 0;
+  const gripReach = inScript ? gripReachPx() : 0;
   const delta = Math.min(
     bottom - (sheetTop - KEEP_CLEAR_PX - gripReach),
     top - chrome,
   );
   if (delta > 0) scroller.scrollTop += delta;
+  return yielded;
 }
 
 export function clearClearance(): void {
+  releaseScriptHeaders();
   for (const scroller of document.querySelectorAll<HTMLElement>(SCROLLERS)) {
     scroller.style.removeProperty("--sheet-clearance");
   }

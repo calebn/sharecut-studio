@@ -8,7 +8,7 @@
  * scrolled further for it, and lowering the sheet reveals the word. A timeline
  * drag leaves the page where it is until release.
  */
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { clipBleedSession } from "../../edit/clipBleedSession";
 import type { Selection } from "../../types/project";
 import { inspectorSheetPanel } from "../../ui/compactSheet";
@@ -45,7 +45,8 @@ export function useKeepTargetClear(
   locate: string | null,
   paused = false,
   key: string | null = null,
-): void {
+): boolean {
+  const [headerYields, setHeaderYields] = useState(false);
   // The bands render once the session reads them; a new read re-aims the scroll.
   const snapshot = useSyncExternalStore(
     clipBleedSession.subscribe,
@@ -54,7 +55,7 @@ export function useKeepTargetClear(
   );
   const active = locate !== null && !paused;
   useLayoutEffect(() => {
-    if (active && locate) keepTargetClear(locate);
+    if (active && locate) setHeaderYields(keepTargetClear(locate));
   }, [active, locate, snapshot, key]);
   useLayoutEffect(() => {
     if (!locate) return;
@@ -63,8 +64,9 @@ export function useKeepTargetClear(
   useResizeObserver(
     inspectorSheetPanel,
     () => {
-      if (active && locate) keepTargetClear(locate);
+      if (active && locate) setHeaderYields(keepTargetClear(locate));
     },
     active,
   );
+  return locate !== null && headerYields;
 }
