@@ -41,9 +41,10 @@ class PostOrigin(NamedTuple):
     receipt: bool = False
     """Remember the id, so that a repeat after a deletion is refused."""
     heard: Mapping[str, Any] | None = None
-    """The published ``ProjectView`` the guest hears, when their link does not play the live edit."""
+    """The ``ProjectView`` the guest hears, when their link does not play the live edit."""
     times_head_id: str | None = None
-    """The step of History that its times were read at. Edits made since take them along."""
+    """The step of History that its times were read at, when it is not the one of ``heard``.
+    Edits made since take them along."""
 
 
 class CommentService:
@@ -52,11 +53,11 @@ class CommentService:
 
     def _seen(self, now: EpisodeProject, origin: PostOrigin) -> EpisodeProject | None:
         """The episode that a post's times were read on; None when that is *now*."""
-        if origin.heard is not None:
-            return heard_episode(now, origin.heard)
-        if origin.times_head_id is None:
-            return None
-        seen = Past(self.ws.history(), now).episode(origin.times_head_id)
+        seen = None
+        if origin.times_head_id is not None:
+            seen = Past(self.ws.history(), now).episode(origin.times_head_id)
+        if seen is None and origin.heard is not None:
+            seen = heard_episode(now, origin.heard)
         return None if seen is now else seen
 
     def list(

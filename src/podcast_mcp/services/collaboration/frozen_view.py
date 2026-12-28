@@ -220,23 +220,28 @@ class ShareFrozenState:
             allowed = None
         out = frozen_guest_event(event, allowed_version_id=allowed)
         snap = out.get("snapshot")
-        if not isinstance(snap, Mapping) or "comments" not in snap:
+        if not isinstance(snap, Mapping) or not {"comments", "history"} & snap.keys():
             return out
         try:
-            return {**out, "snapshot": {**snap, "comments": self._heard_comments()}}
+            return {**out, "snapshot": self._shown_snapshot(snap)}
         except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
             # The page learns on its own that the timeline it shows is gone.
             log.debug("comments could not be placed in the frozen timeline", exc_info=True)
             return out
 
-    def _heard_comments(self) -> list[dict[str, Any]]:
+    def _shown_snapshot(self, live: Mapping[str, Any]) -> Mapping[str, Any]:
         from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
 
         row = self._paused_row()
         with operation(self._workspace), self._lock:
             holder = self._current()
             snapshot = snapshot_for_share(row, holder)
-            return frozen_comments_for_share(row, holder, snapshot)
+            shown = dict(live)
+            if "comments" in live:
+                shown["comments"] = frozen_comments_for_share(row, holder, snapshot)
+            if "history" in live and snapshot is not None:
+                shown["history"] = shown_history(live["history"], snapshot)
+            return shown
 
 
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
@@ -408,6 +413,14 @@ def frozen_comments_for_share(
     return sanitize_frozen_comments(comments, served_version_id(row, ws))
 
 
+def shown_history(history: Any, snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The live *history* at the step that the timeline of *snapshot* is of, when it says so.
+
+    The page sends that step along with the times it reads in that timeline.
+    """
+    return {**(history if isinstance(history, Mapping) else {}), **snapshot.get("head", {})}
+
+
 def frozen_document_snapshot(
     snapshot: Mapping[str, Any],
     projection: str,
@@ -422,9 +435,10 @@ def frozen_document_snapshot(
     """
     # The live version can be one that this guest is not to hear of.
     out = {k: v for k, v in comments_snapshot.items() if k != "active_version_id"}
+    out["history"] = shown_history(out.get("history"), snapshot)
     if "comments" in out:
         out["comments"] = _sanitize_comments_value(out["comments"], allowed_version_id)
-    history = out.get("history") if isinstance(out.get("history"), dict) else {}
+    history = out["history"]
     view: Mapping[str, Any] = snapshot["view"]
     if projection == ViewProjection.DETAIL.value:
         out["patch"] = {

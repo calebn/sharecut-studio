@@ -272,7 +272,9 @@ def test_shown_event_fallback_still_strips_newer_version_id_when_timeline_unread
     row = get_share_registry().get_active(world.tokens["live_viewer"])
     assert row is not None
     state = ShareFrozenState(row, ProjectWorkspace.open(world.path))
-    monkeypatch.setattr(state, "_heard_comments", lambda: (_ for _ in ()).throw(OSError("gone")))
+    monkeypatch.setattr(
+        state, "_shown_snapshot", lambda _live: (_ for _ in ()).throw(OSError("gone"))
+    )
 
     event = {
         "type": "Delta",
