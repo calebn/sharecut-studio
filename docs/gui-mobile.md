@@ -160,7 +160,10 @@ held sideways) compact the editor:
   words have loaded.) A focused text field in the Script keeps the pane until it
   loses focus. Otherwise the lanes keep 72px. With large text the lane is 3.25rem
   (`shortTouchFloorPx`), so the 2.75rem identity chip and its meter stay whole
-  (104px at a 32px root); a shrunk lane never goes below that either. On the phone, track headers switch to the 56px avatar-only form;
+  (104px at a 32px root); a shrunk lane never goes below that either. Where that
+  leaves nothing to shrink and two or more tracks fit at it only without the
+  Script (two tracks at 844 x 390 with 200% text), the lanes keep their height and
+  the Script pane is not drawn, opening the same ways. On the phone, track headers switch to the 56px avatar-only form;
   off the phone, from 150% text the Edit stage keeps the default header
   (see Large text in the Edit stage below), and a sideways pane at least 50rem
   wide keeps the full 10.5rem header so the name still reads beside M and S.
@@ -920,7 +923,8 @@ retain that light until cleared.
 Phone lanes have a 104px minimum in both fixed and fit modes, leaving separate
 touch targets for opening track details and clearing clipping. On a short
 screen the minimum is 72px, or 3.25rem with large text (#1077), or 64 to 71px
-when only that shows every track whole (#4947). The saved track
+when only that shows every track whole (#4947); with large text the Script
+gives up its pane instead when only that shows them. The saved track
 height still applies when it is larger than that minimum.
 
 - Project menu Appearance row (theme) and eye popover (prosody, silence, levels, waveform scale and amplitude; add chapter at the playhead is `edit.addChapter` in the **+** menu)

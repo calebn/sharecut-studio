@@ -161,18 +161,26 @@ export function shortTouchFit(
   };
 }
 
-/** Lanes under the floor, `minPx` at the least, when only that shows every track whole. */
+/** Lanes that take the Script's room, `minPx` at the least, when only that shows every track whole. */
 export function shrunkShortLane(input: {
   spacePx: number;
+  scriptPx: number;
   headerSparePx: number;
   trackCount: number;
   floorPx: number;
   minPx: number;
 }): { lanePx: number; headerTrimPx: number } | null {
-  const { spacePx, headerSparePx, trackCount, floorPx, minPx } = input;
+  const { spacePx, scriptPx, headerSparePx, trackCount, floorPx, minPx } =
+    input;
   // One track keeps the plain floor: the Script is not given up for it.
-  if (minPx >= floorPx || trackCount < 2) return null;
-  if (floorPx * trackCount <= spacePx) return null;
+  if (trackCount < 2) return null;
+  const floorLanesPx = floorPx * trackCount;
+  if (minPx >= floorPx) {
+    return floorLanesPx <= spacePx && floorLanesPx > spacePx - scriptPx
+      ? { lanePx: floorPx, headerTrimPx: 0 }
+      : null;
+  }
+  if (floorLanesPx <= spacePx) return null;
   for (const headerTrimPx of [0, headerSparePx]) {
     const each = Math.floor((spacePx + headerTrimPx) / trackCount);
     if (each >= minPx) {
