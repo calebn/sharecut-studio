@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import Any, Literal
 
 from mcp.server import MCPServer
@@ -17,16 +16,19 @@ from podcast_mcp.services.document import (
     ReviewTriageService,
     TimelineService,
     to_mcp_audio_content,
-    with_audio_check,
 )
 from podcast_mcp.services.document_sync import (
-    host_command_result,
+    submit_apply_auto_edits,
     submit_host_command_result,
     submit_host_document_command,
+    submit_propose_tighten,
+    submit_range_cut_proposal,
+    submit_reject_edits,
+    submit_time_range_cut,
+    submit_update_pending_edit,
+    submit_utterance_cut,
+    submit_words_cut,
 )
-from podcast_mcp.util.coded_error import CodedValueError
-
-log = logging.getLogger(__name__)
 
 
 def propose_range_mute_tool(project_path: str, target: dict[str, Any], command_id: str) -> str:
@@ -63,18 +65,16 @@ def propose_range_cut_tool(
     exact cut that the host auditions and approves (``podcast edit approve`` also can).
     Reuse command_id only when retrying the same range.
     """
-    from podcast_mcp.util.tracks import dialogue_track_ids
-
-    ws = ProjectWorkspace.open(project_path)
-    lanes = track_ids if track_ids is not None else dialogue_track_ids(ws.project)
-    target = EditService(ws).selected_range_target(start, end, lanes)
-    reply = submit_host_document_command(
-        project_path,
-        "EditSelectedRange",
-        {"targets": [target.model_dump(mode="json")], "action": "cut", "mode": mode},
-        command_id=command_id,
+    return to_json(
+        submit_range_cut_proposal(
+            project_path,
+            start,
+            end,
+            command_id,
+            track_ids=track_ids,
+            mode=mode,
+        )
     )
-    return to_json(host_command_result(reply))
 
 
 def build_edit_context(project_path: str, max_utterances: int = 200) -> str:
@@ -98,11 +98,6 @@ def search_transcript_tool(
     return to_json([m.__dict__ for m in matches])
 
 
-def _stage_status(result: Any) -> dict[str, Any]:
-    """The ``status`` (applied or pending_host_approval) and ``edit_ids`` of a staged cut."""
-    return {"status": result["status"], "edit_ids": result["edit_ids"]}
-
-
 def cut_time_range_tool(
     project_path: str,
     track_id: str,
@@ -117,18 +112,16 @@ def cut_time_range_tool(
     ``applied``) and ``edit_ids``.
     It waits for the host unless the host lets assistants apply directly (agent review ``off``).
     """
-    result = submit_host_command_result(
-        project_path,
-        "StageTimeRangeCut",
-        {
-            "track_id": track_id,
-            "start": start,
-            "end": end,
-            "reason": reason,
-            "use_inaudible_opt": use_inaudible_opt,
-        },
+    return to_json(
+        submit_time_range_cut(
+            project_path,
+            track_id,
+            start,
+            end,
+            reason=reason,
+            use_inaudible_opt=use_inaudible_opt,
+        )
     )
-    return to_json({"track_id": track_id, "start": start, "end": end, **_stage_status(result)})
 
 
 def cut_text_match_tool(
@@ -170,21 +163,12 @@ def cut_utterance_tool(
     The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
     ``applied``) and ``edit_ids``.
     """
-    result = submit_host_command_result(
-        project_path,
-        "StageUtteranceCut",
-        {
-            "utterance_index": utterance_index,
-            "use_inaudible_opt": use_inaudible_opt,
-        },
-    )
     return to_json(
-        {
-            "operation": "cut_utterance",
-            "utterance_index": utterance_index,
-            "use_inaudible_opt": use_inaudible_opt,
-            **_stage_status(result),
-        }
+        submit_utterance_cut(
+            project_path,
+            utterance_index,
+            use_inaudible_opt=use_inaudible_opt,
+        )
     )
 
 
@@ -201,27 +185,15 @@ def cut_words_tool(
     The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
     ``applied``) and ``edit_ids``.
     """
-    result = submit_host_command_result(
-        project_path,
-        "StageWordsCut",
-        {
-            "track_id": track_id,
-            "start_word_index": start_word_index,
-            "end_word_index": end_word_index,
-            "source_id": source_id,
-            "use_inaudible_opt": use_inaudible_opt,
-        },
-    )
     return to_json(
-        {
-            "operation": "cut_words",
-            "track_id": track_id,
-            "source_id": source_id,
-            "start_word_index": start_word_index,
-            "end_word_index": end_word_index,
-            "use_inaudible_opt": use_inaudible_opt,
-            **_stage_status(result),
-        }
+        submit_words_cut(
+            project_path,
+            track_id,
+            start_word_index,
+            end_word_index,
+            use_inaudible_opt=use_inaudible_opt,
+            source_id=source_id,
+        )
     )
 
 
@@ -385,8 +357,7 @@ def list_edit_decisions_tool(
 
 def reject_edits_tool(project_path: str, ids: list[str]) -> str:
     """Reject pending edits by id, your own proposals only, discarding them without applying."""
-    result = submit_host_command_result(project_path, "RejectEdits", {"ids": ids})
-    return to_json({"operation": "reject_edits", "rejected_count": result["count"], "ids": ids})
+    return to_json(submit_reject_edits(project_path, ids))
 
 
 def update_pending_edit_tool(
@@ -409,20 +380,17 @@ def update_pending_edit_tool(
     ``override_audio_checks=true`` keeps the exact bounds given (no snapping or holds from the
     automatic cut-position checks) and records the override.
     """
-    result = submit_host_command_result(
-        project_path,
-        "UpdatePendingEdit",
-        {
-            "id": edit_id,
-            "start": start,
-            "end": end,
-            "expected": expected,
-            "snap": snap,
-            "override_audio_checks": override_audio_checks,
-        },
-        client_id="mcp:host",
+    return to_json(
+        submit_update_pending_edit(
+            project_path,
+            edit_id,
+            start,
+            end,
+            expected,
+            snap=snap,
+            override_audio_checks=override_audio_checks,
+        )
     )
-    return to_json({"operation": "update_pending_edit", "edit": result["edit"]})
 
 
 def revert_applied_edit_tool(
@@ -446,14 +414,6 @@ def edit_impact_report_tool(project_path: str, markdown: bool = False) -> str:
     ws = ProjectWorkspace.open(project_path)
     report = EditService(ws).impact_report(markdown=markdown)
     return report if isinstance(report, str) else to_json(report)
-
-
-def _audit(project_path: str, ids: list[str]) -> tuple[dict[str, str], bool]:
-    try:
-        return EditService(ProjectWorkspace.open(project_path)).check_proposed(ids)
-    except Exception:  # advisory: the proposal is committed, the check must not fail the call
-        log.debug("Advisory edit audit failed", exc_info=True)
-        return {}, False
 
 
 def propose_edits(
@@ -489,11 +449,7 @@ def propose_edits(
     auto-tighten stays off; the host reviews and approves in Studio before apply_edits.
     Not NL cut-by-text (cut_* tools) or narrative focus (focus tools).
     """
-    result = submit_host_command_result(
-        project_path, "ProposeTighten", {"edit_mode": edit_mode, "intensity": intensity}
-    )
-    held, checked = _audit(project_path, [e["id"] for e in result["edits"]])
-    return to_json(with_audio_check(dict(result), held, checked))
+    return to_json(submit_propose_tighten(project_path, edit_mode=edit_mode, intensity=intensity))
 
 
 def apply_edits(project_path: str) -> str:
@@ -501,8 +457,7 @@ def apply_edits(project_path: str) -> str:
 
     An agent call is held for host approval by default (it applies when the host set agent review off).
     """
-    r = submit_host_command_result(project_path, "ApplyAutoEdits", {})
-    return to_json({"operation": r["operation"], "applied_count": r["applied_count"]})
+    return to_json(submit_apply_auto_edits(project_path))
 
 
 def triage_review_queue_tool(
@@ -565,8 +520,6 @@ def resolve_triage_item_tool(
     ``triage_review_queue_tool``. A bare ``item_id`` alone is applied by index, unchecked.
     """
     refuse_host_agent("resolve_triage_item_tool")
-    if source not in ("agent", "human"):
-        raise CodedValueError(f"Unsupported triage source {source!r}", code="invalid_arguments")
     ws = ProjectWorkspace.open(project_path)
     result = ReviewTriageService(ws).resolve_item(
         item_id,
@@ -574,7 +527,7 @@ def resolve_triage_item_tool(
         rationale,
         replacement_text=replacement_text,
         expected_text=expected_text,
-        source="human" if source == "human" else "agent",
+        source=source,
     )
     return to_json(result)
 

@@ -14,7 +14,6 @@ _READ_ONLY = frozenset(
         "boundary_context",
         "build_context",
         "check_loudness",
-        "check_proposed",
         "copy_segment",
         "effect_name",
         "flagged_words",
@@ -43,7 +42,6 @@ _READ_ONLY = frozenset(
         "reconciliation_status",
         "render_status",
         "search",
-        "selected_range_target",
         "suggest_handoff_cut",
         "word_timing_context",
     }

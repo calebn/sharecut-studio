@@ -312,7 +312,7 @@ class ReviewTriageService:
         *,
         replacement_text: str | None = None,
         expected_text: str | None = None,
-        source: Literal["agent", "human"] = "agent",
+        source: str = "agent",
     ) -> TriageResolutionResult:
         """Record an auditable pre-resolution via ProjectWorkspace.mutate()."""
         clean_rationale = (rationale or "").strip()
@@ -323,8 +323,9 @@ class ReviewTriageService:
             )
         if source not in ("agent", "human"):
             raise CodedValueError(f"Unsupported triage source {source!r}", code="invalid_arguments")
+        validated_source: Literal["agent", "human"] = "human" if source == "human" else "agent"
         if action in _EDIT_ACTIONS:
-            return self._resolve_edit(item_id, action, clean_rationale, source=source)
+            return self._resolve_edit(item_id, action, clean_rationale, source=validated_source)
         if action in _WORD_ACTIONS:
             return self._resolve_word(
                 item_id,
@@ -332,7 +333,7 @@ class ReviewTriageService:
                 clean_rationale,
                 replacement_text=replacement_text,
                 expected_text=expected_text,
-                source=source,
+                source=validated_source,
             )
         allowed = ", ".join(sorted(_EDIT_ACTIONS | _WORD_ACTIONS))
         raise CodedValueError(

@@ -319,7 +319,7 @@ def test_converted_engines_mcp_and_hardware_fallbacks_log_debug(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from podcast_mcp.engines import vad_silero, whisper_device
-    from podcast_mcp.mcp.tools import edits as mcp_edits
+    from podcast_mcp.services.document_sync import edit_commands
     from podcast_mcp.util import hardware
 
     caplog.set_level(logging.DEBUG)
@@ -367,11 +367,11 @@ def test_converted_engines_mcp_and_hardware_fallbacks_log_debug(
 
     caplog.clear()
     monkeypatch.setattr(
-        mcp_edits.ProjectWorkspace,
+        edit_commands.ProjectWorkspace,
         "open",
         lambda _p: (_ for _ in ()).throw(RuntimeError("broken")),
     )
-    assert mcp_edits._audit("/nonexistent", ["e1"]) == ({}, False)
+    assert edit_commands._audit_proposed_edits("/nonexistent", ["e1"]) == ({}, False)
     assert any(
         "Advisory edit audit failed" in rec.message and rec.exc_info is not None
         for rec in caplog.records
