@@ -18,6 +18,7 @@ from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.pipeline.config import (
+    config_store,
     default_enabled_steps,
     merge_pipeline_config,
     reconcile_enabled_steps,
@@ -83,20 +84,53 @@ def _refuse_new_extra_args(merged: Mapping[str, Any], current: Mapping[str, Any]
         refuse_agent_extra_args(merged)
 
 
-def refuse_agent_staged_extra_args(ws: ProjectWorkspace, overrides: Mapping[str, Any]) -> None:
-    """Refuse an agent ``extra_args`` it would leave staged for the host's next export."""
-    if must_ask(Effect.ANY_FILE):
-        _refuse_new_extra_args(merge_pipeline_config(overrides), run_defaults_for(ws.path))
+def _signs_itself(config: Mapping[str, Any], unattended: bool) -> set[str]:
+    gates = _GATES.items() if unattended else ()
+    return {step for step, gate in gates if gate.mode(dict(config)) == "waive_unattended"}
+
+
+def agent_staged_config(
+    ws: ProjectWorkspace, overrides: Mapping[str, Any] | None, *, unattended: bool | None = None
+) -> Mapping[str, Any] | None:
+    """What an assistant's ``config`` leaves staged: the values it names, over those staged now.
+
+    The staged settings have no History, so it loses none it did not name. It cannot change raw
+    FFmpeg arguments, which it could not put back, nor make the host's next run sign a review
+    that would stop now.
+    """
+    staged = config_store().peek(ws.path)
+    current = run_defaults_for(ws.path)
+    merged = None if overrides is None else merge_pipeline_config(overrides, base=dict(current))
+    if merged is not None and _extra_args(merged) != _extra_args(current):
+        refuse_agent_extra_args(merged)
+        raise _refuse(
+            "The staged export formats carry extra_args, which only the host can put back. "
+            "Leave export.formats out"
+        )
+    was = True if staged is None else staged.unattended
+    after = _signs_itself(
+        current if merged is None else merged, was if unattended is None else unattended
+    )
+    signed = sorted(after - _signs_itself(current, was))
+    if signed:
+        raise _refuse(
+            f"this would let the host's next run waive {', '.join(signed)} by itself, which only "
+            "the host can allow"
+        )
+    return merged
 
 
 def held_agent_config(
-    overrides: Mapping[str, Any], current: Mapping[str, Any]
+    overrides: Mapping[str, Any],
+    current: Mapping[str, Any],
+    *,
+    base: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any]:
-    """``overrides`` over the defaults, keeping the host's gate modes and speaker count.
+    """``overrides`` over ``base``, else the defaults, keeping the host's gate modes and speaker count.
 
     Refuses an override that would change one of them; repeating the current value is fine.
     """
-    merged = dict(merge_pipeline_config(overrides))
+    merged = dict(merge_pipeline_config(overrides, base=None if base is None else dict(base)))
     _refuse_new_extra_args(merged, current)
     given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):

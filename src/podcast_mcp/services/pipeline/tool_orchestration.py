@@ -23,11 +23,11 @@ from podcast_mcp.services.pipeline.agent_export import (
     split_agent_run,
 )
 from podcast_mcp.services.pipeline.agent_limits import (
+    agent_staged_config,
     held_agent_config,
     held_agent_run_config,
     held_agent_skip_steps,
     refuse_agent_export_args,
-    refuse_agent_staged_extra_args,
     refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
@@ -194,13 +194,13 @@ def prepare_agent_run_configs(
         refuse_held_agent_run_settings(unattended=request.unattended, skip_steps=request.skip_steps)
 
     staged: Mapping[str, Any] | None = None
-    if request.config is not None:
-        refuse_agent_staged_extra_args(ws, request.config)
-        staged = dict(
-            held_agent_config(request.config, run_defaults_for(ws.path))
-            if held
-            else merge_pipeline_config(request.config)
-        )
+    if request.config is not None and held:
+        staged = dict(held_agent_config(request.config, run_defaults_for(ws.path)))
+    elif request.config is not None and working is not None and must_ask(Effect.STAGED_SETTINGS):
+        merged = agent_staged_config(ws, request.config)
+        staged = None if merged is None else dict(merged)
+    elif request.config is not None:
+        staged = dict(merge_pipeline_config(request.config))
     elif working is not None:
         staged = working.config
 
@@ -376,7 +376,12 @@ def orchestrate_pipeline_run(
         skip_steps=prepared.skip_steps,
     )
     if request.use_working_set:
-        store.put(ws.path, config=prepared.staged, unattended=request.unattended)
+        # An assistant's ``unattended`` is for its own run: the host's next one would waive with it.
+        store.put(
+            ws.path,
+            config=prepared.staged,
+            unattended=request.unattended if split is None else None,
+        )
     run_unattended = (
         bool(request.unattended)
         if request.unattended is not None
@@ -394,9 +399,9 @@ def orchestrate_pipeline_run(
         return PipelineRunOutcome(
             text=run(skip_steps=prepared.skip_steps, run_config=prepared.run_config)
         )
-    ran = run(skip_steps=split.skip_steps, run_config=split.config) if split.runs_steps else None
     if not split.exports:
-        return PipelineRunOutcome(text=ran or "")
+        return PipelineRunOutcome(text=run(skip_steps=split.skip_steps, run_config=split.config))
+    ran = run(skip_steps=split.skip_steps, run_config=split.config) if split.runs_steps else None
     return PipelineRunOutcome(text=_with_split_export(ws, split, ran, hooks.cancel_check))
 
 
@@ -471,8 +476,6 @@ def update_working_pipeline_config(
     staged_config = dict(config) if config is not None else None
     if reset and must_ask(Effect.STAGED_SETTINGS):
         refuse_held_agent_run_settings(unattended=None, reset=True)
-    if config is not None:
-        refuse_agent_staged_extra_args(ws, config)
     if agent_is_held(ws.project):
         refuse_held_agent_run_settings(unattended=unattended)
         current = run_defaults_for(ws.path)
@@ -481,7 +484,10 @@ def update_working_pipeline_config(
             previous = staged.enabled_steps if staged is not None else None
             refuse_held_agent_dropped_gates(enabled_steps, previous, current)
         if staged_config is not None:
-            staged_config = dict(held_agent_config(staged_config, current))
+            staged_config = dict(held_agent_config(staged_config, current, base=current))
+    if must_ask(Effect.STAGED_SETTINGS):
+        merged = agent_staged_config(ws, staged_config, unattended=unattended)
+        staged_config = None if merged is None else dict(merged)
     config_store().put(
         ws.path,
         config=staged_config,

@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 
 from podcast_mcp.edits.align_clips import ingest_alignment_meta_key
+from podcast_mcp.engines.agent_files import refuse_agent_replace
 from podcast_mcp.engines.alignment_audit import (
     SessionStartScore,
     VADWindowRMSCache,
@@ -53,7 +54,8 @@ from podcast_mcp.models import (
     TrackRole,
     workspace_artifacts_dir,
 )
-from podcast_mcp.models.actor import HostAgent, peek_actor
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_listen import drift_window, suggest_reach_sec
@@ -72,10 +74,9 @@ from podcast_mcp.services.media.video_sound_file import (
     wavs_to_hear,
 )
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
-from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
-from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.text import free_name, name_key
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
@@ -213,12 +214,8 @@ class IngestService:
     ) -> ImportFolderReport:
         """Scan a recorder export folder and write ``ingest.yaml`` (no audio copy)."""
         dest = (out_manifest or (audio_dir / "ingest.yaml")).expanduser()
-        if not dry_run and isinstance(peek_actor(), HostAgent) and name_taken(dest):
-            raise CodedPermissionError(
-                f"{dest} is already there, and an assistant does not replace a manifest. "
-                "Nothing was changed. Name a new one, or ask the host to import.",
-                code="actor_not_permitted",
-            )
+        if not dry_run:
+            refuse_agent_replace(dest, "Name a new one, or ask the host to import.")
         overrides = _normalize_speakers_override(speakers_override)
 
         with resolve_progress_task(
@@ -284,16 +281,16 @@ class IngestService:
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
         groups = manifest.resolve_sources(audio_dir)
         cut = videos_cut(groups, extract_start_sec, extract_duration_sec)
+        # An assistant's run takes new names, so Undo still finds the earlier audio.
+        earlier = (
+            set() if must_ask(Effect.REPLACE_FILE) else earlier_outputs(self.ws.project.sources)
+        )
         with full_disk_told(raw_dir), video_wavs(groups, raw_dir, cut) as videos:
             result = consolidate_speakers(
                 manifest,
                 audio_dir,
                 raw_dir,
-                files=IngestFiles(
-                    reserved_raw_paths(self.ws.project),
-                    earlier_outputs(self.ws.project.sources),
-                    videos.wavs,
-                ),
+                files=IngestFiles(reserved_raw_paths(self.ws.project), earlier, videos.wavs),
                 analysis_start_sec=analysis_start_sec,
                 analysis_duration_sec=analysis_duration_sec,
                 extract_start_sec=extract_start_sec,

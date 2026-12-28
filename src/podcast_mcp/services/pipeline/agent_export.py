@@ -38,6 +38,8 @@ class AgentSplitRun:
     """One run split in two: the steps that apply at once, then the export."""
 
     config: dict[str, Any]
+    #: The settings before the gates were required, as an export asked for by itself has them.
+    export_config: dict[str, Any]
     skip_steps: list[str]
     runs_steps: bool
     exports: bool
@@ -81,10 +83,17 @@ def split_agent_run(
     if exports:
         refuse_agent_extra_args(config)
         skip.add(EXPORT_STEP)
+    export_config = copy.deepcopy(config)
     for gate in (ALIGN_GATE, REFINE_GATE):
         if gate.mode(config) == "waive_unattended":
             set_by_path(config, f"{gate.mode_key}.mode", "require")
-    return AgentSplitRun(config, sorted(skip), bool(_selected(from_step, only_step, skip)), exports)
+    return AgentSplitRun(
+        config,
+        export_config,
+        sorted(skip),
+        bool(_selected(from_step, only_step, skip)),
+        exports,
+    )
 
 
 def export_split_run(
@@ -96,9 +105,9 @@ def export_split_run(
     """Export what the run produced. Raises ``ExportFilesExistError`` rather than replace."""
     ws = ProjectWorkspace.open(project_path)
     result = PipelineService(ws).export_audio(
-        replaceable=(), run_defaults=run.config, cancel_check=cancel_check
+        replaceable=(), run_defaults=run.export_config, cancel_check=cancel_check
     )
-    qc = write_export_qc(ws.project, defaults=run.config)
+    qc = write_export_qc(ws.project, defaults=run.export_config)
     return AgentExport(result.paths, qc, format_export_qc_lines(qc, export_qc_path(ws.project)))
 
 
@@ -107,9 +116,9 @@ def queue_split_export(project_path: Path, run: AgentSplitRun) -> str:
     from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 
     ws = ProjectWorkspace.open(project_path)
-    written, removed = episode_destinations(ws.project, run.config.get("export", {}))
+    written, removed = episode_destinations(ws.project, run.export_config.get("export", {}))
     names = ", ".join(path.name for path in on_disk([*written, *removed]))
-    request = held_audio_request(ws.project, run.config, None)
+    request = held_audio_request(ws.project, run.export_config, None)
     try:
         submit_host_command_result(ws.path, "ExportAudio", request, client_id="mcp:host")
     except HeldForHost as held:

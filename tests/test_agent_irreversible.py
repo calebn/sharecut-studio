@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import re
 import shutil
+from datetime import datetime, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -30,6 +32,7 @@ from fixtures.command_samples import build_fixture_project
 from hold_support import agent_command, host_reply
 from podcast_mcp.cli import agent_policy, handoff
 from podcast_mcp.cli.main import app
+from podcast_mcp.engines.speaker_id import MOCK_BACKEND_ENV
 from podcast_mcp.mcp import agent_tools
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project
@@ -43,7 +46,8 @@ from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.command_spec import Gap, Named
 from podcast_mcp.services.jobs import JobOrigin
 from podcast_mcp.services.jobs import manager as jobs_manager
-from podcast_mcp.services.media import TranscriptRefineService
+from podcast_mcp.services.media import BounceService, SpeakerService, TranscriptRefineService
+from podcast_mcp.services.media import bounce as bounce_module
 from podcast_mcp.services.pipeline import config_store, run_defaults_for
 from podcast_mcp.util.coded_error import CodedPermissionError
 
@@ -275,8 +279,11 @@ async def test_at_off_a_second_export_asks_and_replaces_nothing(
     assert item.command_proposal.command_type == "ExportAudio"
     if manager is None:
         return
+    report = load_project(project).artifacts_dir() / "export_qc.json"
+    report.unlink()
     job = _run(project, manager, item.id)
     assert job.status == "ok", job.error
+    assert report.is_file()
     assert _file(project, "md").read_text(encoding="utf-8") != "host edited"
 
 
@@ -400,7 +407,8 @@ def test_at_off_a_terminal_export_runs_once_then_is_refused(terminal: Path) -> N
     second = RUN.invoke(app, argv)
 
     assert second.exit_code != 0
-    assert "The run's other steps applied" in second.output
+    assert "other steps applied" not in second.output
+    assert "Nothing was exported" in " ".join(second.output.split())
     assert _snapshot(terminal) == before
 
 
@@ -447,6 +455,8 @@ HANDOFF = {
     "transcript.glossary.add": "transcript glossary add --heard a --corrected b",
     "ingest.verify": "ingest verify --out {out}",
     "video.captions": "video captions --file srt",
+    "speaker.enroll": "speaker enroll",
+    "ingest.consolidate": "ingest consolidate --audio-dir {out} --manifest {out}",
 }
 
 
@@ -476,3 +486,175 @@ def test_every_op_that_may_lose_something_stays_in_the_caller() -> None:
     losing = {op for op, row in agent_policy.WAITS.items() if row.loses is not None}
     always = losing | set(agent_policy.EXPORTS) | agent_policy.NO_STEP_SUBMITS | {"pipeline.run"}
     assert [op for op in sorted(always) if not agent_policy.may_lose(op, [])] == []
+
+
+def _host_stages(project: Path, *, unattended: bool = False) -> None:
+    config_store().put(
+        project,
+        config={
+            "master": {"integrated_lufs": -19},
+            "align": {"accept": {"mode": "require"}},
+            "export": {"formats": [{"ext": "mp3", "extra_args": ["-ac", "1"]}]},
+        },
+        unattended=unattended,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["off", "required"])
+@pytest.mark.parametrize("config", [{}, {"master": {"true_peak_db": -2}}])
+async def test_an_assistants_settings_keep_the_staged_ones_it_did_not_name(
+    project: Path, review: str, config: dict[str, Any]
+) -> None:
+    _review(project, review)
+    _host_stages(project)
+    want = copy.deepcopy(dict(run_defaults_for(project)))
+    want["master"].update(config.get("master", {}))
+
+    reply = await _call(project, "pipeline_set_config_tool", config=config)
+
+    assert not reply.is_error, reply.content
+    assert run_defaults_for(project) == want
+
+
+@pytest.mark.asyncio
+async def test_an_assistants_run_keeps_the_staged_settings_and_batch_mode(project: Path) -> None:
+    _review(project, "off")
+    _host_stages(project)
+    want = copy.deepcopy(dict(run_defaults_for(project)))
+    want["master"]["true_peak_db"] = -2
+    run = {"only_step": "mix_with_music", "unattended": True}
+
+    reply = await _call(project, "pipeline_run", config={"master": {"true_peak_db": -2}}, **run)
+
+    assert not reply.is_error, reply.content
+    assert run_defaults_for(project) == want
+    staged = config_store().peek(project)
+    assert staged is not None and staged.unattended is False
+
+
+@pytest.mark.refine_gate
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["off", "required"])
+@pytest.mark.parametrize(
+    ("batch", "change"),
+    [
+        (False, {"unattended": True}),
+        (True, {"config": {"align": {"accept": {"mode": "waive_unattended"}}}}),
+        (False, {"config": {"export": {"formats": [{"ext": "mp3"}]}}}),
+    ],
+)
+async def test_an_assistant_stages_nothing_that_signs_a_review_or_drops_host_arguments(
+    project: Path, review: str, batch: bool, change: dict[str, Any]
+) -> None:
+    _review(project, review)
+    _host_stages(project, unattended=batch)
+    before = copy.deepcopy(config_store().peek(project))
+
+    reply = await _call(project, "pipeline_set_config_tool", **change)
+
+    assert reply.structured_content["error_code"] == "actor_not_permitted"
+    assert config_store().peek(project) == before
+
+
+@pytest.mark.asyncio
+async def test_a_runs_export_and_the_same_export_asked_for_directly_share_one_card(
+    project: Path,
+) -> None:
+    _review(project, "off")
+    await _call(project, "export_audio_tool")
+
+    await _call(project, "pipeline_run", only_step="export_deliverables")
+    await _call(project, "export_audio_tool")
+
+    assert len(_pending(project)) == 1
+
+
+def test_at_off_the_terminal_keeps_the_episodes_join_model(terminal: Path) -> None:
+    model = load_project(terminal).artifacts_dir() / "join_ranker.json"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_text("host trained", encoding="utf-8")
+
+    result = RUN.invoke(app, ["edit", "join-train", "--project", str(terminal)])
+
+    assert result.exit_code != 0
+    assert model.read_text(encoding="utf-8") == "host trained"
+
+
+@pytest.mark.parametrize("who", ["host", "assistant"])
+def test_only_the_host_replaces_a_voiceprint_made_from_a_chosen_range(
+    project: Path, who: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(MOCK_BACKEND_ENV, "mock")
+    _review(project, "off")
+
+    def enroll(start: float) -> None:
+        SpeakerService(ProjectWorkspace.open(project)).enroll(
+            track_id="host", speaker_id="Ann", start_sec=start, end_sec=2.0
+        )
+
+    with acting_as(HOST_PERSON):
+        enroll(0.0)
+    (made,) = (load_project(project).artifacts_dir() / "speaker_profiles").glob("*.json")
+    before = made.read_bytes()
+
+    if who == "host":
+        with acting_as(HOST_PERSON):
+            enroll(0.6)
+        assert made.read_bytes() != before
+        return
+    with acting_as(HOST_AGENT), pytest.raises(CodedPermissionError, match="Ann's voice from"):
+        enroll(0.6)
+    assert made.read_bytes() == before
+
+
+def test_two_bounces_in_one_second_take_two_names(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class OneSecond(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> OneSecond:
+            return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+
+    monkeypatch.setattr(bounce_module, "datetime", OneSecond)
+    with acting_as(HOST_PERSON):
+        (first,) = BounceService(ProjectWorkspace.open(project)).bounce()
+        first.write_bytes(b"host edited")
+        (second,) = BounceService(ProjectWorkspace.open(project)).bounce()
+
+    assert first.read_bytes() == b"host edited"
+    assert second != first and sorted(first.parent.iterdir()) == sorted([first, second])
+
+
+def test_undo_brings_back_the_audio_an_assistants_consolidate_took_over(
+    terminal: Path, tmp_path: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = tmp_path / "m.yaml"
+    manifest.write_text(
+        "speakers:\n  - name: Ann\n    sources: [a.wav]\n  - name: Bob\n    sources: [b.wav]\n",
+        encoding="utf-8",
+    )
+    folders = [tmp_path / "first", tmp_path / "second"]
+    for folder in folders:
+        folder.mkdir()
+        for name in ("a.wav", "b.wav"):
+            shutil.copy(sample_wav, folder / name)
+
+    def consolidate(folder: Path, start: str) -> None:
+        argv = ["ingest", "consolidate", "--audio-dir", str(folder), "--manifest", str(manifest)]
+        argv += ["--project", str(terminal), "--extract-start", start, "--analysis-duration", "1"]
+        result = RUN.invoke(app, argv)
+        assert result.exit_code == 0, result.output
+
+    monkeypatch.setenv("PODCAST_ACTOR", "host")
+    consolidate(folders[0], "0")
+    state = _state(terminal)
+    raw = {p: p.read_bytes() for p in (terminal.parent / "raw").iterdir() if p.is_file()}
+    monkeypatch.delenv("PODCAST_ACTOR")
+
+    consolidate(folders[1], "0.5")
+    monkeypatch.setenv("PODCAST_ACTOR", "host")
+    assert RUN.invoke(app, ["undo", "--project", str(terminal)]).exit_code == 0
+
+    assert _state(terminal) == state
+    assert {p: p.read_bytes() for p in raw} == raw

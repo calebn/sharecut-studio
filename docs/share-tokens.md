@@ -1524,7 +1524,10 @@ media and a host undo of `align_tracks` do not re-arm it. The gate step itself s
 that reaches it judges the current clips, including when the run puts an unticked gate step back.
 Refused (`actor_not_permitted`): `unattended=true`, `reset=true`, skipping or turning off a gate
 step, and a `config` that changes a gate mode or `analysis.speaker_id`'s speaker count or its
-source. A config an agent does send keeps the host's current values of those keys. At `off` an
+source. The staged settings have no History, so at either setting a `config` an agent stages
+changes only the values it names. It cannot drop the host's `extra_args`, or change `unattended`
+or a gate mode so that the host's next run would waive a review by itself. At `off` a run's
+`unattended` is not saved. At `off` an
 agent's run applies its steps at once, credited to the agent, but signs no review: a gate that
 would waive itself (`unattended`, Batch mode, `PODCAST_BATCH`) is required instead. Its export
 step runs after the other steps, in the caller, and replaces nothing: a taken file name queues the
@@ -1577,7 +1580,10 @@ and landing:
 `kit_save_tool`, `segment_save_tool`,
 `record_target_tool` and `record_land_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later.
-Three of them refuse an agent a call that would replace a file, at either setting
+A writer that picks its own file name rebuilds what the project already says, takes a free name
+(bounces, an agent's `ingest consolidate`) or refuses an agent a taken one (`edit join-train`,
+and `speaker_enroll_tool` where the voiceprint was made from a chosen segment).
+Three more refuse an agent a call that would replace a file, at either setting
 (`actor_not_permitted`): `ingest_verify_alignment_tool` and `ingest_suggest_alignment_tool` with a
 `diag_dir` that is not new or empty (their file names are fixed; without `diag_dir` they redraw
 `artifacts/alignment`), `ingest_import_folder_tool` onto a manifest that is there, and

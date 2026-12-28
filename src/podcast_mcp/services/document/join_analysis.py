@@ -12,6 +12,7 @@ from podcast_mcp.edits.join_continuity import (
     assess_project_joins,
 )
 from podcast_mcp.edits.join_labels import record_label
+from podcast_mcp.engines.agent_files import refuse_agent_replace
 from podcast_mcp.models.actor import writer_label
 from podcast_mcp.services.document.join_quality_results import (
     JoinQualityReport,
@@ -137,11 +138,12 @@ class _JoinAnalysis(WorkspaceService):
         from podcast_mcp.edits.join_labels import load_labels
         from podcast_mcp.edits.join_ranker import save_ranker, train_join_ranker
 
+        dest = out_path or (self.ws.project.artifacts_dir() / "join_ranker.json")
+        refuse_agent_replace(dest, "Name a new file with --out, or ask the host to train it.")
         labels = load_labels(
             self.ws.project,
             path=labels_path,
         )
         model = train_join_ranker(labels)
-        dest = out_path or (self.ws.project.artifacts_dir() / "join_ranker.json")
         save_ranker(model, dest)
         return JoinTrainResult(model=model.to_dict(), path=str(dest), n_labels=len(labels))
