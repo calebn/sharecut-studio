@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.clips_ops import RangeEdgeFade, extract_clips_in_timeline_range
+from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
@@ -224,7 +225,9 @@ def capture_segment(
                 raise CodedValueError(
                     f"Track {clip.track_id} is missing.", code="segment_clip_unknown"
                 )
-            source = resolve_clip_audio_path(project, track, clip)
+            source = resolve_effective_source_path(
+                project, track, clip, resolve_clip_audio_path(project, track, clip)
+            )
             cut = Path(scratch) / f"cut-{index}.wav"
             engine.extract_segment(
                 source,
