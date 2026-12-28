@@ -197,12 +197,12 @@ def test_audio_missing_file_and_merge_conflict(local, minimal_project, monkeypat
 
 
 def test_history_diff_out_of_range(local, minimal_project, monkeypatch):
-    from podcast_mcp.gui.routes import project as mod
+    from podcast_mcp.services.document import HistoryService
 
     def boom(*_a, **_k):
         raise ValueError("bad index")
 
-    monkeypatch.setattr(mod.HistoryService, "diff", boom)
+    monkeypatch.setattr(HistoryService, "diff", boom)
     res = local.get("/api/history/diff", params={"path": str(minimal_project)})
     _assert(res, 400, "invalid_request")
 
