@@ -648,11 +648,23 @@ location changes the file too.
 1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for
 its SHA-256, and 100 GB takes minutes. So both are a `video_relink` job in the slot of the video exports
 (`services/media/_whole_read.py`). A folder that can't be searched, or a changed file that is refused,
-gets its answer before a job starts. After half a second the panel shows **Checking the camera file**
+gets its answer before a job starts. After half a second the panel shows **Checking camera files**
 with "Reading ann.mov, 12 of 40 GB" and **Cancel**, also in another tab or after this one was closed. A
 cancel stops the reading and changes nothing. The show can be edited meanwhile, and what was found is
 saved into the show as it is then; if that camera file was removed or replaced in it, the job is
 refused. `podcast video camera relink` shows the same progress, and Ctrl+C is its Cancel.
+
+Where two or more camera files are missing, as after a drive was renamed, **Find all missing files** looks for them
+all in the folders that were typed or chosen (`POST /api/video/cameras/relink/run`, `find_missing_media` in
+`services/media/camera_relink.py`). It is one `video_relink` job with one bar over all of them ("3 of 24: Reading
+C0003.MP4, 12 of 40 GB"), and each file is told by the same rules as with **Find**. What is found is saved in one undo
+step, also when the rest isn't there: "Found 22 of 24 camera files. Still missing: C0012.MP4 and C0031.MP4." A file
+that could be there and wasn't taken says why on a line of its own. A cancel changes nothing. On the command line
+it is `podcast video camera relink FOLDERS` without `--camera` and `--file`, which exits 1 while some are missing.
+
+A camera file that isn't where it was stops its previews at the first try (`video_file_missing`, with the name in
+`missing_file` of `GET /api/video/prepare`). The video status then names the file, with **Open Cameras** and **Try
+again**, which helps once its drive is connected.
 
 ## Encoding and 4K
 
@@ -1916,6 +1928,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
 | `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | `video_ingest:video_camera_relink_run` |
+| `POST` | `/api/video/cameras/relink/run` | `host_gate` | `video_ingest:video_cameras_find_missing_run` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `POST` | `/api/video/shots/auto-frame/run` | `host_gate` | `video_reframe:video_shots_auto_frame_run` |
 | `POST` | `/api/video/captions/file` | `host_gate` | `video_reframe:video_captions_file` |

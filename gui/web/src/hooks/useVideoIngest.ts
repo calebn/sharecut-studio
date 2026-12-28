@@ -16,6 +16,7 @@ import { errorMessage, isAbortError } from "../utils/apiError";
 import { cameraName, fileOfCamera } from "../video/cameraNames";
 import {
   runCameraImport,
+  runFindMissing,
   runVideoImport,
   runVideoRelink,
   runVideoSync,
@@ -653,6 +654,22 @@ export function useVideoIngest(
     [cameras, patchSnapshot, runAction, searchRootsText],
   );
 
+  const findMissing = useCallback(
+    () =>
+      runAction(
+        (targetPath) =>
+          runFindMissing({
+            projectPath: targetPath,
+            searchRoots: splitLines(searchRootsText),
+          }).catch((failure: unknown) => [sayCancelled(failure)]),
+        (targetPath, result, refreshed) => {
+          if (!refreshed) return;
+          patchSnapshot(targetPath, { ...listed(refreshed), result });
+        },
+      ),
+    [patchSnapshot, runAction, searchRootsText],
+  );
+
   const removeCamera = useCallback(
     async (cameraId: string, mediaId?: string | null) => {
       await runAction(
@@ -762,6 +779,7 @@ export function useVideoIngest(
     dropImportPlan,
     importCamera,
     relinkMedia,
+    findMissing,
     removeCamera,
     syncCameras,
     refresh,

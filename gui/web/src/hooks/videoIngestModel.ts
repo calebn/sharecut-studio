@@ -83,6 +83,8 @@ export type VideoIngestModel = {
     mediaId: string,
     useChanged?: boolean,
   ) => Promise<void>;
+  /** Finds every file that is missing, in the folders that were typed or chosen. */
+  readonly findMissing: () => Promise<void>;
   /** Takes out one file of a camera, or the camera. Undo has it back. */
   readonly removeCamera: (
     cameraId: string,

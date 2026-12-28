@@ -73,6 +73,12 @@ export type StartVideoRelinkOptions = {
   readonly signal?: AbortSignal;
 };
 
+export type StartFindMissingOptions = {
+  readonly projectPath: string;
+  readonly searchRoots: readonly string[];
+  readonly signal?: AbortSignal;
+};
+
 export type StartVideoCollectOptions = {
   readonly projectPath: string;
   /** The plan the host confirmed; the run is refused when the copy would now differ. */
@@ -116,6 +122,7 @@ const PREFLIGHT_PATH = "/api/video/cameras/preflight";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
 const SYNC_RUN_PATH = "/api/video/cameras/sync/run";
+const FIND_MISSING_PATH = "/api/video/cameras/relink/run";
 const COLLECT_PATH = "/api/video/cameras/collect";
 const COLLECT_RUN_PATH = "/api/video/cameras/collect/run";
 
@@ -414,6 +421,35 @@ export async function startVideoRelink(
       body: JSON.stringify({
         media_id: mediaId,
         search_roots: searchRoots,
+      }),
+      signal: options.signal,
+    },
+  );
+  return parseStartedJob(await res.json(), "video_relink");
+}
+
+/** What came of looking for every missing camera file, a sentence each. */
+export function parseFindMissing(body: unknown): readonly string[] {
+  if (!isRecord(body) || !isStringArray(body.lines)) {
+    throw new Error(
+      "The answer about the missing camera files was unreadable.",
+    );
+  }
+  return body.lines;
+}
+
+/** Finds every missing camera file in *searchRoots*, as one job (`POST /api/video/cameras/relink/run`). */
+export async function startFindMissing(
+  options: StartFindMissingOptions,
+): Promise<PipelineJobSnapshot> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(FIND_MISSING_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        search_roots: requirePathList(options.searchRoots, "search folder"),
       }),
       signal: options.signal,
     },

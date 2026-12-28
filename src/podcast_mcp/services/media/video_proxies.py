@@ -68,7 +68,7 @@ from podcast_mcp.engines.video_proxy_plan import (
 )
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.services.media._video_file_check import require_same_file
+from podcast_mcp.services.media._video_file_check import require_file, require_same_file
 from podcast_mcp.services.media._video_preview_room import (
     PreviewRoom,
     PreviewRoomKeeper,
@@ -111,6 +111,7 @@ from podcast_mcp.services.media._video_proxies_build import (
 from podcast_mcp.services.media._video_proxies_build import (
     Runner as Runner,
 )
+from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -423,7 +424,11 @@ class VideoProxyService:
                     "This camera file is only in your bucket.", code="source_released"
                 )
             require_same_file(source.source_path, source.quick_fp)
-            self._runner(argv)
+            try:
+                self._runner(argv)
+            except (process.CalledProcessError, process.TimeoutExpired, OSError):
+                require_file(source.source_path)
+                raise
             require_same_file(source.source_path, source.quick_fp)
 
         return run

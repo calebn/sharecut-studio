@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { VideoPrepareModel } from "../hooks/useVideoPrepare";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
 import { videoPrepareRow } from "../test/videoMonitorFixtures";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
@@ -90,6 +91,57 @@ describe("VideoPrepareStatus", () => {
       expect(screen.getByText(detail)).toBeVisible();
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(model.retry).toHaveBeenCalledOnce();
+      await expectNoA11yViolations(container);
+    },
+  );
+
+  const gone = (name: string, quick_fp = name) =>
+    videoPrepareRow({
+      quick_fp,
+      state: "failed",
+      done: 0,
+      total: 10,
+      error_code: "video_file_missing",
+      missing_file: name,
+    });
+
+  it.each([
+    [
+      ["ann.mov"],
+      "Can't find a camera file",
+      "0 of 10 previews ready. ann.mov isn't where it was. Connect its drive, then try again, or find it in Cameras.",
+    ],
+    [
+      ["C1.MP4", "C2.MP4"],
+      "Can't find 2 camera files",
+      "0 of 20 previews ready. C1.MP4 and C2.MP4 aren't where they were. Connect their drive, then try again, or find them in Cameras.",
+    ],
+    [
+      ["C1.MP4", "C2.MP4", "C3.MP4", "C4.MP4", "C5.MP4"],
+      "Can't find 5 camera files",
+      "0 of 50 previews ready. C1.MP4, C2.MP4, C3.MP4, and 2 more aren't where they were. Connect their drive, then try again, or find them in Cameras.",
+    ],
+  ])(
+    "names the files that are missing and leads to Cameras (%s)",
+    async (files, title, detail) => {
+      useDawStore
+        .getState()
+        .setProgramSession(emptyProgramSession("/ep/episode.sharecut"));
+      const { container, model } = renderStatus({
+        cameras: files.map((name) => gone(name)),
+      });
+      expect(screen.getByText(title)).toBeVisible();
+      expect(screen.getByText(detail)).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(model.retry).toHaveBeenCalledOnce();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Open Cameras" }),
+      );
+      expect(useDawStore.getState().programSession).toMatchObject({
+        studioOpen: true,
+        studioIntent: { tab: "cameras" },
+      });
+      useDawStore.getState().setProgramSession(null);
       await expectNoA11yViolations(container);
     },
   );

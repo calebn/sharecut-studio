@@ -32,6 +32,7 @@ from podcast_mcp.engines.video_preview_room import PreviewPlace
 from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.services.app import is_workspace_warmup_suspended, normalize_workspace_path
+from podcast_mcp.services.media._video_file_check import VIDEO_FILE_MISSING
 from podcast_mcp.services.media._video_prepare_snapshot import (
     LoadProjectFn,
     VideoPrepareSnapshot,
@@ -81,6 +82,8 @@ class CameraPrepareStatus:
     error_code: str | None
     #: How many previews made room for others. A list read at another count is an old one.
     dropped: int = 0
+    #: The name of the file, where it stopped because that isn't where it was.
+    missing_file: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,9 +302,10 @@ class VideoPrepareQueue:
             done, total = service.preview_counts(source, include_1080p_local=include_1080p)
             if done == total:
                 state, failed, error_code = "ready", 0, None
+            missing = source.source_path.name if error_code == VIDEO_FILE_MISSING else None
             rows.append(
                 CameraPrepareStatus(
-                    source.quick_fp, state, done, total, failed, error_code, dropped
+                    source.quick_fp, state, done, total, failed, error_code, dropped, missing
                 )
             )
         return tuple(rows)

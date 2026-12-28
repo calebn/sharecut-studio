@@ -193,7 +193,7 @@ for _mod, _syms in (
         "video_ingest",
         "CAMERA_FILE_TYPES VideoImportOptions check_camera_import import_video_camera",
     ),
-    ("camera_relink", "check_relink relink_camera_media"),
+    ("camera_relink", "check_find_missing check_relink find_missing_media relink_camera_media"),
     (
         "camera_batch_import",
         "CamerasImportResult CameraToImport RefusedCamera cameras_in_folder "

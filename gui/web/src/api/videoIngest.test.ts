@@ -11,10 +11,12 @@ import {
   parseCameraImport,
   parseCameraSoundSync,
   parseCamerasImport,
+  parseFindMissing,
   pickVideoPaths,
   planVideoImport,
   removeVideoCamera,
   startCameraImport,
+  startFindMissing,
   startVideoImport,
   startVideoRelink,
   startVideoSync,
@@ -404,5 +406,27 @@ describe("videoIngest API adapter", () => {
     });
     reply({ paths: [] });
     await expect(pickVideoPaths("folder")).rejects.toThrow(/unreadable/);
+  });
+
+  it("starts one search for every missing file, and reads what it says", async () => {
+    const spy = reply({
+      job_id: "r1",
+      job: pipelineJobSnapshot({ id: "r1", kind: "video_relink" }),
+    });
+    await expect(
+      startFindMissing({ projectPath: PROJECT_PATH, searchRoots: [" /new "] }),
+    ).resolves.toMatchObject({ id: "r1" });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url).toBe(`/api/video/cameras/relink/run?${PATH_QUERY}`);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      search_roots: ["/new"],
+    });
+    await expect(
+      startFindMissing({ projectPath: PROJECT_PATH, searchRoots: [" "] }),
+    ).rejects.toThrow(/search folder/);
+    expect(parseFindMissing({ found: 1, lines: ["Found it."] })).toEqual([
+      "Found it.",
+    ]);
+    expect(() => parseFindMissing({ found: 1 })).toThrow(/unreadable/);
   });
 });

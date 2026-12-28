@@ -140,12 +140,18 @@ def run_video_import(job: Job) -> FileRun:
 
 def run_video_relink(job: Job) -> FileRun:
     from podcast_mcp.services.media import (
+        find_missing_media,
         relink_camera_media,
         shown_media_path,
         use_changed_file,
     )
 
     ws, cfg = ProjectWorkspace.open(Path(job.project_path)), job.config or {}
+    if "camera_id" not in cfg:
+        result = find_missing_media(ws, cancel_check=lambda: job.cancel_requested, **cfg)
+        with job._lock:
+            job.message = None  # as below
+        return "Camera files looked for", {"found": len(result.found), "lines": result.lines}
     take = relink_camera_media if "search_roots" in cfg else use_changed_file
     done = take(ws, cancel_check=lambda: job.cancel_requested, **cfg)
     with job._lock:

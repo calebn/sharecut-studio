@@ -10,6 +10,7 @@ import type { VideoPrepareModel } from "../hooks/useVideoPrepare";
 import { useDawStore } from "../state/dawStore";
 import { StatusRow, type StatusRowProps } from "../system/StatusRow";
 import { Button, InlineError } from "../ui";
+import { openStudioFor } from "../video/programShotActions";
 
 /** Why the host stopped, and what helps, where it can tell. */
 const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
@@ -27,6 +28,30 @@ const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
       "Press Use changed file in Cameras if it is the same recording, or find the original there.",
   },
 };
+
+const NAMES_MOST = 3;
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Files that aren't where they were. Null where none is missing. */
+function missingFiles(
+  cameras: readonly VideoCameraPrepareResponse[],
+): { title: string; detail: string } | null {
+  const files = cameras.flatMap((row) => row.missing_file ?? []);
+  if (files.length === 0) return null;
+  const more = files.length - NAMES_MOST;
+  const names = list.format(
+    more > 0 ? [...files.slice(0, NAMES_MOST), `${more} more`] : files,
+  );
+  return files.length === 1
+    ? {
+        title: "Can't find a camera file",
+        detail: `${names} isn't where it was. Connect its drive, then try again, or find it in Cameras.`,
+      }
+    : {
+        title: `Can't find ${files.length} camera files`,
+        detail: `${names} aren't where they were. Connect their drive, then try again, or find them in Cameras.`,
+      };
+}
 
 const CACHE_FULL = "video_cache_full";
 const DISK_LOW = "video_disk_low";
@@ -75,6 +100,20 @@ function statusRow({
     };
   }
   const tryAgain = { label: "Try again", onAction: retry };
+  const missing = missingFiles(cameras);
+  if (missing) {
+    return {
+      state: "needs-you",
+      title: missing.title,
+      detail: `${ready}. ${missing.detail}`,
+      action: {
+        label: "Open Cameras",
+        onAction: () =>
+          openStudioFor({ tab: "cameras", shotId: null, cameraId: null }),
+      },
+      secondaryAction: tryAgain,
+    };
+  }
   const stopped = cameras
     .map((row) => STOPPED[row.error_code ?? ""])
     .find((copy) => copy !== undefined);

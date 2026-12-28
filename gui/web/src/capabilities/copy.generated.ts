@@ -672,7 +672,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.video.relinkCamera": {
     label: "Relink camera file",
-    tooltip: "Find a camera file that was moved",
+    tooltip: "Find a camera file that was moved, or every missing one",
   },
   "daw.video.removeCamera": {
     label: "Remove camera",

@@ -20,19 +20,29 @@ class WholeRead:
     _task: ProgressTask
     _cancel_check: Callable[[], bool] | None
     _path: Path | None = None
+    #: For several files in a row: whose turn it is, and the bytes before it and in all.
+    _turn: str = ""
+    _before: int = 0
+    _total: int | None = None
 
     def stopped(self) -> bool:
         """False, or raise ``CancelledProgress``: what a hash asks between two pieces."""
         raise_if_cancel_requested(self._cancel_check, _CANCELLED)
         return False
 
+    def file_of_many(self, turn: str, before: int, total: int) -> None:
+        """The next file starts, as in "3 of 24", with one bar for the *total* bytes of them all."""
+        self._turn, self._before, self._total, self._path = f"{turn}: ", before, total, None
+
     def on_read(self, path: Path, now: StreamHashProgress) -> None:
+        total = self._total or now.total_bytes or 1
         if path != self._path:  # the bar starts again for another copy
-            self._path, self._task.current = path, 0
+            self._path, self._task.current = path, int(100 * self._before / total)
         self._task.advance_to(
-            int(100 * now.fraction),
+            int(100 * (self._before + now.bytes_read) / total),
             total=100,
-            message=f"Reading {path.name}, {size_of_text(now.bytes_read, now.total_bytes)}",
+            message=f"{self._turn}Reading {path.name}, "
+            f"{size_of_text(now.bytes_read, now.total_bytes)}",
         )
 
 

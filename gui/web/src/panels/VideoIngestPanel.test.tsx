@@ -717,11 +717,11 @@ describe("VideoIngestPanel", () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await user.click(use);
       expect(use).toBeGated();
-      expect(screen.queryByText("Checking the camera file")).toBeNull();
+      expect(screen.queryByText("Checking camera files")).toBeNull();
       act(() => {
         vi.advanceTimersByTime(500);
       });
-      expect(screen.getByText("Checking the camera file")).toBeInTheDocument();
+      expect(screen.getByText("Checking camera files")).toBeInTheDocument();
       expect(
         screen.getByText(/^Reading ann\.mov, 12 of 40 GB · 30% · Elapsed/),
       ).toBeInTheDocument();
@@ -737,12 +737,12 @@ describe("VideoIngestPanel", () => {
     expect(following.signal?.aborted).toBe(false);
     renderPanel();
     expect(
-      await screen.findByText("Checking the camera file"),
+      await screen.findByText("Checking camera files"),
     ).toBeInTheDocument();
     const reads = vi.mocked(fetchVideoCameras).mock.calls.length;
     act(() => useDawStore.setState({ videoJob: null }));
     expect(fetchVideoCameras).toHaveBeenCalledTimes(reads + 1);
-    expect(screen.queryByText("Checking the camera file")).toBeNull();
+    expect(screen.queryByText("Checking camera files")).toBeNull();
     await act(async () => ended.resolve({ ...running, status: "ok" }));
   });
 
