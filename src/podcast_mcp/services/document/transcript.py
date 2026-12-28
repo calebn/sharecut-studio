@@ -10,6 +10,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypeVar
 
+from pydantic import TypeAdapter
+
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
 from podcast_mcp.edits.transcript_correct import (
     TranscriptTextChangedError,
@@ -124,6 +126,7 @@ def _user_transcript_edit(
 
 
 PREVIEW_TURNS = 6
+_TRANSCRIPT_LIST_ADAPTER: TypeAdapter[list[Transcript]] = TypeAdapter(list[Transcript])
 
 
 class _ComparisonConfig(Enum):
@@ -289,9 +292,7 @@ class TranscriptService(WorkspaceService):
         if combined:
             transcript = derive_combined_transcript(p, defaults=self.ws.effective_config())
             return transcript.model_dump_json(indent=2)
-        import json
-
-        return json.dumps([t.model_dump() for t in heard_transcripts(p)], indent=2)
+        return _TRANSCRIPT_LIST_ADAPTER.dump_json(heard_transcripts(p), indent=2).decode("utf-8")
 
     def export(
         self,

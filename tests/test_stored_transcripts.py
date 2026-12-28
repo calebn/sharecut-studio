@@ -439,3 +439,60 @@ def test_the_ref_count_must_match_the_blob() -> None:
 def test_bad_archive_ranges_are_refused(runs: list[Any]) -> None:
     with pytest.raises(StoredWordsError):
         unpack_words(_blob(), runs)
+
+
+def test_decode_rows_fast_paths_preserve_negative_zero_unicode_and_errors() -> None:
+    from podcast_mcp.models.stored_transcripts import COMBINED, unpack_combined
+
+    # Consecutive 0.0 / -0.0 float runs must stay distinct (-0.0 sign bit preserved).
+    words = [
+        TranscriptWord(
+            text="wörld",
+            start=0.0,
+            end=0.5,
+            confidence=0.9,
+            segment_avg_logprob=0.0,
+        ),
+        TranscriptWord(
+            text="😀",
+            start=0.5,
+            end=1.0,
+            confidence=0.8,
+            segment_avg_logprob=-0.0,
+        ),
+    ]
+    packed_w = pack_words(words, [])
+    decoded_w, _ = unpack_words(packed_w.data, packed_w.archived, count=packed_w.ref.count)
+    assert [_fingerprint(w) for w in decoded_w] == [_fingerprint(w) for w in words]
+
+    # Combined rows without and with source_id preserve exact fields and repeated string runs.
+    combined_no_src = {
+        "format": COMBINED.format,
+        "count": 3,
+        "text": ["wörld", "there", "again"],
+        "start": [0, 1.0, 2.0],
+        "end": [0.5, 1.5, 2.5],
+        "runs": {
+            "track_id": [["host", 1], ["host", 1], ["guest", 1]],
+            "speaker": [["Host", 2], ["Guest", 1]],
+        },
+    }
+    res_no_src = unpack_combined(json.dumps(combined_no_src).encode(), count=3)
+    assert [
+        (u.track_id, u.source_id, u.speaker, u.text, u.start) for u in res_no_src.utterances
+    ] == [
+        ("host", None, "Host", "wörld", 0.0),
+        ("host", None, "Host", "there", 1.0),
+        ("guest", None, "Guest", "again", 2.0),
+    ]
+
+    combined_with_src = {
+        **combined_no_src,
+        "runs": {**combined_no_src["runs"], "source_id": [["s1", 2], [None, 1]]},
+    }
+    res_with_src = unpack_combined(json.dumps(combined_with_src).encode(), count=3)
+    assert [u.source_id for u in res_with_src.utterances] == ["s1", "s1", None]
+
+    # Bad sparse confidence/bool coercion is refused cleanly.
+    with pytest.raises(StoredWordsError):
+        unpack_words(_blob(confidence=[0.5, True, None]), [])
