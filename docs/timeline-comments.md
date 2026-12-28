@@ -49,7 +49,10 @@ where one that was there all along would be, and is marked `audio_removed` when 
 was cut. When one of the voices heard there was moved by itself, it normally stays with the
 voices that moved as the show around it did. One on words that a re-recorded line has replaced
 since was written about the old recording, so it is marked `audio_removed` instead of going to the
-new line. With a step that History no longer holds, the times are those of the show as it is now.
+new line. A step that was undone and edited over has no clips left in History, so its
+times are taken back to the last step before it that has (`way_back` in `project/history/moves.py`)
+and anchored there. With a step that History knows nothing of, the times are those of
+the show as it is now.
 `AddReply` and a guest's reply take `times_head_id` too, for the times typed in the reply. A time
 that a comment had before its text is edited stays at the audio it names.
 A guest who hears a published version has the times of that version, whatever the step.

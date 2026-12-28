@@ -25,6 +25,7 @@ from podcast_mcp.edits.comment_time_mentions import (
     extract_comment_time_mentions,
     resolve_comment_time_mentions,
 )
+from podcast_mcp.edits.timeline_moves import TimelineMove, ranges_after, time_after
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     Clip,
@@ -276,9 +277,16 @@ class CommentMap:
 
 
 def anchor_to_heard(
-    project: EpisodeProject, comment: TimelineComment, heard: EpisodeProject
+    project: EpisodeProject,
+    comment: TimelineComment,
+    heard: EpisodeProject,
+    taken_back: Sequence[TimelineMove] = (),
 ) -> TimelineComment:
-    """Keep *comment*, just added with seconds of *heard*, at the audio they name there."""
+    """Keep *comment*, just added with seconds of *heard*, at the audio they name there.
+
+    With *taken_back* they are seconds of a step after *heard*, and it leads back from there.
+    """
+    comment = _read_at(comment, taken_back)
     timeline = SessionTimeline(heard, frozen=True)
     typed = comment.model_copy(
         update={
@@ -290,7 +298,12 @@ def anchor_to_heard(
                 track_ids=comment.track_ids,
                 timeline=timeline,
             ),
-            "time_mentions": extract_comment_time_mentions(heard, comment.body, timeline=timeline),
+            "time_mentions": extract_comment_time_mentions(
+                heard,
+                comment.body,
+                timeline=timeline,
+                placed=lambda sec: time_after(sec, taken_back),
+            ),
         }
     )
     placed = CommentMap(heard, project).place(typed)
@@ -306,12 +319,43 @@ def anchor_reply_to_heard(
     comment: TimelineComment,
     reply: CommentReply,
     heard: EpisodeProject,
+    taken_back: Sequence[TimelineMove] = (),
 ) -> None:
-    """Point the times typed in *reply* at the audio that *heard* plays there."""
+    """Point the times typed in *reply* at the audio that *heard* plays there.
+
+    *taken_back* is that of :func:`anchor_to_heard`.
+    """
     places = CommentMap(heard, project)
-    typed = extract_comment_time_mentions(heard, reply.body, reply_id=reply.id)
+    typed = extract_comment_time_mentions(
+        heard, reply.body, reply_id=reply.id, placed=lambda sec: time_after(sec, taken_back)
+    )
     others = [mention for mention in comment.time_mentions if mention.reply_id != reply.id]
     comment.time_mentions = others + places.mentions(typed, comment.body, [reply])
+
+
+def _read_at(comment: TimelineComment, moves: Sequence[TimelineMove]) -> TimelineComment:
+    """*comment* with its times taken along with *moves*. A range torn apart becomes several."""
+    if not moves:
+        return comment
+    if comment.timeline_end is None:
+        return comment.model_copy(
+            update={"timeline_start": time_after(comment.timeline_start, moves)}
+        )
+    asked = [(span.start, span.end) for span in comment.timeline_spans]
+    ranges = ranges_after(asked or [(comment.timeline_start, comment.timeline_end)], moves)
+    if not ranges:
+        start = time_after(comment.timeline_start, moves)
+        return comment.model_copy(
+            update={"timeline_start": start, "timeline_end": None, "timeline_spans": []}
+        )
+    several = bool(asked) or len(ranges) > 1
+    return comment.model_copy(
+        update={
+            "timeline_start": ranges[0][0],
+            "timeline_end": ranges[-1][1],
+            "timeline_spans": [RangeInterval(start=a, end=b) for a, b in ranges] if several else [],
+        }
+    )
 
 
 def comments_in_version(

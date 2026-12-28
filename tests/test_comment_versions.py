@@ -184,6 +184,44 @@ def test_a_time_in_a_reply_means_the_show_that_the_reply_was_begun_in(world, beg
     assert mention.timeline_sec == pytest.approx(40.0, abs=2e-3)
 
 
+def _undone_and_cut_elsewhere(world: AlignedShareWorld) -> str:
+    """A step whose clips History no longer has: the host took it back and made another."""
+    _cut_ten_to_twenty(world)
+    _pause(world)
+    read_at = _step(world)
+    head = load_project(world.path).history.head_id()
+    assert world.host("UndoHistory", {"expected_head_id": head}).status_code == 200
+    res = world.host(
+        "CutRange", {"start": 50.0, "end": 52.0, "mode": "ripple", "use_inaudible_opt": False}
+    )
+    assert res.status_code == 200, res.text
+    _pause(world, paused=False)
+    return read_at
+
+
+def test_a_comment_begun_at_a_step_that_was_undone_is_on_the_words_it_was_begun_on(world) -> None:
+    before = _post(world, "live", 5.0)
+    read_at = _undone_and_cut_elsewhere(world)
+    late = _post(world, "live", 30.0, body="see 0:35", times_head_id=read_at)
+    long = _post(world, "live", 30.0, timeline_end=45.0, times_head_id=read_at)
+    gone = _post(world, "live", 41.0, times_head_id=read_at)
+    reply = world.client.post(
+        _api(world, "live", f"comments/{before['id']}/replies"),
+        json={"body": "or 0:50", "author": "Ana", "times_head_id": read_at},
+    )
+    assert reply.status_code == 200, reply.text
+
+    stored = _stored(world, late["id"])
+    assert (stored.timeline_start, stored.audio_removed) == (pytest.approx(40.0, abs=2e-3), False)
+    assert [m.timeline_sec for m in stored.time_mentions] == pytest.approx([45.0], abs=2e-3)
+    across = _stored(world, long["id"])
+    assert (across.timeline_start, across.timeline_end) == pytest.approx((40.0, 53.0), abs=2e-3)
+    cut = _stored(world, gone["id"])
+    assert (cut.timeline_start, cut.audio_removed) == (pytest.approx(50.0, abs=2e-3), True)
+    [mention] = _stored(world, before["id"]).time_mentions
+    assert mention.timeline_sec == pytest.approx(58.0, abs=2e-3)
+
+
 def test_a_paused_page_keeps_its_step_when_the_host_goes_on_editing(world) -> None:
     before = _step(world)
     _pause(world)
