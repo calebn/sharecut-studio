@@ -31,6 +31,7 @@ import {
   transcriptSelectionFollowPatch,
 } from "./selectionSlice";
 import { shotFollowPatch } from "./shotFollow";
+import { soloFollowPatch } from "./soloFollow";
 import { stageProjectInitial } from "./stageSlice";
 import { fitZoomPatch, zoomReclampPatch } from "./storeMath";
 import { timelineViewportRegistry } from "./timelineViewportRegistry";
@@ -147,7 +148,10 @@ export const createProjectSlice: StateCreator<
         if (state.historyPreviewLive !== null) {
           return state.historyPreviewLive === project
             ? state
-            : previewProjectPatch(state, project);
+            : {
+                ...previewProjectPatch(state, project),
+                ...soloFollowPatch(state, project),
+              };
         }
         if (state.project === project) return state;
         const afterCut = afterCutAfterProject(state, project);
@@ -172,6 +176,7 @@ export const createProjectSlice: StateCreator<
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
           ...shotFollowPatch(state, project),
+          ...soloFollowPatch(state, project),
           ...(fitZoomPatch(state, project) ??
             zoomReclampPatch(state, sessionSecOf({ project }))),
         };
@@ -267,6 +272,7 @@ export const createProjectSlice: StateCreator<
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),
               ...shotFollowPatch(prev, initialProject),
+              ...soloFollowPatch(prev, initialProject),
               ...previewProjectPatch(prev, initialProject),
             }
           : {
