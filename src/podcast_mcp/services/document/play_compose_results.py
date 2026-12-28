@@ -1,11 +1,12 @@
 """Wire shapes of the audition context and prosody overlay reports (#1811).
 
 ``PlayService.audition_context`` and ``PlayService.prosody_overlay`` cast the dicts that
-``edits/audition_context.py`` and ``edits/prosody_profile.py`` build; the producers keep
-returning ``dict[str, Any]`` (``edits/`` does not import ``services/``). A ``NotRequired``
-key is omitted, never ``None``, when its condition does not hold. Two mappings stay open
-because their keys are not fixed by this report: ``HypothesisEvidence`` (per hypothesis
-code, spread from the engines' ``to_dict``) and ``AuditionEffectWire.params`` (per effect).
+``edits/audition_context.py`` (with the ``audition_*`` modules it calls) and
+``edits/prosody_profile.py`` build; the producers keep returning ``dict[str, Any]``
+(``edits/`` does not import ``services/``). A ``NotRequired`` key is omitted, never
+``None``, when its condition does not hold. Two mappings stay open because their keys are
+not fixed by this report: ``HypothesisEvidence`` (per hypothesis code, spread from the
+engines' ``to_dict``) and ``AuditionEffectWire.params`` (per effect).
 The track-id keyed maps (``render_status.tracks``, ``speaker_roles``) are ``dict[str, Row]``.
 """
 

@@ -11,7 +11,7 @@ import pytest
 
 from ffmpeg_in_process_support import desktop_ffmpeg
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import audition_context
+from podcast_mcp.edits import audition_context, audition_visuals
 from podcast_mcp.edits.audition_context import build_audition_context
 from podcast_mcp.engines.audition_plot import png_dimensions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -1524,13 +1524,14 @@ def test_audition_context_skips_applied_without_timeline(
 
 def test_audition_context_helpers_edge_paths(minimal_project, sample_wav, tmp_workspace):
     from podcast_mcp.edits import audition_context as ac
+    from podcast_mcp.edits import audition_window_rows as rows
     from podcast_mcp.engines.session_timeline import SessionTimeline
     from podcast_mcp.models import AppliedEditRecord, EditDecision, EditDecisionType
 
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.0)
-    assert ac._has_any_words(proj, "host", []) is False
-    assert ac._has_any_words(proj, "missing", [(0.0, 1.0)]) is False
-    assert ac._words_in_source_spans(proj, "host", []) == []
+    assert rows._has_any_words(proj, "host", []) is False
+    assert rows._has_any_words(proj, "missing", [(0.0, 1.0)]) is False
+    assert rows._words_in_source_spans(proj, "host", []) == []
 
     # Applied edit outside window skipped
     proj.editorial.edit_log.append(
@@ -1543,7 +1544,7 @@ def test_audition_context_helpers_edge_paths(minimal_project, sample_wav, tmp_wo
         )
     )
     st = SessionTimeline(proj)
-    edits = ac._edits_in_window(proj, st, 1.0, 5.0, full=False)
+    edits = rows._edits_in_window(proj, st, 1.0, 5.0, full=False)
     assert all(e["id"] != "alog_out" for e in edits["applied"])
 
     # Pending applied=True skipped; pending outside window skipped
@@ -1567,7 +1568,7 @@ def test_audition_context_helpers_edge_paths(minimal_project, sample_wav, tmp_wo
             review_required=True,
         ),
     ]
-    edits = ac._edits_in_window(proj, st, 1.0, 5.0, full=False)
+    edits = rows._edits_in_window(proj, st, 1.0, 5.0, full=False)
     ids = {e["id"] for e in edits["pending"]}
     assert "applied_flag" not in ids
     assert "far_away" not in ids
@@ -1582,7 +1583,7 @@ def test_audition_context_helpers_edge_paths(minimal_project, sample_wav, tmp_wo
 def test_edits_in_window_midpoint_none_and_out_of_range(
     monkeypatch, minimal_project, sample_wav, tmp_workspace
 ):
-    from podcast_mcp.edits import audition_context as ac
+    from podcast_mcp.edits import audition_window_rows as rows
     from podcast_mcp.engines.session_timeline import SessionTimeline
     from podcast_mcp.models import EditDecision, EditDecisionType
 
@@ -1624,15 +1625,15 @@ def test_edits_in_window_midpoint_none_and_out_of_range(
     monkeypatch.setattr(SessionTimeline, "map_source_span", empty_span)
     monkeypatch.setattr(SessionTimeline, "source_to_timeline", mid_map)
     st = SessionTimeline(proj)
-    out = ac._edits_in_window(proj, st, 1.0, 5.0, full=False)
+    out = rows._edits_in_window(proj, st, 1.0, 5.0, full=False)
     assert out["pending"] == []
 
 
 def test_has_any_words_no_overlap(minimal_project, sample_wav, tmp_workspace):
-    from podcast_mcp.edits import audition_context as ac
+    from podcast_mcp.edits import audition_window_rows as rows
 
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.0)
-    assert ac._has_any_words(proj, "host", [(0.0, 1.0)]) is False
+    assert rows._has_any_words(proj, "host", [(0.0, 1.0)]) is False
 
 
 def test_audition_context_includes_speaker_roles(
@@ -1705,7 +1706,8 @@ def test_speaker_roles_skips_track_without_source_map(
 
 
 def test_audition_context_v2_schema_skew_hypothesis(minimal_project, sample_wav, tmp_workspace):
-    from podcast_mcp.edits.audition_context import HYPOTHESIS_CATALOG, SCHEMA_ID
+    from podcast_mcp.edits.audition_context import SCHEMA_ID
+    from podcast_mcp.edits.audition_hypotheses import HYPOTHESIS_CATALOG
 
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.6)
     ctx = build_audition_context(proj, 2.0, 6.0, skew_warn_sec=0.05, defaults=load_defaults())
@@ -1729,7 +1731,7 @@ def test_audition_context_v2_schema_skew_hypothesis(minimal_project, sample_wav,
 
 
 def test_event_x_and_visual_event_priority():
-    from podcast_mcp.edits.audition_context import build_visual_events, event_x
+    from podcast_mcp.edits.audition_visuals import build_visual_events, event_x
 
     assert event_x(2.4, 2.0, 6.0) == pytest.approx(0.1)
     assert event_x(2.0, 2.0, 6.0) == 0.0
@@ -1737,7 +1739,7 @@ def test_event_x_and_visual_event_priority():
     assert event_x(1.0, 2.0, 6.0) == 0.0
 
     words = [
-        audition_context._VisualWord(TimelineSec(t), text, TimelineSec(t + 0.25))
+        audition_visuals._VisualWord(TimelineSec(t), text, TimelineSec(t + 0.25))
         for t, text in [(2.1, "hello"), (3.0, "inside"), (5.5, "later")]
     ]
     events = build_visual_events(
@@ -1772,7 +1774,7 @@ def test_event_x_and_visual_event_priority():
     assert "inside" in word_texts
 
     flooded = [
-        audition_context._VisualWord(TimelineSec(2.0 + i * 0.05), f"w{i}", None) for i in range(40)
+        audition_visuals._VisualWord(TimelineSec(2.0 + i * 0.05), f"w{i}", None) for i in range(40)
     ]
     many = build_visual_events(
         track_id="host",
@@ -1790,7 +1792,7 @@ def test_event_x_and_visual_event_priority():
 
 
 def test_visual_mark_labels_use_event_ids_instead_of_their_bodies():
-    from podcast_mcp.edits.audition_context import _burn_marks
+    from podcast_mcp.edits.audition_visuals import _burn_marks
 
     marks = _burn_marks(
         [

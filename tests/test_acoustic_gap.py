@@ -36,7 +36,7 @@ from podcast_mcp.edits.acoustic_word import (
     whisper_span_transcriber,
 )
 from podcast_mcp.edits.audio_cache import TrackAudioCache
-from podcast_mcp.edits.audition_context import _build_hypotheses
+from podcast_mcp.edits.audition_hypotheses import _build_hypotheses
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.tighten import (
     acoustic_scan,

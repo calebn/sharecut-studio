@@ -9,7 +9,6 @@
   },
   "python_files": {
     "cli/edit.py": 1466,
-    "edits/audition_context.py": 1783,
     "edits/breath_detect.py": 907,
     "edits/cut_safety.py": 1305,
     "edits/inaudible_cuts.py": 881,
@@ -135,8 +134,8 @@
     "edits/acoustic_gap.py::_scan_window": 12,
     "edits/acoustic_gap.py::find_voiced_gap_runs": 11,
     "edits/align_acoustic.py::acoustic_clip_offset": 11,
-    "edits/audition_context.py::_enrich_visuals": 12,
     "edits/audition_context.py::build_audition_context": 11,
+    "edits/audition_visuals.py::_enrich_visuals": 12,
     "edits/breath_detect.py::_find_breath_in_window": 11,
     "edits/breath_detect.py::_find_breath_in_window_silero": 11,
     "edits/breath_detect.py::classify_breath_samples": 14,

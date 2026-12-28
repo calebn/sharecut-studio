@@ -8,11 +8,9 @@ from pathlib import Path
 from typing import cast
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import (
-    MAX_DSP_WINDOW_SEC,
-    build_audition_context,
-    skip_echo_hypotheses,
-)
+from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_dsp import MAX_DSP_WINDOW_SEC
+from podcast_mcp.edits.audition_join_echo import skip_echo_hypotheses
 from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pending_preview
 from podcast_mcp.engines.play_audit import RenderDependencies
 from podcast_mcp.engines.prosody import ProsodyParams

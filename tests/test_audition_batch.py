@@ -11,7 +11,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import audition_context as audition_mod
+from podcast_mcp.edits import audition_join_echo
 from podcast_mcp.edits.audition_batch import (
     BATCH_SCHEMA_ID,
     MAX_BATCH_WINDOWS,
@@ -301,14 +301,14 @@ def test_compare_edit_id_skips_duplicate_echo_scan_on_suggested_side(
     ws = ProjectWorkspace.open(minimal_project)
 
     echo_calls = 0
-    orig_profiles = audition_mod.echo_profiles
+    orig_profiles = audition_join_echo.echo_profiles
 
     def _counting_echo_profiles(*args, **kwargs):
         nonlocal echo_calls
         echo_calls += 1
         return orig_profiles(*args, **kwargs)
 
-    monkeypatch.setattr(audition_mod, "echo_profiles", _counting_echo_profiles)
+    monkeypatch.setattr(audition_join_echo, "echo_profiles", _counting_echo_profiles)
 
     PlayService(ws).audition_context(0.0, 2.5, fresh=True)
     single_side_calls = echo_calls
