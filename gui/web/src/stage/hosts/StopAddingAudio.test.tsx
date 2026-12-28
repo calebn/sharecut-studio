@@ -54,7 +54,9 @@ describe("StopAddingAudio", () => {
     expect(onStop).toHaveBeenCalledOnce();
     update({ audio: "refused" });
     expect(
-      screen.getByText("ShareCut won't accept any more audio from Dara."),
+      screen.getByText(
+        "ShareCut won't accept any more audio from Dara in this recording session.",
+      ),
     ).toHaveFocus();
     expect(screen.queryByRole("button")).toBeNull();
     await expectNoA11yViolations(container);
