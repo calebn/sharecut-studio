@@ -227,6 +227,14 @@ function shellBasis(project: ProjectView): ProjectView {
   };
 }
 
+const HELD_REVS = 16;
+
+/** The newest facts and the ones they replaced: an Undo goes back to a `rev` without resending it. */
+function keepFacts(held: HeldFacts, now: HeldFacts): HeldFacts {
+  const older = [...held].filter(([rev]) => !now.has(rev));
+  return new Map([...older, ...now].slice(-Math.max(HELD_REVS, now.size)));
+}
+
 /** Words arrive once per recording; this puts them on a snapshot's rows. */
 function seatSnapshot(snap: DocumentSnapshot): {
   snap: DocumentSnapshot;
@@ -418,7 +426,7 @@ export function applyDocumentSnapshot(
   documentAuthority.token = token;
   documentAuthority.project = next;
   if (facts && !isShareProjectKey(scope.path))
-    documentAuthority.wordFacts = facts;
+    documentAuthority.wordFacts = keepFacts(documentAuthority.wordFacts, facts);
   documentAuthority.phase = { kind: "ready" };
   noteDocumentSeq(seq);
   releaseHeldDrafts(seq);

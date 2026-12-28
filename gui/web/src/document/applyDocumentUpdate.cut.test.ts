@@ -65,3 +65,38 @@ describe("a host Cut applied from its delta", () => {
     expect(applied.history.cursor).toBeGreaterThan(0);
   });
 });
+
+const sessions = JSON.parse(
+  readFileSync(
+    resolve(
+      process.cwd(),
+      "../../tests/fixtures/document_delta/host_sessions.json",
+    ),
+    "utf8",
+  ),
+) as Record<
+  "cut_undo_cut" | "cut_cut_correct_cut",
+  {
+    before: DocumentSnapshot;
+    replies: DocumentSnapshot[];
+    after: DocumentSnapshot;
+  }
+>;
+
+describe("host commands applied one after another", () => {
+  it.each(Object.keys(sessions) as (keyof typeof sessions)[])(
+    "%s needs no full load before the detail read lands",
+    (name) => {
+      vi.mocked(loadDocumentState).mockReset();
+      vi.mocked(loadDocumentState).mockReturnValue(new Promise(() => {}));
+      const { before, replies, after } = sessions[name];
+      const applied = open(`/tmp/${name}.json`, before, ...replies);
+      expect(
+        vi.mocked(loadDocumentState).mock.calls.map((call) => call[1]),
+      ).not.toContain("full");
+      const reloaded = open(`/tmp/${name}.fresh.json`, after);
+      expect(applied.transcript).toEqual(reloaded.transcript);
+      expect(applied.edit_boundaries).toEqual(reloaded.edit_boundaries);
+    },
+  );
+});

@@ -101,6 +101,7 @@ MEMBERS = {
 
 
 _WORDS: tuple[str, str | None] = ("words", None)
+_ROWS: tuple[str, str | None] = ("utterances", None)
 
 
 def split(view: Mapping[str, Any]) -> Mapping[tuple[str, str | None], Any]:
@@ -293,12 +294,14 @@ def diff_projection(
     and the words go only when a word or a row changed.
     """
     old, new = split(before), split(after)
+    send_words = not by_field or any(old.get(k) != new.get(k) for k in (_WORDS, _ROWS))
     ops: list[dict[str, Any]] = []
     for key, value in new.items():
         if key == _WORDS:
-            from podcast_mcp.services.collaboration import words_op
+            if send_words:
+                from podcast_mcp.services.collaboration import words_op
 
-            ops.append(dict(words_op(old.get(key), value)))
+                ops.append(dict(words_op(old.get(key), value)))
             continue
         if key in old and old[key] == value:
             continue
@@ -318,10 +321,4 @@ def diff_projection(
         root = PARENTS.get(section, section)
         if root in after and (section, parent) != _WORDS:
             ops.append({"type": "remove", "section": section, "parent": parent})
-    if (
-        by_field
-        and old.get(_WORDS) == new.get(_WORDS)
-        and not any(op["section"] == "utterances" for op in ops)
-    ):
-        return [op for op in ops if op["type"] != "words"]
     return ops

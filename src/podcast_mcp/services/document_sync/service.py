@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 from uuid import uuid4
@@ -111,7 +112,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     snapshot_cache,
     state_token,
 )
-from podcast_mcp.services.document_sync.word_views import take_words, word_views
+from podcast_mcp.services.document_sync.word_views import hold_shell_words, view_with_words
 from podcast_mcp.services.session_sync import (
     CommandAudit,
     JournalCommandRow,
@@ -522,7 +523,7 @@ class DocumentSyncService:
         if cached is None:
             return self.document_snapshot(projection=projection)
         if projection == ViewProjection.SHELL:
-            word_views.ensure(cached.get("state_token"), lambda: host_words_transcript(self.ws))
+            hold_shell_words(self.ws, cached, partial(host_words_transcript, self.ws))
         return cast(sr.DocumentSnapshot, cached)
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
@@ -553,15 +554,13 @@ class DocumentSyncService:
                 api_snap |= comments_patch(self.ws)
                 self._stage_snapshot(certificate, api_snap)
                 return cast(sr.DocumentSnapshot, api_snap)
-            keep_words = self._writing and proj is ViewProjection.SHELL
-            dumped = dump_project_projection(
-                self.ws, projection=proj, history=hist, transcript_words=keep_words
+            dumped, remember_words = view_with_words(
+                self.ws,
+                partial(dump_project_projection, self.ws, projection=proj, history=hist),
+                writing_shell=self._writing and proj is ViewProjection.SHELL,
             )
-            words = dumped.get("transcript")
-            if keep_words:
-                dumped, words = take_words(dumped)
+            without_duplicate_entries = {k: v for k, v in history.items() if k != "entries"}
             if proj is ViewProjection.FULL:
-                without_duplicate_entries = {k: v for k, v in history.items() if k != "entries"}
                 api_snap["history"] = without_duplicate_entries
             if proj in (ViewProjection.FULL, ViewProjection.SHELL):
                 api_snap["project"] = {
@@ -572,10 +571,10 @@ class DocumentSyncService:
                 if proj in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO) and isinstance(
                     dumped.get("history"), dict
                 ):
-                    dumped = {**dumped, "history": history}
+                    dumped = {**dumped, "history": without_duplicate_entries}
                 api_snap["patch"] = dumped
             self._stage_snapshot(certificate, api_snap)
-            word_views.remember(api_snap.get("state_token"), words)
+            remember_words(api_snap.get("state_token"))
             return cast(sr.DocumentSnapshot, api_snap)
 
     def _stage_snapshot(self, key: SnapshotKey, snapshot: dict[str, Any]) -> None:

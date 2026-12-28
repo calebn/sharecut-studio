@@ -395,6 +395,7 @@ def dump_project_projection(
             hist = history if history is not None else HistoryService(ws).list_entries()
             base = {
                 "transcript": host_words_transcript(ws),
+                "edit_boundaries": map_edit_boundaries(ws.project),
                 "history": hist.model_dump(),
                 "meta": {
                     "hydration": _hydration(transcript_words=True, history_groups=True),

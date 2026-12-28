@@ -11,6 +11,8 @@ import hashlib
 import json
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
+from functools import partial
+from threading import Lock
 from typing import Any, Literal, NotRequired, cast
 
 from typing_extensions import TypedDict
@@ -93,6 +95,22 @@ def facts_rev(facts: Sequence[Fact | None]) -> str:
     return hashlib.sha256(encoded.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+_HELD_REVS = 16
+_revs: dict[tuple[str, str | None], tuple[list[Fact | None], str]] = {}
+_revs_lock = Lock()
+
+
+def _host_rev(key: tuple[str, str | None], facts: list[Fact | None]) -> str:
+    """:func:`facts_rev`, hashed again only for a recording whose facts changed."""
+    with _revs_lock:
+        held = _revs.get(key)
+        if held is None or held[0] != facts:
+            held = _revs[key] = (facts, facts_rev(facts))
+            while len(_revs) > _HELD_REVS:
+                del _revs[next(iter(_revs))]
+        return held[1]
+
+
 def word_runs(refs: Sequence[tuple[int, int]]) -> list[Run]:
     """``(recording, word_index)`` pairs in row order, as runs."""
     runs: list[Run] = []
@@ -110,6 +128,7 @@ def sent_recording(
     facts: dict[int, Fact],
     clock: Clock,
     times: dict[int, list[float] | None] | None = None,
+    rev: Callable[[list[Fact | None]], str] = facts_rev,
 ) -> Recording:
     """One recording holding *facts* by word index, holes elsewhere."""
     length = max(facts, default=-1) + 1
@@ -119,7 +138,7 @@ def sent_recording(
     return {
         "track_id": track_id,
         "source_id": source_id,
-        "rev": facts_rev(dense),
+        "rev": rev(dense),
         "clock": clock,
         "facts": dense,
     }
@@ -179,6 +198,7 @@ def word_recordings(
                 recording.source_id,
                 named,
                 {"kind": "clips", "played": played, "main": main},
+                rev=partial(_host_rev, (track_id, recording.source_id)),
             )
         )
     return {"detail": "full", "recordings": recordings, "runs": runs}
