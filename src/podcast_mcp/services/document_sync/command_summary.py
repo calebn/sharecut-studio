@@ -174,24 +174,37 @@ def _clip(line: str) -> str:
     return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
 
 
-def _vocabulary_changes(payload: Mapping[str, Any]) -> list[str]:
-    """What is removed, then what is added, by name; removals lead so a cut line keeps them."""
-    changes: list[str] = []
-    for verb in ("remove", "add"):
+def _vocabulary_changes(payload: Mapping[str, Any]) -> str:
+    """How many are removed and added, then their names, so a cut line keeps every count."""
+    counts: list[str] = []
+    named: list[tuple[str, list[str]]] = []
+    for verb, doing in (("remove", "removing"), ("add", "adding")):
+        nouns: list[str] = []
+        names: list[str] = []
         for key, noun in (("terms", "term"), ("guest_names", "guest name")):
             after = [str(v).strip() for v in payload.get(key) or []]
             before = [str(v).strip() for v in payload.get(f"base_{key}") or []]
             old, new = (before, after) if verb == "remove" else (after, before)
-            if names := [v for v in dict.fromkeys(old) if v not in new]:
-                plural = "" if len(names) == 1 else "s"
-                changes.append(f"{verb} {len(names)} {noun}{plural} ({', '.join(names)})")
-    return changes
+            if found := [v for v in dict.fromkeys(old) if v not in new]:
+                nouns.append(f"{len(found)} {noun}{'' if len(found) == 1 else 's'}")
+                names += found
+        if nouns:
+            counts.append(f"{verb} {' and '.join(nouns)}")
+            named.append((doing, names))
+    if not counts:
+        return ""
+    lists = "; ".join(
+        f"{doing} {', '.join(names)}" if len(named) > 1 else ", ".join(names)
+        for doing, names in named
+    )
+    return f"{', '.join(counts)}: {lists}"
 
 
 def describe_set_transcript_vocabulary(payload: Mapping[str, Any]) -> Summary:
     if payload.get("base_terms") is not None and payload.get("base_guest_names") is not None:
-        changes = _vocabulary_changes(payload)
-        what = "; ".join(changes) or "same terms and guest names, in a new order or spacing"
+        what = (
+            _vocabulary_changes(payload) or "same terms and guest names, in a new order or spacing"
+        )
         return Summary(_clip(f"Change the transcript vocabulary: {what}"), None, ())
     terms = [str(t) for t in payload.get("terms") or []]
     names = [str(n) for n in payload.get("guest_names") or []]
