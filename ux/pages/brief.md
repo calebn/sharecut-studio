@@ -43,7 +43,7 @@ Personas are **jobs**, not demographics.
 
 | | |
 |--|--|
-| **Goal** | Same powers as the person the review link went to, via tools |
+| **Goal** | Same powers as the person the review link went to, via tools. A link the host's own assistant made is narrower: it has that assistant's limits, and the Invite row says so |
 | **Fears** | Over-privileged tools; silent failure when host is offline |
 | **Surface** | `{base}/mcp/{token}/mcp` (requires share `mcp`) |
 | **Scenario** | Host creates a Commenter link with **Allow AI assistants** (CLI `--with-mcp`) and copies the assistant link (MCP URL) into Claude; the assistant lists comments and adds notes on a pinned link, or also suggests a cut on an unpinned live link |
