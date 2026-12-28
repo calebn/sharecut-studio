@@ -399,12 +399,17 @@ class _WindowsAPI:
         finally:
             cleanup([partial(self.kernel.LocalFree, descriptor)])
 
-    def create_file(self, owned: _OwnedFile, *, allow_existing: bool = False) -> bool:
+    def create_file(
+        self, owned: _OwnedFile, *, allow_existing: bool = False, renamable: bool = True
+    ) -> bool:
+        # A held DELETE right conflicts with SQLite's open, which shares no delete and then
+        # silently falls back to a read-only connection.
+        access = 0xC0030000 if renamable else 0xC0020000
         descriptor = self.private_descriptor()
         try:
             attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
             handle = self.kernel.CreateFileW(
-                str(owned.path), 0xC0030000, 3, ctypes.byref(attributes), 1, 0x00200000, None
+                str(owned.path), access, 3, ctypes.byref(attributes), 1, 0x00200000, None
             )
             try:
                 self.check(handle != ctypes.c_void_p(-1).value)
@@ -584,7 +589,7 @@ def registry_scope(
         if create:
             child = path / names[0]
             with _owned_file(api, child, partial(_remove_file, api, child)) as owned:
-                if api.create_file(owned, allow_existing=True):
+                if api.create_file(owned, allow_existing=True, renamable=False):
                     owned.capture_identity()
                     api.verify_handle(owned.handle, private=True, directory=False, path=child)
                     allow_missing_main = False

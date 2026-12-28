@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 from contextlib import suppress
 from types import SimpleNamespace
@@ -259,6 +260,36 @@ def test_public_windows_security_descriptor_free_failure_owns_created_handle(
                 if (info.st_dev, info.st_ino) == expected:
                     native_close(fd)
         source.close()
+
+
+def test_new_registry_main_handle_holds_no_delete_right(tmp_path, monkeypatch):
+    requested = []
+    create_file = windows._WindowsAPI.create_file
+
+    def acquire(path, access, *_args):
+        requested.append(access)
+        return os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+
+    api = SimpleNamespace(
+        private_descriptor=lambda: ctypes.c_void_p(123),
+        check=windows._WindowsAPI.check,
+        kernel=SimpleNamespace(CreateFileW=acquire, LocalFree=lambda descriptor: None),
+        open_file=lambda child: os.open(child, os.O_RDONLY),
+        file_identity=native_identity,
+        verify_handle=lambda handle, **kwargs: None,
+        close=os.close,
+    )
+    api.create_file = lambda owned, **kwargs: create_file(api, owned, **kwargs)
+    monkeypatch.setattr(windows, "_WindowsAPI", lambda: api)
+    monkeypatch.setattr(windows, "_open_chain", lambda *args, **kwargs: [])
+    monkeypatch.setattr(windows, "_verify_chain", lambda *args, **kwargs: None)
+
+    with windows.registry_scope(tmp_path, ("registry.sqlite",), create=True):
+        pass
+
+    delete_right = 0x00010000
+    assert len(requested) == 1
+    assert not requested[0] & delete_right, "SQLite would open the new registry read-only"
 
 
 @pytest.mark.parametrize("kind", [OSError, KeyboardInterrupt, FileExistsError])
