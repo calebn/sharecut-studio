@@ -11,6 +11,7 @@ from typing import Literal, cast
 from podcast_mcp.export.render_record import edit_head_matches_record, inspect_export_currency
 from podcast_mcp.feed.grounded_copy_store import read_grounded_copy
 from podcast_mcp.feed.inputs import feed_path
+from podcast_mcp.models import workspace_artifacts_dir
 from podcast_mcp.models.deliver_skip import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -51,7 +52,12 @@ def _plural(count: int, noun: str) -> str:
 def _has_live_listen_link(ws: ProjectWorkspace) -> bool:
     from podcast_mcp.services.collaboration import ShareService
 
-    for row in ShareService(ws).list_presented():
+    workspace = ws.project.workspace_path()
+    shares_path = workspace_artifacts_dir(workspace) / "review" / "shares.json"
+    if not shares_path.is_file() and not ShareService.has_listen_registry_activity(workspace):
+        return False
+
+    for row in ShareService(ws).list_presented(tracked=True):
         if row.get("usable") and row.get("tracked") is True:
             return True
     return False

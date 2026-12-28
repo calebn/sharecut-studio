@@ -56,6 +56,7 @@ STAMPED = {
     "podcast_mcp/services/app/recent_projects.py",
     "podcast_mcp/services/collaboration/frozen_view.py",
     "podcast_mcp/services/collaboration/listen_link.py",
+    "podcast_mcp/services/collaboration/listen_stamp.py",
     "podcast_mcp/services/collaboration/review.py",
     "podcast_mcp/services/collaboration/review_versions.py",
     "podcast_mcp/services/document/boundary.py",

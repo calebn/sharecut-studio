@@ -60,12 +60,15 @@ def _freshness_patch(
     edit: EditService | None = None,
 ) -> dict[str, Any]:
     svc = edit if edit is not None else EditService(ws)
-    status = _render_status(ws, svc)
-    return {
-        **extra,
-        "tracks": [t.model_dump() for t in build_track_views(ws, edit=svc, render_status=status)],
-        "render_status": status,
-    }
+    with frozen_state():
+        status = _render_status(ws, svc)
+        return {
+            **extra,
+            "tracks": [
+                t.model_dump() for t in build_track_views(ws, edit=svc, render_status=status)
+            ],
+            "render_status": status,
+        }
 
 
 def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
@@ -207,90 +210,91 @@ def _assemble_project_view_fields(
     project = ws.project
     include_words = proj is ViewProjection.FULL
 
-    clips = TimelineService(ws).list_clips(include_timing_steps=True).model_dump()
-    render_status = _render_status(ws, edit)
-    pending = edit.list_decisions(applied=False)
-    applied: dict[str, Any] = dict(edit.list_applied_edits())
-    chapters = TimelineService(ws).list_chapters()
-    impact: dict[str, Any] = dict(edit.impact_report())
+    with frozen_state():
+        clips = TimelineService(ws).list_clips_payload(include_timing_steps=True)
+        render_status = _render_status(ws, edit)
+        pending = edit.list_decisions(applied=False)
+        applied: dict[str, Any] = dict(edit.list_applied_edits())
+        chapters = TimelineService(ws).list_chapters()
+        impact: dict[str, Any] = dict(edit.impact_report())
 
-    effects_by_track = _effects_by_track(ws)
-    track_views = build_track_views(
-        ws,
-        edit=edit,
-        render_status=render_status,
-        effects_by_track=effects_by_track,
-    )
+        effects_by_track = _effects_by_track(ws)
+        track_views = build_track_views(
+            ws,
+            edit=edit,
+            render_status=render_status,
+            effects_by_track=effects_by_track,
+        )
 
-    transcript = map_transcript_utterances_to_timeline(
-        project,
-        _raw_transcript(ws),
-        include_words=include_words,
-        is_unsure=TranscriptService(ws).unsure_predicate(),
-    )
+        transcript = map_transcript_utterances_to_timeline(
+            project,
+            _raw_transcript(ws),
+            include_words=include_words,
+            is_unsure=TranscriptService(ws).unsure_predicate(),
+        )
 
-    duration = float(timeline_duration_sec(project))
+        duration = float(timeline_duration_sec(project))
 
-    if include_words:
-        listed = history if history is not None else history_svc.list_entries()
-        history_payload = listed.model_dump()
-    else:
-        hist_status = history_svc.status()
-        history_payload = {
-            "cursor": hist_status.cursor,
-            "head_id": hist_status.head_id,
-            "can_undo": hist_status.can_undo,
-            "can_redo": hist_status.can_redo,
-            "entries": [],
-            "groups": [],
-            "snapshots": [],
-        }
+        if include_words:
+            listed = history if history is not None else history_svc.list_entries()
+            history_payload = listed.model_dump()
+        else:
+            hist_status = history_svc.status()
+            history_payload = {
+                "cursor": hist_status.cursor,
+                "head_id": hist_status.head_id,
+                "can_undo": hist_status.can_undo,
+                "can_redo": hist_status.can_redo,
+                "entries": [],
+                "groups": [],
+                "snapshots": [],
+            }
 
-    meta: dict[str, Any] = {
-        "name": project.meta.name,
-        "workspace_dir": str(project.meta.workspace_dir),
-        "hydration": _hydration(
-            transcript_words=include_words,
-            history_groups=include_words,
-        ),
-    }
-    is_host = audience == "host"
-    if is_host:
-        meta["agent_review"] = project.meta.agent_review
-        if (changed := agent_review_changed(project)) is not None:
-            meta["agent_review_changed"] = changed
-    raw_skip = list(project.editorial.deliver_skip)
-    deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
-    deliver_empty = dict(deliver_outputs_empty(ws, include_host_only=is_host))
-
-    fields: dict[str, Any] = {
-        "project_path": str(project_path.resolve()),
-        "meta": meta,
-        "timeline_duration_sec": duration,
-        "clips": clips,
-        "chapters": chapters,
-        "pending_edits": LaneRecordings(heard_project(project)).mark_unheard(
-            map_pending_edits_to_timeline(
-                project, pending, unsure_words=TranscriptService(ws).unsure_words_for(pending)
+        meta: dict[str, Any] = {
+            "name": project.meta.name,
+            "workspace_dir": str(project.meta.workspace_dir),
+            "hydration": _hydration(
+                transcript_words=include_words,
+                history_groups=include_words,
             ),
-        ),
-        "session_suggestions": session_suggestions_for_view(project),
-        "edit_boundaries": map_edit_boundaries(project),
-        "applied_edits": map_applied_edits_to_timeline(project, applied),
-        "effects_by_track": effects_by_track,
-        "envelopes": [e.model_dump() for e in project.mix.automation_envelopes],
-        "social_clips": social_clips_for_view(project),
-        "comments": _comments(project, is_host),
-        "render_status": render_status,
-        "edit_impact": impact,
-        "history": history_payload,
-        "transcript": transcript,
-        "deliver_skip": deliver_skip,
-        "deliver_empty": deliver_empty,
-    }
-    if is_host:
-        fields.update(program_patch(ws))
-    return fields, track_views
+        }
+        is_host = audience == "host"
+        if is_host:
+            meta["agent_review"] = project.meta.agent_review
+            if (changed := agent_review_changed(project)) is not None:
+                meta["agent_review_changed"] = changed
+        raw_skip = list(project.editorial.deliver_skip)
+        deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
+        deliver_empty = dict(deliver_outputs_empty(ws, include_host_only=is_host))
+
+        fields: dict[str, Any] = {
+            "project_path": str(project_path.resolve()),
+            "meta": meta,
+            "timeline_duration_sec": duration,
+            "clips": clips,
+            "chapters": chapters,
+            "pending_edits": LaneRecordings(heard_project(project)).mark_unheard(
+                map_pending_edits_to_timeline(
+                    project, pending, unsure_words=TranscriptService(ws).unsure_words_for(pending)
+                ),
+            ),
+            "session_suggestions": session_suggestions_for_view(project),
+            "edit_boundaries": map_edit_boundaries(project),
+            "applied_edits": map_applied_edits_to_timeline(project, applied),
+            "effects_by_track": effects_by_track,
+            "envelopes": [e.model_dump() for e in project.mix.automation_envelopes],
+            "social_clips": social_clips_for_view(project),
+            "comments": _comments(project, is_host),
+            "render_status": render_status,
+            "edit_impact": impact,
+            "history": history_payload,
+            "transcript": transcript,
+            "deliver_skip": deliver_skip,
+            "deliver_empty": deliver_empty,
+        }
+        if is_host:
+            fields.update(program_patch(ws))
+        return fields, track_views
 
 
 def _comments(project: Any, is_host: bool) -> list[dict[str, Any]]:
@@ -356,11 +360,12 @@ def dump_project_projection(
         return program_patch(ws) if audience == "host" else {}
     if proj is ViewProjection.CLIPS:
         edit = EditService(ws)
-        return _freshness_patch(
-            ws,
-            {"clips": TimelineService(ws).list_clips(include_timing_steps=True).model_dump()},
-            edit=edit,
-        )
+        with frozen_state():
+            return _freshness_patch(
+                ws,
+                {"clips": TimelineService(ws).list_clips_payload(include_timing_steps=True)},
+                edit=edit,
+            )
     if proj is ViewProjection.FX:
         edit = EditService(ws)
         return _freshness_patch(ws, {"effects_by_track": _effects_by_track(ws)}, edit=edit)
@@ -400,14 +405,15 @@ def dump_project_projection(
         if proj is ViewProjection.TRANSCRIPT_AUDIO:
             # An ignored word is a mute the render adds to the clips (``ignored_word_regions``).
             edit = EditService(ws)
-            return _freshness_patch(
-                ws,
-                {
-                    **base,
-                    "clips": TimelineService(ws).list_clips(include_timing_steps=True).model_dump(),
-                },
-                edit=edit,
-            )
+            with frozen_state():
+                return _freshness_patch(
+                    ws,
+                    {
+                        **base,
+                        "clips": TimelineService(ws).list_clips_payload(include_timing_steps=True),
+                    },
+                    edit=edit,
+                )
         return base
     # A view build is read-only, so each recording's path is resolved once, not per clip.
     with batch_scope():

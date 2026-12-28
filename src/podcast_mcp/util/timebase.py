@@ -39,4 +39,10 @@ def timeline_span_dicts(
     spans: Sequence[tuple[TimelineSec, TimelineSec]],
 ) -> list[dict[str, float]]:
     """``[{"start", "end"}]`` rows for mapped timeline intervals."""
-    return [{"start": float(start), "end": float(end)} for start, end in spans]
+    return [
+        {
+            "start": start if type(start) is float else float(start),
+            "end": end if type(end) is float else float(end),
+        }
+        for start, end in spans
+    ]
