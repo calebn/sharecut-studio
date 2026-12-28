@@ -126,9 +126,11 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "edit_head_id",
         "can_undo",
         "can_redo",
+        "entries",
         "groups",
         "snapshots",
     }
+    assert document_history["entries"] == [entry.model_dump() for entry in listing.entries]
     assert document_history["snapshots"] == [s.model_dump() for s in listing.snapshots]
     assert document_history["edit_head_id"] == listing.head_id
     assert document_history["groups"] == [group.model_dump() for group in listing.groups]
