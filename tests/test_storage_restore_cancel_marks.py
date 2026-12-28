@@ -208,11 +208,12 @@ def test_a_guest_cancelling_their_job_stops_only_their_own_requests_until_they_r
     fetch.hold()
     retry = _guest_job(fetch, "share:editor")
     assert fetch.started.wait(30)
+    forgotten = fetch.path not in restore_on_demand._cancelled_by_guest
     during = _guest_play(fetch, "share:editor")
     fetch.go.set()
 
     assert retry.end() == []
-    assert during is SourceRestoringError and fetch.here
+    assert during is SourceRestoringError and fetch.here and forgotten
 
 
 def _cancel_a_guest_job(fetch: _Fetch, share: str) -> None:

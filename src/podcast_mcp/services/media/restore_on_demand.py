@@ -74,16 +74,16 @@ _cancelled: set[Path] = set()
 # fetch job: a cancel after the request answers it, even one before the job takes the lock.
 _host_cancels: dict[Path, int] = {}
 _asked_after: dict[Path, int] = {}
-# The guests (share authors) who cancelled a fetch of each project with a job of their own.
+# The share links (share authors) through which a job's cancel stopped a fetch of each project.
 _cancelled_by_guest: dict[Path, set[str]] = {}
 _guest_job: ContextVar[str | None] = ContextVar("guest_job", default=None)
 
 
 @contextmanager
 def restoring_for_guest(share_id: str | None) -> Iterator[None]:
-    """The job of guest *share_id* neither stops nor resumes fetching for anyone else.
+    """A job started through share link *share_id* neither stops nor resumes anyone else's fetch.
 
-    Its cancel is remembered for that guest alone, until a job of theirs fetches again.
+    Its cancel is remembered for that link alone, until Play or another job from it fetches again.
     """
     token = _guest_job.set(share_id)
     try:
@@ -300,8 +300,8 @@ def restore_freed(
     Without *sound* only they are fetched.
     Raises ``source_released`` with why the restore failed, or, with ``wait=False``,
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
-    restore the host cancelled, nor one that guest cancelled with a job of their own. Only a
-    fetch with the *sound* forgets a cancel: the host's forgets every one, a guest job's its own.
+    restore the host cancelled, nor one cancelled through its own share link. Only a fetch with
+    the *sound* forgets a cancel: the host's forgets every one, a link's job only that link's.
     ``pressed_play`` is a guest's Play: it fetches again after that link's own cancel.
     ``cancel_check`` stops a waiting restore.
     """
@@ -325,7 +325,7 @@ def restore_freed(
             if share is None:
                 _forget_cancels(ws.path)
             else:
-                _cancelled_by_guest.get(ws.path, set()).discard(share)
+                _forget_link_cancel(ws.path, share)
     try:
         _restore_missing(ws, cancel_check, picture, sound=sound)
     except CancelledProgress:
