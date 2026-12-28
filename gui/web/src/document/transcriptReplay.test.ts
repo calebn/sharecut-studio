@@ -58,7 +58,6 @@ describe("a replay of real commands", () => {
     applyDocumentSnapshot(structuredClone(run.start.full));
     expect(rows()).toEqual(fresh(run.start.full));
     const reloaded: string[] = [];
-    let hydrated = 0;
     for (const step of run.steps) {
       vi.mocked(loadDocumentState).mockImplementation(async (_path, phase) =>
         structuredClone(step[phase ?? "shell"]),
@@ -69,17 +68,12 @@ describe("a replay of real commands", () => {
         reloaded.push(step.name);
         await recovery;
       }
-      if (!complete()) {
-        hydrated++;
-        applyDocumentSnapshot(structuredClone(step.detail), {
-          hydrationSeq: documentAuthority.seq,
-        });
-      }
+      // A host delta seats the words itself, so no step waits for a detail read.
+      expect(complete(), step.name).toBe(true);
       expect(documentAuthority.phase.kind, step.name).toBe("ready");
       expect(rows(), step.name).toEqual(fresh(step.full));
     }
     expect(reloaded).toEqual([]);
-    expect(hydrated).toBeGreaterThan(0);
   });
 
   it("keeps the rows a word edit did not touch", () => {
