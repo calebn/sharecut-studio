@@ -5,7 +5,7 @@ WORKDIR /app
 # Pin relay runtime dependencies to exact uv.lock versions (#3710).
 # Remove opentelemetry-api<1.46 cap when supported FastAPI releases can use the 1.46 API (#5314).
 RUN pip install --no-cache-dir \
-    "fastapi==0.168.3" \
+    "fastapi==0.168.4" \
     "opentelemetry-api==1.45.3" \
     "uvicorn[standard]==0.58.0" \
     "websockets==17.4" \
