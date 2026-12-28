@@ -163,6 +163,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("src/podcast_mcp/config/**", Scope.GUI),
         ("src/podcast_mcp/cli/**", Scope.GUI),
         ("src/podcast_mcp/*.py", Scope.GUI),
+        ("src/podcast_mcp/AGENTS.md", Scope.OTHER),
         # Audio and edit algorithms: pytest owns them on PRs; nightly
         # runs them through the browser suites too.
         ("src/podcast_mcp/clips/**", Scope.OTHER),
