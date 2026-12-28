@@ -236,7 +236,7 @@ export function appliedMuteFollowPatch(
  */
 const namedIn = new WeakMap<object, ProjectView>();
 
-const wordsPending = (project: ProjectView) =>
+export const wordsPending = (project: ProjectView) =>
   project.meta?.hydration?.transcript_words === false;
 
 const sameScript = (a: ProjectView, b: ProjectView) =>

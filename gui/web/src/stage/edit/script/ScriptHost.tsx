@@ -10,7 +10,11 @@ import { fixTextAvailability } from "../../../commands/fixTextAvailability";
 import { runPointerCommand } from "../../../commands/pointer";
 import { tappedWordOf } from "../../../edit/tappedWord";
 import { useTranscriptStaleNotice } from "../../../hooks/useTranscriptStaleNotice";
-import { canIngestMedia, rangeEditMode } from "../../../shareMode";
+import {
+  canApplyPass12,
+  canIngestMedia,
+  rangeEditMode,
+} from "../../../shareMode";
 import { FindBar, type FindBarHandle } from "../../../stages/edit/FindBar";
 import { SpeakerPopover } from "../../../stages/edit/SpeakerPopover";
 import { useDawStore } from "../../../state/dawStore";
@@ -80,6 +84,9 @@ export function ScriptHost({
   const showCut = useDawStore((s) => s.showCutAwayUtterances);
 
   const mayFix = useDawStore((s) => fixTextAvailability(s).ok);
+  const mayFixOnceLoaded = useDawStore((s) =>
+    canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities),
+  );
   const mode = rangeEditMode(projectPath, capabilities, frozenReview);
   const { model, texts, silent, unsure, hasWords } = useScriptModel();
   const mayIngest = canIngestMedia(projectPath, guestMode, capabilities);
@@ -184,6 +191,7 @@ export function ScriptHost({
     texts,
     pane,
     mayFix && loading !== true && ready,
+    mayFixOnceLoaded && loading === true,
     say,
     jump,
   );

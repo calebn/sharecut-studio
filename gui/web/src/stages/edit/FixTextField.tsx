@@ -21,6 +21,9 @@ export type FixTextVia = "enter" | "tab" | "blur" | "escape";
  */
 export type FixTextAnswer = void | string | Promise<void | string>;
 
+/** Typing that was not saved yet, with what is selected in it (the caret, when both ends are the same). */
+export type FixTextDraft = { text: string; selected: [number, number] };
+
 type FixTextFieldProps = {
   /** The words as they are now, joined with spaces. */
   value: string;
@@ -51,9 +54,9 @@ type FixTextFieldProps = {
    */
   commitOnBlur?: boolean;
   /** Typing to start from instead of `value`, for a field that was remounted. */
-  initialDraft?: string;
-  /** Called with the raw typing on every change, so a host can keep it across a remount. */
-  onDraftChange?: (draft: string) => void;
+  initialDraft?: FixTextDraft;
+  /** Called with the raw typing on every change to it or to its caret, so a host can keep it across a remount. */
+  onDraftChange?: (draft: FixTextDraft) => void;
   cancelLabel?: string;
 };
 
@@ -90,10 +93,11 @@ export function FixTextField({
   cancelLabel,
 }: FixTextFieldProps) {
   const [original] = useState(value);
-  const [draft, setDraft] = useState(initialDraft ?? value);
+  const [draft, setDraft] = useState(initialDraft?.text ?? value);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const selectedAtMount = useRef(initialDraft?.selected);
   const finished = useRef(false);
   const cancelArmed = useRef(false);
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -102,8 +106,17 @@ export function FixTextField({
   const waiting = busy && !error;
 
   useLayoutEffect(() => {
-    input.current?.focus();
-    input.current?.select();
+    const el = input.current;
+    if (!el) return;
+    if (selectedAtMount.current) {
+      // Back after a remount: the reader may have gone to another field meanwhile.
+      if (document.activeElement !== document.body) return;
+      el.focus();
+      el.setSelectionRange(...selectedAtMount.current);
+    } else {
+      el.focus();
+      el.select();
+    }
   }, []);
 
   const disarm = useStableCallback(() => {
@@ -207,6 +220,15 @@ export function FixTextField({
     }
   };
 
+  const tellDraft = (el: HTMLInputElement) =>
+    onDraftChange?.({
+      text: el.value,
+      selected: [
+        el.selectionStart ?? el.value.length,
+        el.selectionEnd ?? el.value.length,
+      ],
+    });
+
   const field = (
     <span className="sys-edit-fix-field">
       <span className="sys-edit-fix-measure" aria-hidden="true">
@@ -225,9 +247,10 @@ export function FixTextField({
         value={draft}
         onChange={(event) => {
           setDraft(event.target.value);
-          onDraftChange?.(event.target.value);
+          tellDraft(event.target);
           setError(null);
         }}
+        onSelect={(event) => tellDraft(event.currentTarget)}
         onKeyDown={onKeyDown}
       />
     </span>

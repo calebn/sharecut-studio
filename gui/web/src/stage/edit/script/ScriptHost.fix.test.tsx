@@ -10,11 +10,12 @@ import { StrictMode, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
 import type { ScriptPaneHandle } from "../../../system/ScriptPane";
-import { seedScript } from "../../../test/scriptHostKit";
+import { seedScript, serveScript } from "../../../test/scriptHostKit";
 import { selectWord } from "../../../test/selectWord";
+import type { ProjectView } from "../../../types/project";
 import { StatusLive } from "../../frame/StatusLive";
 import { ScriptHost } from "./ScriptHost";
-import { useScriptFixText } from "./useScriptFixText";
+import { FIX_CLOSED, useScriptFixText } from "./useScriptFixText";
 import { useScriptModel } from "./useScriptModel";
 
 const submitWordCorrection = vi.hoisted(() => vi.fn());
@@ -63,6 +64,7 @@ function ScriptFixPaneBoundary({ wordVisible }: { wordVisible: boolean }) {
     texts,
     pane,
     true,
+    false,
     () => {},
     () => undefined,
   );
@@ -151,6 +153,136 @@ describe("ScriptHost Fix text", () => {
       "friends",
       null,
     );
+  });
+
+  describe("when someone else's edit lands while the field is open", () => {
+    const hostWords = (doc: ProjectView) =>
+      doc.transcript?.utterances?.filter((row) => row.track_id === "host") ??
+      [];
+    /** Take a word of Maya's out, as a cut inside it does. */
+    const dropWord = (text: string) => (doc: ProjectView) => {
+      let at = 0;
+      for (const row of hostWords(doc)) {
+        row.words = (row.words ?? [])
+          .filter((w) => w.text !== text)
+          .map((w) => ({ ...w, word_index: at++ }));
+        row.text = row.words.map((w) => w.text).join(" ");
+      }
+    };
+
+    it.each([
+      ["at once", [true]],
+      ["after the edit", [false, true]],
+    ])(
+      "stays on its word with the typing and the caret when the words come %s",
+      async (_n, saves) => {
+        const save = serveScript();
+        await openWith("{Enter}");
+        await userEvent.keyboard(
+          "frendly{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}",
+        );
+        for (const words of saves) act(() => save(dropWord("back"), words));
+        expect(field()).toHaveValue("frendly");
+        expect(field()).toHaveFocus();
+        await userEvent.keyboard("i{Enter}");
+        expect(submitWordCorrection).toHaveBeenCalledWith(
+          "/tmp/ep",
+          "host",
+          4,
+          4,
+          "friendly",
+          "friends",
+          null,
+        );
+      },
+    );
+
+    it("closes and says so when its word was taken out", async () => {
+      const save = serveScript();
+      await openWith("{Enter}");
+      await userEvent.keyboard("friend");
+      act(() => save(dropWord("friends"), true));
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByText(FIX_CLOSED)).toBeInTheDocument();
+      expect(submitWordCorrection).not.toHaveBeenCalled();
+    });
+
+    const reword = (to: string) => (doc: ProjectView) => {
+      for (const row of hostWords(doc))
+        for (const w of row.words ?? []) if (w.text === "friends") w.text = to;
+    };
+
+    it("closes when its word was corrected, so Enter cannot put the old one back", async () => {
+      const save = serveScript();
+      await openWith("{Enter}");
+      act(() => save(reword("buddies")));
+      act(() => save(undefined, true));
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByText(FIX_CLOSED)).toBeInTheDocument();
+    });
+
+    it("stays closed when the fix lands before its words", async () => {
+      const save = serveScript();
+      let land = (_head: string) => {};
+      submitWordCorrection.mockReturnValueOnce(
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+      );
+      await openWith("{Enter}");
+      await userEvent.keyboard("pals{Enter}");
+      act(() => save(reword("pals")));
+      await act(async () => land("h1"));
+      act(() => save(undefined, true));
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByText(FIX_CLOSED)).toBeNull();
+    });
+
+    it("sends a fix once when its words come before the reply", async () => {
+      const save = serveScript();
+      let land = (_head: string) => {};
+      submitWordCorrection.mockReturnValueOnce(
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+      );
+      await openWith("{Enter}");
+      await userEvent.keyboard("pals{Enter}");
+      act(() => save(reword("buds")));
+      act(() => save(undefined, true));
+      await userEvent.type(field(), "{Enter}");
+      expect(submitWordCorrection).toHaveBeenCalledOnce();
+      await act(async () => land("h1"));
+      expect(screen.queryByRole("textbox")).toBeNull();
+    });
+
+    it("leaves the focus where the reader went while the words loaded", async () => {
+      const save = serveScript();
+      render(<input aria-label="Notes" />);
+      await openWith("{Enter}");
+      await userEvent.keyboard("frendly");
+      act(() => save(dropWord("back")));
+      await userEvent.click(screen.getByRole("textbox", { name: "Notes" }));
+      act(() => save(undefined, true));
+      expect(field()).toHaveValue("frendly");
+      expect(screen.getByRole("textbox", { name: "Notes" })).toHaveFocus();
+    });
+
+    it("does not call a fix lost because its own words arrive first", async () => {
+      const save = serveScript();
+      let land = (_head: string) => {};
+      submitWordCorrection.mockReturnValueOnce(
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+      );
+      await openWith("{Enter}");
+      await userEvent.keyboard("my friend{Enter}");
+      act(() => save(dropWord("friends"), true));
+      await act(async () => land("h1"));
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByText(FIX_CLOSED)).toBeNull();
+    });
   });
 
   it.each([
