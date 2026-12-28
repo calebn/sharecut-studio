@@ -18,7 +18,7 @@ Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode, a
 4. **Edit the words as usual.** The picture follows every cut and move, so there is nothing to line up again. On a computer it plays above the Script in Edit. Shift+V hides it, and in a browser you can open it in a window of its own, for a second screen.
 5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. To frame every shot from that camera at once, press **Whole camera** first. **Auto-frame** finds the face for you. Every change is saved as you make it.
 6. **Turn captions on.** In the same tab, turn **Captions on** and pick their style. **Make caption file** puts the captions in the show's export folder as a file of their own, one for each shape, and **Download** or **Show in folder** gets you to it.
-7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them.
+7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them. B-roll is silent, so it can go under someone's talk. To hear a trailer or a news excerpt, tick **Play its sound**: the sound gets a track of its own, **B-roll sound**, and stays with the video when you move it, trim it or cut the show.
 8. **Export.** In **Export**, fix what is listed under **To export, fix this**, then press **Export video**. When it is done, **Download** or **Show in folder** gets you to the file. Clips and files for DaVinci Resolve or Final Cut Pro are in the same tab. The next export in the same format makes only what you changed.
 
 The phone has the same switching, framing and preview under **Video**, but importing and exporting are easier on a computer.
@@ -95,6 +95,8 @@ On the Edit timeline, the row under the ruler shows the camera shots with their 
 
 Below the shots, the timeline shows your pictures, b-roll and name titles. Drag one to move it, or drag its edge to trim it. Press **Remove** to take it off the show, or **Inspect** and then **Edit in Overlays** to change the rest.
 
+B-roll with **Play its sound** also has a clip on the **B-roll sound** track. It comes in no louder than the talk. Change its volume and fades there, draw a volume curve, or mute the track, as for any other sound. If you move the sound by hand, it stays where you put it and no longer follows the video.
+
 ### Overlays
 
 | Method | Route | Gate | Purpose |
@@ -102,7 +104,7 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 | `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | Draw one overlay alone in the frame, as an export puts it there |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | Ask for the picture or video of an overlay in the file window of the computer that runs the Studio |
-| `POST` | `/api/video/overlays/files` | `host_gate` | Keep the file of an overlay in the project folder, and answer its `ref` and `media_path` |
+| `POST` | `/api/video/overlays/files` | `host_gate` | Keep the file of an overlay in the project folder, with `sound` also the sound of a video, and answer its `ref` and `media_path` |
 | `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |
 | `DELETE` | `/api/video/overlays/files/{copy_id}` | `host_gate` | End a copy, which leaves nothing in the project folder |
 
@@ -127,7 +129,7 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 ## Document commands, CLI & MCP
 
 - **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`), `SetCameraWide` (whether a camera shows everyone), `SetCameraFollows` (the track of the person it films) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, and `SetShotFraming`, `SetCameraFraming`, `SetCaptions`, `SetVideoColors`, `SetVideoFont` and `SetOutputs` its crops, captions, title and caption colors and font, and export frame rates, each in one undo step.
-- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video program wide`, `podcast video program follow`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera|auto`, `podcast video captions`, `podcast video colors`, `podcast video font`, `podcast video outputs`, `podcast video export`, `podcast video clip`, `podcast video camera list|check|import|sync|relink|remove`.
+- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video program wide`, `podcast video program follow`, `podcast video overlay list|add|move|trim|update|text|fit|sound|remove`, `podcast video framing shot|camera|auto`, `podcast video captions`, `podcast video colors`, `podcast video font`, `podcast video outputs`, `podcast video export`, `podcast video clip`, `podcast video camera list|check|import|sync|relink|remove`.
 - **MCP (`mcp/tools/video.py`, `video_camera.py`):** `video_cameras_tool`, `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`, `video_picture_tool`, `export_video_tool`.
 
 ## Render & encoder invariants

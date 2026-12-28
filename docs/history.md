@@ -102,7 +102,7 @@ A published review version is made once, like the feed's guid, and is not undoab
 ## What makes a step
 
 - Each timeline or content edit is one step. So is a multi-track Cut or Mute, a ripple, an approval batch, a speaker split, a record land, a transcript replacement pass, a word timing adjustment and a ducking apply ([envelopes.md § Ducking](envelopes.md#ducking)). Approving several held agent commands records one step per command that writes History, not one for the batch. A single change that is cancelled, refused, stale or a no-op adds no step of its own; a cancelled pipeline run keeps the steps it had already recorded.
-- An automatic re-cut by the video director is part of the edit's own step, and Undo never runs the director again.
+- An automatic re-cut by the video director, and the sound of b-roll that follows its picture, are part of the edit's own step, and Undo never runs the director again.
 - One Undo takes back the video segments of one recorded take that landed with no other History step in between (preview renders aside), and Redo brings them back; each keeps its own History row. A segment that landed after another step undoes on its own ([recording-session.md](recording-session.md)).
 - A pipeline run records its starting state if it differs from the current step, then one step per changed state.
 - When a save merges another request's change into a long job, History records `after merging concurrent edits`. An Undo made during the job that steps back past the state the job started from conflicts with it once the job records a step, and the job asks to be run again.

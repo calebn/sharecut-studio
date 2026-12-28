@@ -142,6 +142,12 @@ def test_without_the_choice_b_roll_is_silent(show: Path) -> None:
         ("CutRange", {"start": 1.0, "end": 3.0}, (1.0, 3.0, 0.5)),
         ("InsertGap", {"at_time": 1.0, "duration_sec": 1.0}, (3.0, 6.0, 0.5)),
         ("InsertGap", {"at_time": 3.0, "duration_sec": 0.2}, (2.0, 5.2, 0.5)),
+        # A passage with the b-roll over it, taken to the beginning.
+        (
+            "MoveSegment",
+            {"source_start": 1.9, "source_end": 5.1, "insert_at": 0.0},
+            (0.1, 3.1, 0.5),
+        ),
     ],
 )
 def test_the_sound_goes_with_the_picture_in_one_step(
@@ -226,6 +232,18 @@ def test_what_someone_set_on_the_sound_stays(show: Path) -> None:
     assert {key: getattr(clip, key) for key in set_by_hand} == set_by_hand
     _send(show, "TrimOverlay", overlay_id=overlay, end=2.0)
     assert _heard(show) == [(0.5, 2.0, 0.0)]
+
+
+def test_a_part_that_someone_cut_out_of_the_sound_stays_out(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _cut(show, 3.0, 3.5, mode="gap", track_ids=[TRACK])
+    assert _heard(show) == [(2.0, 3.0, 0.0), (3.5, 5.0, 1.5)]
+    _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
+    assert _heard(show) == [(1.0, 2.0, 0.0), (2.5, 4.0, 1.5)]
+    _send(show, "TrimOverlay", overlay_id=overlay, start=1.5)
+    assert _heard(show) == [(1.5, 2.0, 0.5), (2.5, 4.0, 1.5)]
+    _send(show, "TrimOverlay", overlay_id=overlay, start=2.2)
+    assert _heard(show) == [(2.5, 4.0, 1.5)]
 
 
 def test_a_sound_that_someone_moved_stays_where_they_put_it(show: Path) -> None:
