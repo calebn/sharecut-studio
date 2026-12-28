@@ -12,6 +12,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
+from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.engines.utterance_runs import (
     UTTERANCE_GAP_SEC,
     recording_span_mapper,
@@ -638,9 +639,8 @@ def _timeline_cues(
     for track_id, words in timeline_word_runs(project, window):
         cues.extend(_split_run_into_cues(words, limits, track_id))
     cues = _apply_min_duration(cues, limits)
-    if window is not None:
-        length = window[1] - window[0]
-        cues = [replace(cue, end=length) if cue.end > length else cue for cue in cues]
+    length = heard_duration_sec(project) if window is None else window[1] - window[0]
+    cues = [replace(cue, end=length) if cue.start < length < cue.end else cue for cue in cues]
     cues.sort(key=lambda cue: cue.start)
     return cues
 
