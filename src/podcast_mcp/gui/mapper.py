@@ -387,9 +387,7 @@ def map_transcript_utterances_to_timeline(
             covered = covered_word_ordinals(words, summary.raw_intervals, source_start, source_end)
             ordinals = sorted(covered.union(extra_indices))
             listed[id(row)] = (recording, ordinals)
-            unheard = [
-                i for i in ordinals if not recordings.hears(recording, words[i].start, words[i].end)
-            ]
+            unheard = recordings.unheard(recording, words, ordinals)
             if unheard:
                 # Host only: the guest filter reads it and no guest row carries it.
                 row["unheard_word_indices"] = unheard

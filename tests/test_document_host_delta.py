@@ -37,6 +37,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
@@ -272,6 +273,25 @@ def test_a_cut_after_a_shell_read_builds_the_words_it_replaces(tmp_path):
     reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
     words = next(op for op in reply["snapshot"]["delta"]["operations"] if op["type"] == "words")
     assert all("base_rev" in recording for recording in words["recordings"])
+
+
+def test_unheard_words_of_a_row_are_those_hears_refuses(tmp_path):
+    project = load_project(build(tmp_path / "heard", take=True))
+    project.timeline.clips = [
+        Clip(id="h", track_id="host", source_start=2.35, source_end=9.2, timeline_start=0),
+        Clip(id="h1", track_id="host", source_start=9.25, source_end=12, timeline_start=6.85),
+        *(clip for clip in project.timeline.clips if clip.track_id != "host"),
+    ]
+    heard = LaneRecordings(project)
+    words = project.transcripts[0].words
+    words[4].end = words[4].start
+    recording = heard.for_source("host", None)
+    indices = range(len(words))
+
+    found = heard.unheard(recording, words, indices)
+
+    assert found == [i for i in indices if not heard.hears(recording, words[i].start, words[i].end)]
+    assert found and len(found) < len(words)
 
 
 def test_a_marker_sends_no_words(tmp_path):
