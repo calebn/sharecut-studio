@@ -382,6 +382,21 @@ def timeline_duration_sec(project: EpisodeProject) -> float:
     return end
 
 
+def heard_duration_sec(project: EpisodeProject) -> float:
+    """How long the mix is: ``timeline_duration_sec`` without the tracks that are muted."""
+    ends = [0.0]
+    for track in project.tracks:
+        if track.muted:
+            continue
+        lane = clips_for_track(project, track.id)
+        if not lane and track.media:
+            # An emptied lane is silence as long as the timeline, and the mix holds it.
+            whole = project.timeline if track.timeline_empty else track.media
+            ends.append(whole.duration_sec or 0.0)
+        ends.extend(clip.timeline_end for clip in lane)
+    return max(ends) or timeline_duration_sec(project)
+
+
 def _segment_fade_in(prev: Clip | None, clip: Clip, *, first: bool, blended: bool) -> float:
     # A cut is per join: a track's first clip has no join, so a leftover cut
     # mode (e.g. after its left neighbour was deleted) keeps its fade-in.

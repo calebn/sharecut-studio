@@ -608,3 +608,16 @@ def _srt_start_seconds(block: str) -> float:
     h, m, rest = start.split(":")
     s, ms = rest.split(",")
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+
+
+def test_the_last_caption_ends_with_the_show():
+    """A short last word is held to the minimum time, but not past the end."""
+    project = _project_with_words()
+    project.transcripts[1].words = [TranscriptWord(text="Bye.", start=6.0, end=6.3)]
+    project.clips = [
+        Clip(id=tid, track_id=tid, source_start=0, source_end=6.4, timeline_start=0)
+        for tid in ("host", "guest")
+    ]
+    srt = utterances_to_srt(project, limits=CaptionLimits(min_duration_sec=1.0))
+
+    assert "00:00:06,000 --> 00:00:06,400" in srt
