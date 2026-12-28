@@ -302,9 +302,9 @@ def test_failed_guest_claim_preserves_existing_live_presence(shared_workspace, m
 
 def test_rejected_record_connection_does_not_construct_service(shared_workspace, monkeypatch):
     token = ShareService(shared_workspace).create_record_room()["guest"]["token"]
-    monkeypatch.setenv("PODCAST_GUEST_WS_CONCURRENT", "1")
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_CONCURRENT", "1")
     reset_host_limiters_for_tests()
-    limiter = common.get_host_limiters().guest_ws_concurrent
+    limiter = common.get_host_limiters().guest_ws_record_concurrent
     assert limiter.try_enter(token).allowed
     constructed = []
     original = RecordSessionService.__init__

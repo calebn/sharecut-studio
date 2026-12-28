@@ -9,6 +9,7 @@ import re
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from podcast_mcp.util.rate_limit import Spend, allow_all
+from podcast_mcp.util.relay_protocol.guest_ws_log import log_guest_ws_close
 from podcast_mcp.util.relay_protocol.protocol import msg, new_id
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
@@ -38,14 +39,14 @@ async def bridge_guest_ws(
     required_cap: str,
     max_frame_bytes: int = GUEST_FRAME_MAX_BYTES,
     printable_over: int | None = None,
-    record_bytes: bool = False,
+    record: bool = False,
 ) -> None:
     """Bridge a guest WS through the host tunnel (text frames only).
 
     The query string rides in ``ws_open`` as it does in ``http`` frames, so the host sees the
     guest's ``client_id`` and ``name``. A frame over ``printable_over`` bytes must be printable
-    ASCII. With ``record_bytes`` each frame also spends its queued bytes from the link's
-    ``ws_record_bytes`` budget.
+    ASCII. A ``record`` socket has the record link's own socket gate and message bucket, and
+    each of its frames also spends its queued bytes from the link's ``ws_record_bytes`` budget.
     """
 
     async def _reject(code: int, reason: str) -> None:
@@ -67,17 +68,37 @@ async def bridge_guest_ws(
         await _reject(1013, "sharing paused")
         return
 
-    gate_held = False
+    gate = None
     if relay_rate_limit_enabled():
         lim = get_relay_limiters()
-        decision = lim.ws_concurrent.try_enter(token)
-        if not decision.allowed:
+        wanted = lim.ws_record_concurrent if record else lim.ws_concurrent
+        if not wanted.try_enter(token).allowed:
             await _reject(4429, "guest ws concurrency limit")
             return
-        gate_held = True
+        gate = wanted
 
     await websocket.accept()
     stream_id = new_id()
+    opened = msg(
+        "ws_open",
+        id=stream_id,
+        path=path,
+        query=str(websocket.url.query or ""),
+        share_token=token,
+    )
+    if not session.enqueue_guest_frame(opened, queued_bytes(opened), token):
+        log_guest_ws_close(
+            "relay",
+            "relay.guest_backlog_full",
+            share_token=token,
+            stream_id=stream_id,
+            code=1013,
+            reason="tunnel busy",
+        )
+        if gate is not None:
+            gate.exit(token)
+        await websocket.close(code=1013, reason="tunnel busy")
+        return
     stream = GuestWsStream()
     session.ws_streams[stream_id] = stream
     session.ws_stream_tokens[stream_id] = token
@@ -87,16 +108,6 @@ async def bridge_guest_ws(
 
     guest_writer = SerializedWsWriter(websocket.send_text, close_guest)
     try:
-        await session.enqueue_to_host(
-            msg(
-                "ws_open",
-                id=stream_id,
-                path=path,
-                query=str(websocket.url.query or ""),
-                share_token=token,
-            )
-        )
-
         loop = asyncio.get_running_loop()
         last_traffic = loop.time()
 
@@ -178,14 +189,18 @@ async def bridge_guest_ws(
                     size = queued_bytes(data)
                     if relay_rate_limit_enabled():
                         lim = get_relay_limiters()
-                        bucket = lim.ws_presence if is_presence_ws_text(text) else lim.ws_msg
-                        spends = [Spend(bucket, token)]
-                        if record_bytes:
-                            spends.append(Spend(lim.ws_record_bytes, token, size))
+                        if record:
+                            spends = [
+                                Spend(lim.ws_record_msg, token),
+                                Spend(lim.ws_record_bytes, token, size),
+                            ]
+                        else:
+                            presence = is_presence_ws_text(text)
+                            spends = [Spend(lim.ws_presence if presence else lim.ws_msg, token)]
                         if not allow_all(spends).allowed:
                             recv = asyncio.create_task(websocket.receive_text())
                             continue
-                    if not session.enqueue_guest_frame(data, size):
+                    if not session.enqueue_guest_frame(data, size, token):
                         # Only this guest goes: the rest of the backlog keeps the tunnel open.
                         close_relay_guest_stream(
                             stream,
@@ -211,27 +226,18 @@ async def bridge_guest_ws(
                 await recv
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await closing
-    except asyncio.QueueFull:
-        close_relay_guest_stream(
-            stream,
-            "relay.tunnel_backlog_full",
-            1013,
-            "tunnel backlog full",
-            share_token=token,
-            stream_id=stream_id,
-            discard=True,
-        )
     finally:
         session.ws_streams.pop(stream_id, None)
         session.ws_stream_tokens.pop(stream_id, None)
         with contextlib.suppress(Exception):
             await session.enqueue_to_host(
-                msg("ws_close", id=stream_id, code=stream.close_code, reason=stream.close_reason)
+                msg("ws_close", id=stream_id, code=stream.close_code, reason=stream.close_reason),
+                link=token,
             )
         with contextlib.suppress(Exception):
             await guest_writer.close(stream.close_code, stream.close_reason)
-        if gate_held:
-            get_relay_limiters().ws_concurrent.exit(token)
+        if gate is not None:
+            gate.exit(token)
 
 
 def build_guest_ws_router(state: RelayState) -> APIRouter:
@@ -255,7 +261,7 @@ def build_guest_ws_router(state: RelayState) -> APIRouter:
             required_cap="monitor",
             max_frame_bytes=RECORD_GUEST_FRAME_MAX_BYTES,
             printable_over=RECORD_SIGNAL_FRAME_MAX_BYTES,
-            record_bytes=True,
+            record=True,
         )
 
     return router

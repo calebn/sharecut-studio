@@ -205,29 +205,30 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         if pending is not None:
                             await _ingest_http_response(pending, data)
                     elif mtype == "ws_data":
-                        stream = session.ws_streams.get(str(data.get("id") or ""))
+                        stream_id = str(data.get("id") or "")
+                        stream = session.ws_streams.get(stream_id)
                         if stream is not None:
                             try:
                                 stream.queue.put_nowait(str(data.get("text") or ""))
                             except asyncio.QueueFull:
+                                link = session.ws_stream_tokens.get(stream_id, "")
                                 close_relay_guest_stream(
                                     stream,
                                     "relay.guest_backlog_full",
                                     1013,
                                     "guest backlog full",
-                                    share_token=session.ws_stream_tokens.get(
-                                        str(data.get("id") or ""), ""
-                                    ),
-                                    stream_id=str(data.get("id") or ""),
+                                    share_token=link,
+                                    stream_id=stream_id,
                                     discard=True,
                                 )
                                 await session.enqueue_to_host(
                                     msg(
                                         "ws_close",
-                                        id=str(data.get("id") or ""),
+                                        id=stream_id,
                                         code=1013,
                                         reason="guest backlog full",
-                                    )
+                                    ),
+                                    link=link,
                                 )
                     elif mtype == "ws_close":
                         stream_id = str(data.get("id") or "")

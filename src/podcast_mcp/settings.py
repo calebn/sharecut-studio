@@ -50,7 +50,7 @@ _RATE_FAMILIES: tuple[tuple[str, str, str, str], ...] = (
     ("PODCAST_GUEST_WS_RECORD", "recording websocket messages", "600", "10"),
     ("PODCAST_GUEST_WS_RECORD_TOKEN", "recording messages per share token", "3000", "50"),
     ("PODCAST_GUEST_WS_RECORD_SIGNAL", "recording signal messages", "1800", "80"),
-    ("PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN", "recording signals per share token", "6000", "200"),
+    ("PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN", "recording signals per share token", "6000", "480"),
     ("PODCAST_AUTH_MAGIC_REQUEST", "magic-link requests per client address", "30", "10"),
     ("PODCAST_AUTH_MAGIC_EMAIL", "magic-link requests per email address", "6", "3"),
     ("PODCAST_AUTH_MAGIC_CONSUME", "magic-link sign-ins per client address", "60", "20"),
@@ -64,8 +64,9 @@ _RATE_FAMILIES: tuple[tuple[str, str, str, str], ...] = (
 _RELAY_RATE_FAMILIES: tuple[tuple[str, str, str, str], ...] = (
     ("PODCAST_RELAY_TOKEN", "relay requests per share token", "600", "80"),
     ("PODCAST_RELAY_IP", "relay requests per client address", "1200", "120"),
-    ("PODCAST_RELAY_WS_MSG", "relay websocket messages", "120", "30"),
+    ("PODCAST_RELAY_WS_MSG", "relay review websocket messages", "120", "30"),
     ("PODCAST_RELAY_WS_PRESENCE", "relay presence messages", "900", "60"),
+    ("PODCAST_RELAY_WS_RECORD_MSG", "relay recording websocket messages", "9000", "530"),
     ("PODCAST_RELAY_REGISTER", "relay tunnel registrations", "60", "20"),
     (
         "PODCAST_RELAY_ENROLL_SUBNET",
@@ -561,11 +562,21 @@ VARIABLES: tuple[Variable, ...] = (
             "Live frame bytes per minute a recording participant earns back.",
             "4194304",
         ),
-        ("PODCAST_GUEST_WS_CONCURRENT", "Concurrent guest websockets per share token.", "8"),
+        ("PODCAST_GUEST_WS_CONCURRENT", "Concurrent guest websockets per review share token.", "8"),
+        (
+            "PODCAST_GUEST_WS_RECORD_CONCURRENT",
+            "Concurrent guest websockets per recording link.",
+            "18",
+        ),
         ("PODCAST_RELAY_TOKEN_CONCURRENT", "Relay in-flight requests per share token.", "24"),
         ("PODCAST_RELAY_HOST_CONCURRENT", "Relay in-flight requests per host.", "96"),
         ("PODCAST_RELAY_AUDIO_CONCURRENT", "Relay in-flight audio requests.", "8"),
-        ("PODCAST_RELAY_WS_CONCURRENT", "Relay concurrent websockets per share token.", "8"),
+        ("PODCAST_RELAY_WS_CONCURRENT", "Relay concurrent websockets per review share token.", "8"),
+        (
+            "PODCAST_RELAY_WS_RECORD_CONCURRENT",
+            "Relay concurrent websockets per recording link.",
+            "18",
+        ),
         (
             "PODCAST_RELAY_WS_RECORD_BYTES_BURST",
             "Tunnel backlog bytes one recording link's guests may queue at once on the relay.",

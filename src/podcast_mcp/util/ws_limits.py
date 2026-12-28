@@ -45,3 +45,21 @@ RECORD_LIVE_FRAME_MAX_BYTES = 2 * RECORD_LIVE_SDP_MAX_CHARS + GUEST_FRAME_MAX_BY
 RECORD_GUEST_FRAME_MAX_BYTES = max(
     GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES, RECORD_LIVE_FRAME_MAX_BYTES
 )
+
+# One record link is shared by every guest (another by every producer), so the limits kept per
+# link are sized from a full media server room, here so the relay can size its own to match
+# (#6557; measured in tests/test_record_signaling_load.py).
+# The 10 recorded people of a media server room, less the host.
+RECORD_LINK_GUEST_SEATS = 9
+# Sockets open at once on one link: each seat's, and the one replacing it while the old one is
+# still closing (a reload, a network change).
+RECORD_LINK_MAX_SOCKETS = 2 * RECORD_LINK_GUEST_SEATS
+RECORD_LINK_MESSAGE_RPM = 3000.0
+RECORD_LINK_MESSAGE_BURST = 50.0
+# The `Live` requests one page makes joining a full room: `list`, two publishes, then a `pull`
+# and an `answer` for each of the others' microphone and camera and a `layer` for each camera.
+_JOIN_LIVE_REQUESTS = 3 + 5 * RECORD_LINK_GUEST_SEATS
+# The host's `Signal` and `Live` messages from one link: every seat joining at once, and one
+# page joining again meanwhile.
+RECORD_LINK_SIGNAL_RPM = 6000.0
+RECORD_LINK_SIGNAL_BURST = float((RECORD_LINK_GUEST_SEATS + 1) * _JOIN_LIVE_REQUESTS)

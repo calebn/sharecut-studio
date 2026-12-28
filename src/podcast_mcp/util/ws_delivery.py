@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Generic, TypeVar
@@ -99,7 +100,8 @@ class SerializedWsWriter(Generic[T]):
 
 
 class WsFrameQueue(Generic[T]):
-    """A single-consumer queue bounded by frame count and encoded bytes."""
+    """A single-consumer queue bounded by frame count and encoded bytes. A frame put with a
+    ``key`` counts as that key's until it is taken, so a caller can bound one sender's share."""
 
     def __init__(
         self,
@@ -111,7 +113,8 @@ class WsFrameQueue(Generic[T]):
         self.maxsize = maxsize
         self.max_bytes = max_bytes
         self._frame_bytes = frame_bytes
-        self._queue: asyncio.Queue[tuple[T, int] | None] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[T, int, str] | None] = asyncio.Queue()
+        self._held: Counter[str] = Counter()
         self._bytes = 0
         self._closed = False
 
@@ -128,21 +131,30 @@ class WsFrameQueue(Generic[T]):
     def full(self) -> bool:
         return self.qsize() >= self.maxsize or self._bytes >= self.max_bytes
 
-    def put_nowait(self, frame: T | None) -> None:
+    def held_by(self, key: str) -> int:
+        """How many queued frames were put with *key*."""
+        return self._held[key]
+
+    def _put(self, frame: T, size: int, key: str) -> None:
+        self._queue.put_nowait((frame, size, key))
+        self._bytes += size
+        if key:
+            self._held[key] += 1
+
+    def put_nowait(self, frame: T | None, *, key: str = "") -> None:
         if frame is None:
             self.close()
             return
         size = self._frame_bytes(frame)
         if self._closed or self.qsize() >= self.maxsize or self._bytes + size > self.max_bytes:
             raise asyncio.QueueFull
-        self._queue.put_nowait((frame, size))
-        self._bytes += size
+        self._put(frame, size, key)
 
     async def put(self, frame: T | None) -> None:
         self.put_nowait(frame)
 
     def put_within(
-        self, frame: T, *, maxsize: int, max_bytes: int, size: int | None = None
+        self, frame: T, *, maxsize: int, max_bytes: int, size: int | None = None, key: str = ""
     ) -> bool:
         """Queue *frame* only if the queue then stays within these bounds as well as its own.
         ``False`` leaves it out and changes nothing; so does a closed queue. *size* saves measuring
@@ -154,15 +166,18 @@ class WsFrameQueue(Generic[T]):
             or self._bytes + size > min(max_bytes, self.max_bytes)
         ):
             return False
-        self._queue.put_nowait((frame, size))
-        self._bytes += size
+        self._put(frame, size, key)
         return True
 
-    def _take(self, item: tuple[T, int] | None) -> T | None:
+    def _take(self, item: tuple[T, int, str] | None) -> T | None:
         if item is None:
             return None
-        frame, size = item
+        frame, size, key = item
         self._bytes -= size
+        if key:
+            self._held[key] -= 1
+            if not self._held[key]:
+                del self._held[key]
         return frame
 
     async def get(self) -> T | None:
@@ -180,6 +195,7 @@ class WsFrameQueue(Generic[T]):
             while not self._queue.empty():
                 self._queue.get_nowait()
             self._bytes = 0
+            self._held.clear()
         if not self._closed or discard:
             self._closed = True
             self._queue.put_nowait(None)

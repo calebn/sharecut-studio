@@ -21,6 +21,7 @@ from podcast_mcp.services.collaboration.tunnel import (
     _rewrite_share_html,
 )
 from podcast_mcp.util.proxy_paths import UnsafeProxyPath
+from podcast_mcp.util.ws_delivery import TextWsStream
 
 # ---------------------------------------------------------------------------
 # _map_local_path
@@ -659,6 +660,7 @@ async def test_proxy_ws_empty_stream_id():
 
     await client._proxy_ws(
         {"id": "", "path": "api/review/daw/ws", "share_token": "tok"},
+        stream=TextWsStream(),
         send=send,
         streams={},
     )
@@ -679,6 +681,7 @@ async def test_proxy_ws_unsafe_path():
             "path": "other/unsafe",
             "share_token": "tok",
         },
+        stream=TextWsStream(),
         send=send,
         streams={},
     )
@@ -701,6 +704,7 @@ async def test_proxy_ws_connect_failure_sends_close():
             "path": "api/review/daw/ws",
             "share_token": "tok",
         },
+        stream=TextWsStream(),
         send=send,
         streams=streams,
     )
@@ -722,6 +726,7 @@ async def test_proxy_ws_https_base_url_conversion():
             "path": "api/review/daw/ws",
             "share_token": "tok",
         },
+        stream=TextWsStream(),
         send=send,
         streams={},
     )
@@ -778,7 +783,8 @@ async def test_proxy_ws_successful_bridge():
             return False
 
     with patch.object(websockets, "connect", return_value=_Ctx()):
-        streams: dict = {}
+        stream = TextWsStream()
+        streams = {"sid-ok": stream}
         task = asyncio.create_task(
             client._proxy_ws(
                 {
@@ -786,14 +792,13 @@ async def test_proxy_ws_successful_bridge():
                     "path": "api/review/daw/ws",
                     "share_token": "tok",
                 },
+                stream=stream,
                 send=send,
                 streams=streams,
             )
         )
         try:
             await asyncio.wait_for(first_local_frame_sent.wait(), timeout=3.0)
-            stream = streams.get("sid-ok")
-            assert stream is not None
             stream.queue.put_nowait('{"from":"relay"}')
             stream.queue.put_nowait(None)
             await asyncio.wait_for(task, timeout=3.0)
@@ -841,6 +846,7 @@ async def test_proxy_ws_forwards_local_close_code():
     with patch.object(websockets, "connect", return_value=_Ctx()):
         await client._proxy_ws(
             {"id": "sid-removed", "path": "api/rec/ws", "share_token": "tok"},
+            stream=TextWsStream(),
             send=send,
             streams={},
         )
@@ -883,6 +889,7 @@ async def test_proxy_ws_stamps_relayed_header():
     with patch.object(websockets, "connect", return_value=_Ctx()) as connect:
         await client._proxy_ws(
             {"id": "sid-stamp", "path": "api/rec/ws", "share_token": "tok"},
+            stream=TextWsStream(),
             send=send,
             streams={},
         )
@@ -903,6 +910,7 @@ async def test_proxy_ws_non_http_base_url():
             "path": "api/review/daw/ws",
             "share_token": "tok",
         },
+        stream=TextWsStream(),
         send=send,
         streams={},
     )
@@ -1089,6 +1097,7 @@ async def test_proxy_ws_forwards_query_to_local_gui(path, query, token, expected
                 "query": query,
                 "share_token": token,
             },
+            stream=TextWsStream(),
             send=send,
             streams={},
         )

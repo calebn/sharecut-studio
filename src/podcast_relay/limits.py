@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 
 from podcast_mcp.util.rate_limit import (
     ConcurrencyGate,
@@ -13,6 +14,13 @@ from podcast_mcp.util.rate_limit import (
     RateSpec,
     env_flag,
     is_review_audio_path,
+)
+from podcast_mcp.util.ws_limits import (
+    RECORD_LINK_MAX_SOCKETS,
+    RECORD_LINK_MESSAGE_BURST,
+    RECORD_LINK_MESSAGE_RPM,
+    RECORD_LINK_SIGNAL_BURST,
+    RECORD_LINK_SIGNAL_RPM,
 )
 
 
@@ -32,13 +40,30 @@ class RelayLimiters(LimiterSet):
         GateSpec("ws_concurrent", "relay_ws_concurrent", "PODCAST_RELAY_WS_CONCURRENT", 8),
         RateSpec("ws_msg", "relay_ws_msg", "PODCAST_RELAY_WS_MSG", 120.0, 30.0),
         RateSpec("ws_presence", "relay_ws_presence", "PODCAST_RELAY_WS_PRESENCE", 900.0, 60.0),
+        # One record link carries every guest of a room (#6557). Its message bucket holds what
+        # the host's two per-link buckets take together, because the relay drops a frame in
+        # silence. The relay also counts Heartbeat and HeadphonesAck here, which the host does not
+        # limit.
+        GateSpec(
+            "ws_record_concurrent",
+            "relay_ws_record_concurrent",
+            "PODCAST_RELAY_WS_RECORD_CONCURRENT",
+            RECORD_LINK_MAX_SOCKETS,
+        ),
+        RateSpec(
+            "ws_record_msg",
+            "relay_ws_record_msg",
+            "PODCAST_RELAY_WS_RECORD_MSG",
+            RECORD_LINK_MESSAGE_RPM + RECORD_LINK_SIGNAL_RPM,
+            RECORD_LINK_MESSAGE_BURST + RECORD_LINK_SIGNAL_BURST,
+        ),
         # Bytes one record link's guests put on the host's tunnel backlog (#6557), counted as
         # queued: JSON, where a control character is six. A media server `Live` frame may be
         # about 876 KiB, about 1.8 MB queued at worst, and the backlog holds 32 MiB for every
         # share on the host, so `ws_msg` alone would let one link fill it in one burst. A whole
-        # 10-person offer is about 100 KB and joining such a room about 1 MB, so 8 MiB at once
-        # (four of the largest frames) earned back at 16 MiB a minute covers a full room joining
-        # together and stays well under the backlog.
+        # 10-person offer is about 100 KB, and the nine guests of one link joining such a room
+        # together queue about 5.4 MB, so 8 MiB at once (four of the largest frames) earned back
+        # at 16 MiB a minute covers them and stays well under the backlog.
         RateSpec(
             "ws_record_bytes",
             "relay_ws_record_bytes",
@@ -73,6 +98,8 @@ class RelayLimiters(LimiterSet):
     ws_concurrent: ConcurrencyGate
     ws_msg: KeyedLimiter
     ws_presence: KeyedLimiter
+    ws_record_concurrent: ConcurrencyGate
+    ws_record_msg: KeyedLimiter
     ws_record_bytes: KeyedLimiter
     register: KeyedLimiter
     enroll_subnet: KeyedLimiter
@@ -92,11 +119,11 @@ def get_relay_limiters() -> RelayLimiters:
     return _LIMITERS
 
 
-def reset_relay_limiters_for_tests() -> None:
+def reset_relay_limiters_for_tests(*, clock: Callable[[], float] | None = None) -> None:
     global _LIMITERS
     if _LIMITERS is not None:
         _LIMITERS.reset()
-    _LIMITERS = None
+    _LIMITERS = RelayLimiters(clock=clock) if clock is not None else None
 
 
 def is_presence_ws_text(text: str) -> bool:

@@ -18,6 +18,13 @@ from podcast_mcp.util.rate_limit import (
     public_bucket_name,
     rate_limit_detail,
 )
+from podcast_mcp.util.ws_limits import (
+    RECORD_LINK_MAX_SOCKETS,
+    RECORD_LINK_MESSAGE_BURST,
+    RECORD_LINK_MESSAGE_RPM,
+    RECORD_LINK_SIGNAL_BURST,
+    RECORD_LINK_SIGNAL_RPM,
+)
 
 _MUTATE_TOOLS: frozenset[str] = frozenset(
     {
@@ -100,13 +107,19 @@ class HostLimiters(LimiterSet):
         RateSpec(
             "ws_roster_request", "host_ws_roster_request", "PODCAST_WS_ROSTER_REQUEST", 60.0, 1.0
         ),
+        GateSpec(
+            "guest_ws_record_concurrent",
+            "host_guest_ws_record_concurrent",
+            "PODCAST_GUEST_WS_RECORD_CONCURRENT",
+            RECORD_LINK_MAX_SOCKETS,
+        ),
         RateSpec("guest_ws_record", "guest_ws_record", "PODCAST_GUEST_WS_RECORD", 600.0, 10.0),
         RateSpec(
             "guest_ws_record_token",
             "guest_ws_record_token",
             "PODCAST_GUEST_WS_RECORD_TOKEN",
-            3000.0,
-            50.0,
+            RECORD_LINK_MESSAGE_RPM,
+            RECORD_LINK_MESSAGE_BURST,
         ),
         RateSpec(
             "guest_ws_record_signal",
@@ -119,8 +132,8 @@ class HostLimiters(LimiterSet):
             "guest_ws_record_signal_token",
             "guest_ws_record_signal_token",
             "PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN",
-            6000.0,
-            200.0,
+            RECORD_LINK_SIGNAL_RPM,
+            RECORD_LINK_SIGNAL_BURST,
         ),
         # Bytes of media server `Live` frames (#6557), beside the signal message buckets: a Live
         # frame may be about 876 KiB (`util/ws_limits.py`), so messages alone would let one
@@ -179,6 +192,7 @@ class HostLimiters(LimiterSet):
     guest_video_upload: KeyedLimiter
     audio_concurrent: ConcurrencyGate
     guest_ws_concurrent: ConcurrencyGate
+    guest_ws_record_concurrent: ConcurrencyGate
     guest_ws_presence: KeyedLimiter
     guest_ws_presence_token: KeyedLimiter
     ws_roster_request: KeyedLimiter

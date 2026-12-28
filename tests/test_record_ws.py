@@ -1289,7 +1289,7 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
             return _Dec(False)
 
     class _Limiters:
-        guest_ws_concurrent = _Gate()
+        guest_ws_record_concurrent = _Gate()
         guest_ws_record = _Lim()
         guest_ws_record_token = _Lim()
 
@@ -1332,7 +1332,7 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
             return None
 
     class _SkipFirst:
-        guest_ws_concurrent = _Open()
+        guest_ws_record_concurrent = _Open()
         guest_ws_record = _AllowThenDeny()
         guest_ws_record_token = _Always()
 

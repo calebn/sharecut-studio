@@ -404,11 +404,12 @@ class TunnelClient:
     async def _proxy_ws(
         self,
         open_data: dict[str, Any],
+        stream: TextWsStream,
         *,
         send: Any,
         streams: dict[str, TextWsStream],
     ) -> None:
-        """Dial the local GUI guest WS and bridge text frames both ways."""
+        """Bridge a guest WS to the local GUI. The caller has put ``stream`` in ``streams``."""
         import websockets
         from websockets.exceptions import ConnectionClosed
 
@@ -427,6 +428,7 @@ class TunnelClient:
                 self._tracker.redact(path_suffix),
                 self._tracker.redact(str(exc)),
             )
+            streams.pop(stream_id, None)
             await send(msg("ws_close", id=stream_id, code=4400, reason="unsafe path"))
             return
 
@@ -441,9 +443,7 @@ class TunnelClient:
         if query:
             url = url + "?" + query
 
-        stream = TextWsStream()
         queue = stream.queue
-        streams[stream_id] = stream
         close_code = 1000
         close_reason = ""
         close_site = "tunnel.local_closed"
@@ -639,7 +639,10 @@ class TunnelClient:
                 if mtype == "http":
                     task = asyncio.create_task(self._proxy_http(http_client, raw, send=send))
                 elif mtype == "ws_open":
-                    task = asyncio.create_task(self._proxy_ws(raw, send=send, streams=ws_streams))
+                    opened = ws_streams[str(raw.get("id") or "")] = TextWsStream()
+                    task = asyncio.create_task(
+                        self._proxy_ws(raw, opened, send=send, streams=ws_streams)
+                    )
                 elif mtype in ("ws_data", "ws_close"):
                     stream_id = str(raw.get("id") or "")
                     stream = (

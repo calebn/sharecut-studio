@@ -18,6 +18,7 @@ from podcast_mcp.gui.routes.guest_errors import guest_ws_error
 from podcast_mcp.services.collaboration import lookup_share
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.rate_limit import ConcurrencyGate
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 
 log = logging.getLogger(__name__)
@@ -261,11 +262,17 @@ class GuestWsConnection:
     """
 
     def __init__(
-        self, websocket: WebSocket, token: str, *, share_id: str, gate_held: bool, log_label: str
+        self,
+        websocket: WebSocket,
+        token: str,
+        *,
+        share_id: str,
+        gate: ConcurrencyGate | None,
+        log_label: str,
     ) -> None:
         self.websocket = websocket
         self.token = token
-        self._gate_held = gate_held
+        self._gate = gate
         self._tasks = WsTaskSet(f"{log_label} share={share_id}")
 
     async def start(
@@ -297,21 +304,22 @@ class GuestWsConnection:
 
     def release(self) -> None:
         """Return the concurrency slot (idempotent)."""
-        if self._gate_held:
-            self._gate_held = False
-            get_host_limiters().guest_ws_concurrent.exit(self.token)
+        gate, self._gate = self._gate, None
+        if gate is not None:
+            gate.exit(self.token)
 
 
 async def admit_guest_ws(
-    websocket: WebSocket, token: str, *, share_id: str, log_label: str
+    websocket: WebSocket, token: str, *, share_id: str, log_label: str, record: bool = False
 ) -> GuestWsConnection | None:
-    """Take the per-token ``PODCAST_GUEST_WS_CONCURRENT`` slot, or reject ``4429`` and return ``None``."""
-    gate_held = False
+    """Take the link's slot, or reject ``4429`` and return ``None``: ``PODCAST_GUEST_WS_CONCURRENT``,
+    or for a ``record`` link ``PODCAST_GUEST_WS_RECORD_CONCURRENT``."""
+    gate: ConcurrencyGate | None = None
     if host_rate_limit_enabled():
-        if not get_host_limiters().guest_ws_concurrent.try_enter(token).allowed:
+        limiters = get_host_limiters()
+        wanted = limiters.guest_ws_record_concurrent if record else limiters.guest_ws_concurrent
+        if not wanted.try_enter(token).allowed:
             await guest_ws_reject(websocket, 4429, GUEST_WS_CONCURRENCY_REASON)
             return None
-        gate_held = True
-    return GuestWsConnection(
-        websocket, token, share_id=share_id, gate_held=gate_held, log_label=log_label
-    )
+        gate = wanted
+    return GuestWsConnection(websocket, token, share_id=share_id, gate=gate, log_label=log_label)
