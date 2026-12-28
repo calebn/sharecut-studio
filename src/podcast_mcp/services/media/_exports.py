@@ -200,6 +200,12 @@ MODULE_BY_NAME: dict[str, str] = {
 
 for _mod, _syms in (
     (
+        "storage_tool_ops",
+        "HELD_TRANSFER_NOTE StorageToolOutcome held_for_host run_storage_collect "
+        "run_storage_release run_storage_restore run_storage_set_mode run_storage_sync "
+        "submit_held_transfer",
+    ),
+    (
         "video_export",
         "VideoExportReadinessResult VideoHandoffExportResult ProjectChunkExportPlanResult "
         "SocialVideoClipPlanResult check_video_export_readiness export_video_handoff "
