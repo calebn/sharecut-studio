@@ -50,3 +50,56 @@ for (const { width, height } of SIZES) {
     });
   });
 }
+
+test.describe("Script grips 320x640", () => {
+  test.use({
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+
+  for (const which of ["first", "last"] as const) {
+    test(`the grips under the ${which} word clear the half sheet, keeping Clear and Find reachable`, async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      await openPanel(page, "transcript");
+      const words = page.locator(".sys-script-body .sys-script-word");
+      await expect(words.first()).toBeVisible();
+      const index = which === "first" ? 0 : (await words.count()) - 1;
+      const word = words.nth(index);
+      await selectWord(page, word);
+      await expect(word).toHaveAttribute("data-selected");
+      await inspectSelection(page);
+      const sheet = page.locator(".sys-inspector--phone");
+      await expect(sheet).toHaveAttribute("data-detent", "half");
+      await expect
+        .poll(async () => {
+          const sheetTop = (await sheet.boundingBox())!.y;
+          const box = (await word.boundingBox())!;
+          return sheetTop - (box.y + box.height + 20);
+        })
+        .toBeGreaterThanOrEqual(0);
+      const header = page.locator(".sys-script-header");
+      await expect(header).toBeHidden();
+      await expect(
+        sheet.getByRole("button", { name: "Clear selection" }),
+      ).toBeInViewport();
+      await page.screenshot({
+        path: test.info().outputPath(`320-${which}-half.png`),
+      });
+      await page.getByRole("slider", { name: "Sheet height" }).press("Home");
+      await expect(sheet).toHaveAttribute("data-detent", "dock");
+      await expect(header).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Find in transcript" }),
+      ).toBeInViewport();
+      await page.getByRole("slider", { name: "Sheet height" }).press("ArrowUp");
+      await expect(header).toBeHidden();
+      await sheet.getByRole("button", { name: "Clear selection" }).tap();
+      await expect(sheet).toBeHidden();
+      await expect(header).toBeVisible();
+    });
+  }
+});
