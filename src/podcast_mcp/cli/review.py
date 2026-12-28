@@ -702,7 +702,7 @@ def review_deliver_cmd(
 
 
 _SHARE_HELP = (
-    "Create a share link. One a coding agent makes has the agent's limits for anyone who holds "
+    "Create a review, listen or record link. One a coding agent makes has the agent's limits for anyone who holds "
     "it; make it in Studio for someone who must approve, export or edit freely."
 )
 
