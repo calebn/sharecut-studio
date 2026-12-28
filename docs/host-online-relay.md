@@ -1349,13 +1349,16 @@ Generous defaults (tighten via env if you see abuse). Philosophy: false 429s hur
 | Relay | HTTP RPM | 600/min, burst 80 | share token |
 | Relay | HTTP RPM | 1200/min, burst 120 | client IP |
 | Relay | Concurrent proxy | 24 / token, 96 / host, 8 audio | token / host_id |
-| Relay | Guest WS concurrent | 8 / token | share token |
-| Relay | Guest WS inbound msg RPM | 120/min, burst 30 | share token |
+| Relay | Review guest WS concurrent | 8 / token | share token |
+| Relay | Review guest WS inbound msg RPM | 120/min, burst 30 | share token |
+| Relay | Record guest WS concurrent | 18 / token | record share token |
+| Relay | Record guest WS inbound msg RPM | 9000/min, burst 530 | record share token |
 | Relay | Tunnel register | 60/min, burst 20 | host token |
 | Host | Read RPM | 300/min, burst 60 | share token |
 | Host | Mutate RPM | 60/min, burst 20 | share token |
 | Host | Audio concurrent | 8 | share token |
-| Host | Guest WS concurrent | 8 | share token |
+| Host | Review guest WS concurrent | 8 | share token |
+| Host | Record guest WS concurrent | 18 | record share token |
 | Host | Magic-link request | 30/min, burst 10 | client address |
 | Host | Magic-link request | 6/min, burst 3 | email address |
 | Host | Magic-link sign-in | 60/min, burst 20 | client address |
@@ -1389,7 +1392,7 @@ or a `GateSpec` (attribute, bucket name, env name, default in-flight limit). The
 class builds one `KeyedLimiter` or `ConcurrencyGate` per row and `reset()` walks the
 rows, so a new limiter is one row plus one annotated attribute.
 `tests/test_limiter_table.py` pins every env name and default and fails when an
-attribute and its row disagree. The host table holds 36 env names, the relay table 22.
+attribute and its row disagree. The host table holds 46 env names, the relay table 29.
 `podcast_relay` is a separate deployable but already imports `podcast_mcp.util`, so
 both composites share the one `LimiterSet`.
 
@@ -1402,9 +1405,10 @@ bridge, a bare JSON body). Both set status 429 and `Retry-After` from
 The relay forwards the host's `Retry-After` value unchanged, including HTTP-date
 text. Forwarding does not parse the value or add HTTP-date support to clients.
 
-Guest WS fanout (host→guest) is unlimited; only inbound guest→host text frames hit
-`PODCAST_RELAY_WS_MSG_RPM`. Responses: HTTP **429** + `Retry-After`; WS close
-**4429**; MCP JSON-RPC error **`-32029`**.
+Guest WS fanout (host→guest) is unlimited; only inbound guest→host text frames are
+rate limited: `PODCAST_RELAY_WS_MSG_RPM` (or the presence bucket) on a review socket,
+`PODCAST_RELAY_WS_RECORD_MSG_RPM` and the byte budget on a record socket. Responses:
+HTTP **429** + `Retry-After`; WS close **4429**; MCP JSON-RPC error **`-32029`**.
 
 | Env | Role |
 |-----|------|
@@ -1412,8 +1416,10 @@ Guest WS fanout (host→guest) is unlimited; only inbound guest→host text fram
 | `PODCAST_RELAY_TOKEN_RPM` / `_BURST` | Per-token relay HTTP |
 | `PODCAST_RELAY_IP_RPM` / `_BURST` | Per-IP relay HTTP |
 | `PODCAST_RELAY_TOKEN_CONCURRENT` / `_HOST_CONCURRENT` / `_AUDIO_CONCURRENT` | In-flight caps |
-| `PODCAST_RELAY_WS_CONCURRENT` | Max guest ShareCut Studio WS per share token (default 8) |
-| `PODCAST_RELAY_WS_MSG_RPM` / `_BURST` | Inbound guest→host WS text frames (non-presence) |
+| `PODCAST_RELAY_WS_CONCURRENT` | Max guest ShareCut Studio WS per review share token (default 8) |
+| `PODCAST_RELAY_WS_RECORD_CONCURRENT` | Max guest sockets per record link (default 18: each of nine guest seats and the socket replacing it) |
+| `PODCAST_RELAY_WS_RECORD_MSG_RPM` / `_BURST` | Inbound guest→host record socket frames per link (9000/min, burst 530: what the host's two per-link buckets take together) |
+| `PODCAST_RELAY_WS_MSG_RPM` / `_BURST` | Inbound guest→host review WS text frames (non-presence) |
 | `PODCAST_RELAY_WS_PRESENCE_RPM` / `_BURST` | Inbound guest→host Presence frames (coarse pre-filter; host limiter is authoritative) |
 | `PODCAST_RELAY_WS_RECORD_BYTES_BURST` / `_RPM` | Tunnel backlog bytes one record link's guest frames may take (8 MiB at once, 16 MiB a minute back); past it a frame is dropped |
 | `PODCAST_RELAY_REGISTER_RPM` / `_BURST` | Tunnel hello/register |
@@ -1432,7 +1438,8 @@ Guest WS fanout (host→guest) is unlimited; only inbound guest→host text fram
 | `PODCAST_AUTH_AGENT_CREDENTIAL_RPM` / `_BURST` | Agent credential requests per client address |
 | `PODCAST_REVIEW_PICTURE_BYTES_BURST` / `_RPM` | Host-side video bytes per review link: 5 GB, earned back over a day; then its guests get stills until 5% is back, and sound is untouched. Kept in memory, so a restart starts afresh |
 | `PODCAST_REVIEW_FRAME_RPM` / `_BURST` / `_CONCURRENT` | The small pictures beside comments, per review link (300/min burst 60, 4 drawn at once) |
-| `PODCAST_GUEST_WS_CONCURRENT` | Host-side max guest ShareCut Studio WS per token (default 8) |
+| `PODCAST_GUEST_WS_CONCURRENT` | Host-side max guest ShareCut Studio WS per review token (default 8) |
+| `PODCAST_GUEST_WS_RECORD_CONCURRENT` | Host-side max guest sockets per record link (default 18) |
 | `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` / `_RPM` | Host-side bytes of media server `Live` frames per joined record participant, shared by their sockets (4 MiB at once, 4 MiB a minute back); past them a `Live` frame is refused `rate_limited`. A burst below one `Live` frame (about 876 KiB) refuses the largest ones outright |
 | `PODCAST_GUEST_WS_PRESENCE_RPM` / `_BURST` | Host per-connection guest Presence frames (900/min burst 60) |
 | `PODCAST_GUEST_WS_PRESENCE_TOKEN_RPM` / `_BURST` | Host per-token guest Presence frames (3600/min burst 200) |
@@ -1731,7 +1738,7 @@ socket closes with 4403 without disconnecting other room participants; the
 relay forwards the host's close. A relayed `Join` without a valid lease on a
 token whose participant was removed gets `invite_closed` and then a 4403 close (same handler as direct; the relay keeps that order, which the guest UI relies on, and `tests/test_relay_ws.py::test_record_ws_relays_invite_closed_error_before_4403` checks it).
 
-Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP and media server `Live` commands (Heartbeat and HeadphonesAck stay exempt), and `guest_ws_record_live_bytes` for the bytes of `Live` frames (4 MiB at once and a minute back per joined person, shared by their sockets), since one may be far larger than any other. A frame spends from every bucket it needs or from none. The relay closes a guest socket with 4400 on a frame over its limit: 4 KiB on the DAW socket, and on the record socket the largest record frame, a media server `Live` description of about 876 KiB (`util/ws_limits.py`). A record frame over 16 KiB must be printable ASCII, as a browser's JSON of an SDP is; any other closes the socket with 4400 `malformed frame`. Each record frame also spends the bytes it takes on the tunnel backlog from its link's `relay_ws_record_bytes` budget (8 MiB at once, 16 MiB a minute back, `PODCAST_RELAY_WS_RECORD_BYTES_BURST` / `_RPM`), so one link cannot fill the backlog that every share on the host shares; a frame past it is dropped like any rate-limited frame, without spending a message token. The relay cannot answer in the room's protocol, so a dropped `Live` request fails in the browser when its 15-second wait runs out; the host's own refusals carry the request's `request_id` (recording-session.md, "A byte budget for `Live` frames"). The host then holds each record command to its own limit ([recording-session.md](recording-session.md), "grow with the room"). A relay older than the `Live` limit closes the record socket on a frame over 16 KiB.
+Old tunnel clients ignore unknown frame types (guest socket stays silent; HTTP poll still works). See [session-sync.md](session-sync.md) § Guest dual-plane WebSocket. Every guest of a room shares one record link and every producer another, so the record socket has its own gate (`guest_ws_record_concurrent`, and `relay_ws_record_concurrent` on the relay, 18 each) and the per-link buckets are sized for a full room of 10 joining at once (`util/ws_limits.py`; measured in [record-sfu.md](record-sfu.md), stage 1). The relay counts every record frame, Heartbeat included, against `relay_ws_record_msg`. Record rate buckets: host `guest_ws_record` / `guest_ws_record_token` for room commands, plus `guest_ws_record_signal` / `guest_ws_record_signal_token` for WebRTC `Signal` ICE/SDP and media server `Live` commands (Heartbeat and HeadphonesAck stay exempt), and `guest_ws_record_live_bytes` for the bytes of `Live` frames (4 MiB at once and a minute back per joined person, shared by their sockets), since one may be far larger than any other. A frame spends from every bucket it needs or from none. The relay closes a guest socket with 4400 on a frame over its limit: 4 KiB on the DAW socket, and on the record socket the largest record frame, a media server `Live` description of about 876 KiB (`util/ws_limits.py`). A record frame over 16 KiB must be printable ASCII, as a browser's JSON of an SDP is; any other closes the socket with 4400 `malformed frame`. Each record frame also spends the bytes it takes on the tunnel backlog from its link's `relay_ws_record_bytes` budget (8 MiB at once, 16 MiB a minute back, `PODCAST_RELAY_WS_RECORD_BYTES_BURST` / `_RPM`), so one link cannot fill the backlog that every share on the host shares; a frame past it is dropped like any rate-limited frame, without spending a message token. The relay cannot answer in the room's protocol, so a dropped `Live` request fails in the browser when its 15-second wait runs out; the host's own refusals carry the request's `request_id` (recording-session.md, "A byte budget for `Live` frames"). The host then holds each record command to its own limit ([recording-session.md](recording-session.md), "grow with the room"). A relay older than the `Live` limit closes the record socket on a frame over 16 KiB.
 
 ## Public diagnostics report intake
 
@@ -1828,12 +1835,16 @@ clients reconnect and recover their application state. Generic relay streams
 never receive a fabricated document resync frame.
 
 A shared tunnel backlog closes that tunnel with `1013`. Every guest using it
-then reconnects through the existing host-online flow. A guest's frame is taken
-only while the whole backlog, every kind of frame counted, is under half its
-limits (128 frames, 16 MiB by default): a guest frame past that closes only that
-guest's socket with `1013` `tunnel busy`, and the tunnel and every other guest
-stay up. The guest whose frame arrives then is closed, which need not be the one
-that filled it. The backlog counts a frame as its JSON, where a
+then reconnects through the existing host-online flow. A guest's frame, a new
+socket's open included, is taken only while the whole backlog, every kind of
+frame counted, is under half its limits (128 frames, 16 MiB by default) and
+fewer than a quarter of its frames (64) are queued for that guest's link: a
+guest frame past either closes only that guest's socket with `1013`
+`tunnel busy`, and the tunnel and every other guest stay up. A link's own
+quarter refuses only that link's sockets, so its flood or reconnect loop leaves
+room for the other links; the closes of its open sockets are still queued and
+still count as its frames. Past the half, the guest whose frame arrives then is
+closed, which need not be one that filled it. The backlog counts a frame as its JSON, where a
 control character a guest sends takes six bytes. A full individual guest
 queue closes that guest without blocking another guest's output. A replacement
 tunnel retires the old connection and releases its queues. Late advertisements

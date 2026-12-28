@@ -367,7 +367,7 @@ def test_room_move_is_refused_only_while_this_room_is_open(room, participants, m
 
 @pytest.fixture
 def one_slot(monkeypatch):
-    monkeypatch.setenv("PODCAST_GUEST_WS_CONCURRENT", "1")
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_CONCURRENT", "1")
     reset_host_limiters_for_tests()
     yield
     reset_host_limiters_for_tests()
@@ -375,7 +375,7 @@ def one_slot(monkeypatch):
 
 def _slot_is_free(room, link: str = "guest") -> bool:
     token = room[1][link]["token"]
-    gate = get_host_limiters().guest_ws_concurrent
+    gate = get_host_limiters().guest_ws_record_concurrent
     if not gate.try_enter(token).allowed:
         return False
     gate.exit(token)

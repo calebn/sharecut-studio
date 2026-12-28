@@ -9,6 +9,7 @@ from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import websockets
 
 from podcast_mcp.services.collaboration.tunnel import (
     RelayConfig,
@@ -120,7 +121,7 @@ async def test_dispatch_cancels_and_awaits_all_proxies_on_disconnect():
         finally:
             stopped.add("http")
 
-    async def ws_proxy(_raw, *, send, streams):
+    async def ws_proxy(_raw, _stream, *, send, streams):
         started.add("ws")
         streams["stream"] = TextWsStream(queue=WsFrameQueue(len, maxsize=1, max_bytes=100))
         streams["stream"].queue.put_nowait("old")
@@ -406,3 +407,50 @@ async def test_relay_close_details_reach_local_gui_socket(code, reason):
     expected_reason = reason.encode("utf-8")[:120].decode("utf-8", errors="ignore")
     assert local_closes == [(code, expected_reason)]
     assert sent == [{"type": "ws_close", "id": "stream", "code": code, "reason": expected_reason}]
+
+
+@pytest.mark.asyncio
+async def test_a_guests_first_frame_read_before_its_bridge_runs_reaches_the_studio() -> None:
+    """The relay sends ``ws_open`` and then the page's Join, so both can be read before the
+    stream's task has run once."""
+    client = TunnelClient(RelayConfig(local_gui_url="http://127.0.0.1:8765"))
+    received: list[str] = []
+    delivered = asyncio.Event()
+
+    class LocalWs:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            await asyncio.Event().wait()
+
+        async def send(self, text: str) -> None:
+            received.append(text)
+            delivered.set()
+
+    class LocalContext:
+        async def __aenter__(self):
+            return LocalWs()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class RelayWs:
+        def __init__(self):
+            self.pending = [
+                {"type": "ws_open", "id": "stream", "path": "api/rec/ws", "share_token": "tok"},
+                {"type": "ws_data", "id": "stream", "text": "join"},
+            ]
+
+        async def recv(self):
+            # No await for a waiting frame, as a socket with both already buffered.
+            if self.pending:
+                return json.dumps(self.pending.pop(0))
+            await asyncio.wait_for(delivered.wait(), 1)
+            raise ConnectionError("relay dropped")
+
+    with patch.object(websockets, "connect", return_value=LocalContext()):
+        with pytest.raises((ConnectionError, TimeoutError)):
+            await client._serve_messages(RelayWs(), object(), AsyncMock())
+
+    assert received == ["join"]

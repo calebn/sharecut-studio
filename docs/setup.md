@@ -1140,11 +1140,13 @@ read pipeline settings.
 | `PODCAST_REVIEW_PICTURE_BYTES_RPM` | `3500000` | Video bytes per minute a review link earns back. |
 | `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` | `4194304` | Media server Live frame bytes one recording participant may send at once. |
 | `PODCAST_GUEST_WS_RECORD_LIVE_BYTES_RPM` | `4194304` | Live frame bytes per minute a recording participant earns back. |
-| `PODCAST_GUEST_WS_CONCURRENT` | `8` | Concurrent guest websockets per share token. |
+| `PODCAST_GUEST_WS_CONCURRENT` | `8` | Concurrent guest websockets per review share token. |
+| `PODCAST_GUEST_WS_RECORD_CONCURRENT` | `18` | Concurrent guest websockets per recording link. |
 | `PODCAST_RELAY_TOKEN_CONCURRENT` | `24` | Relay in-flight requests per share token. |
 | `PODCAST_RELAY_HOST_CONCURRENT` | `96` | Relay in-flight requests per host. |
 | `PODCAST_RELAY_AUDIO_CONCURRENT` | `8` | Relay in-flight audio requests. |
-| `PODCAST_RELAY_WS_CONCURRENT` | `8` | Relay concurrent websockets per share token. |
+| `PODCAST_RELAY_WS_CONCURRENT` | `8` | Relay concurrent websockets per review share token. |
+| `PODCAST_RELAY_WS_RECORD_CONCURRENT` | `18` | Relay concurrent websockets per recording link. |
 | `PODCAST_RELAY_WS_RECORD_BYTES_BURST` | `8388608` | Tunnel backlog bytes one recording link's guests may queue at once on the relay. |
 | `PODCAST_RELAY_WS_RECORD_BYTES_RPM` | `16777216` | Tunnel backlog bytes per minute a recording link earns back on the relay. |
 | `PODCAST_GUI_MAX_BODY_BYTES` |  | Largest Studio request body. |
@@ -1178,7 +1180,7 @@ read pipeline settings.
 | `PODCAST_GUEST_WS_RECORD_SIGNAL_RPM` | `1800` | Requests per minute allowed for recording signal messages. |
 | `PODCAST_GUEST_WS_RECORD_SIGNAL_BURST` | `80` | Burst allowance for recording signal messages. |
 | `PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_RPM` | `6000` | Requests per minute allowed for recording signals per share token. |
-| `PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_BURST` | `200` | Burst allowance for recording signals per share token. |
+| `PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_BURST` | `480` | Burst allowance for recording signals per share token. |
 | `PODCAST_AUTH_MAGIC_REQUEST_RPM` | `30` | Requests per minute allowed for magic-link requests per client address. |
 | `PODCAST_AUTH_MAGIC_REQUEST_BURST` | `10` | Burst allowance for magic-link requests per client address. |
 | `PODCAST_AUTH_MAGIC_EMAIL_RPM` | `6` | Requests per minute allowed for magic-link requests per email address. |
@@ -1199,10 +1201,12 @@ read pipeline settings.
 | `PODCAST_RELAY_TOKEN_BURST` | `80` | Burst allowance for relay requests per share token. |
 | `PODCAST_RELAY_IP_RPM` | `1200` | Requests per minute allowed for relay requests per client address. |
 | `PODCAST_RELAY_IP_BURST` | `120` | Burst allowance for relay requests per client address. |
-| `PODCAST_RELAY_WS_MSG_RPM` | `120` | Requests per minute allowed for relay websocket messages. |
-| `PODCAST_RELAY_WS_MSG_BURST` | `30` | Burst allowance for relay websocket messages. |
+| `PODCAST_RELAY_WS_MSG_RPM` | `120` | Requests per minute allowed for relay review websocket messages. |
+| `PODCAST_RELAY_WS_MSG_BURST` | `30` | Burst allowance for relay review websocket messages. |
 | `PODCAST_RELAY_WS_PRESENCE_RPM` | `900` | Requests per minute allowed for relay presence messages. |
 | `PODCAST_RELAY_WS_PRESENCE_BURST` | `60` | Burst allowance for relay presence messages. |
+| `PODCAST_RELAY_WS_RECORD_MSG_RPM` | `9000` | Requests per minute allowed for relay recording websocket messages. |
+| `PODCAST_RELAY_WS_RECORD_MSG_BURST` | `530` | Burst allowance for relay recording websocket messages. |
 | `PODCAST_RELAY_REGISTER_RPM` | `60` | Requests per minute allowed for relay tunnel registrations. |
 | `PODCAST_RELAY_REGISTER_BURST` | `20` | Burst allowance for relay tunnel registrations. |
 | `PODCAST_RELAY_ENROLL_SUBNET_RPM` | `0.0035` | Requests per minute allowed for relay enrollments per client subnet (/24, or /48 for IPv6). |

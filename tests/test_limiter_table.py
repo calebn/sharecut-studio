@@ -115,7 +115,7 @@ HOST_RATE_ROWS = [
         "PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_RPM",
         6000.0,
         "PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_BURST",
-        200.0,
+        480.0,
     ),
     (
         "guest_ws_record_live_bytes",
@@ -200,6 +200,12 @@ HOST_GATE_ROWS = [
     ),
     ("audio_concurrent", "host_audio_concurrent", "PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", 8),
     ("guest_ws_concurrent", "host_guest_ws_concurrent", "PODCAST_GUEST_WS_CONCURRENT", 8),
+    (
+        "guest_ws_record_concurrent",
+        "host_guest_ws_record_concurrent",
+        "PODCAST_GUEST_WS_RECORD_CONCURRENT",
+        18,
+    ),
 ]
 RELAY_RATE_ROWS = [
     (
@@ -226,6 +232,14 @@ RELAY_RATE_ROWS = [
         900.0,
         "PODCAST_RELAY_WS_PRESENCE_BURST",
         60.0,
+    ),
+    (
+        "ws_record_msg",
+        "relay_ws_record_msg",
+        "PODCAST_RELAY_WS_RECORD_MSG_RPM",
+        9000.0,
+        "PODCAST_RELAY_WS_RECORD_MSG_BURST",
+        530.0,
     ),
     (
         "ws_record_bytes",
@@ -289,6 +303,12 @@ RELAY_GATE_ROWS = [
     ("host_concurrent", "relay_host_concurrent", "PODCAST_RELAY_HOST_CONCURRENT", 96),
     ("audio_concurrent", "relay_audio_concurrent", "PODCAST_RELAY_AUDIO_CONCURRENT", 8),
     ("ws_concurrent", "relay_ws_concurrent", "PODCAST_RELAY_WS_CONCURRENT", 8),
+    (
+        "ws_record_concurrent",
+        "relay_ws_record_concurrent",
+        "PODCAST_RELAY_WS_RECORD_CONCURRENT",
+        18,
+    ),
 ]
 
 ALL_ENV_NAMES = sorted(
@@ -324,7 +344,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (45, 26)
+    assert (len(host), len(relay)) == (46, 29)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)

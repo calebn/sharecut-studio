@@ -607,10 +607,9 @@ Pass bars for a room of 10 recorded people and 2 producers:
 
 Stages:
 
-1. **Signaling load (cloud):** 12 WebSocket clients on one room. Checks both
-   Signal rate limits at join time: per connection (1800 per minute, burst 80)
-   and per share token (6000 per minute, burst 200, shared by every guest on
-   one link).
+1. **Signaling load (cloud):** 12 WebSocket clients on one room, checked
+   by `tests/test_record_signaling_load.py` (the pages' messages are in
+   `tests/record_room_load.py`). Results below.
 2. **Local SFU run (cloud):** 12 browser pages with fake cameras and
    microphones and real WebRTC (the e2e tone hook in
    `record/monitor/e2eHook.ts` off), against a local open-source SFU. Mostly
@@ -621,6 +620,41 @@ Stages:
    hosted SFU, once it is set up.
 4. **Real room (people):** 10 real devices, at least 2 of them phones (one
    iPhone), on home networks and through TURN, with a listening check.
+
+### Stage 1 results
+
+Measured on the real app server with a stand-in media server, the limiter
+clock stopped, so everyone's join lands in one instant. Each guest and
+producer page sends the host a key hello, `list`, two publishes (guests only), a pull and an answer for each other
+microphone and camera and a layer switch for each camera: 48 `Live` requests
+for a recorded guest, 51 for a producer. The room then talks for a minute with
+a hello from each of them every 2.5 s, which the host answers with a sealed key,
+and heartbeats every 5 s, and rebuilds every
+media connection once. The host's own socket has no limits.
+
+| Bucket at join (guest link unless said) | Peak | Limit now | Limit before |
+|---|---|---|---|
+| Host: sockets on the link | 9 | 18 | 8, so the 9th guest was refused (4429) |
+| Host: signal messages, link | 432 (producer link 102) | 480 | 200, so `Live` requests were refused |
+| Host: signal messages, one page | 51 | 80 | same |
+| Host: command messages, link | 27 (`Join`, `Consent`, hello) | 50 | same |
+| Host: `Live` bytes, one person | 0.56 MB | 4 MiB | same |
+| Relay: sockets on the link | 9 | 18 | 8 |
+| Relay: messages, link | 468 | 530 | 30, then 120 a minute (the review socket's policy) |
+| Relay: queued bytes, link | 5.4 MB | 8 MiB | same |
+
+With the new limits nothing was refused and every key message arrived. The relay
+also keeps one link to 64 frames queued for the host at once; nine guests sending
+all they can before the host answers queue 54. One link's limits are shared by every guest on it, so a full room is what sizes
+them (`util/ws_limits.py`); on the host each socket also has its own. The model's SDP
+sections average about 2,500 characters (a camera section about 4,000, an
+audio one about 1,000), the top of the range browsers produced against a
+stand-in media server (`util/ws_limits.py`). Through the relay everyone can rebuild again
+after the first minute with nothing dropped. The relay's byte budget holds one
+such join at once, not two: a second full rebuild within about 10 s of it
+could lose frames. Not
+covered: the page's HTTP requests, which have their own limits, and WebRTC
+itself (stage 2).
 
 ## Slices
 

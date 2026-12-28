@@ -168,7 +168,9 @@ async def _admit_record_socket(websocket: WebSocket, token: str) -> RecordAdmiss
             assert_workspace_admitted(str(ws_raw))
         _row, ws_proj = await run_in_threadpool(open_share_workspace, token, kind=SHARE_KIND_RECORD)
         share_id = share_id_of(row)
-        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="record ws")
+        conn = await admit_guest_ws(
+            websocket, token, share_id=share_id, log_label="record ws", record=True
+        )
         if conn is None:
             return None
     except Exception as exc:

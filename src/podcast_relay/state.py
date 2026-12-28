@@ -115,23 +115,28 @@ class TunnelSession:
         # progress: a busy link queues writes instead of closing all of them as a slow consumer.
         self.writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
 
-    async def enqueue_to_host(self, payload: dict[str, Any]) -> None:
+    async def enqueue_to_host(self, payload: dict[str, Any], *, link: str = "") -> None:
+        """Queue a frame that must reach the host. *link* is the share token whose guest it
+        is about, so it counts toward that link's share of the backlog."""
         try:
-            self.to_host.put_nowait(payload)
+            self.to_host.put_nowait(payload, key=link)
         except asyncio.QueueFull:
             await self.writer.close(1013, "tunnel backlog full")
             raise
 
-    def enqueue_guest_frame(self, payload: dict[str, Any], size: int) -> bool:
-        """Queue a guest socket's frame (*size* from ``queued_bytes``) only while guests' frames
-        leave half the backlog free. ``False`` means the caller closes that guest's socket: a
-        flood of guest frames must not reach the full backlog, which closes the whole tunnel and
-        every guest on every share."""
+    def enqueue_guest_frame(self, payload: dict[str, Any], size: int, link: str) -> bool:
+        """Queue a frame a guest socket caused (*size* from ``queued_bytes``) only while guests'
+        frames leave half the backlog free and *link*'s leave a quarter of it to other links.
+        ``False`` means the caller closes that guest's socket: a flood of guest frames must not
+        reach the full backlog, which closes the whole tunnel and every guest on every share."""
+        if self.to_host.held_by(link) >= self.to_host.maxsize // 4:
+            return False
         return self.to_host.put_within(
             payload,
             maxsize=self.to_host.maxsize // 2,
             max_bytes=self.to_host.max_bytes // 2,
             size=size,
+            key=link,
         )
 
     async def send(self, payload: dict[str, Any]) -> None:
