@@ -136,6 +136,9 @@ const videoOf = (preview: HTMLElement, cameraId: string) =>
   preview.querySelector<HTMLVideoElement>(
     `video[src*="/assets/fp-${cameraId}/"]`,
   );
+/** A camera's manifest may load after another's, so wait for the one a test reads. */
+const loaded = (preview: HTMLElement, cameraId: string) =>
+  waitFor(() => expect(videoOf(preview, cameraId)).not.toBeNull());
 const cropOf = (preview: HTMLElement, cameraId: string) =>
   ["left", "width"].map((side) =>
     videoOf(preview, cameraId)?.style.getPropertyValue(`--slot-media-${side}`),
@@ -201,6 +204,7 @@ describe("PhoneVideoControls playing the show", () => {
 
   it("shows every camera of a grid and names the lead", async () => {
     const { container, preview } = await openPreview(2);
+    await loaded(preview, "cam-a");
     expect(slotsOf(preview)).toHaveLength(1);
     expect(cropBoxOf(preview)).toBeNull();
 
@@ -309,9 +313,12 @@ describe("PhoneVideoControls playing the show", () => {
 
   it("loads the next cut's cameras out of sight and keeps their video", async () => {
     const { preview } = await openPreview(2);
-    await waitFor(() => expect(videoOf(preview, "cam-b")).not.toBeNull());
+    await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     const next = videoOf(preview, "cam-b");
     const lead = videoOf(preview, "cam-a");
+    expect(next).not.toBeNull();
+    expect(lead).not.toBeNull();
     expect(slotsOf(preview, "hidden")).toEqual([
       next?.closest(".video-monitor-slot"),
     ]);
@@ -353,7 +360,8 @@ describe("PhoneVideoControls playing the show", () => {
         }),
       ],
     });
-    await waitFor(() => expect(videoOf(preview, "cam-a")).not.toBeNull());
+    await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     expect(cropOf(preview, "cam-b")).not.toEqual(cropOf(preview, "cam-a"));
     expect(screen.getByText(/This shot has its own crop/)).toBeVisible();
     await userEvent.click(
@@ -370,6 +378,7 @@ describe("PhoneVideoControls playing the show", () => {
 
   it("shows a picked camera whole with its crop box, and Show goes back", async () => {
     const { preview, user } = await openPreview(6);
+    await loaded(preview, "cam-a");
     await user.click(pick("Guest"));
     expect(cropBoxOf(preview)).not.toBeNull();
     expect(slotsOf(preview)).toEqual([]);
@@ -430,6 +439,7 @@ describe("PhoneVideoControls playing the show", () => {
       }),
     );
     const { preview, user } = await openPreview(2);
+    await loaded(preview, "cam-a");
     expect(cropOf(preview, "cam-a")[1]).toBe("");
     await user.click(press("Zoom in"));
     expect(cropOf(preview, "cam-a")).toEqual(["-12.5000%", "125.0000%"]);
@@ -441,6 +451,7 @@ describe("PhoneVideoControls playing the show", () => {
   it("keeps a queued reframe on screen, also when the next one fails", async () => {
     vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
     const { preview, user } = await openPreview(2);
+    await loaded(preview, "cam-a");
     await user.click(press("Zoom in"));
     expect(cropOf(preview, "cam-a")[1]).toBe("125.0000%");
     vi.mocked(submitDocumentCommand).mockRejectedValue(new Error("No room"));
@@ -455,6 +466,7 @@ describe("PhoneVideoControls playing the show", () => {
         index === 2 ? { ...cam, framing: [box(0.5)] } : cam,
       ),
     });
+    await loaded(preview, "cam-a");
     expect(stageAspect(preview)).toBeCloseTo(16 / 9);
     await user.click(press("Aspect 9:16"));
     expect(stageAspect(preview)).toBeCloseTo(9 / 16);
