@@ -441,7 +441,7 @@ def test_diagnostics_routes_host_only(tmp_path: Path, monkeypatch: pytest.Monkey
         },
     )
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.default_bundle_dir",
+        "podcast_mcp.services.support.diagnostics_host.default_bundle_dir",
         lambda: tmp_path,
     )
     monkeypatch.setattr(
@@ -518,7 +518,7 @@ def test_bundle_route_reports_the_cause_of_a_failed_model_download(
         raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
 
     monkeypatch.setattr(registry, "bootstrap_word_aligner", refuse)
-    for module in ("gui.routes.diagnostics", "services.support.diagnostics"):
+    for module in ("services.support.diagnostics_host", "services.support.diagnostics"):
         monkeypatch.setattr(f"podcast_mcp.{module}.default_bundle_dir", lambda: tmp_path)
     shared_job_manager(reset=True)
     client = TestClient(create_app())
@@ -872,15 +872,17 @@ def test_long_duplicate_and_control_log_names_survive_producer_preview_and_relay
 
 
 def test_bundle_registry_uses_one_locked_initializer(tmp_path: Path) -> None:
-    from fastapi import FastAPI, Request
+    from fastapi import FastAPI
 
-    from podcast_mcp.gui.routes import diagnostics as routes
+    from podcast_mcp.services.support.diagnostics_host import (
+        bundle_registry,
+        register_bundle,
+    )
 
     app = FastAPI()
     app.state.diagnostics_bundles = None
-    request = Request({"type": "http", "app": app})
-    routes._register_bundle(request, "first.zip", tmp_path)
-    registry = routes._bundle_registry(request)
+    register_bundle(app.state, "first.zip", tmp_path)
+    registry = bundle_registry(app.state)
     assert registry is app.state.diagnostics_bundles
     assert registry == {"first.zip": str(tmp_path)}
 
@@ -984,7 +986,7 @@ def test_diagnostics_routes_meta_errors_and_served_project(
 
     _stub_health(monkeypatch)
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.default_bundle_dir",
+        "podcast_mcp.services.support.diagnostics_host.default_bundle_dir",
         lambda: tmp_path,
     )
     monkeypatch.setattr(
@@ -1044,14 +1046,14 @@ def test_diagnostics_routes_meta_errors_and_served_project(
     )
 
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.DiagnosticsService.build_bundle",
+        "podcast_mcp.services.support.diagnostics.DiagnosticsService.build_bundle",
         MagicMock(side_effect=OSError("disk full at /secret/path")),
     )
     failed = client.post("/api/diagnostics/bundle", json={"out_dir": str(tmp_path)})
     assert failed.status_code == 400
     assert failed.json()["detail"] == "could not write diagnostics bundle"
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.DiagnosticsService.build_bundle",
+        "podcast_mcp.services.support.diagnostics.DiagnosticsService.build_bundle",
         MagicMock(side_effect=RuntimeError("too big")),
     )
     assert (
@@ -1214,7 +1216,7 @@ def test_http_bundle_ignores_client_out_dir(
     other = tmp_path / "other"
     other.mkdir()
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.default_bundle_dir",
+        "podcast_mcp.services.support.diagnostics_host.default_bundle_dir",
         lambda: dest,
     )
     monkeypatch.setattr(
@@ -1272,7 +1274,7 @@ def test_submit_registered_bundle_and_status(
         archive.writestr("README.txt", "help")
     app.state.diagnostics_bundles = {name: str(tmp_path)}
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.submit_bundle",
+        "podcast_mcp.services.support.diagnostics_host.submit_bundle",
         lambda path, *, description: {
             "status": "queued",
             "status_url": "https://relay.example.test/api/reports/abc",
@@ -1281,7 +1283,7 @@ def test_submit_registered_bundle_and_status(
         },
     )
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.diagnostics.get_report_status",
+        "podcast_mcp.services.support.diagnostics_host.get_report_status",
         lambda url: {
             "status": "published",
             "issue_url": "https://github.com/calebn/sharecut-studio/issues/123",

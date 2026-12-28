@@ -31,7 +31,7 @@ from share_patches import patch_share
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
 
-# Baseline: 79 -> Slice 1: 46 -> Slice 2: 28 (Permanent Keep only).
+# Baseline: 79 -> Slice 1: 46 -> Slice 2: 28 -> 27 (Permanent Keep only).
 SILENT_BROAD_EXCEPTS: dict[str, int] = {
     # Permanent Keep (4 pinned EVIDENCE_MODULES — do not modify without bumping EVIDENCE_RECORD_REV)
     "engines/ffmpeg/__init__.py": 1,  # pinned evidence module: captures failure for subprocess guard
@@ -45,11 +45,10 @@ SILENT_BROAD_EXCEPTS: dict[str, int] = {
     "project/history/rollback.py": 3,  # helper-logged by _log_recovery_failure(...)
     # Permanent Keep (3 logging-recursion guards inside logging.Filter)
     "gui/log_redaction.py": 3,  # inside logging.Filter.filter(); logging here would recurse
-    # Permanent Keep (11 intentional capture / re-raise / IPC / status boundaries)
+    # Permanent Keep (10 intentional capture / re-raise / IPC / status boundaries)
     "engines/audio_audit.py": 1,  # L336: returns exc from parallel worker to caller
     "engines/play_audit.py": 1,  # captures duration_error for stem staleness decision
     "gui/embedded_boot.py": 1,  # pre-logging boot diagnostics printed directly to stderr
-    "gui/routes/diagnostics.py": 1,  # intentionally drops unopenable project error to fixed code
     "services/collaboration/tunnel.py": 1,  # captures exc into classify_failure(exc)
     "services/jobs/manager.py": 1,  # records job failure status under job._lock
     "services/remote_mcp/progress.py": 1,  # captures err = exc to re-raise after sink cleanup

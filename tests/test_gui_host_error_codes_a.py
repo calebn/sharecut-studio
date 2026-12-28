@@ -435,7 +435,7 @@ def test_bootstrap_run_refusals(bootstrap_client):
 
 
 def test_diagnostics_bundle_build_failures(local, monkeypatch):
-    from podcast_mcp.gui.routes import diagnostics as mod
+    from podcast_mcp.services.support import diagnostics as diag_svc
 
     def fail(exc):
         def boom(*_a, **_k):
@@ -443,23 +443,23 @@ def test_diagnostics_bundle_build_failures(local, monkeypatch):
 
         return boom
 
-    monkeypatch.setattr(mod.DiagnosticsService, "build_bundle", fail(OSError("disk")))
+    monkeypatch.setattr(diag_svc.DiagnosticsService, "build_bundle", fail(OSError("disk")))
     _assert(local.post("/api/diagnostics/bundle", json={}), 400, "bundle_write_failed")
-    monkeypatch.setattr(mod.DiagnosticsService, "build_bundle", fail(RuntimeError("broken")))
+    monkeypatch.setattr(diag_svc.DiagnosticsService, "build_bundle", fail(RuntimeError("broken")))
     _assert(local.post("/api/diagnostics/bundle", json={}), 500, "bundle_build_failed")
 
 
 def test_diagnostics_submit_relay_failures(local, tmp_path, monkeypatch):
     import httpx
 
-    from podcast_mcp.gui.routes import diagnostics as mod
+    from podcast_mcp.services.support import diagnostics_host
 
     name = "sharecut-diagnostics-20260101T000000Z-abcdef.zip"
     bundle = tmp_path / name
     bundle.write_bytes(b"zip")
-    monkeypatch.setattr(mod, "resolve_bundle_file", lambda *_a, **_k: bundle)
+    monkeypatch.setattr(diagnostics_host, "resolve_bundle_file", lambda *_a, **_k: bundle)
     local.app.state.diagnostics_bundles = {name: str(tmp_path)}
-    monkeypatch.setattr(mod, "_bundle_registry", lambda _r: {name: str(tmp_path)})
+    monkeypatch.setattr(diagnostics_host, "bundle_registry", lambda _r: {name: str(tmp_path)})
     body = {"filename": name, "description": "", "consent": True}
 
     def fail(exc):
@@ -468,14 +468,14 @@ def test_diagnostics_submit_relay_failures(local, tmp_path, monkeypatch):
 
         return boom
 
-    monkeypatch.setattr(mod, "submit_bundle", fail(ValueError("bad")))
+    monkeypatch.setattr(diagnostics_host, "submit_bundle", fail(ValueError("bad")))
     res = local.post("/api/diagnostics/submit", json=body)
     _assert(res, 400, "report_submit_invalid")
-    monkeypatch.setattr(mod, "submit_bundle", fail(httpx.ConnectError("down")))
+    monkeypatch.setattr(diagnostics_host, "submit_bundle", fail(httpx.ConnectError("down")))
     _assert(local.post("/api/diagnostics/submit", json=body), 502, "report_relay_unavailable")
 
     local.app.state.diagnostics_report_statuses = {"https://x.example/s"}
-    monkeypatch.setattr(mod, "get_report_status", fail(ValueError("bad")))
+    monkeypatch.setattr(diagnostics_host, "get_report_status", fail(ValueError("bad")))
     res = local.get("/api/diagnostics/report-status", params={"url": "https://x.example/s"})
     _assert(res, 502, "report_status_unavailable")
 

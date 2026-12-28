@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import get_args
 
 import pytest
@@ -17,7 +16,6 @@ import pytest
 from host_session_helpers import untrusted_app
 from job_event_helpers import JobEventTap
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
-from podcast_mcp.gui.routes.diagnostics import _job_snapshots
 from podcast_mcp.gui.schemas import DawExportStarted
 from podcast_mcp.services.jobs import (
     GUEST_RENDER_KINDS,
@@ -41,6 +39,7 @@ from podcast_mcp.services.jobs.job_results import (
     SlotJobSnapshot,
     StepTimingView,
 )
+from podcast_mcp.services.support.diagnostics_host import collect_job_snapshots
 from podcast_mcp.util.coded_error import CodedValueError
 
 PIPELINE_SNAPSHOT_KEYS = {
@@ -733,7 +732,7 @@ def test_snapshot_boundaries_stay_plain_dicts() -> None:
     assert list(started["job"]) == list(job.snapshot())
     mgr = JobManager()
     mgr._archive_job(job)
-    rows = _job_snapshots(SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(jobs=mgr))))
+    rows = collect_job_snapshots(mgr)
     assert rows == mgr.recent_snapshots(limit=10)
     assert rows
     assert all(type(r) is dict for r in rows)
