@@ -12,6 +12,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Clip, EpisodeProject, TrackRole
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX
 
 
 def align_artifact_path(project: EpisodeProject) -> Path:
@@ -22,11 +23,16 @@ def align_artifact_path(project: EpisodeProject) -> Path:
 _PLACEMENT_KEYS = ("source_id", "source_start", "source_end", "rel_drift_sec")
 
 
-def without_accepted_takes(project: EpisodeProject) -> EpisodeProject:
-    """The episode without the takes a person accepted into it: their seconds say nothing about
-    how the recordings lie to each other. Only for reading: clips are the project's own."""
+def recordings_only(project: EpisodeProject) -> EpisodeProject:
+    """The episode without the takes a person accepted into it and the segments inserted from the
+    library: their seconds say nothing about how the recordings lie to each other. Only for
+    reading: clips are the project's own."""
     takes = project.editorial.accepted_take_sources()
-    clips = [c for c in project.clips if c.source_id not in takes]
+    clips = [
+        c
+        for c in project.clips
+        if c.source_id not in takes and not (c.source_id or "").startswith(SEGMENT_SOURCE_PREFIX)
+    ]
     if len(clips) == len(project.clips):
         return project
     emptied = {c.track_id for c in project.clips} - {c.track_id for c in clips}
@@ -40,7 +46,7 @@ def without_accepted_takes(project: EpisodeProject) -> EpisodeProject:
 
 def reference_clips(project: EpisodeProject, track_id: str) -> list[Clip]:
     """What plays of the reference's recordings, which the other tracks are placed by."""
-    return clips_for_track(without_accepted_takes(project), track_id)
+    return clips_for_track(recordings_only(project), track_id)
 
 
 def clip_drift_rows(project: EpisodeProject, reference_track_id: str) -> list[dict[str, Any]]:
@@ -49,7 +55,7 @@ def clip_drift_rows(project: EpisodeProject, reference_track_id: str) -> list[di
     Recorded on locked artifact rows and on ``align done`` / a person's waive so export
     QC can tell whether a clip still sits where it was placed. Drift accounts for its virtual pieces.
     """
-    project = without_accepted_takes(project)
+    project = recordings_only(project)
     st = SessionTimeline(project)
     dialogue = {
         t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.id != reference_track_id

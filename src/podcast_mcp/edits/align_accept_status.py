@@ -14,7 +14,7 @@ from podcast_mcp.edits.align_artifact import (
     align_artifact_path,
     alignment_fingerprint,
     clip_drift_rows,
-    without_accepted_takes,
+    recordings_only,
 )
 from podcast_mcp.edits.align_plan import (
     LOCKED_METHODS,
@@ -268,9 +268,9 @@ def _unexplained_drift(
     A clip is exempt while it, or the clip it was split from, still sits where align
     locked it (hold/manual, or near where the room put it) or where a person accepted it (``accepted_rows``): its
     relative drift within ``threshold`` of the recorded one. Moved since, it counts.
-    An accepted take has a clock of its own, so it neither drifts nor says who does.
+    An accepted take or inserted segment has a clock of its own, so it neither drifts nor says who does.
     """
-    project = without_accepted_takes(project)
+    project = recordings_only(project)
     ref_id = str(payload["reference_track_id"])
     locked = [p for p in payload.get("plans") or [] if _explains_place(p, threshold=threshold)]
     st = SessionTimeline(project)
