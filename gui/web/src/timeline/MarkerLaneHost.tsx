@@ -23,6 +23,7 @@ import {
   timedChapters,
 } from "../utils/chapterRules";
 import { formatTimeShort } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { useStableCallback } from "../utils/useStableCallback";
 import type { ClippingFlag } from "./clippingFlags";
 import { hitTargetProps } from "./hitTargets";
@@ -32,7 +33,6 @@ type HeldMove = {
   origin: Extract<LaneMarker, { kind: "chapter" | "clip" }>;
   grip: MarkerGrip;
   delta: number;
-  duration: number;
 };
 
 function sameSource(
@@ -136,15 +136,10 @@ export function MarkerLaneHost({
         preview &&
         marker.id === preview.origin.id &&
         sameSource(marker, preview.origin)
-          ? movedMarker(
-              preview.origin,
-              preview.grip,
-              preview.delta,
-              preview.duration,
-            )
+          ? movedMarker(preview.origin, preview.grip, preview.delta, duration)
           : marker,
       ),
-    [authoritativeMarkers, preview],
+    [authoritativeMarkers, preview, duration],
   );
   const onSelect = useStableCallback((id: string) => {
     const chapter = chapters.find((c) => chapterMarkerId(c) === id);
@@ -155,24 +150,23 @@ export function MarkerLaneHost({
     if (comment) onSelectComment(comment);
   });
 
+  /** Whether the marker is still where it was picked up. Says so when an edit from elsewhere took it. */
+  const stillThere = useStableCallback((move: HeldMove): boolean => {
+    const { id, kind } = move.origin;
+    const source = authoritativeMarkers.find((marker) => marker.id === id);
+    if (sameSource(source, move.origin)) return true;
+    if (move.delta !== 0 && !readOnly && !saving.current.has(id))
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("markers.movedMeanwhile", kind));
+    return false;
+  });
   const commit = useStableCallback(async (move: HeldMove) => {
+    const there = stillThere(move);
     saving.current.add(move.origin.id);
     try {
-      const source = authoritativeMarkers.find(
-        (marker) => marker.id === move.origin.id,
-      );
-      if (
-        readOnly ||
-        duration !== move.duration ||
-        !sameSource(source, move.origin)
-      )
-        return;
-      const next = movedMarker(
-        move.origin,
-        move.grip,
-        move.delta,
-        move.duration,
-      );
+      if (readOnly || !there) return;
+      const next = movedMarker(move.origin, move.grip, move.delta, duration);
       if (next.kind === "chapter" && next.start !== move.origin.start) {
         await onMoveChapter?.(
           { time: move.origin.start, title: next.title },
@@ -218,7 +212,6 @@ export function MarkerLaneHost({
       origin,
       grip,
       delta: 0,
-      duration,
     };
     held.current = move;
     return move;
@@ -243,24 +236,27 @@ export function MarkerLaneHost({
             timed,
             index >= 0 ? String(index) : "",
             move.origin.start + drag.delta,
-            move.duration,
+            duration,
           ) - move.origin.start;
       }
       const next = { ...move, delta };
       held.current = next;
       setPreview(next);
     },
-    [chapters, timed],
+    [chapters, timed, duration],
   );
-  const finish = useCallback(
+  const finish = useStableCallback(
     (_id: string, _grip: MarkerGrip, committed: boolean) => {
       const move = held.current;
       held.current = null;
       if (!move) return;
-      if (committed) void commit(move);
-      else setPreview((current) => (current === move ? null : current));
+      if (committed) {
+        void commit(move);
+        return;
+      }
+      stillThere(move);
+      setPreview((current) => (current === move ? null : current));
     },
-    [commit],
   );
   const onNudge = useCallback(
     (id: string, grip: MarkerGrip, seconds: number) => {
@@ -270,7 +266,7 @@ export function MarkerLaneHost({
         move.origin,
         grip,
         move.delta + seconds,
-        move.duration,
+        duration,
       );
       const delta =
         grip === "end"
@@ -280,7 +276,7 @@ export function MarkerLaneHost({
       held.current = next;
       setPreview(next);
     },
-    [begin],
+    [begin, duration],
   );
   const quiet = markers.length === 0 && clippingFlags.length === 0;
 

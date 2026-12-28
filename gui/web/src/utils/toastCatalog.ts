@@ -253,6 +253,8 @@ export const TOAST_COPY = {
         : `${count} of those files are not audio.`
     } WAV, MP3, M4A, FLAC, AIFF and OGG work.`,
   "library.preparingExport": (name: string) => `Preparing ${name} to export…`,
+  "markers.movedMeanwhile": (kind: string) =>
+    `That ${kind} changed while you were moving it. Try again.`,
   "models.removeBusy": (name: string) =>
     `${name} stays: a download or job is running.`,
   "models.removeFailed": (name: string, detail: string) =>

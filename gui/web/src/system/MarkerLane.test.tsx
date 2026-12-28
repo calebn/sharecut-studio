@@ -1094,7 +1094,7 @@ describe("MarkerLane keys during a drag", () => {
 });
 
 describe("MarkerLane gesture coordinate lifetime", () => {
-  it.each([{ start: 1 }, { pxPerSecond: 12 }, { duration: 3200 }])(
+  it.each([{ start: 1 }, { pxPerSecond: 12 }])(
     "cancels an accepted press before movement when coordinates change %j",
     (next) => {
       const { again, onDragStart, onDragEnd } = setup({
@@ -1112,7 +1112,6 @@ describe("MarkerLane gesture coordinate lifetime", () => {
   it.each([
     { start: 1 },
     { pxPerSecond: 12 },
-    { duration: 3200 },
     { readOnly: true },
     { markers: MARKERS.filter((marker) => marker.id !== "ch-interview") },
   ])("cancels held keys on invalidation %j", (next) => {

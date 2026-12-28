@@ -528,9 +528,9 @@ export const MarkerLane = memo(function MarkerLane({
       source?.kind === origin.kind &&
       source.start === origin.start &&
       markerEnd(source) === origin.end &&
-      duration === origin.duration &&
       start === origin.viewStart &&
-      pxPerSecond === origin.pxPerSecond
+      // A new length can fit the lane anew, which is not a zoom that somebody made.
+      (pxPerSecond === origin.pxPerSecond || duration !== origin.duration)
     );
   };
   const finishNudge = useStableCallback((committed: boolean) => {
@@ -585,15 +585,9 @@ export const MarkerLane = memo(function MarkerLane({
       onDrag?.(id, grip, {
         ...move,
         delta: boundedDelta(
-          spanBounds(
-            grip,
-            origin.start,
-            origin.end,
-            origin.duration,
-            MARKER_MIN_SPAN,
-          ),
+          spanBounds(grip, origin.start, origin.end, duration, MARKER_MIN_SPAN),
           grip === "end" ? origin.end : origin.start,
-          move.dx / origin.pxPerSecond,
+          move.dx / pxPerSecond,
         ),
         seconds: secondsAt(move.clientX),
       });
@@ -737,13 +731,7 @@ export const MarkerLane = memo(function MarkerLane({
       canceledKey.current = false;
       const previous = current?.delta ?? 0;
       const delta = boundedDelta(
-        spanBounds(
-          grip,
-          origin.start,
-          origin.end,
-          origin.duration,
-          MARKER_MIN_SPAN,
-        ),
+        spanBounds(grip, origin.start, origin.end, duration, MARKER_MIN_SPAN),
         grip === "end" ? origin.end : origin.start,
         previous + direction * (event.shiftKey ? NUDGE_BIG : NUDGE),
       );
