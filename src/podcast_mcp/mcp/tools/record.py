@@ -72,7 +72,7 @@ def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
 
 
 def record_guests_see_notes_tool(project_path: str, enabled: bool) -> str:
-    """Host setting: turn on or off whether guests see other people's live comments in this recording room (plain `Marker` markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At agent review `required` (the default) an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
+    """Host setting: turn on or off whether guests see other people's live comments in this recording room (plain `Marker` markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At either agent review setting an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
     ctrl = (
         _ctrl_refusing_agent(
             project_path,
@@ -102,7 +102,7 @@ def record_land_tool(project_path: str) -> str:
 
 
 def record_discard_take_tool(project_path: str, take_index: int) -> str:
-    """Delete a terminal take (refused while its full-quality recordings are still saving to the project). At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    """Delete a terminal take (refused while its full-quality recordings are still saving to the project). At either agent review setting an assistant is refused (`actor_not_permitted`)."""
     ctrl = _ctrl_refusing_agent(
         project_path,
         Effect.TAKE,
@@ -116,7 +116,7 @@ def record_discard_take_tool(project_path: str, take_index: int) -> str:
 def record_refuse_removed_audio_tool(
     project_path: str, session_id: str, participant_id: str
 ) -> str:
-    """Accept no more audio from a guest the host removed, for one recording session, open or ended. What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete take file their page already sent to this computer can still land, as can camera video already sent. It can't be undone. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    """Accept no more audio from a guest the host removed, for one recording session, open or ended. What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete take file their page already sent to this computer can still land, as can camera video already sent. It can't be undone. At either agent review setting an assistant is refused (`actor_not_permitted`)."""
     ws = ProjectWorkspace.open(project_path)
     if must_ask(Effect.HELD_AUDIO):
         refuse_host_agent(

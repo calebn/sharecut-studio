@@ -25,7 +25,7 @@ def clear_review_approval_tool(project_path: str, share_id: str = "") -> str:
     Clearing writes no History step, Undo cannot restore an approval, and the
     updated status is broadcast to connected Studio tabs.
 
-    At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry.
+    At either agent review setting an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry.
     """
     from podcast_mcp.services.document_sync import submit_host_command_result
 

@@ -65,7 +65,7 @@ def social_clip_report_tool(project_path: str) -> str:
 def export_social_clips_tool(project_path: str, ids: list[str] | None = None) -> str:
     """Export specified clips, or all approved and non-review-required drafts when IDs are omitted.
 
-    While the host's ``agent_review`` is ``required``, an assistant's call writes new files at
+    At either agent review setting an assistant's call writes new files at
     once. If any file it would write is already there, the whole call waits: the reply is
     ``pending_host_approval``, nothing is written until the host approves it in Studio, so stop
     and do not retry. Ask for new clips in a separate call.

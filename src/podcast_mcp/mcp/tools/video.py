@@ -291,7 +291,7 @@ _EXPORT_VIDEO = (
     "no_text_drawing (this FFmpeg can't draw text), social_clip_not_found, "
     "unknown_export_preset, "
     "invalid_arguments (a bad range or clip name, or a camera that is not synced). At "
-    "agent review required (the default), a call with a file that is already there waits: the "
+    "either agent review setting, a call with a file that is already there waits: the "
     "reply is pending_host_approval and nothing is rendered until the host approves it in "
     "Studio, so stop and do not retry."
 )

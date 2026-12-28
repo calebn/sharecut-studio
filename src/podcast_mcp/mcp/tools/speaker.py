@@ -114,8 +114,8 @@ def speaker_set_count_tool(
 
     expected_speaker_count is 1 to 64.
     An agent's count is recorded with the source ``agent``, so speaker_split_tool does not
-    trust it: pass speaker_count to the split yourself. An agent's call is held for the host by
-    default (pending_host_approval; stop and wait, do not retry).
+    trust it: pass speaker_count to the split yourself. An agent's call is held for the host at either
+    agent review setting (pending_host_approval; stop and wait, do not retry).
     """
     return to_json(
         submit_host_command_result(
