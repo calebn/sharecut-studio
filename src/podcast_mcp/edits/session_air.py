@@ -67,7 +67,7 @@ from podcast_mcp.engines.lane_window import (
 )
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, Transcript
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
@@ -187,7 +187,7 @@ class _Recording:
 
     def live_word_spans(self, *, audible: bool = False) -> list[tuple[float, float]]:
         if audible:
-            transcript = self._air._project.transcript_for_source(self.track_id, self.source_id)
+            transcript = self._air.transcript_of(self.track_id, self.source_id, self.media)
             if transcript is not None:
                 return [
                     (float(word.start), float(word.end))
@@ -509,15 +509,19 @@ class SessionAir:
     def _build_words(
         self, track_id: str, source_id: str | None, media: Path | None
     ) -> CutWordIndex:
+        transcript = self.transcript_of(track_id, source_id, media)
+        own = source_id is None and self._project.transcript_for_track(track_id) is transcript
+        if own and (cached := self._word_indexes.get(track_id)) is not None:
+            return cached
+        return CutWordIndex.from_transcript(transcript, track_id)
+
+    def transcript_of(
+        self, track_id: str, source_id: str | None, media: Path | None
+    ) -> Transcript | None:
+        """The recording's own transcript, else that of the track that recorded ``media``."""
         transcript = self._project.transcript_for_source(track_id, source_id)
-        if source_id is None:
-            if self._project.transcript_for_track(track_id) is transcript:
-                cached = self._word_indexes.get(track_id)
-                if cached is not None:
-                    return cached
-            return CutWordIndex.from_transcript(transcript, track_id)
-        if transcript is not None:
-            return CutWordIndex.from_transcript(transcript, track_id)
+        if transcript is not None or source_id is None:
+            return transcript
         origins = [
             track.id
             for track in self._project.tracks
@@ -530,11 +534,7 @@ class SessionAir:
                 "selected source has ambiguous primary transcript ownership. Regenerate the transcript for that source.",
                 code="transcript_source_ambiguous",
             )
-        if origins:
-            return CutWordIndex.from_transcript(
-                self._project.transcript_for_source(origins[0], None), track_id
-            )
-        return CutWordIndex.from_transcript(None, track_id)
+        return self._project.transcript_for_source(origins[0], None) if origins else None
 
     def _origin_track(self, media: Path | None) -> str | None:
         return next(

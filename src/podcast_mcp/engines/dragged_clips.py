@@ -52,7 +52,8 @@ class RecordingTranscripts:
         if (found := self._found.get(key)) is None:
             own = self._project.transcript_for_source(track_id, source_id)
             found = [] if own is None else [own]
-            if source_id is not None and not source_id.startswith(PAD_SOURCE_PREFIXES):
+            named = own is not None and own.source_id == source_id
+            if not (named or source_id is None or source_id.startswith(PAD_SOURCE_PREFIXES)):
                 found += [
                     tr for tr in self._project.transcripts if self._left(tr, track_id, source_id)
                 ]

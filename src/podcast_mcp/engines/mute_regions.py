@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from podcast_mcp.engines.audio import MuteEnvelope, MuteSampleEnvelope
+from podcast_mcp.engines.dragged_clips import RecordingTranscripts
 from podcast_mcp.engines.ranges import subtract_ranges_from_intervals
 from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import (
@@ -298,28 +299,25 @@ class IgnoredWordRegions:
 
     Read-only: nothing is written to ``clip.mute_regions``. The unclamped span list
     is built once per ``(track_id, source_id)`` transcript, so looping over C clips
-    of one source costs O(W + C·k) rather than O(C·W).
+    of one source costs O(W + C·k) rather than O(C·W). A clip that was dragged to another
+    lane keeps the ignored words of the lane it was recorded on.
     """
 
     def __init__(self, project: EpisodeProject) -> None:
-        self._project = project
+        self._transcripts = RecordingTranscripts(project)
         self._raw: dict[tuple[str, str | None], list[ClipMuteRegion]] = {}
 
     def _raw_for(self, track_id: str, source_id: str | None) -> list[ClipMuteRegion]:
         key = (track_id, source_id)
         cached = self._raw.get(key)
         if cached is None:
-            transcript = self._project.transcript_for_source(track_id, source_id)
-            cached = (
-                [
-                    ClipMuteRegion(start_s=w.start, end_s=w.end)
-                    # A cut through a muted word archives it, and the rest stays silent.
-                    for w in [*transcript.words, *(e.word for e in transcript.archived_words)]
-                    if w.ignored and w.end > w.start
-                ]
-                if transcript is not None
-                else []
-            )
+            cached = [
+                ClipMuteRegion(start_s=w.start, end_s=w.end)
+                for transcript in self._transcripts.of_recording(track_id, source_id)
+                # A cut through a muted word archives it, and the rest stays silent.
+                for w in [*transcript.words, *(e.word for e in transcript.archived_words)]
+                if w.ignored and w.end > w.start
+            ]
             cached = self._raw.setdefault(key, cached)
         return cached
 

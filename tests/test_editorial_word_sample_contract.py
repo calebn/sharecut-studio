@@ -161,7 +161,7 @@ def test_implicit_full_track_applies_its_own_ignored_words(tmp_path):
     assert _render(project, tmp_path)[[7200, 15600]] == pytest.approx([0.0, 0.25])
 
 
-def test_physical_primary_fallback_keeps_ignored_word_without_destination_mask(tmp_path):
+def test_a_word_ignored_on_the_track_that_recorded_it_stays_silent_on_another_lane(tmp_path):
     project = _project(tmp_path)
     (tmp_path / "raw/parking.wav").write_bytes((tmp_path / "raw/voice.wav").read_bytes())
     project.tracks[0].media.path = "raw/parking.wav"
@@ -182,8 +182,8 @@ def test_physical_primary_fallback_keeps_ignored_word_without_destination_mask(t
         )
     ]
 
-    assert list(SessionAir(project).placed_word_spans()) == [(0.1, 0.2, "peer")]
-    assert _render(project, tmp_path)[[4800, 7200, 9599]] == pytest.approx([0.25, 0.25, 0.25])
+    assert list(SessionAir(project).placed_word_spans()) == []
+    assert _render(project, tmp_path)[[2400, 7200, 12000]] == pytest.approx([0.25, 0.0, 0.25])
 
 
 def test_editorial_ignore_preserves_raw_room_calibration_frames(tmp_path):
