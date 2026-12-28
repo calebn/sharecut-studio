@@ -28,13 +28,15 @@ export type RemovedSendPhase =
   /**
    * The host removed this guest and takes nothing more from this page.
    * `takes` says where this device's audio or unsent video is, null when
-   * neither was found; `audio` that it holds audio.
+   * neither was found; `audio` that it holds audio; `unreadable` that its
+   * storage could not be read, so what it holds is not known.
    */
   | {
       kind: "closed";
       refused: boolean;
       takes: RecordedTakes | null;
       audio: boolean;
+      unreadable: boolean;
     };
 
 export type RemovedSend = {
@@ -55,15 +57,29 @@ export function removedSendAtRisk(
   audioCopySaved: boolean,
 ): boolean {
   if (phase.kind === "sending") return true;
-  return phase.kind === "unsent" && (phase.videoUnsent || !audioCopySaved);
+  return (
+    phase.kind === "unsent" &&
+    (phase.videoUnsent || (phase.audio && !audioCopySaved))
+  );
 }
 
 /** Where this participant's audio or unsent video is on this device. */
 async function takesOnDevice(
   sink: ByteSink,
   participantId: string,
-): Promise<{ takes: RecordedTakes | null; audio: boolean }> {
-  const files = await scanAllOriginKeepers(sink).catch(() => []);
+): Promise<{
+  takes: RecordedTakes | null;
+  audio: boolean;
+  unreadable: boolean;
+}> {
+  let unreadable = false;
+  const unread = <T>(nothing: T) => {
+    unreadable = true;
+    return nothing;
+  };
+  const files = await scanAllOriginKeepers(sink).catch(() =>
+    unread<Awaited<ReturnType<typeof scanAllOriginKeepers>>>([]),
+  );
   const audio = files
     .filter((file) => file.participantId === participantId)
     .map(({ sessionId, takeIndex }) => ({ sessionId, takeIndex }));
@@ -78,7 +94,7 @@ async function takesOnDevice(
           })
         : null,
     )
-    .catch(() => null);
+    .catch(() => unread(null));
   const found = video ? [...audio, video] : audio;
   const sessionId = found.at(-1)?.sessionId;
   const takes = found.filter((entry) => entry.sessionId === sessionId);
@@ -90,6 +106,7 @@ async function takesOnDevice(
         }
       : null,
     audio: audio.length > 0,
+    unreadable,
   };
 }
 
@@ -138,6 +155,7 @@ export function useRemovedSend({
     let timer: number | undefined;
     let running = false;
     let hasVideo = false;
+    let hasAudio = false;
     let grantEnded = false;
     const transport = guestRecordUploadTransport(
       token,
@@ -168,17 +186,29 @@ export function useRemovedSend({
           participantId: seat.participantId,
           signal: abort.signal,
           watch: {
-            onFiles: ({ hasVideo: withVideo, ...next }) => {
+            onFiles: ({
+              hasVideo: withVideo,
+              hasAudio: withAudio,
+              ...next
+            }) => {
               if (abort.signal.aborted || grantEnded) return;
               hasVideo ||= withVideo;
+              hasAudio ||= withAudio;
               setFound(next);
               setPhase((current) => {
                 if (current.kind === "none") {
                   return { kind: "sending", percent: 0 };
                 }
-                return current.kind === "unsent" && withVideo
-                  ? { ...current, videoUnsent: true }
-                  : current;
+                if (current.kind !== "unsent") return current;
+                const next = {
+                  ...current,
+                  videoUnsent: current.videoUnsent || withVideo,
+                  audio: current.audio || withAudio,
+                };
+                return next.videoUnsent === current.videoUnsent &&
+                  next.audio === current.audio
+                  ? current
+                  : next;
               });
             },
             onProgress: (sent, total) => {
@@ -218,7 +248,12 @@ export function useRemovedSend({
         }
         setPhase((current) =>
           current.kind === "sending"
-            ? { kind: "unsent", videoUnsent: hasVideo, videoHeld: NO_PARTS }
+            ? {
+                kind: "unsent",
+                videoUnsent: hasVideo,
+                videoHeld: NO_PARTS,
+                audio: hasAudio,
+              }
             : current,
         );
         again(RETRY_MS);

@@ -842,6 +842,7 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
           refused: true,
           takes: null,
           audio: false,
+          unreadable: false,
         },
       };
       // The video send reports while the room is up, then the guest is removed.
@@ -876,6 +877,7 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
         refused: true,
         takes: null,
         audio: false,
+        unreadable: false,
       },
     });
 
@@ -896,6 +898,7 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
         kind: "unsent",
         videoUnsent: false,
         videoHeld: new Set(["0:0"]),
+        audio: true,
       },
     });
 

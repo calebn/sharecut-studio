@@ -3592,7 +3592,12 @@ else. The server decides this; it needs the saved lease, the same link and the c
 - **What a turned-away page says.** Its cover is headed **{Host's name} removed you** (**The
   host removed you** when the host has no name of their own, and on the dead-link cover), offers
   what this browser still holds, and does not ask for a recovery link, which the host can't make
-  for a removed person (`closedSendCover` in `guestDeviceCovers.ts`).
+  for a removed person (`closedSendCover` in `guestDeviceCovers.ts`). **Save my recording** saves
+  audio only, so it shows only while this browser holds audio of theirs (`audio` on the send's
+  `closed` and `unsent` phases). With only video left, the cover points to the copies listed
+  below it, and unless the host refused them says to send the files to the host; an unsent
+  video-only cover keeps **Try saving again**. When this browser's storage could not be read
+  (`unreadable`), the cover says so rather than showing the title alone.
 - **After the link ends** (End room, a new room, or revoked), the page keeps a removal the room
   told it, and a refusal it heard, in this browser beside the saved lease. Where the link still
   reaches Studio, the dead-link cover uses them (`GuestBootFailureCover`); a browser that never

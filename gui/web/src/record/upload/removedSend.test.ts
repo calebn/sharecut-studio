@@ -403,6 +403,7 @@ describe("a removed guest's video beside the audio", () => {
       sessionId: SESSION,
       lastTakeIndex: 0,
       hasVideo: true,
+      hasAudio: false,
     });
     expect(watch.onProgress).toHaveBeenLastCalledWith(100, 100);
   });
@@ -461,7 +462,15 @@ describe("a removed guest's video beside the audio", () => {
     expect(await run(sink, host(), video).result).toMatchObject({
       kind: "unsent",
       videoUnsent: true,
+      audio: true,
     });
+  });
+
+  it("says this device holds no audio when only its video is unsent", async () => {
+    expect(
+      await run(new MemorySink(), host(), deviceVideo(oneSegment, false))
+        .result,
+    ).toMatchObject({ kind: "unsent", videoUnsent: true, audio: false });
   });
 
   it("says the video is not what is missing when only audio is", async () => {
@@ -529,7 +538,14 @@ describe("a video segment another holder has locked", () => {
 
     await vi.waitFor(() => expect(puts).toHaveLength(1));
     expect(watch.onFiles.mock.calls).toEqual([
-      [{ sessionId: SESSION, lastTakeIndex: 0, hasVideo: false }],
+      [
+        {
+          sessionId: SESSION,
+          lastTakeIndex: 0,
+          hasVideo: false,
+          hasAudio: true,
+        },
+      ],
     ]);
     h.release();
 
@@ -538,6 +554,7 @@ describe("a video segment another holder has locked", () => {
       sessionId: SESSION,
       lastTakeIndex: 0,
       hasVideo: true,
+      hasAudio: true,
     });
     expect(watch.onProgress).toHaveBeenLastCalledWith(
       second + h.bytes,

@@ -146,8 +146,11 @@ export type RemovedSendResult =
   | { kind: "none" }
   /** `videoCutShort`: the end of the video before the removal stayed behind. */
   | ({ kind: "saved"; videoCutShort: boolean } & VideoOutcome)
-  /** Something here did not reach the host and will not by itself. */
-  | ({ kind: "unsent"; videoUnsent: boolean } & VideoOutcome)
+  /**
+   * Something here did not reach the host and will not by itself. `audio`:
+   * this device holds audio of theirs, so a saved copy has something in it.
+   */
+  | ({ kind: "unsent"; videoUnsent: boolean; audio: boolean } & VideoOutcome)
   /** Everything was sent; the host has not confirmed every file yet. */
   | { kind: "pending" };
 
@@ -160,6 +163,7 @@ export type RemovedSendWatch = {
     sessionId: string;
     lastTakeIndex: number;
     hasVideo: boolean;
+    hasAudio: boolean;
   }) => void;
   onProgress: (sentBytes: number, totalBytes: number) => void;
 };
@@ -200,6 +204,7 @@ export async function sendRemovedRecording(args: {
       sessionId,
       lastTakeIndex: scan.maxTakeIndex,
       hasVideo: false,
+      hasAudio: true,
     });
   }
   const plan = planRemovedSend(
@@ -218,6 +223,7 @@ export async function sendRemovedRecording(args: {
         sessionId,
         lastTakeIndex: Math.max(scan.maxTakeIndex, found.lastTakeIndex),
         hasVideo: true,
+        hasAudio: onDevice,
       });
     }
     return found;
@@ -296,6 +302,7 @@ export async function sendRemovedRecording(args: {
     kind: "unsent",
     videoUnsent: videoUnsent > 0,
     videoHeld,
+    audio: onDevice,
   });
 
   if (sent.length > 0) {

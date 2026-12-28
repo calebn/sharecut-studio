@@ -764,6 +764,7 @@ describe("guestCovers", () => {
         kind: "unsent",
         videoUnsent: false,
         videoHeld: new Set(),
+        audio: true,
       });
       expect(cover).toMatchObject({
         title: "Your recording didn't finish saving",
@@ -773,6 +774,83 @@ describe("guestCovers", () => {
       cover?.secondary?.onClick();
       expect(retry).toHaveBeenCalledOnce();
     });
+
+    it("offers no audio download when only video is left on the device", () => {
+      const cover = coverFor(
+        {
+          kind: "unsent",
+          videoUnsent: true,
+          videoHeld: new Set(),
+          audio: false,
+        },
+        { host: "Hana" },
+      );
+      expect(cover).toMatchObject({
+        title: "Your recording didn't finish saving",
+        children:
+          "Your video is safe on this device. Save a copy of each part below and send the files to Hana.",
+        secondary: { label: "Try saving again" },
+      });
+      expect(cover?.primary).toBeUndefined();
+    });
+
+    const closed = (
+      over: Partial<Extract<RemovedSend["phase"], { kind: "closed" }>> = {},
+    ) =>
+      coverFor(
+        {
+          kind: "closed",
+          refused: false,
+          takes: { sessionId: "s1", lastTakeIndex: 0 },
+          audio: false,
+          unreadable: false,
+          ...over,
+        },
+        { host: "Hana" },
+      );
+
+    it.each([
+      [
+        "may still want it",
+        false,
+        "This page can't send anything more from you. Your video stays in this browser. If Hana doesn't have it, save a copy of each part below and send the files to them.",
+      ],
+      [
+        "refused it",
+        true,
+        "Hana isn't accepting more recordings from you. Your video stays in this browser. You can save a copy of each part below.",
+      ],
+    ])(
+      "points a removed guest with only video to its copies when the host %s",
+      (_how, refused, children) => {
+        const cover = closed({ refused });
+        expect(cover).toMatchObject({ title: "Hana removed you", children });
+        expect(cover?.primary).toBeUndefined();
+      },
+    );
+
+    it("keeps Save my recording for a removed guest whose device holds audio", () => {
+      expect(closed({ audio: true })).toMatchObject({
+        children:
+          "This page can't send anything more from you. Your copy stays in this browser. If Hana doesn't have it, save it and send it to them.",
+        primary: { label: "Save my recording" },
+      });
+    });
+
+    it.each([
+      [false, "Browser storage couldn't be read on this device."],
+      [
+        true,
+        "Hana isn't accepting more recordings from you. Browser storage couldn't be read on this device.",
+      ],
+    ])(
+      "says a removed guest's storage could not be read (refused %s)",
+      (refused, children) => {
+        expect(
+          closed({ refused, takes: null, unreadable: true }),
+        ).toMatchObject({ title: "Hana removed you", children });
+      },
+    );
 
     it("keeps today's cover with nothing to send, and while capture settles", () => {
       expect(coverFor({ kind: "none" })).toMatchObject({

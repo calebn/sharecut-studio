@@ -601,7 +601,12 @@ flowchart TD
    a Pause or a Stop goes whole), and the page then reads "Saved to project,
    except the end of your video, which is still on this device. You can close
    this page." with the copies to save. The server accepts only what was recorded
-   before the removal, and the files on the device are never changed. While the
+   before the removal, and the files on the device are never changed. **Save my
+   recording** saves audio, so a removed guest whose device holds only video is
+   not offered it: the page says their video is on this device and to save a
+   copy of each part below and send the files to the host (only save them, once
+   the host refused them). Where browser storage can't be read, the page says
+   so. While the
    send runs or something is unsent, closing the page asks first. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
