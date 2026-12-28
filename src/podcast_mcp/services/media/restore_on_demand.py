@@ -70,6 +70,10 @@ _LOCK_POLL_SEC = 0.25
 _guard = threading.Lock()
 _failed: dict[Path, SourceReleasedError] = {}
 _cancelled: set[Path] = set()
+# How many host cancels each project has had, and that count when a request last asked for a
+# fetch job: a cancel after the request answers it, even one before the job takes the lock.
+_host_cancels: dict[Path, int] = {}
+_asked_after: dict[Path, int] = {}
 # The guests (share authors) who cancelled a fetch of each project with a job of their own.
 _cancelled_by_guest: dict[Path, set[str]] = {}
 _guest_job: ContextVar[str | None] = ContextVar("guest_job", default=None)
@@ -156,11 +160,11 @@ def _locked(
 ) -> Iterator[None]:
     """Hold the restore lock.
 
-    A *fetch_job* that waited for it stops when the host cancelled a fetch of this project
-    meanwhile: the request that started it came before that cancel, which answers it.
+    A *fetch_job* stops once it has the lock when the host cancelled a fetch of this project
+    after the last request that asked for one: that cancel answers the request.
     """
     with _guard:
-        cancelled_before = ws.path in _cancelled
+        asked_after = _asked_after.get(ws.path, _host_cancels.get(ws.path, 0))
     while True:
         raise_if_cancel_requested(cancel_check)
         lock = restore_lock(ws.project, timeout=_LOCK_POLL_SEC)
@@ -171,9 +175,10 @@ def _locked(
         break
     try:
         with _guard:
-            cancelled = ws.path in _cancelled
-        if fetch_job and cancelled and not cancelled_before:
-            raise CancelledProgress("cancelled while it waited")
+            asked_after = _asked_after.get(ws.path, asked_after)
+            cancelled = ws.path in _cancelled and _host_cancels.get(ws.path, 0) > asked_after
+        if fetch_job and cancelled:
+            raise CancelledProgress("cancelled after it was asked for")
         yield
     finally:
         lock.__exit__(None, None, None)
@@ -229,8 +234,14 @@ def run_restore_job(
         raise
     except CancelledProgress:
         with _guard:
-            _cancelled.add(ws.path)
+            _note_host_cancel(ws.path)
         raise
+
+
+def _note_host_cancel(project_file: Path) -> None:
+    """Record a host cancel of *project_file*'s fetch; the caller holds ``_guard``."""
+    _cancelled.add(project_file)
+    _host_cancels[project_file] = _host_cancels.get(project_file, 0) + 1
 
 
 def _forget_link_cancel(project_file: Path, share: str) -> None:
@@ -265,6 +276,7 @@ def _request_restore(
             _forget_link_cancel(project_file, share)
         elif share in _cancelled_by_guest.get(project_file, ()):
             raise _failure("cancelled")
+        _asked_after[project_file] = _host_cancels.get(project_file, 0)
     raise SourceRestoringError(
         "Your originals are being fetched back from your bucket. Try again in a moment.",
         job_id=shared_job_manager().start_restore(project_file),
@@ -319,7 +331,7 @@ def restore_freed(
     except CancelledProgress:
         with _guard:
             if share is None:
-                _cancelled.add(ws.path)
+                _note_host_cancel(ws.path)
             else:
                 _cancelled_by_guest.setdefault(ws.path, set()).add(share)
         raise
