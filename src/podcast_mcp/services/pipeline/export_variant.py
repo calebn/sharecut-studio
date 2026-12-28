@@ -41,6 +41,7 @@ from podcast_mcp.export.audio import (
     resolve_export_formats,
 )
 from podcast_mcp.export.held_audio import records_premix_audio
+from podcast_mcp.feed.audio_tags import audio_tags
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.services.pipeline.service_results import VariantJobResult
 from podcast_mcp.util.atomic_json import write_json_atomic
@@ -551,7 +552,7 @@ def _request(
 ) -> _VariantRequest:
     settings = resolve_named_settings(target, defaults, formats)
     master_target, limits, resolved = settings.master_target, settings.limits, settings.formats
-    metadata = (("album", project.name), ("title", project.name))
+    metadata = tuple(sorted(audio_tags(project).items()))
     identity_value = {
         "source": source.digest,
         "master_target": asdict(master_target),
