@@ -2,7 +2,7 @@
 
 Keeps ``pipeline/steps.py::mix_with_music`` thin and isolates the pure/audio math:
 - Dialogue loudness reference (energy mean of audible dialogue stems + output gain).
-- Track-relative acoustic speech-span fallback when a dialogue track has no transcript words.
+- Track-relative acoustic speech-span fallback where a dialogue recording has no transcript.
 - Idempotent source-media loudness staging of music/intro/outro tracks to ``mix.music_under_vo_db``
   and ``mix.duck_db`` (preserving ``track.fader_db`` for user trim).
 - Envelope composition combining proportional whole-stem fades (``mix:fade:``) with automatic
@@ -35,6 +35,7 @@ from podcast_mcp.engines.ducking import (
     dialogue_activity,
     parse_lowered,
     plan_envelope,
+    unread_ranges,
 )
 from podcast_mcp.engines.envelope_fades import merge_fades
 from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, is_pristine
@@ -58,6 +59,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
+from podcast_mcp.util.intervals import intersect_intervals
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.tracks import stem_path, track_audio_path
@@ -254,14 +256,22 @@ def _runs_from_mask(active: np.ndarray, frame_sec: float) -> list[tuple[float, f
 def detect_dialogue_speech_spans(
     project: EpisodeProject, rendered: Mapping[str, Any]
 ) -> DialogueActivity:
-    """Return active dialogue speech spans (transcript words first, acoustic WAV fallback)."""
+    """Return active dialogue speech spans.
+
+    They are those of the transcript's words, and those heard in the stem where a recording has
+    no transcript, or everywhere when no transcript has words.
+    """
     dialogue_tracks = _audible_dialogue_tracks(project, rendered)
     if not dialogue_tracks:
         return DialogueActivity([], False)
-    transcript_spans = dialogue_activity(project, [t.id for t in dialogue_tracks])
-    if transcript_spans:
-        return DialogueActivity(transcript_spans, False)
-    spans: list[tuple[float, float]] = []
+    spans = dialogue_activity(project, [t.id for t in dialogue_tracks])
+    if spans:
+        for track in dialogue_tracks:
+            if unread := unread_ranges(project, track.id):
+                # A stem without contrast is as likely room noise as speech, so it adds nothing.
+                heard, _continuous = detect_wav_speech_spans(Path(str(rendered[track.id])))
+                spans.extend(intersect_intervals(heard, unread))
+        return DialogueActivity(merge_timeline_ranges(sorted(spans)), False)
     continuous = False
     for track in dialogue_tracks:
         track_spans, is_continuous = detect_wav_speech_spans(Path(str(rendered[track.id])))

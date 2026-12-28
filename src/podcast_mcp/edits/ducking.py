@@ -17,6 +17,7 @@ from podcast_mcp.engines.ducking import (
     EnvPoint,
     dialogue_activity,
     dialogue_sources,
+    lane_transcripts,
     plan_envelope,
     plan_token,
 )
@@ -184,7 +185,7 @@ def plan_ducking(
     if not any(
         transcript.words
         for track_id in sources
-        for _, transcript in project.selected_source_transcripts(track_id)
+        for _, transcript in lane_transcripts(project, track_id)
     ):
         raise CodedValueError(
             "No dialogue transcript to read speech from, so there is nothing to duck under. "
