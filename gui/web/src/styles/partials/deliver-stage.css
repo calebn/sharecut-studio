@@ -288,7 +288,7 @@
   color: var(--color-accent-text);
 }
 
-.dv-file-row[data-kind="part"] .dv-file-name,
+.dv-file-row .dv-file-name,
 .dv-file-row[data-kind="part"] .dv-file-stale {
   white-space: normal;
   overflow-wrap: anywhere;

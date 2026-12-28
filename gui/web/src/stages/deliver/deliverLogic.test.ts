@@ -827,6 +827,13 @@ describe("round three of the audit", () => {
     expect(exportBlocker(SETTINGS)).toBeUndefined();
   });
 
+  it("asks for audio when the episode has none", () => {
+    expect(exportBlocker(SETTINGS, undefined, {}, 0)).toBe(
+      "Import audio first.",
+    );
+    expect(exportBlocker(SETTINGS, undefined, {}, 1)).toBeUndefined();
+  });
+
   it("names the model that is missing, not always transcription", () => {
     const needs = {
       phase: "needs-model",

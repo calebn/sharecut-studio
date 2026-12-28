@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
+import type { DeliverExportStatus } from "../../api";
 import { expectNoA11yViolations } from "../../test/a11y";
 import {
   DONE,
@@ -74,6 +75,7 @@ const renderAfter = (
     onStarted?: () => void;
     pendingCuts?: number;
     folder?: string | null;
+    currency?: DeliverExportStatus["currency"];
   } = {},
 ) =>
   render(
@@ -88,6 +90,15 @@ const renderAfter = (
         folder: extra.folder,
       }}
       pendingCuts={extra.pendingCuts}
+      exportStatus={
+        extra.currency
+          ? {
+              exporting: false,
+              marker_only_exporting: false,
+              currency: extra.currency,
+            }
+          : null
+      }
       hasTranscriptSection={false}
       onSettings={() => {}}
       onExport={() => {}}
@@ -105,6 +116,31 @@ it("makes Reveal in folder the primary after an export and keeps Export as a qui
   expect(onReveal).toHaveBeenCalledTimes(1);
   expect(onReveal.mock.calls[0]?.[0]).toMatchObject({ kind: "audio" });
 });
+
+it.each([
+  { access: "download", role: "link", name: /^Download all/ },
+  { access: "reveal", role: "button", name: "Reveal in folder" },
+] as const)(
+  "offers $access after a reload while the export is current",
+  ({ access, role, name }) => {
+    renderAfter(NEVER, access, { currency: "current" });
+    expect(screen.getByRole(role, { name })).toHaveClass("primary");
+    expect(
+      screen.getByRole("button", { name: "Export again" }),
+    ).not.toHaveClass("primary");
+  },
+);
+
+it.each(["edited", "needs_redoing", "unrecorded", "none"] as const)(
+  "offers no download after a reload while the export is %s",
+  (currency) => {
+    renderAfter(NEVER, "download", { currency });
+    expect(screen.queryByRole("link", { name: /^Download all/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Export" })).toHaveClass(
+      "primary",
+    );
+  },
+);
 
 it("keeps the file primary while an export runs again", () => {
   renderAfter(RUNNING, "reveal");

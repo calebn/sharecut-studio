@@ -35,7 +35,7 @@ import {
   hasOpenOverlay,
 } from "./deliverBenchHeading";
 import { DeliverBenchStatus } from "./deliverBenchStatus";
-import { afterExportOf } from "./deliverFiles";
+import { afterExportOf, exportStands } from "./deliverFiles";
 import {
   currentExportState,
   exportBlocker,
@@ -573,6 +573,7 @@ export function DeliverStage({
     />
   ) : null;
   const pendingCuts = facts.suggestions.total - facts.suggestions.decided;
+  const runningPart = exportScope?.current === "part";
   const episode = {
     settings,
     total,
@@ -584,7 +585,7 @@ export function DeliverStage({
     namedFiles,
     pendingCuts,
     state: sharedState,
-    runningPart: exportScope?.current === "part",
+    runningPart,
     hasTranscriptSection: Boolean(transcript),
     manifest: episodeManifestOf({
       part: settings.part,
@@ -614,8 +615,7 @@ export function DeliverStage({
   );
   const after = afterExportOf(
     isPart || namedFiles ? undefined : files,
-    shownState.phase === "done" ||
-      (shownState.phase === "running" && exportScope?.current !== "part"),
+    exportStands(shownState, exportStatus?.currency, runningPart),
   );
   const clearTransient = () => {
     notices.dropCarried();

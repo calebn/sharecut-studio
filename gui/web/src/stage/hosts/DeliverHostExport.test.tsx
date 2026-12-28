@@ -553,6 +553,10 @@ describe("Export on the Deliver stage", () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
+  const neverExported = () => {
+    server.exportStatus = { ...server.exportStatus, currency: "none" };
+  };
+
   it("lists the files the folder holds after an export, as downloads in a browser", async () => {
     server.files = [
       {
@@ -578,6 +582,7 @@ describe("Export on the Deliver stage", () => {
       bytes: 55_000_200,
       ticket: "archive-ticket",
     };
+    neverExported();
     render(<Host />);
     await pressExport();
     await act(async () => server.settle(EXPORT_FINISHED));
@@ -605,6 +610,7 @@ describe("Export on the Deliver stage", () => {
   });
 
   const exportedEpisode = async (tauri: boolean) => {
+    neverExported();
     desktop.tauri = tauri;
     server.folder = "Field Notes/export";
     server.files = [

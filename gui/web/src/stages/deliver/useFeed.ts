@@ -196,6 +196,7 @@ export function useFeed(
     problem,
     act,
     refresh: useCallback(() => {
+      setProblem(null);
       setLoad((now) => (now === "error" ? "loading" : now));
       void read(true);
     }, [read]),

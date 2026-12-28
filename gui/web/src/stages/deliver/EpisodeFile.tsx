@@ -21,6 +21,7 @@ import { DeliverSection } from "./DeliverSection";
 import {
   afterExportOf,
   type DeliverFiles,
+  exportStands,
   filesOfKinds,
   type NamedExportFiles,
 } from "./deliverFiles";
@@ -597,7 +598,7 @@ export function EpisodeFile({
           blocker={blocker}
           after={afterExportOf(
             part || namedFiles ? undefined : files,
-            exportState.phase === "done" || (running && !runningPart),
+            exportStands(exportState, exportStatus?.currency, runningPart),
           )}
           onExport={onExport}
         />
