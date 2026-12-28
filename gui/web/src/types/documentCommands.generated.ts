@@ -1323,7 +1323,7 @@ export interface SetCameraFollowsPayload {
 export interface SetCameraFramingPayload {
   /** The camera to frame. */
   camera_id: string;
-  /** The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole they show all of the picture instead, black beside it. */
+  /** The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole true they show all of the picture instead, black beside it, and with whole false they fill the frame again. What such a box leaves out of the crop stays. */
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;
@@ -1486,7 +1486,7 @@ export interface SetShotFramingPayload {
   shot_id: string;
   /** The camera the crop is for. Once the shot shows another one, the crop is refused (shot_not_found). Without it the crop goes to the camera the shot shows. */
   camera_id?: string | null;
-  /** The crop for its aspect; the shot's other aspects keep theirs. With whole it shows all of the picture instead, black beside it. The shot becomes pinned. */
+  /** The crop for its aspect; the shot's other aspects keep theirs. With whole true it shows all of the picture instead, black beside it, and with whole false it fills the frame again. What such a box leaves out of the crop stays. The shot becomes pinned. */
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;

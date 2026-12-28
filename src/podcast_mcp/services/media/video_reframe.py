@@ -194,7 +194,7 @@ def apply_camera_framing(
         keep_newer_crop(camera.crop_for(instead_of.aspect), instead_of)
     framing = {k: v for k, v in (camera.framing or {}).items() if k != clear}
     if box is not None:
-        framing[box.aspect] = box
+        framing[box.aspect] = box.over(camera.crop_for(box.aspect))
     changed = (camera.framing or {}) != framing
     camera.framing = framing or None
     return changed

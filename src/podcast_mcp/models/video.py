@@ -98,6 +98,18 @@ class FrameBox(SparseModel):
     #: Shows all of the picture. The crop stays beside it, for when it is to fill the frame again.
     whole: bool = False
 
+    def over(self, shown: FrameBox | None) -> FrameBox:
+        """This box as a change of the one that is *shown*.
+
+        One that says whether all of the picture shows is about that, so what it leaves out of
+        the crop stays as it was. Any other is a crop of its own.
+        """
+        given = self.model_fields_set
+        if shown is None or "whole" not in given:
+            return self
+        kept = {k: getattr(shown, k) for k in ("cx", "cy", "zoom") if k not in given}
+        return self.model_copy(update=kept)
+
 
 _CENTER_FROM: dict[str, tuple[Aspect, ...]] = {
     "16:9": ("1:1", "9:16"),

@@ -539,13 +539,13 @@ def apply_shot_framing(
         raise _refuse(
             "That shot shows another camera now, so this crop isn't for it.", code="shot_not_found"
         )
+    camera = next((c for c in project.timeline.cameras if c.id == shot.cam), None)
     if instead_of is not None:
-        camera = next((c for c in project.timeline.cameras if c.id == shot.cam), None)
         keep_newer_crop(resolve_frame_box(shot.framing, instead_of.aspect, camera), instead_of)
     before = shot.model_dump_json()
     framing = {k: v for k, v in (shot.framing or {}).items() if k != clear}
     if box is not None:
-        framing[box.aspect] = box
+        framing[box.aspect] = box.over(resolve_frame_box(shot.framing, box.aspect, camera))
         if shot.source != "pinned":
             shot.source, shot.reason = "pinned", _layout_reason(shot.also)
     shot.framing = framing or None

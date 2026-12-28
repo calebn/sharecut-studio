@@ -21179,7 +21179,7 @@
                 "type": "null"
               }
             ],
-            "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole they show all of the picture instead, black beside it."
+            "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole true they show all of the picture instead, black beside it, and with whole false they fill the frame again. What such a box leaves out of the crop stays."
           },
           "instead_of": {
             "anyOf": [
@@ -24163,7 +24163,7 @@
                 "type": "null"
               }
             ],
-            "description": "The crop for its aspect; the shot's other aspects keep theirs. With whole it shows all of the picture instead, black beside it. The shot becomes pinned."
+            "description": "The crop for its aspect; the shot's other aspects keep theirs. With whole true it shows all of the picture instead, black beside it, and with whole false it fills the frame again. What such a box leaves out of the crop stays. The shot becomes pinned."
           },
           "instead_of": {
             "anyOf": [

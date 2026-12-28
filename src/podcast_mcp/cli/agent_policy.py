@@ -116,9 +116,9 @@ GATED = (
     | _ops(
         "video",
         "captions colors font framing.auto framing.camera framing.shot outputs "
-        "overlay.add overlay.move overlay.remove overlay.text overlay.trim overlay.update "
-        "program.angle program.follow program.mode program.params program.pin program.review "
-        "program.unpin program.wide",
+        "overlay.add overlay.fit overlay.move overlay.remove overlay.text overlay.trim "
+        "overlay.update program.angle program.follow program.mode program.params program.pin "
+        "program.review program.unpin program.wide",
     )
 )
 
