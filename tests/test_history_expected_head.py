@@ -13,6 +13,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EditDecision, EditDecisionType, HistoryEntry
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectHistory
 from podcast_mcp.project.history.manager import StaleHistoryError
 from podcast_mcp.project.store import HISTORY_ENTRY_LIMIT, history_index_path, history_snapshot_path
@@ -467,7 +468,9 @@ def test_a_document_history_move_without_the_head_it_saw_is_refused(
 
 
 def _editor_share(published_share) -> str:
-    return published_share(capabilities=capabilities_for_role("editor"))[2]["token"]
+    # The host's link: one made as the assistant (``mcp_acts_as_host``) is limited.
+    with acting_as(HOST_PERSON):
+        return published_share(capabilities=capabilities_for_role("editor"))[2]["token"]
 
 
 def _guest_undo(client: TestClient, token: str, payload: dict, seq: int = 1):

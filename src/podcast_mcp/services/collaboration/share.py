@@ -160,7 +160,7 @@ class ShareService(ShareRecordMint):
             served_version_id=self._served_version_id,
             rows=list_shares(self.ws.project),
         )
-        return cast("Sequence[_sr.PresentedShare]", [hide_person_link(row) for row in presented])
+        return [hide_person_link(row) for row in presented]
 
     def _invite_closed(self, row: dict[str, Any]) -> bool:
         from podcast_mcp.services.record import RecordSessionService

@@ -9,12 +9,11 @@ An assistant is also not handed the address of a link a person made (``hide_pers
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
-
-from starlette.routing import compile_path
+from typing import Any, TypeVar, cast
 
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.services.collaboration.share_access import workspace_from_share_row
@@ -124,7 +123,9 @@ READ_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-_ROUTES = tuple((a.method, compile_path(a.path)[0], a.rule) for a in ACTIONS)
+_ROUTES = tuple(
+    (a.method, re.compile(re.sub(r"\{[^}]+\}", "[^/]+", a.path)), a.rule) for a in ACTIONS
+)
 _TOOL_RULES: Mapping[str, Rule] = {a.tool: a.rule for a in ACTIONS if a.tool}
 
 
@@ -132,7 +133,7 @@ def rule_for_request(method: str, path: str) -> Rule:
     if method in _READ_METHODS:
         return Rule.RUNS
     for row_method, pattern, rule in _ROUTES:
-        if method == row_method and pattern.match(path):
+        if method == row_method and pattern.fullmatch(path):
             return rule
     return Rule.NEVER
 
@@ -157,9 +158,12 @@ def refuse_on_assistant_link(row: Mapping[str, Any] | None, rule: Rule) -> None:
         raise assistant_link_refusal()
 
 
-def hide_person_link(row: Mapping[str, Any]) -> dict[str, Any]:
+_Row = TypeVar("_Row", bound=Mapping[str, Any])
+
+
+def hide_person_link(row: _Row) -> _Row:
     """``row`` as its caller may see it: an assistant gets no address for a person's link."""
     if row.get("minted_by") or not isinstance(peek_actor(), HostAgent):
-        return dict(row)
+        return row
     kept = {key: value for key, value in row.items() if key not in _ADDRESS_KEYS}
-    return {**kept, "link_hidden": LINK_HIDDEN}
+    return cast("_Row", {**kept, "link_hidden": LINK_HIDDEN})

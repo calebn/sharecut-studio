@@ -10,10 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.history import HistoryEntry
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -57,10 +59,12 @@ def shared_project(minimal_project: Path, sample_wav: Path) -> ProjectWorkspace:
 
 def editor_share(ws: ProjectWorkspace, *, mcp: bool = False) -> tuple[str, str]:
     version = ReviewService(ws).publish(label="author")
-    share = ShareService(ws).create(
-        review_version_id=version["id"],
-        capabilities=capabilities_for_role("editor", with_mcp=mcp),
-    )
+    # The host's link: one made as the assistant (``mcp_acts_as_host``) is limited.
+    with acting_as(HOST_PERSON):
+        share = ShareService(ws).create(
+            review_version_id=version["id"],
+            capabilities=capabilities_for_role("editor", with_mcp=mcp),
+        )
     token = share["token"]
     return token, share_author(lookup_share(token))
 

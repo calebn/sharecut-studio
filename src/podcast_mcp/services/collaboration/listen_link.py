@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from typing_extensions import TypedDict
 
@@ -631,7 +631,7 @@ def create_listen_link(
 
     def existing(row: ShareRegistryRow) -> PresentedShare:
         presented = _present_listen_row(ws, row, public_base_url=public_base_url)
-        return cast(PresentedShare, hide_person_link(presented))
+        return hide_person_link(presented)
 
     if (live := _live_listen_row(ws.project)) is not None:
         return existing(live)
