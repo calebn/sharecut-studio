@@ -44,6 +44,7 @@ from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.models.clip_timing import ClipTiming
+from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import resolve_progress_task
 
@@ -77,8 +78,12 @@ def _open_db(profile: LevelProfile) -> float:
     return max(PEER_OPEN_DB, min(room_db, -QUIET_UNDER_VOICE_DB))
 
 
-def _recording(path: Path) -> tuple[bleed_lag_session.Recording, LevelProfile]:
-    samples = load_mono_full(path, sample_rate=LATENCY_RATE)
+def _recording(path: Path) -> tuple[bleed_lag_session.Recording, LevelProfile] | None:
+    """The file's envelope and waveform; None when it decodes to no samples."""
+    try:
+        samples = load_mono_full(path, sample_rate=LATENCY_RATE)
+    except NoAudioDecodedError:
+        return None
     profile = track_profile(samples, LATENCY_RATE)
     gain = np.float32(profile.voice_gain)
     level, peak = stream_level_and_peak_db(
@@ -131,7 +136,9 @@ def session_clock(
         )
         size = recordings[track_id].level.size
         spurts = bleed_lag_segments.talk_spurts(heard[:size], peak, _open_db(profile))
-        return bleed_lag_path.Blocks.of(*spurts, size)
+        found = bleed_lag_path.Blocks.of(*spurts, size)
+        # The two decodes can disagree about talk that barely clears the gate.
+        return found if found.count else recordings[track_id].blocks
 
     usual = pick_reference_track(tracks)
     with resolve_progress_task("align_tracks", "Aligning conversation", prefer_parent=True) as prog:
@@ -143,9 +150,9 @@ def session_clock(
                 if path is None:
                     return None
                 prog.message(f"Reading {track.id}'s recording…")
-                recording, profile = _recording(path)
-                if recording.blocks.count:
-                    recordings[track.id], files[track.id] = recording, (path, profile)
+                read = _recording(path)
+                if read and read[0].blocks.count:
+                    recordings[track.id], files[track.id] = read[0], (path, read[1])
             if usual.id not in recordings:
                 return None
             found = bleed_lag_session.solve_session(
