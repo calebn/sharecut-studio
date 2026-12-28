@@ -1240,6 +1240,22 @@ def test_shorten_word_gaps_merges_overlapping_ranges() -> None:
     assert summary["operation"] == "shorten_word_gaps"
 
 
+def test_fill_with_room_tone_leaves_a_longer_clip_under_a_short_one_alone() -> None:
+    p = _two_track_project()
+    p.clips = [
+        Clip(id=name, track_id="host", source_start=start, source_end=end, timeline_start=start)
+        for name, start, end in (("long", 0.0, 5.0), ("over", 1.0, 2.0), ("last", 6.0, 7.0))
+    ]
+    with patch(
+        "podcast_mcp.engines.room_tone_synth.room_tone_span",
+        return_value=OwnQuietSample(Sample(5.0, 5.25, -70.0, None)),
+    ):
+        fill_with_room_tone(p, "host", defaults=load_defaults())
+    fills = [c for c in p.clips if c.id not in {"long", "over", "last"}]
+    assert min(c.timeline_start for c in fills) == pytest.approx(5.0)
+    assert max(c.timeline_end for c in fills) == pytest.approx(6.0)
+
+
 def test_fill_with_room_tone_single_clip() -> None:
     p = _two_track_project()
     summary = fill_with_room_tone(p, "host", defaults=load_defaults())
