@@ -59,11 +59,15 @@ CREATE INDEX IF NOT EXISTS pending_repins_workspace ON pending_repins (project_w
 
 
 def apply_listen_schema(connection: sqlite3.Connection) -> None:
-    """Apply additive column migrations (``participant_id``, ``deliver_listen``) and ``pending_repins``."""
+    """Apply additive column migrations (``participant_id``, ``deliver_listen``, ``minted_by``) and ``pending_repins``."""
     add_missing_columns(
         connection,
         "active_shares",
-        {"participant_id": "TEXT", "deliver_listen": "INTEGER NOT NULL DEFAULT 0"},
+        {
+            "participant_id": "TEXT",
+            "deliver_listen": "INTEGER NOT NULL DEFAULT 0",
+            "minted_by": "TEXT",
+        },
     )
     connection.executescript(_REPINS_SCHEMA)
 
@@ -259,8 +263,8 @@ def insert_active_share_row(
     conn.execute(
         "INSERT INTO active_shares (token, id, project_workspace, review_version_id,"
         " created_at, last_used_at, expires_at, capabilities, kind, role,"
-        " session_id, participant_id, deliver_listen, paused, paused_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " session_id, participant_id, deliver_listen, paused, paused_at, minted_by)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             token,
             None if row.get("id") is None else str(row.get("id")),
@@ -279,6 +283,7 @@ def insert_active_share_row(
             None
             if not row.get("paused") or row.get("paused_at") is None
             else str(row["paused_at"]),
+            row.get("minted_by"),
         ),
     )
 
@@ -309,6 +314,9 @@ def row_to_share_dict(row: sqlite3.Row, workspace: str, *, default_kind: str) ->
         out["participant_id"] = participant_id
     if row["deliver_listen"]:
         out["deliver_listen"] = True
+    # Only when set: an absent key cannot hide the sidecar's in ``lookup_share``'s merge.
+    if row["minted_by"]:
+        out["minted_by"] = row["minted_by"]
     paused_fields = pause_fields_from_row(row)
     if paused_fields:
         out["paused"] = bool(paused_fields.get("paused"))

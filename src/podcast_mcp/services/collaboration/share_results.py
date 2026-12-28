@@ -48,6 +48,7 @@ class ShareRegistryRow(TypedDict):
     deliver_listen: NotRequired[bool]
     paused: NotRequired[bool]
     paused_at: NotRequired[str | None]
+    minted_by: NotRequired[str]
 
 
 class ReviewActiveResult(TypedDict):
@@ -196,6 +197,8 @@ class PresentedShare(TypedDict):
     tracked: NotRequired[bool]
     older: NotRequired[bool]
     warnings: NotRequired[list[ShareWarning]]
+    minted_by: NotRequired[str]
+    link_hidden: NotRequired[str]
 
 
 class RecordRoomCreated(TypedDict):
