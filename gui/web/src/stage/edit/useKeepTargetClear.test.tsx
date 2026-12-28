@@ -176,6 +176,7 @@ describe("useKeepTargetClear", () => {
         <section class="sys-script"><div class="sys-script-header"></div>${extra}
           <div class="sys-script-body"><button data-selected></button></div></section>
         <div class="bottom-sheet-root"><div class="sys-inspector--phone" data-detent="${detent}"></div></div>`;
+      place(document.querySelector(".sys-script")!, 164, 456);
       place(document.querySelector(".sys-script-header")!, 164, 209);
       place(document.querySelector(".sys-script-body")!, 209, 458);
       place(document.querySelector("[data-selected]")!, 209, 237);
@@ -197,21 +198,22 @@ describe("useKeepTargetClear", () => {
       expect(script.hasAttribute("data-header-yields")).toBe(false);
     });
 
-    it.each([
-      ["at the dock", "dock", ""],
-      ["while Find is open", "half", '<div class="sys-edit-find"></div>'],
-      [
-        "while the header holds a status",
-        "half",
-        '<div class="sys-script-notice"><button></button></div>',
-      ],
-    ])("keeps the header %s", (_name, detent, extra) => {
-      const script = mount(detent, extra);
-      const notice = script.querySelector(".sys-script-notice");
-      if (notice) script.querySelector(".sys-script-header")!.append(notice);
+    it.each([["at the dock", "dock", ""]])(
+      "keeps the header %s",
+      (_name, detent) => {
+        const script = mount(detent);
+        const hook = renderHook(() => useKeepTargetClear(WORDS));
+        expect(script.hasAttribute("data-header-yields")).toBe(false);
+        expect(hook.result.current).toBe(false);
+      },
+    );
+
+    it("stays decided while Find pushes the body down, so CSS can hide the header after it", () => {
+      const script = mount("half", '<div class="sys-edit-find"></div>');
+      place(document.querySelector(".sys-script-body")!, 302, 551);
       const hook = renderHook(() => useKeepTargetClear(WORDS));
-      expect(script.hasAttribute("data-header-yields")).toBe(false);
-      expect(hook.result.current).toBe(false);
+      expect(script.hasAttribute("data-header-yields")).toBe(true);
+      expect(hook.result.current).toBe(true);
     });
 
     it("releases the header when the selected word is no longer drawn", () => {

@@ -522,3 +522,36 @@ test("852x269 at 150% text keeps the floor and the Script", async ({
     { px: 24 },
   );
 });
+
+for (const [size, px] of [
+  [{ width: 914, height: 412 }, 24],
+  [{ width: 844, height: 390 }, 16],
+  [{ width: 844, height: 390 }, 24],
+  [{ width: 932, height: 430 }, 24],
+] as const) {
+  test(`${size.width}x${size.height} at ${px}px text restores a hidden Script under the lanes`, async ({
+    page,
+  }) => {
+    await openShort(
+      page,
+      size,
+      async () => {
+        await expect(script(page)).toBeVisible();
+        const lane = await laneHeight(page);
+        await page.getByRole("button", { name: /^Tools/ }).click();
+        const toggle = page.getByRole("button", {
+          name: "Show or hide Script",
+        });
+        for (let i = 0; i < 2; i += 1) {
+          await toggle.click();
+          await expect(script(page)).toBeHidden();
+          await toggle.click();
+          await expect(script(page)).toBeVisible();
+          await expect(focusedWorkspace(page)).toHaveCount(0);
+          await expect.poll(() => laneHeight(page)).toBe(lane);
+        }
+      },
+      { px },
+    );
+  });
+}

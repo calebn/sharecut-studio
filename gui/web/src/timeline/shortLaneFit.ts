@@ -98,10 +98,14 @@ function laneSpacePx(
 }
 
 function scriptShownPx(stacked: HTMLElement, roomPx: number): number {
-  const script = stacked.querySelector(".edit-script");
-  const min = script
-    ? Number.parseFloat(getComputedStyle(script).minBlockSize)
-    : 0;
+  const mounted = stacked.querySelector(".edit-script");
+  const script = mounted ?? document.createElement("div");
+  if (!mounted) {
+    script.className = "edit-script";
+    stacked.append(script);
+  }
+  const min = Number.parseFloat(getComputedStyle(script).minBlockSize);
+  if (!mounted) script.remove();
   return min || roomPx / 2;
 }
 

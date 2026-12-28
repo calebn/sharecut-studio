@@ -41,12 +41,9 @@ function yieldScriptHeader(
   const script = scroller.closest(".sys-script");
   const header = script?.querySelector(":scope > .sys-script-header");
   if (!script || !header || panel.dataset.detent !== "half") return false;
-  if (script.querySelector(".sys-edit-find, .sys-script-notice > *")) {
-    return false;
-  }
-  const room = sheetTop - KEEP_CLEAR_PX - scroller.getBoundingClientRect().top;
+  const room = sheetTop - KEEP_CLEAR_PX - script.getBoundingClientRect().top;
   const need = word.getBoundingClientRect().height + gripReachPx();
-  if (room >= need || room + header.getBoundingClientRect().height < need) {
+  if (room < need || room - header.getBoundingClientRect().height >= need) {
     return false;
   }
   script.setAttribute(HEADER_YIELDS, "");
