@@ -405,7 +405,11 @@ _GOLDEN_HASH: dict[str, str] = {
 
 
 @pytest.mark.parametrize("name", list(_HASH_LAYOUTS))
-def test_hash_of_a_lane_without_that_layout_is_unchanged(tmp_path: Path, name: str) -> None:
+def test_hash_of_a_lane_without_that_layout_is_unchanged(
+    tmp_path: Path, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A later revision renders every lane again, whatever its layout.
+    monkeypatch.setattr(play_audit, "RENDER_SEMANTICS_REV", 30)
     payload = _hash_payload(_project(tmp_path, _HASH_LAYOUTS[name]()))
     assert all("join_after_hole" not in c for c in payload["clips"])
     assert _payload_sha(payload) == _GOLDEN_HASH[name]

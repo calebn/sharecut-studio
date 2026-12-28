@@ -365,7 +365,17 @@ its docstring).
 `MIX_SEMANTICS_REV` is part of `mix_render_hash` and composed-play cache keys.
 The completed-summary fix advanced it to revision 3. Revision 4 re-mixes premixes cached
 with trim 0.0 from an unmeasured peak; earlier revisions' premixes and composed playback
-rebuild. Per-track stems remain reusable.
+rebuild. Per-track stems remain reusable. Revision 5 mixes tracks of different formats at the
+highest sample rate among them, 48 kHz at most, in stereo when one of them is
+(`_shared_format`). FFmpeg takes
+the first input's format instead, so a mono voice first in the list made a show with stereo
+music mono. A mono track plays at its own level on both sides, as in the preview.
+
+A bounce of some tracks uses the trim that the episode's mix gets (`PlayService.mix_trim_db`;
+lower only where it would clip), so tracks bounced one at a time add up to the mix.
+
+`afftdn` and `arnndn` put their sound out 25 ms and 10 ms late. The chain drops that delay
+(`effect_filters._in_time`): beside another microphone that hears the same voice, it is an echo.
 
 The ceiling is part of the hash too, so a pipeline run with a different `mix.premix_peak_ceiling_db` re-mixes. `premix.hash` also records the ceiling on its own line, then the trim the whole mix got. A window mixed from segments measures only its own peak, so both pending preview sides mix at the trim the whole mix gets (`PlayService.mix_trim_db`): the recorded one while the premix is fresh, otherwise one measured from the current stems with the same `peak_trim_db`. A fader or mute change re-measures the peak; it never re-mixes the premix. Render status and review publish have no run config, so they compare the premix against the ceiling it was mixed under. A volume, mute, or mix-rule change makes that hash stale. A changed stem for any included track also makes the premix stale, including music, intro, outro, and sound effects. A muted track is excluded until it is unmuted.
 

@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("podcast_mcp.engines.ffmpeg")
 
+# Inputs of different rates never play together above this one.
+MAX_SHARED_RATE = 48_000
+
 
 def logged_headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
     """``headroom_trim_db``, logging when the mix is trimmed or peak inspection failed."""
@@ -51,6 +54,13 @@ def headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
     return min(0.0, round(ceiling_db - true_peak_db, 2))
 
 
+def _shared_rate(rates: list[int]) -> int:
+    """The rate inputs at ``rates`` play at together."""
+    if len(set(rates)) == 1:
+        return rates[0]
+    return min(max(rates, default=MAX_SHARED_RATE), MAX_SHARED_RATE)
+
+
 def _concat_list_entry(path: Path) -> str:
     """Format one ``file '...'`` line for the concat demuxer (quote-safe)."""
     resolved = str(path.resolve())
@@ -73,6 +83,18 @@ class MixMixin:
             )
         if len(part_paths) == 1:
             copy_file_atomic(part_paths[0], output_path)
+            return output_path
+        heads = self._shared_format(part_paths)
+        if any(heads):
+            # The concat demuxer would play a part of another format at the wrong speed.
+            graph = [f"[{i}:a]{head or 'anull,'}".rstrip(",") for i, head in enumerate(heads)]
+            labels = [f"[p{i}]" for i in range(len(graph))]
+            filters = [f"{part}{label}" for part, label in zip(graph, labels, strict=True)]
+            filters.append(f"{''.join(labels)}concat=n={len(labels)}:v=0:a=1[out]")
+            inputs = [arg for path in part_paths for arg in ("-i", str(path))]
+            graph_args = ["-filter_complex", ";".join(filters), "-map", "[out]"]
+            cmd = [self.ffmpeg, "-y", *inputs, *graph_args, "-acodec", "pcm_s16le"]
+            runtime.run([*cmd, str(output_path)], check=True, capture_output=True)
             return output_path
 
         list_file = output_path.parent / f".concat_{output_path.stem}.txt"
@@ -185,8 +207,51 @@ class MixMixin:
         runtime.run(cmd, check=True, capture_output=True)
         return output_path
 
-    @staticmethod
+    def _audio_format(self: FFmpegSelf, path: Path) -> tuple[int, int] | None:
+        """``(sample rate, channel count)`` of a stem, or None when it can't be read."""
+        try:
+            with open_wav(path) as audio:
+                return audio.getframerate(), audio.getnchannels()
+        except (wave.Error, EOFError):
+            if not path.is_file():
+                return None
+            try:
+                probe = self.probe(path)
+            except (CalledProcessError, SpawnUnavailableError, OSError, ValueError):
+                return None
+            return probe.sample_rate, probe.channels
+        except OSError:
+            return None
+
+    def _shared_format(self: FFmpegSelf, paths: list[Path]) -> list[str]:
+        """Per input, the filters that bring it to the format all of ``paths`` share.
+
+        That is the highest sample rate, up to 48 kHz, and the most channels, mono or stereo,
+        among them. A track with ``loudnorm`` comes at 192 kHz, which would only make the
+        episode's file four times as big.
+        ``amix`` and ``concat`` would take the first input's instead, so one mono or 16 kHz
+        voice first in the list would make a stereo 48 kHz episode the same. A mono input
+        plays at its own level on both sides, as the preview plays it.
+        """
+        formats = [self._audio_format(path) for path in paths]
+        known = [found for found in formats if found is not None]
+        if len(set(known)) <= 1:
+            return [""] * len(paths)
+        rate = _shared_rate([rate for rate, _ in known])
+        stereo = max(channels for _, channels in known) > 1
+        heads = []
+        for found in formats:
+            own_rate, channels = found or (0, 0)
+            head = "" if own_rate == rate else f"aresample={rate},"
+            if stereo and channels == 1:
+                head += "pan=stereo|c0=c0|c1=c0,"
+            elif channels != (2 if stereo else 1):
+                head += f"aformat=channel_layouts={'stereo' if stereo else 'mono'},"
+            heads.append(head)
+        return heads
+
     def _sum_graph(
+        self: FFmpegSelf,
         track_wavs: list[tuple[Path, float]],
         tail: str | None,
         scratch: ExitStack,
@@ -204,11 +269,12 @@ class MixMixin:
         inputs: list[str] = []
         filters: list[str] = []
         n = len(track_wavs)
+        heads = self._shared_format([wav for wav, _ in track_wavs]) if n > 1 else [""]
         suffix = f",{tail}" if tail else ""
         for i, (wav, gain_db) in enumerate(track_wavs):
             inputs.extend([*seek.input_args(end), "-i", str(wav)])
             label = f"{suffix}[out]" if n == 1 else f"[a{i}]"
-            filters.append(f"[{i}:a]{trim}volume={gain_db}dB{label}")
+            filters.append(f"[{i}:a]{trim}{heads[i]}volume={gain_db}dB{label}")
         if n > 1:
             mix_inputs = "".join(f"[a{i}]" for i in range(n))
             filters.append(f"{mix_inputs}amix=inputs={n}:duration=longest:normalize=0{suffix}[out]")
@@ -220,24 +286,9 @@ class MixMixin:
         ]
 
     def _mix_sample_rate(self: FFmpegSelf, track_wavs: list[tuple[Path, float]]) -> int:
-        """Sample rate of the mix graph (first readable input, else 48 kHz)."""
-        for path, _ in track_wavs:
-            try:
-                with open_wav(path) as audio:
-                    rate = audio.getframerate()
-                    if rate > 0:
-                        return rate
-            except (wave.Error, EOFError):
-                if path.is_file():
-                    try:
-                        rate = self.probe(path).sample_rate
-                        if rate > 0:
-                            return rate
-                    except (CalledProcessError, SpawnUnavailableError, OSError, ValueError):
-                        continue
-            except OSError:
-                continue
-        return 48000
+        """Sample rate of the mix graph (the one its inputs share, else 48 kHz)."""
+        formats = [self._audio_format(path) for path, _ in track_wavs]
+        return _shared_rate([found[0] for found in formats if found is not None])
 
     def _sum_tracks(
         self: FFmpegSelf,

@@ -146,10 +146,31 @@ def require_rnnoise_model() -> Path:
     return resolve_rnnoise_model()
 
 
+def _in_time(before: str, late: str, delay_sec: float) -> str:
+    """``late``, which plays ``delay_sec`` behind its input, brought back in time.
+
+    Both noise reducers look ahead that far and leave the delay in the sound. On one of two
+    microphones that hear the same voice, that is an echo.
+    """
+    pad = f"{before}apad=pad_dur={delay_sec}"
+    return f"{pad},{late},atrim=start={delay_sec},asetpts=PTS-{delay_sec}/TB"
+
+
+# afftdn's window is three hops of 1/80 s, and it puts out the oldest one.
+_AFFTDN_DELAY_SEC = 0.025
+# One 480-sample frame at 48 kHz.
+_ARNNDN_DELAY_SEC = 0.01
+
+
+def _afftdn(params: Mapping[str, Any]) -> str:
+    late = f"afftdn=nr={params.get('nr', 12)}:nf={params.get('nf', -25)}"
+    return _in_time("", late, _AFFTDN_DELAY_SEC)
+
+
 def _arnndn(params: Mapping[str, Any]) -> str:
     model = params.get("model") or str(require_rnnoise_model())
-    head = "aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1"
-    return f"{head},arnndn=m={_escape_filter_value(model)}"
+    late = f"asetnsamples=n=480:p=1,arnndn=m={_escape_filter_value(model)}"
+    return _in_time("aformat=sample_fmts=fltp:sample_rates=48000,", late, _ARNNDN_DELAY_SEC)
 
 
 _EFFECT_FORMATTERS: Mapping[str, EffectFormatter] = MappingProxyType(
@@ -159,7 +180,7 @@ _EFFECT_FORMATTERS: Mapping[str, EffectFormatter] = MappingProxyType(
         "loudnorm": lambda p: (
             f"loudnorm=I={p.get('integrated_lufs', -16)}:TP={p.get('true_peak_db', -1.5)}:LRA=11"
         ),
-        "afftdn": lambda p: f"afftdn=nr={p.get('nr', 12)}:nf={p.get('nf', -25)}",
+        "afftdn": _afftdn,
         "arnndn": _arnndn,
         "bandreject": lambda p: (
             f"bandreject=f={p.get('f', 6500)}:width_type=h:w={p.get('w', 3000)}"

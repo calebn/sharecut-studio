@@ -71,6 +71,7 @@ def _ffmpeg_mock(*, mix_duration: float = 2.0) -> MagicMock:
 
     eng.render_dialogue_track.side_effect = _render
     eng.mix_tracks.side_effect = lambda inputs, out, **_kw: out.write_bytes(b"RIFFMIX") or out
+    eng.mix_peak_db.return_value = 1.5
     eng.probe.return_value = AudioProbe(
         duration_sec=mix_duration,
         sample_rate=48000,
@@ -102,7 +103,7 @@ def test_bounce_all_tracks_wav(minimal_project, sample_wav):
     assert paths[0].is_file()
     assert eng.render_dialogue_track.call_count == 2
     eng.mix_tracks.assert_called_once()
-    assert eng.mix_tracks.call_args.kwargs["peak_ceiling_db"] == -1.0
+    assert eng.mix_tracks.call_args.kwargs == {"trim_db": -2.5, "safety_ceiling_db": None}
     # Private stem paths live under bounces/.*.stems/, not artifacts/tracks/
     stem_path = eng.mix_tracks.call_args[0][0][0][0]
     assert "bounces" in stem_path.parts

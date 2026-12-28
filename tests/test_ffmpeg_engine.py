@@ -43,7 +43,11 @@ from podcast_mcp.util.coded_error import CodedValueError
             "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=1.25893",
         ),
         ("loudnorm", {}, "loudnorm=I=-16:TP=-1.5:LRA=11"),
-        ("afftdn", {}, "afftdn=nr=12:nf=-25"),
+        (
+            "afftdn",
+            {},
+            "apad=pad_dur=0.025,afftdn=nr=12:nf=-25,atrim=start=0.025,asetpts=PTS-0.025/TB",
+        ),
         ("bandreject", {}, "bandreject=f=6500:width_type=h:w=3000"),
         ("deesser", {}, "deesser=i=0.5:f=0.5"),
         ("agate", {}, "agate=threshold=-30dB:range=-20dB:attack=5:release=50"),
@@ -69,7 +73,8 @@ def test_track_filter_af_is_what_the_engine_renders_without_automation():
     ):
         assert track_filter_af(chain) == FFmpegEngine().build_track_filter(chain, None)
     assert track_filter_af(None) == "anull"
-    assert track_filter_af(ProcessingChain(track_id="t", effects=effects)).count(",") == 1
+    rendered = track_filter_af(ProcessingChain(track_id="t", effects=effects))
+    assert "highpass" in rendered and "afftdn" in rendered and "deesser" not in rendered
 
 
 @desktop_ffmpeg("probes real media metadata")
@@ -894,6 +899,12 @@ def test_build_track_filter_deesser():
     assert filt == "deesser=i=0.7:f=0.4"
 
 
+ARNNDN_HEAD = (
+    "aformat=sample_fmts=fltp:sample_rates=48000,apad=pad_dur=0.01,asetnsamples=n=480:p=1,arnndn=m="
+)
+ARNNDN_TAIL = ",atrim=start=0.01,asetpts=PTS-0.01/TB"
+
+
 def test_build_track_filter_arnndn_uses_bootstrapped_model(tmp_path: Path):
     model = tmp_path / "model.rnnn"
     model.write_bytes(b"fake")
@@ -903,10 +914,7 @@ def test_build_track_filter_arnndn_uses_bootstrapped_model(tmp_path: Path):
         effects=[ProcessingEffect(effect="arnndn", params={"model": str(model)})],
     )
     filt = eng.build_track_filter(chain, None)
-    assert (
-        filt
-        == f"aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn=m={model}"
-    )
+    assert filt == f"{ARNNDN_HEAD}{model}{ARNNDN_TAIL}"
 
 
 def test_build_track_filter_arnndn_resolves_model_when_unset(tmp_path: Path, monkeypatch):
@@ -916,10 +924,7 @@ def test_build_track_filter_arnndn_resolves_model_when_unset(tmp_path: Path, mon
     eng = FFmpegEngine()
     chain = ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="arnndn", params={})])
     filt = eng.build_track_filter(chain, None)
-    assert (
-        filt
-        == f"aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn=m={model}"
-    )
+    assert filt == f"{ARNNDN_HEAD}{model}{ARNNDN_TAIL}"
 
 
 def test_build_track_filter_arnndn_escapes_colons_in_path():
@@ -929,10 +934,7 @@ def test_build_track_filter_arnndn_escapes_colons_in_path():
         effects=[ProcessingEffect(effect="arnndn", params={"model": "C:/models/rn.rnnn"})],
     )
     filt = eng.build_track_filter(chain, None)
-    assert (
-        filt
-        == "aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn=m=C\\:/models/rn.rnnn"
-    )
+    assert filt == f"{ARNNDN_HEAD}C\\:/models/rn.rnnn{ARNNDN_TAIL}"
 
 
 def test_graph_rate_still_forces_48k_with_arnndn_pad_prefix():
@@ -944,16 +946,9 @@ def test_graph_rate_still_forces_48k_with_arnndn_pad_prefix():
         effects=[ProcessingEffect(effect="arnndn", params={"model": "m.rnnn"})],
     )
     filt = eng.build_track_filter(chain, None)
-    assert filt.startswith(
-        "aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn"
-    )
+    assert filt.startswith(ARNNDN_HEAD)
     assert graph_rate(filt) == 48_000
-    assert (
-        graph_rate(
-            "highpass=f=80,aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn=m=m.rnnn"
-        )
-        == 48_000
-    )
+    assert graph_rate(f"highpass=f=80,{ARNNDN_HEAD}m.rnnn{ARNNDN_TAIL}") == 48_000
 
 
 def test_arnndn_pad_stays_immediately_before_arnndn_in_chain():
@@ -966,10 +961,7 @@ def test_arnndn_pad_stays_immediately_before_arnndn_in_chain():
         ],
     )
     filt = eng.build_track_filter(chain, None)
-    assert (
-        filt
-        == "highpass=f=80,aformat=sample_fmts=fltp:sample_rates=48000,asetnsamples=n=480:p=1,arnndn=m=m.rnnn"
-    )
+    assert filt == f"highpass=f=80,{ARNNDN_HEAD}m.rnnn{ARNNDN_TAIL}"
 
 
 def test_ffmpeg_engine_defaults_resolve_binaries():
