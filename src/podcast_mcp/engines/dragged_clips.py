@@ -9,6 +9,9 @@ from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.split_lanes import split_for_track, split_lane_ids
 from podcast_mcp.models import Clip, EpisodeProject, Track, Transcript
 
+_PINNED = "src_"
+"""Starts the name that ``pin_clip_source_id`` gives to a recording without one."""
+
 
 def is_primary_track_clip(project: EpisodeProject, track_id: str, clip: Clip) -> bool:
     """Whether ``clip`` reads ``track_id``'s primary recording (``source_id`` None or equivalent)."""
@@ -84,6 +87,22 @@ def mark_emptied_lanes(project: EpisodeProject, touched: Collection[str]) -> Non
     for track in project.tracks:
         if track.id in touched:
             track.timeline_empty = track.id not in filled
+
+
+def unpin_at_home(project: EpisodeProject, clip: Clip) -> None:
+    """Drop the name that a drag gave the clip's recording, once it is back on its own lane.
+
+    The clips beside it have none, and edits compare names. A take finds its clip by a name of its
+    own, which stays. So does any name on the lanes of a split, which play one file.
+    """
+    if (
+        clip.source_id is not None
+        and clip.source_id.startswith(_PINNED)
+        and split_for_track(project, clip.track_id) is None
+        and is_primary_track_clip(project, clip.track_id, clip)
+        and not any(t.key == (clip.track_id, clip.source_id) for t in project.transcripts)
+    ):
+        clip.source_id = None
 
 
 def recorded_on(project: EpisodeProject, track: Track, clip: Clip) -> Track:

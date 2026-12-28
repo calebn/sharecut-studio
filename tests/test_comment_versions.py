@@ -30,7 +30,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.pipeline import runner
-from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.store import WriteGrantKind, save_project, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.pipeline import PipelineService
@@ -187,7 +187,7 @@ def test_a_comment_on_a_track_removed_since_is_kept(world) -> None:
 
 
 def _drag_away_and_back(world: AlignedShareWorld, start: float) -> None:
-    """Move the guest's clip at *start* to another track and back, which names its recording."""
+    """Move the guest's clip at *start* to another track and back."""
     clip = next(
         c
         for c in load_project(world.path).clips
@@ -201,13 +201,22 @@ def _drag_away_and_back(world: AlignedShareWorld, start: float) -> None:
         assert res.status_code == 200, res.text
 
 
-def test_a_clip_dragged_away_and_back_keeps_its_comments(world) -> None:
+@pytest.mark.parametrize("named", [False, True])
+def test_a_clip_dragged_away_and_back_keeps_its_comments(world, named: bool) -> None:
     before = _post(world, "live", 30.0, track_ids=["guest"])
     _cut_ten_to_twenty(world)
     _drag_away_and_back(world, 10.0)
+    if named:  # as an older version left it
+        with write_grant(WriteGrantKind.DISPATCHER):
+            project = load_project(world.path)
+            [source] = [s for s in project.sources if s.id.startswith("src_")]
+            guest = [c for c in project.clips if c.track_id == "guest"]
+            [clip] = [c for c in guest if c.timeline_start == pytest.approx(10.0)]
+            clip.source_id = source.id
+            save_project(project)
     after = _post(world, "pinned", 5.0, timeline_end=35.0, track_ids=["guest"], body="see 0:30")
     names = {c.source_id for c in load_project(world.path).clips if c.track_id == "guest"}
-    assert len(names) == 2
+    assert len(names) == (2 if named else 1)
 
     seen = _seen(world, "live", before["id"])
     assert (seen["timeline_start"], seen.get("audio_removed")) == (pytest.approx(20.0), None)
