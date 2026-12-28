@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { inboxRow, savedReceipt, uploadingReceipt } from "../test/inbox/rows";
 import type { InboxItem, InboxSnapshot } from "./inbox/inbox";
