@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from feed_helpers import inputs, make_project
-from podcast_mcp.cli.feed import _show_text
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, remap_review_anchors_for_cuts
 from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS
@@ -16,6 +15,7 @@ from podcast_mcp.feed.model import Derived, FeedChapter
 from podcast_mcp.feed.notes import clean_text
 from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.models import ChapterMarker
+from podcast_mcp.services.document import format_feed_report
 from podcast_mcp.util.chapter_clock import chapter_clock
 
 GOLDEN: dict[str, Any] = json.loads(
@@ -107,7 +107,7 @@ def test_the_cli_names_the_chapter_tools_for_a_chapter_finding(tmp_path: Path) -
     ]
 
     wire = json.loads(json.dumps(resolve(inputs(project), {}).wire()))
-    text = _show_text(wire)
+    text = format_feed_report(wire)
     lines = [line for line in text.splitlines() if line.startswith("warn") and "chapters" in line]
 
     assert lines == ["warn: 2 chapters at 0:07 have no title", "warn: 2 chapters start at 0:07"]
