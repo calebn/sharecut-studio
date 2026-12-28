@@ -856,6 +856,7 @@ describe("useProxyTransport", () => {
 
   it.each([
     ["freed", new ApiError("freed", "source_released", 404)],
+    ["cancelled here", new ApiError("cancelled here", "source_cancelled", 404)],
     ["stopped", Object.assign(new Error("stopped"), { name: "AbortError" })],
   ])(
     "a guest keeps the %s answer over a saved copy and asks to fetch on Play",

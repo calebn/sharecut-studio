@@ -1054,7 +1054,7 @@ def test_a_guest_who_cancelled_their_export_fetches_again_when_they_press_play(
 
     assert during.headers["X-Sharecut-Error-Code"] == "source_restoring", during.text
     # The page resends the earlier press while it waits; that is not a new Play.
-    assert resent.headers["X-Sharecut-Error-Code"] == "source_released", resent.text
+    assert resent.headers["X-Sharecut-Error-Code"] == "source_cancelled", resent.text
     assert pressed.headers["X-Sharecut-Error-Code"] == "source_restoring", pressed.text
     assert theirs.headers["X-Sharecut-Error-Code"] == "source_restoring", theirs.text
 

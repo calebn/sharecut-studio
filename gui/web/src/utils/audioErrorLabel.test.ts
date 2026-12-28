@@ -10,6 +10,7 @@ import {
   PLAYBACK_AUDIO_UNAVAILABLE,
   PLAYBACK_TRACK_MISMATCH,
   RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_FETCH_CANCELLED,
   RELEASED_AUDIO_PRESS_PLAY,
   transportUnavailableMessage,
 } from "./audioErrorLabel";
@@ -79,5 +80,11 @@ it("puts the guest's next step for a freed recording on the pill", () => {
   );
   expect(audioErrorLabel(RELEASED_AUDIO_ASK_HOST)).toBe(
     "Ask the host to restore audio",
+  );
+  expect(audioErrorLabel(RELEASED_AUDIO_FETCH_CANCELLED)).toBe(
+    "Fetch cancelled: press Play",
+  );
+  expect(audioErrorSentence(RELEASED_AUDIO_FETCH_CANCELLED)).toBe(
+    RELEASED_AUDIO_FETCH_CANCELLED,
   );
 });

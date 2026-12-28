@@ -29,7 +29,7 @@ from podcast_mcp.services.media import (
     run_restore_job,
 )
 from podcast_mcp.util.progress import CancelledProgress
-from podcast_mcp.util.workspace_paths import SourceReleasedError
+from podcast_mcp.util.workspace_paths import SourceCancelledError, SourceReleasedError
 
 
 class _Fetch:
@@ -200,7 +200,7 @@ def test_a_guest_cancelling_their_job_stops_only_their_own_requests_until_they_r
     fetch.go.set()
     assert export.end() == [CancelledProgress]
 
-    assert _guest_play(fetch, "share:editor") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor") is SourceCancelledError
     assert fetch.jobs_asked == 0
     assert _guest_play(fetch, "share:listener") is SourceRestoringError
     assert fetch.jobs_asked == 1
@@ -230,7 +230,7 @@ def test_a_guest_pressing_play_fetches_again_after_cancelling_their_own_job(
 ) -> None:
     _cancel_a_guest_job(fetch, "share:editor")
 
-    assert _guest_play(fetch, "share:editor") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor") is SourceCancelledError
     assert _guest_play(fetch, "share:editor", play="press-after-01") is SourceRestoringError
     assert fetch.jobs_asked == 1
     assert fetch.path not in restore_on_demand._cancelled_by_guest
@@ -333,9 +333,9 @@ def test_a_play_resent_after_a_guests_own_cancel_does_not_fetch_again(fetch: _Fe
     fetch.go.set()
     assert export.end() == [CancelledProgress]
 
-    assert _guest_play(fetch, "share:editor", play="press-one-01") is SourceReleasedError
-    assert _guest_play(fetch, "share:editor") is SourceReleasedError
-    assert _guest_play(fetch, "share:editor", play="../../not-an-id") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor", play="press-one-01") is SourceCancelledError
+    assert _guest_play(fetch, "share:editor") is SourceCancelledError
+    assert _guest_play(fetch, "share:editor", play="../../not-an-id") is SourceCancelledError
     assert fetch.jobs_asked == 1
 
     assert _guest_play(fetch, "share:editor", play="press-two-02") is SourceRestoringError
@@ -348,3 +348,17 @@ def test_a_link_remembers_only_its_latest_play_ids(fetch: _Fetch) -> None:
 
     remembered = restore_on_demand._plays[(fetch.path, "share:editor")]
     assert list(remembered) == [f"press-{press:04d}" for press in range(42, 50)]
+
+
+def test_a_press_from_before_a_links_cancel_stays_old_however_many_presses_follow(
+    fetch: _Fetch,
+) -> None:
+    presses = [f"press-{press:04d}" for press in range(8)]
+    for press in presses:
+        assert _guest_play(fetch, "share:editor", play=press) is SourceRestoringError
+    _cancel_a_guest_job(fetch, "share:editor")
+    # A new press undoes that cancel; it must not push the oldest press out of memory.
+    assert _guest_play(fetch, "share:editor", play="press-new-01") is SourceRestoringError
+    _cancel_a_guest_job(fetch, "share:editor")
+
+    assert _guest_play(fetch, "share:editor", play=presses[0]) is SourceCancelledError

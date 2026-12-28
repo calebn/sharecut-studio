@@ -172,6 +172,7 @@ _GUEST_MESSAGES = {
     "speaker_split_no_media": "This track has no recording to split.",
     "staged_media_invalid": "That uploaded file isn't valid for this import. Try importing again.",
     "staged_media_missing": "The uploaded audio is no longer available. Try importing again.",
+    "source_cancelled": "Fetching this recording was cancelled from this link. Press Play to fetch it again.",
     "source_released": "A recording for this episode is not on the host's computer. Ask the host to restore it.",
     "source_restoring": "This recording is being prepared. Try again in a moment.",
     "take_discarded": "The host discarded this take, so it is no longer being saved.",

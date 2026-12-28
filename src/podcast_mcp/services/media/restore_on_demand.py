@@ -40,7 +40,11 @@ from podcast_mcp.util.progress import (
     resolve_progress_task,
 )
 from podcast_mcp.util.project_state import project_or_render_lock_held
-from podcast_mcp.util.workspace_paths import SourceReleasedError, resolve_under_workspace
+from podcast_mcp.util.workspace_paths import (
+    SourceCancelledError,
+    SourceReleasedError,
+    resolve_under_workspace,
+)
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +90,7 @@ _moments = itertools.count(1)
 PLAY_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 _PLAY_ID = re.compile(PLAY_ID_PATTERN)
 _PLAYS_PER_LINK = 8
+_PLAYS_KEPT_MAX = 64  # however many cancels and presses alternate
 _guest_job: ContextVar[str | None] = ContextVar("guest_job", default=None)
 
 
@@ -272,8 +277,14 @@ def _play_seen(project_file: Path, share: str, play_id: str | None) -> int | Non
     seen = _plays.setdefault((project_file, share), {})
     if play_id not in seen:
         seen[play_id] = next(_moments)
+        # A press from before the link's cancel stays known while the cancel stands, or a resend
+        # of it would come back as new. A new press ends the cancel, so few are ever kept over.
+        cancelled = _cancelled_by_guest.get(project_file, {}).get(share)
         while len(seen) > _PLAYS_PER_LINK:
-            del seen[next(iter(seen))]
+            oldest = next(iter(seen))
+            if cancelled is not None and seen[oldest] < cancelled and len(seen) <= _PLAYS_KEPT_MAX:
+                break
+            del seen[oldest]
     return seen[play_id]
 
 
@@ -301,7 +312,10 @@ def _request_restore(
             cancelled = _cancelled_by_guest.get(project_file, {}).get(share)
             if cancelled is not None:
                 if pressed is None or pressed < cancelled:
-                    raise _failure("cancelled")
+                    raise SourceCancelledError(
+                        "Fetching the freed originals was cancelled through this share link. "
+                        "Press Play to fetch them again."
+                    )
                 _forget_link_cancel(project_file, share)
         _asked_after[project_file] = _host_cancels.get(project_file, 0)
     raise SourceRestoringError(

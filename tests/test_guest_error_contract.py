@@ -54,6 +54,7 @@ from podcast_mcp.util.project_state import PROJECT_BUSY_CODE
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.tool_refusal import ToolRefusal, tool_refusal
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
+from podcast_mcp.util.workspace_paths import SourceCancelledError, SourceReleasedError
 
 SECRET_WITH_PATH = "SECRET_HOST_DIAG_9f3a /Users/host/private/secret.wav"
 SECRET_NO_PATH = "SECRET_HOST_DIAG_NO_PATH_9f3a"
@@ -86,6 +87,7 @@ def test_guest_message_table_entries_are_safe_actionable_and_path_free() -> None
         "passkey_verification_unavailable",
         "chapter_title_required",
         "chapter_time_taken",
+        "source_cancelled",
     ):
         assert required_code in _GUEST_MESSAGES
         assert guest_message_for_code(required_code) != GENERIC_GUEST_MESSAGE
@@ -306,6 +308,29 @@ def test_app_wide_handlers_protect_guests_and_preserve_host_diagnostics(secret: 
         assert guest_path_res.headers[ERROR_CODE_HEADER] == expected_code
         assert guest_path_res.json() == {"detail": guest_message_for_code(expected_code)}
         _assert_no_secret(guest_path_res.text, secret)
+
+
+@pytest.mark.parametrize("secret", SECRETS, ids=["with-path", "no-path"])
+def test_a_fetch_cancelled_through_the_link_tells_its_guest_to_press_play(secret: str) -> None:
+    app = FastAPI()
+    app.add_exception_handler(SourceReleasedError, deps.source_released_exception_handler)
+
+    def probe() -> None:
+        raise SourceCancelledError(secret)
+
+    app.add_api_route("/api/host-probe", probe, methods=["GET"])
+    app.add_api_route("/api/review/{token}/probe", probe, methods=["GET"])
+    client = TestClient(app, client=("127.0.0.1", 50000), raise_server_exceptions=False)
+
+    guest = client.get("/api/review/tok/probe")
+    host = client.get("/api/host-probe")
+
+    assert (guest.status_code, guest.headers[ERROR_CODE_HEADER]) == (404, "source_cancelled")
+    assert guest.json() == {"detail": guest_message_for_code("source_cancelled")}
+    assert "Press Play" in guest.json()["detail"]
+    _assert_no_secret(guest.text, secret)
+    assert (host.status_code, host.headers[ERROR_CODE_HEADER]) == (404, "source_cancelled")
+    assert host.json() == {"detail": secret}
 
 
 @pytest.mark.parametrize("secret", SECRETS, ids=["with-path", "no-path"])

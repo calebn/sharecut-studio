@@ -16,11 +16,13 @@ import {
   PAUSED_VIEW_UNAVAILABLE_CODE,
   PROXY_ARTIFACT_DAMAGED_CODE,
   readApiFailure,
+  SOURCE_CANCELLED_CODE,
   SOURCE_RELEASED_CODE,
 } from "../utils/apiError";
 import {
   PAUSED_WITHOUT_SOUND,
   RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_FETCH_CANCELLED,
   RELEASED_AUDIO_PRESS_PLAY,
 } from "../utils/audioErrorLabel";
 import { apiFetch, apiSend } from "./http";
@@ -51,6 +53,8 @@ export async function loadProxyManifest(
       if (code === PROXY_ARTIFACT_DAMAGED_CODE) throw await readApiFailure(res);
       if (code === PAUSED_VIEW_UNAVAILABLE_CODE)
         throw new ApiError(PAUSED_WITHOUT_SOUND, code, res.status);
+      if (code === SOURCE_CANCELLED_CODE)
+        throw new ApiError(RELEASED_AUDIO_FETCH_CANCELLED, code, res.status);
       if (code !== SOURCE_RELEASED_CODE) return null;
       throw new ApiError(
         restore ? RELEASED_AUDIO_ASK_HOST : RELEASED_AUDIO_PRESS_PLAY,

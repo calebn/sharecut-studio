@@ -6,6 +6,7 @@ import {
   audioErrorLabel,
   PAUSED_WITHOUT_SOUND,
   RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_FETCH_CANCELLED,
   RELEASED_AUDIO_PRESS_PLAY,
 } from "../utils/audioErrorLabel";
 import {
@@ -436,6 +437,25 @@ describe("a guest's proxy manifest for freed originals", () => {
       "/api/review/tok%2F1/daw/proxy/manifest?restore=true&play=press-0001",
       "/api/review/tok%2F1/daw/proxy/manifest?restore=true&play=press-0001",
     ]);
+  });
+
+  it("says Play fetches it again when this link's own job cancelled the fetch", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        seen.push({ url: urlOf(input), method: "GET", token: null });
+        return new Response(JSON.stringify({ detail: "cancelled here" }), {
+          status: 404,
+          headers: { "X-Sharecut-Error-Code": "source_cancelled" },
+        });
+      }),
+    );
+    await expect(
+      loadProxyManifest(GUEST, "edited", true, "press-0001"),
+    ).rejects.toMatchObject({
+      code: "source_cancelled",
+      message: RELEASED_AUDIO_FETCH_CANCELLED,
+    });
   });
 
   it("asks for the fetch on Play and says to ask the host when it is refused", async () => {
