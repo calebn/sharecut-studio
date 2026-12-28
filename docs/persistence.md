@@ -356,7 +356,8 @@ losing it merely resets a gate or proposal, or drops this machine's own records 
 step reads back (preferences, logs, counters, unsent diagnostics reports), never an editorial
 decision, a frozen artifact or a record the relay serves to others.
 **Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
-`_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP`; **Move** renames the whole folder, so every project path travels
+`_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP` and the de-bleed and gate-fill
+file that each track plays (`WORKSPACE_COPY_TRACK_FILES`); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
 third copier: a duplicate plus `artifacts/premix.wav`, `premix.hash` and
 `transcript_refine_status.json` (rows marked in **Notes**). Host paths start with a
@@ -399,7 +400,7 @@ registry backup's and the desktop app's own folders.
 | `reconcile-reuse` | project | `artifacts/reconcile/reuse.json` | `edits/reconcile_reuse.py` | derived | yes | no | yes | Input key that lets an unchanged reconcile step skip. |
 | `precorrect-reuse` | project | `artifacts/precorrect/reuse.json` | `edits/precorrect_reuse.py` | derived | yes | no | yes | Input key that lets an unchanged precorrect step skip. |
 | `precorrect-report` | project | `artifacts/transcript_precorrect_report.json` | `edits/transcript_precorrect.py` | derived | yes | no | yes | Latest pipeline precorrect report that refine triage and reuse read back. |
-| `gate-fill` | project | `artifacts/gate_fill/**` | `edits/gate_fill_reuse.py` | derived | yes | no | yes | Per-track room-tone fill FLACs and their reuse sidecar. |
+| `gate-fill` | project | `artifacts/gate_fill/**` | `edits/gate_fill_reuse.py` | derived | yes | no | yes | Per-track room-tone fill FLACs and their reuse sidecar. Duplicate takes the file that each track plays. |
 | `step-records` | project | `artifacts/transcript_timing.json`<br>`artifacts/track_outputs.json`<br>`artifacts/master_qc.json`<br>`artifacts/export_qc.json` | `pipeline/steps.py` | derived | yes | no | yes | Per-step result records the pipeline writes for later steps and for status. |
 | `join-ranker` | project | `artifacts/join_ranker.json` | `edits/join_ranker.py` | derived | yes | no | yes | Trained join-quality ranker; rebuilt from join_labels.jsonl. |
 | `join-labels` | project | `artifacts/join_labels.jsonl` | `edits/join_labels.py` | authoritative | no | no | yes | Append-only listener labels the join ranker trains on. |
@@ -408,7 +409,7 @@ registry backup's and the desktop app's own folders.
 | `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. stems/ holds one 8 kHz level profile per stem that a cut check or a reconcile has read whole. |
 | `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
 | `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
-| `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. |
+| `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. Duplicate takes the file that each track plays. |
 | `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media, with each guest's masked chunks, their lossless base and the list of bucket objects under guest/. |
 | `proxy-original` | project | `artifacts/proxy-original/**` | `services/media/proxy_original.py` | derived | yes | no | yes | Original-quality proxy artifacts, each with a descriptor.json written last. |
 | `video-cache` | project | `artifacts/video/**` | `engines/video_cache.py` | derived | yes | no | yes | Video analysis and render cache with a manifest. |

@@ -589,7 +589,7 @@
       "literals": [
         "gate_fill"
       ],
-      "note": "Per-track room-tone fill FLACs and their reuse sidecar."
+      "note": "Per-track room-tone fill FLACs and their reuse sidecar. Duplicate takes the file that each track plays."
     },
     {
       "id": "step-records",
@@ -741,7 +741,7 @@
       "literals": [
         "debleed"
       ],
-      "note": "De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run."
+      "note": "De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. Duplicate takes the file that each track plays."
     },
     {
       "id": "proxy-media",
