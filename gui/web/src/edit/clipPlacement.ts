@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { executePointerCommand } from "../commands/pointer";
-import { editBasisKey } from "../document/editBasisKey";
 import { timesHead } from "../document/timesHead";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { selectedClipIdsOf } from "../state/selection";
 import type { DawState } from "../state/types";
 import type { HistoryEntryId } from "../types/project";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   allClipsFromTracks,
   type ClipMoveItem,
@@ -54,6 +54,25 @@ export const useClipPlacement = (enabled = true) =>
   useSyncExternalStore(enabled ? subscribe : noSubscription, () => current);
 export const getClipPlacement = () => current;
 
+/** What a move is worked out from: the lanes, and the clips that move. */
+function movingKey(
+  project: DawState["project"],
+  movingIds: readonly string[],
+): string {
+  if (!project) return "";
+  return JSON.stringify([
+    project.tracks.map((track) => track.id),
+    allClipsFromTracks(project.clips.tracks)
+      .filter((clip) => movingIds.includes(clip.id))
+      .map((c) => [c.id, c.track_id, c.timeline_start, c.timeline_end]),
+  ]);
+}
+/** An edit from elsewhere took the clip away under a move, so nothing is saved. */
+export function sayClipMoved(): void {
+  useDawStore
+    .getState()
+    .announceStatus(toastCopy("edit.clipMovedMeanwhile"), { tone: "error" });
+}
 function selectionKey(s: DawState): string {
   return JSON.stringify([
     s.selection?.kind,
@@ -82,8 +101,16 @@ export function clipPlacementIsCurrent(token: number): boolean {
     current.kind !== "idle" &&
     current.capture.token === token &&
     identityIsCurrent(current.capture, s) &&
-    current.capture.key === editBasisKey(s.projectEditBasis())
+    current.capture.key ===
+      movingKey(s.projectEditBasis(), current.capture.movingIds)
   );
+}
+/** End a move that an edit from elsewhere took the clip from, and say so. */
+function endMovedPlacement(token: number): void {
+  if (current.kind === "idle" || current.capture.token !== token) return;
+  const clipMoved = identityIsCurrent(current.capture, useDawStore.getState());
+  cancelClipPlacement(token);
+  if (clipMoved) sayClipMoved();
 }
 export function cancelClipPlacement(token?: number): void {
   if (
@@ -100,17 +127,18 @@ export function beginClipPlacement(anchorId: string): number | null {
     (clip) => clip.id === anchorId,
   );
   if (!anchor) return null;
+  const movingIds = selectedClipIdsOf(s.selection).includes(anchorId)
+    ? [...selectedClipIdsOf(s.selection)]
+    : [anchorId];
   const capture: Capture = {
     token: ++nextToken,
     projectPath: s.projectPath,
     projectEpoch: s.projectEpoch,
     basis,
-    key: editBasisKey(basis),
+    key: movingKey(basis, movingIds),
     selection: selectionKey(s),
     anchorId,
-    movingIds: selectedClipIdsOf(s.selection).includes(anchorId)
-      ? [...selectedClipIdsOf(s.selection)]
-      : [anchorId],
+    movingIds,
     trackIds: basis.tracks.map((track) => track.id),
     headId: timesHead(),
   };
@@ -136,7 +164,7 @@ export function updateClipPlacement(
 ): void {
   if (current.kind !== "preview" || current.capture.token !== token) return;
   if (!clipPlacementIsCurrent(token)) {
-    cancelClipPlacement(token);
+    endMovedPlacement(token);
     return;
   }
   const capture = current.capture;
@@ -178,7 +206,7 @@ export async function applyClipPlacement(token: number): Promise<void> {
   )
     return;
   if (!clipPlacementIsCurrent(token)) {
-    cancelClipPlacement(token);
+    endMovedPlacement(token);
     return;
   }
   const active = current;
@@ -212,7 +240,7 @@ export async function applyClipPlacement(token: number): Promise<void> {
             ? result.reason
             : "Move unavailable. Try the move again.",
       });
-    else cancelClipPlacement(token);
+    else endMovedPlacement(token);
   } catch (error) {
     if (clipPlacementIsCurrent(token))
       publish({
@@ -220,7 +248,7 @@ export async function applyClipPlacement(token: number): Promise<void> {
         error:
           error instanceof Error ? error.message : "Move failed. Try again.",
       });
-    else cancelClipPlacement(token);
+    else endMovedPlacement(token);
   }
 }
 
@@ -230,7 +258,7 @@ useDawStore.subscribe((s) => {
   if (
     !identityIsCurrent(capture, s) ||
     (current.kind === "preview" &&
-      capture.key !== editBasisKey(s.projectEditBasis()))
+      capture.key !== movingKey(s.projectEditBasis(), capture.movingIds))
   )
-    cancelClipPlacement(capture.token);
+    endMovedPlacement(capture.token);
 });

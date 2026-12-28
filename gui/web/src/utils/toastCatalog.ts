@@ -95,6 +95,8 @@ export const TOAST_COPY = {
   "ducking.lowering": "Lowering music under speech...",
   "ducking.queued":
     "Studio is out of reach. Ducking is queued and will try to apply when it is back.",
+  "edit.clipMovedMeanwhile":
+    "That clip changed while you were moving it. Try again.",
   "edit.clipsDeleted": (ripple: boolean, count: number) =>
     `${ripple ? "Ripple deleted" : "Deleted"} ${count === 1 ? "clip" : `${count} clips`}`,
   "edit.droppedChapters": (titles: readonly string[]) =>

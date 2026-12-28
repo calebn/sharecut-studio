@@ -264,7 +264,6 @@ export function useTrackSections(
               min={FADER_MIN_DB}
               max={FADER_MAX_DB}
               defaultValue={0}
-              skipUnchanged
               readOnly={!mixEditable}
               onCommit={(db) => void setLevel(db)}
             />

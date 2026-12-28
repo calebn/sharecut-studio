@@ -85,7 +85,6 @@ export function useSocialSections(
       min={min}
       max={max}
       exactBounds
-      skipUnchanged
       readOnly={!editable || busy}
       busy={busy}
       describedBy={waitDescription}

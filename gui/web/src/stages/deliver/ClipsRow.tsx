@@ -136,7 +136,6 @@ function TrimField({
         step={0.1}
         unit="s"
         decimals={2}
-        skipUnchanged
         commitOnUnmount
         onPreview={setLive}
         onCancel={() => setLive(null)}

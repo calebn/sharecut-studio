@@ -73,6 +73,27 @@ function trackClips(trackId: string): ClipRow[] {
   if (!clips) throw new Error(`Missing clips for track ${trackId}`);
   return clips;
 }
+/** Someone else moves the clip that is being placed. */
+function moveElsewhere() {
+  const { project, setProject } = useDawStore.getState();
+  if (!project) throw new Error("no project");
+  const host = trackClips("host").map((row) =>
+    row.id === "a"
+      ? {
+          ...row,
+          timeline_start: row.timeline_start + 1,
+          timeline_end: row.timeline_end + 1,
+        }
+      : row,
+  );
+  setProject({
+    ...project,
+    clips: {
+      ...project.clips,
+      tracks: { ...project.clips.tracks, host },
+    },
+  });
+}
 beforeEach(() => {
   cancelClipPlacement();
   clearRegisteredCommands();
@@ -206,6 +227,29 @@ describe("local clip placement owner", () => {
     expect(useDawStore.getState().project).toBe(before);
     expect(moveClips).not.toHaveBeenCalled();
   });
+  it.each(["length", "name", "history"])(
+    "goes on when only the show's %s changed",
+    async (change) => {
+      const token = begin();
+      updateClipPlacement(token, "7", "guest");
+      const s = useDawStore.getState();
+      if (!s.project) throw new Error("no project");
+      if (change === "length")
+        s.setProject({ ...s.project, timeline_duration_sec: 100 });
+      if (change === "name")
+        s.setProject({
+          ...s.project,
+          meta: { ...s.project.meta, name: "Renamed" },
+        });
+      if (change === "history")
+        s.setProject({
+          ...s.project,
+          history: { ...s.project.history, head_id: "h2" as never },
+        });
+      await applyClipPlacement(token);
+      expect(first(trackClips("guest")).timeline_start).toBe(7);
+    },
+  );
   it.each(["", "-1", "NaN"])(
     "keeps invalid input %s recoverable",
     async (value) => {
@@ -224,8 +268,7 @@ describe("local clip placement owner", () => {
   );
   it.each([
     "geometry",
-    "meta",
-    "history",
+    "lanes",
     "selection",
     "project",
     "permission",
@@ -240,17 +283,11 @@ describe("local clip placement owner", () => {
     const token = begin();
     updateClipPlacement(token, "7", "guest");
     const s = useDawStore.getState();
-    if (change === "geometry" && s.project)
-      s.setProject({ ...s.project, timeline_duration_sec: 100 });
-    if (change === "meta" && s.project)
+    if (change === "geometry") moveElsewhere();
+    if (change === "lanes" && s.project)
       s.setProject({
         ...s.project,
-        meta: { ...s.project.meta, name: "Renamed" },
-      });
-    if (change === "history" && s.project)
-      s.setProject({
-        ...s.project,
-        history: { ...s.project.history, head_id: "h2" as never },
+        tracks: [...s.project.tracks].reverse(),
       });
     if (change === "selection")
       s.setSelection({ kind: "track", trackId: "guest" }, null);
@@ -324,8 +361,7 @@ describe("local clip placement owner", () => {
       const applying = applyClipPlacement(token);
       expect(getClipPlacement()).toMatchObject({ kind: "committing" });
       const s = useDawStore.getState();
-      if (change === "geometry" && s.project)
-        s.setProject({ ...s.project, timeline_duration_sec: 100 });
+      if (change === "geometry") moveElsewhere();
       if (change === "project")
         useDawStore.setState({
           projectPath: "/tmp/other",

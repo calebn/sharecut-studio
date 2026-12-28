@@ -158,7 +158,6 @@ function JoinFadeLimitRow({
         decimals={0}
         integerOnly
         defaultValue={defaultMs}
-        skipUnchanged
         readOnly={!onCommit || saving || valueMs === null}
         describedBy={readOnlyReason ? `${helpId} ${reasonId}` : helpId}
         onCommit={(ms) => onCommit?.(ms)}

@@ -140,7 +140,6 @@ export function useChapterSections(
               decimals={3}
               min={0}
               max={duration > 0 ? duration : undefined}
-              skipUnchanged
               readOnly={!editable || busy}
               busy={busy}
               describedBy={savingDescription}

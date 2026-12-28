@@ -855,6 +855,8 @@ The Edit timeline uses one 24 px system marker row for chapters, comments and cl
 
 Moving a clip idea with the pointer or arrow keys preserves its duration within known episode bounds. An edge keeps a 0.1 s minimum. A changed source span or coordinate window cancels held input, and the status line says so when the marker itself was changed. A change of the episode's length only moves the bound. Ordinary keyboard blur or arrow release commits once. A held pointer drag cancels when its marker loses focus. Escape, invalidation and unmount cancel. Unknown duration and whole spans at least as long as the episode use the existing unbounded movement contract.
 
+A number field (`system/ScrubField.tsx`) that was opened and left as it was saves nothing, also when the value changed meanwhile. A field whose value counts from somewhere that an edit can move, such as a clip's Start and End, passes it as `basis`: when that moved under a drag or an open field, nothing is saved and the status line says that the clip changed. A drag on Start goes on over edits elsewhere and ends with that message when the clip itself or the row of tracks changed (`edit/clipPlacement.ts`).
+
 Inline chapter names use `edit.addChapter` with an explicit trimmed title. The playhead and touch menus keep their generated default title. All three share one pending add, undo feedback and project-lifetime protection. An older project's completion cannot replace a new project's selection or pending status.
 
 ## Timeline layers (bottom → top)

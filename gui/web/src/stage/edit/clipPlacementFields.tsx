@@ -5,6 +5,7 @@ import {
   cancelClipPlacement,
   canPlaceClips,
   getClipPlacement,
+  sayClipMoved,
   updateClipPlacement,
 } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
@@ -64,6 +65,11 @@ function useClipMove(clip: ClipRow) {
       }
     },
     cancel: drop,
+    moved: () => {
+      // A drag's own placement said so when the clip moved.
+      if (token.current === null) sayClipMoved();
+      drop();
+    },
   };
 }
 
@@ -87,7 +93,6 @@ export function ClipStartField({
       step={0.01}
       decimals={3}
       min={0}
-      skipUnchanged
       readOnly={disabled || !allowed}
       describedBy={disabled ? describedBy : undefined}
       onPreview={(start) => {
@@ -97,6 +102,11 @@ export function ClipStartField({
       onCancel={() => {
         setDraft(null);
         move.cancel();
+      }}
+      basis={clip.timeline_start}
+      onBasisMoved={() => {
+        setDraft(null);
+        move.moved();
       }}
       onCommit={(start) => {
         setDraft(null);
