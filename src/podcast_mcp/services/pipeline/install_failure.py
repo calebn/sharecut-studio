@@ -36,10 +36,17 @@ _PLAIN = {
     "http_other": "The download server couldn't provide {label}.",
     "pin_mismatch": "{label} downloaded but isn't the expected version. Run: {fix}",
     "network": "Couldn't reach the download server. Check your internet connection and try again.",
+    "insecure": (
+        "Couldn't make a secure connection to the download server."
+        " Check this device's date and time, then try again."
+    ),
     "offline": "Downloads are turned off on this machine.",
     "disk_full": "There isn't enough free disk space to save {label}.",
     "disk_denied": "{label} can't be saved because the download folder isn't writable.",
 }
+_SECURE_CONNECTION_CAUSES: frozenset[NetworkCause] = frozenset(
+    {"tls_verify", "tls_handshake", "trust_store_missing"}
+)
 _DISK_FULL = frozenset({errno.ENOSPC, errno.EDQUOT})
 _DISK_DENIED = frozenset({errno.EACCES, errno.EROFS})
 
@@ -204,10 +211,13 @@ def classify(exc: BaseException, *, label: str, fix: str) -> InstallFailure | No
     if found is None:
         return None
     kind, status, key = found
+    cause: NetworkCause | None = None
+    chain: tuple[str, ...] = ()
+    if kind == "network":
+        cause, chain = network_cause(exc)
+        if key == "offline":
+            cause = "offline"
+        elif cause in _SECURE_CONNECTION_CAUSES:
+            key = "insecure"
     plain = _PLAIN[key].format(label=label, fix=fix)
-    if kind != "network":
-        return InstallFailure(kind, status, plain)
-    cause, chain = network_cause(exc)
-    if key == "offline":
-        cause = "offline"
     return InstallFailure(kind, status, plain, cause=cause, chain=chain)
