@@ -222,7 +222,7 @@ def share_proxy_manifest(
     if (paused_manifest := _sp.paused_proxy_manifest_for(row, ws, token=token)) is not None:
         return paused_manifest
     if restore and not _sp.is_share_paused(row):
-        restore_freed(ws, wait=False, guest=True)
+        restore_freed(ws, wait=False, guest=True, pressed_play=True)
     plan = guest_manifest(ws)
     urls = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
 

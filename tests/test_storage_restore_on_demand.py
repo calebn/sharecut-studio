@@ -1025,7 +1025,7 @@ def test_a_guest_waits_for_an_export_started_after_a_cancelled_one(
     assert during.headers["X-Sharecut-Error-Code"] == "source_restoring", during.text
 
 
-def test_a_guest_cancelling_their_export_stops_only_their_own_fetching(
+def test_a_guest_who_cancelled_their_export_fetches_again_when_they_press_play(
     api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
 ) -> None:
     path = freed[0]
@@ -1045,7 +1045,7 @@ def test_a_guest_cancelling_their_export_stops_only_their_own_fetching(
     theirs = api.get(_manifest_url(other), params={"restore": "true"})
     _settle()
 
-    assert mine.headers["X-Sharecut-Error-Code"] == "source_released", mine.text
+    assert mine.headers["X-Sharecut-Error-Code"] == "source_restoring", mine.text
     assert theirs.headers["X-Sharecut-Error-Code"] == "source_restoring", theirs.text
 
 

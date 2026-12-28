@@ -233,13 +233,24 @@ def run_restore_job(
         raise
 
 
+def _forget_link_cancel(project_file: Path, share: str) -> None:
+    """Drop the cancel made through share link *share*; the caller holds ``_guard``."""
+    shares = _cancelled_by_guest.get(project_file)
+    if shares is not None:
+        shares.discard(share)
+        if not shares:
+            del _cancelled_by_guest[project_file]
+
+
 def _forget_cancels(project_file: Path) -> None:
     """Drop the host's and every guest's cancel of *project_file*; the caller holds ``_guard``."""
     _cancelled.discard(project_file)
     _cancelled_by_guest.pop(project_file, None)
 
 
-def _request_restore(project_file: Path, *, guest: bool, share: str | None) -> None:
+def _request_restore(
+    project_file: Path, *, guest: bool, share: str | None, pressed_play: bool
+) -> None:
     from podcast_mcp.services.jobs import shared_job_manager
 
     with _guard:
@@ -248,7 +259,11 @@ def _request_restore(project_file: Path, *, guest: bool, share: str | None) -> N
             raise failed
         if not guest:
             _forget_cancels(project_file)
-        elif project_file in _cancelled or share in _cancelled_by_guest.get(project_file, ()):
+        elif project_file in _cancelled:
+            raise _failure("cancelled")
+        elif share is not None and pressed_play:
+            _forget_link_cancel(project_file, share)
+        elif share in _cancelled_by_guest.get(project_file, ()):
             raise _failure("cancelled")
     raise SourceRestoringError(
         "Your originals are being fetched back from your bucket. Try again in a moment.",
@@ -264,6 +279,7 @@ def restore_freed(
     cancel_check: Callable[[], bool] | None = None,
     picture: Collection[str] = (),
     sound: bool = True,
+    pressed_play: bool = False,
 ) -> EpisodeProject:
     """Return the project with no freed original of its sound missing, else raise.
 
@@ -274,6 +290,7 @@ def restore_freed(
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
     restore the host cancelled, nor one that guest cancelled with a job of their own. Only a
     fetch with the *sound* forgets a cancel: the host's forgets every one, a guest job's its own.
+    ``pressed_play`` is a guest's Play: it fetches again after that link's own cancel.
     ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
@@ -289,7 +306,7 @@ def restore_freed(
                 _forget_cancels(ws.path)
         return project
     if not wait:
-        _request_restore(ws.path, guest=guest, share=ws.share_author)
+        _request_restore(ws.path, guest=guest, share=ws.share_author, pressed_play=pressed_play)
     share = _guest_job.get()
     if sound:
         with _guard:
