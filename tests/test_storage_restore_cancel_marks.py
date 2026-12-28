@@ -9,6 +9,8 @@ import threading
 from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -17,6 +19,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.jobs.restore_job import run_restore
 from podcast_mcp.services.media import (
     SourceRestoringError,
     restore_freed,
@@ -261,3 +265,22 @@ def test_another_guests_fetch_clears_a_guests_cancel_once_the_sound_is_back(
 
     assert fetch.path not in restore_on_demand._cancelled_by_guest
     assert _guest_play(fetch, "share:editor") is SourceRestoringError
+
+
+def test_get_originals_back_joining_a_waiting_fetch_still_runs_after_a_host_cancel(
+    fetch: _Fetch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = _waiting_for_the_lock(monkeypatch)
+    fetch.hold()
+    holder = _Job(lambda check: restore_freed(_ws(fetch), cancel_check=check))
+    assert fetch.started.wait(30)
+    job = SimpleNamespace(held=None, config={"everything": False})
+    waiter = _Job(lambda check: run_restore(_ws(fetch), cast(Job, job), check))
+    assert waiting.wait(30)
+    job.config = {"everything": True}  # the host pressed Get originals back
+    holder.stop.set()
+    fetch.go.set()
+
+    assert holder.end() == [CancelledProgress]
+    assert waiter.end() == []
+    assert fetch.downloads == 2 and fetch.here

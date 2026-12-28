@@ -15,6 +15,7 @@ from podcast_mcp.services.media import (
     cloud_only_paths,
     run_restore_job,
 )
+from podcast_mcp.util.progress import CancelledProgress
 
 FETCH_FAILED = "The originals could not be fetched."
 
@@ -84,7 +85,13 @@ def run_restore(
         settle_held_transfer(job, FETCH_FAILED)
     while True:
         everything = _wants_everything(job)
-        run_restore_job(ws, cancel_check, everything=everything)
+        try:
+            run_restore_job(ws, cancel_check, everything=everything)
+        except CancelledProgress:
+            # A fetch that a host cancel stopped while it waited still owes Get originals back.
+            if everything or cancel_check() or not _wants_everything(job):
+                raise
+            continue
         if everything == _wants_everything(job):
             break
     remaining = len(cloud_only_paths(ws.reload(), ByoProfileStore()))
