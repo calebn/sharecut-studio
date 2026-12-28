@@ -244,7 +244,8 @@ def restore_freed(
     Without *sound* only they are fetched.
     Raises ``source_released`` with why the restore failed, or, with ``wait=False``,
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
-    restore the host cancelled. ``cancel_check`` stops a waiting restore.
+    restore the host cancelled, and only a host fetch with the *sound* forgets that cancel.
+    ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
     if project_or_render_lock_held(project):
@@ -252,14 +253,16 @@ def restore_freed(
     if any(not (project.workspace_path() / s.path).is_file() for s in project.sources):
         project = ws.reload()
     if not _missing(project, picture, sound=sound):
-        with _guard:
-            _failed.pop(ws.path, None)
-            _cancelled.discard(ws.path)
+        # Without the sound this says nothing about what a listener's request would fetch.
+        if sound:
+            with _guard:
+                _failed.pop(ws.path, None)
+                _cancelled.discard(ws.path)
         return project
     if not wait:
         _request_restore(ws.path, guest=guest)
     host = not _guest_job.get()
-    if host:
+    if host and sound:
         with _guard:
             _cancelled.discard(ws.path)
     try:
