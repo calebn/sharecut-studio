@@ -27,7 +27,7 @@ test.describe("Clip inspector join rows", () => {
     try {
       // The split leaves both dialogue clips selected and the multi-clip Inspector
       // has no join row, so drop the selection and pick the one clip.
-      const actions = page.getByRole("group", {
+      const actions = page.getByRole("toolbar", {
         name: /^(Selection|Edit) actions$/,
       });
       await expect(actions).toBeVisible();

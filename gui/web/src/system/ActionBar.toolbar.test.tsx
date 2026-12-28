@@ -111,6 +111,13 @@ describe.each<Form>(["floating", "dock"])("%s Action bar toolbar", (form) => {
     expect(button("Comment")).toHaveFocus();
   });
 
+  it("starts on the first button when the verbs change before any use", () => {
+    const { rerender } = render(<Scene form={form} />);
+    rerender(<Scene form={form} items={[{ id: "split" }, ...ITEMS]} />);
+    expect(button("Split")).toHaveAttribute("tabindex", "0");
+    expect(button("Hear")).toHaveAttribute("tabindex", "-1");
+  });
+
   it("keeps one Tab stop when the stop leaves the bar", async () => {
     const { user, rerender } = await enter();
     await user.keyboard("{ArrowRight}{ArrowRight}");

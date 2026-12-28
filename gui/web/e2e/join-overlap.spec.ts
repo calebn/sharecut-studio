@@ -85,7 +85,7 @@ for (const { cell: vp, theme } of withAppearance(VIEWPORTS)) {
     const badge = lane.locator(".seam-mark .sys-seam-hit");
     await badge.click();
     await page
-      .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+      .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
       .getByRole("group", { name: "Join type" })
       .getByRole("button", { name: "Crossfade" })
       .click();

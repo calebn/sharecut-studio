@@ -28,7 +28,7 @@ test("the Action bar Leave button dismisses a leave suggestion and Undo restores
       ({ id }) => id,
     );
   await expect.poll(pending).toEqual([editId]);
-  const bar = page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  const bar = page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
   await expect(
     bar.getByRole("button", { name: "Approve", exact: true }),
   ).toHaveCount(0);

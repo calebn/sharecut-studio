@@ -118,7 +118,9 @@ export function ActionBarInline({
     else if (id === "later") onLater?.();
     else if (id === "comment") onComment?.();
   };
-  const placement = { form: dock ? "dock" : "inline" } as const;
+  const placement = dock
+    ? ({ form: "dock", card: true } as const)
+    : ({ form: "inline" } as const);
   const keeps: readonly BarItem[] =
     verb === "keep" || !onKeep
       ? []

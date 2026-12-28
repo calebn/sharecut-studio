@@ -118,7 +118,7 @@ async function refusedEditorCut(host: Page, guest: Page, projectPath: string) {
   await guest.getByRole("button", { name: "Explain Editor role" }).click();
   await selectRangeSec(guest, "11", "12");
   await guest
-    .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+    .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
     .getByRole("button", { name: "Cut", exact: true })
     .click();
   await expect

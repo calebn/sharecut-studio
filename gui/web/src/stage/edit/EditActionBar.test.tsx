@@ -207,7 +207,7 @@ describe("EditActionBar on the phone dock", () => {
   it("a range leads with its scope, ends with Cut and passes axe", async () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const { container } = render(<EditActionBar form="dock" root={null} />);
-    const bar = screen.getByRole("group", { name: "Edit actions" });
+    const bar = screen.getByRole("toolbar", { name: "Edit actions" });
     expect(getByTip(bar, "Change the tracks")).toBeTruthy();
     expect(names().at(-1)).toBe("Cut");
     for (const verb of ["Hear", "Split", "More"]) {
@@ -485,7 +485,7 @@ describe("EditActionBar on an exact range proposal", () => {
     render(<Floating />);
     expect(
       within(
-        screen.getByRole("group", { name: "Selection actions" }),
+        screen.getByRole("toolbar", { name: "Selection actions" }),
       ).getByText(HINT),
     ).toBeVisible();
   });
@@ -571,13 +571,13 @@ describe("EditActionBar floating", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const { unmount } = render(<Floating />);
     expect(
-      screen.getByRole("group", { name: "Selection actions" }),
+      screen.getByRole("toolbar", { name: "Selection actions" }),
     ).toBeInTheDocument();
     unmount();
     host(EDIT_SELECTIONS.playhead);
     render(<Floating />);
     expect(
-      screen.queryByRole("group", { name: "Selection actions" }),
+      screen.queryByRole("toolbar", { name: "Selection actions" }),
     ).toBeNull();
   });
 
@@ -731,7 +731,7 @@ describe("EditActionBar Clear selection", () => {
     (_name, selection) => {
       host(selection);
       render(<Clearable form="floating" />);
-      const bar = screen.getByRole("group", { name: "Selection actions" });
+      const bar = screen.getByRole("toolbar", { name: "Selection actions" });
       const buttons = within(bar).getAllByRole("button");
       expect(
         within(bar).getAllByRole("button", { name: "Clear selection" }),
@@ -745,7 +745,7 @@ describe("EditActionBar Clear selection", () => {
     (_name, selection) => {
       host(selection);
       render(<Clearable form="dock" />);
-      const bar = screen.getByRole("group", { name: "Edit actions" });
+      const bar = screen.getByRole("toolbar", { name: "Edit actions" });
       const clear = within(bar).getAllByRole("button", {
         name: "Clear selection",
       });
@@ -822,7 +822,7 @@ describe("EditActionBar in the Inspector dock", () => {
         onClose={onClose}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Edit actions" });
+    const bar = screen.getByRole("toolbar", { name: "Edit actions" });
     expect(
       within(bar).queryByRole("button", { name: "Clear selection" }),
     ).toBeNull();
@@ -951,7 +951,7 @@ function moveAnchor(next: R) {
 }
 
 const floatingBar = () =>
-  screen.queryByRole("group", { name: "Selection actions" });
+  screen.queryByRole("toolbar", { name: "Selection actions" });
 
 /** The whole timeline drawn on screen: sticky ruler and marker lane above the lanes. */
 function OnScreenTimeline({ selection: _s }: { selection?: unknown }) {
@@ -1247,7 +1247,7 @@ describe("EditActionBar pinned to the viewport", () => {
   it("shows the control on the dock whenever the anchor is drawn, before Clear, and keeps both at 320 px", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     render(<Scrolled form="dock" clear />);
-    const bar = screen.getByRole("group", { name: "Edit actions" });
+    const bar = screen.getByRole("toolbar", { name: "Edit actions" });
     const show = within(bar).getByRole("button", { name: "Show selection" });
     expect(show).toHaveTextContent(/^Show$/);
     const names = within(bar)

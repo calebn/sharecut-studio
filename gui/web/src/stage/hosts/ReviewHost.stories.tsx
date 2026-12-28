@@ -576,7 +576,7 @@ const selectionBarPlay: Story["play"] = async ({ canvasElement }) => {
   });
   if (typeof word.scrollIntoView === "function")
     word.scrollIntoView({ block: "center" });
-  const bar = await within(canvasElement).findByRole("group", {
+  const bar = await within(canvasElement).findByRole("toolbar", {
     name: "Selection actions",
   });
   await expect(

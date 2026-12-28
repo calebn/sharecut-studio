@@ -24,7 +24,7 @@ export interface ScriptBarProbe {
   trackHeaders: Box | null;
 }
 
-export const SCRIPT_BAR = '[role="group"][aria-label="Selection actions"]';
+export const SCRIPT_BAR = '[role="toolbar"][aria-label="Selection actions"]';
 
 export function probeScriptBar(page: Page): Promise<ScriptBarProbe> {
   return page.evaluate((barSelector) => {

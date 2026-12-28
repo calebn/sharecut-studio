@@ -46,7 +46,7 @@ const script = (page: Page) => page.getByRole("region", { name: "Script" });
 const word = (page: Page, text: string) =>
   script(page).getByRole("button", { name: text, exact: true });
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^Selection actions$/ });
+  page.getByRole("toolbar", { name: /^Selection actions$/ });
 const attention = (page: Page) =>
   page.getByRole("group", { name: /^Needs attention/ });
 const isDocumentCommand = (request: Request) =>

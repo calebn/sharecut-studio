@@ -103,7 +103,8 @@ async function open(
 }
 
 const chooser = (page: Page) => page.locator(".edit-target-chooser");
-const DOCK = '.sys-inspector--phone [role="group"][aria-label="Edit actions"]';
+const DOCK =
+  '.sys-inspector--phone [role="toolbar"][aria-label="Edit actions"]';
 const BODY = '.sys-inspector--phone [role="group"][aria-label="Actions"]';
 const verbsHost = async (page: Page): Promise<string> =>
   (await page.locator(DOCK).count()) > 0 ? DOCK : BODY;
@@ -594,7 +595,7 @@ const envC = `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-c"]`;
 
 const grip = (page: Page) => page.getByRole("slider", { name: "Sheet height" });
 const sheetDock = (page: Page) =>
-  sheet(page).getByRole("group", { name: "Edit actions" });
+  sheet(page).getByRole("toolbar", { name: "Edit actions" });
 const history = (page: Page) => page.locator(".sys-app-header-host");
 
 test("the half sheet leaves the selection in view; the dock detent keeps its verbs; the grip toggles them", async ({

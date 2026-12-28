@@ -24,7 +24,7 @@ test.afterEach(async () => {
   if (workspaceDir) removeRelocatedE2eProject(workspaceDir);
 });
 const editActions = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 async function open(page: Page) {
   await page.setViewportSize({ width: 844, height: 390 });
   await openProject(page, projectPath);

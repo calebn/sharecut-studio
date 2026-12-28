@@ -32,7 +32,7 @@ test("track actions use Tools only when the folded stage cannot fit their row", 
     await setRootFontSize(page, 32);
     await openPhoneTimeline(page);
     await soloFirstTrackFromKeyboard(page);
-    const floating = page.getByRole("group", { name: "Selection actions" });
+    const floating = page.getByRole("toolbar", { name: "Selection actions" });
     const clear = floating.getByRole("button", { name: "Clear selection" });
     await expect(floating).toBeVisible();
     await clear.focus();
@@ -52,7 +52,7 @@ test("track actions use Tools only when the folded stage cannot fit their row", 
 
     await tools.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Tools" });
-    const dock = sheet.getByRole("group", { name: "Edit actions" });
+    const dock = sheet.getByRole("toolbar", { name: "Edit actions" });
     await expect(dock).toBeVisible();
     const dockClear = dock.getByRole("button", { name: "Clear selection" });
     await dockClear.scrollIntoViewIfNeeded();
@@ -88,7 +88,7 @@ for (const size of [
       await openPhoneTimeline(page);
       await soloFirstTrackFromKeyboard(page);
       await expect(
-        page.getByRole("group", { name: "Selection actions" }),
+        page.getByRole("toolbar", { name: "Selection actions" }),
       ).toBeVisible();
     });
   });
@@ -125,12 +125,12 @@ test("the exact short large-text frame keeps direct Snap and Clear solo usable",
     await expect(page.locator(".sys-player-solo")).toHaveCount(0);
     await expect(page.locator(".sys-track[data-selected]")).toHaveCount(1);
     await expect(
-      page.getByRole("group", { name: "Selection actions" }),
+      page.getByRole("toolbar", { name: "Selection actions" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: /^Tools/ }).tap();
     const dockClear = page
       .getByRole("dialog", { name: "Tools" })
-      .getByRole("group", { name: "Edit actions" })
+      .getByRole("toolbar", { name: "Edit actions" })
       .getByRole("button", { name: "Clear selection" });
     await dockClear.scrollIntoViewIfNeeded();
     await expectCenterHit(dockClear);
@@ -152,14 +152,14 @@ for (const open of [false, true]) {
       await openPhoneTimeline(page);
       await soloFirstTrackFromKeyboard(page);
       const tools = page.getByRole("button", { name: /^Tools/ });
-      const floating = page.getByRole("group", { name: "Selection actions" });
+      const floating = page.getByRole("toolbar", { name: "Selection actions" });
       await expect(floating).toHaveCount(0);
       await tools.focus();
       if (open) {
         await tools.press("Enter");
         const dock = page
           .getByRole("dialog", { name: "Tools" })
-          .getByRole("group", { name: "Edit actions" });
+          .getByRole("toolbar", { name: "Edit actions" });
         await expect(dock).toBeVisible();
         await dock.getByRole("button", { name: "Clear selection" }).focus();
       }
@@ -185,12 +185,12 @@ for (const route of ["keyboard", "palette"] as const) {
       await setRootFontSize(page, 32);
       await openPhoneTimeline(page);
       await soloFirstTrackFromKeyboard(page);
-      const floating = page.getByRole("group", { name: "Selection actions" });
+      const floating = page.getByRole("toolbar", { name: "Selection actions" });
       await expect(floating).toHaveCount(0);
       const tools = page.getByRole("button", { name: /^Tools/ });
       const sheet = page.getByRole("dialog", { name: "Tools" });
       const more = sheet
-        .getByRole("group", { name: "Edit actions" })
+        .getByRole("toolbar", { name: "Edit actions" })
         .getByRole("button", { name: "More", exact: true });
       const menu = page.getByRole("menu", { name: "More actions" });
       if (route === "keyboard") await page.keyboard.press(".");
@@ -293,7 +293,7 @@ test("a separate Mix sheet survives grow and the More shortcut does not replace 
     await page.keyboard.press("Escape");
     await expect(mix).toBeHidden();
     await expect(
-      page.getByRole("group", { name: "Selection actions" }),
+      page.getByRole("toolbar", { name: "Selection actions" }),
     ).toBeVisible();
     await expect(page.getByRole("menu", { name: "More actions" })).toBeHidden();
   });
@@ -318,7 +318,7 @@ test("floating More fallback keeps focus when compact track actions move to Tool
     await setRootFontSize(page, 32);
     await openPhoneTimeline(page);
     await soloFirstTrackFromKeyboard(page);
-    const floating = page.getByRole("group", { name: "Selection actions" });
+    const floating = page.getByRole("toolbar", { name: "Selection actions" });
     await expect(floating).toBeVisible();
     await floating
       .getByRole("button", { name: "More", exact: true })

@@ -107,7 +107,7 @@ function geometry(projectPath: string) {
 
 /** The Action bar, floating on desktop and tablet, docked on a phone. */
 const actionBar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 
 async function chooseMore(page: Page, name: string) {
   await actionBar(page).getByRole("button", { name: "More" }).click();

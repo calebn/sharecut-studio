@@ -138,7 +138,7 @@ describe("ActionBar dock with a wide leading chip and an end control", () => {
         onVerb={vi.fn()}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Actions" });
+    const bar = screen.getByRole("toolbar", { name: "Actions" });
     expect(
       within(bar)
         .getAllByRole("button")
@@ -210,7 +210,7 @@ describe("ActionBar dock with a leading chip and no end control", () => {
         onVerb={vi.fn()}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Actions" });
+    const bar = screen.getByRole("toolbar", { name: "Actions" });
     expect(
       within(bar)
         .getAllByRole("button")
@@ -288,7 +288,7 @@ describe("ActionBar dock measuring its start slot", () => {
   });
 
   const names = () =>
-    within(screen.getByRole("group", { name: "Actions" }))
+    within(screen.getByRole("toolbar", { name: "Actions" }))
       .getAllByRole("button")
       .map((b) => b.textContent);
 
@@ -664,7 +664,7 @@ describe("ActionBar dock", () => {
         onVerb={onVerb}
       />,
     );
-    return { onVerb, bar: screen.getByRole("group", { name: "Actions" }) };
+    return { onVerb, bar: screen.getByRole("toolbar", { name: "Actions" }) };
   }
 
   it("draws the grip, the verbs, More and the primary last, none disabled", () => {
@@ -919,7 +919,7 @@ describe("ActionBar floating", () => {
         onVerb={vi.fn()}
       />,
     );
-    return screen.getByRole("group", { name: "Actions" });
+    return screen.getByRole("toolbar", { name: "Actions" });
   }
 
   it("shows a gated verb's reason as visible text inside the bar its button is described by", () => {
@@ -938,7 +938,7 @@ describe("ActionBar floating", () => {
         onVerb={vi.fn()}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Actions" });
+    const bar = screen.getByRole("toolbar", { name: "Actions" });
     const reason = within(bar).getByText("Restore the later cut first.");
     expect(reason).toBeVisible();
     const keep = within(bar).getByRole("button", { name: "Keep" });
@@ -964,7 +964,7 @@ describe("ActionBar floating", () => {
         onVerb={vi.fn()}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Actions" });
+    const bar = screen.getByRole("toolbar", { name: "Actions" });
     const names = within(bar)
       .getAllByRole("button")
       .map((b) => b.textContent);
@@ -1013,7 +1013,7 @@ describe("ActionBar floating", () => {
         onVerb={vi.fn()}
       />,
     );
-    const bar = screen.getByRole("group", { name: "Actions" });
+    const bar = screen.getByRole("toolbar", { name: "Actions" });
     expect(bar.style.top).toBe("64px");
     expect(bar.style.left).toBe("392px");
   });
@@ -1416,7 +1416,8 @@ describe("ActionBar focus when the focused verb goes away", () => {
       expect(document.activeElement).toBe(keep);
       rerender(bar(["hear", "comment"]));
       await frame();
-      const group = screen.getByRole("group", { name: "Actions" });
+      const role = name === "dock" ? "toolbar" : "group";
+      const group = screen.getByRole(role, { name: "Actions" });
       expect(group.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).toBe(group);
     },

@@ -475,7 +475,7 @@ for (const profile of PROFILES) {
           await expect(elapsed).not.toHaveText(/^0:0[0-2]$/);
           await selectWord(guest, guest.locator(".sys-script-word").first());
           await guest
-            .getByRole("group", { name: "Selection actions" })
+            .getByRole("toolbar", { name: "Selection actions" })
             .getByRole("button", { name: "Comment" })
             .tap({ timeout: 10_000 });
           await expect(composer(guest)).toBeVisible();
@@ -642,7 +642,7 @@ for (const profile of PROFILES) {
         await expect(elapsed).not.toHaveText(before ?? "");
         await expect(script.locator("[data-selected]")).toHaveCount(0);
         await expect(
-          guest.getByRole("group", { name: "Selection actions" }),
+          guest.getByRole("toolbar", { name: "Selection actions" }),
         ).toHaveCount(0);
         await expect(
           guest.getByRole("button", { name: "Chapters" }),
@@ -699,7 +699,7 @@ for (const profile of PROFILES) {
       "commenter",
       async (guest) => {
         await selectWord(guest, guest.locator(".sys-script-word").first());
-        const bar = guest.getByRole("group", { name: "Selection actions" });
+        const bar = guest.getByRole("toolbar", { name: "Selection actions" });
         await expect(bar).toBeVisible();
         const barBox = await bar.boundingBox();
         const dock = await guest.locator(".sys-listen-dock").boundingBox();
@@ -841,7 +841,7 @@ test("a desktop guest whose queue holds a comment and a suggestion keeps the fil
     async (guest) => {
       await selectWord(guest, guest.locator(".sys-script-word").first());
       await guest
-        .getByRole("group", { name: /actions$/ })
+        .getByRole("toolbar", { name: /actions$/ })
         .getByRole("button", { name: /^Suggest/ })
         .first()
         .click({ timeout: 10_000 });
@@ -1141,7 +1141,7 @@ test("held sideways at 844x390 a long-pressed word's selection bar is not clippe
           .evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight)),
       ).toBeGreaterThan(27);
       await selectWord(guest, guest.locator(".sys-script-word").first());
-      const bar = guest.getByRole("group", { name: "Selection actions" });
+      const bar = guest.getByRole("toolbar", { name: "Selection actions" });
       await expect(bar).toBeVisible();
       expect(await visibleShare(bar)).toBeGreaterThan(0.99);
       expect(await reached(bar.getByRole("button", { name: "Comment" }))).toBe(

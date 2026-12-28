@@ -88,7 +88,7 @@ const word = (page: Page, text: string | RegExp) =>
     ...(typeof text === "string" ? { exact: true } : {}),
   });
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 const attention = (page: Page) =>
   page.getByRole("group", { name: /^Needs attention/ });
 const toast = (page: Page) => page.locator(".ui-toast-region--app");

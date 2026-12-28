@@ -47,7 +47,7 @@ test.describe("phone Script Find", () => {
       await finger.up();
       await expect(selected).toHaveAttribute("data-selected");
 
-      const dock = page.getByRole("group", { name: "Edit actions" });
+      const dock = page.getByRole("toolbar", { name: "Edit actions" });
       const grip = dock.getByRole("button", { name: "Inspect" });
       await expect(grip).toBeVisible();
       await page.getByRole("button", { name: "Find in transcript" }).tap();
@@ -424,7 +424,7 @@ test("floating ActionBar with Show selection stays clear of FindBar Replace row 
     ).toBeVisible();
 
     await find.getByRole("button", { name: /^Select all / }).click();
-    const bar = page.getByRole("group", { name: "Selection actions" });
+    const bar = page.getByRole("toolbar", { name: "Selection actions" });
     await expect(bar).toBeVisible();
 
     // Zoom and pan the timeline so the selected range leaves the viewport and Show selection appears.
@@ -441,7 +441,7 @@ test("floating ActionBar with Show selection stays clear of FindBar Replace row 
     const overlap = () =>
       page.evaluate(() => {
         const findEl = document.querySelector(".sys-edit-find");
-        const toolbar = [...document.querySelectorAll('[role="group"]')].find(
+        const toolbar = [...document.querySelectorAll('[role="toolbar"]')].find(
           (el) => el.getAttribute("aria-label") === "Selection actions",
         );
         if (!toolbar || !findEl) return null;

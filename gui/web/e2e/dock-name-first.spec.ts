@@ -35,7 +35,7 @@ test.afterEach(async () => {
   if (workspaceDir) removeRelocatedE2eProject(workspaceDir);
 });
 
-const bar = (page: Page) => page.getByRole("group", { name: "Edit actions" });
+const bar = (page: Page) => page.getByRole("toolbar", { name: "Edit actions" });
 const startSlot = (page: Page) => bar(page).locator(".sys-dock-slot--start");
 const objectOf = (page: Page) => bar(page).locator(".sys-actions-object");
 const nameOf = (page: Page) => bar(page).locator(".sys-actions-object-name");

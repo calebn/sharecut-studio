@@ -106,6 +106,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/deliver/TunnelStatusLine.tsx",
   // The ARIA tablist pattern: arrows, Home and End move among the tabs.
   "ui/Tabs.tsx",
+  // The ARIA toolbar pattern: Left, Right, Home and End move among the Action bar's buttons and stop there.
+  "system/useToolbar.ts",
   // Arrows, Home and End move the one tab stop among the cards.
   "system/ProjectCard.tsx",
   // Enter and comma add a chip, and Backspace in an empty field removes the last term.

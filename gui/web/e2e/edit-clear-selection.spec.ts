@@ -46,7 +46,7 @@ test.afterEach(async () => {
 });
 
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 const clearIn = (page: Page) =>
   bar(page).getByRole("button", { name: "Clear selection", exact: true });
 

@@ -697,7 +697,7 @@ export async function collapsePlayer(page: Page): Promise<void> {
 
 export async function inspectSelection(page: Page): Promise<void> {
   const inspect = page
-    .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+    .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
     .getByRole("button", { name: "Inspect", exact: true });
   // The frame can fold or unfold the dock a few frames after the selection
   // lands (WebKit, short landscape), so look again until the click goes through.

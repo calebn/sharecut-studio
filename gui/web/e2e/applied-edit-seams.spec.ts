@@ -33,7 +33,7 @@ test.afterEach(async () => {
 });
 
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 
 const glyphs = (page: Page) =>
   page.locator(".lane-row").first().locator(".seam-mark .sys-seam-hit");

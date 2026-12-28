@@ -66,7 +66,7 @@ const select = () =>
     ),
   );
 
-const bar = () => screen.queryByRole("group", { name: "Selection actions" });
+const bar = () => screen.queryByRole("toolbar", { name: "Selection actions" });
 
 beforeEach(() => {
   vi.mocked(submitDocumentCommand).mockReset();

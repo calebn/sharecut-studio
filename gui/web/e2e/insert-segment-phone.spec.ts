@@ -232,7 +232,7 @@ async function openCard(
 
 async function openInsert(page: Page) {
   const insert = page
-    .getByRole("group", { name: "Edit actions" })
+    .getByRole("toolbar", { name: "Edit actions" })
     .getByRole("button", { name: "Insert segment", exact: true });
   await openToolsIfFolded(page, insert);
   const onBar = await insert.waitFor({ state: "visible", timeout: 1500 }).then(
@@ -243,7 +243,7 @@ async function openInsert(page: Page) {
     await insert.tap();
   } else {
     await page
-      .getByRole("group", { name: "Edit actions" })
+      .getByRole("toolbar", { name: "Edit actions" })
       .getByRole("button", { name: "More", exact: true })
       .tap();
     await page

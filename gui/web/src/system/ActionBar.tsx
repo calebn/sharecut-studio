@@ -44,6 +44,7 @@ import { SplitRunContext } from "./splitRun";
 import { type MoreOnMount, useActionMoreRequest } from "./useActionMoreRequest";
 import { useBarFocusRescue } from "./useBarFocusRescue";
 import { useFloatingFold } from "./useFloatingFold";
+import { useToolbar } from "./useToolbar";
 
 export type { BarItem };
 
@@ -66,7 +67,7 @@ export type ActionBarPlacement =
       readonly pinned?: boolean;
       readonly avail?: number | null;
     }
-  | { readonly form: "dock"; readonly wrap?: boolean }
+  | { readonly form: "dock"; readonly wrap?: boolean; readonly card?: true }
   | { readonly form: "inline" };
 
 export type ActionBarProps = {
@@ -506,6 +507,7 @@ const DOCK_FLOOR_SLOTS = 2;
 
 function Dock({
   wrap,
+  card,
   leading,
   items,
   more = [],
@@ -519,10 +521,11 @@ function Dock({
   onVerb,
   moreRequest,
   moreOnMount,
-}: FormProps & { wrap?: boolean }) {
+}: FormProps & { wrap?: boolean; card?: true }) {
   const grip = items.some((item) => item.id === "inspect");
   const root = useRef<HTMLDivElement>(null);
   useBarFocusRescue(root);
+  const toolbar = useToolbar(root, !card);
   const startRef = useRef<HTMLDivElement>(null);
   const [measure, setMeasure] = useState<DockMeasure>(UNMEASURED);
   const [extra, setExtra] = useState({ key: "", buttons: 0, banned: -1 });
@@ -642,7 +645,7 @@ function Dock({
       <div
         ref={root}
         className={classes.join(" ")}
-        role="group"
+        {...toolbar}
         aria-label={ariaLabel}
       >
         {grip ? (
@@ -713,6 +716,7 @@ function Floating({
   const barRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   useBarFocusRescue(barRef);
+  const toolbar = useToolbar(barRef);
   const shape = `${leading ? 1 : 0}${trailing ? 1 : 0}${primary?.id ?? ""}`;
   const avail = placement.avail;
   const fold = useFloatingFold({ row: rowRef, items, more, avail, shape });
@@ -739,7 +743,7 @@ function Floating({
           ? "sys-actions sys-actions--floating sys-actions--pinned"
           : "sys-actions sys-actions--floating"
       }
-      role="group"
+      {...toolbar}
       aria-label={ariaLabel}
     >
       <div className="sys-actions-row" ref={rowRef}>
@@ -786,7 +790,7 @@ export function ActionBar({
   if (placement.form === "floating")
     return <Floating {...props} placement={placement} />;
   return placement.form === "dock" ? (
-    <Dock {...props} wrap={placement.wrap} />
+    <Dock {...props} wrap={placement.wrap} card={placement.card} />
   ) : (
     <Inline {...props} />
   );

@@ -203,7 +203,7 @@ const script = (page: Page) => page.getByRole("region", { name: "Script" });
 const word = (page: Page, text: string) =>
   script(page).getByRole("button", { name: text, exact: true }).first();
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 const toast = (page: Page) => page.locator(".ui-toast-region--app");
 const PEOPLE = (page: Page) =>
   page.getByRole("group", { name: "People here" }).getByRole("button");

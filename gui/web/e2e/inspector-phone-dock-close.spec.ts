@@ -43,7 +43,7 @@ async function openAtDock(page: Page): Promise<{
   await clip.tap();
   await expect(clip).toHaveAttribute("aria-pressed", "true");
   const opener = page
-    .getByRole("group", { name: "Edit actions" })
+    .getByRole("toolbar", { name: "Edit actions" })
     .getByRole("button", { name: "Inspect", exact: true });
   const reachable = await opener.isVisible();
   await inspectSelection(page);

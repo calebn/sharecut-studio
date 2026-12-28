@@ -94,7 +94,7 @@ test("F06 wrapped passage reversal and the Mute verb on words ignores them and U
       reversed: r,
       wrapped: b.y !== a.y,
     });
-    const actions = page.getByRole("group", {
+    const actions = page.getByRole("toolbar", {
       name: /^(Selection|Edit) actions$/,
     });
     await expect(actions).toBeVisible();

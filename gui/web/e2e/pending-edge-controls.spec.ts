@@ -259,7 +259,7 @@ test("phone pending controls stay clear of handles and dense labels follow layou
     drawerBox!.y + 1,
   );
   await expect(
-    page.locator(".sys-inspector--phone").getByRole("group", {
+    page.locator(".sys-inspector--phone").getByRole("toolbar", {
       name: "Edit actions",
     }),
   ).toHaveCount(1);

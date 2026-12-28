@@ -242,7 +242,7 @@ test.describe("segmented controls and forced-colors active state compat (Chromiu
     await withShareableProject(async (projectPath) => {
       await openProject(page, projectPath);
       await selectRangeSec(page, "1", "3");
-      const bar = page.getByRole("group", {
+      const bar = page.getByRole("toolbar", {
         name: /^(Selection|Edit) actions$/,
       });
       await bar
@@ -359,7 +359,7 @@ test.describe("segmented controls and forced-colors active state compat (Chromiu
           .click();
 
         await selectRangeSec(page, "1", "3");
-        const bar = page.getByRole("group", {
+        const bar = page.getByRole("toolbar", {
           name: /^(Selection|Edit) actions$/,
         });
         await bar

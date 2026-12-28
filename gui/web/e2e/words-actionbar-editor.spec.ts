@@ -44,7 +44,7 @@ test("an Editor never sees a host-struck word, and its words menu offers Mute wi
         await selectWord(editor, word);
         await expect(word).toHaveAttribute("data-selected");
         await editor
-          .getByRole("group", { name: "Selection actions" })
+          .getByRole("toolbar", { name: "Selection actions" })
           .getByRole("button", { name: /^More/ })
           .click();
         await expect(

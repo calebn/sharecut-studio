@@ -132,7 +132,7 @@ for (const vp of VIEWPORTS) {
           page.getByRole("group", { name: "Timeline view" }),
         ).toHaveCount(0);
         await expect(
-          page.getByRole("group", { name: "Edit actions" }),
+          page.getByRole("toolbar", { name: "Edit actions" }),
         ).toHaveCount(0);
         await expect(
           page.getByRole("group", { name: "Edit surface" }),

@@ -150,7 +150,7 @@ for (const theme of ["dark", "light", "light-auto"] as const) {
     // The same dock exposes the real Save as segment drawer's resize grip.
     await clip.tap();
     const more = page
-      .getByRole("group", { name: "Edit actions" })
+      .getByRole("toolbar", { name: "Edit actions" })
       .getByRole("button", { name: "More", exact: true });
     await more.tap();
     await page

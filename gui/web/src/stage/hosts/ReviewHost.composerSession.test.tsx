@@ -534,7 +534,7 @@ describe("a Viewer with a Script on the phone", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Comment at/ })).toBeNull();
     expect(
-      screen.queryByRole("group", { name: "Selection actions" }),
+      screen.queryByRole("toolbar", { name: "Selection actions" }),
     ).toBeNull();
     expect((script as HTMLElement).querySelector("[data-selected]")).toBeNull();
     expect(
