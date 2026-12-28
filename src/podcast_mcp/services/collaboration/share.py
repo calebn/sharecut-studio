@@ -14,6 +14,7 @@ from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import listen_stamp as _ls
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.assistant_link import hide_person_link
 from podcast_mcp.services.collaboration.delegated_sharing import (
     record_delegated_sharing_activity,
     require_delegated_sharing_allowed,
@@ -140,7 +141,7 @@ class ShareService(ShareRecordMint):
 
     def list(self) -> list[dict[str, Any]]:
         self.sweep_pending()
-        return list_shares(self.ws.project)
+        return [hide_person_link(row) for row in list_shares(self.ws.project)]
 
     def list_presented(
         self,
@@ -150,7 +151,7 @@ class ShareService(ShareRecordMint):
         older: bool | None = None,
     ) -> Sequence[_sr.PresentedShare]:
         self.sweep_pending()
-        return _ll.present_share_rows(
+        presented = _ll.present_share_rows(
             self.ws,
             public_base_url=public_base_url,
             tracked=tracked,
@@ -159,6 +160,7 @@ class ShareService(ShareRecordMint):
             served_version_id=self._served_version_id,
             rows=list_shares(self.ws.project),
         )
+        return cast("Sequence[_sr.PresentedShare]", [hide_person_link(row) for row in presented])
 
     def _invite_closed(self, row: dict[str, Any]) -> bool:
         from podcast_mcp.services.record import RecordSessionService

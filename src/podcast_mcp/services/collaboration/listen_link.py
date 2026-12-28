@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from typing_extensions import TypedDict
 
@@ -21,6 +21,7 @@ from podcast_mcp.models.review_mix import ReviewMixVersion
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.project.store import drop_orphaned_history
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.assistant_link import hide_person_link
 from podcast_mcp.services.collaboration.frozen_view import (
     UNAVAILABLE_CODE,
     build_timeline_snapshot,
@@ -628,8 +629,12 @@ def create_listen_link(
     ga = normalize_general_access(general_access)
     require_share_accounts_for_restricted(general_access=ga, require_sign_in=require_sign_in)
 
+    def existing(row: ShareRegistryRow) -> PresentedShare:
+        presented = _present_listen_row(ws, row, public_base_url=public_base_url)
+        return cast(PresentedShare, hide_person_link(presented))
+
     if (live := _live_listen_row(ws.project)) is not None:
-        return _present_listen_row(ws, live, public_base_url=public_base_url)
+        return existing(live)
 
     evidence = require_current_export(ws.project, running=export_running)
     caps = capabilities_for_role("viewer", with_mcp=False)
@@ -660,7 +665,7 @@ def create_listen_link(
         on_version_ready=claim_locked,
     )
     if existing_winner is not None:
-        return _present_listen_row(ws, existing_winner, public_base_url=public_base_url)
+        return existing(existing_winner)
     assert claimed_row is not None
     service._upload_listen_media(claimed_row, ver.id)
     return _present_listen_row(

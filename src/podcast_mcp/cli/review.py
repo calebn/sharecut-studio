@@ -354,7 +354,7 @@ def _print_share_create_outcome(outcome: CliShareCreateOutcome) -> None:
 def _print_review_share_notes(row: Mapping[str, Any]) -> None:
     for warning in row.get("warnings") or []:
         typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
-    typer.echo(f"\nShare URL: {row['url']}", err=True)
+    typer.echo(f"\nShare URL: {row.get('link_hidden') or row['url']}", err=True)
     if row.get("follow_latest"):
         typer.echo(
             "Follows the latest published version (--pin or --version freezes a link).",
