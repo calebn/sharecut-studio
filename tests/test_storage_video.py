@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,7 @@ from podcast_mcp.services.media import (
     storage_sync,
     storage_transfer,
     streamed_download,
+    video_clips_export,
     video_render,
 )
 from podcast_mcp.services.media.storage_picture import IN_PICTURE, NO_PREVIEWS
@@ -320,10 +321,10 @@ def test_an_edit_during_the_download_fetches_what_it_shows_too(
     _two_cameras(exports.path, "a")
     fetch = restore_on_demand._restore
 
-    def edited(*args: Any) -> str:
-        reason = fetch(*args)
+    def edited(*args: Any) -> Mapping[str, str]:
+        reasons = fetch(*args)
         _edit(exports.path, lambda project: _show(project, "cam_b"))
-        return reason
+        return reasons
 
     monkeypatch.setattr(restore_on_demand, "_restore", edited)
     render_video_export(exports, VideoExportRequest())
@@ -365,11 +366,9 @@ def _approve(project: EpisodeProject, *starts: float) -> None:
     ]
 
 
-@pytest.mark.parametrize("claimed", [False, True], ids=["gone", "empty"])
-def test_a_picture_that_cannot_be_fetched_stops_only_the_clips_that_show_it(
-    exports: ProjectWorkspace, claimed: bool
-) -> None:
-    _two_cameras(exports.path, "b")
+def _a_clip_of_each_camera(ws: ProjectWorkspace, *lost: str) -> None:
+    """Two cameras, with a clip of each, where the bucket has lost the *lost* files."""
+    _two_cameras(ws.path, "b")
 
     def cut(project: EpisodeProject) -> None:
         first = project.timeline.cameras[0].id
@@ -377,14 +376,22 @@ def test_a_picture_that_cannot_be_fetched_stops_only_the_clips_that_show_it(
             Shot(id="s1", cam=first, start=0.0, end=5.0),
             Shot(id="s2", cam="cam_b", start=5.0, end=10.0),
         ]
-        source = project.source_by_id("camb")
-        assert source is not None and source.storage is not None and source.storage.remote
-        lost = source.storage.remote.model_copy(update={"key": "lost"})
-        source.storage = source.storage.model_copy(update={"remote": lost})
+        for source_id in lost:
+            source = project.source_by_id(source_id)
+            assert source is not None and source.storage is not None and source.storage.remote
+            gone = source.storage.remote.model_copy(update={"key": "lost"})
+            source.storage = source.storage.model_copy(update={"remote": gone})
         _approve(project, 1.0, 6.0)
 
-    _edit(exports.path, cut)
-    exports.reload()
+    _edit(ws.path, cut)
+    ws.reload()
+
+
+@pytest.mark.parametrize("claimed", [False, True], ids=["gone", "empty"])
+def test_a_picture_that_cannot_be_fetched_stops_only_the_clips_that_show_it(
+    exports: ProjectWorkspace, claimed: bool
+) -> None:
+    _a_clip_of_each_camera(exports, "camb")
     if claimed:  # what a killed fetch leaves on a disk without hard links
         (exports.path.parent / "raw" / "camb.mp4").touch()
 
@@ -393,9 +400,50 @@ def test_a_picture_that_cannot_be_fetched_stops_only_the_clips_that_show_it(
     assert done["summary"] == "Exported 1 of 2 clips."
     assert [clip["title"] for clip in done["clips"]] == ["At 1"]
     assert done["warnings"] == [
-        '"At 6" wasn\'t exported: Files of Wide are only in your bucket. Export again to fetch '
-        "them. If that fails, check the bucket in Storage."
+        "\"At 6\" wasn't exported: Wide couldn't be fetched from your bucket: the copy is gone "
+        "from the bucket."
     ]
+
+
+_FULL = "couldn't be fetched from your bucket: this computer is out of space."
+_GONE = "couldn't be fetched from your bucket: the copy is gone from the bucket."
+
+
+@pytest.mark.parametrize(
+    ("lost", "said"),
+    [([], f"Cam A and Wide {_FULL}"), (["camb"], f"Cam A {_FULL} Wide {_GONE}")],
+    ids=["one-cause", "two-causes"],
+)
+def test_a_cause_that_stops_all_clips_is_said_once(
+    exports: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, lost: list[str], said: str
+) -> None:
+    _a_clip_of_each_camera(exports, *lost)
+    monkeypatch.setattr(storage_restore, "_fits", lambda local, _size: local.suffix != ".mp4")
+    with pytest.raises(CodedValueError) as refused:
+        render_video_export(exports, _CLIPS)
+    assert (str(refused.value), refused.value.code) == (said, "source_released")
+
+
+def test_a_clip_of_a_picture_that_an_edit_brought_in_asks_for_another_export(
+    exports: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _a_clip_of_each_camera(exports, "camb")
+    _edit(exports.path, lambda project: _approve(project, 6.0))
+    exports.reload()
+    held = video_clips_export.held_master
+
+    def edited(ws: ProjectWorkspace, *args: Any, **kwargs: Any) -> Any:
+        _edit(exports.path, lambda project: _approve(project, 1.0, 6.0))
+        ws.reload()
+        return held(ws, *args, **kwargs)
+
+    monkeypatch.setattr(video_clips_export, "held_master", edited)
+    with pytest.raises(CodedValueError) as refused:
+        render_video_export(exports, _CLIPS)
+    assert str(refused.value) == (
+        '"At 1" wasn\'t exported: Files of Cam A are only in your bucket. Export again to fetch '
+        f'them. If that fails, check the bucket in Storage. "At 6" wasn\'t exported: Wide {_GONE}'
+    )
 
 
 def test_missing_sound_still_stops_all_clips(exports: ProjectWorkspace, store: MemStore) -> None:

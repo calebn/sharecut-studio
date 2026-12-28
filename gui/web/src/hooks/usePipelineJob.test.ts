@@ -175,6 +175,7 @@ describe("usePipelineJob", () => {
     useDawStore.setState({
       projectPath: project_path,
       finishedVideoExport: null,
+      finishedClipExport: null,
     });
     const ended = { kind: "video_export", status: "ok", result: {} } as const;
     const made = job({ ...ended, id: "v2", project_path });
@@ -190,6 +191,44 @@ describe("usePipelineJob", () => {
     await waitFor(() =>
       expect(useDawStore.getState().finishedVideoExport).toBe(made),
     );
+  });
+
+  it("keeps the last clips beside the last episode, and no older one from a late list", () => {
+    const project_path = "/ep/episode.sharecut";
+    useDawStore.setState({
+      projectPath: project_path,
+      finishedVideoExport: null,
+      finishedClipExport: null,
+    });
+    const ended = (id: string, result: object) =>
+      job({
+        id,
+        kind: "video_export",
+        project_path,
+        status: "ok",
+        result: { ...result },
+      });
+    const { noteVideoExports } = useDawStore.getState();
+    const kept = () => {
+      const s = useDawStore.getState();
+      return [s.finishedVideoExport?.id, s.finishedClipExport?.id];
+    };
+    const older = [ended("e1", {}), ended("c1", { clip_id: "a" })];
+    const clips = ended("c2", { clips: [] });
+    const episode = ended("e2", {});
+    noteVideoExports([episode, clips, ...older]);
+    expect(kept()).toEqual(["e2", "c2"]);
+
+    for (const last of [episode, clips]) {
+      noteVideoExports([
+        { ...last, status: "running", result: null },
+        ...older,
+      ]);
+      expect(kept()).toEqual(["e2", "c2"]);
+    }
+
+    noteVideoExports([ended("e3", {})]);
+    expect(kept()).toEqual(["e3", "c2"]);
   });
 
   it.each([

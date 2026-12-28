@@ -241,6 +241,7 @@ CLI_ARGS: dict[str, list[list[str]]] = {
     "edit set-clip-fade": [["--fade-in-ms", "5"]],
     "episode set-join-fade-limit": [["--ms", "20"]],
     "transcript context set": [["--show-title", "Sweep"]],
+    "video clip": [["c1"], ["--all"]],
     "video outputs": [["--clear"]],
     "video camera relink": [["--use-changed"]],
 }

@@ -46,11 +46,16 @@ export interface RunsSliceState {
   /** The latest run of each approved item, for its Review card. */
   itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
   noteItemRuns: (jobs: readonly PipelineJobSnapshot[]) => void;
-  /** The project's last video export that made something, for the Export tab. */
+  /** The project's last video export of the episode that made a file, for the Export tab. */
   finishedVideoExport: PipelineJobSnapshot | null;
+  /** The same for one clip or all approved ones. */
+  finishedClipExport: PipelineJobSnapshot | null;
   /** `jobs` is a status read's list, newest first. */
   noteVideoExports: (jobs: readonly PipelineJobSnapshot[]) => void;
 }
+
+const isClipExport = ({ result }: PipelineJobSnapshot): boolean =>
+  !!result && ("clips" in result || "clip_id" in result);
 
 type ProjectSlice = Pick<
   DawStore,
@@ -79,6 +84,7 @@ type ProjectSlice = Pick<
   | "itemRuns"
   | "noteItemRuns"
   | "finishedVideoExport"
+  | "finishedClipExport"
   | "noteVideoExports"
   | "videoJob"
   | "setActivityRunningCount"
@@ -243,18 +249,28 @@ export const createProjectSlice: StateCreator<
     itemRuns: new Map(),
     noteVideoExports: (jobs) =>
       set((s) => {
-        const last = jobs.find(
+        const { finishedVideoExport: episode, finishedClipExport: clip } = s;
+        const late = jobs.some(
+          ({ id, status }) =>
+            (id === episode?.id || id === clip?.id) &&
+            !isTerminalJobStatus(status),
+        );
+        if (late) return s; // read before the export that is kept had ended
+        const made = jobs.filter(
           (job) =>
             job.kind === "video_export" &&
             job.project_path === s.projectPath &&
             isTerminalJobStatus(job.status) &&
             job.result,
         );
-        return !last || last.id === s.finishedVideoExport?.id
+        const lastEpisode = made.find((job) => !isClipExport(job)) ?? episode;
+        const lastClip = made.find(isClipExport) ?? clip;
+        return lastEpisode?.id === episode?.id && lastClip?.id === clip?.id
           ? s
-          : { finishedVideoExport: last };
+          : { finishedVideoExport: lastEpisode, finishedClipExport: lastClip };
       }),
     finishedVideoExport: null,
+    finishedClipExport: null,
     setActivityRunningCount: (activityRunningCount: number) =>
       set({ activityRunningCount }),
     activityRunningCount: 0,
@@ -321,6 +337,7 @@ export const createProjectSlice: StateCreator<
               debleedJob: null,
               itemRuns: new Map(),
               finishedVideoExport: null,
+              finishedClipExport: null,
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
                 chosenPlaybackRate: prev.chosenPlaybackRate,

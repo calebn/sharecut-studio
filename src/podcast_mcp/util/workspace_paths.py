@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track
@@ -71,6 +72,11 @@ def workspace_relpath(project: EpisodeProject, path: Path) -> str:
 
 class SourceReleasedError(CodedFileNotFoundError):
     code = "source_released"
+
+    def __init__(self, message: str, *, why: Mapping[str, str] | None = None) -> None:
+        super().__init__(message)
+        #: Why each file couldn't be fetched, in words, by stored path.
+        self.why = why or {}
 
 
 class SourceCancelledError(SourceReleasedError):

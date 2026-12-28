@@ -253,6 +253,25 @@ def shown_picture_paths(project: EpisodeProject, start: float, end: float) -> se
     return {source.path for source in project.sources if source.id in ids}
 
 
+def not_fetched_text(
+    project: EpisodeProject, spans: Iterable[tuple[float, float]], why: Mapping[str, str]
+) -> str:
+    """One sentence for each cause in *why*, by stored path, with the pictures of *spans* it kept
+    in the bucket. Empty when *why* has none of them."""
+    names: dict[str, list[str]] = {}
+    for start, end in spans:
+        shown = _shown_sources(project, start, end)
+        paths = why.keys() & shown_picture_paths(project, start, end)
+        for source in project.sources:
+            if source.path in paths:
+                name = shown.get(source.id) or source.label or Path(source.path).name
+                names.setdefault(why[source.path], []).append(name)
+    return " ".join(
+        f"{listed(kept)} couldn't be fetched from your bucket: {cause}."
+        for cause, kept in names.items()
+    )
+
+
 def find_camera_files(
     project: EpisodeProject, ws_root: Path, start: float, end: float
 ) -> CameraFiles:
