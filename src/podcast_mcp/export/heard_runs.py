@@ -12,6 +12,7 @@ from podcast_mcp.engines.session_timeline import (
     hard_mutes_on_timeline,
     source_span_on_timeline,
 )
+from podcast_mcp.engines.split_lanes import split_for_track
 from podcast_mcp.engines.utterance_runs import (
     UTTERANCE_GAP_SEC,
     TranscriptWordRun,
@@ -91,26 +92,39 @@ def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
 
 
 class _Silence:
-    """When the mix plays nothing of a lane's recordings although they are on the timeline."""
+    """When the mix plays nothing of a lane's recordings although they are on the timeline.
+
+    Words said over each other can play on a lane of their own, which a speaker split made.
+    """
 
     def __init__(self, timeline: SessionTimeline, track_id: str) -> None:
-        muted_tracks = {track.id for track in timeline.project.tracks if track.muted}
-        clips = timeline.lane_clips(track_id)
-        self._always = not clips and track_id in muted_tracks
-        muted: list[tuple[float, float]] = []
-        audible: list[tuple[float, float]] = []
-        for clip in clips:
-            played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
-            mutes = played if clip.track_id in muted_tracks else hard_mutes_on_timeline(clip)
-            # A mute can reach past the clip, into what the next one plays.
-            muted.extend(intersect_intervals(played, mutes))
-            audible.extend(subtract_intervals(played, mutes))
+        project = timeline.project
+        muted_tracks = {track.id for track in project.tracks if track.muted}
+        self._always = not timeline.lane_clips(track_id) and track_id in muted_tracks
+        muted, audible = _muted_and_audible(timeline, track_id, muted_tracks)
+        split = split_for_track(project, track_id)
+        if split is not None and split.crosstalk_lane not in (None, track_id):
+            audible += _muted_and_audible(timeline, split.crosstalk_lane, muted_tracks)[1]
         self._silent = _Spans(subtract_intervals(merge_intervals(muted), audible))
         self._played = _Spans(merge_intervals(muted + audible))
 
     def covers(self, word: HeardWord) -> bool:
         """Whether most of *word* is silent. A gap put in its middle is no part of it."""
         return self._always or self._silent.within(word) * 2 > self._played.within(word)
+
+
+def _muted_and_audible(
+    timeline: SessionTimeline, track_id: str, muted_tracks: set[str]
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    muted: list[tuple[float, float]] = []
+    audible: list[tuple[float, float]] = []
+    for clip in timeline.lane_clips(track_id):
+        played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
+        mutes = played if clip.track_id in muted_tracks else hard_mutes_on_timeline(clip)
+        # A mute can reach past the clip, into what the next one plays.
+        muted.extend(intersect_intervals(played, mutes))
+        audible.extend(subtract_intervals(played, mutes))
+    return muted, audible
 
 
 class _Spans:

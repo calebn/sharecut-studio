@@ -62,7 +62,7 @@ from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 from podcast_mcp.util.intervals import intersect_intervals
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
-from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX, stem_path, track_audio_path
+from podcast_mcp.util.tracks import plays_only_segments, stem_path, track_audio_path
 from podcast_mcp.util.wav import open_wav
 from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
@@ -150,11 +150,6 @@ def _audible_dialogue_tracks(project: EpisodeProject, rendered: Mapping[str, Any
     ]
 
 
-def _plays_only_segments(project: EpisodeProject, track_id: str) -> bool:
-    names = [clip.source_id or "" for clip in project.clips if clip.track_id == track_id]
-    return bool(names) and all(name.startswith(SEGMENT_SOURCE_PREFIX) for name in names)
-
-
 def measure_dialogue_lufs(
     project: EpisodeProject,
     rendered: Mapping[str, Any],
@@ -173,7 +168,7 @@ def measure_dialogue_lufs(
         return DialogueLoudness(None, False)
     # A lane of a saved segment can hold the music of a voice-over.
     dialogue_tracks = [
-        track for track in dialogue_tracks if not _plays_only_segments(project, track.id)
+        track for track in dialogue_tracks if not plays_only_segments(project, track.id)
     ] or dialogue_tracks
     measured_values: list[float] = []
     saw_silent_real = False

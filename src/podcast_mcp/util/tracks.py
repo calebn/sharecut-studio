@@ -153,6 +153,12 @@ def dialogue_track_ids(project: EpisodeProject) -> list[str]:
     return [t.id for t in project.tracks if t.role == TrackRole.DIALOGUE]
 
 
+def plays_only_segments(project: EpisodeProject, track_id: str) -> bool:
+    """Whether a lane holds nothing but saved segments, such as an ad or a cold open."""
+    names = [clip.source_id or "" for clip in project.clips if clip.track_id == track_id]
+    return bool(names) and all(name.startswith(SEGMENT_SOURCE_PREFIX) for name in names)
+
+
 def mixed_dialogue_track_ids(project: EpisodeProject) -> list[str]:
     """Dialogue track ids the mix plays (the saved mute leaves a track out)."""
     return [t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and not t.muted]
