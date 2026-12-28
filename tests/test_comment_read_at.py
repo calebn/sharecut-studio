@@ -29,6 +29,7 @@ def show(minimal_project) -> Show:
 
 
 def _comment(show: Show, start: float, end: float | None = None, **more: Any) -> TimelineComment:
+    there = {c.id for c in show.sync.ws.project.comments}
     show.send(
         "AddComment",
         {
@@ -40,7 +41,7 @@ def _comment(show: Show, start: float, end: float | None = None, **more: Any) ->
             **more,
         },
     )
-    [comment] = show.sync.ws.project.comments
+    [comment] = [c for c in show.sync.ws.project.comments if c.id not in there]
     return comment
 
 
@@ -159,13 +160,75 @@ def test_a_step_that_cannot_be_read_does_not_refuse_the_comment(show, timeline) 
     assert _place(comment)[:4] == (61, None, [], False)
 
 
-def test_a_comment_on_words_that_were_recorded_again_is_about_the_old_ones(show) -> None:
+def _record_again(show: Show) -> None:
     with write_grant(WriteGrantKind.DISPATCHER):
         line = _stage_replace(show.sync.ws, 20.0, 26.0, {0: [("host", 0.0, 3.0)]})
     show.send(
         "AcceptSessionSuggestion",
         {"suggestion_id": line, "take_index": 0, "override_audio_checks": True},
     )
+
+
+def _gap(show: Show) -> None:
+    show.send("InsertGap", {"at_time": 20.0, "duration_sec": 4.0})
+
+
+def _segment_to(insert_at: float) -> Edit:
+    def move(show: Show) -> None:
+        show.send("MoveSegment", {"source_start": 10.0, "source_end": 20.0, "insert_at": insert_at})
+
+    return move
+
+
+def _undone_step(show: Show, edit: Edit) -> str:
+    edit(show)
+    head = show.sync.ws.project.history.head_id()
+    show.send("UndoHistory", {"expected_head_id": head})
+    return head
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(lambda show: show.cut(10, 20), id="cut"),
+        pytest.param(_gap, id="gap"),
+        pytest.param(_segment_to(50.0), id="moved-on"),
+        pytest.param(_segment_to(0.0), id="moved-to-the-front"),
+        pytest.param(_record_again, id="recorded-again"),
+    ],
+)
+def test_a_comment_begun_at_an_undone_step_goes_where_one_from_a_kept_step_goes(show, edit) -> None:
+    kept = show.sync.ws.project.history.head_id()
+    undone = _undone_step(show, lambda s: s.cut(100, 101))
+    edit(show)
+    for start, end in [(5, 10), (5, 15), (12, 25), (15, 20), (20, 26), (24, 30), (12, None)]:
+        one, other = (
+            _place(_comment(show, start, end, track_ids=["host"], times_head_id=step))
+            for step in (kept, undone)
+        )
+        assert one == other, (start, end)
+
+
+def test_a_range_begun_after_an_undone_cut_leaves_out_what_was_cut(show) -> None:
+    undone = _undone_step(show, lambda s: s.cut(10, 15))
+    show.cut(60, 61)
+    ends, begins, across = (
+        _place(_comment(show, start, end, times_head_id=undone))[:3]
+        for start, end in [(5, 10), (10, 12), (8, 12)]
+    )
+    assert ends == (5, 10, [])
+    assert begins == (15, 17, [])
+    assert across == (8, 17, [(8, 10), (15, 17)])
+
+
+def test_a_comment_begun_at_an_undone_step_that_moved_nothing(show) -> None:
+    undone = _undone_step(show, lambda s: _comment(s, 1))
+    show.cut(10, 20)
+    assert _place(_comment(show, 25, times_head_id=undone))[0] == 15
+
+
+def test_a_comment_on_words_that_were_recorded_again_is_about_the_old_ones(show) -> None:
+    _record_again(show)
     comment = _comment(show, 21, 23, track_ids=["host"])
     assert comment.audio_removed
     assert 20 <= comment.timeline_start <= 23

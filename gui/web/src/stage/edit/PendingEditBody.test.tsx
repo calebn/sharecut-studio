@@ -719,6 +719,44 @@ describe("PendingEditBody", () => {
     );
   });
 
+  it("sends the first Ask with the place and step it was begun at, also after a look elsewhere", async () => {
+    const user = userEvent.setup();
+    createComment.mockResolvedValue(sampleComment({ edit_decision_id: "ed1" }));
+    const at = (headId: string) => {
+      const { project } = useDawStore.getState();
+      if (!project) throw new Error("no project");
+      useDawStore.setState({
+        project: {
+          ...project,
+          history: { ...project.history, head_id: headId },
+        },
+      } as never);
+    };
+    at("begun");
+    const view = render(<PendingEditBody edit={sessionCut} />);
+    await user.type(
+      screen.getByPlaceholderText("Ask for more context before deciding…"),
+      "Is 0:30 fine?",
+    );
+    // The draft is kept while something else is looked at, and so is its place.
+    view.unmount();
+    at("later");
+    render(
+      <PendingEditBody
+        edit={{ ...sessionCut, timeline_start: 4, timeline_end: 6 }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    expect(createComment).toHaveBeenCalledWith(
+      "/tmp/p.json",
+      expect.objectContaining({
+        timelineStart: 10,
+        timelineEnd: 12,
+        timesHeadId: "begun",
+      }),
+    );
+  });
+
   it("hands the unsent Ask to collectUnsent as a note, until it is sent", async () => {
     const user = userEvent.setup();
     createComment.mockResolvedValue(

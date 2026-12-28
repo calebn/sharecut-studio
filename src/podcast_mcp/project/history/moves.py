@@ -147,6 +147,21 @@ def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves
         return None
 
 
+def way_back(history: ProjectHistory, step_id: str) -> tuple[str, _Moves] | None:
+    """The last step that History still has before *step_id*, which was undone, and the moves back.
+
+    None for a step that History still has, or knows nothing of.
+    """
+    if any(entry.id == step_id for entry in history.entries):
+        return None
+    try:
+        index, made = _place(history, step_id)
+    except _Unknown:
+        return None
+    before = history.entries[index].id if index >= 0 else HISTORY_ROOT_ID
+    return before, undone(made)
+
+
 def joined_moves(
     joined: ProjectHistory,
     base_id: str,

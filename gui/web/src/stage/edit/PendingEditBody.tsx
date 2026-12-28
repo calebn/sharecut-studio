@@ -101,6 +101,17 @@ function sourceTime(value: number | null): string {
   return value === null ? "Unavailable" : formatTimeMs(value);
 }
 
+/** Where the edit is on the timeline, with the step of History that this was read at. */
+function placeNow(edit: PendingEditView, isSplit: boolean) {
+  const start = edit.timeline_start ?? edit.source_start;
+  return {
+    start,
+    end: isSplit ? start : (edit.timeline_end ?? edit.source_end),
+    spans: edit.exact_range?.intervals,
+    headId: timesHead(),
+  };
+}
+
 /** Warms and releases this edit's previews without re-rendering the body on mix changes. */
 function PendingWarm({
   projectPath,
@@ -115,6 +126,11 @@ function PendingWarm({
 
 /** Asking again with the same words after a failure keeps the key, so a try that landed is not made twice. */
 const askAttempts = new Map<string, string>();
+/**
+ * Where an edit was, and at which step, when the question on it was begun: a time typed in it means
+ * that show, also when someone edits before it is sent. Kept as long as the draft is.
+ */
+const askPlaces = new Map<string, ReturnType<typeof placeNow>>();
 
 export function PendingEditBody({
   edit,
@@ -223,6 +239,7 @@ export function PendingEditBody({
   const [author, setAuthor] = useState(() => sessionDisplayName(role));
   const drafts = useItemDrafts("Your note");
   const askBody = drafts.textOf(edit.id);
+  const askKey = JSON.stringify([projectPath, edit.id]);
   const replyField = useRef<HTMLTextAreaElement | null>(null);
   const focusReplyOnMount = useRef(false);
   const setReplyField = useCallback((node: HTMLTextAreaElement | null) => {
@@ -497,8 +514,9 @@ export function PendingEditBody({
         if (ok) drafts.sent(edit.id, text);
         return;
       }
-      const tlStart = edit.timeline_start ?? edit.source_start;
-      const tlEnd = isSplit ? tlStart : (edit.timeline_end ?? edit.source_end);
+      const begun = askPlaces.get(askKey);
+      const place = begun?.headId ? begun : placeNow(edit, isSplit);
+      const { start: tlStart, end: tlEnd } = place;
       if (tlStart == null || tlEnd == null)
         throw new Error("This edit has no timeline position.");
       const signature = JSON.stringify([projectPath, edit.id, text]);
@@ -511,11 +529,12 @@ export function PendingEditBody({
         timelineStart: tlStart,
         timelineEnd: tlEnd,
         trackIds: edit.track_ids ?? [edit.track_id],
-        timelineSpans: edit.exact_range?.intervals,
+        timelineSpans: place.spans,
         editDecisionId: edit.id,
-        timesHeadId: timesHead(),
+        timesHeadId: place.headId,
       });
       askAttempts.delete(signature);
+      askPlaces.delete(askKey);
       const token = shareTokenFromKey(projectPath);
       if (token && isKept(sent)) {
         useDawStore
@@ -557,6 +576,9 @@ export function PendingEditBody({
     body: askBody,
     onBodyChange: (next: string) => {
       if (thread) typing(thread, askBody);
+      else if (!next.trim()) askPlaces.delete(askKey);
+      else if (!askPlaces.has(askKey))
+        askPlaces.set(askKey, placeNow(edit, isSplit));
       drafts.setText(edit.id, next);
     },
     onSubmit: () => void postAsk(),

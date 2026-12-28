@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.edits import interval_remap
@@ -233,6 +234,47 @@ def time_after(at: float, moves: Sequence[TimelineMove]) -> float:
         else:
             at = interval_remap.start_after_insert(at, move.at, move.duration)
     return at
+
+
+def ranges_after(ranges: Sequence[_Span], moves: Sequence[TimelineMove]) -> list[_Span]:
+    """What is left of *ranges* with *moves*, in order: a part that something was put into or that
+    was moved away is on its own then."""
+    for move in moves:
+        pieces = [
+            piece
+            for start, end in ranges
+            for piece in pairwise([start, *(at for at in _edges_of(move) if start < at < end), end])
+        ]
+        placed: list[_Span] = []
+        for start, end in pieces:
+            quarter = (end - start) / 4
+            first, last = (time_after(at, [move]) for at in (start + quarter, end - quarter))
+            if last - first > quarter:  # not cut
+                placed.append((first - quarter, last + quarter))
+        ranges = _joined(placed)
+    return list(ranges)
+
+
+def _edges_of(move: TimelineMove) -> list[float]:
+    """Where *move* can tear a range apart, on the clock before it."""
+    if isinstance(move, CutOut):
+        return sorted(at for span in move.spans for at in span)
+    if isinstance(move, Opened):
+        return sorted({move.at, move.at + min(0.0, move.duration)})
+    if isinstance(move, Swapped):
+        return [move.start, move.end]
+    to = move.insert_at + (move.end - move.start if move.insert_at > move.start else 0.0)
+    return sorted({move.start, move.end, to})
+
+
+def _joined(ranges: Sequence[_Span]) -> list[_Span]:
+    out: list[_Span] = []
+    for start, end in sorted(ranges):
+        if out and start <= out[-1][1] + 1e-6:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
 
 
 def span_after(start: float, end: float, moves: Sequence[TimelineMove]) -> _Span | None:
