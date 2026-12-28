@@ -49,6 +49,7 @@ from podcast_mcp.feed.urls import (
 )
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.models.feed import Pin
+from podcast_mcp.util.chapter_clock import chapter_clock
 
 
 @dataclass(frozen=True)
@@ -236,6 +237,8 @@ def _check_iso(value: str) -> str:
 MOMENT_ADAPTER = TypeAdapter(Annotated[str, AfterValidator(_check_iso)])
 
 EXPORT = CommandFix(command="export_episode")
+# A mix can end a little after the last clip, and the duration is in whole seconds.
+_EXPORTED_LENGTH_SLACK_SEC = 1.0
 _CHOOSE_ART = CommandFix(command="choose_art")
 
 
@@ -457,6 +460,20 @@ def check_unmatched_guests(res: Resolution, found: Found) -> Iterable[Finding]:
             platform="Podcasting 2.0",
             message=f"{credit.name} is not on your show's host list, so they are listed as a guest.",
             fix=None,
+        )
+
+
+def check_exported_length(res: Resolution, found: Found) -> Iterable[Finding]:
+    """The chapters, notes and soundbites follow the edit, and the audio only a new export."""
+    now = res.inputs.edited_seconds
+    if now is not None and abs(now - found.value) > _EXPORTED_LENGTH_SLACK_SEC:
+        yield Finding(
+            key="item.duration",
+            severity="warn",
+            platform=None,
+            message=f"The exported audio lasts {chapter_clock(found.value)}, and the episode "
+            f"{chapter_clock(round(now))} since your last edits. Export it again.",
+            fix=EXPORT,
         )
 
 

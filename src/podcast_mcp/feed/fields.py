@@ -49,6 +49,7 @@ from podcast_mcp.feed.field_resolvers import (
     Text,
     art_for,
     canonical_role,
+    check_exported_length,
     check_long_description,
     check_long_title,
     check_soundbite_lengths,
@@ -360,6 +361,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         edit="none",
         tags=(Tag("itunes:duration"),),
         derive=derive_duration,
+        checks=(check_exported_length,),
     ),
     FieldSpec(
         key="item.explicit",

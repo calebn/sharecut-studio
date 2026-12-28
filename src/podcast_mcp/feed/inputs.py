@@ -6,7 +6,9 @@ import wave
 from collections.abc import Sequence
 from pathlib import Path
 
+from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
 from podcast_mcp.feed.grounded_copy_store import read_accepted_show_note_entries
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
@@ -76,6 +78,14 @@ def export_files(project: EpisodeProject) -> ExportFiles:
     )
 
 
+def edited_seconds(project: EpisodeProject) -> float | None:
+    """How long the show is now, None unless it was edited since the audio was exported."""
+    record = read_export_render(project)
+    if record is None or edit_head_matches_record(project, record["edit_head_id"]):
+        return None
+    return heard_duration_sec(project)
+
+
 def show_art_source(show: ShowProfile | None) -> Path | None:
     """The artwork file on this machine that the show names, or None for an address or no art."""
     pin = show.pins.get(ART_KEY) if show else None
@@ -120,4 +130,5 @@ def gather_inputs(
         show_note_bullets=(
             read_accepted_show_note_entries(project) if include_grounded_notes else ()
         ),
+        edited_seconds=edited_seconds(project),
     )
