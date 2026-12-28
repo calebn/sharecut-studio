@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import {
   isProxyVideoTier,
   type ReviewPictureModel,
@@ -22,8 +22,9 @@ import {
   type GuestManifestEntry,
   guestVideoOf,
 } from "../video/reviewPicture";
-import { createUpcomingReader } from "../video/slotBuffers";
+import { createUpcomingReader, type SlotLook } from "../video/slotBuffers";
 import { BufferedVideo } from "./BufferedVideo";
+import { slotLookProps } from "./slotLookProps";
 
 const SECTION_LABEL = "Review picture";
 
@@ -59,31 +60,36 @@ function emptyStageCopy(model: ReviewPictureModel): string {
   return "Video paused to save bandwidth; audio continues unaffected.";
 }
 
-function ReviewPictureVideo({
+function TileVideo({
+  tile,
   entry,
+  look,
   videoAt,
   reloadEpoch,
   onArrive,
   onError,
 }: {
+  /** Its number among the cameras on screen. */
+  readonly tile: number;
   /** The video on screen, or null while there is none. */
   readonly entry: GuestManifestEntry | null;
+  readonly look: SlotLook;
   readonly videoAt: ReviewPictureModel["videoAt"];
   readonly reloadEpoch: number;
-  readonly onArrive: () => void;
-  readonly onError: () => void;
+  readonly onArrive: (url: string) => void;
+  readonly onError: (url: string) => void;
 }) {
   const reader = useMemo(
     () =>
       videoAt &&
       createUpcomingReader((showSec) => {
-        const found = videoAt(showSec);
+        const found = videoAt(tile, showSec);
         if (!found) return null;
-        const surface = guestVideoOf(found);
+        const surface = { ...guestVideoOf(found.entry), look: found.look };
         const { showSec: fromSec, fileSec, rate } = surface.place;
         return { surface, sec: fileSec + (showSec - fromSec) * rate };
       }),
-    [videoAt],
+    [tile, videoAt],
   );
   const upcoming = useUpcomingVideo(reader);
   const { startSec, endSec, mediaStartSec, mediaRate } = entry ?? {};
@@ -99,18 +105,89 @@ function ReviewPictureVideo({
 
   return (
     <BufferedVideo
-      className="review-picture-media"
-      video={entry && guestVideoOf(entry)}
+      className="video-monitor-media"
+      video={entry && { ...guestVideoOf(entry), look }}
       upcoming={upcoming}
       clock={clock}
       reloadEpoch={reloadEpoch}
-      onArrive={onArrive}
-      onFail={(_url, ahead) => {
+      onArrive={() => {
+        if (entry) onArrive(entry.uri);
+      }}
+      onFail={(url, ahead) => {
         // It is asked for again when the show gets there, and only then does a failure count.
-        if (!ahead) onError();
+        if (!ahead) onError(url);
       }}
     />
   );
+}
+
+const NO_LOOK: SlotLook = { fit: "cover" };
+
+/**
+ * The cameras on screen, each in its place and crop. One place for every camera that the show
+ * ever has on screen at once, so that a grid that is about to open loads out of sight.
+ */
+function PictureTiles({
+  model,
+  failedUrls,
+  reloadEpoch,
+  onArrive,
+  onError,
+}: {
+  readonly model: ReviewPictureModel;
+  readonly failedUrls: readonly string[];
+  readonly reloadEpoch: number;
+  readonly onArrive: (url: string) => void;
+  readonly onError: (entry: GuestManifestEntry) => void;
+}) {
+  // One notice says it when there is nothing to see at all.
+  const anyShown = model.tiles.some(
+    ({ entry }) => entry && !failedUrls.includes(entry.uri),
+  );
+  return Array.from({ length: model.mostTiles }, (_, index) => {
+    const tile = model.tiles[index];
+    const failed = tile?.entry ? failedUrls.includes(tile.entry.uri) : false;
+    const entry = failed ? null : (tile?.entry ?? null);
+    const isStill = entry?.tier === "full_res_still";
+    return (
+      <div
+        key={index}
+        className="video-monitor-slot"
+        data-slot-kind={tile && anyShown ? "camera" : "hidden"}
+        style={tile?.slot as CSSProperties | undefined}
+      >
+        <TileVideo
+          tile={index}
+          entry={entry && isProxyVideoTier(entry.tier) ? entry : null}
+          look={tile?.look ?? NO_LOOK}
+          videoAt={model.videoAt}
+          reloadEpoch={reloadEpoch}
+          onArrive={onArrive}
+          onError={() => {
+            if (entry) onError(entry);
+          }}
+        />
+        {tile && entry && isStill ? (
+          <img
+            key={reloadEpoch}
+            className="video-monitor-media"
+            {...slotLookProps(tile.look)}
+            src={entry.uri}
+            alt=""
+            decoding="async"
+            data-media-kind="still"
+            onLoad={() => onArrive(entry.uri)}
+            onError={() => onError(entry)}
+          />
+        ) : null}
+        {tile && anyShown && !entry ? (
+          <p className="review-picture-notice">
+            {failed ? "Picture couldn't load" : "No picture here"}
+          </p>
+        ) : null}
+      </div>
+    );
+  });
 }
 
 function stageClassName(
@@ -154,20 +231,18 @@ export function ReviewPictureBody({
   const shownTier =
     activeEntry?.tier ??
     (model.pictureGap || model.waitingForPlay ? null : tierSelection.tier);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);
   const [retryAttempt, setRetryAttempt] = useState(0);
 
+  const shownUrls = model.tiles.flatMap(({ entry }) =>
+    entry ? [entry.uri] : [],
+  );
   // A failure ends with the picture it was about, so the same file is tried again later.
-  if (failedUrl !== null && activeEntry === null) setFailedUrl(null);
-  const mediaFailed = activeEntry !== null && failedUrl === activeEntry.uri;
-  const activeIsStill = activeEntry?.tier === "full_res_still";
-  const activeIsVideo =
-    activeEntry !== null && isProxyVideoTier(activeEntry.tier);
+  const failedHere = failedUrls.filter((url) => shownUrls.includes(url));
+  if (failedHere.length < failedUrls.length) setFailedUrls(failedHere);
+  const mediaFailed = failedHere.length > 0;
   const hasMedia =
-    !pinnedUnavailable &&
-    activeEntry !== null &&
-    !mediaFailed &&
-    (activeIsStill || activeIsVideo);
+    !pinnedUnavailable && shownUrls.some((url) => !failedHere.includes(url));
 
   const attachDisabledReason = pinnedUnavailable
     ? "Pinned review version is unavailable."
@@ -176,6 +251,17 @@ export function ReviewPictureBody({
       : !activeEntry && !model.waitingForPlay
         ? "No safe review frame is available."
         : undefined;
+
+  const retryButton = (
+    <Button
+      onClick={() => {
+        setFailedUrls([]);
+        setRetryAttempt((n) => n + 1);
+      }}
+    >
+      Retry picture
+    </Button>
+  );
 
   return (
     <section className="review-picture-panel" aria-label={SECTION_LABEL}>
@@ -224,16 +310,20 @@ export function ReviewPictureBody({
       ) : (
         <div className={stageClassName(aspectRatio, hasMedia)}>
           {pinnedUnavailable ? null : (
-            <ReviewPictureVideo
-              entry={hasMedia && activeIsVideo ? activeEntry : null}
-              videoAt={model.videoAt}
+            <PictureTiles
+              model={model}
+              failedUrls={failedHere}
               reloadEpoch={retryAttempt}
-              onArrive={() => {
-                if (failedUrl !== null) setFailedUrl(null);
-              }}
-              onError={() => {
-                setFailedUrl(activeEntry?.uri ?? null);
-                onVideoError?.();
+              onArrive={(arrived) =>
+                setFailedUrls((last) =>
+                  last.includes(arrived)
+                    ? last.filter((url) => url !== arrived)
+                    : last,
+                )
+              }
+              onError={({ tier, uri }) => {
+                setFailedUrls((last) => [...last, uri]);
+                if (isProxyVideoTier(tier)) onVideoError?.();
               }}
             />
           )}
@@ -241,38 +331,22 @@ export function ReviewPictureBody({
             <p className="review-picture-notice">
               Pinned review cut is unavailable; audio review stays active.
             </p>
-          ) : hasMedia && activeEntry && activeIsStill ? (
-            <img
-              key={retryAttempt}
-              className="review-picture-media"
-              src={activeEntry.uri}
-              alt=""
-              decoding="async"
-              data-media-kind="still"
-              onLoad={() => {
-                if (failedUrl !== null) setFailedUrl(null);
-              }}
-              onError={() => setFailedUrl(activeEntry.uri)}
-            />
-          ) : mediaFailed ? (
+          ) : hasMedia ? null : mediaFailed ? (
             <>
               <p className="review-picture-notice" role="status">
                 Picture couldn&apos;t load; audio review stays active.
               </p>
-              <Button
-                onClick={() => {
-                  setFailedUrl(null);
-                  setRetryAttempt((n) => n + 1);
-                }}
-              >
-                Retry picture
-              </Button>
+              {retryButton}
             </>
-          ) : hasMedia ? null : (
+          ) : (
             <p className="review-picture-notice">{emptyStageCopy(model)}</p>
           )}
         </div>
       )}
+
+      {hasMedia && mediaFailed ? (
+        <div className="review-picture-row">{retryButton}</div>
+      ) : null}
 
       {canAttachFrame ? (
         <div className="review-picture-row">
@@ -300,7 +374,10 @@ export function ReviewPictureBody({
   );
 }
 
-export type ReviewPictureViewProps = UseReviewPictureOptions & {
+export type ReviewPictureViewProps = Omit<
+  UseReviewPictureOptions,
+  "aspectRatio"
+> & {
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
   readonly onVideoError?: () => void;
   readonly canAttachFrame?: boolean;
@@ -326,7 +403,7 @@ export function ReviewPictureView(props: ReviewPictureViewProps) {
     headingLevel = 3,
     ...hookOptions
   } = props;
-  const model = useReviewPicture(hookOptions);
+  const model = useReviewPicture({ ...hookOptions, aspectRatio });
   if (!model.visible) {
     if (
       !hookOptions.videoEnabled ||

@@ -148,11 +148,35 @@ class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
     cameraId: str | None = None
 
 
+class GuestReviewPictureTileResponse(_DropNoneReviewModel):
+    """A camera on screen: the size of its picture, and its crop or all of it."""
+
+    cameraId: str
+    width: int
+    height: int
+    cx: float | None = None
+    cy: float | None = None
+    zoom: float | None = None
+    whole: bool | None = None
+
+
+class GuestReviewPictureFrameResponse(_DropNoneReviewModel):
+    """The cameras on screen over a stretch of the show, the lead one first."""
+
+    startSec: float
+    endSec: float
+    tiles: list[GuestReviewPictureTileResponse]
+
+
 class GuestReviewPictureManifestResponse(_DropNoneReviewModel):
-    """Sanitized guest-safe proxy/still manifest."""
+    """Sanitized guest-safe proxy/still manifest.
+
+    A version published before links showed grids has no ``frames``.
+    """
 
     manifestVersion: str
     entries: list[GuestReviewPictureManifestEntryResponse]
+    frames: list[GuestReviewPictureFrameResponse] | None = None
 
 
 class GuestReviewPictureSegmentResponse(_DropNoneReviewModel):

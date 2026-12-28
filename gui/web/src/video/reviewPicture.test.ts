@@ -107,6 +107,29 @@ describe("resolveReviewPicturePolicy", () => {
 });
 
 describe("sanitizeGuestVideoManifest", () => {
+  it("refuses a frame that can't be drawn", () => {
+    const tile = { cameraId: "a", width: 1920, height: 1080 };
+    const frame = { startSec: 0, endSec: 5, tiles: [tile] };
+    const read = (changed: Partial<typeof frame>) =>
+      sanitizeGuestVideoManifest({
+        manifestVersion: "m1",
+        entries: [],
+        frames: [{ ...frame, ...changed }],
+      }).frames;
+    expect(read({})).toEqual([frame]);
+    for (const broken of [
+      { endSec: -1 },
+      { startSec: 6 },
+      { startSec: Number.NaN },
+      { tiles: [] },
+      { tiles: Array.from({ length: 10 }, () => tile) },
+      { tiles: [{ ...tile, cameraId: " " }] },
+      { tiles: [{ ...tile, height: 0 }] },
+    ]) {
+      expect(() => read(broken)).toThrow(RangeError);
+    }
+  });
+
   it("strips proxy_1080p_local, raw/source paths, unsafe URIs, and metadata leaks", () => {
     const sanitized = sanitizeGuestVideoManifest({
       manifestVersion: "rev-42",

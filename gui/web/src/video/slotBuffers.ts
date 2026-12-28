@@ -1,4 +1,6 @@
+import { jsonEqual } from "../utils/jsonEqual";
 import type { FilePlace } from "./cameraTimeline";
+import type { FitMode } from "./compositorLayout";
 import {
   type MonitorSlotMediaInput,
   resolveSlotLayersAt,
@@ -17,6 +19,13 @@ const HALVINGS = 9;
 /** A smaller step in a file is drift or rounding, which the clock evens out without a seek. */
 const SMALL_STEP_SEC = 0.1;
 
+/** How a picture lies in its slot. */
+export type SlotLook = {
+  readonly fit: FitMode;
+  /** The CSS variables of its crop, left out where it has none. */
+  readonly crop?: Readonly<Record<string, string>>;
+};
+
 /** A stretch of the show that plays one file. */
 export type SlotVideo = {
   readonly url: string;
@@ -24,6 +33,8 @@ export type SlotVideo = {
   readonly quickFp?: string | null;
   /** Left out for a file that runs with the show. */
   readonly place?: FilePlace;
+  /** Left out where every file of the slot lies in it alike. */
+  readonly look?: SlotLook;
 };
 
 /** Whether the file runs on from one place to the other, without a jump. */
@@ -209,7 +220,8 @@ function goOn(
   if (
     from?.showSec === to?.showSec &&
     from?.fileSec === to?.fileSec &&
-    from?.rate === to?.rate
+    from?.rate === to?.rate &&
+    jsonEqual(here.surface.look, video.look)
   ) {
     return last;
   }

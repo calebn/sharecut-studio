@@ -73,6 +73,15 @@ class HostLimiters(LimiterSet):
             3_500_000.0,
             5_000_000_000.0,
         ),
+        # The previews of a link's picture. A grid of nine loads a file for each camera, and the
+        # next one too, so not from what the page reads with nor from the places for sound.
+        RateSpec("review_picture", "host_review_picture", "PODCAST_REVIEW_PICTURE", 1200.0, 240.0),
+        GateSpec(
+            "review_picture_concurrent",
+            "host_review_picture_concurrent",
+            "PODCAST_REVIEW_PICTURE_CONCURRENT",
+            36,
+        ),
         # The small pictures beside comments: each runs ffmpeg once, so not from the "read" bucket
         # the page lives on, and only a few at a time.
         RateSpec("review_frame", "host_review_frame", "PODCAST_REVIEW_FRAME", 300.0, 60.0),
@@ -212,6 +221,8 @@ class HostLimiters(LimiterSet):
 
     read: KeyedLimiter
     review_picture_bytes: KeyedLimiter
+    review_picture: KeyedLimiter
+    review_picture_concurrent: ConcurrencyGate
     mutate: KeyedLimiter
     review_frame: KeyedLimiter
     review_frame_concurrent: ConcurrencyGate

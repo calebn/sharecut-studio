@@ -111,8 +111,8 @@ def test_a_sliver_of_a_file_leaves_no_gap(service: VideoProxyService) -> None:
     _cache(service, "m0", _segments(4))
 
     assert _shown(_picture(service, project)) == [
-        (0.0, 5.0, "seg_00000.mp4", 5.0),
-        (5.0, 7.001, "seg_00002.mp4", 1.999),
+        (0.0, 5.001, "seg_00000.mp4", 5.0),
+        (5.001, 7.001, "seg_00002.mp4", 2.0),
     ]
 
 

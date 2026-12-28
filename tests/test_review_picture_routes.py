@@ -697,8 +697,12 @@ def test_a_link_that_sent_its_share_of_video_keeps_stills_and_sound(
     assert not picture().get("egressExhausted")
     assert client.get(f"/api/review/{token}/{video}").status_code == 200
 
-    gate = get_host_limiters().audio_concurrent
+    gate = get_host_limiters().review_picture_concurrent
     assert all(gate.try_enter(token).allowed for _ in range(gate.limit)), "every slot is free"
+    assert all(gate.try_enter(other).allowed for _ in range(gate.limit))
+    busy = client.get(f"/api/review/{other}/{video}")
+    assert busy.status_code == 429 and "review_picture_concurrent" in busy.text
+    assert client.get(f"/api/review/{other}/audio").status_code == 200, "sound has its own places"
     gate.reset()
 
     refused = client.get(f"/api/review/{token}/{video}")

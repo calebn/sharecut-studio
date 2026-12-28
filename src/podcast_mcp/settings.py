@@ -570,6 +570,13 @@ VARIABLES: tuple[Variable, ...] = (
         ),
         ("PODCAST_REVIEW_FRAME_BURST", "Burst for those small pictures.", "60"),
         ("PODCAST_REVIEW_FRAME_CONCURRENT", "Of them drawn at once, per review link.", "4"),
+        (
+            "PODCAST_REVIEW_PICTURE_RPM",
+            "Requests for camera previews per minute, per review link.",
+            "1200",
+        ),
+        ("PODCAST_REVIEW_PICTURE_BURST", "Burst for those previews.", "240"),
+        ("PODCAST_REVIEW_PICTURE_CONCURRENT", "Of them sent at once, per review link.", "36"),
         ("PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", "In-flight audio requests allowed.", "8"),
         (
             "PODCAST_REVIEW_PICTURE_BYTES_BURST",

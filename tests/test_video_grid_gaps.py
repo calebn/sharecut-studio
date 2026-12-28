@@ -199,11 +199,10 @@ def test_the_preview_and_the_review_link_show_what_the_export_shows(tmp_path: Pa
         (3.0, "b", ()),
         (4.0, "a", ("b", "c")),
     ]
-    # A review link shows the first camera of a grid.
-    review = [
-        (round(piece.start, 3), piece.camera_id) for piece in plan_review_picture(ws.project).pieces
-    ]
-    assert review == [(0.0, "a"), (3.0, "b"), (4.0, "a")]
+    frames = plan_review_picture(ws.project).frames
+    assert frames is not None
+    review = [(round(f.start, 3), *(tile.camera_id for tile in f.tiles)) for f in frames]
+    assert review == [(lo, lead, *also) for lo, lead, also in rows]
 
 
 def test_a_shot_of_one_camera_closes_a_short_gap_between_its_files(tmp_path: Path) -> None:

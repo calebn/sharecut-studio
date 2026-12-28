@@ -4,6 +4,7 @@
  * `VID-17` #6044). Zero DOM/window/storage calls.
  */
 
+import type { GuestReviewPictureFrame } from "../types/project.ts";
 import type { FilePlace } from "./cameraTimeline.ts";
 import {
   type AvailableVideoTiers,
@@ -13,6 +14,7 @@ import {
   selectFrameSourceTier,
   type VideoFrameSourceTier,
 } from "./frameSourceTiers.ts";
+import { PROGRAM_GRIDS } from "./programGrids.ts";
 import type { SlotVideo } from "./slotBuffers.ts";
 
 export const REVIEW_SEGMENT_DURATION_SEC = 10;
@@ -98,12 +100,14 @@ export type RawGuestManifestEntry = Omit<GuestManifestEntry, "tier"> & {
 export type RawGuestVideoManifest = {
   readonly manifestVersion: string;
   readonly entries: readonly RawGuestManifestEntry[];
+  readonly frames?: readonly GuestReviewPictureFrame[];
 };
 export type SanitizedGuestVideoManifest = {
   readonly manifestVersion: string;
   readonly availableTiers: AvailableVideoTiers;
   readonly allowedTiers: readonly GuestAllowedVideoTier[];
   readonly entries: readonly GuestManifestEntry[];
+  readonly frames?: readonly GuestReviewPictureFrame[];
   readonly strippedCount: number;
 };
 export type EgressBudgetInput = {
@@ -321,6 +325,22 @@ function sanitizeEntry(raw: RawGuestManifestEntry): GuestManifestEntry | null {
   return out;
 }
 
+const MAX_TILES = PROGRAM_GRIDS.length + 1;
+
+/** A frame that can't be drawn is a mistake of the host, and refuses the whole manifest. */
+function checkedFrame(frame: GuestReviewPictureFrame): GuestReviewPictureFrame {
+  const { startSec, endSec, tiles } = frame;
+  if (reqNum(endSec, "endSec") < reqNum(startSec, "startSec"))
+    throw new RangeError("endSec < startSec");
+  if (tiles.length === 0 || tiles.length > MAX_TILES)
+    throw new RangeError("tiles invalid");
+  for (const { cameraId, width, height } of tiles) {
+    reqId(cameraId, "camera");
+    if (!(width > 0 && height > 0)) throw new RangeError("size invalid");
+  }
+  return frame;
+}
+
 /** Strips local-only, raw/source paths, unsafe URIs, and non-proxy entries. */
 export function sanitizeGuestVideoManifest(
   raw: RawGuestVideoManifest,
@@ -353,6 +373,7 @@ export function sanitizeGuestVideoManifest(
     },
     allowedTiers: ALLOWED_TIERS.filter((t) => has.has(t)),
     entries,
+    ...(raw.frames ? { frames: raw.frames.map(checkedFrame) } : {}),
     strippedCount,
   };
 }

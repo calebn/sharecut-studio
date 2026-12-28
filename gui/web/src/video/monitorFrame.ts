@@ -53,6 +53,47 @@ export function planMonitorFrame({
   readonly cameras: readonly FrameCamera[];
   readonly cropOf: CropOf;
 }): CompositorFramePlan {
+  return planShownFrame({
+    layout,
+    aspectRatio,
+    cameras: cameraIds.map((cameraId, index): ShownCamera => {
+      const entry = cameras.find((c) => c.camera.camera_id === cameraId);
+      if (!entry || entry.tierDecision.tier === "no_camera_slate") {
+        return { cameraId, slate: "no_camera" };
+      }
+      if (entry.tierDecision.tier === "offline_slate") {
+        return { cameraId, slate: "offline" };
+      }
+      return {
+        cameraId,
+        size: deriveSourceSize(entry.camera, entry.quickFp),
+        crop: cropOf(cameraId, index === 0),
+      };
+    }),
+  });
+}
+
+type ShownCamera =
+  | { readonly cameraId: string; readonly slate: "no_camera" | "offline" }
+  | {
+      readonly cameraId: string;
+      readonly slate?: undefined;
+      /** Of its picture, or null when nothing says. */
+      readonly size: { readonly width: number; readonly height: number } | null;
+      /** Null where it has none and fills its tile. */
+      readonly crop: FramingLike | null;
+    };
+
+/** Places the cameras of a frame, the lead one first, each with its crop. */
+export function planShownFrame({
+  layout,
+  aspectRatio,
+  cameras,
+}: {
+  readonly layout: CompositorLayoutKind;
+  readonly aspectRatio: AspectRatio;
+  readonly cameras: readonly ShownCamera[];
+}): CompositorFramePlan {
   const spec = ASPECT_RATIOS[aspectRatio];
   const scale =
     CANVAS_LONG_SIDE_PX / Math.max(spec.widthRatio, spec.heightRatio);
@@ -61,21 +102,13 @@ export function planMonitorFrame({
     aspectRatio,
     canvasWidth: spec.widthRatio * scale,
     canvasHeight: spec.heightRatio * scale,
-    cameras: cameraIds.map((cameraId, index): CompositorCameraInput => {
-      const entry = cameras.find((c) => c.camera.camera_id === cameraId);
-      if (!entry || entry.tierDecision.tier === "no_camera_slate") {
-        return { cameraId, slate: "no_camera" };
-      }
-      if (entry.tierDecision.tier === "offline_slate") {
-        return { cameraId, slate: "offline" };
-      }
-      const size = deriveSourceSize(entry.camera, entry.quickFp);
-      const crop = cropOf(cameraId, index === 0);
-      const framing = crop && clampFramingDraft(crop);
+    cameras: cameras.map((camera): CompositorCameraInput => {
+      if (camera.slate) return camera;
+      const framing = camera.crop && clampFramingDraft(camera.crop);
       return {
-        cameraId,
-        sourceWidth: size?.width ?? 16,
-        sourceHeight: size?.height ?? 9,
+        cameraId: camera.cameraId,
+        sourceWidth: camera.size?.width ?? 16,
+        sourceHeight: camera.size?.height ?? 9,
         fit: framing?.whole ? "contain" : "cover",
         ...(framing && !framing.whole
           ? { focalX: framing.cx, focalY: framing.cy, zoom: framing.zoom }

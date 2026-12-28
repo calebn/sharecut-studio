@@ -60,21 +60,6 @@
   overflow: hidden;
 }
 
-.review-picture-media {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: contain;
-  background: var(--color-bg-elevated);
-}
-
-/* The other video of the two loads here, out of sight and out of the layout. */
-.review-picture-media[data-pending] {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-}
-
 .review-picture-meta {
   margin: 0;
   font-family: var(--font-family-mono);
