@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
-import type { ExportedFileKind } from "../../api";
+import type { DeliverExportStatus, ExportedFileKind } from "../../api";
 import type { FileAccess } from "../../services/hostFileAccess";
+import type { ExportState } from "./deliverLogic";
 import type { ExportedFiles } from "./ExportedFiles";
 import type { ExportArchive, ExportedFile } from "./exportedFileModel";
 
@@ -53,6 +54,19 @@ export type AfterExport =
       onReveal?: (file: ExportedFile) => void;
     }
   | { kind: "archive"; archive: ExportArchive; onStarted?: () => void };
+
+/** Whether the last whole export still stands, in this visit or from the server after a reload. */
+export function exportStands(
+  { phase }: ExportState,
+  currency: DeliverExportStatus["currency"] | undefined,
+  runningPart: boolean,
+): boolean {
+  return (
+    phase === "done" ||
+    (phase === "running" && !runningPart) ||
+    (phase === "never" && currency === "current")
+  );
+}
 
 /**
  * What a finished, current export offers first. The app reveals its main audio file. A

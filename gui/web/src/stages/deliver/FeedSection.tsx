@@ -177,6 +177,15 @@ export function FeedSection({
         .getState()
         .announceStatus("Ready to write the feed file.", { toast: false });
   }, [needCount, state, canWrite]);
+  useEffect(() => {
+    if (state !== "error") return;
+    useDawStore
+      .getState()
+      .announceStatus(
+        `Could not load the listing. ${problem ?? "Something went wrong. Try again."}`,
+        { toast: false, tone: "error" },
+      );
+  }, [state, problem]);
   const wasRequest = useRef(request);
   useEffect(() => {
     const was = wasRequest.current;

@@ -76,6 +76,18 @@ describe("useFeed as the host", () => {
     });
   });
 
+  it("drops the load error once Try again reads the listing", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(reply(served(READY)));
+    const { result } = renderHook(() => useFeed(HOST, { access: "host" }));
+    await waitFor(() => expect(result.current.load).toBe("error"));
+    expect(result.current.problem).not.toBeNull();
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+    expect(result.current.problem).toBeNull();
+  });
+
   it("says why the listing did not load", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
     const { result } = renderHook(() => useFeed(HOST, { access: "host" }));

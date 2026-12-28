@@ -818,7 +818,7 @@ function measureDeliver(page: Page) {
     const message = toast?.querySelector<HTMLElement>(".ui-toast-message");
     const toastRect = toast?.getBoundingClientRect() ?? null;
     const exportRect = document
-      .querySelector(".dv-export")
+      .querySelector('[data-focus-key="export:run"]')
       ?.getBoundingClientRect();
     const exportCovered =
       toastRect !== null &&
@@ -906,7 +906,9 @@ for (const { cell, theme } of withAppearance(CELLS)) {
           await region.scrollIntoViewIfNeeded();
           await expect(region).toBeVisible();
           // Copy sits lowest once the foot has lost its loading note, the tightest spot for the toast.
-          await expect(page.locator(".dv-export")).toBeEnabled();
+          await expect(
+            page.getByRole("button", { name: /^Export(?: again)?$/ }),
+          ).toBeEnabled();
           await region.getByRole("button", { name: /^Copy/ }).first().tap();
           await expect(
             region.getByRole("button", { name: /^Copied .*link/ }),

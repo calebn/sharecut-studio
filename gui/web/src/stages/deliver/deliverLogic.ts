@@ -538,6 +538,7 @@ export function exportBlocker(
     return `Needs ${capabilityOf(model.id, model.label).what}.`;
   }
   if (host.loading) return "Wait for the settings to load.";
+  if (total <= 0) return "Import audio first.";
   const formats = host.formats;
   if (
     formats &&

@@ -944,6 +944,25 @@ describe("FeedSection", () => {
       expect(onRetry).toHaveBeenCalled();
     });
 
+    it("announces that the listing did not load", () => {
+      const announce = vi.fn();
+      useDawStore.setState({ announceStatus: announce });
+      render(
+        <FeedSection
+          view={READY}
+          itemXml=""
+          state="error"
+          problem="Couldn't reach the server."
+          onAction={vi.fn()}
+          onOpenSource={vi.fn()}
+        />,
+      );
+      expect(announce).toHaveBeenCalledWith(
+        "Could not load the listing. Couldn't reach the server.",
+        { toast: false, tone: "error" },
+      );
+    });
+
     it("shows a refused action in plain words and lets it be dismissed", async () => {
       const onDismiss = vi.fn();
       const user = userEvent.setup();
