@@ -96,6 +96,14 @@ function laneSpacePx(
   return stacked.clientHeight + dockRoom - above;
 }
 
+function scriptShownPx(stacked: HTMLElement, roomPx: number): number {
+  const script = stacked.querySelector(".edit-script");
+  const min = script
+    ? Number.parseFloat(getComputedStyle(script).minBlockSize)
+    : 0;
+  return min || roomPx / 2;
+}
+
 function fitShortLanes(
   scroller: HTMLElement | null,
   input: {
@@ -122,6 +130,9 @@ function fitShortLanes(
       ? null
       : shrunkShortLane({
           spacePx: space - trimmed - RULER_HEIGHT - input.markerLaneHeightPx,
+          scriptPx: stacked
+            ? scriptShownPx(stacked, stacked.clientHeight - trimmed)
+            : 0,
           headerSparePx,
           trackCount: input.trackCount,
           floorPx: input.floorPx,
