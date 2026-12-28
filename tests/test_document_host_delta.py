@@ -45,7 +45,6 @@ from podcast_mcp.services.document_sync.word_views import word_views
 from podcast_mcp.services.session_sync.hub import get_hub
 
 FIXTURE = Path(__file__).parent / "fixtures" / "document_delta" / "host_cuts.json"
-# name: (intervals, tracks the range names, a second take on the host lane)
 CUTS: dict[str, tuple[list[tuple[float, float]], list[str], bool]] = {
     "early": ([(1.0, 1.5)], ["host"], False),
     "late": ([(17.0, 17.5)], ["host"], False),
@@ -181,7 +180,6 @@ def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
         text = text.replace("rec_", "key-")
         return re.sub(r"(?<![0-9a-z])[0-9a-f]{8,64}(?![0-9a-z])", fixed, text)
 
-    # Key order is kept: a delta's row indices follow it.
     return walk(json.loads(json.dumps(case)))
 
 

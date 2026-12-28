@@ -68,7 +68,6 @@ describe("a replay of real commands", () => {
         reloaded.push(step.name);
         await recovery;
       }
-      // A host delta seats the words itself, so no step waits for a detail read.
       expect(complete(), step.name).toBe(true);
       expect(documentAuthority.phase.kind, step.name).toBe("ready");
       expect(rows(), step.name).toEqual(fresh(step.full));

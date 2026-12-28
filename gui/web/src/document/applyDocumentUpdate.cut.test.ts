@@ -15,7 +15,6 @@ type Recorded = Record<
   "before" | "reply" | "after",
   DocumentSnapshot & Record<string, unknown>
 >;
-// Real server states around a host ripple Cut, kept true by tests/test_document_host_delta.py.
 const cases = JSON.parse(
   readFileSync(
     resolve(
