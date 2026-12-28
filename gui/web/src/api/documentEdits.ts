@@ -524,13 +524,14 @@ export async function setEffectBypass(
   trackId: string,
   effectIndex: number,
   bypass: boolean,
-  effect: string,
+  picked: { effect: string; params?: Record<string, unknown> },
 ): Promise<void> {
   await submitDocumentCommand(projectPath, DocumentCommand.SetEffectBypass, {
     track_id: trackId,
     effect_index: effectIndex,
     bypass,
-    effect,
+    effect: picked.effect,
+    effect_params: picked.params,
   });
 }
 

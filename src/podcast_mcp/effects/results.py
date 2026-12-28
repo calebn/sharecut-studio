@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
+from typing_extensions import TypedDict
 
 
 class _EffectResult(BaseModel):
@@ -25,6 +26,13 @@ class EffectBypassResult(_EffectResult):
     bypass: bool
     effect: str
     effects: list[dict[str, Any]]
+
+
+class PickedEffect(TypedDict, total=False):
+    """One effect as ``SetEffectBypass`` names it, so that a later approval finds it again."""
+
+    effect: str
+    effect_params: dict[str, Any]
 
 
 class EffectTrackListResult(_EffectResult):

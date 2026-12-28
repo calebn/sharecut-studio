@@ -216,10 +216,12 @@ def set_effect_bypass(
     effect_index: int,
     bypass: bool,
     effect: str | None = None,
+    effect_params: Mapping[str, Any] | None = None,
 ) -> EffectBypassResult:
     """Toggle bypass on one effect by index without removing it from the chain.
 
-    ``effect`` is the name it had when it was picked: the chain may have changed since.
+    ``effect`` and ``effect_params`` are the name and settings it had when it was picked:
+    the chain may have changed since, and may hold a second effect of the same name.
     """
     chain = next(
         (c for c in project.processing_chains if c.track_id == track_id),
@@ -227,14 +229,18 @@ def set_effect_bypass(
     )
     if chain is None:
         raise ValueError(f"no processing chain for track_id={track_id!r}")
-    names = [row.effect for row in chain.effects]
-    if effect is not None and effect not in names[max(effect_index, 0) :][:1]:
-        if names.count(effect) != 1:
+    picked = [
+        index
+        for index, row in enumerate(chain.effects)
+        if row.effect == effect and effect_params in (None, row.params)
+    ]
+    if effect is not None and effect_index not in picked:
+        if len(picked) != 1:
             raise CodedValueError(
-                "That effect is no longer where it was on this track. Pick it again.",
+                "That effect was moved or changed on this track since. Pick it again.",
                 code="effect_changed",
             )
-        effect_index = names.index(effect)
+        effect_index = picked[0]
     if effect_index < 0 or effect_index >= len(chain.effects):
         raise ValueError(
             f"effect_index {effect_index} out of range for track {track_id!r} "

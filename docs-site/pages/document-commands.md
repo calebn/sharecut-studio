@@ -133,7 +133,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetClipsGain` | `gains` (array[object]) | — |
 | `SetDeliverSkip` | `output` (chapters \| listen \| feed \| clips), `skip` (boolean) | — |
 | `SetDirectorParams` | — | `interjection_sec` (number \| null), `lead_in_sec` (number \| null), `max_shot_sec` (number \| null), `min_shot_sec` (number \| null), `recut_window_sec` (number \| null) |
-| `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | `effect` (string \| null) |
+| `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | `effect` (string \| null), `effect_params` (object \| null) |
 | `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]), `times_head_id` (string \| null) |
 | `SetExpectedSpeakerCount` | `count` (integer) | — |
 | `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |

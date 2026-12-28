@@ -20,6 +20,10 @@ from podcast_mcp.services.document import (
     ReviewTriageService,
     map_pending_edits_to_timeline,
 )
+from podcast_mcp.services.document_sync.command_summary import (
+    describe_remove_effect,
+    describe_set_effect_bypass,
+)
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.held import HeldForHost
@@ -332,7 +336,7 @@ def test_the_effect_an_assistant_meant_is_switched_after_the_chain_changed(show)
         set_effect_bypass_tool(str(show.sync.ws.path), 1, True, track_id="host")
     show.sync.ws.reload()
     [waiting] = show.sync.ws.project.edit_decisions
-    assert "effect agate" in _row(show, waiting.id)["label"]
+    assert _row(show, waiting.id)["label"].startswith("Turn off agate")
     _submit(show, "RemoveEffect", {"track_id": "host", "effect": "deesser"}, HOST_PERSON)
     assert _approve(show, waiting.id) == {}
     assert chain() == {"agate": True, "afftdn": False}
@@ -343,3 +347,40 @@ def test_the_effect_an_assistant_meant_is_switched_after_the_chain_changed(show)
         _submit(show, "SetEffectBypass", late, HOST_PERSON)
     assert gone.value.code == "effect_changed"
     assert chain() == {"afftdn": False}
+
+
+def test_the_right_one_of_two_equalizers_is_switched_after_the_chain_changed(show) -> None:
+    def add(effect: str, **params: float) -> None:
+        payload = {"track_id": "host", "effect": effect, "params": params}
+        _submit(show, "AddEffect", payload, HOST_PERSON)
+
+    add("highpass", frequency=80)
+    add("equalizer", f=250, g=-3)
+    add("equalizer", f=4000, g=2)
+    for bypass in (True, False):
+        with acting_as(HOST_AGENT), pytest.raises(HeldForHost):
+            set_effect_bypass_tool(str(show.sync.ws.path), 1, bypass, track_id="host")
+    show.sync.ws.reload()
+    first, second = show.sync.ws.project.edit_decisions
+    label = _row(show, first.id)["label"]
+    assert label == "Turn off equalizer (f 250, g -3) on track host"
+
+    _submit(show, "RemoveEffect", {"track_id": "host", "effect": "highpass"}, HOST_PERSON)
+    assert _approve(show, first.id) == {}
+    [chain] = show.sync.ws.project.mix.processing_chains
+    assert [(row.params["f"], row.bypass) for row in chain.effects] == [(250, True), (4000, False)]
+
+    _submit(show, "RemoveEffect", {"track_id": "host", "effect": "equalizer"}, HOST_PERSON)
+    add("equalizer", f=4000, g=2)
+    assert _approve(show, second.id) == {second.id: "effect_changed"}
+
+
+def test_an_effect_label_leaves_out_where_a_model_is_on_the_hosts_disk() -> None:
+    picked = {"effect": "arnndn", "effect_params": {"model": "/Users/host/m.rnnn", "mix": 0.5}}
+    said = describe_set_effect_bypass({"track_id": "host", "bypass": False, **picked})
+    assert said.text == "Turn on arnndn (mix 0.5) on track host"
+    said = describe_set_effect_bypass({"track_id": "host", "bypass": True, "effect_index": 1})
+    assert said.text == "Turn off effect 1 on track host"
+    assert (
+        describe_remove_effect({"track_id": "host"}).text == "Remove every effect from track host"
+    )

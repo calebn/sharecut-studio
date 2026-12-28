@@ -426,7 +426,7 @@ export function useTrackSections(
                                   track.id,
                                   i,
                                   !ev.target.checked,
-                                  e.effect,
+                                  e,
                                 ),
                               )
                             }
