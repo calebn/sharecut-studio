@@ -177,7 +177,12 @@ export type RecordSnapshot = {
 
 /** Where a person's recorded audio stands for a session; the server's `recovery_status`. */
 export type RecoveryStatus =
-  "incomplete" | "sending" | "received" | "needs_attention" | "not_recorded";
+  | "incomplete"
+  | "sending"
+  | "received"
+  | "needs_attention"
+  | "not_recorded"
+  | "undone";
 
 /** Why a received recording did not reach the timeline by itself. */
 export type LandConflictReason = "partial_already_placed" | "suggestion_closed";
@@ -211,6 +216,8 @@ export type RecordSessionParticipant = {
   land_failed_takes: number[];
   /** Consented takes the person's device reported opening no audio for: nothing to receive. */
   not_recorded_takes?: number[];
+  /** Takes that were on the timeline and left it by Undo or an older version. */
+  undone_takes?: number[];
   /** Takes with audio that arrived by the guest inbox and is not on the timeline. */
   held_takes?: number[];
   /** Their recordings in temporary storage, as of the last inbox pickup. */

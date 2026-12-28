@@ -221,6 +221,8 @@ class RecordSessionParticipantResponse(BaseModel):
     landed_takes: list[int]
     land_failed_takes: list[int]
     not_recorded_takes: list[int]
+    #: Takes that were on the timeline and left it by Undo or an older version.
+    undone_takes: list[int] = Field(default_factory=list)
     conflict_reason: str | None
     #: Takes with a segment that arrived by the guest inbox and is not on the timeline.
     held_takes: list[int] = Field(default_factory=list)

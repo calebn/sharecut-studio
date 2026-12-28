@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +51,7 @@ class TakeLists:
     missing: list[int] = field(default_factory=list)
     sending: list[int] = field(default_factory=list)
     not_recorded: list[int] = field(default_factory=list)
+    undone: list[int] = field(default_factory=list)
 
 
 def sort_takes(
@@ -59,11 +60,14 @@ def sort_takes(
     consented: Sequence[int],
     owed: Mapping[int, int],
     reported_none: set[int],
+    undone: Collection[int] = (),
 ) -> TakeLists:
     """Put each of one participant's takes in its list.
 
     ``owed`` is how many segments each consented take is expected to have, ``reported_none``
-    the takes the device said it opened no segment for. A take with a held segment is missing,
+    the takes the device said it opened no segment for, ``undone`` the takes that landed and left
+    the project since, by Undo or an older version. Such a
+    take is missing too when a segment of it never arrived. A take with a held segment is missing,
     consented or not.
     """
     out = TakeLists()
@@ -79,6 +83,10 @@ def sort_takes(
                 out.missing.append(take)
         elif take in held:
             out.missing.append(take)
+        elif take in undone:
+            out.undone.append(take)
+            if any(seg not in have for seg in range(count)):
+                out.missing.append(take)
         elif count > 0:
             complete = all(seg in have for seg in range(count))
             (out.landed if complete else out.missing).append(take)
@@ -94,6 +102,7 @@ def recovery_status(
     land_failed_takes: list[int],
     sending_takes: list[int],
     missing_takes: list[int],
+    undone_takes: list[int],
     not_recorded_takes: list[int],
 ) -> RecoveryStatus:
     """Pick the worst state across a participant's takes."""
@@ -103,6 +112,8 @@ def recovery_status(
         return "sending"
     if missing_takes:
         return "incomplete"
+    if undone_takes:
+        return "undone"
     if not_recorded_takes:
         return "not_recorded"
     return "received"

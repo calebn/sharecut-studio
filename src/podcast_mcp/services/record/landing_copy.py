@@ -142,6 +142,7 @@ class LandingCopy(LandingMarks, LandingStaging):
         conflict_mode: LandConflictMode,
         participant_id: str | None,
         take_index: int | None,
+        undone: bool = False,
     ) -> LandScope:
         staged = inputs.snap.target.kind in STAGED_TARGET_KINDS
         removed = {person.participant_id for person in inputs.snap.participants if person.removed}
@@ -151,6 +152,7 @@ class LandingCopy(LandingMarks, LandingStaging):
             self.session_id,
             inputs.roles,
             staged=staged,
+            undone=inputs.snap.takes if undone else None,
             track_id_for=self._track_id_for,
             segments=inputs.segments,
             tombstoned=inputs.tombstoned,

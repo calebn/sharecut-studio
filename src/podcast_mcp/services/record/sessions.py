@@ -20,6 +20,7 @@ from podcast_mcp.services.collaboration import (
     share_is_usable,
 )
 from podcast_mcp.services.record.inbox.private_json import inbox_keys_present
+from podcast_mcp.services.record.landing_base import STAGED_TARGET_KINDS
 from podcast_mcp.services.record.landing_math import (
     record_session_number,
     record_source_prefix,
@@ -54,6 +55,7 @@ from podcast_mcp.services.record.state import (
     paused_ms_at,
     recording_ms_at,
 )
+from podcast_mcp.services.record.undone_takes import undone_segments
 from podcast_mcp.services.record.upload import (
     RecordUploadService,
     parse_participant_id,
@@ -644,11 +646,20 @@ def _attach_recovery_fields(
                 owed[take_idx] = min(
                     max(1, have_max_by_take.get(take_idx, -1) + 1), MAX_KEEPER_SEGMENTS
                 )
-        takes = sort_takes(rowset, landed_segs, consented, owed, reported_none)
+        undone = {
+            take_idx
+            for _, take_idx, seg_idx in (
+                undone_segments(project, session_id, rows, {pid: role}, typed_snap.takes)
+                if typed_snap is not None and typed_snap.target.kind not in STAGED_TARGET_KINDS
+                else ()
+            )
+            if (take_idx, seg_idx) in rowset.landed
+        }
+        takes = sort_takes(rowset, landed_segs, consented, owed, reported_none, undone)
         inbox.person(pid, rows, landed_segs, rowset.held | land_failed_segs | sending_segs, owed)
 
         status = recovery_status(
-            takes.land_failed, takes.sending, takes.missing, takes.not_recorded
+            takes.land_failed, takes.sending, takes.missing, takes.undone, takes.not_recorded
         )
         enriched.append(
             {
@@ -658,6 +669,7 @@ def _attach_recovery_fields(
                 "landed_takes": takes.landed,
                 "land_failed_takes": takes.land_failed,
                 "not_recorded_takes": takes.not_recorded,
+                "undone_takes": takes.undone,
                 "held_takes": sorted({t for t, _ in rowset.held}),
                 "conflict_reason": conflict_reason,
                 "recovery_link": _active_recovery_link(

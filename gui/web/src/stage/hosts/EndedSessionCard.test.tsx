@@ -1046,6 +1046,36 @@ describe("EndedSessionCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("adds a take that left the episode again on request", async () => {
+    const land = vi.fn();
+    render(
+      <EndedSessionCard
+        now={Date.now()}
+        session={{
+          ...base,
+          landed: false,
+          participants: [
+            person({
+              recovery_status: "undone",
+              landed_takes: [],
+              undone_takes: [0],
+            }),
+          ],
+        }}
+        trackNames={names}
+        onResolveConflict={land}
+      />,
+    );
+    expect(screen.getByText("Not in the episode")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Add Ava's recording to the episode",
+      }),
+    );
+    expect(land).toHaveBeenCalledWith("a", "skip");
+    expect(screen.queryByRole("button", { name: PLACEMENT })).toBeNull();
+  });
+
   it("adds nothing to a card with no stored item", () => {
     const plain = render(card({})).container.innerHTML;
     document.body.innerHTML = "";
