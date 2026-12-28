@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from podcast_mcp.services.media.video_render import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.keep_awake import keep_awake
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 
 @dataclass(frozen=True)
@@ -176,7 +178,11 @@ def restore_video_originals(
     *,
     cancel_check: Callable[[], bool] | None = None,
 ) -> None:
-    """Fetch the originals the render reads."""
+    """Fetch the originals the render reads.
+
+    With ``all_clips`` a picture that can't be fetched stops only the clips that show it, which
+    the render refuses by name. Without the sound there is no clip at all.
+    """
     clip = request.clip
     asked: AskedRange | None = None
     if clip is not None:
@@ -186,12 +192,18 @@ def restore_video_originals(
     fetched: set[str] | None = None
     # A download takes hours, and the export shows the edits made meanwhile.
     while (shown := _shown(ws, asked, all_clips=all_clips)) != fetched:
-        restore_freed(
+        fetch = partial(
+            restore_freed,
             ws,
             sound=options.master_audio_path is None,
-            picture=shown,
             cancel_check=cancel_check,
         )
+        try:
+            fetch(picture=shown)
+        except SourceReleasedError:
+            if not all_clips:
+                raise
+            fetch()
         fetched = shown
 
 

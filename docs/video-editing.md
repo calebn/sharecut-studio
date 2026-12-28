@@ -1756,11 +1756,15 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   The clips and the show are then those of the edit at that moment: a clip approved, moved or
   unapproved before it counts, and later edits wait for the next export. Each file is named after its
   clip, with the name that the Export tab gives one clip (`approved_clips`, `clipFileStem`), so a clip
-  that is exported again by itself replaces its file. The job says "Clip 3 of 9: Tea time" and counts
+  that is exported again by itself replaces its file. A name that an earlier clip has, or that Windows
+  keeps for a device, is changed ("c2-Hook", "Con_file"). The job says "Clip 3 of 9: Tea time" and counts
   clips. A clip that can't be made, or whose file is open in another app, doesn't stop the others;
-  `failed` names it, and `warnings` has one line for each reason. A full disk stops the rest. Cancel
-  keeps the finished files and says how many ("Export cancelled. 3 of 9 clips are done."). The job
-  fails only when it made no clip. Before it starts it is refused when no clip is approved, when the
+  `failed` names it, and `warnings` has one line for each reason. A picture that can't be fetched
+  from the bucket stops only the clips that show it, and sound that can't be stops them all. The toast
+  and the job's message name the clips that are missing (`notice`), and the Export tab shows the result
+  of the last export again when it is opened, from the job list (`finishedVideoExport`). A full disk
+  stops the rest. Cancel keeps the finished files and says how many ("Export cancelled. 3 of 9 clips
+  are done."). The job fails only when it made no clip. Before it starts it is refused when no clip is approved, when the
   disk has no room for all of them, or when none can be made; it looks only as far as the first clip
   that can. Black parts of all clips are one warning. Every run makes all clips again, because nothing
   records what a clip's file was made from.

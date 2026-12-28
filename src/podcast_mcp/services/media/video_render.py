@@ -581,8 +581,8 @@ class VideoRenderService:
                 name_master=opts.write_sidecar,
             )
 
-        plan(opts.master_audio_path, (start_sec, end_sec))
-        self._refuse_clip_picture(ws, opts, (start_sec, end_sec))
+        planned = plan(opts.master_audio_path, (start_sec, end_sec))
+        self._refuse_clip_picture(ws, opts, (planned.start_sec, planned.end_sec))
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
         return _ClipRender(opts, plan)
 
@@ -637,12 +637,13 @@ class VideoRenderService:
         ):
             # Mixing adopts an edit saved meanwhile: find the clip in it, and check that one too.
             span = asked.now(ws.project) if asked else (start_sec, end_sec)
-            clip = (opts, choice.plan(master_audio, span))
+            plan = choice.plan(master_audio, span)
+            span = (plan.start_sec, plan.end_sec)
             self._refuse_clip_picture(ws, opts, span)
             with resolve_progress_task(
                 "video_social_clip_render", "Exporting the clip", total=2, progress=progress
             ) as prog:
-                done, planned = self._render_clip(ws, clip, master_audio, prog, cancel_cb)
+                done, planned = self._render_clip(ws, (opts, plan), master_audio, prog, cancel_cb)
             return replace(done, warnings=_file_warnings(ws, span, planned, done.encoder_used))
 
     def render_clip_with_mix(

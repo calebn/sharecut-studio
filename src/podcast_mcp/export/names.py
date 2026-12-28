@@ -69,6 +69,11 @@ def _safe_stem(name: str, replacement: str) -> str:
     return "".join(kept)
 
 
+def is_device_name(stem: str) -> bool:
+    """Whether Windows keeps *stem* for a device, so that no file can have it (``con``)."""
+    return stem.upper() in _WINDOWS_RESERVED_BASENAMES
+
+
 def _truncate_utf8(value: str, max_bytes: int) -> str:
     """Truncate at a UTF-8 character boundary, preserving a stable suffix."""
     encoded = value.encode("utf-8")
@@ -119,7 +124,7 @@ def sanitize_export_stem(
     if not cleaned:
         cleaned = fallback
     basename, dot, remainder = cleaned.partition(".")
-    if basename.upper() in _WINDOWS_RESERVED_BASENAMES:
+    if is_device_name(basename):
         cleaned = f"{basename}_file{dot}{remainder}"
     return _truncate_utf8(cleaned, max_bytes)
 
@@ -300,7 +305,7 @@ def validate_part_name(raw: str, episode_name: str) -> str:
     if name.startswith(".") or name.endswith("."):
         raise _invalid_name("it cannot start or end with a dot")
     basename = unicodedata.normalize("NFKC", name.partition(".")[0]).rstrip(" ").upper()
-    if basename in _WINDOWS_RESERVED_BASENAMES:
+    if is_device_name(basename):
         raise _invalid_name("it is a reserved Windows device name")
     if len(name.encode("utf-8")) > MAX_EXPORT_STEM_BYTES:
         raise _invalid_name(f"it is longer than {MAX_EXPORT_STEM_BYTES} bytes")

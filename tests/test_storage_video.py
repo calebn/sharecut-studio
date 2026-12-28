@@ -26,10 +26,12 @@ from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_plan import _media_key
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.video import MediaStorage, Overlay, Shot, VideoStreamInfo
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    SocialClipRenderOptions,
     VideoExportRequest,
     render_video_export,
     restore_freed,
@@ -54,6 +56,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.object_store import MULTIPART_PART_BYTES as PART
 from podcast_mcp.util.object_store import ObjectStoreClient, RangeReadError
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 HYBRID = ProjectStorage(
     mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"
@@ -343,6 +346,64 @@ def test_an_edit_after_the_download_ends_the_export_with_a_reason(
     with pytest.raises(CodedValueError, match="Wide are only in your bucket") as refused:
         render_video_export(exports, VideoExportRequest())
     assert refused.value.code == "source_released"
+
+
+_CLIPS = VideoExportRequest(all_clips=SocialClipRenderOptions(write_sidecar=False))
+
+
+def _approve(project: EpisodeProject, *starts: float) -> None:
+    project.social_clip_candidates = [
+        SocialClipCandidate(
+            id=f"c{at:g}",
+            track_id="host",
+            start=at,
+            end=at + 1.0,
+            title_suggestion=f"At {at:g}",
+            approved=True,
+        )
+        for at in starts
+    ]
+
+
+@pytest.mark.parametrize("claimed", [False, True], ids=["gone", "empty"])
+def test_a_picture_that_cannot_be_fetched_stops_only_the_clips_that_show_it(
+    exports: ProjectWorkspace, claimed: bool
+) -> None:
+    _two_cameras(exports.path, "b")
+
+    def cut(project: EpisodeProject) -> None:
+        first = project.timeline.cameras[0].id
+        project.timeline.program.shots = [
+            Shot(id="s1", cam=first, start=0.0, end=5.0),
+            Shot(id="s2", cam="cam_b", start=5.0, end=10.0),
+        ]
+        source = project.source_by_id("camb")
+        assert source is not None and source.storage is not None and source.storage.remote
+        lost = source.storage.remote.model_copy(update={"key": "lost"})
+        source.storage = source.storage.model_copy(update={"remote": lost})
+        _approve(project, 1.0, 6.0)
+
+    _edit(exports.path, cut)
+    exports.reload()
+    if claimed:  # what a killed fetch leaves on a disk without hard links
+        (exports.path.parent / "raw" / "camb.mp4").touch()
+
+    done = render_video_export(exports, _CLIPS).to_dict()
+
+    assert done["summary"] == "Exported 1 of 2 clips."
+    assert [clip["title"] for clip in done["clips"]] == ["At 1"]
+    assert done["warnings"] == [
+        '"At 6" wasn\'t exported: Files of Wide are only in your bucket. Export again to fetch '
+        "them. If that fails, check the bucket in Storage."
+    ]
+
+
+def test_missing_sound_still_stops_all_clips(exports: ProjectWorkspace, store: MemStore) -> None:
+    _edit(exports.path, lambda project: _approve(project, 1.0))
+    exports.reload()
+    store.objects.clear()
+    with pytest.raises(SourceReleasedError, match="the copy is gone from the bucket"):
+        render_video_export(exports, _CLIPS)
 
 
 def test_a_preview_of_a_freed_camera_says_where_the_file_is(freed: Path) -> None:

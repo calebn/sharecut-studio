@@ -88,8 +88,10 @@ export function socialVideoClipRenderResult(
 export function socialVideoClipsRenderResult(
   overrides: Partial<SocialVideoClipsRenderResponse> = {},
 ): SocialVideoClipsRenderResponse {
+  const summary = overrides.summary ?? "Exported 2 clips.";
   return {
-    summary: "Exported 2 clips.",
+    summary,
+    notice: summary,
     cancelled: false,
     clips: [
       {

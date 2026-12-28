@@ -376,6 +376,30 @@ async def test_all_clip_videos_wait_when_one_of_them_is_there(
     }
 
 
+async def test_the_card_says_when_no_clip_is_approved_any_more(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager
+) -> None:
+    def approve(on: bool) -> None:
+        project = load_project(show.path)
+        project.social_clip_candidates[0].approved = on
+        save_project(project, show.path)
+
+    approve(True)
+    await _reply(show.path, "export_video_tool", all_clips=True)
+    await _reply(show.path, "export_video_tool", all_clips=True)
+    (item,) = _pending(show.path)
+    approve(False)
+
+    assert _details(show.path, item.id) == [
+        "No clip is approved now, so there is nothing to export. Approve the clips to export first."
+    ]
+    job = _run(show.path, jobs, item.id)
+    assert (job.status, job.error_code) == ("error", "social_clip_not_found")
+    assert [e.id for e in _pending(show.path)] == [item.id]
+    approve(True)
+    assert _details(show.path, item.id)[0].startswith("Replaces ")
+
+
 @pytest.mark.parametrize("clip", [{}, {"clip_id": "best"}], ids=["show", "clip"])
 async def test_a_video_name_taken_while_rendering_is_not_replaced(
     show: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, clip: dict[str, str]

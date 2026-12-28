@@ -6,7 +6,7 @@ import { isShareProjectKey } from "../shareMode";
 import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { ProjectView } from "../types/project";
-import { withItemRuns } from "../utils/pipeline";
+import { isTerminalJobStatus, withItemRuns } from "../utils/pipeline";
 import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { toastCopy } from "../utils/toastCatalog";
 import { waveformViewState } from "../utils/waveformViewPref";
@@ -46,6 +46,10 @@ export interface RunsSliceState {
   /** The latest run of each approved item, for its Review card. */
   itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
   noteItemRuns: (jobs: readonly PipelineJobSnapshot[]) => void;
+  /** The project's last video export that made something, for the Export tab. */
+  finishedVideoExport: PipelineJobSnapshot | null;
+  /** `jobs` is a status read's list, newest first. */
+  noteVideoExports: (jobs: readonly PipelineJobSnapshot[]) => void;
 }
 
 type ProjectSlice = Pick<
@@ -74,6 +78,8 @@ type ProjectSlice = Pick<
   | "setDebleedJob"
   | "itemRuns"
   | "noteItemRuns"
+  | "finishedVideoExport"
+  | "noteVideoExports"
   | "videoJob"
   | "setActivityRunningCount"
   | "activityRunningCount"
@@ -235,6 +241,20 @@ export const createProjectSlice: StateCreator<
         return itemRuns === s.itemRuns ? s : { itemRuns };
       }),
     itemRuns: new Map(),
+    noteVideoExports: (jobs) =>
+      set((s) => {
+        const last = jobs.find(
+          (job) =>
+            job.kind === "video_export" &&
+            job.project_path === s.projectPath &&
+            isTerminalJobStatus(job.status) &&
+            job.result,
+        );
+        return !last || last.id === s.finishedVideoExport?.id
+          ? s
+          : { finishedVideoExport: last };
+      }),
+    finishedVideoExport: null,
     setActivityRunningCount: (activityRunningCount: number) =>
       set({ activityRunningCount }),
     activityRunningCount: 0,
@@ -300,6 +320,7 @@ export const createProjectSlice: StateCreator<
           : {
               debleedJob: null,
               itemRuns: new Map(),
+              finishedVideoExport: null,
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
                 chosenPlaybackRate: prev.chosenPlaybackRate,

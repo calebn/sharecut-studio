@@ -270,6 +270,7 @@ for _mod, _syms in (
         "SocialClipRenderOptions SocialClipRenderResult VideoRenderOptions "
         "VideoRenderResult render_project_social_clip",
     ),
+    ("video_clips_export", "SocialClipsRenderResult"),
     (
         "video_export_job",
         "SocialClipRequest VideoExportRequest check_held_range check_video_export "

@@ -145,6 +145,12 @@ def test_a_file_is_named_as_the_export_tab_names_it(show: ProjectWorkspace) -> N
         _saved("c5", 4.0, 5.0, "-_ " + "long " * 30),
         _saved("c6", 5.0, 6.0, "  Two\nlines "),
         _saved("c7", 6.0, 7.0, ""),
+        _saved("c8", 7.0, 7.5, "c10 Tea"),
+        _saved("c9", 7.5, 8.0, "Tea"),
+        _saved("c10", 8.0, 8.5, "tea"),
+        _saved("c11", 8.5, 9.0, "Con"),
+        _saved("c12", 9.0, 9.5, "nul."),
+        _saved("c13", 9.5, 10.0, "con_file"),
     )
     assert [clip.stem for clip in approved_clips(ws.project)] == [
         "Creme-brulee-again",
@@ -154,7 +160,56 @@ def test_a_file_is_named_as_the_export_tab_names_it(show: ProjectWorkspace) -> N
         "long-" * 15 + "long",
         "Two-lines",
         "c7-Untitled-clip",
+        "c10-Tea",
+        "Tea",
+        "2-c10-tea",
+        "Con_file",
+        "nul_file",
+        "c13-con_file",
     ]
+
+
+@pytest.mark.parametrize("name", ["con", "Lpt1"])
+def test_one_clip_takes_no_name_that_windows_keeps(show: ProjectWorkspace, name: str) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        _tool(show, clip_id=name, start_s=1.0, end_s=2.0)
+    assert str(refused.value) == (
+        f'Windows can\'t use "{name}" as a file name. Choose another name for the clip.'
+    )
+
+
+def test_a_clip_that_ends_a_moment_after_the_episode_ends_with_it(show: ProjectWorkspace) -> None:
+    ws = _with_clips(show, _saved("c1", 8.0, 10.04, "The end"))
+    assert _tool(ws, all_clips=True)["clips"][0]["duration_sec"] == 2.0
+    assert _tool(ws, clip_id="c1")["duration_sec"] == 2.0
+    assert _tool(ws, clip_id="own", start_s=9.0, end_s=10.1)["duration_sec"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "said"),
+    [
+        (
+            8.0,
+            12.0,
+            "The clip ends at 0:12.0, but the episode is only 0:10.0 long. Set an earlier end, "
+            "then export again.",
+        ),
+        (
+            10.02,
+            10.09,
+            "The clip starts after the end of the episode, which is 0:10.0 long. Set an earlier "
+            "start and end, then export again.",
+        ),
+        (5.0, 5.0, "The clip's end has to be after its start."),
+        (-1.0, 5.0, "The clip needs a start and an end inside the episode."),
+    ],
+)
+def test_a_range_outside_the_episode_is_said_in_words(
+    show: ProjectWorkspace, start: float, end: float, said: str
+) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        _tool(show, clip_id="own", start_s=start, end_s=end)
+    assert str(refused.value) == said
 
 
 def test_a_clip_that_cannot_be_made_does_not_stop_the_others(clips: ProjectWorkspace) -> None:
@@ -202,6 +257,27 @@ def test_a_file_that_is_open_elsewhere_stops_only_its_clip(
         "\"A dog?!\" wasn't exported: The file couldn't be written. If it is open in another "
         "app, close it, then export again."
     ]
+
+
+def test_a_folder_that_cannot_be_written_is_told_apart(clips: ProjectWorkspace) -> None:
+    (clips.path.parent / "export").mkdir(exist_ok=True)
+    (clips.path.parent / "export" / "clips").write_bytes(b"in the way")
+    with pytest.raises(CodedValueError) as refused:
+        _tool(clips, all_clips=True)
+    assert str(refused.value) == (
+        "ShareCut can't write to the folder for clips, export/clips. Check that it isn't "
+        "read-only and that ShareCut may use it, then export again."
+    )
+
+
+def test_the_finished_job_names_the_clips_that_are_missing(clips: ProjectWorkspace) -> None:
+    _camera_ends_at(clips, 5.0)
+    manager = JobManager()
+    job = manager.wait(manager.start_video_export(clips.path, _ALL), timeout=60)
+    said = 'Exported 2 of 3 clips. "The end" wasn\'t exported. The Export tab says why.'
+    assert (job.status, job.message) == ("ok", said)
+    assert job.result is not None
+    assert (job.result["notice"], job.result["summary"]) == (said, "Exported 2 of 3 clips.")
 
 
 def test_a_full_disk_stops_the_rest_and_keeps_what_is_done(

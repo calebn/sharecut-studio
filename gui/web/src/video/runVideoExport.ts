@@ -92,10 +92,10 @@ export async function renderVideoSocialClips(
     options.projectPath,
     (signal) => startVideoSocialClips({ ...options, signal }),
     (result) => {
-      const { summary, clips, cancelled } =
+      const { notice, clips, cancelled } =
         parseSocialClipsRenderResponse(result);
       return {
-        copy: summary,
+        copy: notice,
         files: clips.map((clip) => clip.video_relpath),
         stopped: cancelled,
       };

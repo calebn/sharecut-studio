@@ -19,6 +19,9 @@ NAMES_CHANGED = "This would now replace a file it was not asked for. Reject it a
 NAMES_TAKEN = (
     "Another file now has one of these names. Nothing was replaced. Ask for the export again."
 )
+NO_CLIP_APPROVED = (
+    "No clip is approved now, so there is nothing to export. Approve the clips to export first."
+)
 _NAMES_PER_LINE = 8
 USES_NOW = "Uses the episode as it is when you approve."
 
