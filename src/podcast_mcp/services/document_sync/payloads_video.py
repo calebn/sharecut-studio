@@ -414,6 +414,49 @@ class SetCameraFramingPayload(BaseModel):
         return self
 
 
+class FoundShotCrop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_id: _Name
+    camera_id: _Name = Field(description="The camera the crop is for.")
+    framing: FramingBox | None = Field(
+        default=None, description="Its crop. Without one the shot uses its camera's."
+    )
+    instead_of: FramingBox = Field(description="The crop that showed when this one was found.")
+
+
+class FoundCameraCrop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: _Name
+    framing: FramingBox = Field(description="For the shots without a crop of their own.")
+
+
+class AutoFrameShotsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    aspect: Aspect = Field(description="The shape that all of the crops are for.")
+    shots: list[FoundShotCrop] = Field(
+        default_factory=list,
+        description="The shots to change. None is pinned by it. One that is gone, or shows another "
+        "camera or crop by now, is newer and stays as it is (newer_shot_ids).",
+    )
+    cameras: list[FoundCameraCrop] = Field(
+        default_factory=list,
+        description="Cameras without a crop for the shape. One that has one by now keeps it.",
+    )
+
+    @model_validator(mode="after")
+    def _crops_of_one_shape(self) -> AutoFrameShotsPayload:
+        if not self.shots and not self.cameras:
+            raise ValueError("give shots, cameras or both")
+        boxes = [row.framing for row in self.cameras]
+        boxes += [box for row in self.shots for box in (row.framing, row.instead_of) if box]
+        if any(box.aspect != self.aspect for box in boxes):
+            raise ValueError("every crop must be for the aspect")
+        return self
+
+
 class SetCaptionsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -575,6 +618,11 @@ class SetCameraFramingCommand(DocumentCommandEnvelope):
     payload: SetCameraFramingPayload
 
 
+class AutoFrameShotsCommand(DocumentCommandEnvelope):
+    type: Literal["AutoFrameShots"] = "AutoFrameShots"
+    payload: AutoFrameShotsPayload
+
+
 class SetCaptionsCommand(DocumentCommandEnvelope):
     type: Literal["SetCaptions"] = "SetCaptions"
     payload: SetCaptionsPayload
@@ -611,6 +659,7 @@ VideoCommand = (
     | RemoveOverlayCommand
     | SetShotFramingCommand
     | SetCameraFramingCommand
+    | AutoFrameShotsCommand
     | SetCaptionsCommand
     | SetVideoColorsCommand
     | SetVideoFontCommand

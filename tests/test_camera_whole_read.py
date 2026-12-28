@@ -255,7 +255,10 @@ def test_the_app_runs_it_as_a_job_with_a_cancel(
             100,
         )
         busy = client.post("/api/video/cameras/sync/run", json={})
-        assert busy.status_code == 409 and "a camera file check is still" in busy.json()["detail"]
+        assert (
+            busy.status_code == 409
+            and "a camera file check or an auto-frame" in busy.json()["detail"]
+        )
         jobs.cancel(job.id)
         go_on.set()
         done = jobs.wait(job, timeout=20).snapshot()

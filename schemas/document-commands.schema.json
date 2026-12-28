@@ -3387,6 +3387,148 @@
       "title": "AssignRecordTrackPayload",
       "type": "object"
     },
+    "AutoFrameShotsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/AutoFrameShotsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "AutoFrameShots",
+          "default": "AutoFrameShots",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "AutoFrameShotsCommand",
+      "type": "object"
+    },
+    "AutoFrameShotsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "aspect": {
+          "description": "The shape that all of the crops are for.",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ],
+          "title": "Aspect",
+          "type": "string"
+        },
+        "cameras": {
+          "description": "Cameras without a crop for the shape. One that has one by now keeps it.",
+          "items": {
+            "$ref": "#/$defs/FoundCameraCrop"
+          },
+          "title": "Cameras",
+          "type": "array"
+        },
+        "shots": {
+          "description": "The shots to change. None is pinned by it. One that is gone, or shows another camera or crop by now, is newer and stays as it is (newer_shot_ids).",
+          "items": {
+            "$ref": "#/$defs/FoundShotCrop"
+          },
+          "title": "Shots",
+          "type": "array"
+        }
+      },
+      "required": [
+        "aspect"
+      ],
+      "title": "AutoFrameShotsPayload",
+      "type": "object"
+    },
     "BleedRestoreTarget": {
       "additionalProperties": false,
       "properties": {
@@ -7418,6 +7560,65 @@
         }
       },
       "title": "FillRoomTonePayload",
+      "type": "object"
+    },
+    "FoundCameraCrop": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "minLength": 1,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "framing": {
+          "$ref": "#/$defs/FramingBox",
+          "description": "For the shots without a crop of their own."
+        }
+      },
+      "required": [
+        "camera_id",
+        "framing"
+      ],
+      "title": "FoundCameraCrop",
+      "type": "object"
+    },
+    "FoundShotCrop": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "description": "The camera the crop is for.",
+          "minLength": 1,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FramingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its crop. Without one the shot uses its camera's."
+        },
+        "instead_of": {
+          "$ref": "#/$defs/FramingBox",
+          "description": "The crop that showed when this one was found."
+        },
+        "shot_id": {
+          "minLength": 1,
+          "title": "Shot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shot_id",
+        "camera_id",
+        "instead_of"
+      ],
+      "title": "FoundShotCrop",
       "type": "object"
     },
     "FramingBox": {
@@ -24106,6 +24307,7 @@
       "ApproveEdits": "#/$defs/ApproveEditsCommand",
       "ApproveSocialClips": "#/$defs/ApproveSocialClipsCommand",
       "AssignRecordTrack": "#/$defs/AssignRecordTrackCommand",
+      "AutoFrameShots": "#/$defs/AutoFrameShotsCommand",
       "ClearExtractedRoomToneBed": "#/$defs/ClearExtractedRoomToneBedCommand",
       "ClearFeedField": "#/$defs/ClearFeedFieldCommand",
       "ClearReviewApproval": "#/$defs/ClearReviewApprovalCommand",
@@ -24548,6 +24750,9 @@
     },
     {
       "$ref": "#/$defs/SetCameraFramingCommand"
+    },
+    {
+      "$ref": "#/$defs/AutoFrameShotsCommand"
     },
     {
       "$ref": "#/$defs/SetCaptionsCommand"

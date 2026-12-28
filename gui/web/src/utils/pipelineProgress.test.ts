@@ -125,6 +125,7 @@ describe("pipelineProgress", () => {
   it("uses tracks for Analyze and steps otherwise", () => {
     expect(pipelineUnitNoun("analyze")).toBe("tracks");
     expect(pipelineUnitNoun("video_relink")).toBe("%");
+    expect(pipelineUnitNoun("video_frame")).toBe("shots");
     expect(pipelineUnitNoun("split_speakers")).toBe("windows");
     expect(pipelineUnitNoun("pipeline")).toBe("steps");
     expect(pipelineUnitNoun("bounce")).toBe("steps");

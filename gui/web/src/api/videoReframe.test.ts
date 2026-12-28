@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pipelineJobSnapshot } from "../test/fixtures";
 import { autoReframeResult, captionFile } from "../test/videoReframeFixtures";
 import {
   autoReframeCamera,
   drawCaptionPicture,
   fetchCaptionCues,
   makeCaptionFile,
+  parseAutoFrameShots,
+  startAutoFrameShots,
 } from "./videoReframe";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -83,6 +86,31 @@ describe("videoReframe API adapter", () => {
         aspect: "9:16",
       }),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("starts an auto-frame of all shots and reads what it did", async () => {
+    const job = pipelineJobSnapshot({ id: "f1", kind: "video_frame" });
+    const spy = reply({ job_id: "f1", job });
+    const ask = {
+      projectPath: "/ep/episode.sharecut",
+      aspect: "1:1",
+      cameraId: null,
+    } as const;
+    await expect(startAutoFrameShots(ask)).resolves.toMatchObject({ id: "f1" });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toContain("/api/video/shots/auto-frame/run?path=");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      aspect: "1:1",
+      camera_id: null,
+    });
+    reply({ job: { ...job, kind: "video_sync" } });
+    await expect(startAutoFrameShots(ask)).rejects.toThrow(
+      "Could not track the auto-frame.",
+    );
+    expect(parseAutoFrameShots({ summary: "Framed the only shot." })).toBe(
+      "Framed the only shot.",
+    );
+    expect(() => parseAutoFrameShots({})).toThrow(/unreadable/);
   });
 
   it("makes a caption file and rejects an unreadable answer", async () => {

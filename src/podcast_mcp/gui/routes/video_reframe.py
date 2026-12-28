@@ -1,4 +1,4 @@
-"""Host-only HTTP adapter for auto framing, caption pictures and the caption file.
+"""Host-only HTTP adapter for auto framing, of a shot, a camera or all shots, caption pictures and the caption file.
 
 Framing and caption settings change through the document commands (``SetShotFraming``,
 ``SetCameraFraming`` and ``SetCaptions``).
@@ -16,14 +16,17 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
+from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
+from podcast_mcp.gui.routes._video_ingest_common import job_started
 from podcast_mcp.gui.routes.deps import (
     coded_http_error,
     resolve_project,
     safe_coded_detail,
 )
 from podcast_mcp.models import EpisodeProject, load_project
-from podcast_mcp.models.video import CaptionLook, CaptionSettings
+from podcast_mcp.models.video import Aspect, CaptionLook, CaptionSettings
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
     FaceDetection,
     FaceLandmarks,
@@ -107,6 +110,13 @@ class CameraAutoReframeRequest(_StrictInput):
         default=None, description="Look for faces in this shot only, not in all of the show."
     )
     config: ReframeConfigPayload | None = None
+
+
+class AutoFrameShotsRequest(_StrictInput):
+    aspect: Aspect = "9:16"
+    camera_id: str | None = Field(
+        default=None, description="Only the shots of this camera, not those of all."
+    )
 
 
 _TRY_STYLE = "See the captions in this style, on or off, before it is saved."
@@ -293,6 +303,19 @@ def video_camera_auto_reframe(
         return AutoReframeResponse.model_validate(res)
 
     return _call(_run)
+
+
+@router.post("/api/video/shots/auto-frame/run", response_model=ExportJobStartedResponse)
+def video_shots_auto_frame_run(
+    body: AutoFrameShotsRequest, request: Request, path: str | None = Query(None)
+) -> ExportJobStartedResponse:
+    """Frame every shot around its faces, as a job with a Cancel that saves in one undo step."""
+    project_path = _video_project_path(request, path)
+    _load_video_project(project_path)
+    jobs: JobManager = request.app.state.jobs
+    return job_started(
+        lambda: jobs.start_video_frame(project_path, aspect=body.aspect, camera_id=body.camera_id)
+    )
 
 
 @router.post("/api/video/captions/file", response_model=CaptionFileResponse)

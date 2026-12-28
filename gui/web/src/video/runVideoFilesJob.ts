@@ -2,15 +2,18 @@ import {
   type CameraImportResult,
   type CameraSoundSyncResult,
   type CamerasImportResult,
+  parseAutoFrameShots,
   parseCameraImport,
   parseCameraSoundSync,
   parseCamerasImport,
   parseVideoCollectCounts,
+  type StartAutoFrameShotsOptions,
   type StartCameraImportOptions,
   type StartVideoCollectOptions,
   type StartVideoImportOptions,
   type StartVideoRelinkOptions,
   type StartVideoSyncOptions,
+  startAutoFrameShots,
   startCameraImport,
   startVideoCollect,
   startVideoImport,
@@ -20,7 +23,13 @@ import {
 } from "../api";
 import { projectScopedSignal } from "../state/projectScopedSignal";
 import { runAnnouncedJob } from "../state/runAnnouncedJob";
+import type { AnnouncedJobKind } from "../state/types";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+
+export type VideoFilesJobKind = Exclude<
+  Extract<AnnouncedJobKind, `video_${string}`>,
+  "video_export"
+>;
 
 /** Hundreds of gigabytes from a slow disk can take a day. */
 const TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +37,7 @@ const TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /** Follows a job on the camera files until it ends, also after the panel that started it closed. */
 async function runVideoFilesJob<T>(
   projectPath: string,
-  kind: "video_collect" | "video_sync" | "video_import" | "video_relink",
+  kind: VideoFilesJobKind,
   failLabel: string,
   start: (signal: AbortSignal) => Promise<PipelineJobSnapshot>,
   parse: (result: unknown) => T,
@@ -122,5 +131,19 @@ export function runVideoSync(
     (signal) => startVideoSync({ ...options, signal }),
     parseCameraSoundSync,
     summarize,
+  );
+}
+
+/** Frames every shot around its faces, and answers with what came of it. */
+export function runAutoFrameShots(
+  options: Omit<StartAutoFrameShotsOptions, "signal">,
+): Promise<string> {
+  return runVideoFilesJob(
+    options.projectPath,
+    "video_frame",
+    "Couldn't auto-frame the shots.",
+    (signal) => startAutoFrameShots({ ...options, signal }),
+    parseAutoFrameShots,
+    (line) => line,
   );
 }

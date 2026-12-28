@@ -377,6 +377,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "RemoveOverlay": ("RemoveOverlayPayload", "video.remove_overlay", "host", "hold"),
     "SetShotFraming": ("SetShotFramingPayload", "video.set_shot_framing", "host", "hold"),
     "SetCameraFraming": ("SetCameraFramingPayload", "video.set_camera_framing", "host", "hold"),
+    "AutoFrameShots": ("AutoFrameShotsPayload", "video.auto_frame_shots", "host", "hold"),
     "SetCaptions": ("SetCaptionsPayload", "video.set_captions", "host", "hold"),
     "SetVideoColors": ("SetVideoColorsPayload", "video.set_video_colors", "host", "hold"),
     "SetVideoFont": ("SetVideoFontPayload", "video.set_video_font", "host", "hold"),
@@ -593,7 +594,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 155
+    assert len(SNAPSHOT) == 156
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

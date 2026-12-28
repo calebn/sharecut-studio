@@ -4,7 +4,9 @@ import type {
   CaptionFileResponse,
 } from "../types/api.generated";
 import type { SetCaptionsPayload } from "../types/documentCommands.generated";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { apiFetch } from "./http";
+import { parseStartedJob } from "./videoExport";
 
 export type {
   AutoReframeResponse,
@@ -34,6 +36,15 @@ export type MakeCaptionFileOptions = {
   readonly signal?: AbortSignal;
 };
 
+export type StartAutoFrameShotsOptions = {
+  readonly projectPath: string;
+  readonly aspect: WireReframeAspect;
+  /** Only the shots of this camera; without it, those of all. */
+  readonly cameraId: string | null;
+  readonly signal?: AbortSignal;
+};
+
+const AUTO_FRAME_SHOTS_PATH = "/api/video/shots/auto-frame/run";
 const CAMERAS_BASE = "/api/video/cameras";
 const CAPTIONS_FILE_PATH = "/api/video/captions/file";
 const CAPTIONS_CUES_PATH = "/api/video/captions/cues";
@@ -148,6 +159,37 @@ export async function autoReframeCamera(
     throw new Error("The auto-reframe result was unreadable.");
   }
   return body;
+}
+
+/**
+ * Frames every shot around its faces, as a job that saves its crops in one step
+ * (`POST /api/video/shots/auto-frame/run`).
+ */
+export async function startAutoFrameShots(
+  options: StartAutoFrameShotsOptions,
+): Promise<PipelineJobSnapshot> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(AUTO_FRAME_SHOTS_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        aspect: options.aspect,
+        camera_id: options.cameraId,
+      }),
+      signal: options.signal,
+    },
+  );
+  return parseStartedJob(await res.json(), "video_frame");
+}
+
+/** What an auto-frame of all shots did, in the host's words. */
+export function parseAutoFrameShots(result: unknown): string {
+  if (!isRecord(result) || typeof result.summary !== "string") {
+    throw new Error("The host's answer about the shots was unreadable.");
+  }
+  return result.summary;
 }
 
 /** Write the captions to the show's export folder (`POST /api/video/captions/file`). */

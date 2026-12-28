@@ -8,6 +8,7 @@ from typing import Any
 
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
 from podcast_mcp.models.video import FrameBox
+from podcast_mcp.util.text import count_noun
 
 MAX_TEXT = 160
 MAX_NAME = 40
@@ -361,6 +362,14 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
         return Summary(_clip(": ".join([line, *filter(None, [", ".join(given)])])), None, ())
     crop = f"center {box.cx:g}, {box.cy:g}, zoom {box.zoom:g}"
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
+
+
+def describe_auto_frame_shots(payload: Mapping[str, Any]) -> Summary:
+    count, aspect = len(payload.get("shots") or ()), payload.get("aspect")
+    parts = [f"{count_noun(count, 'shot')} around the faces"] if count else []
+    if cameras := len(payload.get("cameras") or ()):
+        parts.append(f"{count_noun(cameras, 'camera')} for its other shots")
+    return Summary(_clip(f"Frame {' and '.join(parts)} at {aspect}"), None, ())
 
 
 def describe_set_camera_wide(payload: Mapping[str, Any]) -> Summary:

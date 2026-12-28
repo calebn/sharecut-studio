@@ -23,6 +23,7 @@ export type DocumentCommandType =
   | "ApproveEdits"
   | "ApproveSocialClips"
   | "AssignRecordTrack"
+  | "AutoFrameShots"
   | "ClearExtractedRoomToneBed"
   | "ClearFeedField"
   | "ClearReviewApproval"
@@ -181,6 +182,7 @@ export const DocumentCommand = {
   ApproveEdits: "ApproveEdits",
   ApproveSocialClips: "ApproveSocialClips",
   AssignRecordTrack: "AssignRecordTrack",
+  AutoFrameShots: "AutoFrameShots",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",
   ClearFeedField: "ClearFeedField",
   ClearReviewApproval: "ClearReviewApproval",
@@ -516,6 +518,15 @@ export interface AssignRecordTrackPayload {
   staged: boolean;
   /** The replace suggestion's covered track moves too. */
   follows: boolean;
+}
+
+export interface AutoFrameShotsPayload {
+  /** The shape that all of the crops are for. */
+  aspect: "16:9" | "9:16" | "1:1";
+  /** The shots to change. None is pinned by it. One that is gone, or shows another camera or crop by now, is newer and stays as it is (newer_shot_ids). */
+  shots?: Array<FoundShotCrop>;
+  /** Cameras without a crop for the shape. One that has one by now keeps it. */
+  cameras?: Array<FoundCameraCrop>;
 }
 
 export interface BleedRestoreTarget {
@@ -859,6 +870,22 @@ export interface FillRoomTonePayload {
   speaker?: string | null;
   start_sec?: number | null;
   end_sec?: number | null;
+}
+
+export interface FoundCameraCrop {
+  camera_id: string;
+  /** For the shots without a crop of their own. */
+  framing: FramingBox;
+}
+
+export interface FoundShotCrop {
+  shot_id: string;
+  /** The camera the crop is for. */
+  camera_id: string;
+  /** Its crop. Without one the shot uses its camera's. */
+  framing?: FramingBox | null;
+  /** The crop that showed when this one was found. */
+  instead_of: FramingBox;
 }
 
 export interface FramingBox {
@@ -1915,6 +1942,7 @@ export type DocumentCommandPayloads = {
   ApproveEdits: ApproveEditsPayload;
   ApproveSocialClips: ApproveSocialClipsPayload;
   AssignRecordTrack: AssignRecordTrackPayload;
+  AutoFrameShots: AutoFrameShotsPayload;
   ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
   ClearFeedField: ClearFeedFieldPayload;
   ClearReviewApproval: ClearReviewApprovalPayload;

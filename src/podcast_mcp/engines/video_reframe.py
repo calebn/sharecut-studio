@@ -288,6 +288,16 @@ def center_crop_rect(
     )
 
 
+def crop_rect_around(
+    src_width: int, src_height: int, aspect: AspectRatio, center: Point2D, *, zoom: float = 1.0
+) -> NormalizedRect:
+    """The crop with its middle at *center*, or as near to it as the picture lets it be."""
+    width, height = crop_dimensions_for_aspect(src_width, src_height, aspect, zoom=zoom)
+    x = min(max(0.0, center.x - 0.5 * width), max(0.0, 1.0 - width))
+    y = min(max(0.0, center.y - 0.5 * height), max(0.0, 1.0 - height))
+    return NormalizedRect(x=x, y=y, width=width, height=height)
+
+
 def rect_for_anchor(
     src_width: int,
     src_height: int,
@@ -430,25 +440,14 @@ def _select_frame_anchor(
     return anchor, chosen.score, split_needed
 
 
-def _apply_deadband(
-    candidate: NormalizedRect,
-    previous: NormalizedRect | None,
-    cfg: ReframeConfig,
-) -> NormalizedRect:
-    if previous is None:
-        return candidate
-    same_size = (
-        abs(candidate.width - previous.width) <= 1e-4
-        and abs(candidate.height - previous.height) <= 1e-4
+def within_deadband(a: NormalizedRect, b: NormalizedRect, cfg: ReframeConfig) -> bool:
+    """Whether two crops are so alike that a change from one to the other only jitters."""
+    return (
+        abs(a.width - b.width) <= 1e-4
+        and abs(a.height - b.height) <= 1e-4
+        and abs(a.center_x - b.center_x) <= cfg.deadband_x
+        and abs(a.center_y - b.center_y) <= cfg.deadband_y
     )
-    if not same_size:
-        return candidate
-    if (
-        abs(candidate.center_x - previous.center_x) <= cfg.deadband_x
-        and abs(candidate.center_y - previous.center_y) <= cfg.deadband_y
-    ):
-        return previous
-    return candidate
 
 
 def plan_shot_reframe(
@@ -519,7 +518,9 @@ def plan_shot_reframe(
         eye_line_ratio=cfg.eye_line_ratio,
         zoom=cfg.zoom,
     )
-    final_crop = _apply_deadband(candidate, previous_crop, cfg)
+    final_crop = candidate
+    if previous_crop is not None and within_deadband(candidate, previous_crop, cfg):
+        final_crop = previous_crop
     split_recommended = split_votes * 2 >= face_frames
     return ShotReframePlan(
         aspect=parsed_aspect,

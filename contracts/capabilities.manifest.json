@@ -6197,7 +6197,7 @@
       "id": "daw.video.autoFrame",
       "label": "Auto-frame",
       "effect": "project",
-      "service": "find_auto_framing, then SetShotFraming or SetCameraFraming",
+      "service": "find_auto_framing, then SetShotFraming or SetCameraFraming; frame_all_shots, then AutoFrameShots",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"
@@ -6211,7 +6211,7 @@
       "omit": {
         "keyboard_reason": "Buttons in the Video studio's Reframe tab and the phone's reframe row; CLI and MCP"
       },
-      "tooltip": "Find the faces in a shot or a camera and crop around them",
+      "tooltip": "Find the faces in a shot, a camera or every shot by itself and crop around them",
       "presence": {
         "cursor": "none",
         "follow": "none"

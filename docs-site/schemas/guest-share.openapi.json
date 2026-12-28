@@ -3257,6 +3257,142 @@
         "title": "AudioFile",
         "type": "object"
       },
+      "AutoFrameShotsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/AutoFrameShotsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "AutoFrameShots",
+            "default": "AutoFrameShots",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "AutoFrameShotsCommand",
+        "type": "object"
+      },
+      "AutoFrameShotsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "aspect": {
+            "description": "The shape that all of the crops are for.",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ],
+            "title": "Aspect",
+            "type": "string"
+          },
+          "cameras": {
+            "description": "Cameras without a crop for the shape. One that has one by now keeps it.",
+            "items": {
+              "$ref": "#/components/schemas/FoundCameraCrop"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "shots": {
+            "description": "The shots to change. None is pinned by it. One that is gone, or shows another camera or crop by now, is newer and stays as it is (newer_shot_ids).",
+            "items": {
+              "$ref": "#/components/schemas/FoundShotCrop"
+            },
+            "title": "Shots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aspect"
+        ],
+        "title": "AutoFrameShotsPayload",
+        "type": "object"
+      },
       "BleedRestoreTarget": {
         "additionalProperties": false,
         "properties": {
@@ -8567,6 +8703,64 @@
           "fix"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FoundCameraCrop": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "framing": {
+            "$ref": "#/components/schemas/FramingBox",
+            "description": "For the shots without a crop of their own."
+          }
+        },
+        "required": [
+          "camera_id",
+          "framing"
+        ],
+        "title": "FoundCameraCrop",
+        "type": "object"
+      },
+      "FoundShotCrop": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "description": "The camera the crop is for.",
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "framing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its crop. Without one the shot uses its camera's."
+          },
+          "instead_of": {
+            "$ref": "#/components/schemas/FramingBox",
+            "description": "The crop that showed when this one was found."
+          },
+          "shot_id": {
+            "minLength": 1,
+            "title": "Shot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shot_id",
+          "camera_id",
+          "instead_of"
+        ],
+        "title": "FoundShotCrop",
         "type": "object"
       },
       "FramingBox": {
@@ -33596,6 +33790,7 @@
                     "ApproveEdits": "#/components/schemas/ApproveEditsCommand",
                     "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
                     "AssignRecordTrack": "#/components/schemas/AssignRecordTrackCommand",
+                    "AutoFrameShots": "#/components/schemas/AutoFrameShotsCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
                     "ClearFeedField": "#/components/schemas/ClearFeedFieldCommand",
                     "ClearReviewApproval": "#/components/schemas/ClearReviewApprovalCommand",
@@ -34038,6 +34233,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetCameraFramingCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AutoFrameShotsCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetCaptionsCommand"

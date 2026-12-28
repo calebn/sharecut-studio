@@ -131,6 +131,7 @@ DocumentCommandType = Literal[
     "RemoveOverlay",
     "SetShotFraming",
     "SetCameraFraming",
+    "AutoFrameShots",
     "SetCaptions",
     "SetVideoColors",
     "SetVideoFont",

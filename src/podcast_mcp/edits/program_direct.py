@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Literal
 
 from podcast_mcp.edits.program_remap import new_shot_ids
@@ -24,6 +24,7 @@ from podcast_mcp.engines.video_director_types import (
     TimeSpan,
 )
 from podcast_mcp.models import Director, EpisodeProject, Shot, TimelineComment
+from podcast_mcp.models.video import Aspect, FrameBox
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -243,6 +244,16 @@ def _engine_shots(
     return out
 
 
+def _crops_there(
+    shots: Iterable[Shot], camera_id: str, start: float, end: float
+) -> dict[Aspect, FrameBox] | None:
+    """The crops of the shot that showed this camera there for longest, as the same person sat in
+    the same place. A new shot has nothing else of an old one."""
+    over = [(min(end, s.end) - max(start, s.start), s) for s in shots if s.cam == camera_id]
+    longest, shot = max(over, key=lambda row: row[0], default=(0.0, None))
+    return dict(shot.framing) if shot and shot.framing and longest > _EPS else None
+
+
 def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set[str]) -> None:
     program = project.timeline.program
     stored = {s.id: s for s in program.shots if _KEPT + s.id in known}
@@ -250,6 +261,7 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
     shots = [s for s in program.shots if s.id not in stored]
     grid = {round(t, 6): t for s in stored.values() for t in (s.start, s.end)}
     kept = {sh.shot_id.removeprefix(_KEPT) for sh in plan if sh.shot_id.startswith(_KEPT)}
+    framed = list(stored.values()) if any(s.framing for s in stored.values()) else []
     dropped = {(s.cam, s.start, s.end): s for s in stored.values() if s.id not in kept}
     for sh in plan:
         if sh.camera_id is None:
@@ -272,6 +284,7 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
                 end=end,
                 cam=sh.camera_id,
                 reason=reason,
+                framing=_crops_there(framed, sh.camera_id, start, end),
             )
         )
     shots.sort(key=lambda s: (s.start, s.end))

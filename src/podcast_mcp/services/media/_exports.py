@@ -255,6 +255,10 @@ for _mod, _syms in (
         "apply_shot_framing",
     ),
     (
+        "video_frame_shots",
+        "AllShotsFramed check_frame_all_shots frame_all_shots frame_all_shots_job apply_auto_frame_shots",
+    ),
+    (
         "video_reframe",
         "FaceDetection FaceLandmarks Point2D ReframeConfig "
         "SampledFrameDetections apply_camera_framing apply_captions "

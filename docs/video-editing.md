@@ -951,7 +951,7 @@ folder; anywhere else the path of a file inside it can be typed.
 Built in VID-10: framing, captions and outputs change only through document commands,
 each one undo step. `SetShotFraming` sets a shot's crop for one aspect, or clears it, and
 the shot's other aspects keep theirs. `SetShotAngle` to another camera drops the shot's crops,
-which framed the old camera's picture. A crop pins the shot as `SetShotAngle` does: a re-cut
+which framed the old camera's picture. A crop that is set by hand pins the shot as `SetShotAngle` does: a re-cut
 replaces unlocked shots, so without the pin the director could drop a crop someone set.
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
 `SetShotFraming` can name the camera its crop is for (`camera_id`): once the shot shows another
@@ -1048,6 +1048,40 @@ When it finds no clear face, or can't read the camera's video, it says so and ch
 Where all of the picture shows there is no crop to move, so it doesn't look: the button is off and
 says why, and the assistant's tool and `podcast video framing auto` answer "All of the picture shows,
 so there is no crop to move".
+
+**Auto-frame all shots** frames every shot by itself, of all cameras or only of the picked one, in the
+shape picked in the tab. It is a `video_frame` job in the slot of the video exports, with the shots done
+and **Cancel** (`POST /api/video/shots/auto-frame/run`, `services/media/video_frame_shots.py`). It looks
+first and saves everything at the end in one undo step (`AutoFrameShots`), so a cancel changes nothing.
+`podcast video framing auto --all-shots` (with `--camera` for one) and `video_picture_tool`
+`auto_frame_all` do the same, and all of them end with the same sentence: "Framed 5 of 7 shots in 9:16.
+1 shot is pinned and keeps its crop. 1 shot shows all of the picture."
+
+- A crop that someone sets pins its shot, and one found here does not, so the automatic cameras go on.
+  That also tells the two apart: a pinned shot that has a crop for the shape keeps it, and any other is
+  looked at again on the next run. A shot that was pinned without a crop gets one, and keeps it from then
+  on; Undo or **Clear shot framing** lets it be looked at again.
+- A camera without a crop for the shape gets the middle of the ones found for its shots. So most shots
+  need none of their own, and new shots, shots without a clear face and the other tiles of a grid look
+  at the place where the person mostly sits. A camera with a crop keeps it, and lends its zoom to its
+  shots.
+- A shot within 4% of the picture from its camera's crop uses that one, and one as near to the crop of
+  the shot before it from the same camera takes the same crop, so the picture does not shift by a
+  little from shot to shot. With a zoom, 4% of what then shows.
+- A shot without a clear face uses its camera's crop. One whose file can't be read stays as it is, and
+  the result names the camera. An original that is only in the bucket is refused before it looks.
+- The show can be edited meanwhile. Each crop names its shot, its camera and the crop it was found over,
+  and one that no longer fits is left out: "2 shots changed meanwhile, so they stay as they are."
+- When the automatic cameras cut a part again, a new shot takes over the crops of the one that showed
+  the same camera there (`write_plan` in `edits/program_direct.py`).
+
+Shots within 10 s of each other in a file are read in one go, only the keyframes, in stretches of up to a
+minute (`services/media/_shot_frames.py`). A shot with fewer than two gets three exact frames, as do
+most shots of a file with nothing but keyframes, where a read stops at 4 for each second. For a 2 hour show of 593 shots in 1080p files that took 2
+minutes on 4 cores with a keyframe a second, and 4 with one every 8 seconds; five exact frames for each
+shot, one FFmpeg start each, take 15 and 26. Those times are without the face finder itself, which
+looks at up to five small pictures a shot.
+
 **Fill the frame** and **Show all of it** pick that for the shot or the camera. While it shows whole,
 the drag, the arrows and the zoom are off and say why, and the preview takes the shape of the frame
 with the picture in it. On the phone, **Show all of it** in the reframe row is a switch.
@@ -1333,9 +1367,9 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | --- | --- | --- |
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
-| Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
-| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
+| Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `video_sample_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_frame_shots.py`, `_shot_frames.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `AutoFrameShots` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
 
@@ -1851,6 +1885,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
 | `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | `video_ingest:video_camera_relink_run` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
+| `POST` | `/api/video/shots/auto-frame/run` | `host_gate` | `video_reframe:video_shots_auto_frame_run` |
 | `POST` | `/api/video/captions/file` | `host_gate` | `video_reframe:video_captions_file` |
 | `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |
 | `POST` | `/api/video/captions/picture` | `host_gate` | `video_reframe:video_captions_picture` |

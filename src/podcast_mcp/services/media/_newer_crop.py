@@ -11,7 +11,7 @@ _ZOOM_OFF = 0.006
 _MAX_SHOWN_ZOOM = 4.0
 
 
-def _same_crop(a: FrameBox, b: FrameBox) -> bool:
+def same_crop(a: FrameBox, b: FrameBox) -> bool:
     if a.whole or b.whole:
         return a.whole == b.whole
     zooms = min(a.zoom, _MAX_SHOWN_ZOOM), min(b.zoom, _MAX_SHOWN_ZOOM)
@@ -26,7 +26,7 @@ def keep_newer_crop(shown: FrameBox | None, instead_of: FrameBox | None) -> None
     """Refuse a crop that was worked out over *instead_of* when another one shows by now."""
     if instead_of is None:
         return
-    if not _same_crop(shown or FrameBox(aspect=instead_of.aspect), instead_of):
+    if not same_crop(shown or FrameBox(aspect=instead_of.aspect), instead_of):
         raise CodedValueError(
             "The crop was changed after this one was worked out, so the newer one stays.",
             code="crop_changed",

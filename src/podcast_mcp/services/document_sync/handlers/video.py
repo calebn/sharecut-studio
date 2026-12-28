@@ -15,6 +15,7 @@ from podcast_mcp.services.media import (
     OverlayEditOutcome,
     ProgramEditOutcome,
     apply_add_overlay,
+    apply_auto_frame_shots,
     apply_camera_follows,
     apply_camera_framing,
     apply_camera_wide,
@@ -267,6 +268,28 @@ def set_camera_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditRe
             project, p["camera_id"], _box(p), p.get("clear"), instead_of=_box(p, "instead_of")
         ),
         p,
+    )
+
+
+class FoundCropsReply(PictureEditReply):
+    #: Shots that changed since the faces were looked for, so they stay as they are.
+    newer_shot_ids: list[str]
+
+
+def auto_frame_shots(ws: ProjectWorkspace, p: dict[str, Any]) -> FoundCropsReply:
+    saved = ws.mutate(
+        "before auto-frame shots",
+        "after auto-frame shots",
+        lambda project: apply_auto_frame_shots(project, p),
+        operation="auto_frame_shots",
+        # The crops themselves are in the show.
+        params={"aspect": p["aspect"], "shots": len(p.get("shots", ()))},
+    )
+    return FoundCropsReply(
+        changed=saved.changed,
+        newer_shot_ids=list(saved.newer_shot_ids),
+        history_head_id=ws.project.history.head_id(),
+        edit_head_id=ws.project.history.edit_head_id(),
     )
 
 

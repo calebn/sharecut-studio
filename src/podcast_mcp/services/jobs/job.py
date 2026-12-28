@@ -291,6 +291,12 @@ KIND_META: dict[str, KindMeta] = {
         frozenset({"video_relink"}),
         lands=True,
     ),
+    "video_frame": KindMeta(
+        "Auto-frame cancelled. No crop was changed.",
+        "Auto-frame all shots",
+        frozenset({"video_frame"}),
+        lands=True,
+    ),
     "debleed": KindMeta(
         "Bleed removal stopped", "Remove bleed", frozenset({"debleed"}), lands=True
     ),

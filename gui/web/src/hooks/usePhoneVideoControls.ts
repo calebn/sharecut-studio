@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   type AutoReframeResponse,
+  autoReframeCamera,
   type VideoCameraResponse,
   type VideoManifestResponse,
   type WireReframeAspect,
@@ -497,14 +498,16 @@ export function usePhoneVideoControls(
         let foundFace: string | null = null;
         if (action.type === "auto_frame_face") {
           const found = await findFaces(
-            {
-              projectPath: targetPath,
-              cameraId: targetCameraId,
-              aspect,
-              signal,
-            },
+            () =>
+              autoReframeCamera({
+                projectPath: targetPath,
+                cameraId: targetCameraId,
+                aspect,
+                signal,
+              }),
             { action, crop: ownCrop },
             again,
+            signal,
           );
           signal.throwIfAborted();
           if (!found) return;

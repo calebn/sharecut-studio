@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   type AutoReframeResponse,
+  autoReframeCamera,
   type CropReframeAspect,
   type VideoCameraResponse,
 } from "../api";
@@ -424,15 +425,17 @@ export function useVideoReframe(
     const lastCamera = newestSave(at.cameraKey);
     await runAction(async (path, signal) => {
       const result = await findFaces(
-        {
-          projectPath: path,
-          cameraId,
-          shotId: at.shotId,
-          aspect: at.crop.aspect,
-          signal,
-        },
+        () =>
+          autoReframeCamera({
+            projectPath: path,
+            cameraId,
+            shotId: at.shotId,
+            aspect: at.crop.aspect,
+            signal,
+          }),
         at,
         again,
+        signal,
       ).catch((failure: unknown) => {
         throw failure instanceof ApiError &&
           failure.code !== null &&

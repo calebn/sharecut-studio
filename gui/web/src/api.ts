@@ -611,6 +611,7 @@ export type {
   CropReframeAspect,
   MakeCaptionFileOptions,
   PixelCropResponse,
+  StartAutoFrameShotsOptions,
   TriedCaptions,
   WireReframeAspect,
 } from "./api/videoReframe";
@@ -619,6 +620,8 @@ export {
   drawCaptionPicture,
   fetchCaptionCues,
   makeCaptionFile,
+  parseAutoFrameShots,
+  startAutoFrameShots,
 } from "./api/videoReframe";
 export type {
   EvictVideoStorageOptions,
