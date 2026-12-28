@@ -60,6 +60,11 @@ export function revealWithin(
   if (target !== null) body.scrollTop = target;
 }
 
+export function stickyFindHeight(body: Element): number {
+  const bar = body.querySelector(":scope > .sys-edit-find");
+  return bar?.getBoundingClientRect().height ?? 0;
+}
+
 /**
  * Scroll `el` into view inside `body` along the vertical axis.
  */
@@ -76,12 +81,13 @@ export function scrollWithin(
     body.style.getPropertyValue("--sheet-clearance") || "0",
   );
   const view = body.clientHeight - covered;
+  const stuck = stickyFindHeight(body);
   const from = body.scrollTop;
   let to = from;
-  if (block === "center") to = top - (view - rect.height) / 2;
-  else if (block === "start") to = top;
+  if (block === "center") to = top - (view + stuck - rect.height) / 2;
+  else if (block === "start") to = top - stuck;
   else if (block === "end") to = bottom - view;
-  else if (top < from) to = top;
+  else if (top < from + stuck) to = top - stuck;
   else if (bottom > from + view) to = bottom - view;
   if (to !== from) body.scrollTop = Math.max(0, to);
 }

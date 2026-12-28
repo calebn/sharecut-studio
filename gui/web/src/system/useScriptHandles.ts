@@ -71,7 +71,7 @@ export function useScriptHandles({
   handleHint,
 }: {
   bodyRef: RefObject<HTMLDivElement | null>;
-  headerInBody: () => Element | null | undefined;
+  headerInBody: () => readonly Element[];
   registryRef: RefObject<Map<number, HTMLElement>>;
   liveRef: RefObject<ScriptLive>;
   /** The words a handle drag started from, put back by Esc. Null when the grip was taken with no words selected, or once Esc cancelled the drag; either way the rest of the drag is ignored. */

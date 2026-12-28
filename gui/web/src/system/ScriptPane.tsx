@@ -453,8 +453,11 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       stops,
       focus,
     });
-    const headerInBody = () =>
-      bodyRef.current?.querySelector(":scope > .sys-script-chrome");
+    const headerInBody = () => [
+      ...(bodyRef.current?.querySelectorAll(
+        ":scope > .sys-script-chrome, :scope > .sys-edit-find",
+      ) ?? []),
+    ];
     useStalePlaces({
       bodyRef,
       headerInBody,
@@ -561,6 +564,12 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         status={status}
       />
     );
+    const top = (
+      <>
+        {scriptHeader}
+        {findBar}
+      </>
+    );
 
     return (
       <section
@@ -571,8 +580,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         data-layout={layout}
         data-handle-grabbed={dragging || undefined}
       >
-        {headerInline ? null : scriptHeader}
-        {findBar}
+        {headerInline ? null : top}
         {status.kind === "loading" ? (
           <Skeleton
             rows={6}
@@ -606,7 +614,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
               : readingBodyHandlers({ reconcileViewport, isHeld }))}
             onScroll={() => reconcileViewport({ kind: "scroll" })}
           >
-            {headerInline ? scriptHeader : null}
+            {headerInline ? top : null}
             <SeamRollContext.Provider value={seamRoll}>
               {turns.map((turn, turnIndex) => {
                 const { lo, hi } = ranges[turnIndex] ?? { lo: -1, hi: -1 };
