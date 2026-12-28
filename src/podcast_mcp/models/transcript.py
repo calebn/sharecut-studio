@@ -13,12 +13,31 @@ from podcast_mcp.models.word_text_source import (
     next_text_source,
 )
 from podcast_mcp.models.words_revision import (
+    bump_combined_revision,
     bump_words_revision,
+    bumps_combined_revision,
     bumps_words_revision,
+    combined_revision,
     words_revision,
 )
 
 _T = TypeVar("_T")
+_ItemT = TypeVar("_ItemT")
+
+_LIST_MUTATORS = (
+    "__setitem__",
+    "__delitem__",
+    "__iadd__",
+    "__imul__",
+    "append",
+    "extend",
+    "insert",
+    "pop",
+    "remove",
+    "clear",
+    "sort",
+    "reverse",
+)
 
 
 class TranscriptWord(BaseModel):
@@ -128,7 +147,60 @@ class ArchivedTranscriptWord(BaseModel):
 TranscriptKey = tuple[str, str | None]
 
 
-class TranscriptWords(list[TranscriptWord]):
+class _MemoizedRevisionList(list[_ItemT]):
+    """A ``list`` carrying a revision-stamped memo; copies start empty and do not bump."""
+
+    __slots__ = ("_memo",)
+
+    def __init_subclass__(
+        cls,
+        *,
+        wrap_mutator: Callable[[Callable[..., Any]], Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init_subclass__(**kwargs)
+        if wrap_mutator is not None:
+            for name in _LIST_MUTATORS:
+                setattr(cls, name, wrap_mutator(getattr(list, name)))
+
+    def __init__(self, items: Iterable[_ItemT] = ()) -> None:
+        super().__init__(items)
+        self._memo: dict[str, tuple[int, Hashable, object]] = {}
+
+    def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
+        # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
+        return (type(self), (list(self),))
+
+    def _current_revision(self) -> int:
+        raise NotImplementedError
+
+    def memoized(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
+        """``compute()``, reused until the tracked revision changes in this process.
+
+        ``inputs`` names what the value depends on besides the list items: a different value
+        recomputes and replaces the entry under ``key``.
+
+        The value is stored and returned by reference, so memoize only immutable values
+        (``str``, ``int``, tuples, frozen dataclasses); mutating a returned list or dict would
+        corrupt the entry for every later reader.
+
+        Not a lock: call it the way every project read runs, from one thread or while
+        holding ``util.project_state.project_state_lock(project)`` when another thread
+        may edit these items in place. Without that, ``compute()`` may see a torn list,
+        but the revision is stamped before computing and the writer bumps after its
+        change to a never-seen revision, so a wrong value is served only until that
+        bump lands and is never revalidated after it.
+        """
+        revision = self._current_revision()  # stamp before computing: a concurrent edit then misses
+        hit = self._memo.get(key)
+        if hit is not None and hit[0] == revision and hit[1] == inputs:
+            return cast(_T, hit[2])
+        value = compute()
+        self._memo[key] = (revision, inputs, value)
+        return value
+
+
+class TranscriptWords(_MemoizedRevisionList[TranscriptWord], wrap_mutator=bumps_words_revision):
     """``Transcript.words``: a list whose every mutation bumps the words revision (#729).
 
     Carries a memo of values derived from these words (:meth:`memoized`); copies start
@@ -141,53 +213,10 @@ class TranscriptWords(list[TranscriptWord]):
     :meth:`Transcript.memoize_words`.
     """
 
-    __slots__ = ("_memo",)
+    __slots__ = ()
 
-    def __init__(self, words: Iterable[TranscriptWord] = ()) -> None:
-        super().__init__(words)
-        self._memo: dict[str, tuple[int, Hashable, object]] = {}
-
-    def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
-        # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
-        return (type(self), (list(self),))
-
-    def memoized(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
-        """``compute()``, reused until any transcript words change in this process.
-
-        ``inputs`` names what the value depends on besides the words: a different value
-        recomputes and replaces the entry under ``key``.
-
-        The value is stored and returned by reference, so memoize only immutable values
-        (``str``, ``int``, tuples); mutating a returned list or dict would corrupt the
-        entry for every later reader.
-
-        Not a lock: call it the way every project read runs, from one thread or while
-        holding ``util.project_state.project_state_lock(project)`` when another thread
-        may edit these words in place. Without that, ``compute()`` may see a torn list,
-        but the revision is stamped before computing and the writer bumps after its
-        change to a never-seen revision, so a wrong value is served only until that
-        bump lands and is never revalidated after it.
-        """
-        revision = words_revision()  # stamp before computing: a concurrent edit then misses
-        hit = self._memo.get(key)
-        if hit is not None and hit[0] == revision and hit[1] == inputs:
-            return cast(_T, hit[2])
-        value = compute()
-        self._memo[key] = (revision, inputs, value)
-        return value
-
-    __setitem__ = bumps_words_revision(list.__setitem__)
-    __delitem__ = bumps_words_revision(list.__delitem__)
-    __iadd__ = bumps_words_revision(list.__iadd__)
-    __imul__ = bumps_words_revision(list.__imul__)
-    append = bumps_words_revision(list.append)
-    extend = bumps_words_revision(list.extend)
-    insert = bumps_words_revision(list.insert)
-    pop = bumps_words_revision(list.pop)
-    remove = bumps_words_revision(list.remove)
-    clear = bumps_words_revision(list.clear)
-    sort = bumps_words_revision(list.sort)
-    reverse = bumps_words_revision(list.reverse)
+    def _current_revision(self) -> int:
+        return words_revision()
 
 
 class Transcript(BaseModel):
@@ -275,9 +304,56 @@ class CombinedUtterance(BaseModel):
     end: float
     text: str
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        unchanged = (
+            name in type(self).model_fields
+            and name in self.__dict__
+            and self.__dict__[name] == value
+        )
+        super().__setattr__(name, value)
+        if not unchanged:
+            bump_combined_revision()
+
+
+class CombinedUtterances(
+    _MemoizedRevisionList[CombinedUtterance], wrap_mutator=bumps_combined_revision
+):
+    """``CombinedTranscript.utterances``: a list whose every mutation bumps the combined revision.
+
+    Carries a memo of values derived from these utterances (:meth:`memoized`); copies start
+    with an empty memo and do not bump the revision.
+    """
+
+    __slots__ = ()
+
+    def _current_revision(self) -> int:
+        return combined_revision()
+
 
 class CombinedTranscript(BaseModel):
-    utterances: list[CombinedUtterance] = Field(default_factory=list)
+    utterances: list[CombinedUtterance] = Field(default_factory=CombinedUtterances)
+
+    @field_validator("utterances", mode="after")
+    @classmethod
+    def _tracked_utterances(cls, utterances: list[CombinedUtterance]) -> list[CombinedUtterance]:
+        return (
+            utterances
+            if isinstance(utterances, CombinedUtterances)
+            else CombinedUtterances(utterances)
+        )
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name != "utterances":
+            super().__setattr__(name, value)
+            return
+        if isinstance(value, CombinedUtterances) and value is self.__dict__.get("utterances"):
+            # `combined.utterances += [...]` / `*=`: the list mutator already bumped. Keep this
+            # list (and its memo) but still go through pydantic so `utterances` joins model_fields_set.
+            super().__setattr__(name, value)
+            return
+        # Always a fresh list: two combined transcripts never share one list or memo.
+        super().__setattr__(name, CombinedUtterances(value))
+        bump_combined_revision()
 
 
 class TranscriptsSection(BaseModel):

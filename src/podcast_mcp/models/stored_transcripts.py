@@ -46,6 +46,7 @@ from podcast_mcp.models.transcript import (
     ArchivedTranscriptWord,
     CombinedTranscript,
     CombinedUtterance,
+    CombinedUtterances,
     Transcript,
     TranscriptWord,
     TranscriptWords,
@@ -55,6 +56,7 @@ WORDS_FORMAT = "words/1"
 TIME_FIELDS = ("start", "end")
 MAX_WORDS = 5_000_000
 _MEMO_KEY = "stored_transcripts.pack"
+_COMBINED_MEMO_KEY = "stored_transcripts.pack_combined"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
 
 
@@ -599,8 +601,25 @@ def pack_combined_rows(rows: Sequence[Mapping[str, Any]]) -> PackedCombined:
     return PackedCombined(data, ObjectRef(sha256=hashlib.sha256(data).hexdigest(), count=len(rows)))
 
 
+def remember_packed_combined(combined: CombinedTranscript, packed: PackedCombined) -> None:
+    """Hand ``pack_combined`` the packed form ``combined`` was just decoded from.
+
+    Any edit to an utterance or the utterances list packs afresh.
+    """
+    utterances = combined.utterances
+    if isinstance(utterances, CombinedUtterances):
+        utterances.memoized(_COMBINED_MEMO_KEY, lambda: packed)
+
+
 def pack_combined(combined: CombinedTranscript) -> PackedCombined:
-    return pack_combined_rows([utterance.__dict__ for utterance in combined.utterances])
+    """``pack_combined_rows`` for one combined transcript, reused until utterances change."""
+    utterances = combined.utterances
+    if not isinstance(utterances, CombinedUtterances):
+        return pack_combined_rows([utterance.__dict__ for utterance in utterances])
+    return utterances.memoized(
+        _COMBINED_MEMO_KEY,
+        lambda: pack_combined_rows([utterance.__dict__ for utterance in utterances]),
+    )
 
 
 def unpack_combined(data: bytes, *, count: int | None = None) -> CombinedTranscript:

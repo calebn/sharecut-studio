@@ -46,6 +46,7 @@ from podcast_mcp.models.stored_transcripts import (
     pack_rows,
     pack_transcript,
     remember_packed,
+    remember_packed_combined,
     unpack_combined,
     unpack_words,
 )
@@ -195,6 +196,7 @@ def hydrate_section(stored: Any, objects: ObjectReader) -> TranscriptsSection:
     if model.combined is not None:
         data = _read(objects, model.combined, "the combined transcript")
         combined = unpack_combined(data, count=model.combined.count)
+        remember_packed_combined(combined, PackedCombined(data, model.combined))
     return TranscriptsSection(per_track=per_track, combined=combined)
 
 

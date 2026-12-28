@@ -21,7 +21,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.transcript import TranscriptWords
+from podcast_mcp.models.transcript import CombinedUtterances, TranscriptWords
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
@@ -175,17 +175,19 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
 def merge_project_transcripts(project: EpisodeProject) -> CombinedTranscript:
     """Build ``CombinedTranscript`` from ``project.transcripts`` without loading ASR options."""
     rows = combined_transcript_rows(project)
-    utterances = [
-        CombinedUtterance.model_construct(
-            track_id=track_id,
-            source_id=source_id,
-            speaker=speaker,
-            start=start,
-            end=end,
-            text=text,
-        )
-        for track_id, source_id, speaker, start, end, text in rows
-    ]
+    utterances = CombinedUtterances(
+        [
+            CombinedUtterance.model_construct(
+                track_id=track_id,
+                source_id=source_id,
+                speaker=speaker,
+                start=start,
+                end=end,
+                text=text,
+            )
+            for track_id, source_id, speaker, start, end, text in rows
+        ]
+    )
     return CombinedTranscript.model_construct(utterances=utterances)
 
 
