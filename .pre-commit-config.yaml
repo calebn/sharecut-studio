@@ -8,12 +8,6 @@ repos:
         pass_filenames: false
         always_run: true
         verbose: true # the hook always exits 0, and pre-commit hides a passing hook's output otherwise
-      - id: docs-sync-table
-        name: AGENTS.md docs-sync table stays generated
-        entry: python3 scripts/docs_sync.py table --check
-        language: system
-        pass_filenames: false
-        files: ^(contracts/docs-sync\.json|schemas/docs-sync\.schema\.json|scripts/docs_sync\.py|AGENTS\.md)$
       - id: decisions-index
         name: Decision blocks are valid and their index is generated
         entry: python3 scripts/decisions_index.py --check

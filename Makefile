@@ -1,4 +1,4 @@
-.PHONY: setup doctor hooks worktree-setup test test-fast test-quick test-e2e test-e2e-slow test-e2e-real test-web test-web-e2e profile-seek-trim test-desktop ios-sim ios-sim-proof ios-testflight ios-release-rehearsal ios-ffmpeg ios-ffmpeg-device ios-ffmpeg-sim ios-whisper ios-whisper-device ios-whisper-sim desktop-build desktop-linux-appimage-docker ci typecheck lint-py format-py format-py-check install ux-demo ux-demo-screens cheatsheet cheatsheet-check schema-export generated-check docs-sync doc-links docs-sync-table docs-sync-replay decisions-index golden-ear
+.PHONY: setup doctor hooks worktree-setup test test-fast test-quick test-e2e test-e2e-slow test-e2e-real test-web test-web-e2e profile-seek-trim test-desktop ios-sim ios-sim-proof ios-testflight ios-release-rehearsal ios-ffmpeg ios-ffmpeg-device ios-ffmpeg-sim ios-whisper ios-whisper-device ios-whisper-sim desktop-build desktop-linux-appimage-docker ci typecheck lint-py format-py format-py-check install ux-demo ux-demo-screens cheatsheet cheatsheet-check schema-export generated-check docs-sync doc-links docs-sync-replay decisions-index golden-ear
 
 BASE ?= $(shell python3 scripts/branches.py base)
 
@@ -166,10 +166,6 @@ docs-sync:
 # Every relative link and heading anchor in tracked Markdown resolves.
 doc-links:
 	uv run python scripts/check_doc_links.py
-
-# Regenerate AGENTS.md § Docs in sync from contracts/docs-sync.json.
-docs-sync-table:
-	uv run python scripts/docs_sync.py table
 
 # Regenerate the decision index in docs/decisions/README.md from the decision blocks in docs/.
 decisions-index:

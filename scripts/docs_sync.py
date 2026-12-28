@@ -4,7 +4,6 @@
 Usage:
   python3 scripts/docs_sync.py check --range origin/<base>...HEAD   # the gate: exit 1 on a violation
   python3 scripts/docs_sync.py check --staged                     # pre-commit: warn, always exit 0
-  python3 scripts/docs_sync.py table [--check]                    # AGENTS.md § Docs in sync
   python3 scripts/docs_sync.py replay --units units.jsonl         # triage merged PRs + gate health (make docs-sync-replay)
 
 Stdlib only, so CI runs it before installing anything.
@@ -30,12 +29,8 @@ from scripts import branches
 from scripts.path_vocab import Glob, GlobError
 
 CONTRACT_PATH = "contracts/docs-sync.json"
-AGENTS_PATH = "AGENTS.md"
-BEGIN = "<!-- docs-sync:generated -->"
-END = "<!-- /docs-sync:generated -->"
 DEFAULT_BASE = f"origin/{branches.base()}"
 
-_TABLE_RE = re.compile(re.escape(BEGIN) + r"\n(.*?)\n" + re.escape(END), re.S)
 _ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
 # git log --format=%h%x00%B%x1e: NUL separates the sha from the body, RS separates commits.
@@ -43,15 +38,14 @@ _TRAILER_RE = re.compile(r"^Docs-Sync-Waive:[ \t]*(?P<id>[a-z0-9-]+)[ \t]*(?P<re
 # Pre-contract commits waived ux-pack-sync with a bare subject marker. Parsed so replay
 # classifies them; a waiver without a reason is still a problem, so the gate rejects it.
 _LEGACY_RE = re.compile(r"\[skip (?P<id>[a-z0-9-]+)\]")
-# A backticked prose token may be root-relative or (like the rest of AGENTS.md's SOLID/DRY
-# section) shorthand for a path under the package root; try both before giving up.
+# A backticked prose token may be root-relative or shorthand for a path under the package root; try both before giving up.
 _PACKAGE_PREFIX = "src/podcast_mcp/"
 # Code never satisfies a docs rule; a code path belongs in the rule's gate/advisory include.
 _CODE_PREFIXES = ("src/", "gui/web/src/")
 
 
 class ContractError(ValueError):
-    """contracts/docs-sync.json or AGENTS.md markers are malformed. Message names the path."""
+    """contracts/docs-sync.json or a range spec is malformed. Message names the problem."""
 
 
 def _glob(text: str) -> Glob:
@@ -88,7 +82,7 @@ class Gate:
 
 @dataclass(frozen=True)
 class Advisory:
-    """Reports only. ``trigger=None`` is a row with no code trigger: rendered in the table,
+    """Reports only. ``trigger=None`` is a rule with no code trigger: linted,
     never evaluated. Promote to Gate by renaming the JSON key once replay shows it is precise."""
 
     trigger: Trigger | None
@@ -97,8 +91,8 @@ class Advisory:
 @dataclass(frozen=True)
 class Rule:
     id: str  # kebab-case, unique; the waiver key
-    when: str  # "When you change…" cell, trimmed; content otherwise verbatim
-    update: str  # "Update…" cell, trimmed; content otherwise verbatim
+    when: str  # what changes
+    update: str  # the docs to update, and what to keep in mind
     docs: tuple[Glob, ...]  # paths that satisfy the rule; any one changing is enough
     enforcement: Gate | Advisory
 
@@ -106,7 +100,7 @@ class Rule:
 @dataclass(frozen=True)
 class Contract:
     ignore: tuple[Glob, ...]  # never trigger any rule (tests, stories, lockfiles)
-    rules: tuple[Rule, ...]  # AGENTS.md table order
+    rules: tuple[Rule, ...]  # report order
 
 
 def _parse_trigger(value: object, rule_id: str, field_name: str) -> Trigger:
@@ -214,7 +208,7 @@ def lint_contract(contract: Contract, tracked: Iterable[str]) -> list[str]:
     - every backticked token in a rule's ``update`` that resolves to a tracked path must be
       matched by one of that rule's ``docs`` globs, so the prose and the machine list can't
       silently disagree. Non-resolving tokens (code symbols, env vars, make targets, the
-      handful of runtime-relative paths named in AGENTS.md) are not path-like and are
+      handful of runtime-relative paths) are not path-like and are
       skipped, not required;
     - a backticked token under a tracked top-level or package directory must resolve, so
       a row keeps no reference to a deleted or renamed file.
@@ -537,11 +531,14 @@ def format_report(report: Report) -> str:
     docs-sync origin/develop...HEAD: 2 fired (1 violated, 1 satisfied)
       VIOLATED  ux-pack  UX onboarding pack (shareable site)
                 triggered by: docs/ui-philosophy.md
-                update one of: ux/, ux/pages/, ...
+                update: `ux/` (...)
+                satisfied by any of: ux/, ux/pages/, ...
                 or waive: Docs-Sync-Waive: ux-pack <reason>
       satisfied python-deps  pyproject.toml
       waived    ux-pack  f3a2d74: relay-only fix
-      advisory  python-deps  pyproject.toml
+      advisory  python-deps  Python dependencies (add/remove/bump)
+                triggered by: pyproject.toml
+                update: `pyproject.toml`, then ...
       PROBLEM   abc1234: Docs-Sync-Waive names unknown rule 'ux-pak'
 
     """
@@ -558,7 +555,8 @@ def format_report(report: Report) -> str:
             docs_list = ", ".join(g.text for g in rule.docs)
             lines.append(f"  VIOLATED  {rule.id}  {title}")
             lines.append(f"            triggered by: {', '.join(finding.triggered_by)}")
-            lines.append(f"            update one of: {docs_list}")
+            lines.append(f"            update: {rule.update}")
+            lines.append(f"            satisfied by any of: {docs_list}")
             lines.append(f"            or waive: Docs-Sync-Waive: {rule.id} <reason>")
         elif finding.outcome == "satisfied":
             lines.append(f"  satisfied {rule.id}  {', '.join(finding.satisfied_by)}")
@@ -566,7 +564,9 @@ def format_report(report: Report) -> str:
             by = "; ".join(f"{w.commit}: {w.reason or '(no reason)'}" for w in finding.waivers)
             lines.append(f"  waived    {rule.id}  {by}")
         else:
-            lines.append(f"  advisory  {rule.id}  {', '.join(finding.triggered_by)}")
+            lines.append(f"  advisory  {rule.id}  {title}")
+            lines.append(f"            triggered by: {', '.join(finding.triggered_by)}")
+            lines.append(f"            update: {rule.update}")
 
     for problem in report.problems:
         lines.append(f"  PROBLEM   {problem}")
@@ -654,32 +654,6 @@ def summarize(reports: Iterable[Report]) -> dict[str, RuleStats]:
     }
 
 
-def render_table(contract: Contract) -> str:
-    """A compact ``| When you change… | Update… |`` table, one row per rule in contract
-    order. Cells are ``Rule.when`` / ``Rule.update`` exactly as stored (already trimmed)."""
-    lines = ["| When you change… | Update… |", "| --- | --- |"]
-    lines.extend(f"| {rule.when} | {rule.update} |" for rule in contract.rules)
-    return "\n".join(lines)
-
-
-def splice_table(agents_md: str, table: str) -> str:
-    """Replace the text between BEGIN and END. ContractError when a marker is missing."""
-    if BEGIN not in agents_md or END not in agents_md:
-        raise ContractError(f"{AGENTS_PATH} is missing the {BEGIN} / {END} markers")
-    replacement = f"{BEGIN}\n{table}\n{END}"
-    new_text, count = _TABLE_RE.subn(lambda _match: replacement, agents_md, count=1)
-    if count == 0:
-        raise ContractError(f"{AGENTS_PATH} markers are present but not well-formed")
-    return new_text
-
-
-def _current_table_region(agents_md: str) -> str:
-    match = _TABLE_RE.search(agents_md)
-    if not match:
-        raise ContractError(f"{AGENTS_PATH} is missing the {BEGIN} / {END} markers")
-    return match.group(1)
-
-
 # ---------------------------------------------------------------- CLI
 
 
@@ -701,23 +675,6 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print(format_report(report))
     except Exception as exc:
         print(f"docs-sync (warn): {exc}", file=sys.stderr)
-    return 0
-
-
-def _cmd_table(args: argparse.Namespace) -> int:
-    contract = load_contract(None)
-    table = render_table(contract)
-    agents_md = read_repo_file(AGENTS_PATH, None)
-
-    if args.check:
-        problems = lint_contract(contract, tracked_files())
-        if _current_table_region(agents_md) != table:
-            problems.append(f"{AGENTS_PATH} docs-sync table is stale; run `make docs-sync-table`")
-        for problem in problems:
-            print(problem, file=sys.stderr)
-        return 1 if problems else 0
-
-    (_repo_root() / AGENTS_PATH).write_text(splice_table(agents_md, table), encoding="utf-8")
     return 0
 
 
@@ -773,9 +730,6 @@ def main(argv: list[str] | None = None) -> int:
     scope.add_argument("--range")
     scope.add_argument("--staged", action="store_true")
 
-    table_parser = sub.add_parser("table", help="regenerate (or --check) the AGENTS.md table")
-    table_parser.add_argument("--check", action="store_true")
-
     replay_parser = sub.add_parser(
         "replay", help="evaluate the working-tree contract over historical units (triage)"
     )
@@ -787,8 +741,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "check":
             return _cmd_check(args)
-        if args.cmd == "table":
-            return _cmd_table(args)
         if args.cmd == "replay":
             return _cmd_replay(args)
         raise ContractError(

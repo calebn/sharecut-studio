@@ -705,9 +705,9 @@ placement, and ergonomics. The [UI philosophy](ui-philosophy.md) wins
 where the two overlap. This document is linked from all of these so a
 new contributor or agent finds it in under a minute:
 
-1. `AGENTS.md` — the Architecture list and the "Docs in sync" table
-   (row `user-facing-copy-and-controls` in
-   [`contracts/docs-sync.json`](../contracts/docs-sync.json)).
+1. `AGENTS.md` (Key docs) and `gui/web/AGENTS.md`; the
+   `user-facing-copy-and-controls` rule is in
+   [`contracts/docs-sync.json`](../contracts/docs-sync.json).
 2. `docs/contributing.md` — frontend section; the PR checklist item
    below lives here.
 3. `README.md` — one line in the Documentation list.
@@ -730,7 +730,7 @@ new contributor or agent finds it in under a minute:
   missing labels. `Field` wires its own hint and error, and its tests
   pin that. axe does not check that every target meets 44px; review
   checks that until #1032 lands.
-- The `user-facing-copy-and-controls` docs-sync row is advisory. It
+- The `user-facing-copy-and-controls` docs-sync rule is advisory. It
   cannot detect a renamed concept, so copy review is what keeps the
   Terminology table current.
 - Overrides require explicit maintainer approval — same convention

@@ -77,7 +77,7 @@ cd ux && python3 -m http.server 8766
 When any path the `ux-pack` gate lists changes (the guest-facing copy modules and the relay notice, offline, paused and tunnel-status copy files, the `stage/` shell, responsive and bottom-sheet paths, keymap, command catalog, the UX-facing docs and episode schema gated there; not every file in `record/` or `system/`):
 
 1. Update the matching `ux/pages/*.md` (and demo fixture / screenshots if the UI changed).
-2. The `ux-pack` row of the docs-sync map ([contracts/docs-sync.json](../contracts/docs-sync.json)) is the source of truth, generated into [AGENTS.md](../AGENTS.md) § Docs in sync. `make docs-sync` runs the same PR-diff gate CI runs before you open a PR; the `docs-sync` pre-commit hook runs the equivalent check on staged files but only warns (CI is the gate). See [docs/contributing.md § Docs in sync](../docs/contributing.md#docs-in-sync).
+2. The `ux-pack` row of the docs-sync map ([contracts/docs-sync.json](../contracts/docs-sync.json)) is the source of truth. `make docs-sync` runs the same PR-diff gate CI runs before you open a PR; the `docs-sync` pre-commit hook runs the equivalent check on staged files but only warns (CI is the gate). See [docs/contributing.md § Docs in sync](../docs/contributing.md#docs-in-sync).
 
 Install hooks once per clone or git worktree (`./install.sh` does this too):
 

@@ -343,7 +343,7 @@ The repository merge helper still requires literal `SUCCESS` from `pytest`,
 missing contexts, arbitrary `SKIPPED` checks, API errors, and moved heads.
 Skipped-area regressions surface in the promotion run (`nightly-failure` issue); check it before trusting `main`.
 
-The `pytest-quality` job's docs-sync step, on pull requests only, runs `scripts/docs_sync.py check --range` over the PR's base/head SHAs — the docs-sync gate from [AGENTS.md § Docs in sync](../AGENTS.md#docs-in-sync). It needs the job's `actions/checkout` at `fetch-depth: 0` (the merge base and commit trailers, not just the head commit). Run the same check locally with `make docs-sync` before opening a PR; the `docs-sync` pre-commit hook runs it on staged files but only warns.
+The `pytest-quality` job's docs-sync step, on pull requests only, runs `scripts/docs_sync.py check --range` over the PR's base/head SHAs — the docs-sync gate ([contributing § Docs in sync](contributing.md#docs-in-sync)). It needs the job's `actions/checkout` at `fetch-depth: 0` (the merge base and commit trailers, not just the head commit). Run the same check locally with `make docs-sync` before opening a PR; the `docs-sync` pre-commit hook runs it on staged files but only warns.
 
 The `pytest-shard` jobs also run `actions/setup-node`, so Python tests that invoke Node have the runtime available in CI.
 
