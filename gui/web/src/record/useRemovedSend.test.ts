@@ -204,6 +204,56 @@ describe("useRemovedSend", () => {
     },
   );
 
+  it("takes a finished pass's word that the video all went", async () => {
+    pass
+      .mockImplementationOnce(async ({ watch }) => {
+        watch.onFiles({ ...found, hasVideo: true, hasAudio: true });
+        return unsent;
+      })
+      .mockRejectedValue(new TypeError("offline"));
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    await act(async () => {
+      result.current.retry();
+    });
+    await turn();
+    expect(pass).toHaveBeenCalledTimes(2);
+    expect(result.current.phase).toMatchObject({
+      kind: "unsent",
+      videoUnsent: false,
+      audio: true,
+    });
+  });
+
+  it.each([
+    ["link", { token: "other" }],
+    ["person", { seat: { participantId: "p_h", lease: "saved" } }],
+  ])("forgets what was found when the %s changes", async (_what, next) => {
+    pass
+      .mockImplementationOnce(async ({ watch }) => {
+        watch.onFiles({ ...found, hasVideo: true, hasAudio: true });
+        throw new TypeError("offline");
+      })
+      .mockRejectedValue(new TypeError("offline"));
+    const { result, rerender } = renderHook(
+      (props: typeof args) => useRemovedSend(props),
+      { initialProps: args },
+    );
+    await turn();
+    expect(result.current.phase).toMatchObject({ audio: true });
+    rerender({ ...args, ...next });
+    await turn();
+    await act(async () => {
+      result.current.retry();
+    });
+    await turn();
+    expect(result.current.phase).toMatchObject({
+      kind: "unsent",
+      videoUnsent: false,
+      audio: false,
+    });
+  });
+
   it("closes saying this device's storage could not be read", async () => {
     pass.mockRejectedValue(new ApiError("gone", "invalid_lease", 403));
     const sink = new MemorySink();
