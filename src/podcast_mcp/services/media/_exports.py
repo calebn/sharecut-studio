@@ -245,6 +245,7 @@ for _mod, _syms in (
         "CameraVideoSource VideoProxyService project_has_cameras resolve_project_camera_source",
     ),
     ("played_asset", "played_picture_asset"),
+    ("review_picture_over", "PictureOver draw_cue_picture draw_layer_picture shown_captions"),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     ("shown_frame", "draw_shown_frame"),
     ("video_caption_file", "export_caption_file"),

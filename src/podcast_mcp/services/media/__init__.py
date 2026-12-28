@@ -185,6 +185,12 @@ if TYPE_CHECKING:
         review_guest_audio_path,
         upload_review_version_to_object_store,
     )
+    from podcast_mcp.services.media.review_picture_over import (
+        PictureOver,
+        draw_cue_picture,
+        draw_layer_picture,
+        shown_captions,
+    )
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
     from podcast_mcp.services.media.shared_waveform import shared_tile_bytes, shared_waveform_status
     from podcast_mcp.services.media.shown_frame import draw_shown_frame
@@ -465,6 +471,7 @@ __all__ = [
     "OpenH264ServiceStatus",
     "OverlayEditOutcome",
     "OverlayMediaKind",
+    "PictureOver",
     "PicturePlan",
     "PlanKind",
     "Point2D",
@@ -581,6 +588,8 @@ __all__ = [
     "detect_openh264_platform",
     "download_object_to_file",
     "draw_caption_picture",
+    "draw_cue_picture",
+    "draw_layer_picture",
     "draw_overlay_picture",
     "draw_shown_frame",
     "ensure_and_upload_all_proxies",
@@ -698,6 +707,7 @@ __all__ = [
     "setup_bucket_lifecycle",
     "shared_tile_bytes",
     "shared_waveform_status",
+    "shown_captions",
     "shown_media_path",
     "social_clip_request",
     "sole_sync",

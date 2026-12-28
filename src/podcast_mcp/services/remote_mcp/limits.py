@@ -91,6 +91,15 @@ class HostLimiters(LimiterSet):
             "PODCAST_REVIEW_FRAME_CONCURRENT",
             4,
         ),
+        # The titles, stills and captions over a link's picture, drawn as they come up. Comments
+        # ask for theirs all at once, so these have places of their own.
+        RateSpec("review_over", "host_review_over", "PODCAST_REVIEW_OVER", 900.0, 90.0),
+        GateSpec(
+            "review_over_concurrent",
+            "host_review_over_concurrent",
+            "PODCAST_REVIEW_OVER_CONCURRENT",
+            4,
+        ),
         RateSpec(
             "guest_video_upload",
             "host_guest_video_upload",
@@ -226,6 +235,8 @@ class HostLimiters(LimiterSet):
     mutate: KeyedLimiter
     review_frame: KeyedLimiter
     review_frame_concurrent: ConcurrencyGate
+    review_over: KeyedLimiter
+    review_over_concurrent: ConcurrencyGate
     guest_video_upload: KeyedLimiter
     record_link_video_upload: KeyedLimiter
     record_link_mutate: KeyedLimiter

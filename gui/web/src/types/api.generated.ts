@@ -1509,6 +1509,14 @@ export interface GuestReviewMetaResponse {
   name?: string | null;
 }
 
+/** The lines on screen from ``startSec`` until ``endSec``. */
+export interface GuestReviewPictureCaptionResponse {
+  key: string;
+  startSec: number;
+  endSec: number;
+  lines: Array<string>;
+}
+
 /** Per-link review picture egress cap state. */
 export interface GuestReviewPictureEgressBudgetResponse {
   capBytes: number;
@@ -1521,6 +1529,18 @@ export interface GuestReviewPictureFrameResponse {
   startSec: number;
   endSec: number;
   tiles: Array<GuestReviewPictureTileResponse>;
+}
+
+/** B-roll, a still or a name title over the cameras; ``look`` changes with its picture. The files that b-roll plays are the ``entries`` with its ``key`` as their camera. */
+export interface GuestReviewPictureLayerResponse {
+  key: string;
+  kind: "broll" | "still" | "lower_third";
+  startSec: number;
+  endSec: number;
+  row: number;
+  look: string;
+  name?: string | null;
+  clip?: GuestReviewPictureTileResponse | null;
 }
 
 /** One sanitized video proxy or full-resolution still entry. ``startSec`` and ``endSec`` are on the edited timeline. The file plays from ``mediaStartSec`` (0 when absent) at ``mediaRate`` (1 when absent); 0 holds that frame. */
@@ -1542,6 +1562,9 @@ export interface GuestReviewPictureManifestResponse {
   manifestVersion: string;
   entries: Array<GuestReviewPictureManifestEntryResponse>;
   frames?: Array<GuestReviewPictureFrameResponse> | null;
+  layers?: Array<GuestReviewPictureLayerResponse> | null;
+  captions?: Array<GuestReviewPictureCaptionResponse> | null;
+  captionLook?: string | null;
 }
 
 /** Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links. */

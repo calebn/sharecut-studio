@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 
@@ -18,19 +18,25 @@ from podcast_mcp.gui.routes.share_common import check_share_token
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
+    GuestWords,
     ReviewService,
     admitted_share_workspace,
+    guest_words,
     has_capability,
     open_resolved_share_workspace,
 )
 from podcast_mcp.services.media import (
+    PictureOver,
     PicturePlan,
     VideoProxyService,
+    draw_cue_picture,
+    draw_layer_picture,
     draw_shown_frame,
     plan_review_picture,
     played_picture_asset,
     project_has_cameras,
     resolve_project_camera_source,
+    shown_captions,
 )
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.util.coded_error import (
@@ -52,6 +58,8 @@ SHOWN_FRAME_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=60",
 }
+#: The page asks for another address when the picture changes.
+_OVER_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"}
 _PICTURE_ASSET_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=300",
@@ -93,11 +101,12 @@ def resolve_review_picture_target(
 ) -> tuple[Path, str]:
     """Validate guest review access and resolve a guest-safe proxy/still ``(path, media_type)``."""
     ws, plan = _guest_picture(row)
-    if plan is None:
-        fp = _live_quick_fp(ws, quick_fp)
-        plan = plan_review_picture(ws.project)
-    elif quick_fp in plan.quick_fps():
+    live = plan is None
+    plan = plan or plan_review_picture(ws.project)
+    if quick_fp in plan.quick_fps():
         fp = quick_fp
+    elif live:
+        fp = _live_quick_fp(ws, quick_fp)
     else:
         raise CodedFileNotFoundError("Camera media unavailable.", code="camera_media_missing")
     try:
@@ -135,20 +144,24 @@ def _picture_slot(token: str) -> Callable[[], None] | None:
 
 
 @contextmanager
-def _frame_slot(token: str) -> Iterator[None]:
+def _drawing_slot(token: str, what: Literal["frame", "over"]) -> Iterator[None]:
     if not host_rate_limit_enabled():
         yield
         return
     limiters = get_host_limiters()
-    left = limiters.review_frame.allow(token)
+    rate, gate = {
+        "frame": (limiters.review_frame, limiters.review_frame_concurrent),
+        "over": (limiters.review_over, limiters.review_over_concurrent),
+    }[what]
+    left = rate.allow(token)
     if left.allowed:
-        left = limiters.review_frame_concurrent.try_enter(token)
+        left = gate.try_enter(token)
     if not left.allowed:
         raise rate_limited_error(left)
     try:
         yield
     finally:
-        limiters.review_frame_concurrent.exit(token)
+        gate.exit(token)
 
 
 @router.head("/api/review/{token}/picture/{quick_fp}/{asset_path:path}", include_in_schema=False)
@@ -174,7 +187,7 @@ def get_review_frame(token: str, at_sec: float = Query(ge=0.0, allow_inf_nan=Fal
     row = check_share_token(token)
     with (
         guest_boundary(log, "review frame"),
-        _frame_slot(token),
+        _drawing_slot(token, "frame"),
         admitted_share_workspace(token),
     ):
         ws, plan = _guest_picture(row)
@@ -192,6 +205,67 @@ def get_review_frame(token: str, at_sec: float = Query(ge=0.0, allow_inf_nan=Fal
                 raise CodedFileNotFoundError("There is no picture here.", code=exc.code) from exc
             raise
     return Response(jpeg, media_type="image/jpeg", headers=SHOWN_FRAME_HEADERS)
+
+
+def _over_picture(
+    token: str,
+    row: Mapping[str, Any],
+    draw: Callable[[ProjectWorkspace, PicturePlan, PictureOver], bytes],
+) -> Response:
+    """What *draw* makes of the link's picture. Why it can't is the host's to know, not a guest's."""
+    with (
+        guest_boundary(log, "review picture"),
+        _drawing_slot(token, "over"),
+        admitted_share_workspace(token),
+    ):
+        ws, stored = _guest_picture(row)
+        plan = stored or plan_review_picture(ws.project)
+        try:
+            if plan.over is None:
+                raise CodedValueError("Nothing lies over this show.", code="not_found")
+            png = draw(ws, plan, plan.over)
+        except CodedValueError as exc:
+            log.info("Nothing to lay over the picture: %s", exc)
+            raise CodedFileNotFoundError("There is no picture here.", code="not_found") from exc
+    if host_rate_limit_enabled():
+        get_host_limiters().review_picture_bytes.charge(token, len(png))
+    return Response(png, media_type="image/png", headers=_OVER_HEADERS)
+
+
+@router.get(
+    "/api/review/{token}/over/{key}",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def get_review_over(
+    token: str, key: str, at_sec: float = Query(0.0, ge=0.0, allow_inf_nan=False)
+) -> Response:
+    """B-roll at *at_sec* into it, a still or a name title that the link shows, as an export has it."""
+    _require_video()
+    row = check_share_token(token)
+    return _over_picture(
+        token,
+        row,
+        lambda ws, plan, over: draw_layer_picture(over, ws.path.parent, key, plan.shape, at_sec),
+    )
+
+
+@router.get(
+    "/api/review/{token}/caption/{key}",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def get_review_caption(token: str, key: str) -> Response:
+    """A caption that the link shows. A guest who may not read the words gets none."""
+    _require_video()
+    row = check_share_token(token)
+
+    def draw(ws: ProjectWorkspace, plan: PicturePlan, over: PictureOver) -> bytes:
+        if guest_words(row.get("capabilities")) is GuestWords.NONE:
+            raise CodedValueError("This link has no captions.", code="not_found")
+        return draw_cue_picture(over, shown_captions(ws, over, plan.shape), key, plan.shape)
+
+    return _over_picture(token, row, draw)
 
 
 def _video_allowance(token: str, request: Request) -> RateLimitDecision | None:

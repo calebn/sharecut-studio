@@ -37,6 +37,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `GET` | `…/approval` | `play + view` | Live episode approval status for an unpinned review link (none, approved, changed_since_approved) |
 | `POST` | `…/approval` | `Commenter or Editor` | Approve or re-approve the current live episode audio revision on an unpinned review link |
 | `GET` | `…/audio` | `play` | Frozen review mix (link previews, agents) |
+| `GET` | `…/caption/{key}` | `view and transcript words (non-Listen)` | PNG of a caption of the show (requires PODCAST_VIDEO=1) |
 | `POST` | `…/comments` | `comment` | Timeline comment (REST) |
 | `POST` | `…/comments/{comment_id}/actions/{action_id}/done` | `action` | HTTP twin for MCP guest_set_action_done |
 | `POST` | `…/comments/{comment_id}/replies` | `reply` | Reply (REST) |
@@ -98,6 +99,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/feed/edit` | `Editor` | Change one plain show value (not the hosting address, not choosing the show, not artwork named by a file path) |
 | `POST` | `…/feed/write` | `Editor` | Write the episode's podcast feed file; returns the listing view |
 | `GET` | `…/frame` | `view (non-Listen)` | Small JPEG of what the show has on screen at `at_sec`, for a comment there (requires PODCAST_VIDEO=1) |
+| `GET` | `…/over/{key}` | `view (non-Listen)` | PNG of a name title, a still or a b-roll frame that the show lays over the cameras (requires PODCAST_VIDEO=1) |
 | `GET` | `…/peaks` | `play` | Frozen review mix overview peaks: 512 values 0..1, [] when unavailable |
 | `GET` | `…/picture/{quick_fp}/{asset_path}` | `view (non-Listen)` | Guest-safe 360p/540p proxy or full-res still stream with Range support (requires PODCAST_VIDEO=1) |
 | `GET` | `…/project` | `token` | Review-share project JSON: capabilities, guest mode, review version |

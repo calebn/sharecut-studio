@@ -1459,7 +1459,7 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
 - **B-roll (#6045):** the files that b-roll overlays play are prepared too, after the first
   turn of every camera (`services/media/video_clip_previews.py`): only the ten second pieces
   that the show uses, without a filmstrip. The project keeps no `quick_fp` for them, so it is
-  read from the file, and a replaced file gets previews of its own. Review links serve none.
+  read from the file, and a replaced file gets previews of its own. Review links play the parts that the show uses.
 - **Only the imported file (#6034):** before and after each preview, filmstrip and still the host
   compares the file's `quick_fp` with the recorded one (`_video_file_check.py`, read again only
   when the file's stamp changed). Another file under the same name stops that camera with
@@ -2029,8 +2029,20 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   the first camera of each shot, all of its picture, as it did. A link's previews have their own
   limits (`review_picture`, `review_picture_concurrent`), so a grid takes no place from the sound;
   the 5 GB a day counts every tile.
+- **What lies over a review link's cameras (#6044):** `services/media/review_picture_over.py` keeps the
+  b-roll, stills, name titles and captions that the show plays, up to its end (`over`). The guest's
+  player shows them with the monitor's own components (`VideoMonitorOverlayLayers`, `CaptionPictures`),
+  and the host draws each one as an export does (`draw_overlay_picture`, `draw_caption_picture`):
+  `GET /api/review/{token}/over/{key}?at_sec=` and `GET /api/review/{token}/caption/{key}`. The keys say
+  nothing of the show, and only what the link shows has one. B-roll plays from its previews once the
+  guest has pressed Play. Its first frame stands in for them before that, on **Save data**, past the
+  5 GB a day, and until they load. A picture that can't be drawn is left out, and the cameras show.
+  The pictures have limits of their own (`review_over`, `review_over_concurrent`) and count toward the
+  5 GB. **Off** asks for none. An overlay whose file is gone has no picture, and neither has a published
+  one whose file was replaced since. A version published before this has no `over` and shows its
+  cameras alone until the next publish.
 - **Picture traffic (#6044):** until a guest plays or moves the playhead, the panel loads one
-  still for each camera on screen at most (`started` in `useReviewPicture.ts`), and a rewind keeps the video. **Off** in its picture control loads
+  still for each camera on screen at most (`started` in `useReviewPicture.ts`) and the pictures of what lies over them then and next, and a rewind keeps the video. **Off** in its picture control loads
   nothing at all, and the browser keeps that choice for the link. The panel never shows a
   file address. While it plays it loads the next piece three seconds ahead, in the same two videos
   as the monitor, for each camera on screen or about to be, so at most one piece of each that a guest who pauses or leaves never sees. A piece that
@@ -2045,7 +2057,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   shows picture (`GET /api/review/{token}/frame?at_sec=`, the link's own published or paused
   version). `services/media/shown_frame.py` finds the moment from the comment's time, so nothing
   is stored with the comment and an old comment has a picture too, and draws a JPEG 180 pixels
-  high from the cached 360p previews, or the 540p ones, with the grid and crops of that moment. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
+  high from the cached 360p previews, or the 540p ones, with the grid and crops of that moment, or the
+  b-roll that covers it. Stills, name titles and captions are left out of it. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
   its original would take too long to read. The card leaves the picture out for a whole-episode
   note, for removed audio, and for a guest who turned the picture off. Guests' pictures have
   their own limits (`review_frame`, `review_frame_concurrent`), so they never use up what the

@@ -121,6 +121,7 @@ from podcast_mcp.util.progress import ProgressReporter
 
 if TYPE_CHECKING:
     from podcast_mcp.services.media.review_picture_plan import PicturePlan
+    from podcast_mcp.services.media.video_caption_pictures import ProgramCaptionCue
 
 _DEFAULT_TIERS: tuple[ProxyTier, ...] = ("proxy_540p", "proxy_360p")
 _SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
@@ -781,6 +782,7 @@ class VideoProxyService:
         frozen_review: bool,
         review_version_id: str | None = None,
         review_version_label: str | None = None,
+        captions: Sequence[ProgramCaptionCue] = (),
     ) -> Mapping[str, Any] | None:
         """Assemble sanitized guest Review Picture payload from the cached previews."""
         from podcast_mcp.services.media import _video_review_picture_project as _picture
@@ -796,4 +798,5 @@ class VideoProxyService:
             frozen_review,
             review_version_id,
             review_version_label,
+            captions,
         )

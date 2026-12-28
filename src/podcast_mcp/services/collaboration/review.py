@@ -327,7 +327,13 @@ def attach_guest_review_picture(
     row: Mapping[str, Any],
 ) -> None:
     """Attach sanitized ``review_picture`` onto ``ShareProjectView`` when video review applies."""
-    from podcast_mcp.services.media import VideoProxyService
+    from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import guest_words
+    from podcast_mcp.services.media import (
+        VideoProxyService,
+        plan_review_picture,
+        shown_captions,
+    )
 
     if not out.get("video_enabled"):
         return
@@ -337,8 +343,10 @@ def attach_guest_review_picture(
         log.warning("Leaving the picture out of a review link: its plan is damaged", exc_info=True)
         return
     rv = out.get("review_version") or {}
+    plan = plan or plan_review_picture(ws.project)
+    reads = guest_words(out.get("capabilities")) is not GuestWords.NONE
     picture = VideoProxyService(ws.path.parent).build_guest_review_picture(
-        plan or ws.project,
+        plan,
         token=str(out["token"]),
         video_enabled=True,
         deliver_listen=bool(row.get("deliver_listen")),
@@ -347,6 +355,7 @@ def attach_guest_review_picture(
         frozen_review=bool(out.get("frozen_review_view")),
         review_version_id=rv.get("id"),
         review_version_label=rv.get("label"),
+        captions=shown_captions(ws, plan.over, plan.shape) if reads else (),
     )
     if picture is not None:
         out["review_picture"] = picture

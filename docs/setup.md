@@ -1152,6 +1152,9 @@ read pipeline settings.
 | `PODCAST_REVIEW_FRAME_RPM` | `300` | Small pictures beside comments per minute, per review link. |
 | `PODCAST_REVIEW_FRAME_BURST` | `60` | Burst for those small pictures. |
 | `PODCAST_REVIEW_FRAME_CONCURRENT` | `4` | Of them drawn at once, per review link. |
+| `PODCAST_REVIEW_OVER_RPM` | `900` | Titles, stills and captions drawn over the picture per minute, per review link. |
+| `PODCAST_REVIEW_OVER_BURST` | `90` | Burst for those. |
+| `PODCAST_REVIEW_OVER_CONCURRENT` | `4` | Of them drawn at once, per review link. |
 | `PODCAST_REVIEW_PICTURE_RPM` | `1200` | Requests for camera previews per minute, per review link. |
 | `PODCAST_REVIEW_PICTURE_BURST` | `240` | Burst for those previews. |
 | `PODCAST_REVIEW_PICTURE_CONCURRENT` | `36` | Of them sent at once, per review link. |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from bisect import bisect_right
@@ -23,12 +24,14 @@ from podcast_mcp.services.media.played_footage import (
     segment_spans,
     still_played,
 )
+from podcast_mcp.services.media.review_picture_over import cue_key
 from podcast_mcp.services.media.review_picture_plan import (
     PicturePiece,
     PicturePlan,
     PlanFile,
     plan_review_picture,
 )
+from podcast_mcp.services.media.video_caption_pictures import ProgramCaptionCue
 from podcast_mcp.services.media.video_review_picture import (
     _LISTEN_ONLY_MODES,
     REVIEW_SEGMENT_DURATION_SEC,
@@ -242,10 +245,49 @@ def _shown_frames(plan: PicturePlan) -> tuple[ReviewPictureFrame, ...]:
     )
 
 
+def _shown_over(plan: PicturePlan, captions: Sequence[ProgramCaptionCue]) -> Mapping[str, Any]:
+    """What the page needs to lay over the cameras, without a file name or an id of the show."""
+    if plan.over is None:
+        return {}
+    layers = []
+    for layer in plan.over.layers(plan.shape):
+        overlay = layer.overlay
+        row: dict[str, Any] = {
+            "key": layer.key,
+            "kind": overlay.kind,
+            "startSec": round(overlay.start, 6),
+            "endSec": round(overlay.end, 6),
+            "row": overlay.z,
+            "look": layer.look,
+        }
+        if overlay.kind == "lower_third":
+            row["name"] = overlay.name
+        elif layer.clip is not None:
+            box = layer.box
+            crop = () if box is None else (box.cx, box.cy, box.zoom, box.whole)
+            size = (layer.clip.width, layer.clip.height)
+            row["clip"] = ReviewPictureTile(layer.key, *size, *crop).to_wire()
+        layers.append(row)
+    shown: dict[str, Any] = {"layers": layers} if layers else {}
+    if captions:
+        shown["captionLook"] = plan.over.caption_look()
+        shown["captions"] = [
+            {
+                "key": cue_key(cue),
+                "startSec": cue.start_sec,
+                "endSec": cue.end_sec,
+                "lines": list(cue.lines),
+            }
+            for cue in captions
+        ]
+    return shown
+
+
 def _manifest_version(
     camera_id: str,
     entries: Sequence[ReviewPictureManifestEntry],
     frames: Sequence[ReviewPictureFrame],
+    over: Mapping[str, Any],
     *,
     frozen_review: bool,
     review_version_id: str | None,
@@ -262,6 +304,7 @@ def _manifest_version(
         )
     for frame in frames:
         h.update(f"{astuple(frame)}\n".encode())
+    h.update(json.dumps(over).encode())
     return f"mv-{h.hexdigest()[:16]}"
 
 
@@ -308,10 +351,12 @@ def build_project_guest_review_picture(
     frozen_review: bool,
     review_version_id: str | None = None,
     review_version_label: str | None = None,
+    captions: Sequence[ProgramCaptionCue] = (),
 ) -> Mapping[str, Any] | None:
     """Assemble a sanitized guest Review Picture payload from cached 360p/540p/stills.
 
     *shown* is the project as it is edited now, or the stored plan of a published or paused one.
+    *captions* are those that this guest may read.
     """
     if not video_enabled or deliver_listen:
         return None
@@ -336,13 +381,19 @@ def build_project_guest_review_picture(
     entries = [*(entry for tier in _GUEST_PROXY_TIERS for entry in proxies[tier]), *stills]
     if not entries:
         return None
-    camera_id = min(entries, key=lambda entry: entry.start_sec or 0.0).camera_id
+    camera_id = (
+        plan.frames[0].tiles[0].camera_id
+        if plan.frames
+        else min(entries, key=lambda entry: entry.start_sec or 0.0).camera_id
+    )
     assert camera_id is not None
     frames = _shown_frames(plan)
+    over = _shown_over(plan, captions)
     manifest_ver = _manifest_version(
         camera_id,
         entries,
         frames,
+        over,
         frozen_review=frozen_review,
         review_version_id=clean_vid,
     )
@@ -382,6 +433,7 @@ def build_project_guest_review_picture(
             manifest_version=manifest_ver,
             entries=tuple(entries),
             frames=frames,
+            over=over,
             guest_mode=guest_mode,
             share_capabilities=capabilities,
             pinned_version=pinned_version,

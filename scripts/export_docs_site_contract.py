@@ -65,6 +65,14 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "view (non-Listen)",
         "Small JPEG of what the show has on screen at `at_sec`, for a comment there (requires PODCAST_VIDEO=1)",
     ),
+    ("GET", "/api/review/{token}/over/{key}"): (
+        "view (non-Listen)",
+        "PNG of a name title, a still or a b-roll frame that the show lays over the cameras (requires PODCAST_VIDEO=1)",
+    ),
+    ("GET", "/api/review/{token}/caption/{key}"): (
+        "view and transcript words (non-Listen)",
+        "PNG of a caption of the show (requires PODCAST_VIDEO=1)",
+    ),
     ("GET", "/api/review/{token}/peaks"): (
         "play",
         "Frozen review mix overview peaks: 512 values 0..1, [] when unavailable",
@@ -383,6 +391,12 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ),
     ("GET", "/api/review/{token}/frame"): (
         "http-only: the small picture beside a comment, not a guest MCP tool"
+    ),
+    ("GET", "/api/review/{token}/over/{key}"): (
+        "http-only: a picture for the Review Picture view, not a guest MCP tool"
+    ),
+    ("GET", "/api/review/{token}/caption/{key}"): (
+        "http-only: a picture for the Review Picture view, not a guest MCP tool"
     ),
     ("POST", "/api/review/{token}/daw/render-preview"): "guest_render_preview",
     ("GET", "/api/review/{token}/daw/render-preview/{job_id}"): "guest_render_preview_job",

@@ -2,17 +2,22 @@ import { useSyncExternalStore } from "react";
 import type {
   GuestReviewPictureEgressBudgetResponse,
   GuestReviewPictureFrameResponse,
+  GuestReviewPictureLayerResponse,
   GuestReviewPictureManifestEntryResponse,
   GuestReviewPicturePinnedVersionResponse,
   GuestReviewPictureResponse,
   GuestReviewPictureSegmentResponse,
+  GuestReviewPictureTileResponse,
   GuestReviewPictureVersionedManifestResponse,
 } from "../types/api.generated";
 import type {
   GuestReviewPictureFrame,
+  GuestReviewPictureLayer,
   GuestReviewPictureManifestEntry,
+  GuestReviewPictureOver,
   GuestReviewPicturePayload,
   GuestReviewPictureSegment,
+  GuestReviewPictureTile,
 } from "../types/project";
 import { jsonEqual } from "../utils/jsonEqual";
 
@@ -58,6 +63,26 @@ function normalizeEntry(
   };
 }
 
+function normalizeTile({
+  cameraId,
+  width,
+  height,
+  cx,
+  cy,
+  zoom,
+  whole,
+}: GuestReviewPictureTileResponse | GuestReviewPictureTile) {
+  return {
+    cameraId,
+    width,
+    height,
+    ...(cx != null ? { cx } : {}),
+    ...(cy != null ? { cy } : {}),
+    ...(zoom != null ? { zoom } : {}),
+    ...(whole ? { whole } : {}),
+  };
+}
+
 function normalizeFrame({
   startSec,
   endSec,
@@ -68,15 +93,45 @@ function normalizeFrame({
   return {
     startSec,
     endSec,
-    tiles: tiles.map(({ cameraId, width, height, cx, cy, zoom, whole }) => ({
-      cameraId,
-      width,
-      height,
-      ...(cx != null ? { cx } : {}),
-      ...(cy != null ? { cy } : {}),
-      ...(zoom != null ? { zoom } : {}),
-      ...(whole ? { whole } : {}),
-    })),
+    tiles: tiles.map(normalizeTile),
+  };
+}
+
+function normalizeLayer({
+  key,
+  kind,
+  startSec,
+  endSec,
+  row,
+  look,
+  name,
+  clip,
+}:
+  | GuestReviewPictureLayerResponse
+  | GuestReviewPictureLayer): GuestReviewPictureLayer {
+  return {
+    key,
+    kind,
+    startSec,
+    endSec,
+    row,
+    look,
+    ...(name != null ? { name } : {}),
+    ...(clip != null ? { clip: normalizeTile(clip) } : {}),
+  };
+}
+
+function normalizeOver({
+  layers,
+  captions,
+  captionLook,
+}: NonNullable<
+  (GuestReviewPictureResponse | GuestReviewPicturePayload)["manifest"]
+>): GuestReviewPictureOver {
+  return {
+    ...(layers != null ? { layers: layers.map(normalizeLayer) } : {}),
+    ...(captions != null ? { captions } : {}),
+    ...(captionLook != null ? { captionLook } : {}),
   };
 }
 
@@ -193,6 +248,7 @@ export function normalizeGuestReviewPicture(
       ...(raw.manifest.frames != null
         ? { frames: raw.manifest.frames.map(normalizeFrame) }
         : {}),
+      ...normalizeOver(raw.manifest),
     },
     ...(pinnedVersion !== undefined ? { pinnedVersion } : {}),
     ...(versionedManifests !== undefined ? { versionedManifests } : {}),

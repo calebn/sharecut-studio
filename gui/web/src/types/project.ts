@@ -689,6 +689,36 @@ export type GuestReviewPictureFrame = {
   readonly tiles: readonly GuestReviewPictureTile[];
 };
 
+/** B-roll, a still or a name title over the cameras. The key says nothing else about it. */
+export type GuestReviewPictureLayer = {
+  readonly key: string;
+  readonly kind: "broll" | "still" | "lower_third";
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly row: number;
+  /** Another one when its picture is. */
+  readonly look: string;
+  /** What a name title says first. */
+  readonly name?: string;
+  /** How b-roll goes into the frame, when its video can play. */
+  readonly clip?: GuestReviewPictureTile;
+};
+
+export type GuestReviewPictureCaption = {
+  readonly key: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly lines: readonly string[];
+};
+
+/** What lies over the cameras. Each is left out where the show has none. */
+export type GuestReviewPictureOver = {
+  readonly layers?: readonly GuestReviewPictureLayer[];
+  readonly captions?: readonly GuestReviewPictureCaption[];
+  /** Another one when the captions look different. */
+  readonly captionLook?: string;
+};
+
 export interface GuestReviewPictureSegment {
   index: number;
   hash: string;
@@ -700,12 +730,14 @@ export interface GuestReviewPictureSegment {
 export interface GuestReviewPicturePayload {
   enabled?: boolean;
   deliver_listen?: boolean;
-  manifest?: {
-    manifestVersion: string;
-    entries: readonly GuestReviewPictureManifestEntry[];
-    /** Left out by a version published before links showed grids and crops. */
-    frames?: readonly GuestReviewPictureFrame[];
-  } | null;
+  manifest?:
+    | (GuestReviewPictureOver & {
+        manifestVersion: string;
+        entries: readonly GuestReviewPictureManifestEntry[];
+        /** Left out by a version published before links showed grids and crops. */
+        frames?: readonly GuestReviewPictureFrame[];
+      })
+    | null;
   pinnedVersion?: {
     versionId: string;
     versionLabel?: string;

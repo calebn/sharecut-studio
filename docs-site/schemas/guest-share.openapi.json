@@ -10854,6 +10854,38 @@
         "title": "GuestReviewMetaResponse",
         "type": "object"
       },
+      "GuestReviewPictureCaptionResponse": {
+        "description": "The lines on screen from ``startSec`` until ``endSec``.",
+        "properties": {
+          "endSec": {
+            "title": "Endsec",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "startSec": {
+            "title": "Startsec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "startSec",
+          "endSec",
+          "lines"
+        ],
+        "title": "GuestReviewPictureCaptionResponse",
+        "type": "object"
+      },
       "GuestReviewPictureEgressBudgetResponse": {
         "description": "Per-link review picture egress cap state.",
         "properties": {
@@ -10882,6 +10914,98 @@
           "consumedBytes"
         ],
         "title": "GuestReviewPictureEgressBudgetResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureFrameResponse": {
+        "description": "The cameras on screen over a stretch of the show, the lead one first.",
+        "properties": {
+          "endSec": {
+            "title": "Endsec",
+            "type": "number"
+          },
+          "startSec": {
+            "title": "Startsec",
+            "type": "number"
+          },
+          "tiles": {
+            "items": {
+              "$ref": "#/components/schemas/GuestReviewPictureTileResponse"
+            },
+            "title": "Tiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "startSec",
+          "endSec",
+          "tiles"
+        ],
+        "title": "GuestReviewPictureFrameResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureLayerResponse": {
+        "description": "B-roll, a still or a name title over the cameras; ``look`` changes with its picture.\n\nThe files that b-roll plays are the ``entries`` with its ``key`` as their camera.",
+        "properties": {
+          "clip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureTileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endSec": {
+            "title": "Endsec",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "broll",
+              "still",
+              "lower_third"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "look": {
+            "title": "Look",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "startSec": {
+            "title": "Startsec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "startSec",
+          "endSec",
+          "row",
+          "look"
+        ],
+        "title": "GuestReviewPictureLayerResponse",
         "type": "object"
       },
       "GuestReviewPictureManifestEntryResponse": {
@@ -10997,14 +11121,67 @@
         "type": "object"
       },
       "GuestReviewPictureManifestResponse": {
-        "description": "Sanitized guest-safe proxy/still manifest.",
+        "description": "Sanitized guest-safe proxy/still manifest.\n\nA version published before links showed grids has no ``frames``.",
         "properties": {
+          "captionLook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captionlook"
+          },
+          "captions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GuestReviewPictureCaptionResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/GuestReviewPictureManifestEntryResponse"
             },
             "title": "Entries",
             "type": "array"
+          },
+          "frames": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GuestReviewPictureFrameResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames"
+          },
+          "layers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GuestReviewPictureLayerResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layers"
           },
           "manifestVersion": {
             "title": "Manifestversion",
@@ -11064,9 +11241,7 @@
               {
                 "enum": [
                   "16:9",
-                  "9:16",
-                  "1:1",
-                  "4:5"
+                  "9:16"
                 ],
                 "type": "string"
               },
@@ -11180,6 +11355,74 @@
           "endSec"
         ],
         "title": "GuestReviewPictureSegmentResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureTileResponse": {
+        "description": "A camera on screen: the size of its picture, and its crop or all of it.",
+        "properties": {
+          "cameraId": {
+            "title": "Cameraid",
+            "type": "string"
+          },
+          "cx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cx"
+          },
+          "cy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cy"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "whole": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          },
+          "zoom": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zoom"
+          }
+        },
+        "required": [
+          "cameraId",
+          "width",
+          "height"
+        ],
+        "title": "GuestReviewPictureTileResponse",
         "type": "object"
       },
       "GuestReviewPictureVersionedManifestResponse": {
@@ -33443,6 +33686,49 @@
         }
       }
     },
+    "/api/review/{token}/caption/{key}": {
+      "get": {
+        "description": "A caption that the link shows. A guest who may not read the words gets none.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
     "/api/review/{token}/comments": {
       "post": {
         "parameters": [
@@ -37147,6 +37433,60 @@
           "200": {
             "content": {
               "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/review/{token}/over/{key}": {
+      "get": {
+        "description": "B-roll at *at_sec* into it, a still or a name title that the link shows, as an export has it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "at_sec",
+            "required": false,
+            "schema": {
+              "default": 0.0,
+              "minimum": 0.0,
+              "title": "At Sec",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
             },
             "description": "Successful Response"
           },

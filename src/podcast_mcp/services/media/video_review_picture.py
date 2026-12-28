@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import unquote
 
@@ -205,6 +205,8 @@ class SanitizedGuestPictureManifest:
     entries: tuple[ReviewPictureManifestEntry, ...]
     stripped_count: int
     frames: tuple[ReviewPictureFrame, ...] = ()
+    #: ``layers``, ``captions`` and ``captionLook`` of the wire shape.
+    over: Mapping[str, Any] = field(default_factory=dict)
 
     def to_wire(self) -> Mapping[str, Any]:
         """Serialize into ``GuestReviewPicturePayload['manifest']``."""
@@ -214,7 +216,7 @@ class SanitizedGuestPictureManifest:
         }
         if self.frames:
             payload["frames"] = [frame.to_wire() for frame in self.frames]
-        return payload
+        return {**payload, **self.over}
 
 
 @dataclass(frozen=True)
@@ -311,6 +313,7 @@ class GuestReviewPictureRequest:
     manifest_version: str = ""
     entries: Sequence[ReviewPictureManifestEntry] = ()
     frames: tuple[ReviewPictureFrame, ...] = ()
+    over: Mapping[str, Any] = field(default_factory=dict)
     guest_mode: str | None = None
     share_capabilities: Sequence[str] | None = None
     pinned_version: PinnedReviewPictureVersion | None = None
@@ -419,7 +422,6 @@ def _sanitize_entry(raw: ReviewPictureManifestEntry) -> ReviewPictureManifestEnt
 def sanitize_guest_picture_manifest(
     manifest_version: str,
     entries: Sequence[ReviewPictureManifestEntry],
-    frames: tuple[ReviewPictureFrame, ...] = (),
 ) -> SanitizedGuestPictureManifest:
     """Strip local-only tiers/flags and unsafe URIs, deduplicating per ``(tier, segmentIndex)``."""
     clean_version = _req_non_empty_id(manifest_version, "manifest_version")
@@ -442,7 +444,6 @@ def sanitize_guest_picture_manifest(
         manifest_version=clean_version,
         entries=tuple(kept),
         stripped_count=stripped,
-        frames=frames,
     )
 
 
@@ -636,8 +637,10 @@ def build_guest_review_picture_result(
         return None
     if not request.manifest_version.strip():
         return None
-    sanitized = sanitize_guest_picture_manifest(
-        request.manifest_version, request.entries, request.frames
+    sanitized = replace(
+        sanitize_guest_picture_manifest(request.manifest_version, request.entries),
+        frames=request.frames,
+        over=request.over,
     )
     if not sanitized.entries:
         return None

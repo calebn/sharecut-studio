@@ -277,6 +277,8 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("GET", "/api/review/{token}/frame"): Probe(
         Site(review_picture, "_guest_picture"), {"params": {"at_sec": 1}}
     ),
+    ("GET", "/api/review/{token}/over/{key}"): Probe(Site(review_picture, "_guest_picture")),
+    ("GET", "/api/review/{token}/caption/{key}"): Probe(Site(review_picture, "_guest_picture")),
     ("GET", "/api/review/{token}/peaks"): Probe(_review("review_peaks_target"), no_store=True),
     ("GET", "/api/review/{token}/daw/project"): Probe(_review("share_daw_project_view")),
     ("GET", "/api/review/{token}/feed"): Probe(_review("FeedService")),

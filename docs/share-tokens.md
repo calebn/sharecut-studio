@@ -556,7 +556,11 @@ Transcript words have their own rule below.
 A link that shows picture sends camera previews and stills, never an original, a file name or a
 path. It sends a camera's file only for the stretches in which that camera is on screen, alone or in a
 grid; the rest of a preview holds the nearest frame that plays, and a camera that is never on screen
-answers 404. A published or paused link goes by the picture stored with its timeline. See
+answers 404. The same holds for b-roll. Stills, name titles and captions go out only as pictures that
+the host draws, each under a key that says nothing of its file, and only those that the link shows.
+Captions hold the words that the show plays, so a cut, struck or muted word is in none, and a link that
+may not read words gets none. A published or paused link goes by the picture stored with its
+timeline. See
 [video-editing.md § Studio & Guest UI surfaces](video-editing.md#studio--guest-ui-surfaces).
 
 ### Guest transcript words

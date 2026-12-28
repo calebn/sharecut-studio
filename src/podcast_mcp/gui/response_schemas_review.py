@@ -168,6 +168,31 @@ class GuestReviewPictureFrameResponse(_DropNoneReviewModel):
     tiles: list[GuestReviewPictureTileResponse]
 
 
+class GuestReviewPictureLayerResponse(_DropNoneReviewModel):
+    """B-roll, a still or a name title over the cameras; ``look`` changes with its picture.
+
+    The files that b-roll plays are the ``entries`` with its ``key`` as their camera.
+    """
+
+    key: str
+    kind: Literal["broll", "still", "lower_third"]
+    startSec: float
+    endSec: float
+    row: int
+    look: str
+    name: str | None = None
+    clip: GuestReviewPictureTileResponse | None = None
+
+
+class GuestReviewPictureCaptionResponse(_DropNoneReviewModel):
+    """The lines on screen from ``startSec`` until ``endSec``."""
+
+    key: str
+    startSec: float
+    endSec: float
+    lines: list[str]
+
+
 class GuestReviewPictureManifestResponse(_DropNoneReviewModel):
     """Sanitized guest-safe proxy/still manifest.
 
@@ -177,6 +202,9 @@ class GuestReviewPictureManifestResponse(_DropNoneReviewModel):
     manifestVersion: str
     entries: list[GuestReviewPictureManifestEntryResponse]
     frames: list[GuestReviewPictureFrameResponse] | None = None
+    layers: list[GuestReviewPictureLayerResponse] | None = None
+    captions: list[GuestReviewPictureCaptionResponse] | None = None
+    captionLook: str | None = None
 
 
 class GuestReviewPictureSegmentResponse(_DropNoneReviewModel):
