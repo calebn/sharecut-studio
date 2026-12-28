@@ -1516,8 +1516,8 @@ def test_waiting_command_from_an_agent_never_reaches_an_older_studio(studio: Stu
     off = podcast("episode", "set-agent-review", "--project", str(studio.project), "--mode", "off")
     assert off.returncode == 0, off.stderr
     ran = podcast(*args, env={"CLAUDECODE": "1"})
-    assert ran.returncode == 0, ran.stderr
-    assert [argv[:2] for argv in studio.commands][-1] == ["align", "waive"]
+    assert ran.returncode == 0 and ran.stdout.startswith("Held for host review: "), ran.stderr
+    assert ["align", "waive"] not in [argv[:2] for argv in studio.commands]
 
 
 def test_an_agents_export_over_a_file_is_refused_without_reaching_studio(

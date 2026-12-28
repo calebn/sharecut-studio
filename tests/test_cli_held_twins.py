@@ -13,7 +13,7 @@ from tests.test_cli_agent_policy import _files
 from typer.testing import CliRunner
 
 from combined_contract_helpers import State, open_workspace
-from podcast_mcp.cli.agent_policy import SUBMITS_WHEN_HELD
+from podcast_mcp.cli.agent_policy import NO_STEP_SUBMITS, SUBMITS_WHEN_HELD
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools import align, bleed, gui, speaker, transcript
 from podcast_mcp.models import load_project
@@ -163,7 +163,7 @@ def test_a_cli_command_waits_as_its_mcp_twin_does(
 
 
 @pytest.mark.unscoped_ok
-@pytest.mark.parametrize("op", sorted(CASES))
+@pytest.mark.parametrize("op", sorted(CASES.keys() - NO_STEP_SUBMITS))
 def test_off_applies_at_once(
     op: str, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,8 +210,28 @@ def test_off_applies_at_once(
     assert ran.exit_code == 0 and "Held" not in ran.stdout, ran.output
     assert not [e for e in load_project(ws.path).edit_decisions if e.command_proposal]
     assert _files(ws.path.parent) != before
-    if op.startswith("align.") or "refine" in op:
-        assert json.loads(ran.stdout)["source"] == "agent"
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("op", sorted(NO_STEP_SUBMITS))
+def test_off_still_holds_what_history_cannot_undo(
+    op: str, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = open_workspace(
+        tmp_path / "ep", ten_second_silence_wav, State.FRESH, arrange=_host_friend_is_bleed
+    )
+    where = ["--project", str(ws.path)]
+    assert RUN.invoke(app, ["episode", "set-agent-review", *where, "--mode", "off"]).exit_code == 0
+    ids = {}
+    if op == "transcript.glossary.remove":
+        learn = shlex.split(CASES["transcript.glossary.add"][0])
+        added = RUN.invoke(app, ["transcript", "glossary", "add", *where, *learn])
+        ids["entry"] = json.loads(added.stdout)["entry"]["id"]
+    saved = _episode(ws.path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    ran = RUN.invoke(app, [*op.split("."), *where, *CASES[op][0].format(**ids).split()])
+    assert ran.exit_code == 0 and ran.stdout.startswith("Held for host review: "), ran.output
+    assert _episode(ws.path) == saved
 
 
 @pytest.mark.parametrize(

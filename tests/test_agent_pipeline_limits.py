@@ -312,13 +312,16 @@ async def test_an_unticked_gate_is_checked_again_when_the_run_reopens_it(
 
 
 @pytest.mark.asyncio
-async def test_with_agent_review_off_an_agent_runs_as_before(project: Path) -> None:
+async def test_with_agent_review_off_an_agent_waives_no_gate_and_resets_no_settings(
+    project: Path,
+) -> None:
     _review(project, "off")
     for step in GATES:
-        assert "waived (unattended)" in await _ok(project, "pipeline_run", only_step=step)
+        assert "waived" not in (await _agent(project, "pipeline_run", only_step=step))[1]
     await _ok(project, "pipeline_run", only_step="debleed_tracks")
     off = {"align": {"accept": {"mode": "off"}}}
-    await _ok(project, "pipeline_set_config_tool", config=off, unattended=True, reset=True)
+    await _ok(project, "pipeline_set_config_tool", config=off, unattended=True)
+    await _refused(project, "pipeline_set_config_tool", reset=True)
 
 
 @pytest.mark.parametrize("step", GATES)
