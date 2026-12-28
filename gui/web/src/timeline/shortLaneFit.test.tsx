@@ -36,7 +36,12 @@ describe("useShortLaneRefit", () => {
 });
 
 describe("fitDrawnLaneHeight under a folded stacked Script", () => {
-  function mount(stageHeight: number, script = true, rootPx = 16) {
+  function mount(
+    stageHeight: number,
+    script = true,
+    rootPx = 16,
+    trackCount = 2,
+  ) {
     document.body.innerHTML = `
       <div class="stage-frame" data-folded><div class="stage-frame-body">
         <div class="edit-workspace edit-workspace--stacked">
@@ -62,7 +67,7 @@ describe("fitDrawnLaneHeight under a folded stacked Script", () => {
         mode: "fixed",
         fixedPx: 72,
         fit: shortTouchFit(rootPx),
-        trackCount: 2,
+        trackCount,
         markerLaneHeightPx: 28,
       },
       stageHeight,
@@ -76,14 +81,19 @@ describe("fitDrawnLaneHeight under a folded stacked Script", () => {
   });
 
   it.each([
-    ["keeps the Script at 175% text", 28, false],
-    ["hides the Script at 200% text", 32, true],
-  ])("%s when large text leaves nothing to shrink", (_name, rootPx, yields) => {
-    document.documentElement.style.fontSize = `${rootPx}px`;
-    mount(300, true, rootPx);
-    document.documentElement.style.fontSize = "";
-    expect(useDawStore.getState().scriptYields).toBe(yields);
-  });
+    ["hides the Script with two tracks at 175% text", 28, 2, 300, true],
+    ["hides the Script with two tracks at 200% text", 32, 2, 300, true],
+    ["keeps the Script with one track at 175% text", 28, 1, 150, false],
+    ["keeps the Script with two tracks at 100% text", 16, 2, 300, false],
+  ])(
+    "%s when its lanes fit only without it",
+    (_name, rootPx, tracks, height, yields) => {
+      document.documentElement.style.fontSize = `${rootPx}px`;
+      mount(height, true, rootPx, tracks);
+      document.documentElement.style.fontSize = "";
+      expect(useDawStore.getState().scriptYields).toBe(yields);
+    },
+  );
 
   it("counts the unmounted Script at its stylesheet minimum", () => {
     const style = document.createElement("style");
