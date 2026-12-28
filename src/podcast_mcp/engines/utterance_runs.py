@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Any
 
-from podcast_mcp.engines.off_record import heard_transcripts, is_off_record
+from podcast_mcp.engines.off_record import is_off_record, spoken_transcripts
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
@@ -153,7 +153,7 @@ def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]
     Reuses the cached tuple while the transcript objects, words revision, and track speaker
     labels are unchanged; falls back to fresh computation if any transcript holds a plain list.
     """
-    transcripts = tuple(heard_transcripts(project))
+    transcripts = tuple(spoken_transcripts(project))
     if not transcripts:
         return ()
     if not all(isinstance(t.words, TranscriptWords) for t in transcripts):
@@ -200,7 +200,7 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
     projects the words differently, so the words themselves stay in the result.
     """
     out: list[TranscriptWordRun] = []
-    for transcript in heard_transcripts(project):
+    for transcript in spoken_transcripts(project):
         if not transcript.words:
             continue
         speaker = utterance_speaker(project, transcript.track_id)

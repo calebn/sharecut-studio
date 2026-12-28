@@ -45,6 +45,7 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
+from podcast_mcp.util.tracks import wordless_tracks
 
 
 def _flagged_word_indices_for_utterance(
@@ -199,10 +200,11 @@ def _suppressed_only_rows(
     transcript by timeline position.
     """
     rows: list[dict[str, Any]] = []
+    wordless = wordless_tracks(project)
     for transcript in project.transcripts:
         track_id = transcript.track_id
         source_id = transcript.source_id
-        if (track_id, source_id) in sources_with_rows:
+        if track_id in wordless or (track_id, source_id) in sources_with_rows:
             continue
         recording = recordings.for_source(track_id, source_id)
         words = transcript.words if transcript is not None else []

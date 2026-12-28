@@ -136,6 +136,14 @@ def resolve_track(
     )
 
 
+def wordless_tracks(project: EpisodeProject) -> frozenset[str]:
+    """Tracks set to Music or SFX: what was transcribed on them earlier is not somebody talking.
+
+    They keep their words, so that setting one back to Voice brings them back.
+    """
+    return frozenset(t.id for t in project.tracks if t.role in (TrackRole.MUSIC, TrackRole.SFX))
+
+
 def dialogue_track_ids(project: EpisodeProject) -> list[str]:
     """Every dialogue track id, muted or not.
 

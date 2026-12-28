@@ -38,6 +38,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
+from podcast_mcp.util.tracks import wordless_tracks
 
 MergeWord = tuple[float, float, str, bool]
 # By transcript and ordinal, from 0 to 1.
@@ -60,6 +61,7 @@ def _merge_word_values(transcript: Transcript) -> tuple[MergeWord, ...]:
 
 
 def combined_inputs_key(project: EpisodeProject) -> CombinedInputsKey:
+    wordless = wordless_tracks(project)
     speakers = {track.id: track.speaker or track.id for track in project.tracks}
     return CombinedInputsKey(
         transcripts=tuple(
@@ -70,6 +72,7 @@ def combined_inputs_key(project: EpisodeProject) -> CombinedInputsKey:
                 _merge_word_values(t),
             )
             for t in project.transcripts
+            if t.track_id not in wordless
         ),
     )
 

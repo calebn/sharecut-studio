@@ -8,6 +8,7 @@ from podcast_mcp.engines.session_timeline import word_source_span
 from podcast_mcp.models import EpisodeProject, StagedTake, Transcript, TranscriptWord
 from podcast_mcp.models.transcript import TranscriptWords
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals
+from podcast_mcp.util.tracks import wordless_tracks
 
 RECORD_SOURCE_ID = re.compile(r"^rec-([0-9a-f]{12})-\d+-")
 
@@ -124,6 +125,12 @@ def heard_transcript(project: EpisodeProject, transcript: Transcript) -> Transcr
 
 def heard_transcripts(project: EpisodeProject) -> list[Transcript]:
     return [heard_transcript(project, transcript) for transcript in project.transcripts]
+
+
+def spoken_transcripts(project: EpisodeProject) -> list[Transcript]:
+    """``heard_transcripts`` of the voices: what the show says, without a song's lyrics."""
+    wordless = wordless_tracks(project)
+    return [heard_transcript(project, t) for t in project.transcripts if t.track_id not in wordless]
 
 
 def heard_project(project: EpisodeProject) -> EpisodeProject:

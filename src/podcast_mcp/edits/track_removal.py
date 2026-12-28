@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from podcast_mcp.edits.insert_anchor import let_go_of_track
+from podcast_mcp.edits.tighten_hits import is_tighten_reason
 from podcast_mcp.engines.alignment_key import forget_ingest_alignment
 from podcast_mcp.engines.split_lanes import leave_split
 from podcast_mcp.models import (
@@ -61,6 +62,15 @@ def forget_track(project: EpisodeProject, track_id: str) -> None:
     for overlay in [*project.timeline.program.overlays, *cut_away]:
         if overlay.kind == "lower_third" and overlay.ref == track_id and not overlay.name:
             overlay.name = shown or overlay.name  # a name title goes on saying who it was
+
+
+def forget_speech_suggestions(project: EpisodeProject, track_id: str) -> None:
+    """Drop the waiting cuts that Tighten found in the speech of a track that is no voice now."""
+    project.edit_decisions = [
+        edit
+        for edit in project.edit_decisions
+        if edit.applied or edit.track_id != track_id or not is_tighten_reason(edit.reason)
+    ]
 
 
 def _names_any(payload: Mapping[str, Any], track_id: str, clip_ids: Collection[str]) -> bool:
