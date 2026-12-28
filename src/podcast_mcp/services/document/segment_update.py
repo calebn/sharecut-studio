@@ -32,6 +32,7 @@ from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.segment_insert import copy_segment_audio
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX
 
 
 class _SegmentUpdateReport(BaseModel):
@@ -176,7 +177,7 @@ def _check_clip(
         or track.gain_db != 0
         or track.muted
         or sum(row.track_id == track.id for row in project.clips) != 1
-        or clip.source_id != f"seg_{sha}"
+        or clip.source_id != f"{SEGMENT_SOURCE_PREFIX}{sha}"
         or clip.source_start != 0
         or clip.source_end != saved.duration_sec
         or clip.fade_in_ms != saved.fade_in_ms
@@ -239,7 +240,7 @@ def _target_audio(
     ):
         _unsupported("The newer audio has a different duration or channel layout.")
     intended = SegmentAudio(
-        source_id=f"seg_{sha}",
+        source_id=f"{SEGMENT_SOURCE_PREFIX}{sha}",
         path=path,
         duration_sec=new.clips[0].duration_sec,
         sample_rate=asset.sample_rate,

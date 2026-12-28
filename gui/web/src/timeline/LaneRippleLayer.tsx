@@ -1,12 +1,8 @@
 import { memo } from "react";
 import { useDawStore } from "../state/dawStore";
 import type { ClipRow, TrackView } from "../types/project";
-import { EMPTY_ARR } from "../utils/empty";
-import {
-  laneRipple,
-  rippleMoves,
-  rippleTrackIds,
-} from "../utils/ripplePreview";
+import { laneRipple, rippleMoves } from "../utils/ripplePreview";
+import { rippleTrackIds } from "../utils/rippleScope";
 import { RippleArrow } from "./RippleArrow";
 
 /** Extra px past each viewport edge so arrows entering the view never pop in. */
@@ -29,17 +25,15 @@ function LaneRippleLayerView({
   zoomPxPerSec,
 }: LaneRippleLayerProps) {
   const rippleTrim = useDawStore((s) => s.rippleTrim);
-  const tracks = useDawStore((s) =>
-    s.rippleTrim ? (s.project?.tracks ?? EMPTY_ARR) : EMPTY_ARR,
-  );
+  const project = useDawStore((s) => (s.rippleTrim ? s.project : null));
 
-  if (!rippleTrim) return null;
+  if (!rippleTrim || !project) return null;
 
   const ripple = laneRipple(
     rippleTrim,
     track,
     clips,
-    rippleTrackIds(tracks, [rippleTrim.trackId]),
+    rippleTrackIds(project, [rippleTrim.trackId]),
   );
   if (!ripple) return null;
 

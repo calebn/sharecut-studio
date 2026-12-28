@@ -375,6 +375,7 @@ def _write_source_remove(
     tl_start, tl_end = map(float, span)
     pause = prepared_pause is not None
     tid = _pending_ops.require_track_id(edit)
+    talk = ripple_track_ids(project)  # the gap moves what the cut moved, except an edited track
     tracks = [tid] if removal is None else ripple_track_ids(project, removal.edited_track_ids)
     consumed_inaudible_opt = False
     implicit = implicit_full_span_clips(project, tracks)
@@ -423,6 +424,7 @@ def _write_source_remove(
         effects=pads,
         defaults=defaults,
         removed_ripple=(tl_start, tl_end, tracks),
+        talk=talk,
     )
     effects = prepared_pause.effects if prepared_pause is not None else ()
     matches = [
@@ -431,23 +433,18 @@ def _write_source_remove(
         if (clips := cut_effects.pause_edge_clips(project, edge))
     ]
     for edge, clip in matches:
-        if edge.side == "left":
-            clip.fade_out_ms = automatic_fade_ms(
-                project,
-                clip.fade_out_ms,
-                edge.milliseconds,
-                defaults,
-                splice_fade_ms=edit.crossfade_ms,
-            )
+        left = edge.side == "left"
+        fade_ms = automatic_fade_ms(
+            project,
+            clip.fade_out_ms if left else clip.fade_in_ms,
+            edge.milliseconds,
+            defaults,
+            splice_fade_ms=edit.crossfade_ms,
+        )
+        if left:
+            clip.fade_out_ms = fade_ms
         else:
-            clip.fade_in_ms = automatic_fade_ms(
-                project,
-                clip.fade_in_ms,
-                edge.milliseconds,
-                defaults,
-                splice_fade_ms=edit.crossfade_ms,
-            )
-            clip.join_in_mode = ClipJoinMode.FADE
+            clip.fade_in_ms, clip.join_in_mode = fade_ms, ClipJoinMode.FADE
     cuts = settle_padded_cut(project, spans, pad) if pad is not None else spans
     return SourceRemoved(
         tl_start,
@@ -512,6 +509,6 @@ def archive_removal(
             timeline_start=span.start,
             timeline_end=span.end,
             track_ids=track_ids,
-            params={**params, "per_track_source": span.per_track_source},
+            params={**params, **span.params()},
             inverse=span.inverse,
         )

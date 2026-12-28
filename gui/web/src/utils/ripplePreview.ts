@@ -1,14 +1,13 @@
 /**
  * Ripple during a trim (#1135, #1154). A ripple trim closes or opens time on
- * every track `rippleTrackIds` names, so speakers stay in sync. A drag draws
- * that on every one of those lanes (arrows to where later clips go, the span
- * a lane loses), and a held nudge previews it in the project
- * (`trimDraft`). A gap trim moves nothing else.
+ * every track `rippleTrackIds` (`rippleScope.ts`) names, so speakers stay in
+ * sync. A drag draws that on every one of those lanes (arrows to where later
+ * clips go, the span a lane loses), and a held nudge previews it in the
+ * project (`trimDraft`). A gap trim moves nothing else.
  *
- * This mirrors `edits/ripple.py` (`ripple_track_ids`, `plan_trim`,
- * `apply_trim_geometry`); `contracts/ripple-scope.json` pins both sides. The
- * limits a peer's edge moves within come from `trimEdgeLimits`
- * (`contracts/trim-edge-limits.json`).
+ * This mirrors `edits/ripple.py` (`plan_trim`, `apply_trim_geometry`);
+ * `contracts/ripple-scope.json` pins both sides. The limits a peer's edge
+ * moves within come from `trimEdgeLimits` (`contracts/trim-edge-limits.json`).
  */
 
 import {
@@ -32,6 +31,7 @@ import {
   shiftProgramForInsert,
   startAfterInsert,
 } from "./programRemap";
+import { rippleTrackIds } from "./rippleScope";
 import { clampToTrimLimits, hasTrimRange, trimEdgeLimits } from "./trimLimits";
 
 export type Span = { start: number; end: number };
@@ -63,18 +63,6 @@ export interface RippleMove {
   key: string;
   fromSec: number;
   toSec: number;
-}
-
-/** Tracks a ripple moves: every dialogue track, then any edited track that is not one. */
-export function rippleTrackIds(
-  tracks: readonly Pick<TrackView, "id" | "role">[],
-  editedTrackIds: Iterable<string>,
-): string[] {
-  const scope = tracks.filter((t) => t.role === "dialogue").map((t) => t.id);
-  for (const id of new Set(editedTrackIds)) {
-    if (!scope.includes(id) && tracks.some((t) => t.id === id)) scope.push(id);
-  }
-  return scope;
 }
 
 /** The ripple of trimming `clip` to `trimmed`, or null when nothing else moves. */
@@ -379,7 +367,7 @@ export function assertTrimWithinTimeline(
   const sourceEnd = edge === "out" ? sourceSec : clip.source_end;
   const trim = rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode);
   if (!trim || trim.deltaSec >= 0) return;
-  const scope = rippleTrackIds(project.tracks, [trackId]);
+  const scope = rippleTrackIds(project, [trackId]);
   for (const track of project.tracks) {
     const lane = project.clips.tracks[track.id] ?? [];
     const ripple = laneRipple(trim, track, lane, scope);
@@ -448,7 +436,7 @@ export function trimDraft(
   const tracks = { ...project.clips.tracks };
   const trim = rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode);
   if (trim) {
-    const scope = rippleTrackIds(project.tracks, [trackId]);
+    const scope = rippleTrackIds(project, [trackId]);
     for (const track of project.tracks) {
       const lane = tracks[track.id] ?? [];
       const ripple = laneRipple(trim, track, lane, scope);

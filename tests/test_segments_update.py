@@ -288,11 +288,13 @@ def test_update_is_refused_when_no_chapter_is_in_the_clip_start_second(titled) -
     assert "The segment's chapter has changed" in str(caught.value)
 
 
-@pytest.mark.parametrize("at", [0, 30], ids=["intro", "outro"])
-def test_a_cut_elsewhere_leaves_the_segment_updatable_and_restorable(inserted, at) -> None:
+@pytest.mark.parametrize(
+    ("at", "cut_at"), [(0, 10.0), (0, 1.0), (30, 10.0)], ids=["intro", "right after it", "outro"]
+)
+def test_a_cut_elsewhere_leaves_the_segment_updatable_and_restorable(inserted, at, cut_at) -> None:
     ws, store, _old, new = inserted
     ws.mutate("before", "talk", lambda project: _talk(project, at))
-    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", 10.0, 12.0))
+    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", cut_at, cut_at + 2.0))
     [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
     start = clip.timeline_start
     assert start == (28 if at else 0)
@@ -309,13 +311,10 @@ def test_a_cut_elsewhere_leaves_the_segment_updatable_and_restorable(inserted, a
     assert (clip.segment_ref.version, clip.timeline_start) == (new.version, at)
 
 
-@pytest.mark.parametrize(
-    ("start", "end"), [(0.5, 3.0), (1.0, 3.0)], ids=["a part of it", "right after it"]
-)
-def test_a_cut_that_met_the_segment_keeps_the_inserted_audio(inserted, start, end) -> None:
+def test_a_cut_through_the_segment_keeps_the_inserted_audio(inserted) -> None:
     ws, store, _old, new = inserted
     ws.mutate("before", "talk", lambda project: _talk(project, 0))
-    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", start, end))
+    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", 0.5, 3.0))
     [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
     with pytest.raises(CodedValueError, match="has changed"):
         preview_segment_update(ws, clip.id, new.version, store=store)

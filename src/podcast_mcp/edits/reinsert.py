@@ -19,7 +19,12 @@ from podcast_mcp.edits.comment_anchors import comments_back_home, sync_comment_a
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
-from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
+from podcast_mcp.edits.reinsert_scope import (
+    moved_again,
+    without_segments_across,
+    without_segments_that_fit,
+)
+from podcast_mcp.edits.ripple import holds_only_segments, ripple_insert_clips
 from podcast_mcp.edits.seam_clips import clips_back_home
 from podcast_mcp.edits.seam_copies import (
     SeamConflict,
@@ -116,15 +121,19 @@ def capture_seams(
 ) -> tuple[list[TrackSeam], list[EdgeFade]]:
     """Per track: the material ``[start, end)`` held, and the clips that meet at the seam now.
 
-    ``project`` is read after the ripple. A track with neither material nor seam clips is left out.
+    ``project`` is read after the ripple. A track with neither material nor seam clips is left out,
+    and so is an inserted segment that only touches a seam in the talk: it may go its own way later.
     The returned edges are the seam clips' fades before any pad or join-fade writer touches them.
     """
     seams: list[TrackSeam] = []
     edges: list[EdgeFade] = []
+    dialogue = set(dialogue_track_ids(project))
     for tid, clips in before.items():
         removed = slice_timeline_range_from_clips(clips, start, end, defaults=defaults)
         left, right = _seam_neighbours(clips_for_track(project, tid), start)
         if not removed and left is None and right is None:
+            continue
+        if not removed and tid not in dialogue and holds_only_segments(clips):
             continue
         seams.append(
             TrackSeam(
@@ -255,7 +264,7 @@ def locate_seam(
                 seam.track_id,
             )
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
-    ripple = tuple(ripple_track_ids(project, record.track_ids))
+    ripple = tuple(moved_again(project, record, inverse))
     spoken = [lane for lane in ripple if lane in lanes.dialogue]
     time = _seam_time(record, inverse, lanes, pad_ids, ripple)
     if lanes.plays_twice(inverse, skip=pad_ids):
@@ -271,10 +280,15 @@ def locate_seam(
         time = side_gone(record, inverse, lanes) or time
     if isinstance(time, SeamConflict):
         return time
+    ripple = without_segments_across(lanes, inverse, time, ripple)
     conflict = _check_pad(lanes, inverse, time, spoken) or _check_music(
         lanes, inverse, time, [lane for lane in ripple if lane not in lanes.dialogue]
     )
-    return SeamLocation(time, ripple) if conflict is None else conflict
+    if conflict is not None:
+        return conflict
+    if "segment_lanes" not in record.params:
+        ripple = without_segments_that_fit(project, record, inverse, time, ripple)
+    return SeamLocation(time, ripple)
 
 
 def _seam_time(
@@ -287,10 +301,8 @@ def _seam_time(
     """Where the cut's seam is when nothing beside it plays twice."""
     times: list[float] = []
     for seam in inverse.tracks:
-        # The pad is inserted on dialogue tracks only; an edited track beside them stays put.
-        shift_left, shift_right = pad_shifts(
-            inverse.pad if seam.track_id in lanes.dialogue else None
-        )
+        # The pad moved the talk and the segments beside it; an edited track stayed put.
+        shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in lanes.padded else None)
         left = right = None
         sides: tuple[tuple[SourceEdge | None, SourceSide], ...] = (
             (seam.pre, "source_end"),
@@ -330,12 +342,16 @@ def _seam_time(
 def _seam_in_silence(
     record: AppliedEditRecord, inverse: ReinsertClips, lanes: SeamLanes, ripple: Sequence[str]
 ) -> float | SeamConflict:
-    """Where the cut was by what moved since: nobody's audio touched it on either side."""
+    """Where the cut was by what moved since: nobody's audio touched it on either side.
+
+    An inserted segment beside it says nothing: it may have been dragged there since.
+    """
     now = lanes.history.seam(record)
+    others = [lane for lane in ripple if lane not in lanes.segments]
     if (
         len(now) != 1
         or inverse.pad is not None
-        or any(lanes.overlapping(lane, now[0] - _TL_EPS, now[0] + _TL_EPS) for lane in ripple)
+        or any(lanes.overlapping(lane, now[0] - _TL_EPS, now[0] + _TL_EPS) for lane in others)
     ):
         return SeamConflict(
             "seam_not_found", "This cut has no clip left to anchor it on. Use History Undo."
@@ -402,7 +418,7 @@ def apply_reinsert(
     with words_follow_clips(project, tracks):
         if inverse.pad is not None:
             pad_start = at + inverse.pad.offset_from_seam
-            padded = set(dialogue_track_ids(project)).intersection(ripple)
+            padded = SeamLanes(project).padded.intersection(ripple)
             if inverse.levels is not None:
                 cut_levels(project, [(pad_start, pad_start + inverse.pad.sec)], padded)
             for tid in (t for t in ripple if t in padded):
@@ -670,7 +686,7 @@ def _approx_seam_time(
         return loc.time
     if record.id in visited:
         return None
-    padded = set(dialogue_track_ids(project))
+    padded = lanes.padded
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
     seams = sorted(inverse.tracks, key=lambda s: s.track_id != track_id)
     for seam in seams:

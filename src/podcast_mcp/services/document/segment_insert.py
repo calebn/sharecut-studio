@@ -33,6 +33,7 @@ from podcast_mcp.services.document.segment_insert_results import (
     SegmentInsertPreview,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX
 
 
 def _mismatch(segment: SegmentFile, name: str) -> CodedValueError:
@@ -75,7 +76,7 @@ def copy_segment_audio(
         finally:
             tmp.unlink(missing_ok=True)
         out[name] = SegmentAudio(
-            source_id=f"seg_{entry.sha256}",
+            source_id=f"{SEGMENT_SOURCE_PREFIX}{entry.sha256}",
             path=asset.path,
             duration_sec=float(asset.duration_sec or 0.0),
             sample_rate=int(asset.sample_rate or 0),
@@ -318,7 +319,7 @@ def preview_segment_insert_on(
                 code="segment_write_failed",
             ) from exc
         audio[name] = SegmentAudio(
-            source_id=f"seg_{entry.sha256}",
+            source_id=f"{SEGMENT_SOURCE_PREFIX}{entry.sha256}",
             path=asset.path,
             duration_sec=float(asset.duration_sec or 0.0),
             sample_rate=int(asset.sample_rate or 0),

@@ -36,7 +36,6 @@ from podcast_mcp.project.history.held_words import (
 from podcast_mcp.project.history.held_writes import require_no_newer_word, require_nothing_newer
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.tracks import dialogue_track_ids
 
 Span = tuple[float, float]
 _Point = Mapping[str, Any]
@@ -253,13 +252,13 @@ def with_read_times_now(past: Past, kind: str, payload: Mapping[str, Any]) -> di
 
 
 def _names_only_music(project: EpisodeProject, kind: str, payload: Mapping[str, Any]) -> bool:
-    """Whether *payload* changes music and effects alone, which stay put when the speech moves."""
+    """Whether *payload* changes only tracks, such as music under the talk, that stay put when the speech moves."""
     if payload.get("mode") == "ripple" or kind in _KEEP_SOUND:
         return False
     one = payload.get("track_id")
     rows = payload.get("extracts") or ()
     named = payload.get("track_ids") or ([one] if one else [row["track_id"] for row in rows])
-    return bool(named) and not set(named) & set(dialogue_track_ids(project))
+    return bool(named) and not set(named) & set(ripple_track_ids(project))
 
 
 def _times_now(
