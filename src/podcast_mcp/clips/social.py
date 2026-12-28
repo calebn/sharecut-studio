@@ -19,6 +19,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
+from podcast_mcp.export.clip_audio import ClipAudio, clip_window
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.export.spoken import spoken_words
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
@@ -525,8 +526,6 @@ def export_social_clips(
     ``replaceable`` names the files the export may replace; ``None`` replaces any.
     Another file already there raises ``ExportFilesExistError`` before anything is written.
     """
-    cfg = defaults.get("social_clips", {})
-    padding = float(cfg.get("padding_ms", 150)) / 1000.0
     outputs = clip_outputs(project, ids)
     if replaceable is not None:
         from podcast_mcp.export.names import refuse_existing
@@ -543,17 +542,17 @@ def export_social_clips(
 
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     said_in = spoken_words(project)
+    audio = ClipAudio(project, defaults)
     try:
         for output in outputs:
             raise_if_cancel_requested(current_cancel_check(), "Clip export cancelled")
             clip, wav_out, json_out = output.clip, output.wav, output.sidecar
-            start = max(0.0, clip.start - padding)
-            end = clip.end + padding
+            start, end = clip_window(clip, defaults)
             staged = staging / wav_out.name
             engine.extract_segment(mastered, staged, start, end)
             publish_completed_file(staged, wav_out)
             heard = heard_from_mix(project, defaults, mastered, window=(start, end))
-            record_held_audio(project, [wav_out], heard)
+            record_held_audio(project, [wav_out], heard, audio.digest(clip))
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
             sidecar = clip.model_dump()
             if project.transcripts and clip.transcript_excerpt is not None:

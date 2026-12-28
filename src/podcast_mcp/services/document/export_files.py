@@ -14,9 +14,12 @@ from pathlib import Path
 from stat import S_ISDIR
 from typing import IO, Any, Literal
 
+from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.chapters import render_chapters_json
+from podcast_mcp.export.clip_audio import ClipAudio
 from podcast_mcp.export.daw_format import DawFormat
+from podcast_mcp.export.held_audio import recorded_plays
 from podcast_mcp.export.names import (
     BOUNCES_DIRNAME,
     CAPTION_FILE_ASPECTS,
@@ -445,6 +448,24 @@ class ExportFilesService:
         """Every listed file; see ``listed``."""
         return [entry for entry, _ in self.listed()]
 
+    def _current_clips(self, config: EffectiveConfig | None) -> set[str]:
+        """The workspace-relative paths of the social clips whose file holds what they play now."""
+        project = self.ws.project
+        clips = {c.exported_path: c for c in project.social_clip_candidates if c.exported_path}
+        plays = recorded_plays(project) if clips else {}
+        if not plays or config is None:
+            return set(clips)
+        written = {path: plays.get(f"{CLIPS_DIRNAME}/{Path(path).name}") for path in clips}
+        try:
+            audio = ClipAudio(project, config)
+            return {
+                path for path, clip in clips.items() if written[path] in (None, audio.digest(clip))
+            }
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            return set(
+                clips
+            )  # settings of the wrong type: the export says so, the list still opens
+
     def listed(self) -> ListedFiles:
         """Every listed file with the file it was judged from, read in one pass.
 
@@ -456,16 +477,14 @@ class ExportFilesService:
         and Undo makes it current again; with a valid record, a file the record does not name,
         or whose size or mtime differ, is not current. With no record, an unreadable one or an
         unknown version it is current. A comment or a social clip is no such edit. Named variants
-        compare their admitted source digest and tags with the current ones. Saved clips are
-        current when candidate metadata references their writer-relative path.
+        compare their admitted source digest and tags with the current ones. A saved clip is
+        current when a candidate names its writer-relative path and plays what the file was
+        written with.
         """
         project = self.ws.project
         if self.host_files:
             self._recover_interrupted_parts()
         found = self._found()
-        clip_references = {
-            clip.exported_path for clip in project.social_clip_candidates if clip.exported_path
-        }
         clip_directory = (project.export_dir() / CLIPS_DIRNAME).relative_to(
             project.workspace_path()
         )
@@ -473,9 +492,10 @@ class ExportFilesService:
         has_variants = any(entry.source_digest is not None for entry in found)
         config = (
             export_config_snapshot(self.ws.effective_config)
-            if transcript_files or has_variants
+            if transcript_files or has_variants or project.social_clip_candidates
             else None
         )
+        current_clips = self._current_clips(config)
         source_digest = current_source_digest(project, config) if has_variants else None
         transcript_current = (
             {
@@ -509,7 +529,7 @@ class ExportFilesService:
                 current = found_entry.tags_current and source_digest == found_entry.source_digest
             elif found_entry.kind == "audio" and found_entry.id.startswith(f"{CLIPS_DIRNAME}/"):
                 filename = found_entry.id[len(CLIPS_DIRNAME) + 1 :]
-                current = str(clip_directory / filename) in clip_references
+                current = str(clip_directory / filename) in current_clips
             elif found_entry.kind == "part":
                 if parts is None:
                     parts = read_export_parts(project)
