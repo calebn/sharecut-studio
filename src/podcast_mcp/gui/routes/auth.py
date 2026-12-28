@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import logging
-import secrets
-from typing import Any
-from urllib.parse import urlencode
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
@@ -29,20 +28,36 @@ from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.share_auth import (
     SESSION_COOKIE,
+    AgentCredentialResult,
+    AuthFlowError,
+    AuthLoginOptionsView,
+    AuthLogoutView,
+    AuthMagicLinkResult,
+    AuthMeView,
+    AuthProvidersView,
+    AuthSessionResult,
     PasskeyLoginBeginOptions,
     PasskeyRegisterBeginOptions,
     PasskeyRegisterFinishResult,
-    authorization_url,
+    auth_login_options_view,
+    auth_providers_view,
     begin_authentication,
     begin_registration,
+    complete_magic_link_login,
+    complete_oidc_login,
+    complete_passkey_login,
+    complete_passkey_registration,
+    create_magic_link_result,
     exchange_code,
-    finish_authentication,
-    finish_registration,
     get_identity_store,
-    make_pkce_pair,
-    oauth_providers_available,
+    login_password_session,
+    logout_session,
+    mint_user_agent_credential,
+    normalize_login_email,
+    register_password_session,
+    require_session_user,
+    start_oidc_login,
 )
-from podcast_mcp.util.coded_error import CodedError, guest_message_for_code
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 from podcast_mcp.util.safe_redirect import safe_next_path
@@ -149,66 +164,46 @@ def _clear_oauth_cookies(response: Response) -> None:
         response.delete_cookie(name, path="/")
 
 
+@contextmanager
+def _auth_errors() -> Iterator[None]:
+    """Translate ``AuthFlowError`` refusals into coded HTTP responses."""
+    try:
+        yield
+    except AuthFlowError as exc:
+        raise coded_http_error(exc.status, str(exc), code=exc.code) from exc
+
+
 @router.get("/auth/providers", response_model=AuthProvidersResponse)
-def auth_providers() -> dict[str, Any]:
-    return {
-        "providers": oauth_providers_available(),
-        "password": True,
-        "magic_link": True,
-        "passkeys": True,
-        "note": (
-            "Apple Sign In is a later follow-on. MCP SDK OAuth is not used as the document ACL."
-        ),
-    }
+def auth_providers() -> AuthProvidersView:
+    return auth_providers_view()
 
 
 @router.get("/auth/me", response_model=AuthMeResponse)
-def auth_me(request: Request) -> dict[str, Any]:
-    store = get_identity_store()
-    raw = request.cookies.get(SESSION_COOKIE)
-    user = store.resolve_session(raw)
-    if not user:
-        bearer = request.headers.get("authorization") or ""
-        if bearer.lower().startswith("bearer "):
-            user = store.resolve_session(bearer.split(None, 1)[1].strip())
-    if not user:
-        raise coded_http_error(
-            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
+def auth_me(request: Request) -> AuthMeView:
+    with _auth_errors():
+        user = require_session_user(
+            get_identity_store(),
+            request.cookies.get(SESSION_COOKIE),
+            authorization=request.headers.get("authorization"),
         )
     return {"user": user}
 
 
 @router.post("/auth/logout", response_model=AuthLogoutResponse)
-def auth_logout(request: Request, response: Response) -> dict[str, Any]:
-    store = get_identity_store()
-    raw = request.cookies.get(SESSION_COOKIE)
-    if raw:
-        store.revoke_session(raw)
+def auth_logout(request: Request, response: Response) -> AuthLogoutView:
+    out = logout_session(get_identity_store(), request.cookies.get(SESSION_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/")
-    return {"ok": True}
+    return out
 
 
 @router.get("/auth/login/{provider}")
 def auth_login_start(provider: str, next: str | None = None) -> RedirectResponse:
-    if provider not in {"google", "github"}:
-        raise coded_http_error(
-            404, guest_message_for_code("auth_provider_unknown"), code="auth_provider_unknown"
-        )
-    state = secrets.token_urlsafe(24)
-    verifier, challenge = make_pkce_pair()
-    try:
-        url, _cfg = authorization_url(provider, state=state, code_challenge=challenge)
-    except RuntimeError as exc:
-        log.warning("oauth provider unavailable (%s): %s", provider, exc)
-        raise coded_http_error(
-            503,
-            guest_message_for_code("oauth_provider_unavailable"),
-            code="oauth_provider_unavailable",
-        ) from exc
-    response = RedirectResponse(url, status_code=302)
-    _set_oauth_flow_cookie(response, _OAUTH_STATE_COOKIE, state)
-    _set_oauth_flow_cookie(response, _OAUTH_VERIFIER_COOKIE, verifier)
-    _set_oauth_flow_cookie(response, _OAUTH_PROVIDER_COOKIE, provider)
+    with _auth_errors():
+        challenge = start_oidc_login(provider)
+    response = RedirectResponse(challenge.url, status_code=302)
+    _set_oauth_flow_cookie(response, _OAUTH_STATE_COOKIE, challenge.state)
+    _set_oauth_flow_cookie(response, _OAUTH_VERIFIER_COOKIE, challenge.verifier)
+    _set_oauth_flow_cookie(response, _OAUTH_PROVIDER_COOKIE, challenge.provider)
     if next:
         _set_oauth_flow_cookie(response, _OAUTH_NEXT_COOKIE, safe_next_path(next))
     return response
@@ -222,49 +217,19 @@ def auth_callback(
     state: str | None = None,
     error: str | None = None,
 ) -> Response:
-    if error:
-        log.warning("oauth callback error for %s: %r", provider, error)
-        raise coded_http_error(
-            400, guest_message_for_code("oauth_provider_error"), code="oauth_provider_error"
-        )
-    if not code or not state:
-        raise coded_http_error(
-            400,
-            guest_message_for_code("oauth_callback_incomplete"),
-            code="oauth_callback_incomplete",
-        )
-    if provider not in {"google", "github"}:
-        raise coded_http_error(
-            404, guest_message_for_code("auth_provider_unknown"), code="auth_provider_unknown"
-        )
-    expect_state = request.cookies.get(_OAUTH_STATE_COOKIE)
-    verifier = request.cookies.get(_OAUTH_VERIFIER_COOKIE)
-    cookie_provider = request.cookies.get(_OAUTH_PROVIDER_COOKIE)
     nxt = safe_next_path(request.cookies.get(_OAUTH_NEXT_COOKIE))
-    if not expect_state or not verifier or state != expect_state or cookie_provider != provider:
-        raise coded_http_error(
-            400, guest_message_for_code("oauth_state_invalid"), code="oauth_state_invalid"
+    with _auth_errors():
+        session = complete_oidc_login(
+            get_identity_store(),
+            provider=provider,
+            code=code,
+            state=state,
+            error=error,
+            expect_state=request.cookies.get(_OAUTH_STATE_COOKIE),
+            verifier=request.cookies.get(_OAUTH_VERIFIER_COOKIE),
+            cookie_provider=request.cookies.get(_OAUTH_PROVIDER_COOKIE),
+            exchange_fn=exchange_code,
         )
-    try:
-        profile = exchange_code(provider, code=code, code_verifier=verifier)
-    except Exception as exc:
-        log.warning("oauth exchange failed: %s", exc, exc_info=True)
-        raise coded_http_error(
-            400, guest_message_for_code("oauth_exchange_failed"), code="oauth_exchange_failed"
-        ) from exc
-    if not profile.get("sub") or not profile.get("email"):
-        raise coded_http_error(
-            400, guest_message_for_code("oauth_email_missing"), code="oauth_email_missing"
-        )
-    store = get_identity_store()
-    user = store.upsert_user_from_oidc(
-        provider=provider,
-        subject=str(profile["sub"]),
-        email=str(profile["email"]),
-        email_verified=bool(profile.get("email_verified", True)),
-        display_name=str(profile.get("display_name") or "") or None,
-    )
-    session = store.create_session(user["id"])
     response = RedirectResponse(nxt, status_code=302)
     _set_session_cookie(response, session)
     _clear_oauth_cookies(response)
@@ -272,61 +237,49 @@ def auth_callback(
 
 
 @router.post("/auth/password/register", response_model=AuthSessionResponse)
-def auth_password_register(body: PasswordRegisterRequest, response: Response) -> dict[str, Any]:
-    store = get_identity_store()
-    if len(body.password) < 8:
-        raise coded_http_error(
-            400, guest_message_for_code("password_too_short"), code="password_too_short"
+def auth_password_register(body: PasswordRegisterRequest, response: Response) -> AuthSessionResult:
+    with _auth_errors():
+        result = register_password_session(
+            get_identity_store(),
+            email=body.email,
+            password=body.password,
+            display_name=body.display_name,
         )
-    user, ok = store.register_email_password(
-        body.email,
-        body.password,
-        display_name=body.display_name,
-    )
-    session = store.create_registration_session(user["id"]) if ok else None
-    if session is None:
-        raise coded_http_error(409, guest_message_for_code("account_exists"), code="account_exists")
-    _set_session_cookie(response, session)
-    return {"user": store.get_user(user["id"]), "session": session}
+    _set_session_cookie(response, result["session"])
+    return result
 
 
 @router.post("/auth/password/login", response_model=AuthSessionResponse)
 def auth_password_login(
     body: PasswordLoginRequest, request: Request, response: Response
-) -> dict[str, Any]:
+) -> AuthSessionResult:
     _limit_auth("auth_password_login", peer_host(request))
-    email = body.email.strip().lower()
-    _limit_auth("auth_password_account", short_digest(email, length=64))
-    store = get_identity_store()
-    user = store.verify_email_password(email, body.password)
-    if not user:
-        raise coded_http_error(
-            401, guest_message_for_code("invalid_credentials"), code="invalid_credentials"
+    _limit_auth("auth_password_account", short_digest(normalize_login_email(body.email), length=64))
+    with _auth_errors():
+        result = login_password_session(
+            get_identity_store(), email=body.email, password=body.password
         )
-    session = store.create_session(user["id"])
-    _set_session_cookie(response, session)
-    return {"user": user, "session": session}
+    _set_session_cookie(response, result["session"])
+    return result
 
 
 @router.post("/auth/magic-link", response_model=AuthMagicLinkResponse)
-def auth_magic_link(body: MagicLinkRequest, request: Request) -> dict[str, Any]:
+def auth_magic_link(body: MagicLinkRequest, request: Request) -> AuthMagicLinkResult:
     _limit_auth("auth_magic_request", peer_host(request))
-    _limit_auth("auth_magic_email", body.email.strip().lower())
-    with guest_boundary(log, "magic link"):
-        store = get_identity_store()
-        raw = store.create_magic_link(body.email, share_token=body.share_token)
+    _limit_auth("auth_magic_email", normalize_login_email(body.email))
     show_link = dev_only(request, enabled=settings.value("PODCAST_MAGIC_LINK_PRINT", "0") == "1")
-    origin = str(request.base_url).rstrip("/")
-    q = urlencode({"token": raw, "next": safe_next_path(body.next)})
-    link = f"{origin}/auth/magic-link/consume?{q}"
-    if show_link:
-        log.info("magic link for %s: %s", body.email, link)
-        print(f"PODCAST_MAGIC_LINK {body.email} {link}", flush=True)
-    return {
-        "ok": True,
-        "email": body.email.strip().lower(),
-        "dev_link": link if show_link else None,
-    }
+    with guest_boundary(log, "magic link"):
+        result = create_magic_link_result(
+            get_identity_store(),
+            email=body.email,
+            share_token=body.share_token,
+            next_path=body.next,
+            base_origin=str(request.base_url),
+            show_link=show_link,
+        )
+    if show_link and result["dev_link"] is not None:
+        print(f"PODCAST_MAGIC_LINK {body.email} {result['dev_link']}", flush=True)
+    return result
 
 
 @router.get("/auth/magic-link/consume")
@@ -334,32 +287,18 @@ def auth_magic_consume(
     token: str, request: Request, response: Response, next: str = "/"
 ) -> RedirectResponse:
     _limit_auth("auth_magic_consume", peer_host(request))
-    store = get_identity_store()
-    result = store.consume_magic_link(token)
-    user = result.get("user") if result else None
-    if user is None:
-        raise coded_http_error(
-            400, guest_message_for_code("magic_link_invalid"), code="magic_link_invalid"
-        )
-    session = store.create_session(user["id"])
-    dest = safe_next_path(next)
-    share_token = result.get("share_token") if result else None
-    if share_token:
-        dest = f"/r/{share_token}"
-    redirect = RedirectResponse(dest, status_code=302)
-    _set_session_cookie(redirect, session)
+    with _auth_errors():
+        outcome = complete_magic_link_login(get_identity_store(), token=token, fallback_next=next)
+    redirect = RedirectResponse(outcome.redirect_to, status_code=302)
+    _set_session_cookie(redirect, outcome.session)
     return redirect
 
 
 @router.post("/auth/passkey/register/begin", response_model=PasskeyRegisterBeginResponse)
 def passkey_register_begin(request: Request) -> PasskeyRegisterBeginOptions:
     store = get_identity_store()
-    raw = request.cookies.get(SESSION_COOKIE)
-    user = store.resolve_session(raw)
-    if not user:
-        raise coded_http_error(
-            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
-        )
+    with _auth_errors():
+        user = require_session_user(store, request.cookies.get(SESSION_COOKIE))
     return begin_registration(store, user)
 
 
@@ -368,13 +307,9 @@ def passkey_register_finish(
     body: PasskeyRegisterFinish, request: Request
 ) -> PasskeyRegisterFinishResult:
     store = get_identity_store()
-    user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
-    if not user:
-        raise coded_http_error(
-            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
-        )
-    try:
-        return finish_registration(
+    with _auth_errors():
+        user = require_session_user(store, request.cookies.get(SESSION_COOKIE))
+        return complete_passkey_registration(
             store,
             user,
             credential_id=body.credential_id,
@@ -383,11 +318,6 @@ def passkey_register_finish(
             attestation_object=body.attestation_object,
             client_data_json=body.client_data_json,
         )
-    except ValueError as exc:
-        code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
-        status = 503 if code == "passkey_verification_unavailable" else 400
-        log.warning("passkey registration failed (%s): %s", code, exc)
-        raise coded_http_error(status, guest_message_for_code(code), code=code) from exc
 
 
 @router.post("/auth/passkey/login/begin", response_model=PasskeyLoginBeginResponse)
@@ -399,12 +329,11 @@ def passkey_login_begin(body: PasskeyAuthBegin, request: Request) -> PasskeyLogi
 @router.post("/auth/passkey/login/finish", response_model=AuthSessionResponse)
 def passkey_login_finish(
     body: PasskeyAuthFinish, request: Request, response: Response
-) -> dict[str, Any]:
+) -> AuthSessionResult:
     _limit_auth("auth_passkey_finish", peer_host(request))
-    store = get_identity_store()
-    try:
-        user = finish_authentication(
-            store,
+    with _auth_errors():
+        result = complete_passkey_login(
+            get_identity_store(),
             credential_id=body.credential_id,
             challenge=body.challenge,
             authenticator_data=body.authenticator_data,
@@ -412,55 +341,24 @@ def passkey_login_finish(
             signature=body.signature,
             sign_count=body.sign_count,
         )
-    except ValueError as exc:
-        code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
-        status = 503 if code == "passkey_verification_unavailable" else 400
-        log.warning("passkey login failed (%s): %s", code, exc)
-        raise coded_http_error(status, guest_message_for_code(code), code=code) from exc
-    session = store.create_session(user["id"])
-    _set_session_cookie(response, session)
-    return {"user": user, "session": session}
+    _set_session_cookie(response, result["session"])
+    return result
 
 
 @router.post("/auth/agent-credential", response_model=AgentCredentialResponse)
-def mint_agent_credential(body: AgentCredentialRequest, request: Request) -> dict[str, Any]:
+def mint_agent_credential(body: AgentCredentialRequest, request: Request) -> AgentCredentialResult:
     """Mint a user-bound agent token for Restricted share MCP (same role/ACL)."""
     _limit_auth("auth_agent_credential", peer_host(request))
-    with guest_boundary(log, "agent credential"):
-        store = get_identity_store()
-        user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
-        if not user:
-            raise coded_http_error(
-                401, guest_message_for_code("sign_in_required"), code="sign_in_required"
-            )
-        acl = store.acl_allows(body.share_token, user["id"])
-        if acl is None:
-            raise coded_http_error(
-                403, guest_message_for_code("share_acl_denied"), code="share_acl_denied"
-            )
-        raw = store.mint_agent_credential(body.share_token, user["id"], ttl_hours=body.ttl_hours)
-    return {
-        "token": raw,
-        "share_token": body.share_token,
-        "role": acl["role"],
-        "authorization": f"Bearer {raw}",
-        "note": (
-            "Use this Bearer on /mcp/{share_token}/mcp for Restricted shares; "
-            "coolname alone is insufficient."
-        ),
-    }
+    with guest_boundary(log, "agent credential"), _auth_errors():
+        return mint_user_agent_credential(
+            get_identity_store(),
+            cookie_token=request.cookies.get(SESSION_COOKIE),
+            share_token=body.share_token,
+            ttl_hours=body.ttl_hours,
+        )
 
 
 @router.get("/auth/login", response_model=AuthLoginOptionsResponse)
-def auth_login_page() -> dict[str, Any]:
+def auth_login_page() -> AuthLoginOptionsView:
     """Machine-readable login options (SPA can render buttons)."""
-    return {
-        "providers": oauth_providers_available(),
-        "paths": {
-            "google": "/auth/login/google",
-            "github": "/auth/login/github",
-            "password": "/auth/password/login",
-            "magic_link": "/auth/magic-link",
-            "passkey": "/auth/passkey/login/begin",
-        },
-    }
+    return auth_login_options_view()

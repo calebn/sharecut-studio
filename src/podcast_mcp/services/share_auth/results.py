@@ -122,3 +122,51 @@ class WebAuthnChallengeRow(TypedDict):
     user_id: str | None
     purpose: str
     expires_at: str
+
+
+class AuthProvidersView(TypedDict):
+    providers: OAuthProvidersMap
+    password: Literal[True]
+    magic_link: Literal[True]
+    passkeys: Literal[True]
+    note: str
+
+
+class AuthMeView(TypedDict):
+    user: ShareUserRecord
+
+
+class AuthLogoutView(TypedDict):
+    ok: Literal[True]
+
+
+class AuthSessionResult(TypedDict):
+    user: ShareUserRecord
+    session: str
+
+
+class AuthMagicLinkResult(TypedDict):
+    ok: Literal[True]
+    email: str
+    dev_link: str | None
+
+
+class AgentCredentialResult(TypedDict):
+    token: str
+    share_token: str
+    role: str
+    authorization: str
+    note: str
+
+
+class AuthLoginPaths(TypedDict):
+    google: str
+    github: str
+    password: str
+    magic_link: str
+    passkey: str
+
+
+class AuthLoginOptionsView(TypedDict):
+    providers: OAuthProvidersMap
+    paths: AuthLoginPaths
