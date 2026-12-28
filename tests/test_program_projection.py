@@ -369,7 +369,7 @@ def _comment_over(start: float, end: float) -> dict[str, Any]:
 def _locks_in(reply: dict[str, Any]) -> set[str | None]:
     ops = reply["snapshot"]["delta"]["operations"]
     rows = [op for op in ops if op["section"] == "program_shots" and op["type"] == "rows"]
-    return {u["value"]["locked_by"] for op in rows for u in op["updates"]}
+    return {u["set"]["locked_by"] for op in rows for u in op["updates"]}
 
 
 def test_comments_snapshot_carries_the_program_and_lock_state(tmp_path: Path) -> None:
