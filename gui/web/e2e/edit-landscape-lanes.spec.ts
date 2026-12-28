@@ -495,6 +495,7 @@ for (const [label, px, lanePx] of [
           .getByRole("dialog", { name: "Tools" })
           .getByRole("button", { name: "Close" })
           .tap();
+        await page.getByRole("button", { name: "Dismiss" }).tap();
         await expectEveryLaneWhole(page);
         await page
           .locator(".stage-frame-header")
