@@ -4,7 +4,7 @@ import math
 import re
 from bisect import bisect_right, insort
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import Any
@@ -418,18 +418,7 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
     return out
 
 
-def spoken_words(project: EpisodeProject) -> Callable[[str, TimeWindow], str]:
-    """What a track is heard to say within a window of the show, as text."""
-    runs = _timeline_word_runs(project)
-
-    def said(track_id: str, window: TimeWindow) -> str:
-        heard = (window_words(words, window) for on, words in runs if on == track_id)
-        return spaced([word.text for words in heard for word in words])
-
-    return said
-
-
-def _timeline_word_runs(
+def timeline_word_runs(
     project: EpisodeProject, window: TimeWindow | None = None
 ) -> list[tuple[str, list[_CueWord]]]:
     """Per-utterance-run ``(track_id, words)`` pairs, sorted, cut and muted words dropped.
@@ -646,7 +635,7 @@ def _timeline_cues(
     """All cues, ordered by start (stable): a run's cues can interleave with another
     track's run that starts partway through it."""
     cues: list[_Cue] = []
-    for track_id, words in _timeline_word_runs(project, window):
+    for track_id, words in timeline_word_runs(project, window):
         cues.extend(_split_run_into_cues(words, limits, track_id))
     cues = _apply_min_duration(cues, limits)
     if window is not None:
@@ -771,7 +760,7 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     that now ends earlier inside its cue still reads as current.
     """
     streams: dict[str, list[_CueWord]] = {}
-    for track_id, words in _timeline_word_runs(project):
+    for track_id, words in timeline_word_runs(project):
         streams.setdefault(track_id, []).extend(words)
     used = {track_id: [False] * len(words) for track_id, words in streams.items()}
     starts: dict[int, list[tuple[str, int]]] = {}
