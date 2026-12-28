@@ -6,9 +6,11 @@ from podcast_mcp.services.document_sync.command_spec import (
     GUI_SENT,
     HOLD,
     CommandSpec,
+    exempt,
     named,
 )
 from podcast_mcp.services.document_sync.command_summary import (
+    describe_auto_frame_shots,
     describe_framing,
     describe_set_camera_follows,
     describe_set_camera_wide,
@@ -164,6 +166,16 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast video framing camera"),
         agent=HOLD,
         describe=describe_framing,
+    ),
+    "AutoFrameShots": CommandSpec(
+        payload=p.AutoFrameShotsPayload,
+        handler=video.auto_frame_shots,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=exempt("Studio runs the video_frame job, which saves the crops itself"),
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video framing auto"),
+        agent=HOLD,
+        describe=describe_auto_frame_shots,
     ),
     "SetCaptions": CommandSpec(
         payload=p.SetCaptionsPayload,

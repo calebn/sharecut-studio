@@ -787,7 +787,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.video.autoFrame": {
     label: "Auto-frame",
-    tooltip: "Find the faces in a shot or a camera and crop around them",
+    tooltip:
+      "Find the faces in a shot, a camera or every shot by itself and crop around them",
   },
   "daw.video.captions": {
     label: "Caption settings",

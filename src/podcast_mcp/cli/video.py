@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -22,6 +23,7 @@ from podcast_mcp.services.media import (
     camera_of_shot,
     export_caption_file,
     find_auto_framing,
+    frame_all_shots,
     list_project_overlays,
     render_video_export,
     social_clip_request,
@@ -481,15 +483,43 @@ def framing_camera_cmd(
     _picture_edit(project, "SetCameraFraming", done, json_out, {"camera_id": camera, **change})
 
 
+def _frame_all_shots(project: Path, aspect: str, camera: str | None, json_out: bool) -> None:
+    try:
+        with sigint_cancel() as cancel_requested:
+            done = frame_all_shots(
+                ProjectWorkspace.open(project, adopt=False),
+                partial(submit_host_command_result, project, "AutoFrameShots"),
+                aspect=cast(Aspect, aspect),
+                camera_id=camera,
+                cancel_check=cancel_requested,
+            )
+    except CancelledProgress as exc:
+        typer.echo("Cancelled. No crop was changed.", err=True)
+        raise typer.Exit(CANCELLED_EXIT_CODE) from exc
+    typer.echo(json.dumps(dict(done.to_dict()), indent=2) if json_out else done.summary)
+
+
 @framing_app.command("auto")
 def framing_auto_cmd(
     project: Path = typer.Option(..., "--project"),
     shot: str | None = typer.Option(None, "--shot", help="Frame this shot, which pins it"),
-    camera: str | None = typer.Option(None, "--camera", help="Or every shot of this camera"),
+    camera: str | None = typer.Option(
+        None, "--camera", help="Or this camera, with one crop for all its shots"
+    ),
+    all_shots: bool = typer.Option(
+        False,
+        "--all-shots",
+        help="Each shot by itself, of --camera or of all; pinned shots keep a crop they have",
+    ),
     aspect: str = typer.Option("9:16", "--aspect", help="16:9, 9:16 or 1:1"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     """Find the faces and crop around them; with no clear face nothing changes."""
+    if all_shots:
+        if shot is not None:
+            raise typer.BadParameter("--all-shots takes --camera or nothing, not --shot")
+        _frame_all_shots(project, aspect, camera, json_out)
+        return
     ws = ProjectWorkspace.open(project, adopt=False)
     auto = find_auto_framing(ws, aspect=cast(Aspect, aspect), camera_id=camera, shot_id=shot)
     found = auto.found

@@ -308,7 +308,7 @@ def test_every_engine_reason_maps_to_a_gui_code() -> None:
     assert emitted == set(ENGINE_REASON)
 
 
-def test_a_re_cut_never_hands_an_old_id_or_framing_to_a_new_shot(tmp_path: Path) -> None:
+def test_a_re_cut_hands_a_new_shot_only_the_crop_of_its_own_camera_there(tmp_path: Path) -> None:
     project = talk_project()
     shots = project.timeline.program.shots
     framed = FrameBox(aspect="16:9", zoom=1.5)
@@ -321,7 +321,10 @@ def test_a_re_cut_never_hands_an_old_id_or_framing_to_a_new_shot(tmp_path: Path)
     after = _program(path).shots
     fresh = [s for s in after if s.id not in before]
     assert fresh
-    assert all(s.also == [] and s.framing is None for s in fresh)
+    assert all(s.also == [] for s in fresh)
+    for s in fresh:
+        lost = {b.cam for b in before.values() if b.framing and b.start < s.end and b.end > s.start}
+        assert s.framing in ((None, {"16:9": framed}) if s.cam in lost else (None,)), s
     assert all(before[s.id].cam == s.cam for s in after if s.id in before)
     assert len({s.id for s in after}) == len(after)
 
@@ -394,7 +397,7 @@ def test_a_re_cut_near_the_show_start_does_not_inherit_layout_metadata(tmp_path:
     changed = [s for s in _program(auto).shots if s not in plain]
     assert changed
     for s in changed:
-        assert s.also == [] and s.framing is None, s.id
+        assert s.also == [], s.id
         assert s.reason in get_args(ShotReason) and s.reason != "layout_override", s.id
 
 

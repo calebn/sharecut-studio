@@ -1331,6 +1331,13 @@ CASES: dict[str, Case] = {
         lambda r, t: {"camera_id": "camA", "framing": {"aspect": "9:16"}},
         build=_open_video_workspace,
     ),
+    "AutoFrameShots": _once(
+        lambda r, t: {
+            "aspect": "9:16",
+            "cameras": [{"camera_id": "camA", "framing": {"aspect": "9:16", "cx": 0.3}}],
+        },
+        build=_open_video_workspace,
+    ),
     "SetCaptions": _once(lambda r, t: {"enabled": True}, build=_open_video_workspace),
     "SetVideoColors": _once(lambda r, t: {"text": "#112233"}, build=_open_video_workspace),
     "SetVideoFont": _once(lambda r, t: {"font": "nunito"}, build=_open_video_workspace),
@@ -1508,6 +1515,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "RemoveOverlay": Cannot(PICTURE),
     "SetShotFraming": Cannot(PICTURE),
     "SetCameraFraming": Cannot(PICTURE),
+    "AutoFrameShots": Cannot(PICTURE),
     "SetCaptions": Cannot(PICTURE),
     "SetVideoColors": Cannot(PICTURE),
     "SetVideoFont": Cannot(PICTURE),

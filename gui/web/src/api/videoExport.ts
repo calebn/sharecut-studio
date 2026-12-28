@@ -291,7 +291,9 @@ export function parseStartedJob(
     throw new Error(
       kind === "video_export"
         ? "Could not track the video export."
-        : "Could not track the copy.",
+        : kind === "video_frame"
+          ? "Could not track the auto-frame."
+          : "Could not track the copy.",
     );
   }
   return job as unknown as PipelineJobSnapshot;

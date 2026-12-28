@@ -1,5 +1,6 @@
 import type { PresenceDeltaChanges, SessionRoster } from "../presence/roster";
 import type { RoutedTarget } from "../timeline/hitRouting";
+import type { SlotJobSnapshot } from "../types/api.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { PointerKind } from "../types/pointerKind";
 import type {
@@ -275,11 +276,7 @@ export type AnnouncedJobKind =
   | "export"
   | "bounce"
   | "daw_export"
-  | "video_export"
-  | "video_collect"
-  | "video_sync"
-  | "video_import"
-  | "video_relink";
+  | Extract<SlotJobSnapshot["kind"], `video_${string}`>;
 export type JobStartToken = Readonly<{
   identity: symbol;
   projectEpoch: number;

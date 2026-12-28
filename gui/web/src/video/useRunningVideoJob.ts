@@ -3,13 +3,14 @@ import { useDaw } from "../state/useDaw";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { isPipelineRunning } from "../utils/pipeline";
 import { useStableCallback } from "../utils/useStableCallback";
+import type { VideoFilesJobKind } from "./runVideoFilesJob";
 
 /**
  * The job on the camera files of *kind* that runs for this project now, also one that an earlier
  * visit started. *onEnded* runs once it is over.
  */
 export function useRunningVideoJob(
-  kind: "video_collect" | "video_sync" | "video_import" | "video_relink",
+  kind: VideoFilesJobKind,
   projectPath: string | undefined,
   onEnded: () => void,
 ): PipelineJobSnapshot | null {

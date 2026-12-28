@@ -37,6 +37,7 @@ SlotJobKind = Literal[
     "video_sync",
     "video_import",
     "video_relink",
+    "video_frame",
     "debleed",
     "agent",
 ]

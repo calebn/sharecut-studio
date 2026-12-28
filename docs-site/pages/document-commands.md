@@ -53,6 +53,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApproveEdits` | `ids` (array[string]) | `hold_blocked` (boolean), `override_audio_checks` (boolean), `skip_unsure` (boolean) |
 | `ApproveSocialClips` | `ids` (array[string]) | — |
 | `AssignRecordTrack` | `follows` (boolean), `from_track` (string), `from_track_id` (string), `participant_id` (string), `person` (string), `session_id` (string), `staged` (boolean), `to_track` (string), `to_track_id` (string), `track` (string) | — |
+| `AutoFrameShots` | `aspect` (16:9 \| 9:16 \| 1:1) | `cameras` (array[object]), `shots` (array[object]) |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
 | `ClearFeedField` | `key` (string) | — |
 | `ClearReviewApproval` | `approvals` (array[object]) | — |
@@ -187,7 +188,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 155 command types._
+_Generated 156 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

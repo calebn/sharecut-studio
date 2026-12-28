@@ -1,8 +1,5 @@
 import { useCallback, useState } from "react";
-import { autoReframeCamera } from "../api";
 import { isModelNeeded, type ModelNeeded } from "../utils/apiError";
-
-type FindFacesParams = Parameters<typeof autoReframeCamera>[0];
 
 type Held<Request> = {
   readonly owner: string;
@@ -17,7 +14,7 @@ export type FaceModelAsk = {
 };
 
 /**
- * Auto-frame, or the offer to download the face model when the computer has none.
+ * Runs an auto-frame, or offers to download the face model when the computer has none.
  * `findFaces` answers null then, and `held` keeps the request to run once the model is
  * there, or `drop` forgets it. A request that ran `again` throws the refusal instead, so it
  * can't ask in circles.
@@ -25,12 +22,17 @@ export type FaceModelAsk = {
 export function useFaceModelAsk<Request>(owner: string) {
   const [held, setHeld] = useState<Held<Request> | null>(null);
   const findFaces = useCallback(
-    async (params: FindFacesParams, request: Request, again: boolean) => {
+    async <Result>(
+      find: () => Promise<Result>,
+      request: Request,
+      again: boolean,
+      signal?: AbortSignal,
+    ): Promise<Result | null> => {
       setHeld(null);
       try {
-        return await autoReframeCamera(params);
+        return await find();
       } catch (failure: unknown) {
-        if (again || params.signal?.aborted || !isModelNeeded(failure)) {
+        if (again || signal?.aborted || !isModelNeeded(failure)) {
           throw failure;
         }
         setHeld({ owner, model: failure.model, request });

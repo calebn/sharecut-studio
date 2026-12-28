@@ -420,6 +420,9 @@ SAMPLES: dict[str, Sample] = {
     "RemoveOverlay": _static(overlay_id="ov-1"),
     "SetShotFraming": _static(shot_id="shot-0001", framing={"aspect": "9:16", "zoom": 1.5}),
     "SetCameraFraming": _static(camera_id="camA", clear="9:16"),
+    "AutoFrameShots": _static(
+        aspect="9:16", cameras=[{"camera_id": "camA", "framing": {"aspect": "9:16", "cx": 0.3}}]
+    ),
     "SetCaptions": _static(enabled=True),
     "SetVideoColors": _static(text="#112233"),
     "SetVideoFont": _static(font="nunito"),

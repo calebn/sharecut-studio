@@ -328,6 +328,20 @@ class JobManager(MixRebuild, StorageJobStarts):
         label = "Check camera file"
         return self._spawn(project_path, kind="video_relink", label=label, config=cfg)
 
+    def start_video_frame(self, project_path: Path, *, aspect: str, camera_id: str | None) -> Job:
+        """Auto-frame every shot, or those of one camera. Refuses at once what can't be framed."""
+        from podcast_mcp.services.media import check_frame_all_shots
+
+        return self._spawn(
+            project_path,
+            kind="video_frame",
+            label="Auto-frame all shots",
+            config={"aspect": aspect, "camera_id": camera_id},
+            validate=lambda: check_frame_all_shots(
+                ProjectWorkspace.open(project_path), aspect=aspect, camera_id=camera_id
+            ),
+        )
+
     def start_held_run(self, project_path: Path, held: HeldApproval, job: HeldJob) -> Job:
         return self._spawn(project_path, origin=JobOrigin(held=held), **asdict(job))
 

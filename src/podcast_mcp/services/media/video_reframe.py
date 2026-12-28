@@ -139,7 +139,7 @@ def _refuse(message: str, code: str = _INVALID) -> CodedValueError:
     return CodedValueError(message, code=code)
 
 
-def _require_video(project: EpisodeProject) -> None:
+def require_video(project: EpisodeProject) -> None:
     if not project.timeline.cameras:
         raise _refuse(_NO_VIDEO_MSG, code="project_has_no_video")
 
@@ -150,7 +150,7 @@ def _require_nonempty_str(value: object, name: str) -> str:
     return value.strip()
 
 
-def _find_camera(project: EpisodeProject, camera_id: str) -> Camera:
+def find_camera(project: EpisodeProject, camera_id: str) -> Camera:
     cid = _require_nonempty_str(camera_id, "camera_id")
     cam = next((c for c in project.timeline.cameras if c.id == cid), None)
     if cam is None:
@@ -165,7 +165,7 @@ def _camera_shot(project: EpisodeProject, camera: Camera, shot_id: str) -> Shot:
     raise _refuse(f"Camera {camera.id!r} has no shot {shot_id!r}.", code="shot_not_found")
 
 
-def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, int]:
+def camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, int]:
     for media in camera.media:
         source = project.source_by_id(media.source_id)
         if source is not None and source.video is not None:
@@ -188,8 +188,8 @@ def apply_camera_framing(
 
     One worked out over *instead_of* is refused once the camera shows another crop.
     """
-    _require_video(project)
-    camera = _find_camera(project, camera_id)
+    require_video(project)
+    camera = find_camera(project, camera_id)
     if instead_of is not None:
         keep_newer_crop(camera.crop_for(instead_of.aspect), instead_of)
     framing = {k: v for k, v in (camera.framing or {}).items() if k != clear}
@@ -202,7 +202,7 @@ def apply_camera_framing(
 
 def apply_captions(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
     """Change the caption settings ``changes`` names and keep the rest."""
-    _require_video(project)
+    require_video(project)
     program = project.timeline.program
     wanted = CaptionSettings.model_validate({**program.captions.model_dump(), **changes})
     changed = program.captions != wanted
@@ -212,7 +212,7 @@ def apply_captions(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
 
 def apply_colors(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
     """Change the show's colors that ``changes`` names and keep the rest; none resets them all."""
-    _require_video(project)
+    require_video(project)
     program = project.timeline.program
     kept = program.colors.model_dump() if changes else {}
     wanted = VideoColors.model_validate({**kept, **changes})
@@ -223,7 +223,7 @@ def apply_colors(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
 
 def apply_font(project: EpisodeProject, font: VideoFont) -> bool:
     """Set the font of the show's name titles and captions."""
-    _require_video(project)
+    require_video(project)
     program = project.timeline.program
     changed = program.font != font
     program.font = font
@@ -232,7 +232,7 @@ def apply_font(project: EpisodeProject, font: VideoFont) -> bool:
 
 def apply_outputs(project: EpisodeProject, rows: Sequence[Mapping[str, Any]]) -> bool:
     """Export the aspects named at the rates given and keep the rest; no row clears them all."""
-    _require_video(project)
+    require_video(project)
     program = project.timeline.program
     named = {row["aspect"]: row for row in rows}
     kept = [
@@ -316,7 +316,7 @@ def auto_reframe_camera(
 
     It saves nothing: ``SetShotFraming`` and ``SetCameraFraming`` do.
     """
-    _require_video(ws.project)
+    require_video(ws.project)
     if not isinstance(aspect, str):
         raise _refuse("aspect must be a string.", code="invalid_aspect_ratio")
     if config is not None and not isinstance(config, ReframeConfig):
@@ -325,9 +325,9 @@ def auto_reframe_camera(
         raise _refuse("frame_sampler must be callable or None.")
     if face_detector is not None and not callable(face_detector):
         raise _refuse("face_detector must be callable or None.")
-    cam = _find_camera(ws.project, camera_id)
+    cam = find_camera(ws.project, camera_id)
     shot = None if shot_id is None else _camera_shot(ws.project, cam, shot_id)
-    src_w, src_h = _camera_dimensions(ws.project, cam)
+    src_w, src_h = camera_dimensions(ws.project, cam)
     parsed_aspect = parse_aspect_ratio(aspect)
     cfg = config if config is not None else ReframeConfig()
     auto_sampled = not detections
@@ -384,19 +384,19 @@ def find_auto_framing(
 
     The fields to save it name the crop it was found over, so that one set meanwhile stays.
     """
-    _require_video(ws.project)
+    require_video(ws.project)
     if (camera_id is None) == (shot_id is None):
         raise _refuse("Give a camera_id or a shot_id, not both.")
     if aspect not in get_args(Aspect):
         raise _refuse("aspect must be 16:9, 9:16 or 1:1.", code="invalid_aspect_ratio")
     if shot_id is None:
-        own, camera = None, _find_camera(ws.project, camera_id or "")
+        own, camera = None, find_camera(ws.project, camera_id or "")
         target = {"camera_id": camera.id}
     else:
         shot = next((s for s in ws.project.timeline.program.shots if s.id == shot_id), None)
         if shot is None:
             raise _refuse(f"No shot {shot_id!r}.", code="shot_not_found")
-        own, camera = shot.framing, _find_camera(ws.project, shot.cam)
+        own, camera = shot.framing, find_camera(ws.project, shot.cam)
         target = {"shot_id": shot_id, "camera_id": camera.id}
     shown = resolve_frame_box(own, aspect, camera) or FrameBox(aspect=aspect)
     if shown.whole:
@@ -488,7 +488,7 @@ def render_project_captions(
     An ASS script lifts the captions over the rows in *keep_clear*. *window* keeps the words
     said mostly inside it, before they are put into lines.
     """
-    _require_video(ws.project)
+    require_video(ws.project)
     if fmt not in ("ass", "srt", "vtt"):
         raise _refuse(f"unsupported caption format {fmt!r}; expected 'ass', 'srt', or 'vtt'")
     if not isinstance(aspect, str):

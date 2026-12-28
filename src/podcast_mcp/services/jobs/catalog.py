@@ -18,7 +18,14 @@ from podcast_mcp.services.jobs.status_results import JobsStatus
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
 VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset(
-    {"video_export", "video_collect", "video_sync", "video_import", "video_relink"}
+    {
+        "video_export",
+        "video_collect",
+        "video_sync",
+        "video_import",
+        "video_relink",
+        "video_frame",
+    }
 )
 # Kinds that run beside the main slot. The kinds of one side slot run one at a time. A video job can
 # take an hour and a copy to a bucket longer, so neither may block a mix refresh or an audio export.
@@ -40,6 +47,7 @@ _EXCLUDED_BY_FREEING: Mapping[JobKind, str] = MappingProxyType(
         "video_sync": "A camera sync",
         "video_import": "A camera import",
         "video_relink": "A camera file check",
+        "video_frame": "An auto-frame of all shots",
     }
 )
 
@@ -57,7 +65,8 @@ def _clash(starting: JobKind, live: JobKind) -> str | None:
 def _busy_message(kind: JobKind) -> str:
     """What a start of *kind* is told while the slot it needs is taken."""
     what = (
-        "A video export, Collect media, a camera import, a camera sync or a camera file check"
+        "A video export, Collect media, a camera import, a camera sync, a camera file check or an "
+        "auto-frame of all shots"
         if kind in VIDEO_JOB_KINDS
         else "Another job"
     )

@@ -249,6 +249,7 @@ def _hold_jobs(jobs: JobManager, monkeypatch: pytest.MonkeyPatch) -> threading.E
 @pytest.fixture
 def renderable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("podcast_mcp.services.media.check_video_export", lambda _ws, _request: None)
+    monkeypatch.setattr("podcast_mcp.services.media.check_frame_all_shots", lambda _ws, **_: None)
 
 
 def _start_video(jobs: JobManager, project: Path) -> Any:
@@ -265,8 +266,12 @@ def _start_video(jobs: JobManager, project: Path) -> Any:
         (lambda jobs, path: jobs.start_video_sync(path, {}), "A camera sync"),
         (lambda jobs, path: jobs.start_video_import(path, {}), "A camera import"),
         (lambda jobs, path: jobs.start_video_relink(path, {}), "A camera file check"),
+        (
+            lambda jobs, path: jobs.start_video_frame(path, aspect="9:16", camera_id=None),
+            "An auto-frame of all shots",
+        ),
     ],
-    ids=["copy", "video", "camera-sync", "camera-import", "camera-check"],
+    ids=["copy", "video", "camera-sync", "camera-import", "camera-check", "auto-frame"],
 )
 def test_freeing_and_the_jobs_that_read_originals_refuse_each_other(
     project: Path,

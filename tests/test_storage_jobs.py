@@ -161,8 +161,9 @@ def test_a_copy_runs_beside_a_render_and_cancelling_one_leaves_the_other(
         lambda jobs, path: jobs.start_video_sync(path, {}),
         lambda jobs, path: jobs.start_video_import(path, {}),
         lambda jobs, path: jobs.start_video_relink(path, {}),
+        lambda jobs, path: jobs.start_video_frame(path, aspect="9:16", camera_id=None),
     ],
-    ids=["collect", "sync", "import", "relink"],
+    ids=["collect", "sync", "import", "relink", "frame"],
 )
 def test_a_copy_runs_beside_every_video_job_and_the_status_names_the_video_job(
     project: Path,
@@ -170,6 +171,7 @@ def test_a_copy_runs_beside_every_video_job_and_the_status_names_the_video_job(
     monkeypatch: pytest.MonkeyPatch,
     start: Callable[[JobManager, Path], Any],
 ) -> None:
+    monkeypatch.setattr("podcast_mcp.services.media.check_frame_all_shots", lambda _ws, **_: None)
     jobs = JobManager()
     video_done = threading.Event()
     execute = jobs._execute_job

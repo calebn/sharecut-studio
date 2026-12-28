@@ -47,6 +47,7 @@ import {
   targetAspectRatio,
 } from "../video/videoReframeMath";
 import { FaceModelNeed } from "./FaceModelNeed";
+import { ReframeAllShots } from "./ReframeAllShots";
 import { ReframeCaptionFile } from "./ReframeCaptionFile";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 import { ReframeCropSteps } from "./ReframeCropSteps";
@@ -468,6 +469,14 @@ export function VideoReframePanelView({
           Clear camera framing
         </Button>
       </div>
+
+      <ReframeAllShots
+        projectPath={projectPath}
+        aspect={model.aspect}
+        cameras={model.cameras}
+        cameraId={model.selectedCameraId}
+        fourFiveReason={fourFiveReason}
+      />
 
       <div className="video-reframe-row">
         <label className="video-reframe-field" htmlFor={shotSelectId}>

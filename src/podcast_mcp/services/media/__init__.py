@@ -314,6 +314,13 @@ if TYPE_CHECKING:
         video_export_file,
         video_export_request,
     )
+    from podcast_mcp.services.media.video_frame_shots import (
+        AllShotsFramed,
+        apply_auto_frame_shots,
+        check_frame_all_shots,
+        frame_all_shots,
+        frame_all_shots_job,
+    )
     from podcast_mcp.services.media.video_ingest import (
         CAMERA_FILE_TYPES,
         VideoImportOptions,
@@ -421,6 +428,7 @@ __all__ = [
     "TALK_LUFS",
     "AdminCredentials",
     "AlignMode",
+    "AllShotsFramed",
     "BounceRequest",
     "BounceService",
     "BucketCorsResult",
@@ -525,6 +533,7 @@ __all__ = [
     "announcing_restores",
     "applied_report",
     "apply_add_overlay",
+    "apply_auto_frame_shots",
     "apply_camera_follows",
     "apply_camera_framing",
     "apply_camera_wide",
@@ -557,6 +566,7 @@ __all__ = [
     "check_camera_paths",
     "check_can_release",
     "check_changed_file",
+    "check_frame_all_shots",
     "check_held_range",
     "check_profile",
     "check_relink",
@@ -591,6 +601,8 @@ __all__ = [
     "find_auto_framing",
     "find_landed_segment",
     "follow_leads",
+    "frame_all_shots",
+    "frame_all_shots_job",
     "free_disk_bytes",
     "freeable_paths",
     "freed_sound_paths",

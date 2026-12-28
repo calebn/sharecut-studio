@@ -3953,6 +3953,7 @@ export interface SlotJobSnapshot {
     | "video_sync"
     | "video_import"
     | "video_relink"
+    | "video_frame"
     | "debleed"
     | "agent";
   label: string | null;
@@ -5189,6 +5190,7 @@ export interface ApiRouteResponses {
     | ProjectPickUnavailableResponse;
   readonly "POST /api/video/prepare": VideoPrepareResponse;
   readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
+  readonly "POST /api/video/shots/auto-frame/run": ExportJobStartedResponse;
   readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
   readonly "POST /auth/logout": AuthLogoutResponse;

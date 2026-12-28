@@ -1,5 +1,5 @@
 """What the jobs that write one set of files do: a bounce, an export, a DAW session, a video
-render, the copies of Collect media, a listen to the camera files or a check of one."""
+render, the copies of Collect media, a listen to the camera files, a check of one or an auto-frame."""
 
 from __future__ import annotations
 
@@ -162,3 +162,16 @@ def run_video_relink(job: Job) -> FileRun:
         "previous_path": shown_media_path(done.previous_path, folder),
         "path": shown_media_path(done.path, folder),
     }
+
+
+def run_video_frame(job: Job) -> FileRun:
+    from podcast_mcp.services.media import frame_all_shots_job
+
+    done = frame_all_shots_job(
+        ProjectWorkspace.open(Path(job.project_path)),
+        cancel_check=lambda: job.cancel_requested,
+        **(job.config or {}),
+    )
+    with job._lock:
+        job.message = None  # the last camera's, or a cancel that came once the crops were saved
+    return done.summary, dict(done.to_dict())
