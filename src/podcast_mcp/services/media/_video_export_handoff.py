@@ -34,8 +34,10 @@ from podcast_mcp.services.media._video_shown_camera import (
 from podcast_mcp.util.coded_error import CodedValueError
 
 _HANDOFF_EPS = 1e-9
-#: So little is no jump to see, and a gap this short would be a black flash.
-_PLAYS_ON_FRAMES = 2
+#: So many are no jump to see.
+_NO_JUMP_FRAMES = 2
+#: A gap of so many is a black flash.
+_FLASH_FRAMES = 3
 
 
 def _to_frames(sec: float, rate: Fraction) -> int:
@@ -110,24 +112,32 @@ def _clamp_source_start(
     return min(raw_src_s, last_start), eff_dur_f
 
 
-def _plays_on(timeline: SessionTimeline, held: CameraSpan, rate: Fraction) -> bool:
-    """Whether the file goes on over a held frame right to the picture that comes after it.
+def _plays_on(timeline: SessionTimeline, held: CameraSpan, rate: Fraction) -> float | None:
+    """How far the file has gone on over a held frame where *held* begins, or None if it can't.
 
-    Where it doesn't, it would show something twice or something that was cut.
+    It goes on where that leads right to the picture that comes after. Elsewhere it would show
+    something twice or something that was cut. For a few frames that is no harm, and a gap would
+    be a black flash.
     """
-    end = held.timeline_start + HOLD_LAST_FRAME_MAX_SEC
-    after = next(
-        (
-            span
-            for span in timeline.camera_spans(held.camera_id, held.timeline_start, end + 0.1)
-            if isinstance(span, CameraSpan) and span.how != "hold"
-        ),
-        None,
+    start, reach = held.timeline_start, HOLD_LAST_FRAME_MAX_SEC + 0.1
+    around = [
+        span
+        for span in timeline.camera_spans(held.camera_id, max(0.0, start - reach), start + reach)
+        if isinstance(span, CameraSpan)
+    ]
+    # A shot can begin while the frame is held already.
+    whole = next(
+        (s for s in around if s.how == "hold" and s.timeline_start <= start < s.timeline_end), held
     )
+    gone_on = start - whole.timeline_start
+    flash, no_jump = (float(n / rate) + _HANDOFF_EPS for n in (_FLASH_FRAMES, _NO_JUMP_FRAMES))
+    if whole.timeline_end - whole.timeline_start <= flash:
+        return gone_on
+    after = next((s for s in around if s.timeline_start > start and s.how != "hold"), None)
     if after is None or after.media_id != held.media_id:
-        return False
-    on = held.pts_start + after.timeline_start - held.timeline_start
-    return abs(after.pts_start - on) <= _PLAYS_ON_FRAMES / rate
+        return None
+    on = whole.pts_start + after.timeline_start - whole.timeline_start
+    return gone_on if abs(after.pts_start - on) <= no_jump else None
 
 
 def _media_asset(
@@ -202,14 +212,15 @@ def _resolve_camera_shot_segments(
 
     if cam_spans:
         for sp in cam_spans:
-            if sp.how == "hold" and not _plays_on(timeline, sp, rate):
+            gone_on = _plays_on(timeline, sp, rate) if sp.how == "hold" else 0.0
+            if gone_on is None:
                 continue
             media = media_by_id.get(sp.media_id, cam.media[0])
             asset, base_pts = _media_asset(project, ws_root, cam, media, defaults, assets)
             for seg_s0_f, seg_dur_f in _in_step_frames(sp, rate):
                 tl_s0 = _frames_to_sec(seg_s0_f, rate)
                 sample_t = min(sp.timeline_end, max(tl_s0, sp.timeline_start))
-                raw_src = max(0.0, float(sp.pts_at(sample_t)) - base_pts)
+                raw_src = max(0.0, float(sp.pts_at(sample_t)) + gone_on - base_pts)
                 src_s, eff_dur_f = _clamp_source_start(raw_src, asset, seg_dur_f, rate)
                 if eff_dur_f > 0:
                     segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))

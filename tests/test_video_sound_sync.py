@@ -398,3 +398,10 @@ def test_a_sound_that_comes_back_is_found_near_where_the_clock_has_it(
         )
         assert found.director_eligible
         assert found.offset_sec == pytest.approx(0.2, abs=0.04)
+
+
+def test_a_camera_that_ran_long_before_the_recording_is_found_near_its_place() -> None:
+    camera = heard(lead_part(0.0, 200.0))
+    found = sync(lead_part(90.0, 200.0), camera, same_microphone=True, offsets=(-91.0, -88.0))
+    assert found.director_eligible
+    assert found.offset_sec == pytest.approx(-90.0, abs=0.005)
