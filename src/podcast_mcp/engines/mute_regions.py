@@ -26,8 +26,10 @@ from podcast_mcp.models import (
     Clip,
     ClipMuteRegion,
     EpisodeProject,
+    FadeCurve,
     RoomToneFill,
 )
+from podcast_mcp.util.batch_scope import frozen
 
 REGION_TOUCH_SEC = 1e-6
 
@@ -167,20 +169,28 @@ def merge_mute_regions(regions: list[ClipMuteRegion]) -> list[ClipMuteRegion]:
     return merged
 
 
-def mute_regions_payload(regions: list[ClipMuteRegion]) -> list[dict[str, Any]]:
+def _mute_region_row(region: ClipMuteRegion) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "start_s": float(region.start_s),
+        "end_s": float(region.end_s),
+        "fade_out_ms": region.fade_out_ms,
+        "fade_in_ms": region.fade_in_ms,
+    }
+    if region.fill is not None:
+        row["fill"] = region.fill.model_dump()
+    if region.gain_db is not None:
+        row["gain_db"] = region.gain_db
+    return row
+
+
+def mute_regions_payload(regions: Sequence[ClipMuteRegion]) -> list[dict[str, Any]]:
     """Sorted region dicts (span, fades, optional fill) for hashes, list_clips, paste."""
+    if not regions:
+        return []
+    if len(regions) == 1:
+        return [_mute_region_row(regions[0])]
     return sorted(
-        (
-            {
-                "start_s": float(r.start_s),
-                "end_s": float(r.end_s),
-                "fade_out_ms": r.fade_out_ms,
-                "fade_in_ms": r.fade_in_ms,
-                **({"fill": r.fill.model_dump()} if r.fill is not None else {}),
-                **({"gain_db": r.gain_db} if r.gain_db is not None else {}),
-            }
-            for r in regions
-        ),
+        (_mute_region_row(r) for r in regions),
         key=lambda row: (row["start_s"], row["end_s"]),
     )
 
@@ -324,6 +334,15 @@ class IgnoredWordRegions:
         return mute_regions_overlapping(raw, clip.source_start, clip.source_end)
 
 
+def ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
+    """Return a shared :class:`IgnoredWordRegions` inside a ``frozen_state`` block."""
+    return frozen(
+        ("ignored_word_regions", id(project)),
+        lambda: IgnoredWordRegions(project),
+        keep=project,
+    )
+
+
 def nonzero_gain_payload(clip: Clip) -> dict[str, Any]:
     """Return clip gain payload only when non-zero so zero-gain hashes stay compact."""
     return {"gain_db": clip.gain_db} if clip.gain_db else {}
@@ -331,13 +350,11 @@ def nonzero_gain_payload(clip: Clip) -> dict[str, Any]:
 
 def nonlinear_fade_curves_payload(clip: Clip) -> dict[str, Any]:
     """Return clip fade curves only when non-linear."""
-    from podcast_mcp.models import FadeCurve
-
-    return {
-        key: curve.value
-        for key, curve in (
-            ("fade_in_curve", clip.fade_in_curve),
-            ("fade_out_curve", clip.fade_out_curve),
-        )
-        if curve is not FadeCurve.LINEAR
-    }
+    if clip.fade_in_curve is FadeCurve.LINEAR and clip.fade_out_curve is FadeCurve.LINEAR:
+        return {}
+    out: dict[str, Any] = {}
+    if clip.fade_in_curve is not FadeCurve.LINEAR:
+        out["fade_in_curve"] = clip.fade_in_curve.value
+    if clip.fade_out_curve is not FadeCurve.LINEAR:
+        out["fade_out_curve"] = clip.fade_out_curve.value
+    return out

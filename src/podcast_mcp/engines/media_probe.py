@@ -65,7 +65,10 @@ def several_audio_streams(info: AudioProbe | None) -> bool:
 
 
 def has_several_audio_streams(path: Path) -> bool:
-    """True when ``path`` holds more than one audio stream; unprobeable media holds none."""
+    """True when ``path`` holds more than one audio stream; RIFF/RF64 WAVE and unprobeable media hold none."""
+    # RIFF/RF64 WAVE only ever holds one PCM audio stream; skip spawning ffprobe.
+    if _is_riff_wave(path):
+        return False
     return several_audio_streams(probe_media(path))
 
 

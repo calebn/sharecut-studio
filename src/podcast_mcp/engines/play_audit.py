@@ -8,41 +8,32 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.engines import audio_identity as identity
+from podcast_mcp.engines import premix_record as _premix
 from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
-from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track, crossfade_borrow_sec
+from podcast_mcp.engines.clips_ops import (
+    MuteIndex,
+    clips_for_track,
+    crossfade_borrow_sec,
+    mute_index,
+)
 from podcast_mcp.engines.debleed_pipeline import debleed_payload
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, MIX_SEMANTICS_REV
 from podcast_mcp.engines.mastering import MasterTarget
 from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_media
-from podcast_mcp.engines.mute_regions import (
-    IgnoredWordRegions,
-    mute_regions_payload,
-    nonlinear_fade_curves_payload,
-    nonzero_gain_payload,
-)
-from podcast_mcp.engines.premix_record import (
-    PremixRecord,
-    read_premix_record,
-    stems_digest,
-    write_premix_record,
-)
+from podcast_mcp.engines.mute_regions import ignored_word_regions, mute_regions_payload
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
 from podcast_mcp.engines.varispeed import timing_hash_payload
-from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track, TrackRole
+from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, FadeCurve, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
-from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.batch_scope import frozen, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import FileRevision, file_revision, project_state_lock
-from podcast_mcp.util.tracks import (
-    dialogue_track_ids,
-    stem_path,
-    tracks_with_audio,
-)
+from podcast_mcp.util.tracks import dialogue_track_ids, stem_path, tracks_with_audio
 from podcast_mcp.util.wav import rendered_wav_is_complete
 
 # Stems are timeline-clock WAVs; tolerate encoder/container rounding.
@@ -80,6 +71,28 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
     return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")))
 
 
+def _media_identity(
+    project: EpisodeProject, track: Track | None, clip: Clip | None = None, *, stable: bool = False
+) -> dict[str, Any]:
+    tid = track.id if track else None
+    sid = clip.source_id if clip is not None else None
+    key = ("selected_media_identity", id(project), tid, sid, clip is not None, stable)
+    return frozen(
+        key, lambda: _selected_media_identity(project, track, clip, stable=stable), keep=project
+    )
+
+
+def _set_clip_audio_fields(clip_payload: dict[str, Any], clip: Clip) -> None:
+    if not clip.auto_reduction:
+        clip_payload["auto_reduction"] = False
+    if clip.gain_db:
+        clip_payload["gain_db"] = clip.gain_db
+    if clip.fade_in_curve is not FadeCurve.LINEAR:
+        clip_payload["fade_in_curve"] = clip.fade_in_curve.value
+    if clip.fade_out_curve is not FadeCurve.LINEAR:
+        clip_payload["fade_out_curve"] = clip.fade_out_curve.value
+
+
 def track_audio_payload(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig, stable: bool = False
 ) -> dict[str, Any]:
@@ -99,17 +112,15 @@ def track_audio_payload(
         if e.track_id == track_id and e.applied
     ]
     clips = []
-    ignored_lookup = IgnoredWordRegions(project)
-    mutes = MuteIndex(project)
+    ignored_lookup = ignored_word_regions(project)
+    mutes = mute_index(project)
     media_by_source: dict[str | None, dict[str, Any]] = {}
     previous: Clip | None = None
     track_clips = clips_for_track(project, track_id)
     hole_joins = _clips_with_hole_blend(project, track_clips, mutes, defaults)
     for c in track_clips:
         if c.source_id not in media_by_source:
-            media_by_source[c.source_id] = _selected_media_identity(
-                project, track, c, stable=stable
-            )
+            media_by_source[c.source_id] = _media_identity(project, track, c, stable=stable)
         clip_payload: dict[str, Any] = {
             "source_id": c.source_id,
             "media": media_by_source[c.source_id],
@@ -120,10 +131,8 @@ def track_audio_payload(
             "fade_out_ms": c.fade_out_ms,
             "join_in_mode": c.join_in_mode.value,
             "mute_regions": mute_regions_payload(c.mute_regions),
-            **({} if c.auto_reduction else {"auto_reduction": False}),
-            **nonzero_gain_payload(c),
-            **nonlinear_fade_curves_payload(c),
         }
+        _set_clip_audio_fields(clip_payload, c)
         borrow = crossfade_borrow_sec(project, previous, c, mutes) if previous is not None else 0.0
         if borrow > 0:
             clip_payload["join_borrow_sec"] = borrow
@@ -139,8 +148,9 @@ def track_audio_payload(
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")
-        ignored_regions = mute_regions_payload(ignored_lookup.for_clip(c))
-        if ignored_regions:
+        if ignored_lookup.raw_for_source(c.track_id, c.source_id) and (
+            ignored_regions := mute_regions_payload(ignored_lookup.for_clip(c))
+        ):
             clip_payload["ignored_words"] = ignored_regions
         clips.append(clip_payload)
     payload: dict[str, Any] = {
@@ -153,7 +163,7 @@ def track_audio_payload(
         "muted": False,
         "edits": edits,
         "clips": clips,
-        "media": _selected_media_identity(project, track, stable=stable) if not clips else None,
+        "media": _media_identity(project, track, stable=stable) if not clips else None,
         "chain": chain.model_dump() if chain else None,
         "envelope": envelope_audio_payload(env),
     }
@@ -236,6 +246,8 @@ def _clips_with_hole_blend(
     A render blends that body into the clip before the hole, which the whole-clip
     ``join_borrow_sec`` cannot see, so these lanes re-render without a global revision bump.
     """
+    if not any(c.timing is not None for c in clips):
+        return set()
     try:
         expanded, holes = expand_timed_clips(
             clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults)
@@ -275,7 +287,7 @@ class RenderDependencies:
             for path in sorted(
                 {
                     *identity.restore_media_paths(project, track_id, defaults=defaults),
-                    *(path.resolve() for path in paths),
+                    *(p.resolve() for p in paths),
                 }
             )
         )
@@ -320,10 +332,11 @@ def _selected_media_identity(
 
 def dialogue_render_hashes(project: EpisodeProject, *, defaults: EffectiveConfig) -> dict[str, str]:
     """``track_render_hash`` of every dialogue track (muted too), by id."""
-    return {
-        tid: track_render_hash(project, tid, defaults=defaults)
-        for tid in dialogue_track_ids(project)
-    }
+    with frozen_state():
+        return {
+            tid: track_render_hash(project, tid, defaults=defaults)
+            for tid in dialogue_track_ids(project)
+        }
 
 
 def changed_render_hashes(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
@@ -347,12 +360,11 @@ def proxy_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
         src = track_audio_path(project, track_id)
         if src.is_file():
             stamp = file_stamp(src)
-            extra = {"audio_stream": 0} if has_several_audio_streams(src) else {}
             media_identity = {
                 "name": src.name,
                 "size": stamp.size,
                 "mtime_ns": stamp.mtime_ns,
-                **extra,
+                **({"audio_stream": 0} if has_several_audio_streams(src) else {}),
             }
         else:
             media_identity = {"name": src.name, "size": None, "mtime_ns": None}
@@ -458,18 +470,14 @@ def publish_stem(
         before_replace=before_replace,
         reap_partials=True,
     )
-    if dependencies is None:
-        write_stem_hash(
-            project, track_id, clear_invalidations=clear_invalidations, defaults=defaults
-        )
-    else:
-        write_stem_hash(
-            project,
-            track_id,
-            clear_invalidations=clear_invalidations,
-            validated_hash=dependencies.fingerprint,
-            defaults=defaults,
-        )
+    validated = dependencies.fingerprint if dependencies is not None else None
+    write_stem_hash(
+        project,
+        track_id,
+        clear_invalidations=clear_invalidations,
+        validated_hash=validated,
+        defaults=defaults,
+    )
     return stem_path(project, track_id)
 
 
@@ -494,9 +502,7 @@ def write_stem_hash(
         else track_render_hash(project, track_id, defaults=defaults),
     )
     if clear_invalidations:
-        from podcast_mcp.engines.render_invalidations import (
-            clear_invalidations_for_tracks,
-        )
+        from podcast_mcp.engines.render_invalidations import clear_invalidations_for_tracks
 
         clear_invalidations_for_tracks(project, [track_id])
     return h
@@ -533,9 +539,7 @@ def expected_stem_duration_sec(project: EpisodeProject, track_id: str) -> float 
     from podcast_mcp.engines.session_timeline import SessionTimeline
 
     extent = SessionTimeline(project).timeline_extent(track_id)
-    if extent is None:
-        return None
-    return float(extent[0])
+    return float(extent[0]) if extent is not None else None
 
 
 def probe_wav_duration_sec(path: Path) -> float | None:
@@ -670,6 +674,12 @@ def mix_gains(project: EpisodeProject) -> dict[str, float]:
     return {t.id: t.output_gain_db for t in project.tracks if t.id in audible and not t.muted}
 
 
+def _effective_ceiling_db(defaults: EffectiveConfig, peak_ceiling_db: float | None) -> float:
+    if peak_ceiling_db is None:
+        return mix_peak_ceiling_db(defaults=defaults)
+    return float(peak_ceiling_db)
+
+
 def mix_render_hash(
     gains: Mapping[str, float], peak_ceiling_db: float | None = None, *, defaults: EffectiveConfig
 ) -> str:
@@ -682,11 +692,7 @@ def mix_render_hash(
     the premix true-peak ceiling (None reads the configured default), so changing
     ``mix.premix_peak_ceiling_db`` re-mixes.
     """
-    ceiling = (
-        mix_peak_ceiling_db(defaults=defaults)
-        if peak_ceiling_db is None
-        else float(peak_ceiling_db)
-    )
+    ceiling = _effective_ceiling_db(defaults, peak_ceiling_db)
     payload = {
         "mix_rev": MIX_SEMANTICS_REV,
         "peak_ceiling_db": round(ceiling, 2),
@@ -705,26 +711,26 @@ def premix_hash_path(project: EpisodeProject) -> Path:
 
 
 def read_premix_hash(project: EpisodeProject) -> str | None:
-    return read_premix_record(premix_hash_path(project)).mix_hash
+    return _premix.read_premix_record(premix_hash_path(project)).mix_hash
 
 
 def read_premix_ceiling_db(project: EpisodeProject) -> float | None:
     """The true-peak ceiling ``premix.wav`` was mixed under, or None when not recorded."""
-    return read_premix_record(premix_hash_path(project)).ceiling_db
+    return _premix.read_premix_record(premix_hash_path(project)).ceiling_db
 
 
 def read_premix_trim_db(project: EpisodeProject) -> float | None:
     """The headroom trim ``premix.wav`` was mixed at, or None when not recorded."""
-    return read_premix_record(premix_hash_path(project)).trim_db
+    return _premix.read_premix_record(premix_hash_path(project)).trim_db
 
 
 def _mixed_other_stems(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
     """Whether the tracks play other stems now than ``premix.wav`` holds; no if not recorded."""
-    recorded = read_premix_record(premix_hash_path(project)).stems
+    recorded = _premix.read_premix_record(premix_hash_path(project)).stems
     if recorded is None:
         return False
     now = {tid: track_render_hash(project, tid, defaults=defaults) for tid in mix_gains(project)}
-    return recorded != stems_digest(now)
+    return recorded != _premix.stems_digest(now)
 
 
 def write_premix_hash(
@@ -744,16 +750,12 @@ def write_premix_hash(
     after a replay has dropped one of them. ``trim_db`` is None when the mix's true peak was not measured
     (it mixed untrimmed); no trim is recorded, so the premix is never reused.
     """
-    ceiling = (
-        mix_peak_ceiling_db(defaults=defaults)
-        if peak_ceiling_db is None
-        else float(peak_ceiling_db)
-    )
+    ceiling = _effective_ceiling_db(defaults, peak_ceiling_db)
     h = mix_render_hash(gains, ceiling, defaults=defaults)
     stems = {tid: digest for tid in gains if (digest := read_stem_hash(project, tid))}
-    played = stems_digest(stems) if len(stems) == len(gains) else None
-    record = PremixRecord(h, round(ceiling, 2), trim_db, played)
-    write_premix_record(premix_hash_path(project), record)
+    played = _premix.stems_digest(stems) if len(stems) == len(gains) else None
+    record = _premix.PremixRecord(h, round(ceiling, 2), trim_db, played)
+    _premix.write_premix_record(premix_hash_path(project), record)
     return h
 
 
@@ -768,16 +770,16 @@ def premix_stale_vs_mix(project: EpisodeProject, defaults: EffectiveConfig) -> b
     """
     if not premix_path(project).is_file():
         return False
-    stored = read_premix_hash(project)
-    if stored is None:
+    if (stored := read_premix_hash(project)) is None:
         audible = tracks_with_audio(project)
         return any(
             t.fader_db or t.muted or (t.media is None and t.role != TrackRole.DIALOGUE)
             for t in project.tracks
             if t.id in audible
         )
-    ceiling = mix_peak_ceiling_db(defaults)
-    return stored != mix_render_hash(mix_gains(project), ceiling, defaults=defaults)
+    return stored != mix_render_hash(
+        mix_gains(project), mix_peak_ceiling_db(defaults), defaults=defaults
+    )
 
 
 def _mtime(path: Path) -> float | None:

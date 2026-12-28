@@ -13,13 +13,8 @@ from itertools import pairwise
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
-from podcast_mcp.engines.alignment_key import ingest_alignment_key
-from podcast_mcp.engines.mute_regions import merge_mute_regions, mute_regions_overlapping
+from podcast_mcp.engines import alignment_key, mute_regions, session_timeline
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.session_timeline import (
-    clip_timeline_overlap_to_source,
-    clip_timeline_point_to_source,
-)
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
@@ -29,7 +24,7 @@ from podcast_mcp.models import (
     SourceRecording,
 )
 from podcast_mcp.models.clip_timing import MIN_STEP_GAP_SEC
-from podcast_mcp.util.batch_scope import scoped
+from podcast_mcp.util.batch_scope import _frozen, frozen, scoped
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.contracts import contract_constant
 from podcast_mcp.util.media_identity import same_recording
@@ -123,7 +118,21 @@ def clip_split_origin(clip_id: str | None, before_ids: set[str | None]) -> str |
     return clip_id
 
 
+def _clips_by_track(project: EpisodeProject) -> dict[str, list[Clip]]:
+    def build() -> dict[str, list[Clip]]:
+        grouped: dict[str, list[Clip]] = {}
+        for clip in project.clips:
+            grouped.setdefault(clip.track_id, []).append(clip)
+        for track_clips in grouped.values():
+            track_clips.sort(key=lambda c: c.timeline_start)
+        return grouped
+
+    return frozen(("clips_by_track", id(project)), build, keep=project)
+
+
 def clips_for_track(project: EpisodeProject, track_id: str) -> list[Clip]:
+    if _frozen.get() is not None:
+        return list(_clips_by_track(project).get(track_id, ()))
     return sorted(
         (c for c in project.clips if c.track_id == track_id),
         key=lambda c: c.timeline_start,
@@ -178,6 +187,14 @@ JOIN_INSTANT_EPS_SEC = 1e-3
 """Clip edges within this many timeline seconds of each other sit on one join instant."""
 
 
+def _validate_edge(edge: str) -> None:
+    if edge not in ("in", "out"):
+        raise CodedValueError(
+            f"edge must be 'in' or 'out', got {edge!r}. Pass \"in\" or \"out\".",
+            code="edge_invalid",
+        )
+
+
 def clip_edges_at(
     project: EpisodeProject, timeline_sec: float, edge: str
 ) -> dict[str, Clip | None]:
@@ -189,14 +206,9 @@ def clip_edges_at(
     """
     from podcast_mcp.util.tracks import dialogue_track_ids
 
-    if edge not in ("in", "out"):
-        raise CodedValueError(
-            f"edge must be 'in' or 'out', got {edge!r}. Pass \"in\" or \"out\".",
-            code="edge_invalid",
-        )
-    out: dict[str, Clip | None] = {}
-    for tid in dialogue_track_ids(project):
-        out[tid] = next(
+    _validate_edge(edge)
+    return {
+        tid: next(
             (
                 c
                 for c in clips_for_track(project, tid)
@@ -205,7 +217,8 @@ def clip_edges_at(
             ),
             None,
         )
-    return out
+        for tid in dialogue_track_ids(project)
+    }
 
 
 def is_session_join(project: EpisodeProject, timeline_sec: float, edge: str) -> bool:
@@ -217,16 +230,13 @@ def is_session_join(project: EpisodeProject, timeline_sec: float, edge: str) -> 
 def set_track_clips(project: EpisodeProject, track_id: str, clips: list[Clip]) -> None:
     track = project.track_by_id(track_id)
     previous = clips_for_track(project, track_id)
-    if track is not None:
-        if clips:
-            track.timeline_empty = False
-        elif previous:
-            track.timeline_empty = True
+    if track is not None and (clips or previous):
+        track.timeline_empty = not clips
     entries = project.meta.ingest_alignment
     if track is not None and entries:
         old_ids = {clip.id for clip in previous}
         for original in previous:
-            entry = entries.get(ingest_alignment_key(track, original, per_clip=True))
+            entry = entries.get(alignment_key.ingest_alignment_key(track, original, per_clip=True))
             if entry is None or entry.align_method != "manual":
                 continue
             for clip in clips:
@@ -237,7 +247,8 @@ def set_track_clips(project: EpisodeProject, track_id: str, clips: list[Clip]) -
                     and clip.source_end <= original.source_end + 1e-9
                 ):
                     entries.setdefault(
-                        ingest_alignment_key(track, clip, per_clip=True), entry.model_copy()
+                        alignment_key.ingest_alignment_key(track, clip, per_clip=True),
+                        entry.model_copy(),
                     )
     project.clips = [c for c in project.clips if c.track_id != track_id] + clips
 
@@ -275,13 +286,11 @@ def split_clip_at(
             "split time must be strictly inside clip timeline bounds. Pick a time between the clip's start and end.",
             code="split_outside_clip",
         )
-    if clip.timing is None:
-        source_split, after_start = (
-            clip_timeline_point_to_source(clip, timeline_time),
-            timeline_time,
-        )
-    else:
-        source_split, after_start = _timed_split_point(clip, timeline_time)
+    source_split, after_start = (
+        (session_timeline.clip_timeline_point_to_source(clip, timeline_time), timeline_time)
+        if clip.timing is None
+        else _timed_split_point(clip, timeline_time)
+    )
     fade = split_micro_fade_ms(defaults)
     before = clip.model_copy(
         deep=True,
@@ -306,12 +315,10 @@ def split_clip_at(
     if clip.timing is not None:
         before.timing = clip.timing.sliced(before.source_start, source_split)
         after.timing = clip.timing.sliced(source_split, after.source_end)
-    before.mute_regions = mute_regions_overlapping(
-        clip.mute_regions, before.source_start, before.source_end
-    )
-    after.mute_regions = mute_regions_overlapping(
-        clip.mute_regions, after.source_start, after.source_end
-    )
+    for piece in (before, after):
+        piece.mute_regions = mute_regions.mute_regions_overlapping(
+            clip.mute_regions, piece.source_start, piece.source_end
+        )
     _split_parents().update({before.id: clip.id, after.id: clip.id})
     return before, after
 
@@ -322,6 +329,53 @@ def shift_clips_timeline(clips: list[Clip], from_time: float, delta_sec: float) 
             c.timeline_start += delta_sec
 
 
+def _cut_timeline_range_from_clips(
+    clips: list[Clip],
+    timeline_start: float,
+    timeline_end: float,
+    *,
+    defaults: EffectiveConfig,
+    ripple: bool,
+) -> list[Clip]:
+    if timeline_end <= timeline_start:
+        return clips
+    duration = timeline_end - timeline_start
+    out: list[Clip] = []
+
+    for clip in clips:
+        if clip_clear_of_range(clip, timeline_start, timeline_end):
+            out.append(
+                shell_copy_clip(clip, {"timeline_start": max(clip.timeline_start - duration, 0.0)})
+                if ripple and clip.timeline_start >= timeline_end - 1e-9
+                else clip
+            )
+            continue
+        if (
+            clip.timeline_start >= timeline_start - 1e-9
+            and clip.timeline_end <= timeline_end + 1e-9
+        ):
+            continue
+        working = clip
+        if working.timeline_start < timeline_start - SPAN_EPS_S:
+            before, working = split_clip_at(working, timeline_start, defaults=defaults)
+            out.append(before)
+        if timeline_end <= working.timeline_start + 1e-9:
+            piece = working
+        elif working.timeline_end > timeline_end + 1e-9:
+            _, piece = split_clip_at(working, timeline_end, defaults=defaults)
+        else:
+            continue
+        # Rounding can leave the first clip a hair before 0, and such a project can't be saved.
+        out.append(
+            piece.model_copy(
+                deep=True, update={"timeline_start": max(piece.timeline_start - duration, 0.0)}
+            )
+            if ripple
+            else piece
+        )
+    return sorted(out, key=lambda c: c.timeline_start)
+
+
 def remove_timeline_range_from_clips(
     clips: list[Clip],
     timeline_start: float,
@@ -330,41 +384,9 @@ def remove_timeline_range_from_clips(
     defaults: EffectiveConfig,
 ) -> list[Clip]:
     """Remove [timeline_start, timeline_end) from clip list; ripple subsequent clips."""
-    if timeline_end <= timeline_start:
-        return clips
-    duration = timeline_end - timeline_start
-    out: list[Clip] = []
-
-    def closed(moved: Clip) -> float:
-        # Rounding can leave the first clip a hair before 0, and such a project can't be saved.
-        return max(moved.timeline_start - duration, 0.0)
-
-    for clip in clips:
-        tl_end = clip.timeline_end
-        if clip_clear_of_range(clip, timeline_start, timeline_end):
-            if clip.timeline_start >= timeline_end - 1e-9:
-                out.append(shell_copy_clip(clip, {"timeline_start": closed(clip)}))
-            else:
-                out.append(clip)
-            continue
-
-        if clip.timeline_start >= timeline_start - 1e-9 and tl_end <= timeline_end + 1e-9:
-            continue
-
-        working = clip
-        if working.timeline_start < timeline_start - SPAN_EPS_S:
-            before, working = split_clip_at(working, timeline_start, defaults=defaults)
-            out.append(before)
-
-        if timeline_end <= working.timeline_start + 1e-9:
-            out.append(working.model_copy(deep=True, update={"timeline_start": closed(working)}))
-            continue
-
-        tl_end = working.timeline_end
-        if tl_end > timeline_end + 1e-9:
-            _, after = split_clip_at(working, timeline_end, defaults=defaults)
-            out.append(after.model_copy(deep=True, update={"timeline_start": closed(after)}))
-    return sorted(out, key=lambda c: c.timeline_start)
+    return _cut_timeline_range_from_clips(
+        clips, timeline_start, timeline_end, defaults=defaults, ripple=True
+    )
 
 
 def slice_timeline_range_from_clips(
@@ -406,34 +428,9 @@ def punch_timeline_range_from_clips(
 
     Leaves a silence hole so peer tracks stay aligned (no ripple shift).
     """
-    if timeline_end <= timeline_start:
-        return clips
-    out: list[Clip] = []
-    for clip in clips:
-        tl_end = clip.timeline_end
-        if tl_end <= timeline_start + 1e-9 or clip.timeline_start >= timeline_end - 1e-9:
-            out.append(clip)
-            continue
-
-        if clip.timeline_start >= timeline_start - 1e-9 and tl_end <= timeline_end + 1e-9:
-            # Fully inside the punch - drop (silence hole remains).
-            continue
-
-        working = clip
-        if working.timeline_start < timeline_start - SPAN_EPS_S:
-            before, working = split_clip_at(working, timeline_start, defaults=defaults)
-            out.append(before)
-
-        if timeline_end <= working.timeline_start + 1e-9:
-            out.append(working)
-            continue
-
-        tl_end = working.timeline_end
-        if tl_end > timeline_end + 1e-9:
-            _, after = split_clip_at(working, timeline_end, defaults=defaults)
-            # Keep after at timeline_end (no shift) so the hole duration is preserved.
-            out.append(after)
-    return sorted(out, key=lambda c: c.timeline_start)
+    return _cut_timeline_range_from_clips(
+        clips, timeline_start, timeline_end, defaults=defaults, ripple=False
+    )
 
 
 def extract_clips_in_timeline_range(
@@ -460,18 +457,26 @@ def extract_clips_in_timeline_range(
             continue
         cut_in = not edge_fade.keep_clip and clip.timeline_start < timeline_start - 1e-6
         cut_out = not edge_fade.keep_clip and tl_end > timeline_end + 1e-6
-        if (src_bounds := clip_timeline_overlap_to_source(clip, ov_start, ov_end)) is None:
+        if (
+            src_bounds := session_timeline.clip_timeline_overlap_to_source(clip, ov_start, ov_end)
+        ) is None:
             continue
         src_start, src_end = src_bounds
         src_end = src_end if clip.timing is None else clip.timing.end_on_step(src_end)
         cut_ms = min(edge_fade.ms, _piece_ms(src_start, src_end))
         timing = None if clip.timing is None else clip.timing.sliced(src_start, src_end)
-        placed_at = ov_start
-        if clip.timing is not None:
-            for piece_a, piece_b, piece_tl in clip.virtual_pieces():
-                if piece_b > src_start:
-                    placed_at = piece_tl + max(0.0, src_start - piece_a) * clip.time_scale
-                    break
+        placed_at = (
+            next(
+                (
+                    piece_tl + max(0.0, src_start - piece_a) * clip.time_scale
+                    for piece_a, piece_b, piece_tl in clip.virtual_pieces()
+                    if piece_b > src_start
+                ),
+                ov_start,
+            )
+            if clip.timing is not None
+            else ov_start
+        )
         extracted.append(
             Clip(
                 id=new_clip_id(),
@@ -486,7 +491,9 @@ def extract_clips_in_timeline_range(
                 fade_out_curve=FadeCurve.LINEAR if cut_out else clip.fade_out_curve,
                 gain_db=clip.gain_db,
                 join_in_mode=ClipJoinMode.FADE if cut_in else clip.join_in_mode,
-                mute_regions=mute_regions_overlapping(clip.mute_regions, src_start, src_end),
+                mute_regions=mute_regions.mute_regions_overlapping(
+                    clip.mute_regions, src_start, src_end
+                ),
                 auto_reduction=clip.auto_reduction,
                 bleed_restore=clip.bleed_restore.model_copy(deep=True)
                 if clip.bleed_restore
@@ -512,10 +519,9 @@ def place_clips_at(
 
 
 def update_timeline_duration(project: EpisodeProject) -> None:
-    end = 0.0
-    for clip in project.clips:
-        end = max(end, clip.timeline_end)
-    project.timeline.duration_sec = end if end > 0 else project.timeline.duration_sec
+    end = max((clip.timeline_end for clip in project.clips), default=0.0)
+    if end > 0:
+        project.timeline.duration_sec = end
 
 
 _MIN_CLIP_SPAN_SEC: float = contract_constant("trim-edge-limits.json", "min_clip_span_sec")
@@ -635,11 +641,7 @@ def trim_edge_limits(
     trim moves only this edge, so it also stops at the next clip on the timeline (out) or the
     previous clip's end or timeline 0 (in), measured at the rate a drifting recorder plays.
     """
-    if edge not in ("in", "out"):
-        raise CodedValueError(
-            f"edge must be 'in' or 'out', got {edge!r}. Pass \"in\" or \"out\".",
-            code="edge_invalid",
-        )
+    _validate_edge(edge)
     track_clips = clips_for_track(project, clip.track_id)
     idx = clip_index(track_clips, clip.id)
     prev = previous_clip(track_clips, clip.id)
@@ -657,21 +659,21 @@ def trim_edge_limits(
                 if c.timeline_start >= clip.timeline_end - SPAN_EPS_S
             ]
             if following:
-                room = min(following) - clip.timeline_end
-                hi = min(hi, clip.source_end + max(0.0, room) / clip.time_scale)
+                hi = min(
+                    hi,
+                    clip.source_end
+                    + max(0.0, min(following) - clip.timeline_end) / clip.time_scale,
+                )
         return max(clip.source_start + _MIN_CLIP_SPAN_SEC, _last_step_clearance(clip)), hi
-    lo = (
-        max(0.0, float(prev.source_end))
-        if prev is not None and _same_recording(project, clip, prev)
-        else 0.0
-    )
+    lo = max(0.0, float(prev.source_end)) if prev and _same_recording(project, clip, prev) else 0.0
     if mode is EditMode.GAP:
         preceding = max(
             (c.timeline_end for c in others if c.timeline_end <= clip.timeline_start + SPAN_EPS_S),
             default=0.0,
         )
-        room = clip.timeline_start - preceding
-        lo = max(lo, clip.source_start - max(0.0, room) / clip.time_scale)
+        lo = max(
+            lo, clip.source_start - max(0.0, clip.timeline_start - preceding) / clip.time_scale
+        )
     return lo, min(clip.source_end - _MIN_CLIP_SPAN_SEC, _first_step_clearance(clip))
 
 
@@ -720,11 +722,13 @@ def crossfade_ms_at_join(left: Clip, right: Clip) -> int:
 
 
 class MuteIndex:
-    def __init__(self, project: EpisodeProject) -> None:
-        from podcast_mcp.engines.mute_regions import IgnoredWordRegions
-
+    def __init__(
+        self, project: EpisodeProject, *, ignored: mute_regions.IgnoredWordRegions | None = None
+    ) -> None:
         self._project = project
-        self._ignored = IgnoredWordRegions(project)
+        self._ignored = (
+            ignored if ignored is not None else mute_regions.ignored_word_regions(project)
+        )
         self._spans: dict[tuple[str, str | None], list[tuple[float, float, str | None]]] = {}
         for clip in project.clips:
             for r in clip.mute_regions:
@@ -740,25 +744,26 @@ class MuteIndex:
         self, track_id: str, source_id: str | None
     ) -> list[tuple[list[float], list[tuple[float, float, str | None]], float]]:
         key = (track_id, source_id)
-        aliases = self._aliases.get(key)
-        if aliases is None:
-            aliases = self._project.equivalent_source_ids(track_id, source_id) | {source_id}
-            self._aliases[key] = aliases
+        if (aliases := self._aliases.get(key)) is None:
+            aliases = self._aliases[key] = self._project.equivalent_source_ids(
+                track_id, source_id
+            ) | {source_id}
         groups = []
         for sid in aliases:
-            built = self._sorted.get((track_id, sid))
-            if built is None:
-                spans = list(self._spans.get((track_id, sid), ()))
-                spans += [
-                    (r.start_s, r.end_s, None) for r in self._ignored.raw_for_source(track_id, sid)
+            if (built := self._sorted.get((track_id, sid))) is None:
+                spans = [
+                    *self._spans.get((track_id, sid), ()),
+                    *(
+                        (r.start_s, r.end_s, None)
+                        for r in self._ignored.raw_for_source(track_id, sid)
+                    ),
                 ]
                 spans.sort(key=lambda span: (span[0], span[1]))
-                built = (
+                built = self._sorted[(track_id, sid)] = (
                     [sp[0] for sp in spans],
                     spans,
                     max((sp[1] - sp[0] for sp in spans), default=0.0) + 2 * _EDGE_TOUCH_SEC,
                 )
-                self._sorted[(track_id, sid)] = built
             groups.append(built)
         return groups
 
@@ -788,6 +793,10 @@ class MuteIndex:
                 elif start < edge and end >= edge - reach:
                     room = min(room, 0.0 if end >= edge else edge - end)
         return room
+
+
+def mute_index(project: EpisodeProject) -> MuteIndex:
+    return frozen(("mute_index", id(project)), lambda: MuteIndex(project), keep=project)
 
 
 _EDGE_TOUCH_SEC = 0.001
@@ -904,11 +913,7 @@ def join_render_fields(
     overlap_ms = round(borrow * 2000)
     return {
         "join_left_clip_id": prev.id,
-        "join_render_mode": (
-            "crossfade"
-            if clip.join_in_mode == ClipJoinMode.CROSSFADE and blocked is None
-            else clip.join_in_mode.value
-        ),
+        "join_render_mode": "crossfade" if blends and blocked is None else clip.join_in_mode.value,
         "join_crossfade_ms": overlap_ms if blocked is None else 0,
         "join_crossfade_blocked": blocked,
         **({"join_borrow_sec": borrow} if borrow > 0 else {}),
@@ -993,7 +998,7 @@ def roll_clip_join(
     right.source_start += delta
     right.timeline_start = left.timeline_end
     if _same_recording(project, left, right):
-        shared = merge_mute_regions(left.mute_regions + right.mute_regions)
+        shared = mute_regions.merge_mute_regions(left.mute_regions + right.mute_regions)
         left.mute_regions = shared
         right.mute_regions = [r.model_copy() for r in shared]
     update_timeline_duration(project)
@@ -1022,11 +1027,7 @@ def roll_join_limits(
     max_pos = min(left_room, right.source_end - right.source_start - _MIN_CLIP_SPAN_SEC)
     if nxt is not None and _same_recording(project, right, nxt):
         max_pos = min(max_pos, float(nxt.source_start) - right.source_start)
-    right_floor = (
-        float(prev.source_end)
-        if prev is not None and _same_recording(project, right, prev)
-        else 0.0
-    )
+    right_floor = float(prev.source_end) if prev and _same_recording(project, right, prev) else 0.0
     max_neg = min(
         left.source_end - left.source_start - _MIN_CLIP_SPAN_SEC,
         right.source_start - right_floor,
@@ -1076,20 +1077,19 @@ def pin_clip_source_id(project: EpisodeProject, clip: Clip) -> None:
         return
     path = track.media.path
     existing = next((s for s in project.sources if s.path == path), None)
-    if existing is None:
-        sid = f"src_{uuid.uuid4().hex[:8]}"
-        project.sources.append(
-            SourceRecording(
-                id=sid,
-                path=path,
-                duration_sec=track.media.duration_sec,
-                sample_rate=track.media.sample_rate,
-                channels=track.media.channels,
-            )
-        )
-        clip.source_id = sid
+    if existing is not None:
+        clip.source_id = existing.id
         return
-    clip.source_id = existing.id
+    clip.source_id = f"src_{uuid.uuid4().hex[:8]}"
+    project.sources.append(
+        SourceRecording(
+            id=clip.source_id,
+            path=path,
+            duration_sec=track.media.duration_sec,
+            sample_rate=track.media.sample_rate,
+            channels=track.media.channels,
+        )
+    )
 
 
 def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> list[Clip]:
@@ -1134,8 +1134,7 @@ def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> l
                     code="clip_move_needs_media",
                 )
             clip.track_id = tid
-        destination = project.track_by_id(tid)
-        if destination is not None:
+        if (destination := project.track_by_id(tid)) is not None:
             destination.timeline_empty = False
         clip.timeline_start = tl
     update_timeline_duration(project)

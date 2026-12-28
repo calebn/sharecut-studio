@@ -8,12 +8,39 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.mute_regions import (
     mute_regions_payload,
     nonlinear_fade_curves_payload,
-    nonzero_gain_payload,
 )
 from podcast_mcp.engines.play_audit import dialogue_render_hashes, envelope_audio_payload
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject, FadeCurve
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.tracks import dialogue_track_ids
+
+_DEFAULT_CLIP_FINGERPRINT_JSON = '{"fade_in_ms":0,"fade_out_ms":0,"mute_regions":[]}'
+
+
+def _clip_fingerprint_json(clip: Clip) -> str:
+    if (
+        not clip.mute_regions
+        and not clip.gain_db
+        and clip.fade_in_curve is FadeCurve.LINEAR
+        and clip.fade_out_curve is FadeCurve.LINEAR
+        and type(clip.fade_in_ms) is int
+        and type(clip.fade_out_ms) is int
+    ):
+        if clip.fade_in_ms == 0 and clip.fade_out_ms == 0:
+            return _DEFAULT_CLIP_FINGERPRINT_JSON
+        return (
+            f'{{"fade_in_ms":{clip.fade_in_ms},"fade_out_ms":{clip.fade_out_ms},"mute_regions":[]}}'
+        )
+    payload: dict[str, Any] = {
+        "fade_in_ms": clip.fade_in_ms,
+        "fade_out_ms": clip.fade_out_ms,
+        "mute_regions": mute_regions_payload(clip.mute_regions),
+    }
+    if clip.gain_db:
+        payload["gain_db"] = clip.gain_db
+    if curves := nonlinear_fade_curves_payload(clip):
+        payload.update(curves)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
 def audio_state_fingerprint(
@@ -37,28 +64,16 @@ def audio_state_fingerprint(
     )
     parts: list[str] = []
     dialogue = sorted(dialogue_track_ids(project))
+    dialogue_set = set(dialogue)
+    clips_by_track: dict[str, list[Clip]] = {}
+    for clip in project.clips:
+        if clip.track_id in dialogue_set:
+            clips_by_track.setdefault(clip.track_id, []).append(clip)
     for tid in dialogue:
         parts.append(hashes[tid])
-        track = project.track_by_id(tid)
-        if track:
-            for clip in sorted(
-                (c for c in project.clips if c.track_id == tid),
-                key=lambda c: c.id,
-            ):
-                parts.append(
-                    json.dumps(
-                        {
-                            "fade_in_ms": clip.fade_in_ms,
-                            "fade_out_ms": clip.fade_out_ms,
-                            "mute_regions": mute_regions_payload(clip.mute_regions),
-                            **nonzero_gain_payload(clip),
-                            **nonlinear_fade_curves_payload(clip),
-                        },
-                        sort_keys=True,
-                        separators=(",", ":"),
-                    )
-                )
-    dialogue_set = set(dialogue)
+        if project.track_by_id(tid):
+            for clip in sorted(clips_by_track.get(tid, ()), key=lambda c: c.id):
+                parts.append(_clip_fingerprint_json(clip))
     envelopes = (e for e in project.automation_envelopes if e.track_id in dialogue_set)
     for env in sorted(envelopes, key=lambda e: e.track_id):
         parts.append(json.dumps(envelope_audio_payload(env), sort_keys=True, separators=(",", ":")))
