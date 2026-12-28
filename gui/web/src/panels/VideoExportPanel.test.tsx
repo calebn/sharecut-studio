@@ -840,22 +840,55 @@ describe("VideoExportPanel", () => {
     expect(await screen.findByText(/^Exported 2 of 3 clips\./)).toBeVisible();
     expect(screen.getByText(`Warning: ${reason}`)).toBeVisible();
     first.unmount();
-    open();
+    const second = open();
     expect(await screen.findByText(`Warning: ${reason}`)).toBeVisible();
 
-    note(finished("v2", socialVideoClipRenderResult()), all);
-    expect(await screen.findByText(/^Exported clip-1\.mp4/)).toBeVisible();
-    expect(screen.queryByText(`Warning: ${reason}`)).toBeNull();
-
-    note(finished("v3", videoExportRenderResult()));
+    note(finished("v2", videoExportRenderResult()));
     expect(
       await screen.findByText(/^Exported youtube_1080p\.mp4/),
     ).toBeVisible();
-    expect(screen.getByText(/^Exported clip-1\.mp4/)).toBeVisible();
+    // Opened again, both are still there: the episode, and why a clip was left out.
+    second.unmount();
+    open();
+    expect(
+      await screen.findByText(/^Exported youtube_1080p\.mp4/),
+    ).toBeVisible();
+    expect(screen.getByText(`Warning: ${reason}`)).toBeVisible();
+
+    note(finished("v3", socialVideoClipRenderResult()), all);
+    expect(await screen.findByText(/^Exported clip-1\.mp4/)).toBeVisible();
+    expect(screen.queryByText(`Warning: ${reason}`)).toBeNull();
 
     // Another version of ShareCut made it.
     note(finished("v4", { clips: "?" }));
     expect(screen.getByText(/^Exported youtube_1080p\.mp4/)).toBeVisible();
+  });
+
+  it("says why the last export failed when the tab opens again, until a newer one starts", async () => {
+    setHostProject();
+    const failed = pipelineJobSnapshot({
+      id: "v1",
+      kind: "video_export",
+      project_path: PROJECT_PATH,
+      status: "error",
+      error: "Not enough free disk space.",
+    });
+    useDawStore.setState({ videoJob: failed });
+    render(
+      <ModelsContext value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext>,
+    );
+    await screen.findByRole("button", { name: "Export video" });
+    expect(screen.getByText("Not enough free disk space.")).toBeVisible();
+
+    act(() =>
+      useDawStore.setState({
+        videoJob: { ...failed, id: "v2", status: "running", error: null },
+      }),
+    );
+    expect(screen.queryByText("Not enough free disk space.")).toBeNull();
+    act(() => useDawStore.setState({ videoJob: null }));
   });
 
   it("shows a running render with its progress, cancels it and holds a second one", async () => {

@@ -1760,9 +1760,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   keeps for a device, is changed ("c2-Hook", "Con_file"). The job says "Clip 3 of 9: Tea time" and counts
   clips. A clip that can't be made, or whose file is open in another app, doesn't stop the others;
   `failed` names it, and `warnings` has one line for each reason. A picture that can't be fetched
-  from the bucket stops only the clips that show it, and sound that can't be stops them all. The toast
+  from the bucket stops only the clips that show it, with the cause ("Wide couldn't be fetched from your
+  bucket: this computer is out of space."), and sound that can't be stops them all. The toast
   and the job's message name the clips that are missing (`notice`), and the Export tab shows the result
-  of the last export again when it is opened, from the job list (`finishedVideoExport`). A full disk
+  of the last export of the episode and of the clips again when it is opened, from the job list
+  (`finishedVideoExport`, `finishedClipExport`), and why the last one failed. A full disk
   stops the rest. Cancel keeps the finished files and says how many ("Export cancelled. 3 of 9 clips
   are done."). The job fails only when it made no clip. Before it starts it is refused when no clip is approved, when the
   disk has no room for all of them, or when none can be made; it looks only as far as the first clip

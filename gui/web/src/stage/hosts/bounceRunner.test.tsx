@@ -133,6 +133,22 @@ function heldFollow() {
 
 const toast = () => useDawStore.getState().feedbackToast;
 
+function listFiles(...ids: string[]) {
+  vi.mocked(listExportedFiles).mockResolvedValue({
+    files: ids.map((id) => ({
+      id,
+      name: id,
+      kind: "video",
+      label: "Video",
+      bytes: 1,
+      current: true,
+    })),
+    archive: null,
+    folder: null,
+    lastExportedAt: null,
+  });
+}
+
 describe("BounceRunnerProvider", () => {
   beforeEach(() => {
     useDawStore.setState({
@@ -182,6 +198,7 @@ describe("BounceRunnerProvider", () => {
   });
 
   it("reveals the first file when the Reveal action runs", async () => {
+    listFiles("bounces/mix.wav", "bounces/mix.mp3");
     const settle = heldFollow();
     mount();
     await act(async () => await startBounce(FULL_MIX));
@@ -267,6 +284,30 @@ describe("BounceRunnerProvider", () => {
       "That export file is gone. Export it again.",
       { tone: "error" },
     );
+    announce.mockRestore();
+  });
+
+  it.each([
+    ["the first file that is still there", ["b.mp4", "c.mp4"], "c.mp4"],
+    ["nothing when all are gone", [], null],
+  ])("shows %s in its folder", async (_name, there, shown) => {
+    listFiles(...there);
+    const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+    await bounceResultAction(
+      PATH,
+      ["a.mp4", "c.mp4", "b.mp4"],
+      "reveal",
+    )?.run();
+    if (shown) {
+      expect(revealExportedFile).toHaveBeenCalledExactlyOnceWith(PATH, shown);
+      expect(announce).not.toHaveBeenCalled();
+    } else {
+      expect(revealExportedFile).not.toHaveBeenCalled();
+      expect(announce).toHaveBeenCalledWith(
+        "That export file is gone. Export it again.",
+        { tone: "error" },
+      );
+    }
     announce.mockRestore();
   });
 

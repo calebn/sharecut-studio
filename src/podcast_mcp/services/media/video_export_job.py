@@ -177,11 +177,12 @@ def restore_video_originals(
     request: VideoExportRequest,
     *,
     cancel_check: Callable[[], bool] | None = None,
-) -> None:
+) -> Mapping[str, str]:
     """Fetch the originals the render reads.
 
     With ``all_clips`` a picture that can't be fetched stops only the clips that show it, which
-    the render refuses by name. Without the sound there is no clip at all.
+    the render refuses by name: this returns why, by stored path. Without the sound there is no
+    clip at all.
     """
     clip = request.clip
     asked: AskedRange | None = None
@@ -190,6 +191,7 @@ def restore_video_originals(
     options = request.all_clips or (request.program if clip is None else clip.options)
     all_clips = request.all_clips is not None
     fetched: set[str] | None = None
+    why: Mapping[str, str] = {}
     # A download takes hours, and the export shows the edits made meanwhile.
     while (shown := _shown(ws, asked, all_clips=all_clips)) != fetched:
         fetch = partial(
@@ -198,13 +200,16 @@ def restore_video_originals(
             sound=options.master_audio_path is None,
             cancel_check=cancel_check,
         )
+        why = {}
         try:
             fetch(picture=shown)
-        except SourceReleasedError:
+        except SourceReleasedError as exc:
             if not all_clips:
                 raise
+            why = exc.why
             fetch()
         fetched = shown
+    return why
 
 
 @keep_awake()
@@ -224,9 +229,13 @@ def render_video_export(
         check_approved_clips(ws, request.all_clips)
         if replaceable is not None:
             refuse_existing(approved_clip_files(ws.project), replaceable)
-        restore_video_originals(ws, request, cancel_check=cancel_check)
+        not_fetched = restore_video_originals(ws, request, cancel_check=cancel_check)
         return render_approved_clips(
-            ws, request.all_clips, replaceable=replaceable, cancel_check=cancel_check
+            ws,
+            request.all_clips,
+            not_fetched=not_fetched,
+            replaceable=replaceable,
+            cancel_check=cancel_check,
         )
     clip = request.clip
     asked: AskedRange | None = None

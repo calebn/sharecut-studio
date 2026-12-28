@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 import unicodedata
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, count
 from pathlib import Path
@@ -26,7 +26,7 @@ from podcast_mcp.services.media._video_piece_cache import (
     drop_crashed_parts,
     piece_root,
 )
-from podcast_mcp.services.media._video_shown_camera import listed
+from podcast_mcp.services.media._video_shown_camera import listed, not_fetched_text
 from podcast_mcp.services.media.video_export import _require_video, _resolve_preset
 from podcast_mcp.services.media.video_render import (
     SocialClipRenderOptions,
@@ -244,6 +244,7 @@ def render_approved_clips(
     ws: ProjectWorkspace,
     options: SocialClipRenderOptions,
     *,
+    not_fetched: Mapping[str, str] | None = None,
     replaceable: Collection[str] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> SocialClipsRenderResult:
@@ -251,7 +252,8 @@ def render_approved_clips(
 
     The clips and the show are those of the edit once its mix is made. A clip that can't be made
     doesn't stop the others, except on a full disk. A cancel keeps the finished files.
-    ``replaceable`` names the files it may replace (``None``: any).
+    ``not_fetched`` says why pictures are still in the bucket, by stored path. ``replaceable``
+    names the files it may replace (``None``: any).
     """
     folder = ws.path.parent
     drop_crashed_parts(folder)
@@ -267,13 +269,14 @@ def render_approved_clips(
             cancel_check=cancel_check,
         ) as master_audio,
     ):
-        return _render_each(ws, options, master_audio, replaceable, cancel_check)
+        return _render_each(ws, options, master_audio, not_fetched or {}, replaceable, cancel_check)
 
 
 def _render_each(
     ws: ProjectWorkspace,
     options: SocialClipRenderOptions,
     master_audio: Path | None,
+    not_fetched: Mapping[str, str],
     replaceable: Collection[str] | None,
     cancel_check: Callable[[], bool] | None,
 ) -> SocialClipsRenderResult:
@@ -281,6 +284,7 @@ def _render_each(
     service = VideoRenderService()
     done: list[tuple[ApprovedClip, SocialClipRenderResult, EncoderCandidate]] = []
     refused: list[tuple[ApprovedClip, CodedValueError]] = []
+    in_bucket: list[ApprovedClip] = []
     cancelled = False
     with resolve_progress_task("video_clips_render", "Exporting clips", total=len(clips)) as task:
         for number, clip in enumerate(clips, 1):
@@ -306,6 +310,11 @@ def _render_each(
                 if exc.code == "disk_full":
                     refused += [(left, exc) for left in clips[number - 1 :]]
                     break
+                if exc.code == "source_released" and (
+                    why := not_fetched_text(ws.project, [clip.span], not_fetched)
+                ):
+                    in_bucket.append(clip)
+                    exc = CodedValueError(why, code=exc.code)
                 refused.append((clip, exc))
             except OSError:
                 why = _why_not_written(ws.project.export_dir() / "clips")
@@ -313,6 +322,9 @@ def _render_each(
             else:
                 done.append((clip, *made))
             task.advance(1)
+    if len(in_bucket) == len(clips):
+        why = not_fetched_text(ws.project, [clip.span for clip in clips], not_fetched)
+        raise CodedValueError(why, code="source_released")
     if not done:
         raise _none_exported(refused)
     warnings = _refused_lines(refused)

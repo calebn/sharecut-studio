@@ -8,6 +8,8 @@ import type { ToastAction } from "../state/types";
 import { errorMessage } from "../utils/apiError";
 import type { FileAccess } from "./hostFileAccess";
 
+const FILE_GONE = "That export file is gone. Export it again.";
+
 const fail = (error: unknown) =>
   useDawStore.getState().announceStatus(errorMessage(error), { tone: "error" });
 
@@ -40,7 +42,19 @@ export function bounceResultAction(
   if (access === "reveal")
     return {
       label: "Reveal",
-      run: () => revealExportedFile(projectPath, first).catch(fail),
+      run: async () => {
+        try {
+          let file: string | undefined = first;
+          if (fileIds.length > 1) {
+            const { files } = await listExportedFiles(projectPath);
+            file = fileIds.find((id) => files.some((there) => there.id === id));
+          }
+          if (file === undefined) throw new Error(FILE_GONE);
+          await revealExportedFile(projectPath, file);
+        } catch (error) {
+          fail(error);
+        }
+      },
     };
   return {
     label: "Download",
@@ -49,7 +63,7 @@ export function bounceResultAction(
         const listed = await listExportedFiles(projectPath);
         const files = listed.files.filter(({ id }) => fileIds.includes(id));
         if (files.length === 0) {
-          throw new Error("That export file is gone. Export it again.");
+          throw new Error(FILE_GONE);
         }
         for (const file of files) {
           download(exportedFileHref(projectPath, file), file.name);

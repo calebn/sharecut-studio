@@ -379,7 +379,7 @@ type FinishedVideoExport =
       readonly lastAllClips: SocialVideoClipsRenderResponse | null;
     };
 
-/** The result of a finished export's job, whoever started it. */
+/** The result of a finished export's job: of the episode, one clip or all approved ones. */
 export function parseFinishedVideoExport(body: unknown): FinishedVideoExport {
   if (isRecord(body) && "clips" in body)
     return {

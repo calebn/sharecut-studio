@@ -13,7 +13,7 @@ import itertools
 import logging
 import re
 import threading
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -137,19 +137,28 @@ def _missing(
     return missing
 
 
-def _failure(reason: str) -> SourceReleasedError:
+def _failure(reason: str, why: Mapping[str, str] | None = None) -> SourceReleasedError:
     return SourceReleasedError(
         "A freed original could not be fetched back from your bucket: "
         f"{_WHY[reason]} ({reason}). Fix that and try again, "
-        "or run: podcast storage restore-local PROJECT"
+        "or run: podcast storage restore-local PROJECT",
+        why=why,
     )
+
+
+def _not_restored(reasons: Mapping[str, str], missing: Collection[str]) -> SourceReleasedError:
+    why = {path: _WHY[reasons.get(path, "failed")] for path in missing}
+    return _failure(next(iter(reasons.values()), "failed"), why)
 
 
 def _report(task: ProgressTask, step: RestoreStep) -> None:
     task.advance_to(step.done_bytes, total=step.total_bytes, message=step.message())
 
 
-def _restore(project_file: Path, paths: set[str], cancel_check: Callable[[], bool] | None) -> str:
+def _restore(
+    project_file: Path, paths: set[str], cancel_check: Callable[[], bool] | None
+) -> Mapping[str, str]:
+    """Fetch *paths*. Returns the reason for each one that failed."""
     try:
         with resolve_progress_task("storage-fetch", "Fetching your originals") as task:
             result = restore_local(
@@ -161,12 +170,15 @@ def _restore(project_file: Path, paths: set[str], cancel_check: Callable[[], boo
     except CancelledProgress:
         raise
     except StorageSyncError:
-        return "profile_unavailable"
+        return dict.fromkeys(paths, "profile_unavailable")
     except Exception as exc:
         log.warning("storage fetch failed: %s", type(exc).__name__)
-        return "failed"
-    errors = (item["error"] for item in result.items if item["error"] is not None)
-    return _REASONS.get(next(errors, ""), "failed")
+        return dict.fromkeys(paths, "failed")
+    return {
+        item["path"]: _REASONS.get(item["error"], "failed")
+        for item in result.items
+        if item["error"] is not None
+    }
 
 
 @contextmanager
@@ -211,9 +223,9 @@ def _restore_missing(
         paths = _missing(ws.reload(), picture, sound=sound)
         if not paths:
             return
-        reason = _restore(ws.path, paths, cancel_check)
-        if _missing(ws.reload(), picture, sound=sound):
-            raise _failure(reason)
+        reasons = _restore(ws.path, paths, cancel_check)
+        if missing := _missing(ws.reload(), picture, sound=sound):
+            raise _not_restored(reasons, missing)
 
 
 def fetchable_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[str]:
@@ -228,10 +240,10 @@ def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) 
         paths = fetchable_paths(project, ByoProfileStore())
         if not paths:
             return
-        reason = _restore(ws.path, paths, cancel_check)
+        reasons = _restore(ws.path, paths, cancel_check)
         root = ws.reload().workspace_path()
-        if not all((root / path).is_file() for path in paths):
-            raise _failure(reason)
+        if missing := {path for path in paths if not (root / path).is_file()}:
+            raise _not_restored(reasons, missing)
 
 
 def run_restore_job(

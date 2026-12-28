@@ -3,6 +3,7 @@ import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   JobCancelledError,
+  jobFailure,
   parseFinishedVideoExport,
   type SocialVideoClipRenderResponse,
   type SocialVideoClipsRenderResponse,
@@ -344,18 +345,47 @@ export function useVideoExport(
     projectPath,
   ]);
 
-  // Also what an earlier visit to the tab, the page before a reload or an assistant exported.
-  const finished = useDawStore((state) => state.finishedVideoExport);
+  // Also what an earlier visit to the tab or the page before a reload exported. An assistant's
+  // export runs in its own call, without a job, so it isn't here.
+  const showFinished = useCallback(
+    (finished: PipelineJobSnapshot | null) => {
+      if (!active || finished?.project_path !== projectPath) return;
+      let made: ReturnType<typeof parseFinishedVideoExport>;
+      try {
+        made = parseFinishedVideoExport(finished.result);
+      } catch {
+        return; // another version of ShareCut made it
+      }
+      setSnapshot((prev) => mergeSnapshot(prev, projectPath, made));
+    },
+    [active, projectPath],
+  );
+  const lastEpisode = useDawStore((state) => state.finishedVideoExport);
+  useEffect(() => showFinished(lastEpisode), [lastEpisode, showFinished]);
+  const lastClip = useDawStore((state) => state.finishedClipExport);
+  useEffect(() => showFinished(lastClip), [lastClip, showFinished]);
+
+  const videoJob = useDawStore((state) => state.videoJob);
+  const exportJob =
+    active &&
+    videoJob?.kind === "video_export" &&
+    videoJob.project_path === projectPath
+      ? videoJob
+      : null;
+  const exportJobId = exportJob?.id;
+  const exportFailure =
+    exportJob?.status === "error"
+      ? errorMessage(jobFailure(exportJob, "Video export failed."))
+      : null;
+  // The last export failed, also one that another visit to the tab started. A newer one clears it.
   useEffect(() => {
-    if (!active || finished?.project_path !== projectPath) return;
-    let made: ReturnType<typeof parseFinishedVideoExport>;
-    try {
-      made = parseFinishedVideoExport(finished.result);
-    } catch {
-      return; // another version of ShareCut made it
-    }
-    setSnapshot((prev) => mergeSnapshot(prev, projectPath, made));
-  }, [active, finished, projectPath]);
+    if (exportJobId === undefined) return;
+    if (exportFailure === null && renderErrorRef.current !== projectPath)
+      return;
+    renderErrorRef.current = exportFailure === null ? null : projectPath;
+    setErrorOwner(renderErrorRef.current);
+    setError(exportFailure);
+  }, [exportFailure, exportJobId, projectPath, setError]);
 
   const updateDraft = useCallback(
     (patch: Partial<VideoExportDraft>) => {
@@ -576,14 +606,7 @@ export function useVideoExport(
   );
 
   const requested = active && busyPath === projectPath;
-  const videoJob = useDawStore((state) => state.videoJob);
-  const renderJob =
-    active &&
-    videoJob?.kind === "video_export" &&
-    videoJob.project_path === projectPath &&
-    isPipelineRunning(videoJob)
-      ? videoJob
-      : null;
+  const renderJob = isPipelineRunning(exportJob) ? exportJob : null;
   const busy = requested || renderJob !== null;
   const loading =
     active && (loadingPath === projectPath || settledPath !== projectPath);
