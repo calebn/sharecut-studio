@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoragePanelResponse } from "../api/projectStorage";
@@ -457,6 +464,12 @@ describe("a storage choice that is off for now", () => {
     const user = userEvent.setup();
     panel = storagePanel({ files: { cloud_only: { count: 2, bytes: 1 } } });
     const dialog = await openSheet();
+    // The dialog takes focus a frame after it opens: a click before then loses it.
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Close" }),
+      ).toHaveFocus(),
+    );
     const blocked = await here();
     expect(blocked).not.toHaveAttribute("disabled");
     expect(blocked).toHaveAttribute("aria-disabled", "true");
