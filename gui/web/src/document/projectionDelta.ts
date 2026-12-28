@@ -220,11 +220,17 @@ function rows(value: ObjectValue, section: Collection | "points"): Rows {
       if (encoded || section === "envelopes") fail();
       return { index, value: object(update.value) };
     }
-    if (!encoded && section !== "envelopes") fail();
-    fields(update, ["index", "set", "unset", encoded ? "text" : "point_edits"]);
+    // The host sends changed fields for every row; a guest sends the row (`value`).
+    const patched = encoded || section === "envelopes";
+    fields(update, [
+      "index",
+      "set",
+      "unset",
+      ...(patched ? [encoded ? "text" : "point_edits"] : []),
+    ]);
     const set = object(update.set);
     const unset = array(update.unset).map((key) => string(key, 128));
-    if ("words" in set || "text" in set || "points" in set) fail();
+    if (patched && ("words" in set || "text" in set || "points" in set)) fail();
     const result: RowUpdate = { index, set, unset };
     if ("text" in update) result.text = splice(update.text, string);
     if ("point_edits" in update) {
@@ -501,7 +507,7 @@ function applyRows(
 
 /**
  * The host diffs its whole history, but a page that never opened History holds
- * none of the groups those rows splice into. While groups are unhydrated, rows
+ * none of the groups or entries those rows splice into. While they are unhydrated, rows
  * that do not line up with the page's own are skipped, not failed, so the head
  * and flags in the `history` replace land and the delta needs no refetch.
  */
@@ -517,8 +523,11 @@ export function applyProjectionDelta(
     if (
       groupsUnloaded &&
       op.type === "rows" &&
-      op.section === "history_groups" &&
-      op.before_count !== (before.history?.groups?.length ?? 0)
+      (op.section === "history_groups" || op.section === "history_entries") &&
+      op.before_count !==
+        (before.history?.[
+          op.section === "history_groups" ? "groups" : "entries"
+        ]?.length ?? 0)
     )
       continue;
     const key = sectionKey(op.section, op.parent);
