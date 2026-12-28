@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from textwrap import dedent
 
+import numpy as np
 import pytest
 
 import bleed_helpers as bh
@@ -16,6 +17,8 @@ from podcast_mcp.edits import align_lane_clock
 from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.engines import bleed_lag_session, bleed_latency
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+SEED = 21
 
 WORKER = dedent(
     """
@@ -130,3 +133,68 @@ def test_a_fault_in_the_solver_is_not_read_as_no_steps(
         ws = bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"audra": 0.0}}))
         with pytest.raises(ValueError, match="solver fault"):
             run_conversation_align(ws.project, defaults=load_defaults())
+
+
+def _noise(sec: float, at: float = 0.0, talk: float | None = None) -> np.ndarray:
+    """``sec`` of a silent file with ``talk`` seconds of noise from ``at`` (all of it by default)."""
+    out = np.zeros(round(sec * bh.RATE))
+    first = round(at * bh.RATE)
+    size = out.size - first if talk is None else round(talk * bh.RATE)
+    out[first : first + size] = 0.2 * np.random.default_rng(SEED).standard_normal(size)
+    return out
+
+
+NO_TALK = {
+    "silent": np.zeros(10 * bh.RATE),
+    "shorter than a frame": _noise(0.01),
+    "no samples": np.zeros(0),
+}
+
+
+@pytest.mark.parametrize("lane", NO_TALK)
+@pytest.mark.parametrize("others", [(), ("talks",), ("talks", "answers")])
+def test_a_lane_with_no_talk_to_read_is_left_off_the_clocks(
+    tmp_path: Path, lane: str, others: tuple[str, ...]
+) -> None:
+    spoken = {"talks": _noise(10, 1, 2), "answers": _noise(10, 5, 2)}
+    audio = {"quiet": NO_TALK[lane]} | {name: spoken[name] for name in others}
+    sizes = {name: max(samples.size / bh.RATE, 1.0) for name, samples in audio.items()}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        clock = align_lane_clock.session_clock(project, bleed_latency.DEFAULT_SETTINGS, None)
+        run_conversation_align(project, defaults=load_defaults())
+    assert clock is None or "quiet" not in (clock.reference, *clock.lanes)
+
+
+@pytest.mark.parametrize("sec", [0.03, 0.045, 0.5])
+def test_lanes_of_a_few_frames_are_aligned_without_a_fault(tmp_path: Path, sec: float) -> None:
+    audio = {"quiet": _noise(sec), "talks": _noise(10, 1, 2), "answers": _noise(sec)}
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        run_conversation_align(project, defaults=load_defaults())
+
+
+def test_a_full_band_read_that_hears_no_talk_keeps_the_lanes_silences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Path] = []
+
+    class Deaf:
+        def stream_mono_f32(self, path: Path, *, sample_rate: int) -> list[np.ndarray]:
+            asked.append(path)
+            return [np.zeros(sample_rate, dtype=np.float32)]
+
+    monkeypatch.setattr(align_lane_clock, "FFmpegEngine", Deaf)
+    audio = bh.call(
+        latency={"caleb": 0.0, "audra": 0.1, "lana": 0.145},
+        steps={"audra": 0.2},
+        gated=("audra",),
+        repeats=1,
+    )
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        clock = align_lane_clock.session_clock(project, bleed_latency.DEFAULT_SETTINGS, None)
+    assert asked
+    assert clock is not None and clock.lanes["audra"].path.steps
