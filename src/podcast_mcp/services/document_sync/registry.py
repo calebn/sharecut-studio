@@ -29,6 +29,15 @@ from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.project.history.held_times import with_read_times_now
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
+from podcast_mcp.services.document_sync import (
+    command_summary,
+    payloads_clips,
+    payloads_pending_edits,
+    payloads_session,
+    payloads_timeline,
+    payloads_tracks,
+    payloads_transcript,
+)
 from podcast_mcp.services.document_sync import payloads as p
 from podcast_mcp.services.document_sync.command_spec import (
     ALREADY_A_PROPOSAL,
@@ -87,15 +96,6 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.command_spec import (
     named as named,
 )
-from podcast_mcp.services.document_sync.command_summary import (
-    describe_add_chapter,
-    describe_apply_word_list,
-    describe_remove_effect,
-    describe_rename_project,
-    describe_restore_clip_bleed,
-    describe_set_effect_bypass,
-    describe_split_at_time,
-)
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
     edits,
@@ -130,7 +130,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         "ReplaceRoomToneBed": ROOM_TONE_COMMAND_SPECS["ReplaceRoomToneBed"],
         "KeepRoomToneBed": ROOM_TONE_COMMAND_SPECS["KeepRoomToneBed"],
         "ApproveEdits": CommandSpec(
-            payload=p.ApproveEditsPayload,
+            payload=payloads_pending_edits.ApproveEditsPayload,
             handler=edits.approve_edits,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -140,7 +140,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent_off=OWN_PLAIN_ITEM,
         ),
         "RejectEdits": CommandSpec(
-            payload=p.RejectEditsPayload,
+            payload=payloads_pending_edits.RejectEditsPayload,
             handler=edits.reject_edits,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -149,7 +149,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=OWN_PROPOSAL,
         ),
         "ApplySuggestedActions": CommandSpec(
-            payload=p.ApplySuggestedActionsPayload,
+            payload=payloads_pending_edits.ApplySuggestedActionsPayload,
             handler=edits.apply_suggested_actions,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -158,7 +158,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOST_DECIDES,
         ),
         "UpdatePendingEdit": CommandSpec(
-            payload=p.UpdatePendingEditPayload,
+            payload=payloads_pending_edits.UpdatePendingEditPayload,
             handler=edits.update_pending_edit,
             guest=ReviewRole.COMMENTER,
             gui=GUI_SENT,
@@ -169,7 +169,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             commenter_own_only=True,
         ),
         "RestoreAppliedEdit": CommandSpec(
-            payload=p.RestoreAppliedEditPayload,
+            payload=payloads_pending_edits.RestoreAppliedEditPayload,
             handler=edits.restore_applied_edit,
             preview=edits.preview_restore_applied_edit,
             guest=ReviewRole.EDITOR,
@@ -188,10 +188,10 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             cli=named("podcast edit restore-clip-bleed"),
             agent=HOLD,
             agent_off=OWN_CLIP_BLEED,
-            describe=describe_restore_clip_bleed,
+            describe=command_summary.describe_restore_clip_bleed,
         ),
         "SetClipFade": CommandSpec(
-            payload=p.SetClipFadePayload,
+            payload=payloads_clips.SetClipFadePayload,
             handler=edits.set_clip_fade,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -200,7 +200,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetClipsFade": CommandSpec(
-            payload=p.SetClipsFadePayload,
+            payload=payloads_clips.SetClipsFadePayload,
             handler=edits.set_clips_fade,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -209,7 +209,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetClipGain": CommandSpec(
-            payload=p.SetClipGainPayload,
+            payload=payloads_clips.SetClipGainPayload,
             handler=edits.set_clip_gain,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -218,7 +218,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetClipsGain": CommandSpec(
-            payload=p.SetClipsGainPayload,
+            payload=payloads_clips.SetClipsGainPayload,
             handler=edits.set_clips_gain,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -227,7 +227,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetJoinFadeLimit": CommandSpec(
-            payload=p.SetJoinFadeLimitPayload,
+            payload=payloads_clips.SetJoinFadeLimitPayload,
             handler=edits.set_join_fade_limit,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -236,7 +236,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "TrimClipEdge": CommandSpec(
-            payload=p.TrimClipEdgePayload,
+            payload=payloads_clips.TrimClipEdgePayload,
             handler=edits.trim_clip_edge,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -245,7 +245,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "RollClipJoin": CommandSpec(
-            payload=p.RollClipJoinPayload,
+            payload=payloads_clips.RollClipJoinPayload,
             handler=edits.roll_clip_join,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -254,7 +254,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetJoinMode": CommandSpec(
-            payload=p.SetJoinModePayload,
+            payload=payloads_clips.SetJoinModePayload,
             handler=edits.set_join_mode,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -263,7 +263,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetClipJoin": CommandSpec(
-            payload=p.SetClipJoinPayload,
+            payload=payloads_clips.SetClipJoinPayload,
             handler=edits.set_clip_join,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -272,7 +272,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ApplyFadeRecommendations": CommandSpec(
-            payload=p.ApplyFadeRecommendationsPayload,
+            payload=payloads_clips.ApplyFadeRecommendationsPayload,
             handler=edits.apply_fade_recommendations,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -281,7 +281,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ApplyFadeRecommendationList": CommandSpec(
-            payload=p.ApplyFadeRecommendationListPayload,
+            payload=payloads_clips.ApplyFadeRecommendationListPayload,
             handler=edits.apply_fade_recommendation_list,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -290,17 +290,17 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetEffectBypass": CommandSpec(
-            payload=p.SetEffectBypassPayload,
+            payload=payloads_tracks.SetEffectBypassPayload,
             handler=edits.set_effect_bypass,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
             mcp=named("set_effect_bypass_tool"),
             cli=named(GENERIC_CLI),
             agent=HOLD,
-            describe=describe_set_effect_bypass,
+            describe=command_summary.describe_set_effect_bypass,
         ),
         "AddEffect": CommandSpec(
-            payload=p.AddEffectPayload,
+            payload=payloads_tracks.AddEffectPayload,
             handler=edits.add_effect,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -318,7 +318,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SuppressBleed": CommandSpec(
-            payload=p.SuppressBleedPayload,
+            payload=payloads_transcript.SuppressBleedPayload,
             handler=edits.suppress_bleed,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -327,7 +327,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SuppressLowAudibility": CommandSpec(
-            payload=p.SuppressLowAudibilityPayload,
+            payload=payloads_transcript.SuppressLowAudibilityPayload,
             handler=edits.suppress_low_audibility,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -336,17 +336,17 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "RemoveEffect": CommandSpec(
-            payload=p.RemoveEffectPayload,
+            payload=payloads_tracks.RemoveEffectPayload,
             handler=edits.remove_effect,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
             mcp=named("remove_effect_tool"),
             cli=named(GENERIC_CLI),
             agent=HOLD,
-            describe=describe_remove_effect,
+            describe=command_summary.describe_remove_effect,
         ),
         "ReplaceTranscriptMatches": CommandSpec(
-            payload=p.ReplaceTranscriptMatchesPayload,
+            payload=payloads_transcript.ReplaceTranscriptMatchesPayload,
             handler=transcript.replace_transcript_matches,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -356,7 +356,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "CorrectTranscriptWord": CommandSpec(
-            payload=p.CorrectTranscriptWordPayload,
+            payload=payloads_transcript.CorrectTranscriptWordPayload,
             handler=transcript.correct_transcript_word,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -366,7 +366,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ApplyTranscriptCleanup": CommandSpec(
-            payload=p.ApplyTranscriptCleanupPayload,
+            payload=payloads_transcript.ApplyTranscriptCleanupPayload,
             handler=transcript.apply_transcript_cleanup,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -376,7 +376,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "PrecorrectTranscript": CommandSpec(
-            payload=p.PrecorrectTranscriptPayload,
+            payload=payloads_transcript.PrecorrectTranscriptPayload,
             handler=transcript.precorrect_transcript,
             host_only_reason="uses the host's transcript context and correction reports",
             family="transcript",
@@ -395,11 +395,11 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("apply_glossary_entries_tool"),
             cli=named("podcast transcript glossary apply"),
-            describe=describe_apply_word_list,
+            describe=command_summary.describe_apply_word_list,
             agent=HOLD,
         ),
         "VerifyTranscript": CommandSpec(
-            payload=p.VerifyTranscriptPayload,
+            payload=payloads_transcript.VerifyTranscriptPayload,
             handler=transcript.verify_transcript,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -409,7 +409,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "CorrectTranscriptPhrase": CommandSpec(
-            payload=p.CorrectTranscriptPhrasePayload,
+            payload=payloads_transcript.CorrectTranscriptPhrasePayload,
             handler=transcript.correct_transcript_phrase,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -419,7 +419,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTranscriptWordSuppressed": CommandSpec(
-            payload=p.SetTranscriptWordSuppressedPayload,
+            payload=payloads_transcript.SetTranscriptWordSuppressedPayload,
             handler=transcript.set_transcript_word_suppressed,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -429,7 +429,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTranscriptWordAutomatic": CommandSpec(
-            payload=p.SetTranscriptWordAutomaticPayload,
+            payload=payloads_transcript.SetTranscriptWordAutomaticPayload,
             handler=transcript.set_transcript_word_automatic,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -439,7 +439,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTranscriptWordsIgnored": CommandSpec(
-            payload=p.SetTranscriptWordsIgnoredPayload,
+            payload=payloads_transcript.SetTranscriptWordsIgnoredPayload,
             handler=transcript.set_transcript_words_ignored,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -449,7 +449,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTranscriptWordTiming": CommandSpec(
-            payload=p.SetTranscriptWordTimingPayload,
+            payload=payloads_transcript.SetTranscriptWordTimingPayload,
             handler=transcript.set_transcript_word_timing,
             guest=ReviewRole.EDITOR,
             family="transcript",
@@ -459,7 +459,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "LabelSpeakerWindow": CommandSpec(
-            payload=p.LabelSpeakerWindowPayload,
+            payload=payloads_transcript.LabelSpeakerWindowPayload,
             handler=speaker.label_speaker_window,
             reads_originals=True,
             host_only_reason="runs the speaker model on the host while it holds the project lock",
@@ -477,7 +477,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("add_chapter_tool"),
             cli=named("podcast edit add-chapter"),
             agent=HOLD,
-            describe=describe_add_chapter,
+            describe=command_summary.describe_add_chapter,
         ),
         "ProposeChapter": CommandSpec(
             payload=p.ProposeChapterPayload,
@@ -512,7 +512,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         **VIDEO_COMMAND_SPECS,
         **HELD_TOOL_COMMAND_SPECS,
         "SetEnvelope": CommandSpec(
-            payload=p.SetEnvelopePayload,
+            payload=payloads_tracks.SetEnvelopePayload,
             handler=markers.set_envelope,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -531,7 +531,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=ALREADY_A_PROPOSAL,
         ),
         "ApplyDucking": CommandSpec(
-            payload=p.ApplyDuckingPayload,
+            payload=payloads_tracks.ApplyDuckingPayload,
             handler=markers.apply_ducking,
             preview=markers.preview_apply_ducking,
             host_only_reason="writes volume envelopes on several tracks at once",
@@ -551,7 +551,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=ALREADY_A_PROPOSAL,
         ),
         "EditSelectedRange": CommandSpec(
-            payload=p.EditSelectedRangePayload,
+            payload=payloads_pending_edits.EditSelectedRangePayload,
             handler=edits.edit_selected_range,
             guest=ReviewRole.COMMENTER,
             gui=GUI_SENT,
@@ -569,7 +569,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent_off=Propose("range"),
         ),
         "SuggestPendingEdit": CommandSpec(
-            payload=p.SuggestPendingEditPayload,
+            payload=payloads_pending_edits.SuggestPendingEditPayload,
             handler=markers.suggest_pending_edit,
             guest=ReviewRole.COMMENTER,
             editor_applies=False,
@@ -579,7 +579,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=ALREADY_A_PROPOSAL,
         ),
         "StageTimeRangeCut": CommandSpec(
-            payload=p.StageTimeRangeCutPayload,
+            payload=payloads_pending_edits.StageTimeRangeCutPayload,
             handler=edits.stage_time_range_cut,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -588,7 +588,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("review_required"),
         ),
         "StageTextMatchCut": CommandSpec(
-            payload=p.StageTextMatchCutPayload,
+            payload=payloads_pending_edits.StageTextMatchCutPayload,
             handler=edits.stage_text_match_cut,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -597,7 +597,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("review_required"),
         ),
         "StageUtteranceCut": CommandSpec(
-            payload=p.StageUtteranceCutPayload,
+            payload=payloads_pending_edits.StageUtteranceCutPayload,
             handler=edits.stage_utterance_cut,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -606,7 +606,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("review_required"),
         ),
         "StageWordsCut": CommandSpec(
-            payload=p.StageWordsCutPayload,
+            payload=payloads_pending_edits.StageWordsCutPayload,
             handler=edits.stage_words_cut,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -615,7 +615,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("review_required"),
         ),
         "SplitAtTime": CommandSpec(
-            payload=p.SplitAtTimePayload,
+            payload=payloads_timeline.SplitAtTimePayload,
             handler=edits.split_at_time,
             guest=ReviewRole.COMMENTER,
             family="structural",
@@ -623,10 +623,10 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("split_clip_tool"),
             cli=named(GENERIC_CLI),
             agent=Propose("structural"),
-            describe=describe_split_at_time,
+            describe=command_summary.describe_split_at_time,
         ),
         "DeleteClip": CommandSpec(
-            payload=p.DeleteClipPayload,
+            payload=payloads_timeline.DeleteClipPayload,
             handler=edits.delete_clip,
             guest=ReviewRole.COMMENTER,
             family="structural",
@@ -636,7 +636,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("structural"),
         ),
         "DuplicateSegment": CommandSpec(
-            payload=p.DuplicateSegmentPayload,
+            payload=payloads_timeline.DuplicateSegmentPayload,
             handler=edits.duplicate_segment,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -645,7 +645,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "MoveSegment": CommandSpec(
-            payload=p.MoveSegmentPayload,
+            payload=payloads_timeline.MoveSegmentPayload,
             handler=edits.move_segment,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -654,7 +654,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "InsertGap": CommandSpec(
-            payload=p.InsertGapPayload,
+            payload=payloads_timeline.InsertGapPayload,
             handler=edits.insert_gap,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -663,7 +663,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "InsertSegment": CommandSpec(
-            payload=p.InsertSegmentPayload,
+            payload=payloads_timeline.InsertSegmentPayload,
             handler=edits.insert_segment,
             generic_refusal=(
                 "it pins the segment version and has a dry-run preview that journals nothing; "
@@ -676,7 +676,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "UpdateSegment": CommandSpec(
-            payload=p.UpdateSegmentPayload,
+            payload=payloads_timeline.UpdateSegmentPayload,
             handler=edits.update_segment,
             generic_refusal="preview with segment_update_tool or podcast segment update, then pass its exact revision token",
             host_only_reason="reads the host's own segment library, like InsertSegment",
@@ -686,7 +686,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "FillRoomTone": CommandSpec(
-            payload=p.FillRoomTonePayload,
+            payload=payloads_timeline.FillRoomTonePayload,
             handler=edits.fill_room_tone,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -695,7 +695,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ApplyAutoEdits": CommandSpec(
-            payload=p.ApplyAutoEditsPayload,
+            payload=payloads_timeline.ApplyAutoEditsPayload,
             handler=edits.apply_auto_edits,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -704,7 +704,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ProposeTighten": CommandSpec(
-            payload=p.ProposeTightenPayload,
+            payload=payloads_timeline.ProposeTightenPayload,
             handler=edits.propose_tighten,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -717,7 +717,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             ),
         ),
         "ApplyEditPlan": CommandSpec(
-            payload=p.ApplyEditPlanPayload,
+            payload=payloads_timeline.ApplyEditPlanPayload,
             handler=edits.apply_edit_plan,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -726,7 +726,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=Propose("review_required"),
         ),
         "ShortenWordGaps": CommandSpec(
-            payload=p.ShortenWordGapsPayload,
+            payload=payloads_timeline.ShortenWordGapsPayload,
             handler=edits.shorten_word_gaps,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -735,7 +735,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "StripSilence": CommandSpec(
-            payload=p.StripSilencePayload,
+            payload=payloads_timeline.StripSilencePayload,
             handler=edits.strip_silence,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -744,7 +744,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "FadeJoins": CommandSpec(
-            payload=p.FadeJoinsPayload,
+            payload=payloads_timeline.FadeJoinsPayload,
             handler=edits.fade_joins,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -753,7 +753,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "CrossfadeJoins": CommandSpec(
-            payload=p.CrossfadeJoinsPayload,
+            payload=payloads_timeline.CrossfadeJoinsPayload,
             handler=edits.crossfade_joins,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -771,7 +771,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "MoveClips": CommandSpec(
-            payload=p.MoveClipsPayload,
+            payload=payloads_timeline.MoveClipsPayload,
             handler=edits.move_clips,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -780,7 +780,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "PasteSegment": CommandSpec(
-            payload=p.PasteSegmentPayload,
+            payload=payloads_timeline.PasteSegmentPayload,
             handler=edits.paste_segment,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -789,7 +789,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "CutRange": CommandSpec(
-            payload=p.CutRangePayload,
+            payload=payloads_timeline.CutRangePayload,
             handler=edits.cut_range,
             guest=ReviewRole.EDITOR,
             gui=NO_GUI_SENDER,
@@ -807,17 +807,17 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "RenameProject": CommandSpec(
-            payload=p.RenameProjectPayload,
+            payload=payloads_session.RenameProjectPayload,
             handler=episode.rename_project,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
             agent=HOLD,
-            describe=describe_rename_project,
+            describe=command_summary.describe_rename_project,
         ),
         "SetRecordSessionName": CommandSpec(
-            payload=p.SetRecordSessionNamePayload,
+            payload=payloads_session.SetRecordSessionNamePayload,
             handler=episode.set_record_session_name,
             host_only_reason="naming a record session edits who the host recorded with",
             gui=GUI_SENT,
@@ -826,7 +826,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "AcceptSessionSuggestion": CommandSpec(
-            payload=p.AcceptSessionSuggestionPayload,
+            payload=payloads_session.AcceptSessionSuggestionPayload,
             handler=session_suggestion.accept_session_suggestion,
             host_only_reason="placing a staged recording is the host's call",
             gui=GUI_SENT,
@@ -835,7 +835,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOST_DECIDES,
         ),
         "SkipSessionSuggestion": CommandSpec(
-            payload=p.SkipSessionSuggestionPayload,
+            payload=payloads_session.SkipSessionSuggestionPayload,
             handler=session_suggestion.skip_session_suggestion,
             host_only_reason="discarding a staged recording is the host's call",
             gui=GUI_SENT,
@@ -844,7 +844,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOST_DECIDES,
         ),
         "SelectSessionTake": CommandSpec(
-            payload=p.SelectSessionTakePayload,
+            payload=payloads_session.SelectSessionTakePayload,
             handler=session_suggestion.select_session_take,
             host_only_reason="choosing a staged recording's take is the host's call",
             gui=GUI_SENT,
@@ -853,7 +853,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "AddTrack": CommandSpec(
-            payload=p.AddTrackPayload,
+            payload=payloads_tracks.AddTrackPayload,
             handler=episode.add_track,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -871,7 +871,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTrackMedia": CommandSpec(
-            payload=p.SetTrackMediaPayload,
+            payload=payloads_tracks.SetTrackMediaPayload,
             handler=episode.set_track_media,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -885,7 +885,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTrackMeta": CommandSpec(
-            payload=p.SetTrackMetaPayload,
+            payload=payloads_tracks.SetTrackMetaPayload,
             handler=episode.set_track_meta,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -894,7 +894,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTrackFader": CommandSpec(
-            payload=p.SetTrackFaderPayload,
+            payload=payloads_tracks.SetTrackFaderPayload,
             handler=episode.set_track_volume,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -903,7 +903,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "SetTrackMute": CommandSpec(
-            payload=p.SetTrackMutePayload,
+            payload=payloads_tracks.SetTrackMutePayload,
             handler=episode.set_track_mute,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -912,7 +912,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "RemoveTrack": CommandSpec(
-            payload=p.RemoveTrackPayload,
+            payload=payloads_tracks.RemoveTrackPayload,
             handler=episode.remove_track,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
@@ -921,7 +921,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
         ),
         "ReorderTrack": CommandSpec(
-            payload=p.ReorderTrackPayload,
+            payload=payloads_tracks.ReorderTrackPayload,
             handler=episode.reorder_track,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,

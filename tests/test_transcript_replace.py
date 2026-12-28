@@ -551,7 +551,9 @@ def test_sync_only_zero_replaces_one_match(minimal_project):
 def test_sync_payload_only_must_be_a_strict_integer(only):
     from pydantic import ValidationError
 
-    from podcast_mcp.services.document_sync.payloads import ReplaceTranscriptMatchesPayload
+    from podcast_mcp.services.document_sync.payloads_transcript import (
+        ReplaceTranscriptMatchesPayload,
+    )
 
     fields = {"search": "Ada", "replacement": "Mira", "preview_token": "a" * 64}
     with pytest.raises(ValidationError):

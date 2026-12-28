@@ -2649,7 +2649,7 @@ def test_document_set_envelope_rejects_duplicate_baseline_ids():
 
 
 def test_document_set_envelope_caps_point_lists():
-    from podcast_mcp.services.document_sync.payloads import ENVELOPE_POINTS_MAX
+    from podcast_mcp.services.document_sync.payloads_tracks import ENVELOPE_POINTS_MAX
 
     too_many = [
         {"id": f"p{i}", "time": float(i), "value": 1.0} for i in range(ENVELOPE_POINTS_MAX + 1)

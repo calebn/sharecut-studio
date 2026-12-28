@@ -17,7 +17,7 @@ from podcast_mcp.services.document import EditService, HistoryService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync.handlers import edits as handlers
 from podcast_mcp.services.document_sync.host_submit import host_command_result
-from podcast_mcp.services.document_sync.payloads import ApplySuggestedActionsPayload
+from podcast_mcp.services.document_sync.payloads_pending_edits import ApplySuggestedActionsPayload
 from source_review_helpers import _cut, _project
 
 pytestmark = pytest.mark.refine_gate

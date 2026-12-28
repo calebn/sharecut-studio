@@ -10,7 +10,7 @@ from podcast_mcp.services.document_sync.capabilities import (
     EDIT_COMMANDS,
     SUGGEST_COMMANDS,
 )
-from podcast_mcp.services.document_sync.payloads import FillRoomTonePayload
+from podcast_mcp.services.document_sync.payloads_timeline import FillRoomTonePayload
 from podcast_mcp.util.coded_error import CodedValueError
 
 

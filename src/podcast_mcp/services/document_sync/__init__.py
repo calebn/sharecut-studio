@@ -97,17 +97,21 @@ if TYPE_CHECKING:
         submit_segment_update,
     )
     from podcast_mcp.services.document_sync.payloads import (
-        COMMENT_BODY_MAX,
-        DEFAULT_SHORTEN_GAP_SEC,
-        DEFAULT_STRIP_MIN_DURATION_SEC,
-        DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
         DocumentCommandBody,
-        TranscriptReplacementOptions,
-        WordTimingTargetPayload,
         document_command_from_body,
         document_command_json_schema,
         parse_document_command,
         validate_payload,
+    )
+    from podcast_mcp.services.document_sync.payloads_comments import COMMENT_BODY_MAX
+    from podcast_mcp.services.document_sync.payloads_timeline import (
+        DEFAULT_SHORTEN_GAP_SEC,
+        DEFAULT_STRIP_MIN_DURATION_SEC,
+        DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
+    )
+    from podcast_mcp.services.document_sync.payloads_transcript import (
+        TranscriptReplacementOptions,
+        WordTimingTargetPayload,
     )
     from podcast_mcp.services.document_sync.projection_delta import list_delta
     from podcast_mcp.services.document_sync.projection_types import (
@@ -354,10 +358,10 @@ _MODULE_BY_NAME = {
     "with_held_shown": "held_shown",
     "CLIENT_OUTDATED_CODE": "expected_file",
     "COMMANDS": "registry",
-    "COMMENT_BODY_MAX": "payloads",
-    "DEFAULT_SHORTEN_GAP_SEC": "payloads",
-    "DEFAULT_STRIP_MIN_DURATION_SEC": "payloads",
-    "DEFAULT_STRIP_OVER_VOICE_FLOOR_DB": "payloads",
+    "COMMENT_BODY_MAX": "payloads_comments",
+    "DEFAULT_SHORTEN_GAP_SEC": "payloads_timeline",
+    "DEFAULT_STRIP_MIN_DURATION_SEC": "payloads_timeline",
+    "DEFAULT_STRIP_OVER_VOICE_FLOOR_DB": "payloads_timeline",
     "ApplyAutoEditsResult": "edit_handler_results",
     "ApplyEditPlanResult": "edit_handler_results",
     "ApplyEditsWire": "edit_commands",
@@ -430,12 +434,12 @@ _MODULE_BY_NAME = {
     "SystemHistorySpec": "system_submit",
     "SystemWriteMode": "system_submit",
     "TimeRangeCutWire": "edit_commands",
-    "TranscriptReplacementOptions": "payloads",
+    "TranscriptReplacementOptions": "payloads_transcript",
     "UpdatePendingEditWire": "edit_commands",
     "UtteranceCutWire": "edit_commands",
     "VIEW_PROJECTION_QUERY_DESCRIPTION": "projection_types",
     "ViewProjection": "projection_types",
-    "WordTimingTargetPayload": "payloads",
+    "WordTimingTargetPayload": "payloads_transcript",
     "WordsCutWire": "edit_commands",
     "after_agent_mutation": "service",
     "agent_review_changed": "agent_review_notice",

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from podcast_mcp.services.document_sync import payloads as p
+from podcast_mcp.services.document_sync import payloads_comments
 from podcast_mcp.services.document_sync.command_spec import (
     GENERIC_CLI,
     GENERIC_MCP,
@@ -16,7 +16,7 @@ from podcast_mcp.services.document_sync.handlers import comments
 
 COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
     "AddComment": CommandSpec(
-        payload=p.AddCommentPayload,
+        payload=payloads_comments.AddCommentPayload,
         handler=comments.add_comment,
         family="comments",
         gui=GUI_SENT,
@@ -26,7 +26,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         guest_capability="comment",
     ),
     "UpdateComment": CommandSpec(
-        payload=p.UpdateCommentPayload,
+        payload=payloads_comments.UpdateCommentPayload,
         handler=comments.update_comment,
         family="comments",
         gui=GUI_SENT,
@@ -35,7 +35,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=OWN_COMMENT,
     ),
     "ResolveComment": CommandSpec(
-        payload=p.ResolveCommentPayload,
+        payload=payloads_comments.ResolveCommentPayload,
         handler=comments.resolve_comment,
         family="comments",
         gui=GUI_SENT,
@@ -44,7 +44,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=HOLD,
     ),
     "DeleteComment": CommandSpec(
-        payload=p.DeleteCommentPayload,
+        payload=payloads_comments.DeleteCommentPayload,
         handler=comments.delete_comment,
         family="comments",
         gui=GUI_SENT,
@@ -53,7 +53,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=OWN_COMMENT,
     ),
     "AddReply": CommandSpec(
-        payload=p.AddReplyPayload,
+        payload=payloads_comments.AddReplyPayload,
         handler=comments.add_reply,
         family="comments",
         gui=GUI_SENT,
@@ -63,7 +63,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         guest_capability="reply",
     ),
     "SetActionDone": CommandSpec(
-        payload=p.SetActionDonePayload,
+        payload=payloads_comments.SetActionDonePayload,
         handler=comments.set_action_done,
         family="comments",
         gui=GUI_SENT,
@@ -73,7 +73,7 @@ COMMENT_COMMAND_SPECS: dict[str, CommandSpec] = {
         guest_capability="action",
     ),
     "AddAction": CommandSpec(
-        payload=p.AddActionPayload,
+        payload=payloads_comments.AddActionPayload,
         handler=comments.add_action,
         family="comments",
         gui=NO_GUI_SENDER,

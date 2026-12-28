@@ -195,7 +195,7 @@ def test_recommendation_list_is_bounded():
     import pytest
     from pydantic import ValidationError
 
-    from podcast_mcp.services.document_sync.payloads import (
+    from podcast_mcp.services.document_sync.payloads_clips import (
         FADE_RECOMMENDATIONS_MAX,
         ApplyFadeRecommendationListPayload,
     )

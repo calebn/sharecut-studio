@@ -30,7 +30,7 @@ from podcast_mcp.services.document.boundary import (
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
-from podcast_mcp.services.document_sync.payloads import (
+from podcast_mcp.services.document_sync.payloads_clips import (
     RollClipJoinPayload,
     TrimClipEdgePayload,
 )

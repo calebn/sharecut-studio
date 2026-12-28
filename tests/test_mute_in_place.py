@@ -1324,7 +1324,7 @@ def test_edit_impact_and_invalidation_reason_for_mute(tmp_path, sample_wav):
 def test_clip_mute_region_and_suggest_payload_reject_invalid():
     from pydantic import ValidationError
 
-    from podcast_mcp.services.document_sync.payloads import SuggestPendingEditPayload
+    from podcast_mcp.services.document_sync.payloads_pending_edits import SuggestPendingEditPayload
 
     with pytest.raises(ValidationError):
         ClipMuteRegion(start_s=1.0, end_s=0.5)

@@ -27,7 +27,7 @@ from podcast_mcp.services.document import HistoryService, TranscriptService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService, ViewProjection
 from podcast_mcp.services.document_sync.handlers import edits as handlers
 from podcast_mcp.services.document_sync.host_submit import host_command_result
-from podcast_mcp.services.document_sync.payloads import ApproveEditsPayload
+from podcast_mcp.services.document_sync.payloads_pending_edits import ApproveEditsPayload
 from source_review_helpers import _cut, _project
 from transcript_word_helpers import seated
 

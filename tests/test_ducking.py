@@ -58,7 +58,8 @@ from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_command_result
 from podcast_mcp.services.document_sync.ducking import plan_ducking, select_targets
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
-from podcast_mcp.services.document_sync.payloads import ENVELOPE_POINTS_MAX, validate_payload
+from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.services.document_sync.payloads_tracks import ENVELOPE_POINTS_MAX
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.coded_error import CodedValueError
 from test_segments_insert import _insert, _save
