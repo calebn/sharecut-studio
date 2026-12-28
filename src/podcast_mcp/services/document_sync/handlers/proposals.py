@@ -11,7 +11,19 @@ from podcast_mcp.project.history.held_words import with_phrases_placed
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.services.media import TranscriptPrecorrectService
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+
+
+def _with_saved_vocabulary(
+    ws: ProjectWorkspace, command_type: str, payload: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """Pin the lists a vocabulary change replaces: a hand edit leaves the revision as it was."""
+    if command_type != "SetTranscriptVocabulary":
+        return payload
+    terms, guest_names = TranscriptPrecorrectService(ws).saved_lists()
+    pins = {"base_terms": terms, "base_guest_names": guest_names}
+    return {**payload, **{k: v for k, v in pins.items() if payload.get(k) is None}}
 
 
 def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
@@ -24,9 +36,10 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
         )
     command_type = str(p["command_type"])
     # A phrase can be said more than once: the host sees which one is meant.
-    held = with_phrases_placed(
+    placed = with_phrases_placed(
         ws.project, command_type, validate_payload(command_type, p.get("payload"))
     )
+    held = _with_saved_vocabulary(ws, command_type, placed)
     spec = COMMANDS[command_type]
     summary = spec.describe(held)
 

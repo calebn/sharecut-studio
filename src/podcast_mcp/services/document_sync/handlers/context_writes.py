@@ -61,7 +61,11 @@ def set_transcript_vocabulary(ws: ProjectWorkspace, p: dict[str, Any]) -> Mappin
     def run() -> Mapping[str, Any]:
         try:
             view = TranscriptPrecorrectService(ws).set_vocabulary(
-                terms=p["terms"], guest_names=p["guest_names"], base_revision=p["base_revision"]
+                terms=p["terms"],
+                guest_names=p["guest_names"],
+                base_revision=p["base_revision"],
+                base_terms=p.get("base_terms"),
+                base_guest_names=p.get("base_guest_names"),
             )
             return {**view, "unchanged": True} if view["revision"] == p["base_revision"] else view
         except VocabularyConflictError as exc:

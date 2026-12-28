@@ -34,7 +34,7 @@ Order: `transcribe_tracks` → **`align_tracks`** → **`require_align_accept`**
 
 ### Gate (interactive / MCP)
 
-The `done` and `waive` commands are the host's; an agent uses `align_done_tool` / `align_waive_tool`.
+An agent uses `align_done_tool` / `align_waive_tool`; the `done` and `waive` commands from your terminal wait for the host the same way.
 
 | Command / tool | Purpose |
 |----------------|---------|

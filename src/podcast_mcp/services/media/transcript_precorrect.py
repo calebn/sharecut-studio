@@ -72,6 +72,8 @@ class VocabularyPlan:
     terms: list[str]
     guest_names: list[str]
     base_revision: str | None
+    base_terms: list[str]
+    base_guest_names: list[str]
     #: Other settings the same update would change. The vocabulary command cannot carry them.
     beyond_vocabulary: tuple[str, ...]
 
@@ -163,6 +165,8 @@ class TranscriptPrecorrectService:
             terms=merged.terms,
             guest_names=merged.guest_names,
             base_revision=current.vocabulary_revision,
+            base_terms=_as_text(current.terms),
+            base_guest_names=_as_text(current.guest_names),
             beyond_vocabulary=tuple(
                 f.name
                 for f in fields(TranscriptContext)
@@ -170,6 +174,11 @@ class TranscriptPrecorrectService:
                 and getattr(merged, f.name) != getattr(current, f.name)
             ),
         )
+
+    def saved_lists(self) -> tuple[list[str], list[str]]:
+        """The saved terms and guest names, which a hand edit changes without a new revision."""
+        current = self.load_context()
+        return _as_text(current.terms), _as_text(current.guest_names)
 
     def get_vocabulary(self) -> TranscriptVocabularyView:
         return _vocabulary_response(
@@ -224,15 +233,26 @@ class TranscriptPrecorrectService:
         terms: list[str],
         guest_names: list[str],
         base_revision: str | None,
+        base_terms: list[str] | None = None,
+        base_guest_names: list[str] | None = None,
     ) -> TranscriptVocabularyView:
         """Save terms and guest names.
 
         Raises ValueError for invalid or prompt-overflowing vocabulary,
-        VocabularyConflictError when ``base_revision`` is stale, and TranscriptContextBusyError
-        when the lock is busy.
+        VocabularyConflictError when ``base_revision`` or a given base list is not what is
+        saved, and TranscriptContextBusyError when the lock is busy.
         """
         with self._context_lock():
             ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
+            for base, saved in (
+                (base_terms, current.terms),
+                (base_guest_names, current.guest_names),
+            ):
+                if base is not None and base != _as_text(saved):
+                    raise VocabularyConflictError(
+                        "The terms or guest names changed after this was asked for. "
+                        "Reject it and ask again"
+                    )
             if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
                 self._save_context_locked(ctx, current)
         return self.get_vocabulary()
@@ -251,9 +271,12 @@ class TranscriptPrecorrectService:
     def _staged_vocabulary(
         self, terms: list[str], guest_names: list[str], base_revision: str | None
     ) -> tuple[TranscriptContext, TranscriptContext]:
-        cleaned_terms = _clean_vocabulary(terms)
-        cleaned_names = _clean_vocabulary(guest_names)
         current = self.load_context()
+        # A list left as saved is not judged, as in ``update_context``.
+        cleaned_terms = terms if terms == current.terms else _clean_vocabulary(terms)
+        cleaned_names = (
+            guest_names if guest_names == current.guest_names else _clean_vocabulary(guest_names)
+        )
         if base_revision != current.vocabulary_revision:
             raise VocabularyConflictError(
                 "Vocabulary changed in another window; reload it before saving"
@@ -352,6 +375,10 @@ def _merged_context(
         if merged.get(key) != getattr(current, key):
             merged[key] = _clean_vocabulary([str(v) for v in merged.get(key) or []])
     return context_from_dict(merged)
+
+
+def _as_text(values: list[Any]) -> list[str]:
+    return [str(value) for value in values]
 
 
 def _clean_vocabulary(values: list[str]) -> list[str]:

@@ -104,7 +104,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 1. One `apply_transcript_cleanup_tool` per track per approved batch
 2. Once the corrections have applied (the host approved them, or no `status: pending_host_approval` came back), `search_transcript_tool` for old garbled strings — zero hits
 3. Spot-check the combined transcript with `get_transcript(combined=true)`
-4. **`transcript_refine_done_tool`** with a short notes summary
+4. **`transcript_refine_done_tool`** with a short notes summary and, as `expected_fingerprint`, the status `fingerprint` read after your last fix and before your final read-through. Without it, an edit the host made after you read is marked checked unread
 
 ## Common patterns (Shot of Truth–style)
 
@@ -120,7 +120,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 | Word with `snapped_from` (start moved by `align_tracks` onto its track's opening, #1059) | A gate opened partway into it, so its start is only on another mic; see the `Align tracks` comment there. A word that is whole but plays late on its own track is never moved. Re-timing it by hand (`set_word_timing_tool`) keeps your start: later `align_tracks` runs leave a word you timed alone, and correcting its text or phrase (`correct_transcript_phrase_tool`, find-replace) keeps both your timing and a snap |
 | Word with `overlong` (queued as `anomalous_word_duration`, #979) | Its span holds more of the speaker's voice than one token can; listen across it and transcribe the missing words |
 
-Add show-wide entries to `show_glossary.yaml`. For one mishearing you just fixed, call `suggest_glossary_entry_tool`, ask the person, then `add_glossary_entry_tool`. By default the host approves the add first: the reply is `pending_host_approval` with no entry id, so list the entries after approval instead of reading an id from the reply. With `--profile transcript` only `add_glossary_entry_tool` is loaded. Ask the person first; it refuses the same pairs `suggest` would. Use the `full` profile for the rest; `podcast transcript glossary suggest|list` are read-only, and `add|remove` are the host's and are refused from your terminal by default.
+Add show-wide entries to `show_glossary.yaml`. For one mishearing you just fixed, call `suggest_glossary_entry_tool`, ask the person, then `add_glossary_entry_tool`. By default the host approves the add first: the reply is `pending_host_approval` with no entry id, so list the entries after approval instead of reading an id from the reply. With `--profile transcript` only `add_glossary_entry_tool` is loaded. Ask the person first; it refuses the same pairs `suggest` would. Use the `full` profile for the rest; `podcast transcript glossary suggest|list` are read-only, and `add|remove` from your terminal wait for the host by default, as the tools do.
 
 ## Pair with
 

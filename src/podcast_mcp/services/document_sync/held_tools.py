@@ -42,6 +42,8 @@ def submit_vocabulary(
     terms: list[str],
     guest_names: list[str],
     base_revision: str | None,
+    base_terms: list[str] | None = None,
+    base_guest_names: list[str] | None = None,
 ) -> Mapping[str, Any]:
     service = TranscriptPrecorrectService(ws)
     if not service.check_vocabulary(
@@ -51,7 +53,13 @@ def submit_vocabulary(
     return submit_host_command_result(
         ws.path,
         "SetTranscriptVocabulary",
-        {"terms": terms, "guest_names": guest_names, "base_revision": base_revision},
+        {
+            "terms": terms,
+            "guest_names": guest_names,
+            "base_revision": base_revision,
+            "base_terms": base_terms,
+            "base_guest_names": base_guest_names,
+        },
     )
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from filelock import Timeout
 from mcp.client import Client
 from mcp.types import Implementation
@@ -239,6 +240,89 @@ async def test_a_vocabulary_change_after_the_hold_keeps_the_item_pending(
     assert [h["code"] for h in result["held"]] == ["vocabulary_conflict"]
     assert _pending(svc) == [item_id]
     assert _bytes(svc) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("generic", [False, True])
+@pytest.mark.parametrize("revised", [False, True])
+@pytest.mark.parametrize("edited", ["terms", "guest_names"])
+async def test_a_hand_edit_after_the_hold_is_kept_and_the_item_stays_pending(
+    svc: DocumentSyncService, edited: str, revised: bool, generic: bool
+) -> None:
+    if revised:
+        host(svc, "SetTranscriptVocabulary", terms=["A"], guest_names=["Bo"], base_revision=None)
+    else:
+        _sidecar(svc).write_text("terms: [A]\nguest_names: [Bo]\n", encoding="utf-8")
+    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
+    asked = {
+        "terms": ["A", "Zed"],
+        "guest_names": ["Bo"],
+        "base_revision": saved.get("vocabulary_revision"),
+    }
+    if generic:
+        item_id = await _hold_generic(svc, "SetTranscriptVocabulary", **asked)
+    else:
+        (item_id,) = (await _call(svc, "set_transcript_vocabulary_tool", **asked))["proposal_ids"]
+        svc.ws.reload()
+    saved[edited].append("Typed by the host")
+    _sidecar(svc).write_text(yaml.safe_dump(saved), encoding="utf-8")
+    before = _bytes(svc)
+    result = _approve(svc, [item_id])
+    assert [h["code"] for h in result["held"]] == ["vocabulary_conflict"]
+    assert _pending(svc) == [item_id]
+    assert _bytes(svc) == before
+
+
+@pytest.mark.asyncio
+async def test_an_item_held_before_the_lists_were_pinned_still_applies(
+    svc: DocumentSyncService,
+) -> None:
+    item_id = await _hold_generic(
+        svc, "SetTranscriptVocabulary", terms=["Zed"], guest_names=[], base_revision=None
+    )
+    project = load_project(Path(svc.ws.path))
+    (item,) = [e for e in project.edit_decisions if e.id == item_id]
+    assert item.command_proposal is not None
+    unpinned = {"terms": ["Zed"], "guest_names": [], "base_revision": None}
+    item.command_proposal = item.command_proposal.model_copy(update={"payload": unpinned})
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    svc.ws.reload()
+    assert _approve(svc, [item_id])["approved_ids"] == [item_id]
+    assert "Zed" in _sidecar(svc).read_text("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_an_old_term_over_the_limit_does_not_refuse_a_new_guest_name(
+    svc: DocumentSyncService,
+) -> None:
+    long = "x" * 120
+    _sidecar(svc).write_text(f"terms: [{long}]\n", encoding="utf-8")
+    asked = {"terms": [long], "guest_names": ["Ana"], "base_revision": None}
+    (item_id,) = (await _call(svc, "set_transcript_vocabulary_tool", **asked))["proposal_ids"]
+    svc.ws.reload()
+    assert _approve(svc, [item_id])["approved_ids"] == [item_id]
+    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
+    assert (saved["terms"], saved["guest_names"]) == ([long], ["Ana"])
+
+
+@pytest.mark.parametrize(
+    ("terms", "names", "text"),
+    [
+        (["A", "B", "Zed"], ["Bo"], "add 1 term (Zed)"),
+        (["B"], ["Bo", "Cy"], "remove 1 term (A); add 1 guest name (Cy)"),
+        (["Y", "Z"], [], "remove 2 terms (A, B); remove 1 guest name (Bo); add 2 terms (Y, Z)"),
+        (["B", "A"], ["Bo"], "same terms and guest names, in a new order or spacing"),
+    ],
+)
+def test_a_held_vocabulary_names_what_it_adds_and_removes(
+    terms: list[str], names: list[str], text: str
+) -> None:
+    pinned = {"base_revision": None, "base_terms": ["A", " B "], "base_guest_names": ["Bo"]}
+    summary = COMMANDS["SetTranscriptVocabulary"].describe(
+        {"terms": terms, "guest_names": names, **pinned}
+    )
+    assert summary.text == f"Change the transcript vocabulary: {text}"
 
 
 @pytest.mark.asyncio

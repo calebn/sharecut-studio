@@ -721,6 +721,23 @@ def test_a_context_update_beyond_the_vocabulary_is_refused_whole(
 
 
 @pytest.mark.usefixtures("agent")
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ("set-speaker-count --speakers 0", "must be 1 to 64"),
+        ("set-speaker-count --speakers 65", "must be 1 to 64"),
+        ("move-lane-span --from-lane a --to-lane b --start -1 --end 2", "must be 0 or more"),
+    ],
+)
+def test_a_speaker_number_out_of_range_is_refused_in_plain_words(
+    project: Path, args: str, said: str
+) -> None:
+    ran = RUN.invoke(app, ["speaker", *args.split(), "--project", str(project)])
+    assert ran.exit_code == 2 and said in ran.output
+    assert not [e for e in load_project(project).edit_decisions if e.command_proposal]
+
+
+@pytest.mark.usefixtures("agent")
 def test_the_shown_context_with_one_more_term_waits(project: Path, tmp_path: Path) -> None:
     where = ["--project", str(project)]
     shown = json.loads(RUN.invoke(app, ["transcript", "context", "show", *where]).stdout)

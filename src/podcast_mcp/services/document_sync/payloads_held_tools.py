@@ -63,6 +63,14 @@ class SetTranscriptVocabularyPayload(BaseModel):
         max_length=64,
         description="The vocabulary revision the caller read; null only when that read had none.",
     )
+    base_terms: list[str] | None = Field(
+        default=None,
+        description="The saved terms when this was held; filled in if left out. Approval refuses others.",
+    )
+    base_guest_names: list[str] | None = Field(
+        default=None,
+        description="The saved guest names when this was held; filled in if left out.",
+    )
 
 
 class SetTranscriptVocabularyCommand(DocumentCommandEnvelope):
