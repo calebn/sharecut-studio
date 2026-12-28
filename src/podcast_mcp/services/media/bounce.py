@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.edits.range_target import resolve_range, selected_ranges
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.mix import logged_headroom_trim_db
+from podcast_mcp.engines.play_audit import mix_gains
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import specs_from_extensions, write_audio_formats
 from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
@@ -22,9 +26,12 @@ from podcast_mcp.services.media.range_audio import append_range_gap
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
-from podcast_mcp.util.project_state import snapshot_project
+from podcast_mcp.util.project_state import RenderBusyError, snapshot_project
 from podcast_mcp.util.tracks import tracks_with_audio
+
+log = logging.getLogger(__name__)
 
 BOUNCE_CANCELLED = "Bounce cancelled"
 
@@ -103,6 +110,64 @@ def _render_private_stems(
     return [rendered[t.id] for t in tracks if t.id in rendered]
 
 
+def _episode_trim_db(ws: ProjectWorkspace, tracks: list[Track]) -> float:
+    """The trim the episode's mix gets, or 0 for a bounce of all it plays, which needs its own."""
+    from podcast_mcp.services.document import PlayService
+
+    if {track.id for track in tracks} == set(mix_gains(ws.project)):
+        return 0.0
+    try:
+        return PlayService(ws).mix_trim_db()
+    except (CalledProcessError, OSError, RenderBusyError, ValueError):
+        # Another track that can't be rendered now must not stop this bounce.
+        log.warning("bounce at its own level: the episode's was not measured", exc_info=True)
+        return 0.0
+
+
+def _mix_bounce(
+    episode_trim_db: float,
+    mix_inputs: list[tuple[Path, float]],
+    mixed: Path,
+    defaults: EffectiveConfig,
+    eng: FFmpegEngine,
+) -> None:
+    """Mix the stems at the trim the episode's mix gets, or lower where they would clip.
+
+    A trim of its own per bounce would change how loud the tracks are beside each other when
+    they are bounced one at a time.
+    """
+    ceiling = mix_peak_ceiling_db(defaults)
+    peak = eng.mix_peak_db(mix_inputs, ceiling)
+    trim = min(logged_headroom_trim_db(peak, ceiling), episode_trim_db)
+    safety = ceiling if peak is None else None
+    eng.mix_tracks(mix_inputs, mixed, trim_db=trim, safety_ceiling_db=safety)
+
+
+def _fill_to(eng: FFmpegEngine, mixed: Path, end_sec: float, scratch: Path) -> None:
+    """Silence after the last clip up to ``end_sec``, so a range is as long as it was asked."""
+    if eng.probe(mixed).require_duration_sec() < end_sec - 1e-3:
+        filled = eng.pad_end_silence(mixed, scratch / "filled.wav", end_sec)
+        filled.replace(mixed)
+
+
+def _claim_stem(out_dir: Path, stem: str) -> tuple[str, Path]:
+    """``stem``, numbered when a bounce of the same second has it, and its scratch folder.
+
+    Making the folder is the claim, so two bounces at once never share one.
+    """
+    for number in count(1):
+        name = stem if number == 1 else f"{stem}-{number}"
+        scratch = out_dir / f".{name}.stems"
+        if any(path.stem == name for path in out_dir.iterdir()):
+            continue
+        try:
+            scratch.mkdir()
+        except FileExistsError:
+            continue
+        return name, scratch
+    raise AssertionError("count() never ends")
+
+
 class BounceService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
@@ -163,12 +228,11 @@ class BounceService:
                 stamp,
             ]
         )
-        stem_dir = out_dir / f".{stem_label}.stems"
-        mixed = out_dir / f".{stem_label}.mix.wav"
-        trimmed: Path | None = None
-
         defaults = self.ws.effective_config()
         eng = ffmpeg()
+        stem_label, stem_dir = _claim_stem(out_dir, stem_label)
+        mixed = out_dir / f".{stem_label}.mix.wav"
+        trimmed: Path | None = None
         formats = list(req.formats or ["wav"])
         with resolve_progress_task(
             "bounce",
@@ -196,12 +260,13 @@ class BounceService:
                 raise_if_cancel_requested(cancel_check, BOUNCE_CANCELLED)
 
                 prog.set_phase("mix", "Mixing bounce…")
-                eng.mix_tracks(mix_inputs, mixed, peak_ceiling_db=mix_peak_ceiling_db(defaults))
+                _mix_bounce(_episode_trim_db(self.ws, tracks), mix_inputs, mixed, defaults, eng)
                 prog.advance(1, message="Mix ready")
                 raise_if_cancel_requested(cancel_check, BOUNCE_CANCELLED)
                 source = mixed
                 if req.exact_range is not None:
                     prog.set_phase("trim", "Preparing selected intervals…")
+                    _fill_to(eng, mixed, max(i.end for i in req.exact_range.intervals), stem_dir)
                     parts: list[Path] = []
                     for index, interval in enumerate(req.exact_range.intervals):
                         raise_if_cancel_requested(cancel_check, BOUNCE_CANCELLED)
@@ -215,11 +280,14 @@ class BounceService:
                 else:
                     start = float(req.start_s) if req.start_s is not None else 0.0
                     mixed_dur = eng.probe(mixed).require_duration_sec()
-                    if req.end_s is not None:
-                        end = float(req.end_s)
+                    extent = float(timeline_duration_sec(project) or 0.0) or mixed_dur
+                    if req.end_s is not None or start >= mixed_dur:
+                        asked = extent if req.end_s is None else float(req.end_s)
+                        end = min(asked, max(extent, mixed_dur))
+                        _fill_to(eng, mixed, end, stem_dir)
+                        mixed_dur = max(mixed_dur, end)
                     else:
-                        extent = float(timeline_duration_sec(project) or 0.0)
-                        end = min(extent, mixed_dur) if extent > 0 else mixed_dur
+                        end = min(extent, mixed_dur)
                     needs_trim = start > 1e-3 or end < mixed_dur - 1e-3
                     if needs_trim:
                         if end <= start:

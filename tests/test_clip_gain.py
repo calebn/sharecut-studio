@@ -139,9 +139,9 @@ def _hash_project(tmp_path: Path, **clip_extra) -> EpisodeProject:
 
 def test_zero_gain_leaves_the_render_hash_byte_identical(tmp_path: Path) -> None:
     project = _hash_project(tmp_path)
-    assert track_render_hash(project, "host", defaults=DEFAULTS) == "8deae3cc1fd8fbe9"
-    assert track_render_hash(project, "guest", defaults=DEFAULTS) == "6c4345720a265680"
-    assert audio_state_fingerprint(project, defaults=DEFAULTS) == "e247833e374ac1c0"
+    assert track_render_hash(project, "host", defaults=DEFAULTS) == "567adef02d6f62bf"
+    assert track_render_hash(project, "guest", defaults=DEFAULTS) == "353b47e47fa43776"
+    assert audio_state_fingerprint(project, defaults=DEFAULTS) == "d1eab3120cb5f11d"
 
 
 def test_nonzero_gain_changes_only_its_own_tracks_hash_and_the_fingerprint(

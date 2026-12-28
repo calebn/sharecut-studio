@@ -85,8 +85,12 @@ class FFmpegSelf(Protocol):
         cancel_check: Callable[[], bool] | None = None,
     ) -> Path: ...
 
-    @staticmethod
+    def _audio_format(self, path: Path) -> tuple[int, int] | None: ...
+
+    def _shared_format(self, paths: list[Path]) -> list[str]: ...
+
     def _sum_graph(
+        self,
         track_wavs: list[tuple[Path, float]],
         tail: str | None,
         scratch: ExitStack,

@@ -58,7 +58,7 @@ from podcast_mcp.util.process import run
 from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_workspace
 from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
-RENDER_SEMANTICS_REV = 30
+RENDER_SEMANTICS_REV = 31
 WINDOW_RENDER_SEMANTICS_REV = 4
 _MAX_GRID_RATE = 192_000
 
