@@ -46,4 +46,4 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631, #5695) runs automati
 - **Two-pass pipeline order:** Pass 1 runs purely from aligned waveforms (zero transcript dependency) before `extract_room_tone_beds`, `fill_gate_holes`, and pass-1 reconciliation; Pass 2 runs once reconciled transcripts and extracted room-tone beds exist right before `clean_audio`, `compress_tracks`, and `balance_tracks` so downstream dynamics never amplify bleed. Clean tracks with no measurable bleed path stay untouched (`track.debleed = None`).
 - **Non-destructive & undoable:** untouched raw files in `raw/` are never modified; `debleed_tracks` writes hash-addressed `artifacts/debleed/<track_id>_<hash>.wav`, snapshots `Track.debleed`, and records a `RestoreDebleed` inverse in `editorial.edit_log`.
 
-See [docs/audio-engineering.md](../../../docs/audio-engineering.md#decision-pre-compression-hybrid-acoustic-de-bleed).
+See [docs/audio-engineering.md](../../../docs/audio-engineering.md#decision-pre-compression-hybrid-de-bleed-replaces-transcript-coupled-acoustic-bleed-gates).

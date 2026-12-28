@@ -55,7 +55,7 @@ A merged save uses `LOCKED_CALL` while holding the commit lock
 through capture and rollback. Pipeline progress alone does not create an undo
 snapshot; `render_last_completed_step` remains stored and restorable.
 
-See [docs/contributing.md](../../docs/contributing.md#history), [docs/history.md](../../docs/history.md), [.agents/INSTRUCTIONS.md](../INSTRUCTIONS.md).
+See [docs/contributing.md](../../docs/contributing.md#history-non-destructive-undoable-state), [docs/history.md](../../docs/history.md), [.agents/INSTRUCTIONS.md](../INSTRUCTIONS.md).
 
 ## Tests as you go
 
@@ -88,7 +88,7 @@ Sharecut Studio chrome uses theme tokens, rem, and named `@container` queries �
 
 The map of which docs change with which code is [AGENTS.md § Docs in sync](../../AGENTS.md#docs-in-sync), generated from [`contracts/docs-sync.json`](../../contracts/docs-sync.json) and checked on every PR (`make docs-sync` locally). The bullets below are policy, not a second copy of the map.
 
-- Land work on a **feature branch** and open a PR to the base branch in `config/branches.json` (`develop`); do not commit or push directly to `main` by default (see [git-workflow.md](git-workflow.md), [docs/contributing.md § Git workflow](../../docs/contributing.md#git-workflow)).
+- Land work on a **feature branch** and open a PR to the base branch in `config/branches.json` (`develop`); do not commit or push directly to `main` by default (see [git-workflow.md](../skills/sharecut-poteto/references/git-workflow.md), [docs/contributing.md § Git workflow](../../docs/contributing.md#git-workflow)).
 - Update `README.md`, `docs/architecture.md`, and feature docs (`docs/nl-editing.md`, `docs/inaudible-cuts.md`, `docs/social-clips.md`, `docs/timeline-comments.md`, etc.) in the **same PR/change** as code that makes them wrong.
 - **Sharecut Studio shell / mobile IA / episode schema / share-or-session behavior visible to UX** → also update the [UX Pages pack](../../ux/README.md) (`ux/pages/`, demo fixture / screens when the visible UI changed). The `ux-pack` gate rule in [`contracts/docs-sync.json`](../../contracts/docs-sync.json) checks the subset of paths it lists; the `docs-sync` pre-commit hook only warns, `make docs-sync` (run before opening a PR) and CI's PR-diff gate enforce it. Agents must not waive it (`Docs-Sync-Waive: ux-pack <reason>` commit trailer) without a real reason.
 - New MCP tools or CLI commands → document in README or the relevant `docs/*.md` and `.agents/skills/` if agents use them. Timeline comments must stay available via MCP + skill **podcast-timeline-comments**, not GUI-only.

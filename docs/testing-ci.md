@@ -945,7 +945,7 @@ and Linux cannot typecheck; installer creation remains in the reusable release
 workflow. A `pinned-media-windows` job runs `tests/test_pinned_media.py` on `windows-latest` with Python 3.11 and 3.12 so the Windows fallback of pinned media reads is tested on NTFS at the `requires-python` floor and the sidecar's version, not only simulated. A `debleed-kernels` job builds the compiled de-bleed kernel with `PODCAST_BUILD_KERNELS=1` on Linux (22.04 and 24.04), both macOS architectures and Windows, fails unless that kernel is the one in use, and compares its bytes with numpy. A `project-commit-lock-windows` job runs `tests/test_project_commit_lock.py`, `tests/test_history.py`, and `tests/test_review_versions.py` on `windows-latest` with Python 3.12 (acquiring the catalog-pinned prebuilt FFmpeg pair first, since `tests/conftest.py::sample_wav` skips without it) so the cross-process commit lock and every review-publication test that does not stage media runs on real Windows; `requires_safe_cleanup` / `requires_safe_failed_cleanup` (`tests/review_platform.py`) skip the staging/quarantine paths that publication does not support there (see `docs/persistence.md`'s Inventory row for review publication).
 
 Native PR selection uses the eight families documented in
-[Native workload selection](testing.md#native-workload-selection). Desktop and
+[Native workload selection](#native-workload-selection). Desktop and
 registry workflows run their standard jobs on dispatch, which promotion uses each night.
 The desktop dispatch option `packaged-cli` builds unsigned macOS and Windows installers.
 Separate native runners download those artifacts and run the

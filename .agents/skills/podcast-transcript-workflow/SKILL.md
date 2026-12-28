@@ -10,7 +10,7 @@ description: >-
 
 # Transcript workflow (hub)
 
-Read **[docs/transcript-workflow.md](../../docs/transcript-workflow.md)** for the full operator guide.
+Read **[docs/transcript-workflow.md](../../../docs/transcript-workflow.md)** for the full operator guide.
 
 ## Four layers (in order)
 
@@ -36,7 +36,7 @@ Do **not** run focus, tighten, or narrative cuts until refine status is **done**
 ## What reconcile does / does not
 
 - **Does:** Hide bleed/inaudible words from the combined transcript (metadata only; audio unchanged). Identical overlap dupes on a measured bleed pair → `text_match_count == 0` there after reconcile; the source mic wins by lag, identical words at another spacing both stay, and pairs with no measured path are never text-matched (#774).
-- **Silence hallucinations:** ASR uses VAD; words under their own track's voice floor (or over digital silence) carry `suspect_hallucination`, judged against the track's own levels so the flags do not move with recording level (with the forced aligner, on by default once downloaded, also words it places with no acoustic evidence, i.e. `alignment_score` below `transcribe.forced_alignment.min_word_score` **and** the word's own track quiet over the span or another dialogue lane louder there; a low score alone never flags, #780). Peer evidence follows the lane clip's selected `source_id` and offset. A missing selected source is unknown evidence. A low score alone never flags; see [the transcript workflow guide](../../docs/transcript-workflow.md) for the evidence and cache rules. The flag does not filter audio. Find flagged words in `transcript_refine_brief_tool` (`suspect_hallucination_open_words` / `suspect_hallucination_sample`) or Studio Annotate, and suppress real hallucinations with `set_word_suppressed_tool`.
+- **Silence hallucinations:** ASR uses VAD; words under their own track's voice floor (or over digital silence) carry `suspect_hallucination`, judged against the track's own levels so the flags do not move with recording level (with the forced aligner, on by default once downloaded, also words it places with no acoustic evidence, i.e. `alignment_score` below `transcribe.forced_alignment.min_word_score` **and** the word's own track quiet over the span or another dialogue lane louder there; a low score alone never flags, #780). Peer evidence follows the lane clip's selected `source_id` and offset. A missing selected source is unknown evidence. A low score alone never flags; see [the transcript workflow guide](../../../docs/transcript-workflow.md) for the evidence and cache rules. The flag does not filter audio. Find flagged words in `transcript_refine_brief_tool` (`suspect_hallucination_open_words` / `suspect_hallucination_sample`) or Studio Annotate, and suppress real hallucinations with `set_word_suppressed_tool`.
 - **Does not:** Fix ASR text on audible words — use precorrect + refine.
 - **Audio follow-up:** After transcript is clean, **podcast-mute-bleed** gates stems from non-suppressed intervals.
 
@@ -74,7 +74,7 @@ Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
 ```
 
-Add `{workspace}/show_glossary.yaml` for show-specific replacements (see doc examples). Each word records who wrote its text (`text_source`); automatic passes never replace a person's or agent's wording, except a hand rule, which keeps the word marked as it was ([docs/transcript-workflow.md](../../docs/transcript-workflow.md)).
+Add `{workspace}/show_glossary.yaml` for show-specific replacements (see doc examples). Each word records who wrote its text (`text_source`); automatic passes never replace a person's or agent's wording, except a hand rule, which keeps the word marked as it was ([docs/transcript-workflow.md](../../../docs/transcript-workflow.md)).
 
 ## Decision tree
 
@@ -100,7 +100,7 @@ While `agent_review` is `required`, an `export_transcript` call that would repla
 `pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in
 Studio. Ask for formats that are not on disk yet in a separate call. The held reply has no text;
 use `dry_run` with `with_text` to read it.
-Full contract: [docs/transcript-workflow.md](../../docs/transcript-workflow.md#exporting-the-transcript).
+Full contract: [docs/transcript-workflow.md](../../../docs/transcript-workflow.md#exporting-the-transcript).
 
 ## Handoffs
 

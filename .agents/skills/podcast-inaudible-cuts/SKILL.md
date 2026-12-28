@@ -91,7 +91,7 @@ Checklist:
 4. `render_preview` → `play context` on the join (required: it flags `speech_crosses_cut` when a clip edge sits in voiced speech, which word times cannot show) → play ~10–15s around the join before resolving review comments.
 5. Prefer keeping **existing room tone**; do not “fix” with `insert_gap` of pure silence unless the user asks. With the default `filler_pad_mode: room_tone`, pads prefer a recorded `track.room_tone` bed from the lobby capture, then a steady stretch of the track's own audio at its noise floor (chosen from the audio, not word times), then skip.
 
-See [docs/inaudible-cuts.md](../../docs/inaudible-cuts.md).
+See [docs/inaudible-cuts.md](../../../docs/inaudible-cuts.md).
 
 Application consumes held bounds without resnapping. The cut-domain owner finishes
 actual source, mute, pad and fade effects on a private project copy, assesses them,

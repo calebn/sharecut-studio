@@ -28,7 +28,7 @@ podcast transcript precorrect --project PATH --dry-run
 podcast transcript precorrect --project PATH --apply
 ```
 
-Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../docs/cli-progress.md)).
+Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../../docs/cli-progress.md)).
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
 (and `--remove-guest-name NAME`, refused from your terminal by default) or MCP `get_transcript_vocabulary_tool` /
@@ -60,7 +60,7 @@ Runs after glossary and before the gated speaker pass, using unprocessed pre-gat
 
 **Common blockers:** the word to rewrite was written by a person or agent (`text_source` is `person`, `agent` or `unknown`; deferred with reason `deliberate`, never rewritten); the pair's mics have no measured bleed path (`echo_risk`; two people talking, skipped without a deferral, #774); all overlap pairs are `text_match` (nothing to fix); similarity too low (deferred); duration mismatch (deferred, unless one word is a stretched token already queued as `anomalous_word_duration`); both tracks `audible` with tied confidence (`ambiguous_audibility`). For CI gold, `synthetic_bleed_60s` includes a deliberate `todae`/`today` pair at 10 s with lower host confidence so cross-track applies once.
 
-See [docs/transcript-precorrect.md](../../docs/transcript-precorrect.md#cross-track-sync).
+See [docs/transcript-precorrect.md](../../../docs/transcript-precorrect.md#cross-track-sync).
 
 ## Output
 
