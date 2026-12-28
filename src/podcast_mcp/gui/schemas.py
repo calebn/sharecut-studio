@@ -402,6 +402,8 @@ class TrackView(BaseModel):
     # Whose room-tone bed the track holds: none, one recorded or assigned, or one the pipeline
     # cut from the track's own audio (the only kind Clear removes).
     room_tone_kind: Literal["none", "recorded", "extracted"] = "none"
+    # Cleaning that is on, but whose file is gone, so the raw recording plays.
+    missing_cleaned_files: list[Literal["debleed", "gate_fill"]] = Field(default_factory=list)
 
 
 class ProjectView(BaseModel):

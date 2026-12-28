@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
+
+CleanedFile = Literal["debleed", "gate_fill"]
 
 
 def unknown_track(track_id: str) -> CodedValueError:
@@ -39,6 +42,43 @@ def existing_stem_path(project: EpisodeProject, track_id: str) -> Path | None:
     """Return the rendered stem only when it exists."""
     path = stem_path(project, track_id)
     return path if path.is_file() else None
+
+
+def cleaned_file_missing(project: EpisodeProject, stored: str) -> bool:
+    """Whether a de-bleed or gate-fill file that the project names is not on disk."""
+    try:
+        return not resolve_under_workspace(project, stored.replace("\\", "/")).is_file()
+    except ValueError:
+        return True
+
+
+def missing_cleaned_files(project: EpisodeProject, track: Track) -> list[CleanedFile]:
+    """The cleaning that *track* has on but plays without, because its file is gone.
+
+    Only for a voice track: Prepare cleans no other, so it could not make the file again.
+    """
+    if track.role is not TrackRole.DIALOGUE:
+        return []
+    on: dict[CleanedFile, str | None] = {
+        "debleed": track.debleed.path if track.debleed and not track.debleed_disabled else None,
+        "gate_fill": track.gate_fill.path if track.gate_fill else None,
+    }
+    return [name for name, path in on.items() if path and cleaned_file_missing(project, path)]
+
+
+_WITHOUT_CLEANED_FILE: dict[CleanedFile, str] = {
+    "debleed": "the bleed removal file is missing, so the raw recording was exported",
+    "gate_fill": "the gap fill file is missing, so its gaps were exported as they are",
+}
+
+
+def cleaned_file_warnings(project: EpisodeProject) -> list[str]:
+    """What an export says about each track that plays without its cleaning."""
+    return [
+        f"{track.label}: {_WITHOUT_CLEANED_FILE[name]}. Run Prepare and export again."
+        for track in project.tracks
+        for name in missing_cleaned_files(project, track)
+    ]
 
 
 def track_audio_path(project: EpisodeProject, track_id: str) -> Path:

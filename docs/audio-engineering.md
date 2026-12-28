@@ -635,7 +635,9 @@ and never served.
 
 `export_deliverables` goes one step further and writes `artifacts/export_qc.json`,
 rolling up `master_qc.json`'s issues **plus** transcript reconciliation staleness
-(`engines/reconciliation_state.py::reconciliation_status`) into one `ok`/`issues` gate —
+(`engines/reconciliation_state.py::reconciliation_status`) into one `ok`/`issues` gate. Its
+`warnings` name a de-bleed or gate-fill file that a voice track should play but that is gone
+(`util/tracks.py::missing_cleaned_files`), as a note in the track inspector does —
 see [podcast-master-export](../.agents/skills/podcast-master-export/SKILL.md#final-ship-gate-export_qcjson)
 for the exact shape and what to do when `ok` is `false`.
 

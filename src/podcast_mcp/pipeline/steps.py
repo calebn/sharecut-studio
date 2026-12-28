@@ -53,7 +53,7 @@ from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import ProgressTask, raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import current_cancel_check, with_render_lock
 from podcast_mcp.util.text import signed_number
-from podcast_mcp.util.tracks import tracks_with_audio
+from podcast_mcp.util.tracks import cleaned_file_warnings, tracks_with_audio
 
 log = logging.getLogger(__name__)
 
@@ -1454,6 +1454,7 @@ def write_export_qc(project: EpisodeProject, *, defaults: EffectiveConfig) -> di
     issues.extend(alignment["issues"])
     warnings = list(timebase.get("warnings") or [])
     warnings.extend(alignment["warnings"])
+    warnings.extend(cleaned_file_warnings(project))
 
     qc: dict[str, Any] = {
         "reconciliation": recon,

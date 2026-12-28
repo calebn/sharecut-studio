@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     TrackDebleed,
     TrackLevelBefore,
 )
+from podcast_mcp.util.tracks import cleaned_file_missing
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,19 @@ def apply_clear_extracted_bed(project: EpisodeProject, inverse: ClearExtractedBe
         clear_extracted_bed(project, entry.track_id)
 
 
+def _earlier_file_missing(
+    project: EpisodeProject, track: Track, earlier: GateFill | TrackDebleed | None
+) -> TrackStateConflict | None:
+    """A conflict when the file to go back to is gone, as in a copy: the raw recording would play."""
+    if earlier is None or not cleaned_file_missing(project, earlier.path):
+        return None
+    return TrackStateConflict(
+        code="cleaned_file_missing",
+        track_id=track.id,
+        message=f"The audio file that {track.label} would go back to is gone.",
+    )
+
+
 def plan_restore_gate_fill(
     project: EpisodeProject, inverse: RestoreGateFill
 ) -> TrackStateConflict | None:
@@ -147,6 +161,8 @@ def plan_restore_gate_fill(
                 track_id=entry.track_id,
                 message=f"Track {entry.track_id} gate fill changed after this step.",
             )
+        if missing := _earlier_file_missing(project, track, entry.prev_gate_fill):
+            return missing
     return None
 
 
@@ -293,6 +309,8 @@ def plan_restore_debleed(
                 track_id=entry.track_id,
                 message=f"Track {entry.track_id} de-bleed state changed after this run.",
             )
+        if missing := _earlier_file_missing(project, track, entry.prev_debleed):
+            return missing
     return None
 
 
