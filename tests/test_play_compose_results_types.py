@@ -11,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from play_compose_wire_cases import CASES
 from play_compose_wire_helpers import run_service
 from podcast_mcp.edits import audition_context as producer
+from podcast_mcp.edits import audition_hypotheses
 from podcast_mcp.edits.audition_cut_edges import (
     AuditionCutEdge,
     AuditionCutInterval,
@@ -374,7 +375,7 @@ def _args(td: type, key: str) -> set[Any]:
 
 
 def test_hypothesis_literals_follow_the_catalog():
-    catalog = producer.HYPOTHESIS_CATALOG
+    catalog = audition_hypotheses.HYPOTHESIS_CATALOG
     assert set(get_args(results.HypothesisCode)) == set(catalog)
     assert set(get_args(results.HypothesisSeverity)) == {s["severity"] for s in catalog.values()}
     assert set(get_args(results.HypothesisConfidence)) == {
@@ -384,8 +385,8 @@ def test_hypothesis_literals_follow_the_catalog():
 
 
 def test_a_hypothesis_row_has_the_keys_the_producer_builds():
-    window = producer._clock_window(0.0, 1.0)
-    row = producer._hypothesis("echo_risk", tracks=["a"], window=window, evidence={})
+    window = audition_hypotheses._clock_window(0.0, 1.0)
+    row = audition_hypotheses._hypothesis("echo_risk", tracks=["a"], window=window, evidence={})
     assert set(row) == set(AuditionHypothesisWire.__annotations__)
     assert set(row["next"]) == set(results.HypothesisNextWire.__annotations__)
     assert set(row["next"]["fix"]) == set(results.HypothesisFixWire.__annotations__)

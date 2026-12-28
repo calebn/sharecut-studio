@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import HYPOTHESIS_CATALOG, build_audition_context
+from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_hypotheses import HYPOTHESIS_CATALOG
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import (
     Clip,

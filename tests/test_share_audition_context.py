@@ -171,11 +171,11 @@ def test_share_audition_context_mcp_urls_and_image(
 
     monkeypatch.setattr("podcast_mcp.edits.audition_context._speech_activity", unexpected_activity)
     monkeypatch.setattr(
-        "podcast_mcp.edits.audition_context._visual_word_boundaries", unexpected_activity
+        "podcast_mcp.edits.audition_visuals._visual_word_boundaries", unexpected_activity
     )
     monkeypatch.setattr("podcast_mcp.edits.audition_context.CutEdgeEvidence", unexpected_activity)
     monkeypatch.setattr(
-        "podcast_mcp.edits.audition_context.build_combined_waveform", unexpected_activity
+        "podcast_mcp.edits.audition_visuals.build_combined_waveform", unexpected_activity
     )
     info = share_audition_context_info(token, start=0.2, end=1.5, visual=True)
     dumped = json.dumps(info)
