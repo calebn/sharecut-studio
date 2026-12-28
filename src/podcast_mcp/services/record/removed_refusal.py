@@ -3,7 +3,9 @@
 One person in one session, and final. What is in the episode stays, and so does a complete file
 the direct route stored, whose page may already have let go of the local copy. The guest's own
 copy is untouched, since only a Saved proof releases it. Camera video already sent can still be
-added.
+added. Room tone already stored lands only beside a take of theirs that is kept, so with none it
+stays on disk unused. It is not deleted: a complete take file already sent can still land, and the
+room tone with it.
 """
 
 from __future__ import annotations

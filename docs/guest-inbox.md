@@ -545,7 +545,7 @@ A file that has already landed gets its Saved proof whatever the table says, unl
 
 The limit is the direct route's, derived as of the removal (`removed_send_limits`) and applied to the whole file (`file_past_removal`). A file that does not fit is **held, not refused**: the envelope stays staged, Studio does not prove it Saved, and the host's screen lists it.
 
-A removed participant's room tone lands only beside a take of theirs that is kept; until then it waits (`first_take`).
+A removed participant's room tone lands only beside a take of theirs that is kept; until then it waits (`first_take`). Once the host refuses them no new take can come, so room tone received from someone with no kept take stays stored and unused; the refusal's wording says so. It is not deleted, because a complete take file their page already sent can still land, and the room tone with it.
 
 Files are taken in the order they were completed, keeper files first and then room tone. If an earlier one fails to download, a later one can be added first, and the take can then hold more than the total.
 

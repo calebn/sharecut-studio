@@ -33,7 +33,7 @@ describe("StopAddingAudio", () => {
     await user.keyboard("{Enter}");
     expect(
       screen.getByRole("group", {
-        name: "Stop adding recordings from Dara? Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.",
+        name: "Stop adding recordings from Dara? Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays, but their room tone is added only if a take of theirs is kept. You can't undo this.",
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep adding" })).toHaveFocus();

@@ -656,6 +656,9 @@ describe("Record stage", () => {
       expect(asked?.question.option?.label).toBe(
         "Also stop adding recordings they already made",
       );
+      expect(asked?.question.option?.hint).toBe(
+        "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays, but their room tone is added only if a take of theirs is kept. You can't undo this.",
+      );
       await act(async () => answerQuestion(asked?.id as number, "with-option"));
       await waitFor(() =>
         expect(useDawStore.getState().statusAnnouncement).toContain(said),

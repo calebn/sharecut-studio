@@ -5,6 +5,7 @@ import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { STOP_DETAIL, STOP_TITLE } from "../../system/RecordButton";
 import { toastCopy } from "../../utils/toastCatalog";
+import { REFUSAL_KEEPS } from "./StopAddingAudio";
 
 export function confirmStopTake(onStop: () => void): void {
   void askConfirm({
@@ -34,7 +35,7 @@ export function confirmRemovePerson(id: string, name: string): void {
       ? {
           option: {
             label: "Also stop adding recordings they already made",
-            hint: "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.",
+            hint: REFUSAL_KEEPS,
           },
         }
       : {}),
