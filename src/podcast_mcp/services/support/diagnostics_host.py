@@ -48,29 +48,29 @@ log = logging.getLogger(__name__)
 _BUNDLES_LOCK = threading.Lock()
 
 
-def _bundle_registry_unlocked(state: object) -> MutableMapping[str, str]:
+def _bundle_registry_unlocked(state: Any) -> MutableMapping[str, str]:
     """Initialize bundle registry while the caller holds ``_BUNDLES_LOCK``."""
     registry = getattr(state, "diagnostics_bundles", None)
     if not isinstance(registry, dict):
         registry = {}
-        state.diagnostics_bundles = registry  # type: ignore[attr-defined]
+        state.diagnostics_bundles = registry
     return registry
 
 
-def bundle_registry(state: object) -> MutableMapping[str, str]:
+def bundle_registry(state: Any) -> MutableMapping[str, str]:
     """Return the host state's registered bundle map, initializing it thread-safely."""
     with _BUNDLES_LOCK:
         return _bundle_registry_unlocked(state)
 
 
-def register_bundle(state: object, filename: str, directory: Path) -> None:
+def register_bundle(state: Any, filename: str, directory: Path) -> None:
     """Record a generated diagnostics bundle directory on host state."""
     with _BUNDLES_LOCK:
         _bundle_registry_unlocked(state)[filename] = str(directory)
 
 
 def resolve_registered_bundle(
-    state: object,
+    state: Any,
     filename: str,
     *,
     max_bytes: int | None = None,
@@ -117,12 +117,9 @@ def classify_episode_open_failure(exc: Exception) -> EpisodeOpenCode:
 def build_unopened_episode(
     code: EpisodeOpenCode,
     project_file: Path,
-    exc: Exception | None = None,
 ) -> UnopenedEpisode:
-    """Build an ``UnopenedEpisode`` record and log only the exception class and code."""
-    # The exception's class and the code only: its message can hold the episode's own words.
-    cause = type(exc).__name__ if exc is not None else "none"
-    log.warning("diagnostics bundle for an episode that did not open (%s, %s)", cause, code)
+    """Build an ``UnopenedEpisode`` record and log only the fixed open-failure code."""
+    log.warning("diagnostics bundle for an episode that did not open (none, %s)", code)
     return UnopenedEpisode(code=code, workspace=project_file.parent)
 
 
@@ -183,7 +180,7 @@ def collect_diagnostics_meta(outbox: DiagnosticsOutboxService) -> DiagnosticsMet
 
 def create_host_diagnostics_bundle(
     *,
-    state: object,
+    state: Any,
     raw_path: str | None,
     served_project: Path | None,
     resolve_path: Callable[[str], Path | None],
@@ -217,23 +214,23 @@ def create_host_diagnostics_bundle(
     }
 
 
-def resolve_registered_bundle_download(state: object, filename: str) -> Path:
+def resolve_registered_bundle_download(state: Any, filename: str) -> Path:
     """Resolve a registered bundle path and enforce the maximum bundle download cap."""
     return resolve_registered_bundle(state, filename, max_bytes=MAX_BUNDLE_BYTES)
 
 
-def _record_status_url(state: object, status_url: object) -> None:
+def _record_status_url(state: Any, status_url: object) -> None:
     statuses = getattr(state, "diagnostics_report_statuses", None)
     if not isinstance(statuses, set):
         statuses = set()
     if isinstance(status_url, str):
         statuses.add(status_url)
-    state.diagnostics_report_statuses = statuses  # type: ignore[attr-defined]
+    state.diagnostics_report_statuses = statuses
 
 
 def submit_host_diagnostics_report(
     *,
-    state: object,
+    state: Any,
     filename: str,
     description: str,
     consent: bool,
@@ -249,7 +246,7 @@ def submit_host_diagnostics_report(
 
 def check_host_report_status(
     *,
-    state: object,
+    state: Any,
     outbox: DiagnosticsOutboxService,
     url: str,
 ) -> ReportStatusResult:
@@ -266,7 +263,7 @@ def check_host_report_status(
 
 def enqueue_host_diagnostics_outbox(
     *,
-    state: object,
+    state: Any,
     outbox: DiagnosticsOutboxService,
     filename: str,
     description: str,
