@@ -233,8 +233,9 @@ export function useRemovedSend({
         });
         if (abort.signal.aborted) return;
         if (result.kind === "unsent") {
-          known.audio ||= result.audio;
-          known.video ||= result.videoUnsent;
+          // A finished pass knows better than what it saw on the way.
+          known.audio = result.audio;
+          known.video = result.videoUnsent;
         }
         if (result.kind === "pending") again(CONFIRM_MS);
         else setPhase(result);
