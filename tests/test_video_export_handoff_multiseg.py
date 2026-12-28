@@ -11,6 +11,7 @@ from typing import Literal
 import pytest
 from tests.video_master_fixtures import trust_planted_master
 
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_handoff import render_otio
 from podcast_mcp.models import (
     Camera,
@@ -587,3 +588,33 @@ def test_clips_count_from_the_timecode_a_camera_wrote(
     assert first["value"] / first["rate"] == pytest.approx(
         start + expected.source_start_sec, abs=0.02
     )
+
+
+def test_a_camera_whose_clock_drifts_stays_in_step_over_a_long_shot(tmp_path: Path) -> None:
+    ws = _seed_multiseg_workspace(tmp_path, with_clips=True)
+
+    def long_show(project: EpisodeProject) -> None:
+        project.timeline.duration_sec = 7200.0
+        project.timeline.clips[0].source_end = 7200.0
+        for source in project.sources:
+            source.duration_sec = 7300.0
+            if source.video is not None:
+                source.video.duration_sec = 7300.0
+        for camera in project.timeline.cameras:
+            camera.media = camera.media[:1]
+            for sync in camera.media[0].sync:
+                sync.drift_ppm, sync.offset_sec = 40.0, 3.0
+
+    submit_system_mutation(ws, "long_show", long_show, client_id="system:test")
+    spec = build_handoff_spec(ws.project, ws.path.parent, None)
+    timeline = SessionTimeline(ws.project)
+    leads = {s.id: s.video.start_pts_sec for s in ws.project.sources if s.video is not None}
+
+    assert 5 < len(spec.video_clips) < 20
+    for clip in spec.video_clips:
+        end = clip.timeline_start_sec + clip.duration_sec
+        for at in (clip.timeline_start_sec + 0.01, end - 0.01):
+            shown = timeline.picture_at(at).frame
+            assert shown is not None
+            played = clip.source_start_sec + at - clip.timeline_start_sec
+            assert played == pytest.approx(shown.pts_sec - leads[clip.asset_id], abs=0.05)

@@ -1504,7 +1504,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   picture of a camera (`srcEnable`), so its own sound isn't heard twice. OTIO clips are
   `Clip.1`, which every version of OpenTimelineIO reads. An overlay whose file is gone is
   refused with `missing_media`, as in an export. B-roll that is shorter than its place ends
-  there with its file, while an export holds its last frame.
+  there with its file, while an export holds its last frame. Clips play at normal speed there, so
+  a camera whose clock drifts starts again from the right place before it is a frame out.
 - **Originals kept in place (#6038):** a camera imported with its file left where it is
   (storage mode `reference`) exports, hands off and auto-frames from there
   (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or

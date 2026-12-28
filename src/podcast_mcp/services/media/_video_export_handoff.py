@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -133,6 +133,19 @@ def _media_asset(
     return asset, base_pts
 
 
+def _in_step_frames(span: CameraSpan, rate: Fraction) -> Iterator[tuple[int, int]]:
+    """The first frame and length of the parts of ``span`` that play at normal speed in step.
+
+    Neither format carries a clip's speed here, so a camera whose clock drifts starts again
+    from the right place each time it would be a frame out.
+    """
+    start, end = _to_frames(span.timeline_start, rate), _to_frames(span.timeline_end, rate)
+    drift = abs(span.scale - 1)
+    longest = max(round(rate), math.floor(1 / drift)) if drift > 1e-9 else end - start
+    for first in range(start, end, max(1, longest)):
+        yield first, min(longest, end - first)
+
+
 def _resolve_camera_shot_segments(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -154,19 +167,15 @@ def _resolve_camera_shot_segments(
 
     if cam_spans:
         for sp in cam_spans:
-            seg_s0_f = _to_frames(sp.timeline_start, rate)
-            seg_s1_f = _to_frames(sp.timeline_end, rate)
-            seg_dur_f = seg_s1_f - seg_s0_f
-            if seg_dur_f <= 0:
-                continue
             media = media_by_id.get(sp.media_id, cam.media[0])
             asset, base_pts = _media_asset(project, ws_root, cam, media, defaults, assets)
-            tl_s0 = _frames_to_sec(seg_s0_f, rate)
-            sample_t = min(sp.timeline_end, max(tl_s0, sp.timeline_start))
-            raw_src = max(0.0, float(sp.pts_at(sample_t)) - base_pts)
-            src_s, eff_dur_f = _clamp_source_start(raw_src, asset, seg_dur_f, rate)
-            if eff_dur_f > 0:
-                segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))
+            for seg_s0_f, seg_dur_f in _in_step_frames(sp, rate):
+                tl_s0 = _frames_to_sec(seg_s0_f, rate)
+                sample_t = min(sp.timeline_end, max(tl_s0, sp.timeline_start))
+                raw_src = max(0.0, float(sp.pts_at(sample_t)) - base_pts)
+                src_s, eff_dur_f = _clamp_source_start(raw_src, asset, seg_dur_f, rate)
+                if eff_dur_f > 0:
+                    segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))
         if segments:
             return segments
 
