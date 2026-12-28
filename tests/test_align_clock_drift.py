@@ -443,7 +443,7 @@ def test_a_longest_file_that_drifts_with_small_steps_is_named_when_only_proposal
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With every mic open, lanes only proposed and no lane clocks, no clock rate gets written."""
-    monkeypatch.setattr(align_lane_clock, "session_clock", lambda *_args: None)
+    monkeypatch.setattr(align_lane_clock, "session_clock", lambda *_args, **_kwargs: None)
     ws = _call(
         tmp_path,
         ppm=80.0,

@@ -143,9 +143,10 @@ def link(
     With path delays ``d`` the lane's voice on the other mic reads latency less ``d``, and the
     other's voice on the lane's mic reads latency plus ``d``. When both are heard and agree
     within the deadband there is no path to speak of. Otherwise only a direct track that
-    trails its copy proves latency (:mod:`~podcast_mcp.engines.bleed_latency`), judged where both
-    play now: a file that merely starts early trails in file time. A path delay does not step, so
-    trailing for ``TRAILING_SHARE`` of the talk proves it for all of it.
+    trails its copy proves latency (:mod:`~podcast_mcp.engines.bleed_latency`), and it has to trail
+    both in file time and where the clips play. A file that merely starts early trails in file time
+    alone, and a lane an earlier run put in place no longer leads where it plays. A path delay does
+    not step, so trailing for ``TRAILING_SHARE`` of the talk proves it for all of it.
 
     The first search is wide; the second covers the lags the first one used, or would with steps
     allowed anywhere, so fewer frames are lost to a talker who is merely near. ``check`` runs
@@ -229,14 +230,18 @@ def link(
     # Latency reads from the lane's own voice when it trails, from the other's when it leads.
     sign = 1 if talks else -1
 
-    def trails(behind: np.ndarray) -> bool:
+    def trails(sign: int, later: int = 0) -> bool:
         """Later than its copy at times, or never ahead of it: a path delay does neither."""
-        most, least = (
-            _middle(behind, path.weight, q) for q in (1 - TRAILING_SHARE, TRAILING_SHARE)
-        )
-        return most > dead or least >= -dead
+        for lag in (lags, played):
+            most, least = (
+                _middle(sign * (lag + later), path.weight, q)
+                for q in (1 - TRAILING_SHARE, TRAILING_SHARE)
+            )
+            if most <= dead and least < -dead:
+                return False
+        return True
 
-    latency = 0 if trails(sign * played) else None
+    latency = 0 if trails(sign) else None
     if (not talks) not in heard:
         return Link(evidence, path, latency)
     second, _path = heard[not talks]
@@ -244,7 +249,7 @@ def link(
     mutual = abs(apart) <= dead
     if mutual:
         latency = round(apart / 2)
-    elif latency is None and trails(-sign * (played + apart)):
+    elif latency is None and trails(-sign, apart):
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
