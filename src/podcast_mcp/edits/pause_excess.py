@@ -10,6 +10,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineSource
 from podcast_mcp.models.transcript import TranscriptWord
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.tracks import dialogue_track_ids
 
 _EPS = 1e-6
 
@@ -17,12 +18,15 @@ _EPS = 1e-6
 def played_pauses(
     timeline: SessionTimeline, max_gap_sec: float
 ) -> Iterator[tuple[str, float, float]]:
-    """What every transcript's pauses play beyond ``max_gap_sec``, with the track that plays it.
+    """What the pauses of every voice play beyond ``max_gap_sec``, with the track that plays it.
 
     A track can play several files, and a clip can be moved to another track.
     """
+    voices = set(dialogue_track_ids(timeline.project))
     for transcript in timeline.project.transcripts:
         track_id = transcript.track_id
+        if track_id not in voices:
+            continue
         clips = timeline.lane_clips(track_id)
         own = (
             timeline.equivalent_source_ids(track_id, transcript.source_id)

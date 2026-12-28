@@ -33,6 +33,7 @@ from podcast_mcp.models import (
     SourceEdge,
     SplitClipPair,
     Track,
+    TrackRole,
     UnmuteSource,
     UnmuteSpan,
 )
@@ -97,6 +98,14 @@ def _forget_old_recording(project: EpisodeProject, track_id: str) -> None:
     let_go_of_track(project, track_id)
     forget_ingest_alignment(project, track_id)
     clear_extracted_bed(project, track_id)
+    if (track := project.track_by_id(track_id)) and track.role == TrackRole.DIALOGUE:
+        # Both follow one voice: how loud it was, and the words that were ridden up or down.
+        track.gain_db, track.balance_basis = 0.0, None
+        project.automation_envelopes = [
+            row
+            for row in project.automation_envelopes
+            if row.track_id != track_id or not row.is_volume
+        ]
 
 
 def _found_on(edit: EditDecision, track_id: str) -> bool:

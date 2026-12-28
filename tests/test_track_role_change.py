@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from pause_policy_public_helpers import room, write_wav
+from podcast_mcp.edits.pause_excess import played_pauses
 from podcast_mcp.edits.transcript_search import phrase_matches
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
@@ -91,6 +92,17 @@ def test_tighten_leaves_the_song_alone(ws) -> None:
     assert "song" not in {e.track_id for e in ws.project.edit_decisions if e.reason == "filler:um"}
 
 
+def test_shorten_gaps_looks_at_voices_only(ws) -> None:
+    ws.mutate("before", "later", lambda p: _say(p, "later"))
+
+    def excess() -> set[str]:
+        return {track for track, _, _ in played_pauses(SessionTimeline(ws.project), 1.0)}
+
+    assert "song" in excess()
+    _set_role(ws, "music")
+    assert "song" not in excess()
+
+
 def test_burned_in_captions_leave_the_lyrics_out(ws) -> None:
     def shown() -> list[str]:
         words = CaptionWords(SessionTimeline(ws.project), ws.project)
@@ -104,7 +116,8 @@ def test_burned_in_captions_leave_the_lyrics_out(ws) -> None:
 def test_search_finds_lyrics_only_on_their_own_track(ws) -> None:
     _set_role(ws, "music")
     assert phrase_matches(ws.project, "la") == []
-    assert [m.track_id for m in phrase_matches(ws.project, "la", track_id="song")] == ["song"]
+    for named in ({"track_id": "song"}, {"speaker": "song"}):
+        assert [m.track_id for m in phrase_matches(ws.project, "la", **named)] == ["song"]
 
 
 def test_a_song_silenced_as_bleed_stays_out_of_the_script(ws) -> None:
