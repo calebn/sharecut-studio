@@ -15,7 +15,6 @@ from podcast_mcp.cli.pipeline import _echo_run_report
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
-from podcast_mcp.mcp.tools.pipeline import _run_message
 from podcast_mcp.models import (
     EpisodeProject,
     MediaAsset,
@@ -25,7 +24,7 @@ from podcast_mcp.models import (
     TrackRole,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.pipeline import PipelineRunResult
+from podcast_mcp.services.pipeline import PipelineRunResult, format_run_message
 
 runner = CliRunner()
 
@@ -204,7 +203,7 @@ def test_format_step_lines_pads_the_status_and_adds_a_summary_only_when_there_is
         PipelineStepLog(step="align_tracks", started_at="t1", status="error", message="m"),
     ]
     assert format_step_lines(steps) == ["  ok    ingest_tracks", "  error align_tracks: m"]
-    assert _run_message("a", None, notices=["n"], steps=steps[:1]).splitlines() == [
+    assert format_run_message("a", None, notices=["n"], steps=steps[:1]).splitlines() == [
         "Completed through a",
         "  ok    ingest_tracks",
         "n",
@@ -212,8 +211,8 @@ def test_format_step_lines_pads_the_status_and_adds_a_summary_only_when_there_is
 
 
 def test_mcp_run_message_appends_notices():
-    assert _run_message("a", None) == "Completed through a"
-    assert _run_message("a", None, notices=["n1", "n2"]).splitlines() == [
+    assert format_run_message("a", None) == "Completed through a"
+    assert format_run_message("a", None, notices=["n1", "n2"]).splitlines() == [
         "Completed through a",
         "n1",
         "n2",

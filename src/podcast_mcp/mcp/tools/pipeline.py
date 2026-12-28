@@ -1,246 +1,76 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from mcp.server import MCPServer
 
-from podcast_mcp.export.names import ExportFilesExistError
-from podcast_mcp.export.part import PartRequest, check_part_target, parse_part_request
+from podcast_mcp.export.part import check_part_target, parse_part_request
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models import PipelineStepLog
-from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FEED_NOT_WRITTEN
-from podcast_mcp.services.jobs import JobOrigin, current_job_manager
+from podcast_mcp.services.jobs import current_job_manager
 from podcast_mcp.services.pipeline import (
-    OnnxOverrideUnsupportedError,
+    PipelineRunError,
+    PipelineRunHooks,
+    PipelineRunRequest,
     PipelineService,
+    cancel_studio_export,
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
-    format_export_qc_lines,
-    format_step_lines,
-    held_agent_config,
-    held_agent_run_config,
-    held_agent_skip_steps,
-    held_audio_request,
-    held_part_request,
+    hold_agent_pipeline_run,
+    last_studio_pipeline_run,
+    list_studio_held_runs,
+    orchestrate_export_audio,
+    orchestrate_pipeline_run,
+    orchestrate_render_final,
     parse_export_target,
-    plan_agent_run,
-    refuse_held_agent_dropped_gates,
-    refuse_held_agent_export_args,
-    refuse_held_agent_run_settings,
-    refuse_held_agent_transcript_overwrite,
-    run_defaults_for,
-    stale_stream_notices,
+    update_working_pipeline_config,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
-from podcast_mcp.util.export_marker import export_in_progress
-from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
 
 if TYPE_CHECKING:
-    from podcast_mcp.pipeline.meta import WorkingSet
-    from podcast_mcp.services.jobs import JobManager, StepTiming
     from podcast_mcp.services.pipeline import AgentRunPlan
 
-
-def _run_message(
-    last_step: str,
-    job_result: Mapping[str, Any] | None,
-    notices: Sequence[str] = (),
-    steps: Sequence[PipelineStepLog] = (),
-) -> str:
-    """`Completed through <step>`, a line per step with its summary, the export QC verdict
-    lines when this run exported, then notices."""
-    qc = job_result or {}
-    lines = [f"Completed through {last_step}"]
-    lines.extend(format_step_lines(steps))
-    lines.extend(format_export_qc_lines(qc.get("export_qc"), qc.get("export_qc_path")))
-    lines.extend(notices)
-    return "\n".join(lines)
-
-
-class PipelineRunError(CodedError, RuntimeError):
-    """A Studio pipeline job that failed or was cancelled, coded so its message reaches the
-    MCP client: the failure's own code, else ``pipeline_failed`` or ``pipeline_cancelled``."""
-
-
-def _with_finished_steps(message: str, steps: Sequence[StepTiming]) -> str:
-    """A failed or cancelled run's message, then the steps it finished with their summaries."""
-    done = [step for step in steps if step.status == "ok"]
-    if not done:
-        return message
-    lines = [f"  ok    {s.name}: {s.summary}" if s.summary else f"  ok    {s.name}" for s in done]
-    return "\n".join([message, "Finished before it stopped:", *lines])
-
-
-def _stale_notices(ws: ProjectWorkspace) -> list[str]:
-    return stale_stream_notices(ws.project)
-
-
-def _run_configs(
-    ws: ProjectWorkspace,
-    working: WorkingSet | None,
-    *,
-    config: JsonObject | None,
-    unattended: bool | None,
-    from_step: str | None,
-    only_step: str | None,
-    skip_steps: list[str] | None,
-    force_transcribe: bool,
-    retime_words: bool,
-) -> tuple[Mapping[str, Any] | None, list[str] | None, Mapping[str, Any] | None]:
-    from podcast_mcp.services.pipeline import (
-        merge_pipeline_config,
-        run_defaults_for,
-        skip_steps_from_enabled,
-        transcribe_run_config,
-    )
-
-    held = agent_is_held(ws.project)
-    if held:
-        refuse_held_agent_run_settings(unattended=unattended, skip_steps=skip_steps)
-
-    staged: Mapping[str, Any] | None = None
-    if config is not None:
-        staged = dict(
-            held_agent_config(config, run_defaults_for(ws.path))
-            if held
-            else merge_pipeline_config(config)
-        )
-    elif working is not None:
-        staged = working.config
-
-    if skip_steps is None and working is not None and working.enabled_steps is not None:
-        skip_steps = skip_steps_from_enabled(working.enabled_steps)
-
-    run_config = transcribe_run_config(staged, force=force_transcribe, retime_words=retime_words)
-    if held:
-        run_config = held_agent_run_config(
-            run_config if run_config is not None else run_defaults_for(ws.path)
-        )
-        skip_steps = held_agent_skip_steps(ws.project, run_config, from_step, only_step, skip_steps)
-        refuse_held_agent_transcript_overwrite(
-            ws.project, run_config, from_step, only_step, skip_steps
-        )
-    return staged, skip_steps, run_config
-
-
-def _agent_origin() -> JobOrigin:
-    actor = peek_actor()
-    return JobOrigin(author=author_of(actor) if isinstance(actor, HostAgent) else None)
-
-
-_HELD_RUN_NOTE = (
-    " The run starts when the host approves. To see how it went, call pipeline_get_config_tool "
-    "and read `run`."
-)
+__all__ = [
+    "PipelineRunError",
+    "apply_ducking_tool",
+    "bounce_audio_tool",
+    "cancel_export_tool",
+    "export_audio_tool",
+    "hold_run",
+    "pipeline_analyze_tool",
+    "pipeline_get_config_tool",
+    "pipeline_run",
+    "pipeline_set_config_tool",
+    "register",
+    "render_final",
+    "render_preview",
+    "set_envelope",
+]
 
 
 def hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
-    from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
-
-    try:
-        return to_json(submit_host_command_result(str(ws.path), "RunPipeline", planned))
-    except HeldForHost as held:
-        held.envelope["message"] += _HELD_RUN_NOTE
-        raise
+    return to_json(hold_agent_pipeline_run(ws.path, planned).payload)
 
 
-def _last_run(project_path: str) -> dict[str, Any] | None:
-    from podcast_mcp.services.jobs import studio_job_manager
-
-    manager = studio_job_manager()
-    if manager is None:
-        return None
-    jobs = manager.status(project_path)["jobs"]
-    job = next((j for j in jobs if j["kind"] == "pipeline"), None)
-    if job is None:
-        return None
-    return {
-        "item_id": job.get("item_id"),
-        "status": job["status"],
-        "error": job["error"],
-        "error_code": job["error_code"],
-        "steps": job["steps"],
-    }
-
-
-def _held_runs(project_path: str) -> list[dict[str, Any]]:
-    from podcast_mcp.services.jobs import studio_job_manager
-
-    manager = studio_job_manager()
-    if manager is None:
-        return []
-    runs: dict[str, dict[str, Any]] = {}
-    for job in manager.status(project_path)["jobs"]:
-        item = str(job.get("item_id") or "")
-        if not item or item in runs:
-            continue
-        runs[item] = {
-            key: job.get(key) for key in ("item_id", "kind", "status", "error", "error_code")
+def _format_held_runs(project_path: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for run in list_studio_held_runs(project_path):
+        row: dict[str, Any] = {
+            "item_id": run.item_id,
+            "kind": run.kind,
+            "status": run.status,
+            "error": run.error,
+            "error_code": run.error_code,
         }
-        if job["kind"] in ("storage_sync", "storage_restore"):
-            result = job.get("result") or {}
-            runs[item]["result"] = result
-            if result.get("stopped_for_recording"):
-                runs[item]["status"] = "stopped"
-                runs[item]["error_code"] = "stopped_for_recording"
-    return list(runs.values())
-
-
-def _studio_run(
-    jobs: JobManager,
-    ws: ProjectWorkspace,
-    *,
-    from_step: str | None,
-    only_step: str | None,
-    skip_steps: list[str] | None,
-    unattended: bool,
-    run_config: Mapping[str, Any] | None,
-) -> str:
-    ensure_word_aligner_override_supported_for_run(
-        run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-    )
-    ensure_whisper_cached_for_run(
-        config=run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-    )
-    ensure_word_aligner_for_run(
-        run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-    )
-    job = jobs.start(
-        ws.path,
-        from_step=from_step,
-        only_step=only_step,
-        skip_steps=skip_steps,
-        unattended=unattended,
-        config=run_config,
-        origin=_agent_origin(),
-    )
-    jobs.wait(job)
-    with job._lock:  # status is set before error and message in one locked step
-        status, message, steps = job.status, job.message, list(job.steps)
-        error, error_code, error_model = job.error, job.error_code, job.error_model
-        error_detail = job.error_detail
-    if status == "error":
-        if error_model is not None:
-            raise ModelMissing(**error_model)
-        # A coded failure's message is written for the host, so it goes whole. Otherwise
-        # job.error is the cleaned first line (no traceback or host path); job.message can
-        # fall back to the raw exception text, which must not reach the client.
-        text = error_detail or error or "Pipeline failed"
-        if error_code == OnnxOverrideUnsupportedError.code:
-            raise OnnxOverrideUnsupportedError(text)
-        code = error_code or "pipeline_failed"
-        raise PipelineRunError(_with_finished_steps(text, steps), code=code)
-    if status == "cancelled":
-        text = _with_finished_steps(message or "Pipeline cancelled", steps)
-        raise PipelineRunError(text, code="pipeline_cancelled")
-    return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
+        if run.result is not None:
+            row["result"] = run.result
+        rows.append(row)
+    return rows
 
 
 def pipeline_run(
@@ -301,58 +131,28 @@ def pipeline_run(
     ``transcript_overwrite_refused``), ``pipeline_failed`` for an uncoded failure or
     ``pipeline_cancelled``; a missing model or an unsupported override keeps its own error.
     """
-    from podcast_mcp.services.pipeline import config_store
-
     ws = ProjectWorkspace.open(project_path)
-    store = config_store()
-    working = store.get(ws.path) if use_working_set else None
-    staged, skip_steps, run_config = _run_configs(
+    outcome = orchestrate_pipeline_run(
         ws,
-        working,
-        config=config,
-        unattended=unattended,
-        from_step=from_step,
-        only_step=only_step,
-        skip_steps=skip_steps,
-        force_transcribe=force_transcribe,
-        retime_words=retime_words,
-    )
-    if agent_is_held(ws.project) and run_config is not None:
-        planned = plan_agent_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-        )
-        return hold_run(ws, planned)
-
-    if use_working_set:
-        store.put(ws.path, config=staged, unattended=unattended)
-    run_unattended = (
-        bool(unattended)
-        if unattended is not None
-        else bool(working.unattended if working is not None else False)
-    )
-    from podcast_mcp.services.jobs import studio_job_manager
-
-    jobs = studio_job_manager()
-    if jobs is not None:
-        return _studio_run(
-            jobs,
-            ws,
+        PipelineRunRequest(
             from_step=from_step,
             only_step=only_step,
+            unattended=unattended,
             skip_steps=skip_steps,
-            unattended=run_unattended,
-            run_config=run_config,
-        )
-
-    result = PipelineService(ws).run(
-        from_step=from_step,
-        only_step=only_step,
-        skip_steps=skip_steps,
-        unattended=run_unattended,
-        config=run_config,
-        cancel_check=current_cancel_check(),
+            config=config,
+            use_working_set=use_working_set,
+            force_transcribe=force_transcribe,
+            retime_words=retime_words,
+        ),
+        hooks=PipelineRunHooks(
+            pipeline_service_cls=PipelineService,
+            ensure_override_supported=ensure_word_aligner_override_supported_for_run,
+            ensure_whisper=ensure_whisper_cached_for_run,
+            ensure_word_aligner=ensure_word_aligner_for_run,
+            cancel_check=current_cancel_check(),
+        ),
     )
-    return _run_message(result.last_step, result.job_result(), _stale_notices(ws), result.steps)
+    return to_json(outcome.held_payload) if outcome.held_payload is not None else outcome.text or ""
 
 
 def pipeline_get_config_tool(project_path: str) -> str:
@@ -378,11 +178,12 @@ def pipeline_get_config_tool(project_path: str) -> str:
 
     ws = ProjectWorkspace.open(project_path)
     project = str(ws.path)
+    last = last_studio_pipeline_run(project)
     return to_json(
         {
             **build_config_payload(ws.path),
-            "run": _last_run(project),
-            "held_runs": _held_runs(project),
+            "run": asdict(last) if last is not None else None,
+            "held_runs": _format_held_runs(project),
         }
     )
 
@@ -401,30 +202,15 @@ def pipeline_set_config_tool(
     turns the align gate off with it), set ``transcribe.overwrite_edited``, change a gate mode
     or the speaker count, or pass ``export.formats[].extra_args`` other than the staged ones.
     """
-    from podcast_mcp.services.pipeline import (
-        build_config_payload,
-        config_store,
-        run_defaults_for,
-    )
-
     ws = ProjectWorkspace.open(project_path)
-    if agent_is_held(ws.project):
-        refuse_held_agent_run_settings(unattended=unattended, reset=reset)
-        current = run_defaults_for(ws.path)
-        if enabled_steps is not None:
-            staged = config_store().peek(ws.path)
-            previous = staged.enabled_steps if staged is not None else None
-            refuse_held_agent_dropped_gates(enabled_steps, previous, current)
-        if config is not None:
-            config = dict(held_agent_config(config, current))
-    config_store().put(
-        ws.path,
+    payload = update_working_pipeline_config(
+        ws,
         config=config,
         enabled_steps=enabled_steps,
         unattended=unattended,
         reset=reset,
     )
-    return to_json(build_config_payload(ws.path))
+    return to_json(payload)
 
 
 def pipeline_analyze_tool(project_path: str, apply: bool = False) -> str:
@@ -519,52 +305,6 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
     return to_json(info)
 
 
-def _hold_audio_export(
-    service: PipelineService, formats: JsonObjectList | None
-) -> Mapping[str, Any]:
-    from podcast_mcp.services.document_sync import submit_host_command_result
-
-    ws = service.ws
-    request = held_audio_request(ws.project, dict(run_defaults_for(ws.path)), formats)
-    return submit_host_command_result(ws.path, "ExportAudio", request, client_id="mcp:host")
-
-
-def _export_part(
-    service: PipelineService, asked: PartRequest, formats: JsonObjectList | None
-) -> Mapping[str, Any]:
-    """Export the Part. An assistant the host reviews overwrites nothing itself: a taken name
-    it asked to overwrite waits for the host."""
-    from podcast_mcp.services.document_sync import submit_host_command_result
-
-    ws = service.ws
-    held = agent_is_held(ws.project)
-    try:
-        part = service.export_part(
-            asked.start_s,
-            asked.end_s,
-            formats,
-            name=asked.name,
-            overwrite=asked.overwrite and not held,
-            cancel_check=current_cancel_check(),
-        )
-    except CodedFileExistsError as exc:
-        taken = ("export_part_name_exists", "export_part_name_taken")
-        if not (held and asked.overwrite and asked.name and exc.code in taken):
-            raise
-        request = held_part_request(
-            ws.project,
-            dict(run_defaults_for(ws.path)),
-            formats,
-            start_s=asked.start_s,
-            end_s=asked.end_s,
-            name=asked.name,
-        )
-        if not request["files"]:
-            raise
-        return submit_host_command_result(ws.path, "ExportPart", request, client_id="mcp:host")
-    return part.job_result()
-
-
 def render_final(project_path: str) -> str:
     """Render the final mastered export and return its path.
 
@@ -575,13 +315,10 @@ def render_final(project_path: str) -> str:
     ``extra_args``.
     """
     ws = ProjectWorkspace.open(project_path)
-    service = PipelineService(ws)
-    refuse_held_agent_export_args(ws, None)
-    try:
-        path = service.render_final(replaceable=() if agent_is_held(ws.project) else None)
-    except ExportFilesExistError:
-        return to_json(_hold_audio_export(service, None))
-    return f"{path}\n{FEED_NOT_WRITTEN}" if agent_is_held(ws.project) else str(path)
+    outcome = orchestrate_render_final(ws, PipelineService(ws))
+    if outcome.held_payload is not None:
+        return to_json(outcome.held_payload)
+    return f"{outcome.path}\n{outcome.feed_note}" if outcome.feed_note else str(outcome.path)
 
 
 def export_audio_tool(
@@ -631,25 +368,15 @@ def export_audio_tool(
     if asked_part is not None:
         check_part_target(parsed_target)
     ws = ProjectWorkspace.open(project_path)
-    service = PipelineService(ws)
-    refuse_held_agent_export_args(ws, formats)
-    if asked_part is not None:
-        return to_json(_export_part(service, asked_part, formats))
-    if parsed_target is not None:
-        variant = service.export_variant(
-            parsed_target, formats, cancel_check=current_cancel_check()
-        )
-        return to_json(variant.job_result())
-    try:
-        result = service.export_audio(
-            formats,
-            cancel_check=current_cancel_check(),
-            replaceable=() if agent_is_held(ws.project) else None,
-        )
-    except ExportFilesExistError:
-        return to_json(_hold_audio_export(service, formats))
-    note = {"feed": FEED_NOT_WRITTEN} if agent_is_held(ws.project) else {}
-    return to_json({**result.job_result(), **note})
+    outcome = orchestrate_export_audio(
+        ws,
+        PipelineService(ws),
+        formats=formats,
+        parsed_target=parsed_target,
+        asked_part=asked_part,
+        cancel_check=current_cancel_check(),
+    )
+    return to_json(outcome.payload)
 
 
 def cancel_export_tool(project_path: str) -> str:
@@ -667,23 +394,14 @@ def cancel_export_tool(project_path: str) -> str:
             "ask the host to use Cancel export in Studio; to stop an export you started, "
             "cancel your own request",
         )
-    jobs = current_job_manager()
-    cancelled = jobs.cancel_export(ws.path) if jobs is not None else None
-    if cancelled is not None:
+    outcome = cancel_studio_export(ws, jobs=current_job_manager())
+    if outcome.cancelled:
         return to_json(
-            {
-                "cancelled": True,
-                "job_id": cancelled.id,
-                "project_path": str(ws.path),
-            }
+            {"cancelled": True, "job_id": outcome.job_id, "project_path": outcome.project_path}
         )
-    if export_in_progress(ws.project.workspace_path()):
-        raise CodedValueError(
-            "An export is running in another process and cannot be cancelled here. "
-            "Stop it where you started it.",
-            code="export_running_elsewhere",
-        )
-    return to_json({"cancelled": False, "status": "idle", "project_path": str(ws.path)})
+    return to_json(
+        {"cancelled": False, "status": outcome.status, "project_path": outcome.project_path}
+    )
 
 
 def bounce_audio_tool(
