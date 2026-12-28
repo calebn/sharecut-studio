@@ -107,6 +107,12 @@ const videoOf = (viewport: HTMLElement, cameraId: string) =>
   viewport.querySelector<HTMLVideoElement>(
     `video[src*="/assets/fp-${cameraId}/"]`,
   );
+/** Waits for the video of each camera a test reads. */
+const loaded = async (viewport: HTMLElement, ...cameraIds: string[]) => {
+  for (const id of cameraIds) {
+    await waitFor(() => expect(videoOf(viewport, id)).not.toBeNull());
+  }
+};
 const pressed = (group: string) =>
   within(screen.getByRole("group", { name: group }))
     .getAllByRole("button", { pressed: true })
@@ -164,6 +170,7 @@ describe("VideoMonitor playing the show", () => {
     ).toBeVisible();
 
     playTo(11);
+    await loaded(viewport, "cam-b");
     expect(viewport).toHaveAttribute("data-layout", "split_2up");
     expect(shown(viewport).sort()).toEqual(["Guest", "Host"]);
     const lead = videoOf(viewport, "cam-b")?.closest<HTMLElement>(
@@ -180,8 +187,7 @@ describe("VideoMonitor playing the show", () => {
 
   it("keeps the next camera's video through the cut", async () => {
     const { viewport } = await openMonitor(2);
-    await waitFor(() => expect(videoOf(viewport, "cam-a")).not.toBeNull());
-    await waitFor(() => expect(videoOf(viewport, "cam-b")).not.toBeNull());
+    await loaded(viewport, "cam-a", "cam-b");
     const next = videoOf(viewport, "cam-b");
     const hidden = next?.closest(".video-monitor-slot");
     expect(hidden).toHaveAttribute("data-slot-kind", "hidden");
@@ -208,6 +214,7 @@ describe("VideoMonitor playing the show", () => {
         [5, 10, "cam-a", ["cam-b", "cam-c", "cam-d", "cam-e"]],
       ],
     });
+    await loaded(viewport, "cam-a");
     expect(videoOf(viewport, "cam-a")?.src).toContain("/360p/");
   });
 
@@ -231,6 +238,7 @@ describe("VideoMonitor playing the show", () => {
         ],
       },
     });
+    await loaded(viewport, "cam-a", "cam-b");
     const left = (cameraId: string) =>
       videoOf(viewport, cameraId)?.style.getPropertyValue("--slot-media-left");
     const [shotCrop, ownCrop] = [left("cam-a"), left("cam-b")];
@@ -307,6 +315,7 @@ describe("VideoMonitor playing the show", () => {
     async (layout) => {
       window.localStorage.setItem(LAYOUT_KEY, layout);
       const { viewport } = await openMonitor(2);
+      await loaded(viewport, "cam-a", "cam-b");
       const before = shown(viewport);
       const kept = ["cam-a", "cam-b"].map((id) => videoOf(viewport, id));
       const preview = (previewIndex: number | null) =>
@@ -335,6 +344,7 @@ describe("VideoMonitor playing the show", () => {
       }),
     );
     expect(shown(viewport)).toEqual(["Wide"]);
+    await loaded(viewport, "cam-c");
     const live = videoOf(viewport, "cam-c");
     act(() => useDawStore.getState().patchProgramSession({ previewIndex: 0 }));
     act(() =>
