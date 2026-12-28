@@ -943,8 +943,11 @@ the audio a clip on the shared timeline plays (see
    nothing: the manifest answers 404 `source_released` and the guest reads that Play fetches the
    recording back. The Play after that answer sends `?restore=true`, which starts the host's restore of
    every freed original (503 `source_restoring` with `Retry-After`, no job id) and plays when it is
-   done. A paused link never starts one, and a guest cannot restart a restore the host cancelled. After
-   a failed or cancelled restore the guest is told to ask the host. A copy saved on the guest's device
+   done. A paused link never starts one, and a guest cannot restart a restore the host cancelled. That
+   holds for a download the host stopped by cancelling an export, bounce, video export or render job
+   too. When a guest cancels an export or render job of their own, the download stops for them alone:
+   their Play does not start it again until a job of theirs fetches again, and other guests' Play
+   still does. After a failed or cancelled restore the guest is told to ask the host. A copy saved on the guest's device
    is not used in either state. A pinned Viewer or Commenter link starts no restore: its published MP3
    is not one of the freed originals.
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
