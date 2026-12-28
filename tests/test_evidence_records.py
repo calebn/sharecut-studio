@@ -715,6 +715,7 @@ EVIDENCE_MODULES = (
 TREE_AND_CONFIG_MODULES = (
     "clips_ops.py",
     "debleed_pipeline.py",
+    "dragged_clips.py",
     "evidence_records.py",
     "gate_fill.py",
     "models/whisper.py",

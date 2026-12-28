@@ -107,7 +107,7 @@ def test_editorial_ignore_requires_solo_floor_and_mix_mute_keeps_turn_floor(
         for clip in edited.clips
         if clip.track_id == "host" and clip.source_id is None
     )
-    if peer_state == "ignored" and source_kind != "primary-fallback":
+    if peer_state == "ignored":
         assert kept_original_air >= 0.55 - 1e-6
     else:
         assert 0.18 - 1e-6 <= kept_original_air < 0.55 - 1e-6

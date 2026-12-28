@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 
 import pytest
@@ -202,6 +203,31 @@ def test_the_words_of_a_lane_that_was_emptied_are_not_looked_for_on_it(show) -> 
     [lane] = lane_transcripts(project, "guest")
     assert lane.session_span(5.0, 5.5) is None
     assert word_timeline_window(SessionTimeline(project), lane, 5.0, 5.5) is None
+
+
+def test_a_word_muted_in_the_script_stays_silent_on_another_lane(tmp_path: Path) -> None:
+    project = _recording(tmp_path)
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+    [clip] = project.clips
+    move = {"clip_id": clip.id, "track_id": "host", "timeline_start": 0.0}
+    move_clips(project, [move], defaults=DEFAULTS)
+
+    def loudest(start: float, end: float) -> int:
+        out = tmp_path / "out.wav"
+        track = project.track_by_id("host")
+        render_track_from_timeline(project, track, out, defaults=DEFAULTS)
+        with wave.open(str(out)) as wav:
+            rate, width = wav.getframerate(), wav.getsampwidth() * wav.getnchannels()
+            frames = wav.readframes(wav.getnframes())
+        return max(frames[int(start * rate) * width : int(end * rate) * width])
+
+    [well] = [w for w in project.transcripts[0].words if w.text == "well"]
+    assert loudest(well.start + 0.1, well.end - 0.1) > 0
+    fresh = track_render_hash(project, "host", defaults=DEFAULTS)
+    well.ignored = True
+    assert loudest(well.start + 0.1, well.end - 0.1) == 0
+    assert track_render_hash(project, "host", defaults=DEFAULTS) != fresh
 
 
 def test_a_dragged_clip_plays_its_cleaned_recording(tmp_path: Path) -> None:
