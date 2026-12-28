@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
+import { setRootFontSize } from "./rootFontSize";
 import { inspectSelection, openPanel, openProject } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
 
@@ -243,3 +244,53 @@ test.describe("Script grips 320x640", () => {
     await expect(header).toBeHidden();
   });
 });
+
+for (const { width, height, px } of [
+  { width: 320, height: 568, px: 16 },
+  { width: 390, height: 844, px: 32 },
+] as const) {
+  test.describe(`Find at ${width}x${height}, ${px}px text`, () => {
+    test.use({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+
+    test("the Find field and Close stay on screen with the match", async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      await setRootFontSize(page, px);
+      await openPanel(page, "transcript");
+      const words = page.locator(".sys-script-body .sys-script-word");
+      await expect(words.first()).toBeVisible();
+      const word = words.nth((await words.count()) - 1);
+      await selectWord(page, word);
+      await inspectSelection(page);
+      const sheet = page.locator(".sys-inspector--phone");
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+f");
+      await expect(sheet).toHaveAttribute("data-detent", "dock");
+      const input = page.locator(".sys-edit-find input").first();
+      const close = page.getByRole("button", { name: "Close find" });
+      for (const control of [input, close]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await expectHitsItself(control);
+      }
+      await input.fill("glance");
+      const match = page.locator('.sys-script-word[data-found="current"]');
+      await expect(match).toBeInViewport({ ratio: 1 });
+      await expectHitsItself(match);
+      for (const control of [input, close]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await expectHitsItself(control);
+      }
+      await page.screenshot({
+        path: test.info().outputPath(`find-${width}-${px}.png`),
+      });
+      await close.tap();
+      await expect(page.locator(".sys-edit-find")).toHaveCount(0);
+    });
+  });
+}

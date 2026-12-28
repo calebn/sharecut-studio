@@ -1652,7 +1652,15 @@ describe("a timeline target on the phone opens the Inspector sheet with its dock
 
   it("rests at the dock while Find is open, unless moved, then returns", async () => {
     stubViewportShell("phone");
-    useDawStore.setState({ selection: CLIP });
+    useDawStore.setState({
+      editSurface: "text",
+      selection: {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 0,
+      },
+    });
     render(<EditWorkspace />);
     await inspect();
     const sheet = screen.getByRole("dialog", { name: "Inspector" });
@@ -1673,6 +1681,19 @@ describe("a timeline target on the phone opens the Inspector sheet with its dock
     );
     find(false);
     expect(sheet).toHaveAttribute("data-detent", "full");
+  });
+
+  it("keeps half on the Timeline surface while Find is left open", async () => {
+    stubViewportShell("phone");
+    useDawStore.setState({ selection: CLIP, editSurface: "lanes" });
+    useDawStore.getState().setTranscriptFindReplaceOpen(true);
+    render(<EditWorkspace />);
+    await inspect();
+    expect(screen.getByRole("dialog", { name: "Inspector" })).toHaveAttribute(
+      "data-detent",
+      "half",
+    );
+    act(() => useDawStore.getState().setTranscriptFindReplaceOpen(false));
   });
 
   it("has no Expand or Collapse buttons", async () => {
