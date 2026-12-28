@@ -98,7 +98,7 @@ def test_fresh_share_registry_survives_a_second_opener(
 @pytest.mark.parametrize(
     ("open_store", "table", "columns"),
     [
-        (SqliteShareRegistry, "active_shares", ("participant_id", "deliver_listen")),
+        (SqliteShareRegistry, "active_shares", ("participant_id", "deliver_listen", "minted_by")),
         (RecordUploadStore, "record_upload_files", tuple(FILE_COLUMN_MIGRATIONS)),
         (RecordLiveCommentStore, "record_live_comments", ("visibility",)),
         (

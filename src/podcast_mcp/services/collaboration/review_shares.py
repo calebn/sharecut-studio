@@ -18,6 +18,7 @@ from typing import Any, cast
 from filelock import Timeout
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import HostAgent, author_of, peek_actor
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_VIDEO,
@@ -131,6 +132,8 @@ def _validate_record_share_args(
 
 
 def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> ShareRegistryRow:
+    if isinstance(actor := peek_actor(), HostAgent):
+        template = {**template, "minted_by": author_of(actor)}
     reg = get_share_registry()
     row = cast(ShareRegistryRow, claim_with_mint_retry(template, registry=reg))
     token = str(row["token"])
@@ -446,6 +449,7 @@ def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRo
                         "session_id": None,
                         "follow_latest": False,
                         "deliver_listen": True,
+                        **{k: reg_row[k] for k in ("minted_by",) if k in reg_row},
                     }
                 )
                 by_id[sid] = len(rows) - 1
