@@ -18,7 +18,7 @@ import type {
   GuestReviewPicturePayload,
   GuestReviewPictureSegment,
   GuestReviewPictureTile,
-} from "../types/project";
+} from "../types/reviewPicture";
 import { jsonEqual } from "../utils/jsonEqual";
 
 const guestBootstrapSeeds = new Map<string, GuestReviewPicturePayload | null>();

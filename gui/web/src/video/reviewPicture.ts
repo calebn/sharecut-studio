@@ -7,7 +7,7 @@
 import type {
   GuestReviewPictureFrame,
   GuestReviewPictureOver,
-} from "../types/project.ts";
+} from "../types/reviewPicture.ts";
 import type { FilePlace } from "./cameraTimeline.ts";
 import {
   type AvailableVideoTiers,

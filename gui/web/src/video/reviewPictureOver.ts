@@ -6,7 +6,7 @@
 import type {
   GuestReviewPictureLayer,
   GuestReviewPictureTile,
-} from "../types/project";
+} from "../types/reviewPicture";
 import type { AspectRatio } from "./compositorLayout";
 import {
   buildMonitorOverlaysFromList,

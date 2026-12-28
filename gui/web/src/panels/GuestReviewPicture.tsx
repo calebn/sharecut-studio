@@ -12,7 +12,7 @@ import { useModels } from "../models";
 import { canComment, isGuestSession } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useGuestReviewPictureSeed } from "../state/reviewPictureSync";
-import type { GuestReviewPicturePayload } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import type { MonitorDeviceClass } from "../video/frameSourceTiers";
 import {
   isDeliverListenShare,

@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.filter_escape import CONTROL_RE, escape_ffmpeg_filter_text
+from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import OPENH264_MAX_BITRATE_KBPS, VideoCodec
@@ -29,6 +30,8 @@ _ALLOWED_HEVC_HW: frozenset[str] = frozenset(
 _ALLOWED_SW: frozenset[str] = frozenset({"libopenh264"})
 _COMMON_HEAD: tuple[str, ...] = ("-hide_banner", "-nostdin", "-y")
 _EPS = 1e-9
+# Slack for a camera frame that lands on an output frame but reads a rounding error late.
+_FRAME_SNAP_SEC = 0.002
 #: FFmpeg takes a picture that names no colors for BT.601, and changes those drawn onto it.
 BT709_TAG = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 #: The colors that a JPEG stands for.
@@ -60,6 +63,12 @@ def _flt(value: float, name: str, *, positive: bool = False) -> float:
     if not math.isfinite(out) or (out <= 0.0 if positive else out < 0.0):
         raise _invalid(f"{name} must be finite and {'> 0' if positive else '>= 0'}, got {value!r}")
     return 0.0 if out == 0.0 else out
+
+
+def _seek_into(at_sec: float, length_sec: float | None) -> MediaSeek:
+    """A seek for *at_sec*. Past the file's end a seek finds nothing, not the last frame."""
+    near_end = max(0.0, length_sec - 0.1) if length_sec else at_sec
+    return MediaSeek.at(min(at_sec, near_end), lead_sec=0.0)
 
 
 def validate_cli_path(

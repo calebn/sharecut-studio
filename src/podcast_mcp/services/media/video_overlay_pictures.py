@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.video_args import (
+from podcast_mcp.engines.ffmpeg.video_picture_args import (
     build_clip_picture_args,
     build_image_picture_args,
 )

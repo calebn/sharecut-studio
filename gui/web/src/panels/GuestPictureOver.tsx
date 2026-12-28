@@ -21,7 +21,7 @@ import type {
   GuestReviewPictureCaption,
   GuestReviewPictureLayer,
   GuestReviewPictureOver,
-} from "../types/project";
+} from "../types/reviewPicture";
 import type { AspectRatio } from "../video/compositorLayout";
 import { pictureSec } from "../video/pictureClock";
 import { guestClipLooks, guestOverlays } from "../video/reviewPictureOver";

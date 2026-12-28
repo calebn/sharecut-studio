@@ -21,7 +21,7 @@ from podcast_mcp.services.media.camera_timeline import (
     camera_places_from_timelines,
     camera_timelines,
 )
-from podcast_mcp.services.media.video_proxies import (
+from podcast_mcp.services.media.video_project_cameras import (
     project_camera_quick_fps,
     project_camera_sources,
     project_has_cameras,

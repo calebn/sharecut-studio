@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.video_args import build_see_through_probe_args
+from podcast_mcp.engines.ffmpeg.video_picture_args import build_see_through_probe_args
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.services.media._drawn_picture import draw_picture
 from podcast_mcp.util.coded_error import CodedValueError

@@ -3,7 +3,7 @@
  * layout and crops of the host's monitor, so a guest sees what an export shows (#6044).
  */
 
-import type { GuestReviewPictureFrame } from "../types/project";
+import type { GuestReviewPictureFrame } from "../types/reviewPicture";
 import type { AspectRatio } from "./compositorLayout";
 import { planShownFrame, slotPlaceVars } from "./monitorFrame";
 import { monitorSlotMediaFramingVars } from "./monitorSlotMedia";

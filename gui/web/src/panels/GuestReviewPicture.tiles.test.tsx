@@ -9,7 +9,7 @@ import type {
   GuestReviewPictureFrame,
   GuestReviewPicturePayload,
   GuestReviewPictureTile,
-} from "../types/project";
+} from "../types/reviewPicture";
 import { planMonitorFrame, slotPlaceVars } from "../video/monitorFrame";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 

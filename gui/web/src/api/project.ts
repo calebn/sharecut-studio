@@ -12,7 +12,8 @@ import type {
   GuestReviewPictureResponse,
 } from "../types/api.generated";
 import type { ProjectMeta } from "../types/pipeline";
-import type { GuestReviewPicturePayload, HistoryDiff } from "../types/project";
+import type { HistoryDiff } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { ApiError } from "../utils/apiError";
 import { pause } from "../utils/pause";

@@ -1,7 +1,7 @@
 import type {
   GuestReviewPictureCaption,
   GuestReviewPictureLayer,
-} from "../types/project";
+} from "../types/reviewPicture";
 import { ApiError } from "../utils/apiError";
 import { apiFetch } from "./http";
 

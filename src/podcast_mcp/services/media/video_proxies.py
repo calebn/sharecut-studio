@@ -26,7 +26,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.ffmpeg.video_args import build_full_res_still_args
+from podcast_mcp.engines.ffmpeg.video_picture_args import build_full_res_still_args
 from podcast_mcp.engines.video_cache import (
     CACHE_BUCKET_RELPATHS,
     CacheBucket,
@@ -79,13 +79,11 @@ from podcast_mcp.services.media._video_proxies_build import (
     MAX_PREVIEW_FPS,
     _default_runner,
     _invalid,
-    _plain_path,
     _published_size,
     _published_stat,
     _run_and_publish,
     execute_proxy_build_queue,
     run_proxy_job,
-    video_source,
 )
 from podcast_mcp.services.media._video_proxies_build import (
     MAX_SOURCE_DIMENSION as MAX_SOURCE_DIMENSION,
@@ -287,54 +285,6 @@ def _validate_target_bytes(target_bytes: int | None) -> int | None:
     ):
         raise _invalid("target_bytes must be a non-negative integer")
     return target_bytes
-
-
-def project_has_cameras(project: EpisodeProject) -> bool:
-    """Return whether *project* has any registered cameras on its timeline."""
-    return bool(project.timeline.cameras)
-
-
-def project_camera_quick_fps(project: EpisodeProject) -> tuple[str, ...]:
-    """Return unique valid ``quick_fp`` keys for camera media referenced by *project*."""
-    ids = {media.source_id for cam in project.timeline.cameras for media in cam.media}
-    fps: list[str] = []
-    for src in project.sources:
-        raw = src.storage.quick_fp if src.id in ids and src.storage is not None else None
-        if raw:
-            try:
-                fps.append(validate_quick_fp(raw))
-            except CodedValueError:
-                continue
-    return tuple(dict.fromkeys(fps))
-
-
-def resolve_project_camera_source(
-    project: EpisodeProject, workspace: Path, quick_fp: str
-) -> CameraVideoSource:
-    """Resolve one camera-referenced ``SourceRecording`` in *project* into a ``CameraVideoSource``."""
-    fp = validate_quick_fp(quick_fp)
-    if not project.timeline.cameras:
-        raise CodedValueError("This project has no video.", code="no_video")
-    ids = {media.source_id for cam in project.timeline.cameras for media in cam.media}
-    src = next(
-        (s for s in project.sources if s.id in ids and s.storage and s.storage.quick_fp == fp),
-        None,
-    )
-    if src is None:
-        raise CodedValueError("Camera media missing from project.", code="camera_media_missing")
-    raw_path = _plain_path(src.path)
-    return video_source(src, raw_path if raw_path.is_absolute() else workspace / raw_path, fp)
-
-
-def project_camera_sources(project: EpisodeProject, workspace: Path) -> list[CameraVideoSource]:
-    """Every camera file previews can be built from; one without video metadata is left out."""
-    sources = []
-    for fp in project_camera_quick_fps(project):
-        try:
-            sources.append(resolve_project_camera_source(project, workspace, fp))
-        except CodedValueError:
-            continue
-    return sources
 
 
 def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None, *, keep: bool) -> str:
@@ -787,16 +737,17 @@ class VideoProxyService:
         """Assemble sanitized guest Review Picture payload from the cached previews."""
         from podcast_mcp.services.media import _video_review_picture_project as _picture
 
-        return _picture.build_project_guest_review_picture(
-            shown,
-            self.cache_location(),
+        if not video_enabled:
+            return None
+        link = _picture.PictureLink(
             token,
-            video_enabled,
-            deliver_listen,
             capabilities,
             guest_mode,
-            frozen_review,
-            review_version_id,
-            review_version_label,
-            captions,
+            deliver_listen=deliver_listen,
+            frozen_review=frozen_review,
+            version_id=review_version_id,
+            version_label=review_version_label,
+        )
+        return _picture.build_project_guest_review_picture(
+            shown, self.cache_location(), link, captions
         )

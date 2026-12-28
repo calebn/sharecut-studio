@@ -6,7 +6,7 @@ import { useDawStore } from "../state/dawStore";
 import { rememberGuestReviewPicture } from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
-import type { GuestReviewPicturePayload } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 
 const PAYLOAD: GuestReviewPicturePayload = {

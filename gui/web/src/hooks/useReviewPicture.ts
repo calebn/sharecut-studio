@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
-import type { GuestReviewPictureLayer } from "../types/project";
+import type { GuestReviewPictureLayer } from "../types/reviewPicture";
 import { errorMessage } from "../utils/apiError";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
 import type { AspectRatio } from "../video/compositorLayout";

@@ -19,7 +19,7 @@ import {
 } from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
-import type { GuestReviewPicturePayload } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import { ApiError } from "../utils/apiError";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 

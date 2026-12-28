@@ -6,7 +6,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.video_args import build_ass_picture_args
+from podcast_mcp.engines.ffmpeg.video_picture_args import build_ass_picture_args
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError, resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
