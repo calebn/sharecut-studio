@@ -40,9 +40,11 @@ from podcast_mcp.services.support.diagnostics_outbox import (
     OUTBOX_MANIFEST_NAME,
     OUTBOX_PAYLOADS_DIR_NAME,
     ClaimedOutboxEntry,
-    _load_manifest_unlocked,
-    _save_manifest_unlocked,
     outbox_root,
+)
+from podcast_mcp.services.support.outbox_store import (
+    load_manifest_unlocked,
+    save_manifest_unlocked,
 )
 from podcast_mcp.util import host_platform, registry_backup_posix
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -716,13 +718,13 @@ def test_a_save_during_the_storage_check_does_not_read_as_unsafe_storage(
     )
     root = service._root()
     status_url = f"{RELAY_URL}/status/known"
-    manifest = _load_manifest_unlocked(root)
+    manifest = load_manifest_unlocked(root)
     manifest.entries[0].status_url = status_url
-    _save_manifest_unlocked(root, manifest)
+    save_manifest_unlocked(root, manifest)
 
     def save() -> None:
         with hold_shared_file_lock(service._lock_path(root), timeout=10):
-            _save_manifest_unlocked(root, manifest)
+            save_manifest_unlocked(root, manifest)
 
     check, savers = registry_backup_posix._check_file_state, []
 
