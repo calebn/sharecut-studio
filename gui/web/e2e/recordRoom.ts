@@ -182,19 +182,26 @@ export async function hostRecordState(
   return (await hostRecordSnapshot(host, projectPath)).state ?? "";
 }
 
+/**
+ * Participant id for `displayName`, waiting for it to appear: a page can show
+ * it has joined before the server has registered the participant.
+ */
 export async function recordParticipantId(
   host: Page,
   projectPath: string,
   displayName: string,
 ): Promise<string> {
-  const { participants } = await hostRecordSnapshot(host, projectPath);
-  const id = participants.find(
-    (participant) => participant.display_name === displayName,
-  )?.participant_id;
-  expect(
-    id,
-    `no record participant named ${displayName}; host sees ${JSON.stringify(participants)}`,
-  ).toBeTruthy();
+  let id: string | undefined;
+  await expect(async () => {
+    const { participants } = await hostRecordSnapshot(host, projectPath);
+    id = participants.find(
+      (participant) => participant.display_name === displayName,
+    )?.participant_id;
+    expect(
+      id,
+      `no record participant named ${displayName}; host sees ${JSON.stringify(participants)}`,
+    ).toBeTruthy();
+  }).toPass({ timeout: 15_000 });
   return id as string;
 }
 
