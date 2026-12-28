@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -9,8 +10,11 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_artifact import align_artifact_path
+from podcast_mcp.edits.align_plan import AlignResult
 from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.engines.bleed_lag_path import running_max
+from podcast_mcp.models import EpisodeProject, SpeakerIngestAlignment
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.util.progress import bind_progress
 from podcast_mcp.util.progress.reporters import RecordingProgress
@@ -50,6 +54,76 @@ def test_stepping_and_drifting_lane_lands_and_stays(tmp_path: Path, ppm: float) 
 
         run_conversation_align(project, defaults=load_defaults())
         assert _places(project, "audra", spoken, delay, ppm) == pytest.approx(lane, abs=1e-6)
+
+
+def _align_pinned(
+    tmp_path: Path, audio: dict[str, np.ndarray], *, pinned: str | None, host: bool = True
+) -> tuple[EpisodeProject, AlignResult, dict]:
+    """Align with ``pinned``'s offset set by the ingest manifest; also the artifact written."""
+    with write_grant(WriteGrantKind.DISPATCHER):
+        sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        if host:
+            project.tracks[0].label = "Host"
+        if pinned:
+            pin = SpeakerIngestAlignment(
+                session_start_in_file_sec=0.0, content_align_sec=0.0, align_method="manual"
+            )
+            project.meta.ingest_alignment = {pinned.title(): pin}
+        result = run_conversation_align(project, defaults=load_defaults())
+    return project, result, json.loads(align_artifact_path(project).read_text())
+
+
+def _stepping_call() -> dict[str, np.ndarray]:
+    return bh.call(latency=LATENCY, steps={"audra": 0.2}, gated=("audra",), repeats=1)
+
+
+@pytest.mark.parametrize(
+    ("audio", "pinned", "shift"),
+    [
+        (lambda: bh.recorders(latency_sec=0.3, ppm=100.0), "audra", -0.35),
+        (_stepping_call, "lana", -0.145),
+    ],
+    ids=["the-drifting-lane-is-pinned", "another-lane-steps"],
+)
+def test_a_pinned_late_lane_keeps_its_proposal_under_the_lane_clocks(
+    tmp_path: Path, audio, pinned: str, shift: float
+) -> None:
+    project, result, artifact = _align_pinned(tmp_path, audio(), pinned=pinned)
+
+    plan = next(p for p in result.plans if p.track_id == pinned)
+    assert plan.method == "manual"
+    assert plan.candidate_offset_sec == pytest.approx(shift, abs=0.01)
+    assert plan.proposal == "manifest pin kept; align.realign to apply"
+    assert f"{pinned}: bleed lag {shift:+.2f}s proposed" in result.summary()
+    clip = next(c for c in project.clips if c.track_id == pinned)
+    assert (clip.source_start, clip.timeline_start, clip.timing) == (0.0, 0.0, None)
+    decided = {t["track_id"]: t["decision"] for t in artifact["bleed_latency"]["tracks"]}
+    assert decided[pinned] == "apply"
+
+
+def test_a_pinned_stepping_lane_is_not_reported_as_stepped(tmp_path: Path) -> None:
+    project, result, artifact = _align_pinned(
+        tmp_path, _stepping_call(), pinned="audra", host=False
+    )
+
+    assert "audra: bleed lag steps" not in result.summary()
+    assert "audra" not in artifact["bleed_lag_segments"]
+    assert next(c for c in project.clips if c.track_id == "audra").timing is None
+
+
+def test_a_stepping_run_writes_every_lane_latency_decision(tmp_path: Path) -> None:
+    _project, result, artifact = _align_pinned(tmp_path, _stepping_call(), pinned=None, host=False)
+
+    assert "audra: bleed lag steps" in result.summary()
+    assert "latency steps are not corrected for the others" not in result.summary()
+    latency = artifact["bleed_latency"]
+    assert latency["reference_track_id"] == result.reference_track_id
+    assert {t["track_id"]: (t["decision"], t["reason"]) for t in latency["tracks"]} == {
+        "caleb": ("apply", "latency"),
+        "audra": ("apply", "latency"),
+        "lana": ("keep", "reference"),
+    }
 
 
 @pytest.mark.parametrize(
