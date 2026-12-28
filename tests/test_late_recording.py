@@ -17,6 +17,7 @@ from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.late_recording import join_earlier_cuts
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.timeline_ops import insert_gap
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.models import (
@@ -393,6 +394,87 @@ def test_what_changed_on_the_reference_alone_is_no_cut(tmp_path, monkeypatch, ch
     assert _played(late, "guest") == [(0.0, 2.0, 0.0), (3.0, LENGTH, 2.0)]
 
 
+@pytest.mark.parametrize("offset", [0.0, 0.8, -0.6], ids=["together", "later", "earlier"])
+@pytest.mark.parametrize(
+    "ads",
+    [[(5.0, 30.0)], [(2.0, 30.0)], [(10.5, 30.0)], [(8.0, 3.0), (4.0, 30.0)]],
+    ids=["in the middle", "at the cut", "near the end", "two"],
+)
+def test_time_put_in_since_is_put_into_a_late_guest_too(tmp_path, monkeypatch, offset, ads):
+    there = _episode(tmp_path, offset)
+    late, guest = _without_guest(there), there.model_copy(deep=True)
+    for project in (there, late):
+        _cut(project, "x", 2.0, 3.0)
+        for at, sec in ads:
+            insert_gap(project, at, sec, defaults=DEFAULTS, shift_anchors=True)
+    _guest_arrives(late, guest)
+    [measured] = [_found(monkeypatch, offset)]
+    assert join_earlier_cuts(late, defaults=DEFAULTS) == ["guest"]
+    assert _played(measured[0], "host") == [(0.0, LENGTH, 0.0)]
+    assert _played(late, "guest") == _played(there, "guest")
+    assert len(_played(late, "guest")) >= 2
+    assert _words(late, "guest") == _words(there, "guest")
+
+
+@pytest.mark.parametrize("span", [(4.0, 5.0), (15.0, 16.0)], ids=["before it", "after it"])
+def test_a_cut_beside_put_in_time_can_be_restored_with_a_late_guest(tmp_path, monkeypatch, span):
+    there = _episode(tmp_path)
+    late, guest = _without_guest(there), there.model_copy(deep=True)
+    for project in (there, late):
+        insert_gap(project, 5.0, 10.0, defaults=DEFAULTS, shift_anchors=True)
+        _range_cut(project, "x", *span)
+    _guest_arrives(late, guest)
+    _found(monkeypatch, 0.0)
+    assert join_earlier_cuts(late, defaults=DEFAULTS) == ["guest"]
+    assert _undo_facts(late) == _undo_facts(there)
+    for project in (there, late):
+        cuts = [record.id for record in project.editorial.edit_log]
+        plans, conflicts = plan_restores(project, cuts, defaults=DEFAULTS)
+        assert not conflicts
+        apply_restores(project, plans, defaults=DEFAULTS)
+    assert _played(late, "guest") == _played(there, "guest") == _played(late, "host")
+
+
+@pytest.mark.parametrize("extra", [(0.0, 4.0), (8.0, LENGTH)], ids=["stopped", "came in"])
+def test_put_in_time_that_nobody_else_confirms_leaves_a_late_guest_alone(
+    tmp_path, monkeypatch, extra
+):
+    """The host may as well have been dragged alone, so its place is unsure."""
+    late = build(tmp_path, layout="hole-left")
+    guest = late.model_copy(deep=True)
+    late = _without_guest(late)
+    first = {c.track_id: c for c in late.clips}
+    late.clips = [first["host"], first["extra"]]
+    for clip, span in zip(late.clips, ((0.0, LENGTH), extra), strict=True):
+        clip.source_start, clip.source_end = span
+        clip.timeline_start, clip.timing = span[0], None
+    _range_cut(late, "x", 2.0, 3.0)
+    insert_gap(late, 5.0, 10.0, defaults=DEFAULTS, shift_anchors=True)
+    _guest_arrives(late, guest)
+    _found(monkeypatch, 0.0)
+    assert join_earlier_cuts(late, defaults=DEFAULTS) == []
+    assert _played(late, "guest") == [(0.0, LENGTH, 0.0)]
+
+
+def test_a_clip_that_only_the_reference_plays_later_is_no_put_in_time(tmp_path, monkeypatch):
+    late = build(tmp_path, layout="hole-left")
+    guest = late.model_copy(deep=True)
+    late = _without_guest(late)
+    for clip in late.clips:
+        clip.source_start = clip.timeline_start = 0.0
+        clip.source_end, clip.timing = LENGTH, None
+    late.clips = [next(c for c in late.clips if c.track_id == name) for name in ("host", "extra")]
+    _range_cut(late, "x", 2.0, 3.0)
+    [host] = [c for c in late.clips if c.track_id == "host" and c.timeline_start > 1.0]
+    dragged = {"id": "d", "source_start": 11.5, "timeline_start": 12.5}
+    late.clips.append(host.model_copy(update=dragged))
+    host.source_end = 11.5
+    _guest_arrives(late, guest)
+    _found(monkeypatch, 0.0)
+    assert join_earlier_cuts(late, defaults=DEFAULTS) == ["guest"]
+    assert _played(late, "guest") == _played(late, "extra") == [(0.0, 2.0, 0.0), (3.0, LENGTH, 2.0)]
+
+
 def test_a_clip_that_names_its_file_can_be_restored_too(tmp_path, monkeypatch):
     episode = _episode(tmp_path)
     late = _without_guest(episode)
@@ -436,10 +518,11 @@ def _from_a_later_session(project: EpisodeProject) -> None:
 
 
 def _moved_by_more_than_the_log(project: EpisodeProject) -> None:
-    # Half a minute put in after the start is in no record that says where.
+    # Half a minute put in while the host says nothing is in no record that says where.
     for clip in project.clips:
         if clip.track_id == "host" and clip.timeline_start > 1.0:
-            clip.timeline_start += 30.0
+            clip.source_start += 1.0
+            clip.timeline_start += 31.0
 
 
 def _no_cut_left(project: EpisodeProject) -> None:

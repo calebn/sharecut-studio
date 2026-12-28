@@ -2,7 +2,8 @@
 
 Line up finds one offset per file. That places a new file right against an uncut episode, but
 after a cut the rest of it would play too late by everything cut before. So the file is
-measured against the episode as it was recorded, and the edit log's cuts are made on it.
+measured against the episode as it was recorded, and the edit log's cuts are made on it. Time
+that was put in since, for an ad say, is put into it too.
 """
 
 from __future__ import annotations
@@ -13,8 +14,17 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.align_clips import pick_reference_track
 from podcast_mcp.edits.align_plan import UNSURE_METHODS
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment
-from podcast_mcp.edits.cut_clock import EPS, ZERO, Clock, Cut, lag_behind
-from podcast_mcp.edits.cut_replay import Bench, log_seams
+from podcast_mcp.edits.cut_clock import (
+    EPS,
+    ZERO,
+    Clock,
+    Cut,
+    Opened,
+    goes_with,
+    lag_behind,
+    opened_since,
+)
+from podcast_mcp.edits.cut_replay import Bench, Seams, log_seams
 from podcast_mcp.edits.split_align import fold_split_lanes
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
@@ -47,6 +57,8 @@ class _Session:
     cuts: list[Cut]
     now: Clock
     """Where each second of the reference's file is after the cuts, without the lead."""
+    opened: list[Opened]
+    """The time put in after them, which ``now`` has too."""
 
 
 def join_earlier_cuts(project: EpisodeProject, *, defaults: EffectiveConfig) -> list[str]:
@@ -133,9 +145,21 @@ def _session(
         if (replayed := _replay_log(project, track)) is None:
             continue
         cuts, now = replayed
+        others = [_own_clips(project, other) for other in there if other is not track]
+        opened = opened_since(clips, now)
+        after = Clock(now)
+        for at, sec in reversed(opened):
+            after.open(at, sec)
+        gains = [goes_with(lane, after) - goes_with(lane, now) for lane in others]
+        if opened and min(gains, default=1.0) >= -EPS:
+            if max(gains, default=1.0) <= EPS:  # Nobody plays on both sides to tell it from a drag.
+                return None
+            now = after
+        else:  # Only this one was moved.
+            opened = []
         lead, share = lag_behind(clips, now)
         if share >= _AGREES:
-            return _Session(track, lead + ZERO, cuts, now)
+            return _Session(track, lead + ZERO, cuts, now, opened)
     return None
 
 
@@ -211,6 +235,33 @@ def _cut_like_the_others(
         cut.record_id: bench.make(cut._replace(start=cut.start + session.lead))
         for cut in session.cuts
     }
+    for at, sec in reversed(session.opened):
+        bench.open(at - ZERO + session.lead, sec)
     with words_follow_clips(project, {track_id}):
         set_track_clips(project, track_id, bench.clips)
-    log_seams(project, track_id, made)
+    log_seams(project, track_id, _as_wide_as(project, session, made))
+
+
+def _as_wide_as(
+    project: EpisodeProject, session: _Session, made: dict[str, Seams]
+) -> dict[str, Seams]:
+    """*made* without a side that the reference's own seam lacks, when time was put in.
+
+    A cut beside put-in time has that time there and no audio, so nothing to be found by.
+    """
+    if not session.opened:
+        return made
+    out = dict(made)
+    for record in project.editorial.edit_log:
+        if record.id not in made or not isinstance(record.inverse, ReinsertClips):
+            continue
+        own = next(s for s in record.inverse.tracks if s.track_id == session.reference.id)
+        seams, edges = made[record.id]
+        lacks = {side: None for side in ("pre", "post") if getattr(own, side) is None}
+        faded = {"pre": "out", "post": "in"}
+        gone = {faded[side] for side in lacks}
+        out[record.id] = (
+            [seam.model_copy(update=lacks) for seam in seams],
+            [edge for edge in edges if edge.side not in gone],
+        )
+    return out
