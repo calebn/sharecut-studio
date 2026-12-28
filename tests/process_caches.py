@@ -87,6 +87,10 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier F0 estimate, so each test starts "
         "empty (#5580)."
     ),
+    "podcast_mcp.services.media._see_through:_looked_at": (
+        "Keyed by path and a stat revision; a different picture written at the same path inside one "
+        "clock tick would read the earlier answer, so each test starts empty (#6037)."
+    ),
     "podcast_mcp.engines.decode_memo:_MEMO": (
         "Keyed by path and a stat stamp; tests patch the decoder and rewrite fixtures at the same "
         "path inside one clock tick, so each test starts empty (#2359)."
