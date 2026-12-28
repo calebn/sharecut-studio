@@ -16,6 +16,9 @@ export const RELEASED_AUDIO_PRESS_PLAY =
   "A recording for this episode is not on the host's computer. Press Play to fetch it back.";
 export const RELEASED_AUDIO_ASK_HOST =
   "A recording for this episode is not on the host's computer. Ask the host to restore it.";
+/** This link's own job cancelled the fetch, so only a new Play press fetches it again. */
+export const RELEASED_AUDIO_FETCH_CANCELLED =
+  "Fetching this recording was cancelled from this link. Press Play to fetch it again.";
 export const PAUSED_WITHOUT_SOUND =
   "The host paused this link without its sound. Ask the host to resume it.";
 export const AUDIO_ENGINE_UNSUPPORTED =
@@ -56,6 +59,7 @@ export function noPreviewReason(mayRefresh: boolean): string {
 const WHOLE_MESSAGES: ReadonlySet<string> = new Set([
   RELEASED_AUDIO_PRESS_PLAY,
   RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_FETCH_CANCELLED,
   PAUSED_WITHOUT_SOUND,
   AUDIO_ENGINE_UNSUPPORTED,
   AUDIO_ENGINE_LOAD_FAILED,
@@ -78,6 +82,8 @@ export function audioErrorLabel(message: string): string {
   if (message === RELEASED_AUDIO_PRESS_PLAY) return "Press Play to fetch audio";
   if (message === RELEASED_AUDIO_ASK_HOST)
     return "Ask the host to restore audio";
+  if (message === RELEASED_AUDIO_FETCH_CANCELLED)
+    return "Fetch cancelled: press Play";
   if (message === PAUSED_WITHOUT_SOUND) return "Paused without sound";
   if (message === AUDIO_ENGINE_UNSUPPORTED) return "Browser can't play audio";
   if (message === AUDIO_ENGINE_LOAD_FAILED) return "Audio didn't start";

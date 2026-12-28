@@ -73,6 +73,12 @@ class SourceReleasedError(CodedFileNotFoundError):
     code = "source_released"
 
 
+class SourceCancelledError(SourceReleasedError):
+    """A freed original whose fetch was cancelled through the asking share link itself."""
+
+    code = "source_cancelled"
+
+
 def raise_if_released(exc: BaseException) -> None:
     if isinstance(exc, SourceReleasedError):
         raise exc

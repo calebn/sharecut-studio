@@ -949,8 +949,9 @@ the audio a clip on the shared timeline plays (see
    too. When a guest cancels an export or render job of their own, the download stops for that share
    link only: a Play pressed on that link after the cancel fetches it again, and other links' Play
    still does. A request the page resends from a press made before the cancel, or one without a press
-   id, does not. The link's other requests wait for such a Play, another job from the link, a host
-   fetch, or another link's fetch that brings the recording back. After a failed restore, or one the
+   id, does not: it answers 404 `source_cancelled`, and the page says that fetching was cancelled from
+   this link and Play fetches it again. The link's other requests wait for such a Play, another job
+   from the link, a host fetch, or another link's fetch that brings the recording back. After a failed restore, or one the
    host cancelled, the guest is told to ask the host. A copy saved on the guest's device is not used
    in either state. A pinned Viewer or Commenter link starts no restore: its published MP3
    is not one of the freed originals.
