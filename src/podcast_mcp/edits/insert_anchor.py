@@ -58,7 +58,10 @@ def capture_insert_anchor(project: EpisodeProject, at_sec: float) -> InsertAncho
     previous clip plus the distance past it (or the next clip's start, minus the distance,
     before all audio). At or past the end of all dialogue: the end.
     """
-    clips = _dialogue_clips(project)
+    return _insert_anchor(_dialogue_clips(project), at_sec)
+
+
+def _insert_anchor(clips: list[Clip], at_sec: float) -> InsertAnchor:
     if not clips or at_sec >= max(clip.timeline_end for clip in clips) - _EPS:
         return InsertAnchor(kind="end", at_sec=at_sec)
     for clip in clips:
@@ -168,6 +171,62 @@ def resolve_insert_anchor(project: EpisodeProject, anchor: InsertAnchor) -> floa
     ):
         raise _stale()
     return spot
+
+
+_NO_RECORDING = "~gone"
+"""A source id that no recording has, so an anchor that names it is stale."""
+
+
+def let_go_of_track(project: EpisodeProject, track_id: str, *, removed: bool = False) -> None:
+    """Hold waiting sessions where they are by another track, when this one's audio goes.
+
+    Call it while the track's clips are still in ``project``. A session that no other track has
+    a place for, or that was recorded over this track's own words, is stale from now on. With
+    the track ``removed``, one past everybody else goes to the end.
+    """
+    others = [clip for clip in _dialogue_clips(project) if clip.track_id != track_id]
+    for row in project.editorial.session_suggestions:
+        anchors = [a for a in (row.anchor, row.end_anchor) if a is not None]
+        if row.status != "pending" or all(a.track_id != track_id for a in anchors):
+            continue
+        try:
+            held = _held_by(project, row, track_id, others, removed=removed)
+        except CodedValueError:
+            held = None
+        if held is None:
+            held = _without(row.anchor, track_id), _without(row.end_anchor, track_id)
+        row.anchor, row.end_anchor = held
+
+
+def _held_by(
+    project: EpisodeProject,
+    row: SessionSuggestion,
+    track_id: str,
+    others: list[Clip],
+    *,
+    removed: bool,
+) -> tuple[InsertAnchor | None, InsertAnchor | None] | None:
+    if row.kind == "replace":
+        if track_id in row.track_ids:
+            return None
+        from_sec, to_sec = resolve_range(project, row)
+        start = _range_anchor(others, from_sec, row.track_ids, ending=False)
+        stop = _range_anchor(others, to_sec, row.track_ids, ending=True)
+        return (start, stop) if start is not None and stop is not None else None
+    if row.anchor is None or not others:
+        return None
+    at_sec = resolve_insert_anchor(project, row.anchor)
+    anchor = _insert_anchor(others, at_sec)
+    if anchor.kind == "end" and not removed:
+        last = max(others, key=lambda clip: clip.timeline_end)
+        anchor = _clip_anchor(last, at_sec, side="after", source_sec=last.source_end)
+    return anchor, None
+
+
+def _without(anchor: InsertAnchor | None, track_id: str) -> InsertAnchor | None:
+    if anchor is None or anchor.track_id != track_id:
+        return anchor
+    return anchor.model_copy(update={"source_id": _NO_RECORDING})
 
 
 def insert_anchor_key(anchor: InsertAnchor) -> tuple[object, ...]:

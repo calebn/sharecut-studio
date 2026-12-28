@@ -587,6 +587,10 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   places all lanes together, from everybody's words (`edits/split_align.py`). When a
   lane was moved or trimmed on its own, Align leaves the split where it is rather than pull its
   lanes apart. A lane that was given its own file is placed by itself.
+- A lane that gets a recording of another length, or is removed, leaves the split: it stands in
+  `lanes` and `turns` as `<track id>~left`, so the lanes left keep to their own words and no
+  line moves to it. A cleaned copy of the split recording stays a lane, and Transcribe gives it
+  its own speaker's words only
 - `editorial.speaker_splits[]` keeps the turns, so crosstalk is flagged in the project
   ([episode-format-v2.md](episode-format-v2.md#timeline-and-render)). Doctor and export
   QC skip muted time when they look for stacked copies, so they report exactly the

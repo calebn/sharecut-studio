@@ -560,7 +560,8 @@ def move_lane_span(
         )
     split = split_for_track(project, move.from_lane)
     siblings = split_lane_ids(split) if split is not None else set()
-    if split is None or move.from_lane not in siblings or move.to_lane not in siblings:
+    lanes = {track.id for track in project.tracks} & siblings
+    if split is None or not {move.from_lane, move.to_lane} <= lanes:
         raise CodedValueError(
             "both lanes must belong to the same speaker split",
             code="speaker_move_lane_span_not_sibling",
@@ -594,7 +595,8 @@ def move_lane_span(
     _share_unmutes(project, move.from_lane, {move.from_lane: stays, move.to_lane: [(start, end)]})
     words_moved = _transfer_transcript_words(project, move.from_lane, move.to_lane, start, end)
     split.turns = _moved_turns(split, move)
-    _share_waiting(project, move.from_lane, owned_spans(split), within=(start, end))
+    owned = {lane: spans for lane, spans in owned_spans(split).items() if lane in lanes}
+    _share_waiting(project, move.from_lane, owned, within=(start, end))
     _share_decided_sounds(project, move.from_lane, [move.to_lane], within=(start, end))
     record_invalidation(project, track_ids=[move.from_lane, move.to_lane])
     return {

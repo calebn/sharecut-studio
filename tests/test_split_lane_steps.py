@@ -12,22 +12,26 @@ import pytest
 from model_pin_helpers import plant_pinned_word_aligner
 from pause_policy_public_helpers import RATE, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.edits.reinsert import apply_reinsert
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.speaker_split import (
     LaneSpanMove,
     SplitMediaIdentity,
+    ensure_splittable,
     move_lane_span,
     split_track_by_speaker,
 )
 from podcast_mcp.edits.suggested_actions import is_decided_sound, record_sound_action
 from podcast_mcp.edits.timeline_ops import _write_ripple_delete
+from podcast_mcp.edits.track_removal import forget_track
 from podcast_mcp.edits.transcript_reuse import plan_transcription, run_transcribe_plan
 from podcast_mcp.engines.balance import balance_status
 from podcast_mcp.engines.ctc_forced_align import RetimeStats
 from podcast_mcp.engines.models.word_aligner import word_aligner_model
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
+from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.engines.transcribe import (
     TranscribeJob,
     TranscriptionEngine,
@@ -120,6 +124,44 @@ def _transcribe(
     run_transcribe_plan(project, plan, lambda: engine, use_cache=use_cache, language="en")
 
 
+def _give(project: EpisodeProject, lane: str, name: str, seconds: float) -> None:
+    """Replace a lane's audio with another file."""
+    write_wav(project.workspace_path() / "raw" / f"{name}.wav", room(seconds, seed=9))
+    media = MediaAsset(path=f"raw/{name}.wav", duration_sec=seconds, sample_rate=RATE, channels=1)
+    track = project.track_by_id(lane)
+    assert track is not None
+    replace_track_audio(project, track, media)
+
+
+def _remove(project: EpisodeProject, lane: str) -> None:
+    forget_track(project, lane)
+    project.tracks = [track for track in project.tracks if track.id != lane]
+    project.clips = [clip for clip in project.clips if clip.track_id != lane]
+
+
+def _three_speakers(tmp_path: Path) -> EpisodeProject:
+    write_wav(tmp_path / "raw" / "room.wav", room(SECONDS))
+    project = EpisodeProject.create("three", str(tmp_path))
+    media = MediaAsset(path="raw/room.wav", duration_sec=SECONDS, sample_rate=RATE, channels=1)
+    project.tracks = [Track(id=ANA, label="Room", role=TrackRole.DIALOGUE, media=media)]
+    project.clips = [
+        Clip(id=ANA, track_id=ANA, source_start=0.0, source_end=SECONDS, timeline_start=0.0)
+    ]
+    turns = tuple(
+        SpeakerTurn(lo, hi, (who,), 0.9)
+        for lo, hi, who in ((0.0, 2.0, 0), (2.0, 4.0, 2), (4.0, 6.0, 0), (6.0, SECONDS, 1))
+    )
+    split_track_by_speaker(
+        project,
+        ANA,
+        SpeakerAttribution(3, SECONDS, turns, backend="test", method="cluster"),
+        media_identity=SplitMediaIdentity.capture(media),
+        names=["Ana", "Ben", "Cy"],
+        crosstalk_mode="owner",
+    )
+    return project
+
+
 def _words(project: EpisodeProject) -> dict[str, list[str]]:
     return {t.track_id: [word.text for word in t.words] for t in project.transcripts if t.words}
 
@@ -204,13 +246,82 @@ def test_a_lane_given_its_own_file_keeps_all_the_words_of_it(
     recording: EpisodeProject, asr: Mock
 ) -> None:
     _split(recording)
-    write_wav(recording.workspace_path() / "raw" / "ben.wav", room(SECONDS, seed=9))
-    ben = recording.track_by_id(BEN)
-    assert ben is not None
-    assert ben.media is not None
-    ben.media = ben.media.model_copy(update={"path": "raw/ben.wav"})
+    _give(recording, BEN, "ben", SECONDS + 5)
     _transcribe(recording)
     assert _words(recording) == {ANA: HEARD_BY[ANA], BEN: [text for text, _lo, _hi in HEARD]}
+
+    line = LaneSpanMove(ANA, BEN, 1.5, 2.2)
+    with pytest.raises(CodedValueError, match="same speaker split"):
+        move_lane_span(recording, line)
+    assert ensure_splittable(recording, BEN)[1] == "raw/ben.wav"
+
+
+@pytest.mark.parametrize("gone", ["replaced", "removed"])
+def test_the_lane_left_in_a_split_knows_what_it_gave_away(
+    recording: EpisodeProject, gone: str
+) -> None:
+    _split(recording)
+    given = given_spans(recording, ANA)
+    assert given
+    if gone == "replaced":
+        _give(recording, BEN, "ben", SECONDS + 5)
+    else:
+        _remove(recording, BEN)
+    assert given_spans(recording, ANA) == given
+
+
+def test_a_short_mute_does_not_make_a_recording_of_its_own_a_copy(
+    recording: EpisodeProject, asr: Mock
+) -> None:
+    """A lane that got its own file before lanes left their split is still listed in it."""
+    _split(recording)
+    split = recording.editorial.speaker_splits[0].model_copy(deep=True)
+    _give(recording, BEN, "ben", SECONDS + 5)
+    recording.editorial.speaker_splits = [split]
+    [clip] = [clip for clip in recording.clips if clip.track_id == BEN]
+    add_source_mute(clip, ClipMuteRegion(start_s=2.5, end_s=2.7))
+    _transcribe(recording)
+    assert _words(recording)[BEN] == [text for text, _lo, _hi in HEARD]
+
+
+def test_a_waiting_suggestion_goes_to_no_lane_that_left(tmp_path: Path) -> None:
+    project = _three_speakers(tmp_path)
+    ana, ben, cy = project.editorial.speaker_splits[0].lanes
+    project.edit_decisions = [
+        EditDecision(id="pause", track_id=ana, start=1.3, end=4.9, applied=False, scope="track")
+    ]
+    _remove(project, cy)
+    move_lane_span(project, LaneSpanMove(ana, ben, 0.2, 1.8))
+    assert {edit.track_id for edit in project.edit_decisions} <= {ana, ben}
+
+
+@pytest.mark.parametrize("cleaned", [[BEN], [ANA, BEN]])
+def test_a_cleaned_copy_on_a_split_lane_still_gives_it_its_own_words(
+    recording: EpisodeProject, asr: Mock, cleaned: list[str]
+) -> None:
+    _split(recording)
+    for lane in cleaned:
+        _give(recording, lane, f"clean_{lane}", SECONDS)
+    _transcribe(recording)
+    assert _words(recording) == HEARD_BY
+
+
+def test_a_line_does_not_move_to_a_lane_that_was_removed(recording: EpisodeProject) -> None:
+    _split(recording)
+    _remove(recording, BEN)
+    before = recording.model_dump()
+    with pytest.raises(CodedValueError, match="same speaker split"):
+        move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.5, 2.2))
+    assert recording.model_dump() == before
+
+
+def test_the_lane_left_after_a_removal_takes_over_no_words(
+    recording: EpisodeProject, asr: Mock
+) -> None:
+    _split(recording)
+    _remove(recording, BEN)
+    _transcribe(recording)
+    assert _words(recording) == {ANA: HEARD_BY[ANA]}
 
 
 def test_timing_the_words_again_reports_every_lane(

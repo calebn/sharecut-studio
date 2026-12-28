@@ -5,10 +5,14 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TypeVar
 
+from podcast_mcp.edits.extracted_bed import clear_extracted_bed
+from podcast_mcp.edits.insert_anchor import let_go_of_track
+from podcast_mcp.engines.alignment_key import forget_ingest_alignment
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     set_track_clips,
 )
+from podcast_mcp.engines.split_lanes import leave_split
 from podcast_mcp.engines.track_media import (
     apply_full_span_media_asset,
     refresh_timeline_duration,
@@ -19,6 +23,8 @@ from podcast_mcp.models import (
     Clip,
     CommentSourceAnchor,
     EdgeFade,
+    EditDecision,
+    EditTimebase,
     EpisodeProject,
     InsertAnchor,
     MediaAsset,
@@ -47,11 +53,14 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     A file as long as the old one is a copy of it, cleaned for example: the track keeps its
     cuts, places, mutes, fades and clock correction, and earlier cuts bring back the new file's
     audio. Any other file is another recording, so the track starts over with one full-span
-    clip. So does a track whose clips name several recordings of their own.
+    clip, and what was found in the old one leaves with it. So does a track whose clips name
+    several recordings of their own.
     """
     own = project.equivalent_source_ids(track.id, None) | {None}
     clips = clips_for_track(project, track.id)
     if not _is_copy(project, track, clips, own, media):
+        if track.media is not None or clips:
+            _forget_old_recording(project, track.id)
         apply_full_span_media_asset(project, track, media)
         return
     end = float(media.duration_sec or 0.0)
@@ -72,6 +81,32 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
             ]
     refresh_timeline_duration(project)
     register_media_sources(project)
+
+
+def _forget_old_recording(project: EpisodeProject, track_id: str) -> None:
+    """Take out what was found or measured in the track's old recording, or names its seconds.
+
+    Call it while the track's clips are still in ``project``.
+    """
+    editorial = project.editorial
+    project.edit_decisions = [
+        edit for edit in project.edit_decisions if edit.applied or not _found_on(edit, track_id)
+    ]
+    editorial.sound_actions = [row for row in editorial.sound_actions if row.track_id != track_id]
+    leave_split(project, track_id)
+    let_go_of_track(project, track_id)
+    forget_ingest_alignment(project, track_id)
+    clear_extracted_bed(project, track_id)
+
+
+def _found_on(edit: EditDecision, track_id: str) -> bool:
+    """Whether a waiting ``edit`` was made for this track's recording, and not for the show."""
+    if edit.command_proposal is not None:
+        return False
+    if edit.timebase == EditTimebase.SOURCE:
+        return edit.track_id == track_id
+    named = edit.exact_range.track_ids if edit.exact_range is not None else edit.track_ids
+    return all(name == track_id for name in named or (edit.track_id,))
 
 
 def _is_copy(

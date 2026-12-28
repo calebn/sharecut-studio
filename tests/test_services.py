@@ -29,7 +29,7 @@ from podcast_mcp.services.document import (
 from podcast_mcp.services.media.speaker import SpeakerService
 from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 from podcast_mcp.services.pipeline import PipelineService
-from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 
 @pytest.fixture(autouse=True)
@@ -752,6 +752,16 @@ def test_episode_service_add_track(minimal_project, sample_wav, tmp_path):
 
     wait_pyramid_jobs()
     assert len(list((ws.project.artifacts_dir() / "peaks").glob("track-guest.*.wfpk"))) == 1
+
+
+def test_adding_a_track_under_a_taken_id_changes_nothing(minimal_project, sample_wav):
+    ws = ProjectWorkspace.open(minimal_project)
+    EpisodeService(ws).add_track("Guest", str(sample_wav), speaker="Ana")
+    before = ws.project.model_dump()
+    with pytest.raises(CodedValueError, match="already exists: guest") as caught:
+        EpisodeService(ws).add_track("guest", str(sample_wav), speaker="Ben")
+    assert caught.value.code == "track_exists"
+    assert ProjectWorkspace.open(minimal_project).project.model_dump() == before
 
 
 def test_episode_service_add_track_returns_before_waveform(minimal_project, sample_wav):
