@@ -1173,7 +1173,8 @@ trim's span cannot be resolved, when an overlay has no exact preimage before a p
 partial overlaps or boundary trims), or when a length-preserving move would cross a pending cut seam or
 resize its overlay. A live switch across a pending own ripple trim records the pre-trim boundary and rebases
 its post-trim closing stretch back to `savedHead()` (`livePinPayloadAt`), or omits `times_head_id` when
-closing inside newly extended insert audio so a paused/switched end stays on its intended words; a switch
+closing inside newly extended insert audio so a paused/switched end stays on its intended words (when that
+new audio lies between what was watched before the trim and after it, the longer of the two is pinned); a switch
 that starts while an own ripple trim is already queued sends no `times_head_id` unless rebased cleanly. When the show has moved on, the host takes the times through every edit made
 since, with the code that moves the overlays and shots that are there (`moved_program` in
 `edits/program_remap.py`, used by `project/history/program_times.py`), so a late overlay or pin lands where
@@ -1181,7 +1182,9 @@ one that was there all along is. A drag of a clip or a cut that leaves silence m
 that a move took apart becomes two; the reply names the one it ended in. It may lie across time that
 was put in since, as a pin that was there can. Anywhere else its camera needs a picture, like for a pin
 made now. What lies past the end of a show that was cut shorter is left out. Every step keeps what it
-moved (`project/history/moves.py`), so Undo, Redo and going back to an earlier point count too. The
+moved (`project/history/moves.py`), so Undo, Redo and going back to an earlier point count too. A cut that
+its Restore put back counts as never made, also with other edits between the two
+(`project/history/put_back.py`), so what was watched there before the cut stays pinned. The
 command is refused with `times_cut` when less than 0.05 s of it is left, and with `times_unknown` when
 History no longer holds the step, or when one of the steps in between is from an older version of the
 app, which did not keep what moved. Times that were wrong when they were read, as an end before its start,

@@ -12,6 +12,7 @@ from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.edits.timeline_moves import (
+    Opened,
     TimelineMove,
     moves_from_stored,
     stored_moves,
@@ -25,8 +26,10 @@ from podcast_mcp.models.history import (
     ProjectHistory,
     baseline_entry_id,
 )
+from podcast_mcp.project.history.put_back import PutBack, without_restored_cuts
 
 _RESTORE_OP = "restore_history"
+_RESTORE_CUT_OP = "revert_applied_edit"
 _START_TITLE = "the start of the episode"
 
 #: How often steps can be undone and done differently at one place before the oldest is forgotten.
@@ -66,7 +69,14 @@ def _read(rows: Any) -> _Moves:
 
 
 def _made_by(entries: Sequence[HistoryEntry]) -> _Moves:
-    return tuple(m for e in entries for m in _read((e.params or {}).get(MOVES_PARAM)))
+    return tuple(m for e in entries for m in _moves_of(e))
+
+
+def _moves_of(entry: HistoryEntry) -> _Moves:
+    moves = _read((entry.params or {}).get(MOVES_PARAM))
+    if entry.operation != _RESTORE_CUT_OP:
+        return moves
+    return tuple(PutBack(m.at, m.duration) if isinstance(m, Opened) else m for m in moves)
 
 
 def _place(history: ProjectHistory, step_id: str) -> tuple[int, _Moves]:
@@ -101,6 +111,10 @@ def _restore_target_id(history: ProjectHistory, entry: HistoryEntry) -> str | No
 
 
 def _step_moves(history: ProjectHistory, first: int, last: int) -> _Moves:
+    return without_restored_cuts(_all_moves(history, first, last))
+
+
+def _all_moves(history: ProjectHistory, first: int, last: int) -> _Moves:
     if first == last:
         return ()
     if last < first:

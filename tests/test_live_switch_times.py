@@ -175,6 +175,71 @@ def test_live_switch_keeps_restored_cut_across_choice_and_restore_history(
     assert [t for s in _pinned(path) for t in s] == pytest.approx([31.0, 40.0, 42.0, 50.0])
 
 
+def _restore_cut(path: Path) -> None:
+    """Restore of the oldest cut, also when other edits came after it."""
+    _send(path, "RestoreAppliedEdit", ids=[load_project(path).editorial.edit_log[0].id])
+
+
+def _choose_a_camera(path: Path) -> None:
+    first_shot = load_project(path).timeline.program.shots[0]
+    _send(path, "SetShotAngle", shot_id=first_shot.id, cam="camB")
+
+
+def _nothing(_path: Path) -> None:
+    return None
+
+
+@pytest.mark.parametrize("between", [_nothing, _choose_a_camera])
+@pytest.mark.parametrize("cut_span", [(30.0, 36.0), (20.0, 45.0), (25.0, 35.0), (35.0, 45.0)])
+def test_live_switch_keeps_a_cut_that_restore_put_back(
+    tmp_path: Path, cut_span: Span, between: Edit
+) -> None:
+    """After a camera choice, Undo would take back the choice, so the cut comes back by Restore."""
+    path = _show(tmp_path)
+    before = _head(path)
+    _cut(*cut_span)(path)
+    between(path)
+    _restore_cut(path)
+    shown = len(_pinned(path))
+    _live(path, 52.0, (31.0, 40.0, before), start=42.5)
+    assert _pinned(path)[shown:] == [(31.0, 40.0), (42.5, 52.0)]
+
+
+@pytest.mark.parametrize(
+    ("between", "watched"),
+    [
+        pytest.param(_cut(5.0, 6.0), [(30.0, 39.0)], id="cut-before"),
+        pytest.param(_cut(50.0, 55.0), [(31.0, 40.0)], id="cut-after"),
+        pytest.param(_gap(10.0, 3.0), [(34.0, 43.0)], id="gap-before"),
+        pytest.param(_gap(50.0, 3.0), [(31.0, 40.0)], id="gap-after"),
+    ],
+)
+def test_live_switch_keeps_a_restored_cut_over_the_edits_between(
+    tmp_path: Path, between: Edit, watched: list[Span]
+) -> None:
+    path = _show(tmp_path)
+    before = _head(path)
+    _cut(30.0, 36.0)(path)
+    between(path)
+    _restore_cut(path)
+    _live(path, 82.0, (31.0, 40.0, before), start=80.0)
+    assert _pinned(path) == [*watched, (80.0, 82.0)]
+
+
+@pytest.mark.parametrize("bring_back", [_undo, _restore_cut])
+def test_live_switch_reaches_across_a_part_without_a_picture_that_came_back(
+    tmp_path: Path, bring_back: Edit
+) -> None:
+    path = _show(tmp_path)
+    _gap(30.0, 5.0)(path)
+    before = _head(path)
+    _cut(30.0, 35.0)(path)
+    at_cut = _head(path)
+    bring_back(path)
+    _live(path, 39.0, (25.0, 28.0, before), (28.0, 33.0, at_cut), start=38.0)
+    assert _pinned(path) == [(25.0, 39.0)]
+
+
 def test_exhaustive_cut_undo_live_switch_combinations() -> None:
     """Property check over cut positions, undo/redo/restore paths, and stretch edges."""
     import random

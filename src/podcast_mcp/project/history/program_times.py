@@ -183,12 +183,16 @@ def pin_spans(
 
 
 def time_put_in(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Span]:
-    """Where time was put into the show since the pin of *payload* was watched or picked."""
+    """Where time was put into the show since any part of *payload* was watched or picked."""
     if payload.get("times_head_id") is None:
         return []
-    first = (payload.get("watched") or (payload,))[0]
+    heads = {part["times_head_id"] for part in (*(payload.get("watched") or ()), payload)}
+    return joined([span for head in heads for span in _put_in_since(project, head)])
+
+
+def _put_in_since(project: EpisodeProject, head: str) -> list[Span]:
     spans: list[Span] = []
-    for move in _moves(project, first["times_head_id"]):
+    for move in _moves(project, head):
         spans = [moved for span in spans for moved in _shot_spans(project, span, [move])]
         if isinstance(move, Opened) and move.duration > 0:
             spans.append((move.at, move.at + move.duration))
