@@ -194,7 +194,7 @@ def set_clip_join(
     (default ``tighten.crossfade_ms``; ``0`` is rejected). ``cut`` zeroes both fades
     (a later fade/crossfade reseeds defaults; undo restores them).
     ``fade`` sets both to ``length_ms``; without one it keeps the current fades, seeding
-    ``inaudible_cuts.micro_fade_ms`` when both are 0. This is a manual edit: fades go through
+    ``inaudible_cuts.micro_fade_ms`` when both are 0 or were the length of a crossfade. This is a manual edit: fades go through
     ``clamp_clip_fades`` like ``set_clip_fade`` (bounded by the clips, not by the Longest automatic
     join fade). Non-abutting neighbours are allowed; the result reports
     ``crossfade_blocked``. The DAW's join Length slider max mirrors this clamp order
@@ -216,7 +216,7 @@ def set_clip_join(
         out_ms = in_ms = 0
     elif length_ms is not None:
         out_ms = in_ms = length_ms
-    elif left.fade_out_ms == 0 and right.fade_in_ms == 0:
+    elif right.join_in_mode == ClipJoinMode.CROSSFADE or not (left.fade_out_ms or right.fade_in_ms):
         out_ms = in_ms = default_join_length_ms(join_mode, defaults)
     else:
         out_ms, in_ms = left.fade_out_ms, right.fade_in_ms
@@ -296,12 +296,13 @@ def fade_joins(
                     defaults,
                 )
             applied_ms.append(ms)
-            kept_longer += left.fade_out_ms > ms or right.fade_in_ms > ms
+            blended = right.join_in_mode == ClipJoinMode.CROSSFADE  # its fades are a blend's length
+            kept_longer += not blended and (left.fade_out_ms > ms or right.fade_in_ms > ms)
             if dry_run:
                 continue
             right.join_in_mode = ClipJoinMode.FADE
-            left.fade_out_ms = max(left.fade_out_ms, ms)
-            right.fade_in_ms = max(right.fade_in_ms, ms)
+            left.fade_out_ms = ms if blended else max(left.fade_out_ms, ms)
+            right.fade_in_ms = ms if blended else max(right.fade_in_ms, ms)
     cap_ms = auto_join_fade_cap_ms(project, defaults)
     if applied_ms:
         shown_ms: int | None = max(applied_ms)

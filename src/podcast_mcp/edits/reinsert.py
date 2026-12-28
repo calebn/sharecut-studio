@@ -145,10 +145,11 @@ def capture_seams(
                 removed=removed,
             )
         )
+        own = {clip.id: clip for clip in clips}  # a cut shortens the fades of a crossfade it ends
         if left is not None:
-            edges.append(edge_fade(left, "out"))
+            edges.append(edge_fade(own.get(left.id, left), "out"))
         if right is not None:
-            edges.append(edge_fade(right, "in"))
+            edges.append(edge_fade(own.get(right.id, right), "in"))
     return seams, edges
 
 

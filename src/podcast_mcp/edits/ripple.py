@@ -27,10 +27,12 @@ from podcast_mcp.engines.clips_ops import (
     shell_copy_clip,
     shift_clips_timeline,
     split_clip_at,
+    split_micro_fade_ms,
     step_limit_stop,
     trim_edge_limits,
     update_timeline_duration,
 )
+from podcast_mcp.engines.crossfade_ends import without_partner
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
 from podcast_mcp.util.coded_error import CodedValueError
@@ -167,7 +169,7 @@ class RippleRemoval:
 
 
 def _without_ranges(
-    clips: Iterable[Clip], spans: Sequence[tuple[float, float]], *, defaults: EffectiveConfig
+    clips: Sequence[Clip], spans: Sequence[tuple[float, float]], *, defaults: EffectiveConfig
 ) -> list[Clip]:
     """``clips`` with the disjoint, ordered ``spans`` taken out and closed up.
 
@@ -201,7 +203,7 @@ def _without_ranges(
                     keep(piece, after)
         if head is not None:
             keep(head, first)
-    return sorted(out, key=lambda c: c.timeline_start)
+    return without_partner(clips, out, split_micro_fade_ms(defaults))
 
 
 def ripple_remove_clips(
@@ -236,10 +238,12 @@ def ripple_insert_clips(
     *,
     defaults: EffectiveConfig,
     levels: bool = True,
+    ends_crossfades: bool = True,
 ) -> None:
     """Open ``duration_sec`` of silence at ``at_time`` on ``track_ids``, splitting a clip there.
 
-    ``levels`` is as in :func:`ripple_remove_clips`.
+    ``levels`` is as in :func:`ripple_remove_clips`. Time put into a crossfade ends it, except
+    with ``ends_crossfades`` False, for time that may close again as it was.
     """
     if duration_sec <= 0:
         raise CodedValueError(
@@ -247,12 +251,16 @@ def ripple_insert_clips(
         )
     for tid in track_ids:
         split: list[Clip] = []
-        for clip in clips_for_track(project, tid):
+        clips = clips_for_track(project, tid)
+        before = [clip.model_copy() for clip in clips]
+        for clip in clips:
             if clip.timeline_start + _EPS < at_time < clip.timeline_end - _EPS:
                 split.extend(split_clip_at(clip, at_time, defaults=defaults))
             else:
                 split.append(clip)
         shift_clips_timeline(split, at_time, duration_sec)
+        if ends_crossfades:
+            split = without_partner(before, split, split_micro_fade_ms(defaults))
         set_track_clips(project, tid, split)
     if levels:
         open_levels(project, at_time, duration_sec, track_ids)

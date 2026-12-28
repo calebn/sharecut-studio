@@ -99,7 +99,10 @@ def open_session_gap(
     (``pending_replace_in_the_way``): opening time inside it would widen it over the new audio.
     """
     _require_no_pending_replace_across(project, at_sec)
-    ripple_insert_clips(project, at_sec, span_s, track_ids, defaults=defaults)
+    # A discarded take closes the gap again, and the crossfade it opened in must then be back.
+    ripple_insert_clips(
+        project, at_sec, span_s, track_ids, defaults=defaults, ends_crossfades=False
+    )
     _move_keyed_state(
         project,
         at_sec,

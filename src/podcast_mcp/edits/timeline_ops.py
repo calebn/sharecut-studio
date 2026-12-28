@@ -88,6 +88,7 @@ from podcast_mcp.engines.clips_ops import (
 from podcast_mcp.engines.clips_ops import (
     roll_clip_join as roll_clip_join_bounds,
 )
+from podcast_mcp.engines.crossfade_ends import within
 from podcast_mcp.engines.mute_regions import (
     ignored_word_regions,
     mute_regions_overlapping,
@@ -440,7 +441,7 @@ def _moved_pieces(
 ) -> list[Clip]:
     """What *clips* play in ``[start, end)``, from its start. A clip moved whole stays that clip."""
     pieces: list[Clip] = []
-    for clip in clips:
+    for clip in within(clips, start, end, edge_fade.ms):
         for piece in extract_clips_in_timeline_range([clip], start, end, edge_fade=edge_fade):
             if start - 1e-9 <= clip.timeline_start and clip.timeline_end <= end + 1e-9:
                 # Its id is how a cut knows its room tone, and its bounds how a segment is known.
@@ -810,8 +811,8 @@ def copy_segment(
 
     Mirrors ``extractClipsInRange`` (``gui/web/src/edit/selectionClipboard.ts``) in copy
     mode: every track with clips in range, or only ``track_ids``. A copy keeps each clip's
-    own fades and curves, also where the range ends inside a clip
-    (:meth:`RangeEdgeFade.keep_clip_fades`); Studio Cut, ``move_segment`` and
+    own fades and curves, also where the range ends inside a clip, but not the length of
+    a crossfade it leaves out (:meth:`RangeEdgeFade.keep_clip_fades`); Studio Cut, ``move_segment`` and
     ``duplicate_segment`` give those edges the split micro fade instead. ``paste_segment``
     takes it back.
     """

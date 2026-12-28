@@ -46,6 +46,8 @@ Each clip stores `join_in_mode` for how it meets the previous clip on the same t
 
 Normal dialogue **ripple** cuts from tighten, NL, and focus set `join_in_mode=fade`. Mute-in-place (`tighten.edit_mode: mute`) does not split clips or change joins — it writes `Clip.mute_regions` and fades the clip out into each region and back in after it with the padded cut's fades (`filler_pre_pad_fade_out_ms`, then `recommend_post_pad_fade_in_ms`), over room tone (the default `filler_pad_mode: room_tone`) or, with `filler_pad_mode: silence`, silence (see [filler-cut-quality.md](filler-cut-quality.md) § Mute vs cut).
 
+A crossfade stores its length as the left clip's fade-out and the right clip's fade-in. When one side goes, that length does not stay behind as a fade to silence (`engines/crossfade_ends.py`): a cut that takes all of one side at the join, a passage or pause put in between, or an approved cut's pad leaves the other side a short fade; Fade on such a join seeds the default; and a copy, move or duplicate that holds only one side leaves the crossfade behind. Restore puts the length back. A clip dragged off by hand keeps its fades as drawn, so dragging it back blends again. So does the time a new take opens, until the take is kept or discarded.
+
 **When to use which:**
 
 | Situation | Tool / behavior |

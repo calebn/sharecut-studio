@@ -8,7 +8,7 @@ import pytest
 
 from podcast_mcp.edits.cut_prefix import apply_prefix_edits
 from podcast_mcp.edits.timeline_ops import insert_gap
-from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, load_project
+from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, Track, TrackRole, load_project
 from podcast_mcp.services.document import EditService
 from ripple_helpers import ripple_cut
 from ripple_restore_helpers import build, cut, workspace
@@ -100,6 +100,27 @@ def _host_clips_without_ids(project: EpisodeProject) -> list[dict]:
         for c in sorted(project.clips, key=lambda c: c.timeline_start)
         if c.track_id == "host"
     ]
+
+
+def test_restore_brings_a_crossfade_back_at_the_end_of_a_padded_cut(tmp_path, monkeypatch) -> None:
+    project = build(tmp_path, layout="edges")
+    left, right = (
+        next(c for c in project.clips if c.track_id == "host" and getattr(c, edge) == 1.9)
+        for edge in ("timeline_end", "timeline_start")
+    )
+    left.fade_out_ms = right.fade_in_ms = 200
+    right.join_in_mode = ClipJoinMode.CROSSFADE
+    project.edit_decisions = [cut("c", 1.0, 1.9, gap=0.25)]
+    ws = workspace(project, monkeypatch, tmp_path)
+    before = _host_clips_without_ids(ws.project)
+
+    assert EditService(ws).approve(["c"]) == 1
+    after = next(c for c in ws.project.clips if c.track_id == "host" and c.source_start == 1.9)
+    assert (after.fade_in_ms < 200, after.join_in_mode) == (True, ClipJoinMode.FADE)
+    [record] = ws.project.editorial.edit_log
+    assert EditService(ws).revert_applied([record.id])["status"] == "restored"
+
+    assert _host_clips_without_ids(ws.project) == before
 
 
 @pytest.mark.parametrize("pad_mode", ["room_tone", "silence"])
