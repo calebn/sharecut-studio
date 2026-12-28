@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_override, stamp_params
 from podcast_mcp.edits.decisions import retire_unplayed_pending
+from podcast_mcp.edits.overlay_sound import OverlaySounds, follow_overlay_sounds
 from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
 from podcast_mcp.edits.timeline_moves import take_for_history, take_moves, watching_moves
@@ -183,9 +184,12 @@ def _run_mutation_locked(
     ):
         inputs_before = combined_inputs_key(project)
         ranges_before = waiting_range_media(project)
+        sounds_before = OverlaySounds.of(project)
         with watching_moves(project):
             result = mutate(project)
             moves = take_moves(project)
+        if operation != RESTORE_OPERATION:  # that put back what followed then
+            follow_overlay_sounds(project, sounds_before, moves)
         redirect_after_moves(project, moves)
         run_pending_epilogue(project)
         override = active_override()

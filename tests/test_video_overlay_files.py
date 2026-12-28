@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.test_video_overlays_service import _png_bytes
+from tests.test_video_sound import beep, video_with
 from tests.video_fixtures import talk_project
 
 from podcast_mcp.gui.host_file_dialog import HostPickResult
@@ -257,7 +258,12 @@ def test_choosing_then_adding_through_the_studio(
     monkeypatch.setattr(routes, "pick_files", window)
     pick = "/api/video/overlays/pick"
     chosen = here.post(pick, json={}).json()
-    assert chosen == {"path": str(picture.resolve()), "kind": "still", "duration_sec": None}
+    assert chosen == {
+        "path": str(picture.resolve()),
+        "kind": "still",
+        "duration_sec": None,
+        "has_sound": False,
+    }
     assert here.post(pick, json={"kind": "still"}).json() == chosen
     assert asked == [
         ("Choose a picture or video", "Pictures and videos", True, False),
@@ -276,6 +282,7 @@ def test_choosing_then_adding_through_the_studio(
         "ref": "beach-day-1",
         "media_path": "raw/overlays/Beach day_ 1.PNG",
         "kind": "still",
+        "note": None,
     }
     typed = here.post(
         "/api/video/overlays/files", json={"file": kept.json()["media_path"], "kind": "still"}
@@ -307,6 +314,54 @@ def test_a_copy_says_how_far_it_is_and_ends_on_request(
     assert told == [before, before, {"read_bytes": 7, "total_bytes": size}]
     for gone in (here.get(named), here.delete(named)):
         assert gone.status_code == 404
+
+
+def test_a_video_with_sound_gets_it_ready_and_a_stop_leaves_nothing(
+    show: Path, tmp_path: Path
+) -> None:
+    film = video_with(tmp_path / "Tea: a trailer.mov", beep(3.0), beep(3.0), codec="pcm_s16le")
+    mute = video_with(tmp_path / "mute.mov")
+    assert [read_overlay_file(path).has_sound for path in (film, mute)] == [True, False]
+    folder = show.parent / "raw" / "overlays"
+
+    def files() -> list[str]:
+        return sorted(p.name for p in folder.rglob("*")) if folder.exists() else []
+
+    def keep(stop_after: float = 2.0, file: Path = film) -> Any:
+        def on_bytes(done: int, of: int) -> None:
+            seen.append((done, of))
+            if done / of >= stop_after:
+                raise CancelledProgress
+
+        seen.clear()
+        ws = ProjectWorkspace.open(show)
+        return keep_overlay_file(ws, file, "broll", anywhere=True, sound=True, on_bytes=on_bytes)
+
+    seen: list[tuple[int, int]] = []
+    # While the sound is taken out, and once the video is on its way too.
+    for stop_after in (0.0, 0.95):
+        with pytest.raises(CancelledProgress):
+            keep(stop_after)
+        assert files() == []
+    with pytest.raises(CodedValueError, match=r"^mute\.mov has no sound, so there is none"):
+        keep(file=mute)
+    assert files() == []
+
+    kept = keep()
+    assert kept.note == "Tea: a trailer.mov has 2 sound tracks, and ShareCut uses number 1."
+    assert kept.media_path == "raw/overlays/Tea_ a trailer.mov"
+    wav, video = files()
+    assert video == "Tea_ a trailer.mov" and wav.startswith("Tea_ a trailer-sound-")
+    # One bar for both, that only goes up.
+    assert seen == sorted(seen) and len({of for _, of in seen}) == 1
+    assert (
+        seen[-1][0] == seen[-1][1] == sum((folder / name).stat().st_size for name in files()) - 44
+    )
+
+    times = {"start": 2.0, "end": 4.0, "sound": True}
+    given = {"kind": "broll", "ref": kept.ref, "media_path": kept.media_path}
+    submit_host_command_result(show, "AddOverlay", {**given, **times})
+    assert files() == [wav, video]
 
 
 def test_a_cancel_after_the_last_byte_still_leaves_nothing(show: Path, picture: Path) -> None:

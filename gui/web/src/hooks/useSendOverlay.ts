@@ -9,10 +9,14 @@ import {
 import { announceOverlayEdit } from "../video/overlayEdits";
 import type { VideoEditReply } from "../video/videoEdits";
 
-/** Makes the command to send, after the file it names is in the project folder. */
+/**
+ * Makes the command to send, after the file it names is in the project folder. *tell* takes
+ * what to say about that file when the command is done.
+ */
 export type MakeOverlayCommand = (
   targetPath: string,
   signal: AbortSignal,
+  tell: (note: string | null) => void,
 ) => Promise<OverlayCommand | null> | OverlayCommand;
 
 export type SentOverlayCommand = {
@@ -36,13 +40,18 @@ export function useSendOverlay(mounted: { readonly current: boolean }) {
       signal: AbortSignal,
     ): Promise<SentOverlayCommand | null> => {
       const here = () => mounted.current || isOpenShow(targetPath);
+      let note: string | null = null;
       try {
-        const command = await make(targetPath, signal);
+        const command = await make(targetPath, signal, (told) => {
+          note = told;
+        });
         signal.throwIfAborted();
         if (command === null || !here()) return null;
         const reply = await sendOverlayCommand(targetPath, command);
         const sent = { command, reply };
-        if (!signal.aborted && here()) announceOverlayEdit(command, reply);
+        if (!signal.aborted && here()) {
+          announceOverlayEdit(command, reply, note);
+        }
         return sent;
       } catch (failure: unknown) {
         // The panel shows it, unless it is gone.

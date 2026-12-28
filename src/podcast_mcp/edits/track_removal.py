@@ -84,6 +84,23 @@ def forget_speech_suggestions(project: EpisodeProject, track_id: str) -> None:
     ]
 
 
+def drop_track(
+    project: EpisodeProject, track_id: str, *, kept: Collection[str] = frozenset()
+) -> None:
+    """Take ``track_id`` out of the project with everything that is on it or about it.
+
+    ``kept`` is as for :func:`forget_track`.
+    """
+    forget_track(project, track_id, kept=kept)
+    project.tracks = [t for t in project.tracks if t.id != track_id]
+    project.clips = [c for c in project.clips if c.track_id != track_id]
+    project.transcripts = [t for t in project.transcripts if t.track_id != track_id]
+    project.processing_chains = [c for c in project.processing_chains if c.track_id != track_id]
+    project.automation_envelopes = [
+        e for e in project.automation_envelopes if e.track_id != track_id
+    ]
+
+
 def _names_any(payload: Mapping[str, Any], track_id: str, clip_ids: Collection[str]) -> bool:
     """Whether a command's ``payload`` acts on the track or on one of its clips."""
     for key, value in payload.items():

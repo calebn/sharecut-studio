@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import FrameBox
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    TALK_LUFS,
     OverlayEditOutcome,
     ProgramEditOutcome,
     apply_add_overlay,
@@ -53,6 +55,8 @@ class OverlayEditReply(TypedDict):
     changed: bool
     overlay_id: str
     source_id: str | None
+    #: What to tell about the sound of b-roll.
+    note: str | None
     history_head_id: str
     edit_head_id: str
 
@@ -187,13 +191,19 @@ def _edit_overlay(
         changed=outcome.changed,
         overlay_id=outcome.overlay_id,
         source_id=outcome.source_id,
+        note=outcome.note,
         history_head_id=ws.project.history.head_id(),
         edit_head_id=ws.project.history.edit_head_id(),
     )
 
 
+def _talk_lufs(ws: ProjectWorkspace) -> float:
+    """The level that Prepare gives the talk, which the sound of b-roll is not louder than."""
+    return float((ws.effective_config().get("balance") or {}).get("dialogue_lufs", TALK_LUFS))
+
+
 def add_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
-    return _edit_overlay(ws, "add", apply_add_overlay, p)
+    return _edit_overlay(ws, "add", partial(apply_add_overlay, talk_lufs=_talk_lufs(ws)), p)
 
 
 def move_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
@@ -205,7 +215,7 @@ def trim_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
 
 
 def update_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
-    return _edit_overlay(ws, "change", apply_update_overlay, p)
+    return _edit_overlay(ws, "change", partial(apply_update_overlay, talk_lufs=_talk_lufs(ws)), p)
 
 
 def remove_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:

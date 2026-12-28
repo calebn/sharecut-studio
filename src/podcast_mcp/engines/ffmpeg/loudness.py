@@ -24,6 +24,7 @@ from podcast_mcp.engines.mastering import (
     limiter_af,
     plan_master,
 )
+from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 
 if TYPE_CHECKING:
@@ -185,7 +186,9 @@ class LoudnessMixin:
             "integrated_threshold_lufs": float(thr_m.group(1)) if thr_m else None,
         }
 
-    def measure_loudness_screen(self: FFmpegSelf, path: Path) -> dict[str, float] | None:
+    def measure_loudness_screen(
+        self: FFmpegSelf, path: Path, part: tuple[float, float] | None = None
+    ) -> dict[str, float] | None:
         """Integrated LUFS and sample peak from ebur128, without its oversampled true peak.
 
         The integrated figure is the one ``measure_loudness_full`` reports; the sample
@@ -193,13 +196,18 @@ class LoudnessMixin:
         ``SCREEN_PEAK_SLACK_DB`` of slack), so it bounds true-peak headroom from above.
         The one exception is a loudest sample in the last few samples of the file, which
         ffmpeg's true-peak pass omits.
-        About a sixth of the cost of ``measure_loudness_full``.
+        About a sixth of the cost of ``measure_loudness_full``. *part* is where to begin and how
+        many seconds to listen to, for less than the whole file.
         """
+        start, seconds = part or (0.0, None)
+        seek = MediaSeek.at(start, lead_sec=0.0)
         r = runtime.run(
             [
                 self.ffmpeg,
+                *seek.input_args(),
                 "-i",
                 str(path),
+                *seek.output_args(seconds),
                 "-vn",
                 "-af",
                 "ebur128=framelog=verbose:peak=sample",

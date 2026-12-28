@@ -100,7 +100,8 @@ def test_each_edit_is_one_labelled_undo_step(
 
     reply = _send(path, command, payload)
 
-    assert set(reply) == {"changed", "overlay_id", "source_id", "history_head_id", "edit_head_id"}
+    told = {"changed", "overlay_id", "source_id", "note", "history_head_id", "edit_head_id"}
+    assert set(reply) == told
     assert reply["changed"] is True
     assert _state(path) != before
     history = load_project(path).history

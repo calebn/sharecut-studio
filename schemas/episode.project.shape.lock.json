@@ -2859,6 +2859,17 @@
               "minLength": 1,
               "type": "string"
             },
+            "sound": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OverlaySound"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "source_start": {
               "default": 0.0,
               "minimum": 0,
@@ -2889,6 +2900,22 @@
             "kind",
             "start",
             "end",
+            "ref"
+          ],
+          "type": "object"
+        },
+        "OverlaySound": {
+          "properties": {
+            "gain_db": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "ref": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
             "ref"
           ],
           "type": "object"
@@ -9306,6 +9333,17 @@
               "minLength": 1,
               "type": "string"
             },
+            "sound": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OverlaySound"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "source_start": {
               "default": 0.0,
               "minimum": 0,
@@ -9336,6 +9374,22 @@
             "kind",
             "start",
             "end",
+            "ref"
+          ],
+          "type": "object"
+        },
+        "OverlaySound": {
+          "properties": {
+            "gain_db": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "ref": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
             "ref"
           ],
           "type": "object"
@@ -13047,6 +13101,7 @@
     "MixSection": "ignore",
     "ObjectRef": "forbid",
     "Overlay": "ignore",
+    "OverlaySound": "ignore",
     "Pin": "ignore",
     "PipelineRun": "ignore",
     "PipelineStepLog": "ignore",

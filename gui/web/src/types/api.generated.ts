@@ -2189,6 +2189,7 @@ export interface OverlayEntryResponse {
   subtitle?: string | null;
   align?: "left" | "center" | "right";
   source_start?: number;
+  sound?: boolean;
   clip?: OverlayClipResponse | null;
 }
 
@@ -2197,6 +2198,7 @@ export interface OverlayFileResponse {
   ref: string;
   media_path: string;
   kind: "broll" | "still";
+  note?: string | null;
 }
 
 export interface OverlayFrameBoxResponse {
@@ -2223,6 +2225,7 @@ export interface OverlayPickSelectedResponse {
   path: string;
   kind: "broll" | "still";
   duration_sec: number | null;
+  has_sound: boolean;
 }
 
 /** How ``track_id`` relates to ``peer_id``. */

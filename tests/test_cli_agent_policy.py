@@ -139,6 +139,7 @@ GATED_ARGS: dict[str, str] = {
     "video.outputs": "16:9=25",
     "video.overlay.add": "lower_third a --start 1 --end 3",
     "video.overlay.fit": "ov-1 --whole",
+    "video.overlay.sound": "ov-1 --on",
     "video.overlay.move": "ov-1 --start 1",
     "video.overlay.remove": "ov-1",
     "video.overlay.text": "ov-1 --name N",

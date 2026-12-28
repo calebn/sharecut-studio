@@ -20,6 +20,7 @@ from podcast_mcp.edits.move_replay import (
     replay_moves,
     replayable,
 )
+from podcast_mcp.edits.overlay_sound import OverlaySounds, follow_overlay_sounds
 from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import (
     follow_moves,
@@ -61,6 +62,7 @@ def publish_step(
     if not moves:
         publish_project_changes(project, base, work)
         return
+    sounds = OverlaySounds.of(project)
     theirs = project_merge_data(project)
     if theirs == base:
         adopt_project_state(project, work)
@@ -70,6 +72,7 @@ def publish_step(
         combined = _combined(project, base, theirs, work, moves)
         adopt_project_state(project, combined, keeps_source=False)
     retire_unplayed_pending(project)
+    follow_overlay_sounds(project, sounds, moves)
     redirect_after_moves(project, moves)
 
 

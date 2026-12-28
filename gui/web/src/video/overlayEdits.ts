@@ -15,11 +15,15 @@ const DONE_TOAST = {
 export const announceOverlayEdit = (
   command: OverlayCommand,
   reply: VideoEditReply,
-): void =>
+  /** What to tell about the sound of its file. */
+  note: string | null = null,
+): void => {
+  const done = toastCopy(DONE_TOAST[command.kind]);
   announceVideoEdit(reply, {
-    done: toastCopy(DONE_TOAST[command.kind]),
+    done: note ? toastCopy("overlay.withNote", done, note) : done,
     queued: toastCopy("overlay.queued"),
   });
+};
 
 /** Sends an overlay edit from the timeline and says how it went. Null when it failed. */
 export async function editOverlay(

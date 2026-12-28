@@ -222,6 +222,7 @@ for _mod, _syms in (
         "video_overlay_files",
         "OverlayMediaKind keep_overlay_file overlay_file_types read_overlay_file",
     ),
+    ("video_overlay_sound", "TALK_LUFS"),
     (
         "video_overlays",
         "OverlayEditOutcome apply_add_overlay "

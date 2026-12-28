@@ -25,6 +25,7 @@ import {
   editDraftOf,
   type LowerThirdTextDraft,
   NEW_OVERLAY_DRAFT,
+  playsSound,
   seedEditDraft,
   sortOverlays,
   type TypedOverlayEdit,
@@ -85,6 +86,7 @@ export type VideoOverlaysModel = {
   readonly setSourceStartText: (value: string) => void;
   readonly setRowText: (value: string) => void;
   readonly setWhole: (whole: boolean) => void;
+  readonly setSound: (sound: boolean) => void;
   readonly startEditingOverlay: (overlayId: string) => void;
   readonly cancelEditingOverlay: () => void;
   readonly setEditStartText: (value: string) => void;
@@ -92,8 +94,10 @@ export type VideoOverlaysModel = {
   readonly setEditRowText: (value: string) => void;
   readonly setEditRef: (value: string) => void;
   readonly setEditMediaPath: (value: string) => void;
+  readonly chooseEditFile: (file: OverlayFileChoice) => void;
   readonly setEditSourceStartText: (value: string) => void;
   readonly setEditWhole: (whole: boolean) => void;
+  readonly setEditSound: (sound: boolean) => void;
   readonly setEditText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly saveOverlayEdit: () => Promise<void>;
   readonly refresh: () => Promise<void>;
@@ -321,7 +325,7 @@ export function useVideoOverlays(
     [updateDraft],
   );
   const setMediaPath = useCallback(
-    (mediaPath: string) => updateDraft({ mediaPath }),
+    (mediaPath: string) => updateDraft({ mediaPath, hasSound: null }),
     [updateDraft],
   );
   const chooseFile = useCallback(
@@ -329,6 +333,7 @@ export function useVideoOverlays(
       updateDraft({
         kind: file.kind,
         mediaPath: file.path,
+        hasSound: file.hasSound,
         endText: chosenEndText(draft.startText, file.durationSec),
         sourceStartText: CLIP_BEGINNING,
       }),
@@ -344,6 +349,10 @@ export function useVideoOverlays(
   );
   const setWhole = useCallback(
     (whole: boolean) => updateDraft({ whole }),
+    [updateDraft],
+  );
+  const setSound = useCallback(
+    (sound: boolean) => updateDraft({ sound }),
     [updateDraft],
   );
   const runAction = useCallback(
@@ -481,6 +490,10 @@ export function useVideoOverlays(
     (whole: boolean) => updateEditDraft({ whole }),
     [updateEditDraft],
   );
+  const setEditSound = useCallback(
+    (sound: boolean) => updateEditDraft({ sound }),
+    [updateEditDraft],
+  );
   const setEditStartText = useCallback(
     (startText: string) => updateEditDraft({ startText }),
     [updateEditDraft],
@@ -500,7 +513,20 @@ export function useVideoOverlays(
 
   const setEditMediaPath = useCallback(
     (mediaPath: string) =>
-      updateEditDraft({ mediaPath, sourceStartText: undefined }),
+      updateEditDraft({
+        mediaPath,
+        hasSound: null,
+        sourceStartText: undefined,
+      }),
+    [updateEditDraft],
+  );
+  const chooseEditFile = useCallback(
+    ({ path, hasSound }: OverlayFileChoice) =>
+      updateEditDraft({
+        mediaPath: path,
+        hasSound,
+        sourceStartText: undefined,
+      }),
     [updateEditDraft],
   );
 
@@ -546,6 +572,8 @@ export function useVideoOverlays(
                 mediaPath: "",
                 sourceStartText: CLIP_BEGINNING,
                 whole: null,
+                sound: false,
+                hasSound: null,
               });
             }
           } else if (
@@ -572,7 +600,8 @@ export function useVideoOverlays(
     const { kind } = draft;
     // Copying a large file takes minutes, and someone can cut the show meanwhile.
     const readAt = overlayTimesBase();
-    await sendCommand(async (targetPath, signal) => {
+    const sound = kind === "broll" && playsSound(draft);
+    await sendCommand(async (targetPath, signal, tell) => {
       if (kind === "lower_third") {
         const text = lowerThirdTextPayload(draft);
         const command = {
@@ -588,15 +617,17 @@ export function useVideoOverlays(
         } as const;
         return overlayCommandAt(command, readAt);
       }
-      const { ref, media_path } = await copyOverlayFile(
+      const { ref, media_path, note } = await copyOverlayFile(
         {
           projectPath: targetPath,
           path: draft.mediaPath.trim(),
           kind,
           overlayId: null,
+          sound,
         },
         signal,
       );
+      tell(note);
       const command = {
         kind: "add",
         payload: {
@@ -608,6 +639,7 @@ export function useVideoOverlays(
           media_path,
           ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
           ...(draft.whole === null ? {} : { whole: draft.whole }),
+          ...(sound ? { sound } : {}),
         },
       } as const;
       return overlayCommandAt(command, readAt);
@@ -629,18 +661,28 @@ export function useVideoOverlays(
       sourceStartTyped:
         ownValue(typedByPath, projectPath)?.sourceStartText !== undefined,
       whole: ownValue(typedByPath, projectPath)?.whole ?? null,
+      sound: ownValue(typedByPath, projectPath)?.sound ?? null,
       text: editDraft,
     };
     const { kind } = overlay;
     const file = editDraft.mediaPath.trim();
     // The form shows the times that the host gave.
     const readAt = savedHead();
-    if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
-      await sendCommand(async (targetPath, signal) => {
-        const kept = await copyOverlayFile(
-          { projectPath: targetPath, path: file, kind, overlayId: overlay.id },
+    const other = file !== seedEditDraft(overlay).mediaPath;
+    const sound = kind === "broll" && playsSound(editDraft);
+    if (kind !== "lower_third" && (other || (sound && !overlay.sound))) {
+      await sendCommand(async (targetPath, signal, tell) => {
+        const { note, ...kept } = await copyOverlayFile(
+          {
+            projectPath: targetPath,
+            path: file,
+            kind,
+            overlayId: overlay.id,
+            sound,
+          },
           signal,
         );
+        tell(note);
         // The file it has already, by another path, goes on from where it was.
         const same = kept.ref === overlay.ref && !next.sourceStartTyped;
         const command = overlayEditCommand(overlay, {
@@ -710,6 +752,7 @@ export function useVideoOverlays(
     setSourceStartText,
     setRowText,
     setWhole,
+    setSound,
     startEditingOverlay,
     cancelEditingOverlay,
     setEditStartText,
@@ -717,9 +760,11 @@ export function useVideoOverlays(
     setEditRowText,
     setEditRef,
     setEditMediaPath,
+    chooseEditFile,
     setEditText: updateEditDraft,
     setEditSourceStartText,
     setEditWhole,
+    setEditSound,
     saveOverlayEdit,
     refresh,
     addOverlay,

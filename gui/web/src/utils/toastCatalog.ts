@@ -298,6 +298,7 @@ export const TOAST_COPY = {
   "overlay.saveFailed": (detail: string) =>
     `Could not save the overlay change: ${detail}`,
   "overlay.trimmed": "Trimmed overlay",
+  "overlay.withNote": (done: string, note: string) => `${done}. ${note}`,
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
   "palette.restoreConflict": (key: string, label: string) =>

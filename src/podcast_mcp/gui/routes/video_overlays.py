@@ -73,6 +73,8 @@ class OverlayEntryResponse(_FromAttr):
     subtitle: str | None = None
     align: LowerThirdAlign = "left"
     source_start: float = 0.0
+    #: Whether b-roll plays its file's own sound.
+    sound: bool = False
     clip: OverlayClipResponse | None = None
 
 

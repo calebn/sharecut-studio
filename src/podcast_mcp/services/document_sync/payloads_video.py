@@ -244,6 +244,11 @@ class AddOverlayPayload(BaseModel):
     source_start: _Sec | None = Field(
         default=None, description="B-roll only: the second of its clip it starts at."
     )
+    sound: bool | None = Field(
+        default=None,
+        description="B-roll only: true plays its file's own sound too, on a track of its own that "
+        "follows the b-roll. It is silent without this.",
+    )
     name: _Line | None = Field(
         default=None, description="Lower third only: the name to show for the speaker's own."
     )
@@ -311,6 +316,9 @@ class UpdateOverlayPayload(BaseModel):
         default=None,
         description="The second of its clip b-roll starts at. Without it, a new start time that "
         "changes the length moves this along, and another ref starts at 0.",
+    )
+    sound: bool | None = Field(
+        default=None, description="As in AddOverlay. false takes the sound off its track again."
     )
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')

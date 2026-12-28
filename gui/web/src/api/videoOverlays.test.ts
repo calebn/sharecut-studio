@@ -85,9 +85,19 @@ describe("videoOverlays API adapter", () => {
   });
 
   it("asks for a picture or video in the computer's own window", async () => {
-    const spy = reply({ path: "/a/B.mov", kind: "broll", duration_sec: 6.5 });
+    const spy = reply({
+      path: "/a/B.mov",
+      kind: "broll",
+      duration_sec: 6.5,
+      has_sound: true,
+    });
     await expect(pickOverlayFile()).resolves.toEqual({
-      chosen: { path: "/a/B.mov", kind: "broll", durationSec: 6.5 },
+      chosen: {
+        path: "/a/B.mov",
+        kind: "broll",
+        durationSec: 6.5,
+        hasSound: true,
+      },
     });
     const [url, init] = spy.mock.calls[0]!;
     expect(url as string).toBe("/api/video/overlays/pick");
@@ -97,9 +107,15 @@ describe("videoOverlays API adapter", () => {
       path: "/a/b.png",
       kind: "still",
       duration_sec: null,
+      has_sound: false,
     });
     await expect(pickOverlayFile("still")).resolves.toEqual({
-      chosen: { path: "/a/b.png", kind: "still", durationSec: null },
+      chosen: {
+        path: "/a/b.png",
+        kind: "still",
+        durationSec: null,
+        hasSound: false,
+      },
     });
     expect(JSON.parse(still.mock.lastCall?.[1]?.body as string)).toEqual({
       kind: "still",
@@ -117,21 +133,24 @@ describe("videoOverlays API adapter", () => {
       ref: "beach",
       media_path: "raw/overlays/B.mov",
       kind: "broll",
+      note: "B.mov has 2 sound tracks, and ShareCut uses number 1.",
     };
+    const file = { file: "/a/B.mov", kind: "broll", sound: true } as const;
     const spy = reply(kept);
     await expect(
-      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll", "copy-1234"),
+      keepOverlayFile(PROJECT_PATH, file, "copy-1234"),
     ).resolves.toEqual(kept);
     const [url, init] = spy.mock.calls[0]!;
     expect(url as string).toBe(`/api/video/overlays/files?${PATH_QUERY}`);
     expect(JSON.parse(init?.body as string)).toEqual({
       file: "/a/B.mov",
       kind: "broll",
+      sound: true,
       copy_id: "copy-1234",
     });
     reply({ ...kept, media_path: undefined });
     await expect(
-      keepOverlayFile(PROJECT_PATH, "/a/B.mov", "broll", "copy-1234"),
+      keepOverlayFile(PROJECT_PATH, file, "copy-1234"),
     ).rejects.toThrow(/unreadable/);
   });
 

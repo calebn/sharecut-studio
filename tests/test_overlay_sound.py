@@ -1,0 +1,432 @@
+"""B-roll plays its own sound, and the sound stays with the picture through every edit (#6045)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from tests.test_video_grid_gaps import _episode
+from tests.test_video_sound import beep, samples, video_with
+from tests.test_video_whole_picture import engine
+from typer.testing import CliRunner
+
+from podcast_mcp.cli.main import app
+from podcast_mcp.edits.overlay_sound import OverlaySounds, follow_overlay_sounds
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.mcp.tools.video import video_overlay_tool
+from podcast_mcp.models import (
+    AutomationEnvelope,
+    AutomationPoint,
+    Clip,
+    EpisodeProject,
+    Overlay,
+    Shot,
+    TrackRole,
+    load_project,
+)
+from podcast_mcp.pipeline.step_publish import publish_step
+from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.project.merge import project_merge_data
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
+from podcast_mcp.services.media import list_project_overlays, video_overlay_sound
+from podcast_mcp.services.media import video_render as svc
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import dialogue_track_ids
+
+__all__ = ["engine"]
+
+TRACK = "b-roll_sound"
+SHOT = Shot(id="s1", start=0.0, end=6.0, cam="a")
+
+
+def _show(root: Path, ffmpeg: str | None = None) -> Path:
+    ws = _episode(root, {"a": [(0.0, 6.0, "red")]}, [SHOT], ffmpeg)
+    return ws.path
+
+
+@pytest.fixture
+def show(tmp_path: Path) -> Path:
+    """A show of six seconds, with a four second video whose beep is at its second 1."""
+    path = _show(tmp_path / "ep")
+    video_with(path.parent / "raw" / "clip.mov", beep(4.0), codec="pcm_s16le")
+    return path
+
+
+def _send(path: Path, command: Any, **payload: Any) -> dict[str, Any]:
+    return dict(submit_host_command_result(path, command, payload))
+
+
+def _add(path: Path, start: float = 2.0, end: float = 5.0, **given: Any) -> dict[str, Any]:
+    payload = {"kind": "broll", "ref": "clip", "media_path": "raw/clip.mov", "sound": True}
+    return _send(path, "AddOverlay", **{**payload, "start": start, "end": end, **given})
+
+
+def _undo(path: Path) -> None:
+    _send(path, "UndoHistory", expected_head_id=load_project(path).history.head_id())
+
+
+def _cut(path: Path, start: float, end: float, **given: Any) -> None:
+    given = {"mode": "ripple", "use_inaudible_opt": False, "override_audio_checks": True, **given}
+    _send(path, "CutRange", start=start, end=end, **given)
+
+
+def _sounds(project: EpisodeProject) -> list[tuple[float, float, float]]:
+    """Of each clip of b-roll sound its start and end in the show, and where in the file it starts."""
+    assert project_invariant_violations(project) == []
+    clips = sorted(project.clips, key=lambda clip: clip.timeline_start)
+    return [
+        (round(c.timeline_start, 3), round(c.timeline_end, 3), round(c.source_start, 3))
+        for c in clips
+        if c.track_id.startswith(TRACK)
+    ]
+
+
+def _heard(path: Path) -> list[tuple[float, float, float]]:
+    return _sounds(load_project(path))
+
+
+def _editable(path: Path) -> tuple[str, str]:
+    timeline = load_project(path).timeline
+    return timeline.program.model_dump_json(), str([c.model_dump() for c in timeline.clips])
+
+
+def test_the_sound_goes_on_a_track_of_its_own_and_undo_takes_all_of_it_back(show: Path) -> None:
+    before = _editable(show)
+    reply = _add(show, source_start=0.5)
+
+    assert (reply["source_id"], reply["note"]) == ("clip", None)
+    project = load_project(show)
+    assert _sounds(project) == [(2.0, 5.0, 0.5)]
+    track = project.track_by_id(TRACK)
+    assert track is not None
+    assert (track.label, track.role, track.speaker) == ("B-roll sound", TrackRole.SFX, None)
+    # Nobody new: no words to write down, no camera to cut to, no speaker to count.
+    assert dialogue_track_ids(project) == ["host"]
+    assert project.timeline.program.shots == [SHOT]
+    (row,) = list_project_overlays(ProjectWorkspace.open(show)).overlays
+    assert row.sound is True
+
+    _undo(show)
+    assert _editable(show) == before
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_without_the_choice_b_roll_is_silent(show: Path) -> None:
+    _add(show, sound=None)
+    project = load_project(show)
+    assert [t.id for t in project.tracks] == ["host"] and len(project.clips) == 1
+    assert [s.id for s in project.sources] == ["lead", "a0", "clip"]
+    assert not (show.parent / "raw" / "overlays").exists()
+    assert "sound" not in project.timeline.program.overlays[0].model_dump()
+
+
+@pytest.mark.parametrize(
+    ("command", "payload", "heard"),
+    [
+        ("MoveOverlay", {"start": 0.5}, (0.5, 3.5, 0.5)),
+        ("TrimOverlay", {"start": 3.0}, (3.0, 5.0, 1.5)),
+        ("TrimOverlay", {"end": 4.0}, (2.0, 4.0, 0.5)),
+        ("TrimOverlay", {"start": 1.6}, (1.6, 5.0, 0.1)),
+        ("UpdateOverlay", {"source_start": 1.5}, (2.0, 4.5, 1.5)),
+        ("UpdateOverlay", {"z": 3}, (2.0, 5.0, 0.5)),
+        ("CutRange", {"start": 0.5, "end": 1.0}, (1.5, 4.5, 0.5)),
+        # The picture goes on without a jump under a cut, and so does the sound.
+        ("CutRange", {"start": 3.0, "end": 4.0}, (2.0, 4.0, 0.5)),
+        ("CutRange", {"start": 1.0, "end": 3.0}, (1.0, 3.0, 0.5)),
+        ("InsertGap", {"at_time": 1.0, "duration_sec": 1.0}, (3.0, 6.0, 0.5)),
+        ("InsertGap", {"at_time": 3.0, "duration_sec": 0.2}, (2.0, 5.2, 0.5)),
+    ],
+)
+def test_the_sound_goes_with_the_picture_in_one_step(
+    show: Path, command: str, payload: dict[str, Any], heard: tuple[float, float, float]
+) -> None:
+    overlay = _add(show, source_start=0.5)["overlay_id"]
+    before = _editable(show)
+    if command == "CutRange":
+        _cut(show, **payload)
+    else:
+        _send(show, command, **({"overlay_id": overlay} if "Overlay" in command else {}), **payload)
+
+    assert _heard(show) == [heard]
+    _undo(show)
+    assert _editable(show) == before
+
+
+def test_a_cut_that_names_the_sound_track_too_leaves_no_jump_in_it(show: Path) -> None:
+    _add(show, source_start=0.5)
+    _cut(show, 3.0, 4.0, track_ids=[TRACK])
+    assert _heard(show) == [(2.0, 4.0, 0.5)]
+
+
+def test_removing_b_roll_or_turning_the_sound_off_takes_the_track_away(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=False)
+    assert load_project(show).track_by_id(TRACK) is None
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True)
+    assert _heard(show) == [(2.0, 5.0, 0.0)]
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    assert load_project(show).track_by_id(TRACK) is None
+    _undo(show)
+    assert _heard(show) == [(2.0, 5.0, 0.0)]
+
+
+def test_restoring_a_cut_brings_b_roll_back_with_its_sound(show: Path) -> None:
+    _add(show)
+    _cut(show, 1.0, 5.5)
+    project = load_project(show)
+    assert project.timeline.program.overlays == [] and _sounds(project) == []
+    _send(show, "RestoreAppliedEdit", ids=[project.editorial.edit_log[-1].id])
+    assert _heard(show) == [(2.0, 5.0, 0.0)]
+
+
+def test_b_roll_never_makes_the_show_longer(show: Path) -> None:
+    overlay = _add(show, start=4.0, end=8.0)["overlay_id"]
+    assert _heard(show) == [(4.0, 6.0, 0.0)]
+    assert load_project(show).timeline.duration_sec == 6.0
+    _send(show, "MoveOverlay", overlay_id=overlay, start=3.0)
+    assert _heard(show) == [(3.0, 6.0, 0.0)]
+
+
+def _by_hand(path: Path, change: Callable[[EpisodeProject], None]) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectWorkspace.open(path).mutate("before", "after", change)
+
+
+def _change_clip(path: Path, **changes: Any) -> None:
+    """What someone does to the clip on the sound track."""
+
+    def change(project: EpisodeProject) -> None:
+        project.clips = [
+            c.model_copy(update=changes) if c.track_id == TRACK else c for c in project.clips
+        ]
+
+    _by_hand(path, change)
+
+
+def _clip(path: Path) -> Clip:
+    (clip,) = [c for c in load_project(path).clips if c.track_id == TRACK]
+    return clip
+
+
+def test_what_someone_set_on_the_sound_stays(show: Path) -> None:
+    overlay = _add(show, source_start=0.5)["overlay_id"]
+    # It is heard half a second before the picture shows, and stops a second before that.
+    set_by_hand = {"gain_db": -7.0, "fade_in_ms": 400, "fade_out_ms": 250}
+    _change_clip(show, timeline_start=1.5, source_start=0.0, source_end=2.5, **set_by_hand)
+    _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
+    assert _heard(show) == [(0.5, 3.0, 0.0)]
+    clip = _clip(show)
+    assert {key: getattr(clip, key) for key in set_by_hand} == set_by_hand
+    _send(show, "TrimOverlay", overlay_id=overlay, end=2.0)
+    assert _heard(show) == [(0.5, 2.0, 0.0)]
+
+
+def test_a_sound_that_someone_moved_stays_where_they_put_it(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _change_clip(show, timeline_start=0.5)
+    (row,) = list_project_overlays(ProjectWorkspace.open(show)).overlays
+    assert row.sound is False
+    _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
+    assert _heard(show) == [(0.5, 3.5, 0.0)]
+
+
+def test_deleting_the_track_leaves_silent_b_roll(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _send(show, "RemoveTrack", track_id=TRACK)
+    (row,) = list_project_overlays(ProjectWorkspace.open(show)).overlays
+    assert row.sound is False
+    _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_b_roll_shares_one_sound_track_until_two_play_at_once(show: Path) -> None:
+    _add(show, start=0.0, end=2.0)
+    second = _add(show, start=3.0, end=5.0, source_start=0.5)["overlay_id"]
+    assert [t.id for t in load_project(show).tracks] == ["host", TRACK]
+    sources = [s.id for s in load_project(show).sources]
+    assert sources == ["lead", "a0", "clip", "clip-sound"]
+    _send(show, "MoveOverlay", overlay_id=second, start=1.0, z=1)
+    project = load_project(show)
+    assert [t.label for t in project.tracks] == ["Host", "B-roll sound", "B-roll sound 2"]
+    assert _sounds(project) == [(0.0, 2.0, 0.0), (1.0, 3.0, 0.5)]
+    # A cut moves both, and neither is in the other's way.
+    _cut(show, 0.0, 0.5)
+    assert _heard(show) == [(0.0, 1.5, 0.0), (0.5, 2.5, 0.5)]
+
+
+def test_a_volume_curve_on_the_sound_goes_with_a_cut(show: Path) -> None:
+    _add(show)
+
+    def draw(project: EpisodeProject) -> None:
+        points = [AutomationPoint(id="p1", time=2.5, value=0.2)]
+        points.append(AutomationPoint(id="p2", time=4.0, value=1.0))
+        curve = AutomationEnvelope(track_id=TRACK, parameter="volume", points=points)
+        project.automation_envelopes.append(curve)
+
+    _by_hand(show, draw)
+    _cut(show, 0.5, 1.5)
+    (curve,) = load_project(show).automation_envelopes
+    assert [(p.time, p.value) for p in curve.points if p.id in {"p1", "p2"}] == [
+        (1.5, 0.2),
+        (3.0, 1.0),
+    ]
+
+
+def test_a_cut_of_a_pipeline_step_takes_the_sound_along(show: Path) -> None:
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.edits.timeline_moves import take_moves, watching_moves
+    from podcast_mcp.edits.timeline_ops import plan_ripple_delete, ripple_delete_range
+
+    _add(show)
+    project = load_project(show)
+    base, work = project_merge_data(project), project.model_copy(deep=True)
+    defaults = load_defaults()
+    with watching_moves(work):
+        removal = plan_ripple_delete(work, 0.5, 1.5, use_inaudible_opt=False, defaults=defaults)
+        ripple_delete_range(work, removal, defaults=defaults, remap_anchors=True)
+        moves = take_moves(work)
+    publish_step(project, base, work, moves)
+    assert _sounds(project) == [(1.0, 4.0, 0.0)]
+
+
+def test_the_sound_is_no_louder_than_the_talk(show: Path) -> None:
+    """A trailer comes in at the level of a trailer, and quiet sound is left as quiet as it is."""
+    root = show.parent / "raw"
+    clock = np.arange(4 * 48_000) / 48_000
+    for name, peak in (("loud", 0.5), ("quiet", 0.01)):
+        tone = peak * np.sin(2 * np.pi * 1000.0 * clock)[:, None]
+        video_with(root / f"{name}.mov", tone, codec="pcm_s16le")
+    _add(show, 0.0, 2.0, ref="loud", media_path="raw/loud.mov")
+    _add(show, 3.0, 5.0, ref="quiet", media_path="raw/quiet.mov")
+    project = load_project(show)
+    loud, quiet = sorted(
+        (c for c in project.clips if c.track_id == TRACK), key=lambda c: c.timeline_start
+    )
+    heard = FFmpegEngine().measure_loudness_screen(root / "loud.mov")
+    assert heard is not None
+    assert loud.gain_db == pytest.approx(-20.0 - heard["integrated_lufs"], abs=0.15)
+    assert loud.gain_db < -5.0 and quiet.gain_db == 0.0
+
+
+def test_a_file_without_sound_is_refused_and_leaves_the_show_as_it_was(show: Path) -> None:
+    video_with(show.parent / "raw" / "mute.mov")
+    before = _editable(show)
+    with pytest.raises(
+        CodedValueError, match=r"^mute\.mov has no sound, so there is none to play\.$"
+    ):
+        _add(show, ref="mute", media_path="raw/mute.mov")
+    assert _editable(show) == before
+    with pytest.raises(CodedValueError, match=r"^Only b-roll has a sound of its own\.$"):
+        _send(show, "AddOverlay", kind="lower_third", ref="host", start=1.0, end=2.0, sound=True)
+
+
+def test_another_file_brings_its_own_sound_or_says_that_it_has_none(show: Path) -> None:
+    raw = show.parent / "raw"
+    video_with(raw / "mute.mov")
+    video_with(raw / "other.mov", beep(2.0), beep(2.0), codec="pcm_s16le")
+    overlay = _add(show)["overlay_id"]
+    reply = _send(
+        show, "UpdateOverlay", overlay_id=overlay, ref="other", media_path="raw/other.mov"
+    )
+    assert reply["note"] == "other.mov has 2 sound tracks, and ShareCut uses number 1."
+    assert _heard(show) == [(2.0, 4.0, 0.0)]
+    reply = _send(show, "UpdateOverlay", overlay_id=overlay, ref="mute", media_path="raw/mute.mov")
+    assert reply["note"] == "mute.mov has no sound, so there is none to play."
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_the_sound_of_a_file_is_taken_out_once(show: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _add(show, start=0.0, end=1.0)
+
+    def again(*_args: Any, **_given: Any) -> Any:
+        raise AssertionError("it is there")
+
+    monkeypatch.setattr(video_overlay_sound, "made_sounds", again)
+    _add(show, start=3.0, end=4.0)
+    assert len(list((show.parent / "raw" / "overlays").glob("*.wav"))) == 1
+
+
+def test_the_command_line_and_the_tool_take_the_choice_too(show: Path) -> None:
+    video_with(show.parent / "raw" / "two.mov", beep(2.0), beep(2.0), codec="pcm_s16le")
+    overlay = _add(show, ref="two", media_path="raw/two.mov", sound=None)["overlay_id"]
+
+    def run(*args: str) -> str:
+        result = CliRunner().invoke(app, ["video", "overlay", *args, "--project", str(show)])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    assert run("sound", overlay, "--on") == (
+        f"changed {overlay}\ntwo.mov has 2 sound tracks, and ShareCut uses number 1.\n"
+    )
+    assert _heard(show) == [(2.0, 4.0, 0.0)]
+    assert run("list") == f"{overlay} · broll two · 2s to 5s · row 0 · plays its sound\n"
+    assert run("sound", overlay, "--off") == f"changed {overlay}\n"
+    assert _heard(show) == []
+
+    given = {"kind": "broll", "ref": "two", "start": 0.0, "end": 2.0}
+    reply = video_overlay_tool(str(show), "add", **given, look={"sound": True})
+    assert json.loads(reply)["changed"] is True
+    assert _heard(show) == [(0.0, 2.0, 0.0)]
+
+
+def test_a_project_without_b_roll_sound_is_not_touched(show: Path) -> None:
+    project = load_project(show)
+    project.timeline.program.overlays = [
+        Overlay(id="o", kind="broll", ref="clip", start=1.0, end=2.0)
+    ]
+    before = project.model_dump_json()
+    follow_overlay_sounds(project, OverlaySounds.of(project))
+    assert project.model_dump_json() == before
+
+
+FPS = 30
+
+
+def _flash_and_beep(engine: FFmpegEngine, path: Path, name: str) -> tuple[float, float]:
+    """When the flash of the b-roll shows in the exported video, and when its beep is heard."""
+    out = path.parent / "export" / f"{name}.mp4"
+    options = svc.VideoRenderOptions(output_path=out)
+    svc.render_project_video(ProjectWorkspace.open(path), options=options, ffmpeg_bin=engine.ffmpeg)
+    argv = [engine.ffmpeg, "-v", "error", "-i", str(out), "-vf", "scale=8:8,format=rgb24"]
+    raw = subprocess.check_output([*argv, "-f", "rawvideo", "-"], timeout=120)
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 8 * 8 * 3)
+    white = np.flatnonzero(frames.min(axis=1) > 180)
+    sound = samples(out).mean(axis=1)
+    # The talk in this show is a hum far above the beep.
+    size = 240
+    parts = sound[: sound.size // size * size].reshape(-1, size)
+    tone = np.exp(-2j * np.pi * 1000.0 * np.arange(size) / 48_000)
+    level = np.abs(parts @ tone)
+    return float(white[0]) / FPS, float(np.argmax(level > level.max() / 2)) * size / 48_000
+
+
+def test_the_flash_and_the_beep_of_b_roll_come_out_together(
+    engine: FFmpegEngine, tmp_path: Path
+) -> None:
+    path = _show(tmp_path / "ep", ffmpeg=engine.ffmpeg)
+    # Its picture begins a little after its sound, as a phone's does.
+    video_with(path.parent / "raw" / "clip.mov", beep(4.0), codec="pcm_s16le", picture_late=0.2)
+    overlay = _add(path)["overlay_id"]
+
+    def together(name: str, at: float) -> None:
+        flash, heard = _flash_and_beep(engine, path, name)
+        assert (flash, heard) == (pytest.approx(at, abs=0.05), pytest.approx(at, abs=0.02)), name
+
+    together("added", 3.0)
+    _send(path, "MoveOverlay", overlay_id=overlay, start=1.0)
+    together("moved", 2.0)
+    _send(path, "TrimOverlay", overlay_id=overlay, start=1.5)
+    together("trimmed", 2.0)
+    _cut(path, 0.2, 0.7)
+    together("cut before it", 1.5)
+    _cut(path, 1.1, 1.3)
+    together("cut inside it", 1.5)
+    _send(path, "UpdateOverlay", overlay_id=overlay, source_start=0.8)
+    together("from a moment of its clip", 1.2)

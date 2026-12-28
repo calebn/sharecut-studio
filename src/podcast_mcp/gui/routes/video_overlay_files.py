@@ -54,6 +54,8 @@ class OverlayPickSelectedResponse(BaseModel):
     kind: OverlayMediaKind
     #: A picture has none.
     duration_sec: float | None
+    #: Whether it is a video whose sound b-roll can play too.
+    has_sound: bool
 
 
 OverlayPickResponse = (
@@ -64,6 +66,8 @@ OverlayPickResponse = (
 class OverlayFileRequest(_Strict):
     file: StrictStr = Field(..., min_length=1)
     kind: OverlayMediaKind
+    #: Make the sound of a video ready too, for b-roll that plays it.
+    sound: bool = False
     #: The sender's own name for this copy, to ask how far it is or to end it.
     copy_id: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
@@ -76,6 +80,8 @@ class OverlayFileResponse(BaseModel):
     ref: str
     media_path: str
     kind: OverlayMediaKind
+    #: What to tell about the sound: which of several it is, or what is missing of it.
+    note: str | None = None
 
 
 class OverlayCopyResponse(BaseModel):
@@ -125,7 +131,12 @@ def video_overlays_pick(body: OverlayPickRequest, request: Request) -> dict[str,
 
     def chosen(result: HostPickResult) -> dict[str, object]:
         file = answered(lambda: read_overlay_file(Path(result.paths[0]), body.kind))
-        return {"path": str(file.path), "kind": file.kind, "duration_sec": file.duration_sec}
+        return {
+            "path": str(file.path),
+            "kind": file.kind,
+            "duration_sec": file.duration_sec,
+            "has_sound": file.has_sound,
+        }
 
     return host_pick(
         request,
@@ -153,6 +164,7 @@ def video_overlays_file(
                 resolve_input_path(body.file, project_path.parent, field_name="file"),
                 body.kind,
                 anywhere=is_loopback_peer(request),
+                sound=body.sound,
                 on_bytes=copy.on_bytes,
             )
         )

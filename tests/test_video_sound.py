@@ -60,8 +60,7 @@ def video_with(
 ) -> Path:
     """A small video whose picture flashes at *flash_at* on the clock of the file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    shown = flash_at - picture_late
-    flash = f"drawbox=c=white:t=fill:enable='between(t,{shown - 0.001},{shown + 0.099})'"
+    flash = f"drawbox=c=white:t=fill:enable='between(t,{flash_at - 0.001},{flash_at + 0.099})'"
     argv = ["ffmpeg", "-v", "error", "-y", "-itsoffset", str(picture_late), "-f", "lavfi"]
     argv += ["-i", "color=black:s=64x48:r=25:d=4"]
     maps = ["-map", "0:v"]

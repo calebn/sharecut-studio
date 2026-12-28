@@ -290,6 +290,126 @@ describe("VideoOverlaysPanel", () => {
     );
   });
 
+  it("plays the sound of b-roll where someone asks for it", async () => {
+    setHostProject();
+    const announceStatus = vi.fn();
+    useDawStore.setState({ announceStatus });
+    serve([]);
+    const chosen = {
+      path: "/Users/ada/Trailer.mov",
+      kind: "broll",
+      durationSec: 6,
+      hasSound: false,
+    } as const;
+    vi.mocked(pickOverlayFile).mockResolvedValue({ chosen });
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "trailer",
+      media_path: "raw/overlays/Trailer.mov",
+      kind: "broll",
+      note: "Trailer.mov has 2 sound tracks, and ShareCut uses number 1.",
+    });
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: true }}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const add = await screen.findByRole("form", { name: "Add video overlay" });
+    const check = { name: "Play its sound" };
+    await user.click(within(add).getByRole("radio", { name: "Still" }));
+    expect(within(add).queryByRole("checkbox", check)).toBeNull();
+    const choose = within(add).getByRole("button", { name: "Choose file" });
+    await user.click(choose);
+    expect(
+      await within(add).findByText("This video has no sound."),
+    ).toBeInTheDocument();
+    expect(within(add).queryByRole("checkbox", check)).toBeNull();
+
+    vi.mocked(pickOverlayFile).mockResolvedValue({
+      chosen: { ...chosen, hasSound: true },
+    });
+    await user.click(choose);
+    const sound = await within(add).findByRole("checkbox", check);
+    expect(sound).not.toBeChecked();
+    expect(sound).toHaveAccessibleDescription(
+      "Without it, the video is silent.",
+    );
+    await user.click(sound);
+    expect(sound).toHaveAccessibleDescription(
+      "It follows the video on a track of its own, B-roll sound. Set its volume there.",
+    );
+    await expectNoA11yViolations(container);
+    const added = overlayEntry({
+      id: "ov-1",
+      kind: "broll",
+      ref: "trailer",
+      media_path: "raw/overlays/Trailer.mov",
+      start_sec: 0,
+      end_sec: 6,
+      sound: true,
+    });
+    serve([added]);
+    await user.click(within(add).getByRole("button", { name: "Add overlay" }));
+    expect(
+      await screen.findByText("Trailer.mov · 0:00 to 0:06 · With sound"),
+    ).toBeInTheDocument();
+    expect(keepOverlayFile).toHaveBeenCalledWith(
+      PROJECT_PATH,
+      { file: chosen.path, kind: "broll", sound: true },
+      expect.any(String),
+      expect.any(AbortSignal),
+    );
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "AddOverlay",
+      expect.objectContaining({ ref: "trailer", sound: true }),
+    );
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Added overlay. Trailer.mov has 2 sound tracks, and ShareCut uses number 1.",
+      expect.anything(),
+    );
+    // The next clip is silent again until someone asks.
+    expect(within(add).getByRole("checkbox", check)).not.toBeChecked();
+
+    const name = "Edit b-roll Trailer.mov, 0:00 to 0:06";
+    await user.click(screen.getByRole("button", { name }));
+    const edit = screen.getByRole("form", { name });
+    vi.mocked(keepOverlayFile).mockClear();
+    const heard = within(edit).getByRole("checkbox", check);
+    expect(heard).toBeChecked();
+    await user.click(heard);
+    serve([{ ...added, sound: false }]);
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "UpdateOverlay",
+        { overlay_id: "ov-1", sound: false },
+      ),
+    );
+    expect(keepOverlayFile).not.toHaveBeenCalled();
+
+    // On again: the sound is made ready first, as that can take a while.
+    await screen.findByText("Trailer.mov · 0:00 to 0:06");
+    await user.click(screen.getByRole("button", { name }));
+    const again = screen.getByRole("form", { name });
+    await user.click(within(again).getByRole("checkbox", check));
+    await user.click(within(again).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "UpdateOverlay",
+        { overlay_id: "ov-1", sound: true },
+      ),
+    );
+    expect(keepOverlayFile).toHaveBeenCalledWith(
+      PROJECT_PATH,
+      { file: "raw/overlays/Trailer.mov", kind: "broll", sound: true },
+      expect.any(String),
+      expect.any(AbortSignal),
+    );
+  });
+
   it("shows a new still whole and fills the frame with b-roll, until someone chooses", async () => {
     setHostProject();
     const box = (aspect: "16:9" | "9:16" | "1:1") =>
@@ -389,7 +509,12 @@ describe("VideoOverlaysPanel", () => {
       }),
     ]);
     vi.mocked(pickOverlayFile).mockResolvedValue({
-      chosen: { path: "/Users/ada/Beach.mov", kind: "broll", durationSec: 6 },
+      chosen: {
+        path: "/Users/ada/Beach.mov",
+        kind: "broll",
+        durationSec: 6,
+        hasSound: true,
+      },
     });
     let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
     vi.mocked(keepOverlayFile).mockReturnValue(
@@ -441,7 +566,12 @@ describe("VideoOverlaysPanel", () => {
     });
     expect(within(edit).getByLabelText("File")).toHaveValue("raw/card.png");
     vi.mocked(pickOverlayFile).mockResolvedValue({
-      chosen: { path: "/Users/ada/logo.png", kind: "still", durationSec: null },
+      chosen: {
+        path: "/Users/ada/logo.png",
+        kind: "still",
+        durationSec: null,
+        hasSound: false,
+      },
     });
     await user.click(within(edit).getByRole("button", { name: "Choose file" }));
     expect(pickOverlayFile).toHaveBeenLastCalledWith("still");
@@ -459,7 +589,7 @@ describe("VideoOverlaysPanel", () => {
     let ended: AbortSignal | undefined;
     let sent: string | undefined;
     vi.mocked(keepOverlayFile).mockImplementation(
-      (_path, _file, _kind, copyId, signal) =>
+      (_path, _file, copyId, signal) =>
         new Promise((_, reject) => {
           sent = copyId;
           ended = signal;
