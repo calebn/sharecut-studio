@@ -24,11 +24,15 @@ class ProjectInvariantError(CodedValueError):
 
 
 def _is_nonempty_id(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip())
+    return (type(value) is str or isinstance(value, str)) and bool(value) and not value.isspace()
 
 
 def _is_finite(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return math.isfinite(value)
+    return False
 
 
 def _check_tracks(tracks: list[Track], violations: list[str]) -> set[str]:
@@ -74,34 +78,64 @@ def _check_clips(
     violations: list[str],
 ) -> None:
     clip_ids: set[str] = set()
+    add_clip_id = clip_ids.add
+    isfinite = math.isfinite
+    append_violation = violations.append
     for idx, clip in enumerate(clips):
-        if not _is_nonempty_id(clip.id):
-            violations.append(f"clips[{idx}].id must be non-empty")
-        elif clip.id in clip_ids:
-            violations.append(f"clips[{idx}]: duplicate clip id {clip.id!r}")
+        clip_id = clip.id
+        id_ok = (
+            (bool(clip_id) and not clip_id.isspace())
+            if type(clip_id) is str
+            else _is_nonempty_id(clip_id)
+        )
+        if not id_ok:
+            append_violation(f"clips[{idx}].id must be non-empty")
+        elif clip_id in clip_ids:
+            append_violation(f"clips[{idx}]: duplicate clip id {clip_id!r}")
         else:
-            clip_ids.add(clip.id)
+            add_clip_id(clip_id)
 
         if clip.track_id not in track_ids:
-            violations.append(f"clips[{idx}] ({clip.id!r}): unknown track_id {clip.track_id!r}")
-        if clip.source_id is not None and clip.source_id not in source_ids:
-            violations.append(f"clips[{idx}] ({clip.id!r}): unknown source_id {clip.source_id!r}")
+            append_violation(f"clips[{idx}] ({clip_id!r}): unknown track_id {clip.track_id!r}")
+        source_id = clip.source_id
+        if source_id is not None and source_id not in source_ids:
+            append_violation(f"clips[{idx}] ({clip_id!r}): unknown source_id {source_id!r}")
 
-        start_ok = _is_finite(clip.source_start) and clip.source_start >= 0
+        source_start = clip.source_start
+        start_finite = (
+            isfinite(source_start) if isinstance(source_start, float) else _is_finite(source_start)
+        )
+        start_ok = start_finite and source_start >= 0
         if not start_ok:
-            violations.append(f"clips[{idx}] ({clip.id!r}): source_start must be finite and >= 0")
-        if not _is_finite(clip.source_end) or (start_ok and clip.source_end <= clip.source_start):
-            violations.append(
-                f"clips[{idx}] ({clip.id!r}): source_end must be finite and > source_start"
+            append_violation(f"clips[{idx}] ({clip_id!r}): source_start must be finite and >= 0")
+
+        source_end = clip.source_end
+        end_finite = (
+            isfinite(source_end) if isinstance(source_end, float) else _is_finite(source_end)
+        )
+        if not end_finite or (start_ok and source_end <= source_start):
+            append_violation(
+                f"clips[{idx}] ({clip_id!r}): source_end must be finite and > source_start"
             )
-        if not _is_finite(clip.timeline_start) or clip.timeline_start < 0:
-            violations.append(f"clips[{idx}] ({clip.id!r}): timeline_start must be finite and >= 0")
-        if not _is_finite(clip.fade_in_ms) or clip.fade_in_ms < 0:
-            violations.append(f"clips[{idx}] ({clip.id!r}): fade_in_ms must be finite and >= 0")
-        if not _is_finite(clip.fade_out_ms) or clip.fade_out_ms < 0:
-            violations.append(f"clips[{idx}] ({clip.id!r}): fade_out_ms must be finite and >= 0")
-        if not _is_finite(clip.gain_db):
-            violations.append(f"clips[{idx}] ({clip.id!r}): gain_db must be finite")
+
+        tl_start = clip.timeline_start
+        tl_finite = isfinite(tl_start) if isinstance(tl_start, float) else _is_finite(tl_start)
+        if not tl_finite or tl_start < 0:
+            append_violation(f"clips[{idx}] ({clip_id!r}): timeline_start must be finite and >= 0")
+
+        fade_in = clip.fade_in_ms
+        if not (type(fade_in) is int and fade_in >= 0) and (not _is_finite(fade_in) or fade_in < 0):
+            append_violation(f"clips[{idx}] ({clip_id!r}): fade_in_ms must be finite and >= 0")
+
+        fade_out = clip.fade_out_ms
+        if not (type(fade_out) is int and fade_out >= 0) and (
+            not _is_finite(fade_out) or fade_out < 0
+        ):
+            append_violation(f"clips[{idx}] ({clip_id!r}): fade_out_ms must be finite and >= 0")
+
+        gain_db = clip.gain_db
+        if not (isfinite(gain_db) if isinstance(gain_db, float) else _is_finite(gain_db)):
+            append_violation(f"clips[{idx}] ({clip_id!r}): gain_db must be finite")
 
 
 def _check_chapters(chapters: list[ChapterMarker], violations: list[str]) -> None:
@@ -110,44 +144,65 @@ def _check_chapters(chapters: list[ChapterMarker], violations: list[str]) -> Non
             violations.append(f"chapters[{idx}]: time must be finite and >= 0")
 
 
+_ALLOW_ZERO_END_DECISIONS = frozenset(
+    {
+        EditDecisionType.SPLIT,
+        EditDecisionType.ADD_CHAPTER,
+        EditDecisionType.APPLY_DUCKING,
+        EditDecisionType.SET_ENVELOPE,
+        EditDecisionType.COMMAND,
+    }
+)
+
+
 def _check_edit_decisions(decisions: list[EditDecision], violations: list[str]) -> None:
     decision_ids: set[str] = set()
+    add_id = decision_ids.add
+    isfinite = math.isfinite
+    append_violation = violations.append
+    allow_equal_end = _ALLOW_ZERO_END_DECISIONS
     for idx, decision in enumerate(decisions):
-        if not _is_nonempty_id(decision.id):
-            violations.append(f"edit_decisions[{idx}].id must be non-empty")
-        elif decision.id in decision_ids:
-            violations.append(f"edit_decisions[{idx}]: duplicate edit decision id {decision.id!r}")
+        decision_id = decision.id
+        id_ok = (
+            (bool(decision_id) and not decision_id.isspace())
+            if type(decision_id) is str
+            else _is_nonempty_id(decision_id)
+        )
+        if not id_ok:
+            append_violation(f"edit_decisions[{idx}].id must be non-empty")
+        elif decision_id in decision_ids:
+            append_violation(f"edit_decisions[{idx}]: duplicate edit decision id {decision_id!r}")
         else:
-            decision_ids.add(decision.id)
+            add_id(decision_id)
 
-        start_ok = _is_finite(decision.start) and decision.start >= 0
+        start = decision.start
+        start_finite = isfinite(start) if isinstance(start, float) else _is_finite(start)
+        start_ok = start_finite and start >= 0
         if not start_ok:
-            violations.append(
-                f"edit_decisions[{idx}] ({decision.id!r}): start must be finite and >= 0"
+            append_violation(
+                f"edit_decisions[{idx}] ({decision_id!r}): start must be finite and >= 0"
             )
-        if not _is_finite(decision.end):
-            violations.append(f"edit_decisions[{idx}] ({decision.id!r}): end must be finite")
+        end = decision.end
+        end_finite = isfinite(end) if isinstance(end, float) else _is_finite(end)
+        if not end_finite:
+            append_violation(f"edit_decisions[{idx}] ({decision_id!r}): end must be finite")
         elif start_ok:
-            if decision.type == EditDecisionType.SPLIT:
-                if decision.end < decision.start:
-                    violations.append(
-                        f"edit_decisions[{idx}] ({decision.id!r}): split end must be >= start"
+            if decision.type in allow_equal_end:
+                if end < start:
+                    suffix = (
+                        "split end must be >= start"
+                        if decision.type == EditDecisionType.SPLIT
+                        else "end must be >= start"
                     )
-            elif decision.type in (
-                EditDecisionType.ADD_CHAPTER,
-                EditDecisionType.APPLY_DUCKING,
-                EditDecisionType.SET_ENVELOPE,
-                EditDecisionType.COMMAND,
-            ):
-                if decision.end < decision.start:
-                    violations.append(
-                        f"edit_decisions[{idx}] ({decision.id!r}): end must be >= start"
-                    )
-            elif decision.end <= decision.start:
-                violations.append(f"edit_decisions[{idx}] ({decision.id!r}): end must be > start")
-        if not _is_finite(decision.crossfade_ms) or decision.crossfade_ms < 0:
-            violations.append(
-                f"edit_decisions[{idx}] ({decision.id!r}): crossfade_ms must be finite and >= 0"
+                    append_violation(f"edit_decisions[{idx}] ({decision_id!r}): {suffix}")
+            elif end <= start:
+                append_violation(f"edit_decisions[{idx}] ({decision_id!r}): end must be > start")
+        crossfade = decision.crossfade_ms
+        if not (type(crossfade) is int and crossfade >= 0) and (
+            not _is_finite(crossfade) or crossfade < 0
+        ):
+            append_violation(
+                f"edit_decisions[{idx}] ({decision_id!r}): crossfade_ms must be finite and >= 0"
             )
 
 

@@ -292,14 +292,68 @@ def require_v2_document(data: dict[str, Any]) -> None:
 
 
 _JSON_OBJECT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+_LINEAR_FADE_CURVE: Any = None
+_enum_str = str.__str__
+
+
+def _linear_fade_curve() -> Any:
+    global _LINEAR_FADE_CURVE
+    if _LINEAR_FADE_CURVE is None:
+        from podcast_mcp.models.timeline import FadeCurve
+
+        _LINEAR_FADE_CURVE = FadeCurve.LINEAR
+    return _LINEAR_FADE_CURVE
+
+
+def _bleed_restore_json_dict(bleed_restore: Any) -> dict[str, Any]:
+    return {
+        "source_sha256": bleed_restore.source_sha256,
+        "regions": [
+            {"start_s": float(region.start_s), "end_s": float(region.end_s)}
+            for region in bleed_restore.regions
+        ],
+    }
+
+
+def _clip_timing_json_dict(timing: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "kind": timing.kind,
+        "steps": [
+            {
+                "at": float(step.at),
+                "delta_sec": float(step.delta_sec),
+                "quiet": (
+                    None
+                    if step.quiet is None
+                    else {
+                        "start_s": float(step.quiet.start_s),
+                        "end_s": float(step.quiet.end_s),
+                    }
+                ),
+            }
+            for step in timing.steps
+        ],
+        "method": timing.method,
+        "evidence": timing.evidence,
+    }
+    if timing.drift_ppm != 0:
+        data["drift_ppm"] = float(timing.drift_ppm)
+    return data
+
+
+def _segment_ref_json_dict(segment_ref: Any) -> dict[str, Any]:
+    return {
+        "segment_id": segment_ref.segment_id,
+        "version": segment_ref.version,
+        "content_sha256": segment_ref.content_sha256,
+    }
 
 
 def clip_json_dict(clip: Any) -> dict[str, Any]:
     """Serialize ``clip`` to a JSON-mode dict matching ``Clip.model_dump(mode='json')``."""
-    from podcast_mcp.models.timeline import FadeCurve
-
-    linear = FadeCurve.LINEAR
+    linear = _LINEAR_FADE_CURVE or _linear_fade_curve()
     mutes = clip.mute_regions
+    enum_str = _enum_str
     data: dict[str, Any] = {
         "id": clip.id,
         "track_id": clip.track_id,
@@ -310,28 +364,52 @@ def clip_json_dict(clip: Any) -> dict[str, Any]:
         "fade_in_ms": clip.fade_in_ms,
         "fade_out_ms": clip.fade_out_ms,
     }
-    if clip.fade_in_curve is not linear:
-        data["fade_in_curve"] = str(clip.fade_in_curve)
-    if clip.fade_out_curve is not linear:
-        data["fade_out_curve"] = str(clip.fade_out_curve)
-    if clip.gain_db != 0.0:
-        data["gain_db"] = float(clip.gain_db)
-    data["join_in_mode"] = str(clip.join_in_mode)
-    data["mute_regions"] = [m.model_dump(mode="json") for m in mutes] if mutes else []
+    fade_in_curve = clip.fade_in_curve
+    if fade_in_curve is not linear:
+        data["fade_in_curve"] = enum_str(fade_in_curve)
+    fade_out_curve = clip.fade_out_curve
+    if fade_out_curve is not linear:
+        data["fade_out_curve"] = enum_str(fade_out_curve)
+    gain_db = clip.gain_db
+    if gain_db != 0.0:
+        data["gain_db"] = float(gain_db)
+    data["join_in_mode"] = enum_str(clip.join_in_mode)
+    data["mute_regions"] = (
+        [
+            {
+                "start_s": float(m.start_s),
+                "end_s": float(m.end_s),
+                "fill": (
+                    None
+                    if m.fill is None
+                    else {
+                        "start_s": float(m.fill.start_s),
+                        "end_s": float(m.fill.end_s),
+                        "source_id": m.fill.source_id,
+                    }
+                ),
+                "fade_out_ms": m.fade_out_ms,
+                "fade_in_ms": m.fade_in_ms,
+                "gain_db": None if m.gain_db is None else float(m.gain_db),
+            }
+            for m in mutes
+        ]
+        if mutes
+        else []
+    )
     if not clip.auto_reduction:
         data["auto_reduction"] = False
-    fields_set = clip.__pydantic_fields_set__
     bleed_restore = clip.bleed_restore
-    if bleed_restore is not None or "bleed_restore" in fields_set:
-        data["bleed_restore"] = (
-            None if bleed_restore is None else bleed_restore.model_dump(mode="json")
-        )
+    if bleed_restore is not None:
+        data["bleed_restore"] = _bleed_restore_json_dict(bleed_restore)
+    elif "bleed_restore" in clip.__pydantic_fields_set__:
+        data["bleed_restore"] = None
     timing = clip.timing
     if timing is not None:
-        data["timing"] = timing.model_dump(mode="json")
+        data["timing"] = _clip_timing_json_dict(timing)
     segment_ref = clip.segment_ref
     if segment_ref is not None:
-        data["segment_ref"] = segment_ref.model_dump(mode="json")
+        data["segment_ref"] = _segment_ref_json_dict(segment_ref)
     return data
 
 
