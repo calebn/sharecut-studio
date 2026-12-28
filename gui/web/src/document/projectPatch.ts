@@ -48,6 +48,7 @@ export type DocumentSnapshot = {
     can_undo?: boolean;
     can_redo?: boolean;
     groups?: ProjectView["history"]["groups"];
+    entries?: ProjectView["history"]["entries"];
   };
 };
 
