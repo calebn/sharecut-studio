@@ -11,6 +11,8 @@ import {
 import { isHandleDrag } from "../edit/dragThreshold";
 import { DOUBLE_TAP_MS, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
+import { useDawStore } from "../state/dawStore";
+import { ScrubInput } from "./ScrubInput";
 import {
   clamp,
   factorScale,
@@ -72,6 +74,11 @@ export type ScrubFieldProps = ScrubRange & {
    */
   basis?: number;
   onBasisMoved?: () => void;
+  /**
+   * What the value belongs to, such as the clip's id. When the field shows another one or goes
+   * away, a valid number still open is committed for the one that it was typed for.
+   */
+  subject?: string;
   /** Reset action for the dot (and level double-activation); defaults to committing `defaultValue`. */
   onReset?: () => void;
   /** Text left as it was shown saves nothing, also when the value changed meanwhile. On by default. */
@@ -140,6 +147,7 @@ export function ScrubField({
   onCancel,
   basis,
   onBasisMoved,
+  subject,
   commitUnchanged = false,
   skipUnchanged = !commitUnchanged,
   integerOnly = false,
@@ -249,9 +257,15 @@ export function ScrubField({
 
   const flushDraft = useRef(() => {});
   useEffect(() => {
+    const { projectPath } = useDawStore.getState();
     flushDraft.current = () => {
       const text = draftRef.current;
-      if (!commitOnUnmount || text === null || readOnly) return;
+      if (text === null || readOnly) return;
+      if (!commitOnUnmount) {
+        if (subject === undefined) return;
+        // A duplicated project has the same clip ids: never save into the one just opened.
+        if (useDawStore.getState().projectPath !== projectPath) return;
+      }
       if (skipUnchanged && text === openedText.current) return;
       if (basisMoved(openedBasis.current)) return;
       const next = resolveDraft(text);
@@ -261,12 +275,17 @@ export function ScrubField({
 
   useEffect(
     () => () => {
+      // The cleanup runs before the effects of the render that shows the next one, so these
+      // still belong to the last one.
       flushDraft.current();
       drag.current?.stop?.abort();
       if (drag.current?.active) latestCancel.current?.();
       drag.current = null;
+      draftRef.current = null;
+      setDraftState(null);
+      setRejected(false);
     },
-    [],
+    [subject],
   );
 
   useEffect(() => {
@@ -754,54 +773,5 @@ export function ScrubField({
         </span>
       ) : null}
     </span>
-  );
-}
-
-type ScrubInputProps = {
-  label: string;
-  draft: string;
-  readOnly: boolean;
-  busy: boolean;
-  invalid: boolean;
-  describedBy?: string;
-  onChange: (text: string) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
-  onBlur: () => void;
-};
-
-function ScrubInput({
-  label,
-  draft,
-  readOnly,
-  busy,
-  invalid,
-  describedBy,
-  onChange,
-  onKeyDown,
-  onBlur,
-}: ScrubInputProps) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
-  return (
-    <input
-      ref={input}
-      className="sys-scrub-input"
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      spellCheck={false}
-      aria-label={label}
-      readOnly={readOnly}
-      aria-busy={busy || undefined}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      value={draft}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={onKeyDown}
-      onBlur={onBlur}
-    />
   );
 }

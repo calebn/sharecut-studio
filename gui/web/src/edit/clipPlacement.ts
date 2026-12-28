@@ -119,7 +119,11 @@ export function cancelClipPlacement(token?: number): void {
   )
     publish(IDLE);
 }
-export function beginClipPlacement(anchorId: string): number | null {
+/** Start moving the clip *anchorId*, with the rest of the selection unless *alone*. */
+export function beginClipPlacement(
+  anchorId: string,
+  alone = false,
+): number | null {
   const s = useDawStore.getState();
   const basis = s.projectEditBasis();
   if (!basis || !canPlaceClips(s) || current.kind === "committing") return null;
@@ -127,9 +131,9 @@ export function beginClipPlacement(anchorId: string): number | null {
     (clip) => clip.id === anchorId,
   );
   if (!anchor) return null;
-  const movingIds = selectedClipIdsOf(s.selection).includes(anchorId)
-    ? [...selectedClipIdsOf(s.selection)]
-    : [anchorId];
+  const selected = selectedClipIdsOf(s.selection);
+  const movingIds =
+    !alone && selected.includes(anchorId) ? [...selected] : [anchorId];
   const capture: Capture = {
     token: ++nextToken,
     projectPath: s.projectPath,

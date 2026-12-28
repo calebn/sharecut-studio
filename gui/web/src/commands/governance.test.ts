@@ -145,6 +145,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/RecordButton.tsx",
   // The scrub field is a spinbutton: arrows, Home, End, Enter and F2 edit its own value and stop there.
   "system/ScrubField.tsx",
+  // The text box of the scrub field, which gives it its Enter and Escape.
+  "system/ScrubInput.tsx",
   // The take switcher is a radiogroup-like control: Left, Right, Up and Down step the take and stop there.
   "system/TakeSwitcher.tsx",
   // The Appearance radiogroup: the arrows pick the previous or next theme, wrapping at the ends.

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { updateChapter } from "../../api";
 import { chapterListSettled } from "../../commands/chapters";
 import { runPointerCommand } from "../../commands/pointer";
@@ -25,6 +26,8 @@ import {
 import { toastCopy } from "../../utils/toastCatalog";
 import { note } from "./sheetNote";
 
+const chapterKeyOf = (time: number, title: string) => `${time}:${title}`;
+
 export function useChapterSections(
   selection: Selection,
 ): readonly InspectorSection[] | null {
@@ -39,9 +42,13 @@ export function useChapterSections(
   );
   const chapter = selection?.kind === "chapter" ? selection : null;
   const savingId = useId();
-  const { busy, error, setError, run } = useProjectMutation(
-    chapter ? `${chapter.time}:${chapter.id}` : undefined,
-  );
+  const chapterKey = chapter
+    ? chapterKeyOf(chapter.time, chapter.id)
+    : undefined;
+  const { busy, error, setError, run } = useProjectMutation(chapterKey);
+  // A chapter is known by its time and title, so its own save gives it another key. What is typed
+  // in its other field stays with it.
+  const [renamed, setRenamed] = useState<Readonly<Record<string, string>>>({});
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     setError(null);
@@ -50,6 +57,8 @@ export function useChapterSections(
   if (!chapter) return null;
 
   const { id: title, time } = chapter;
+  const key = chapterKeyOf(time, title);
+  const subject = renamed[key] ?? key;
   const editable = !isShareProjectKey(projectPath);
   const canOpenInDeliver = stagesForRole(stageRoleOf(guestMode)).includes(
     "deliver",
@@ -57,8 +66,13 @@ export function useChapterSections(
   const savingDescription = editable && busy ? savingId : undefined;
 
   const refuse = (message: string) => {
-    setRefused(message);
-    useDawStore.getState().announceStatus(message, { toast: false });
+    const { selection: now, ...state } = useDawStore.getState();
+    if (state.projectPath !== projectPath) return;
+    const shown =
+      now?.kind === "chapter" && now.id === title && now.time === time;
+    if (shown) setRefused(message);
+    // With another chapter picked meanwhile, only a toast can say it.
+    state.announceStatus(message, shown ? { toast: false } : { tone: "error" });
   };
 
   const save = async (nextTime: number, nextTitle: string) => {
@@ -88,6 +102,12 @@ export function useChapterSections(
         refuse(err.message);
         return;
       }
+      flushSync(() =>
+        setRenamed((all) => ({
+          ...all,
+          [chapterKeyOf(nextTime, nextTitle)]: subject,
+        })),
+      );
       followChapter(chapter, {
         kind: "chapter",
         id: nextTitle,
@@ -115,6 +135,7 @@ export function useChapterSections(
           label: "Title",
           control: editable ? (
             <InlineEdit
+              subject={subject}
               label="Title"
               value={title}
               onCommit={commitTitle}
@@ -132,6 +153,7 @@ export function useChapterSections(
           label: "Time",
           control: (
             <ScrubField
+              subject={subject}
               label="Time"
               value={time}
               format={formatClock}

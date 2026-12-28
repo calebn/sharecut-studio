@@ -365,6 +365,7 @@ export function joinLengthRows(
             label,
             control: (
               <ScrubField
+                subject={f.seam.right.id}
                 label={label}
                 value={draft ?? range.saved}
                 unit="ms"
@@ -418,6 +419,7 @@ export function joinOffsetRows(
       label,
       control: (
         <ScrubField
+          subject={f.seam.right.id}
           label={label}
           value={draftMs ?? valueMs}
           unit="ms"

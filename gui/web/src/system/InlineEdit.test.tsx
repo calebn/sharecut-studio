@@ -247,4 +247,32 @@ describe("InlineEdit", () => {
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("sends typed text for the subject it was typed for when another one is shown", async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    const field = (subject: string, value: string) => (
+      <InlineEdit
+        label="Title"
+        subject={subject}
+        value={value}
+        onCommit={(text) => void sent.push(`${subject}: ${text}`)}
+      />
+    );
+    const { rerender } = render(field("one", "Rivers"));
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await user.type(input, " and seas");
+    rerender(field("two", "Lakes"));
+    expect(sent).toEqual(["one: Rivers and seas"]);
+    expect(input).toHaveValue("Lakes");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    fireEvent.blur(input);
+    await user.type(input, "!{Enter}");
+    // Its own save gives it a new name and place.
+    rerender(field("two, saved", "Lakes!"));
+    expect(sent).toEqual(["one: Rivers and seas", "two: Lakes!"]);
+    expect(input).toHaveValue("Lakes!");
+    expect(input).toHaveFocus();
+  });
 });

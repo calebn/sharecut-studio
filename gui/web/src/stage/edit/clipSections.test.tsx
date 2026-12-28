@@ -1466,7 +1466,7 @@ describe("clip gain", () => {
       expect(shown()).toBe(-3);
     });
 
-    it("puts the old clip back when the selection moves to another clip mid-scrub", () => {
+    it("ends the scrub and puts the clip back when another clip is picked", () => {
       open([
         { ...clip, gain_db: -3 },
         { ...second, gain_db: 5 },
@@ -1481,7 +1481,7 @@ describe("clip gain", () => {
       });
       fireEvent.pointerMove(field, { clientX: 130, pointerId: 1 });
       expect(shown("c1")).toBe(-3);
-      expect(shown("c2")).not.toBe(5);
+      expect(shown("c2")).toBe(5);
     });
 
     it("puts the saved gain back when the Inspector closes mid-scrub", () => {

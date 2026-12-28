@@ -114,10 +114,10 @@ export function useClipSections(
     guestMode: s.guestMode,
     shareCapabilities: s.shareCapabilities,
   }));
-  const { busy, error, setError, run } = useProjectMutation();
+  const selectedIds = selectedClipIdsOf(selection);
+  const { busy, error, setError, run } = useProjectMutation(selectedIds.join());
   const readOnlyId = useId();
   const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
-  const selectedIds = selectedClipIdsOf(selection);
   const wait = useDisabledReasonNote(
     editable && (busy || (selectedIds.length <= 1 && joinBusy))
       ? BUSY_REASON
@@ -311,6 +311,7 @@ export function useClipSections(
     const stuck = limits != null && !hasTrimRange(limits);
     return (
       <ScrubField
+        subject={clip.id}
         label={`Source ${which === "in" ? "start" : "end"}`}
         value={which === "in" ? clip.source_start : clip.source_end}
         unit="s"
@@ -340,6 +341,7 @@ export function useClipSections(
     basis?: number,
   ) => (
     <ScrubField
+      subject={clip.id}
       label={label}
       value={value}
       unit="s"
@@ -387,6 +389,7 @@ export function useClipSections(
     const atCut = which === "in" ? cutIn : cutOut;
     return (
       <ScrubField
+        subject={clip.id}
         label={which === "in" ? "Fade in" : "Fade out"}
         value={which === "in" ? clip.fade_in_ms : clip.fade_out_ms}
         unit="ms"
@@ -436,6 +439,7 @@ export function useClipSections(
 
   const gainField = (
     <ScrubField
+      subject={clip.id}
       variant="level"
       label="Gain"
       unit="dB"
