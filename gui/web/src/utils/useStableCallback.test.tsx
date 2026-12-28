@@ -381,6 +381,7 @@ describe("stable callback source governance", () => {
       "review/ReviewQueue.tsx:verb",
       "stage/dialogs/HostMcpDialog.tsx:acceptsSession",
       "stage/dialogs/HostMcpDialog.tsx:announce",
+      "stage/edit/script/ScriptHost.tsx:handFocusBack",
       "stage/edit/script/ScriptHost.tsx:onSelect",
       "stage/edit/script/ScriptHost.tsx:onUpdate",
       "stage/edit/script/useScriptFind.ts:advance",
