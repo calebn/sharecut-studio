@@ -12,11 +12,10 @@ from podcast_mcp.edits.chapters import add_chapter
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.padded_cut import settle_padded_cut
 from podcast_mcp.edits.reinsert import AnchorsHeld, PadEdges, capture_anchors, pad_record
-from podcast_mcp.edits.ripple import RippleRemoval
+from podcast_mcp.edits.ripple import RippledSpan, RippleRemoval
 from podcast_mcp.edits.segment_insert import SegmentAudio, insert_segment
 from podcast_mcp.edits.session_gap import open_session_gap
 from podcast_mcp.edits.timeline_ops import (
-    RippledSpan,
     _write_ripple_delete,
     insert_gap,
     move_segment,

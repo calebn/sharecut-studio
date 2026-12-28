@@ -14,8 +14,9 @@ from podcast_mcp.edits.range_ripple import (
     record_range_ripples,
     ripples_in_edit_time,
 )
+from podcast_mcp.edits.ripple import RippledSpan
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-from podcast_mcp.edits.timeline_ops import RippledSpan, _write_ripple_delete
+from podcast_mcp.edits.timeline_ops import _write_ripple_delete
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope

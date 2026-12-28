@@ -21,9 +21,9 @@ from podcast_mcp.edits.envelope_ripple import capture_levels, curve_tracks, cut_
 from podcast_mcp.edits.move_places import Chain
 from podcast_mcp.edits.padded_cut import settle_padded_cut
 from podcast_mcp.edits.reinsert import AnchorsHeld, PadEdges, capture_anchors, pad_record
+from podcast_mcp.edits.ripple import RippledSpan
 from podcast_mcp.edits.timeline_follow import follow_moves
 from podcast_mcp.edits.timeline_moves import CutOut, Opened, TimelineMove
-from podcast_mcp.edits.timeline_ops import RippledSpan
 from podcast_mcp.models import AppliedEditRecord, EditDecision, EpisodeProject, ReinsertClips
 from podcast_mcp.models.editorial import AnchorBefore, SeamLevels
 from podcast_mcp.util.tracks import dialogue_track_ids

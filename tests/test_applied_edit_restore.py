@@ -165,7 +165,7 @@ def test_several_ids_restore_in_one_history_step(tmp_path):
     steps = len(history_snapshot_ids(history_index_path(ws.project)))
     result = EditService(ws).revert_applied(ids)
     assert result["status"] == "restored"
-    assert result["summary"]["ids"] == ids
+    assert result["summary"]["ids"] == ids[::-1]  # the newest first
     assert len(history_snapshot_ids(history_index_path(ws.project))) == steps + 1
     assert load_project(ws.path).editorial.edit_log == []
     assert all(c.mute_regions == [] for c in load_project(ws.path).clips)

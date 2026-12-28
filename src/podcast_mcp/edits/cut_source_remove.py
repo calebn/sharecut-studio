@@ -34,9 +34,9 @@ from podcast_mcp.edits.join_modes import automatic_fade_ms
 from podcast_mcp.edits.padded_cut import settle_padded_cut
 from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 from podcast_mcp.edits.reinsert import writes_pad
-from podcast_mcp.edits.ripple import RippleRemoval, ripple_track_ids
+from podcast_mcp.edits.ripple import RippledSpan, RippleRemoval, ripple_track_ids
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
-from podcast_mcp.edits.timeline_ops import RippledSpan, _write_punch_delete, _write_ripple_delete
+from podcast_mcp.edits.timeline_ops import _write_punch_delete, _write_ripple_delete
 from podcast_mcp.engines.pcm_cache import TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.windowed_rms import WindowMiss
 from podcast_mcp.models import (

@@ -212,9 +212,9 @@ def test_a_cut_of_an_older_build_is_restored_under_the_outro_it_left(
     with monkeypatch.context() as older:
         older.setattr(ripple, "segment_lanes", lambda _project: {})
         older.setattr(timeline_ops, "segment_lanes", lambda _project: {})
-        params = timeline_ops.RippledSpan.params
+        params = ripple.RippledSpan.params
         older.setattr(
-            timeline_ops.RippledSpan,
+            ripple.RippledSpan,
             "params",
             lambda span: {k: v for k, v in params(span).items() if k != "segment_lanes"},
         )
@@ -323,3 +323,22 @@ def test_a_cut_across_an_inserted_read_asks_before_it_goes(tmp_path: Path, proje
 
     _send(sync, 2, "CutRange", **_cut(3.5, 5.5, override_audio_checks=True))
     assert _starts(project)["read"] == [(3.5, 4)]
+
+
+def test_restore_refuses_to_leave_a_sting_under_the_talk_out_of_step(ending: str) -> None:
+    sync = DocumentSyncService(ProjectWorkspace.open(ending))
+    [sting] = [clip for clip in sync.ws.project.clips if clip.track_id == "outro"]
+    move = {"clip_id": sting.id, "track_id": "outro", "timeline_start": 5.5}
+    _send(sync, 1, "MoveClips", clips=[move])
+    cut = _cut(4.5, 5, override_audio_checks=True) | {"track_ids": ["host", "outro"]}
+    _send(sync, 2, "CutRange", **cut)
+    _send(sync, 3, "InsertGap", at_time=1.0, duration_sec=1.5)
+    before = _starts(ending)
+    assert before["outro"] == [(5, 7)]  # and the cut is at 6
+
+    [edit] = [e for e in sync.ws.project.editorial.edit_log if e.operation == "ripple_delete"]
+    answer = _send(sync, 4, "RestoreAppliedEdit", ids=[edit.id])
+
+    [conflict] = answer["restore_conflicts"]
+    assert conflict["code"] == "seam_misaligned"
+    assert _starts(ending) == before

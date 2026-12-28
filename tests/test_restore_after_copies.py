@@ -29,8 +29,8 @@ def _cuts(show: Show) -> list[str]:
     return [record.id for record in show.sync.ws.project.editorial.edit_log]
 
 
-def _restore(show: Show, record_id: str) -> list[dict[str, Any]]:
-    result = show.send("RestoreAppliedEdit", {"ids": [record_id]})
+def _restore(show: Show, *record_ids: str) -> list[dict[str, Any]]:
+    result = show.send("RestoreAppliedEdit", {"ids": list(record_ids)})
     return result.get("restore_conflicts") or []
 
 
@@ -295,3 +295,84 @@ def test_a_cut_does_not_tear_music_that_was_put_across_it_since(show) -> None:
     )
     assert _restore(show, _cuts(show)[0]) == []
     assert _layout(show, "music") == [(104, 0, 30)]
+
+
+def _place_music(show: Show, at: float, length: float) -> None:
+    def place(project: EpisodeProject) -> None:
+        [music] = [clip for clip in project.clips if clip.track_id == "music"]
+        music.timeline_start, music.source_end = at, music.source_start + length
+
+    with write_grant(WriteGrantKind.DISPATCHER), acting_as(HOST_PERSON):
+        show.sync.ws.mutate("before", "after", place)
+
+
+def _shift_music(show: Show, by: float) -> None:
+    clips = [clip for clip in show.sync.ws.project.clips if clip.track_id == "music"]
+    moved = [
+        {"clip_id": c.id, "track_id": "music", "timeline_start": c.timeline_start + by}
+        for c in clips
+    ]
+    show.send("MoveClips", {"clips": moved})
+
+
+def _cut_all(show: Show, start: float, end: float) -> None:
+    cut = {"start": start, "end": end, "mode": "ripple", "track_ids": ["host", "guest", "music"]}
+    show.send("CutRange", {**cut, "use_inaudible_opt": False, "override_audio_checks": True})
+
+
+def test_restore_says_how_far_the_talk_moved_against_the_music(show) -> None:
+    _place_music(show, 10, 30)
+    _cut_all(show, 20, 22)
+    [cut] = _cuts(show)
+    show.send("InsertGap", {"at_time": 5, "duration_sec": 1.5})
+
+    [conflict] = _restore(show, cut)
+    assert conflict["code"] == "seam_misaligned"
+    assert "track music since" in conflict["message"]
+    assert "1.50 s later" in conflict["message"]
+    _shift_music(show, 1.5)
+    assert _restore(show, cut) == []
+    _shift_music(show, -1.5)
+    assert _layout(show, "music") == [(10, 0, 10), (20, 10, 12), (22, 12, 30)]
+
+
+@pytest.mark.parametrize("sting", [22.2, 18.0, 1.0], ids=["behind", "before", "far off"])
+def test_restore_does_not_put_a_sting_out_of_step(show, sting) -> None:
+    """The cut took the time out of the music's lane too, where nothing played."""
+    _place_music(show, sting, 1)
+    _cut_all(show, 20, 22)
+    [cut] = _cuts(show)
+    if sting > 20:
+        show.send("InsertGap", {"at_time": 5, "duration_sec": 2})
+    else:
+        show.cut(5, 7)
+    before = _layout(show, "music")
+    codes = [found["code"] for found in _restore(show, cut)]
+    assert codes == ([] if sting == 1 else ["seam_misaligned"])
+    assert _layout(show, "music") == before
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_cuts_restored_together_put_a_sting_back_whatever_their_order(show, newest_first) -> None:
+    _place_music(show, 22.2, 0.4)
+    before = _layout(show, "music")
+    show.cut(10, 11)
+    _cut_all(show, 20, 22)
+    cuts = _cuts(show)
+
+    assert _restore(show, *(cuts[::-1] if newest_first else cuts)) == []
+
+    assert _layout(show, "music") == before
+
+
+@pytest.mark.parametrize(("sting", "after"), [(22.2, 24.2), (19.5, 21.5)], ids=["behind", "before"])
+def test_restore_keeps_step_with_music_that_was_moved_by_hand(show, sting, after) -> None:
+    _place_music(show, sting, 0.4)
+    _cut_all(show, 20, 22)
+    [cut] = _cuts(show)
+    show.send("InsertGap", {"at_time": 5, "duration_sec": 2})
+    _shift_music(show, 2)
+
+    assert _restore(show, cut) == []
+
+    assert _layout(show, "music")[0][0] == pytest.approx(after)

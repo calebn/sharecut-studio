@@ -554,7 +554,7 @@ def _restore_one(
 def plan_restores(
     project: EpisodeProject, ids: Sequence[str], *, defaults: EffectiveConfig
 ) -> tuple[list[RestorePlan], list[RestoreConflict]]:
-    """Plan ``ids`` in an order that works, a record that blocks another restoring first.
+    """Plan ``ids`` in an order that works: newest first, and what blocks another before it.
 
     Several ids are planned on a scratch copy, applying each as it becomes ready, so a
     record blocked only by another in the set is still ready. No partial result: any
@@ -572,7 +572,7 @@ def plan_restores(
         for record_id in unique
         if record_id not in by_id
     ]
-    pending = [record_id for record_id in unique if record_id in by_id]
+    pending = [record_id for record_id in reversed(by_id) if record_id in batch]
     if len(pending) == 1:
         return _planned(project, pending, batch, conflicts, defaults)
     scratch = project.model_copy(deep=True)
