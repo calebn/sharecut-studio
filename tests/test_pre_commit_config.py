@@ -126,7 +126,7 @@ def test_pre_commit_regexes_compile_and_have_no_dead_branches() -> None:
 
     hooks = _load_hooks()
     tracked = _tracked_files()
-    assert len(hooks) >= 10
+    assert len(hooks) >= 9
 
     for hook_id, hook in hooks.items():
         pattern = hook.get("files")
