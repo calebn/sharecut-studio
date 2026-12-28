@@ -22,7 +22,7 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import create_listen_share
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.media import VideoProxyService, draw_shown_frame, plan_review_picture
-from podcast_mcp.services.media.review_picture_plan import frame_shown_at
+from podcast_mcp.services.media.review_picture_plan import moment_shown_at
 from podcast_mcp.services.remote_mcp.limits import (
     get_host_limiters,
     reset_host_limiters_for_tests,
@@ -124,7 +124,8 @@ def test_a_moment_past_the_first_preview_file_reads_the_one_it_is_in(ws: Project
     plan = plan_review_picture(ws.project)
     (piece,) = plan.pieces
     files = {key: replace(file, duration_sec=20.0) for key, file in plan.files.items()}
-    plan = replace(plan, files=files, pieces=(replace(piece, end=20.0),))
+    frames = tuple(replace(frame, end=20.0) for frame in plan.frames or ())
+    plan = replace(plan, files=files, pieces=(replace(piece, end=20.0),), frames=frames)
     # The last one is a rounding error before the second file starts.
     for at_sec, colour in ((9.99, BLUE), (10.0, GREEN), (14.9, GREEN), (15.0, RED), (20.0, RED)):
         assert _colour(draw_shown_frame(plan, ws.path.parent, at_sec)) == colour, at_sec
@@ -154,9 +155,11 @@ def test_one_moment_agrees_with_the_whole_plan(ws: ProjectWorkspace) -> None:
     project.timeline.program.shots = [Shot(id="sh_1", start=0.0, end=20.0, cam="cam_a")]
     plan = plan_review_picture(project)
     for at in (0.0, 1.0, 1.999, 2.0, 2.5, 7.0):
-        assert frame_shown_at(project, at) == pytest.approx(frame_shown_at(plan, at))
-    assert frame_shown_at(project, 1.0)[1] == pytest.approx(1.0)
-    assert frame_shown_at(project, 2.5)[1] == pytest.approx(4.5)
+        (one,), (whole,) = moment_shown_at(project, at).tiles, moment_shown_at(plan, at).tiles
+        assert (one.tile, one.file) == (whole.tile, whole.file)
+        assert one.file_sec == pytest.approx(whole.file_sec)
+    for at, file_sec in ((1.0, 1.0), (2.5, 4.5)):
+        assert moment_shown_at(project, at).tiles[0].file_sec == pytest.approx(file_sec)
 
 
 @needs_ffmpeg

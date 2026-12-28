@@ -1,4 +1,5 @@
-"""What a review link shows on the timeline: which camera file, from where, how fast (VID-17).
+"""What a review link shows on the timeline: which camera files, from where, how fast, and
+where each is in the picture (VID-17).
 
 The plan is made from the edit with the mapping export uses. A published version and a paused
 link store it beside their frozen timeline, so later edits don't move the picture under them.
@@ -7,9 +8,11 @@ link store it beside their frozen timeline, so later edits don't move the pictur
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from bisect import bisect_right
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass, replace
-from typing import Any
+from itertools import pairwise
+from typing import Any, NotRequired
 
 from typing_extensions import TypedDict
 
@@ -18,7 +21,12 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_cache import validate_quick_fp
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Camera
+from podcast_mcp.models.video import Camera, FrameBox, Shot
+from podcast_mcp.services.media._video_export_paths import (
+    normalize_shot_cameras,
+    resolve_frame_box,
+)
+from podcast_mcp.services.media._video_shown_camera import shot_framing
 from podcast_mcp.services.media.video_review_picture import (
     REVIEW_PICTURE_ASPECT_RATIOS,
     ReviewPictureAspectRatio,
@@ -28,6 +36,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 _SAME_SEC = 1e-6
 _AROUND_SEC = 0.05
 _MAX_STORED_SEC = 7 * 24 * 3600.0
+_MAX_SIDE = 1 << 16
 #: What versions published before ``shape`` keep of an upright camera.
 _UPRIGHT_ASPECTS = ("9:16", "4:5")
 
@@ -55,12 +64,36 @@ class PicturePiece:
         return self.file_start + (t - self.start) * self.rate
 
 
+@dataclass(frozen=True, slots=True)
+class PictureTile:
+    """One camera of a frame: the size of its picture, and the part of it that shows."""
+
+    camera_id: str
+    width: int
+    height: int
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+    #: All of the picture shows, with room beside it, and not the crop.
+    whole: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PictureFrame:
+    """A stretch of the timeline with the same cameras in the same places, the lead one first."""
+
+    start: float
+    end: float
+    tiles: tuple[PictureTile, ...]
+
+
 class StoredPicturePlan(TypedDict):
-    """``PicturePlan`` in ``timeline.json``: each file and piece is its fields in order."""
+    """``PicturePlan`` in ``timeline.json``: each file, piece, frame and tile is its fields in order."""
 
     files: dict[str, tuple[Any, ...]]
     shape: ReviewPictureAspectRatio
     pieces: list[tuple[Any, ...]]
+    frames: NotRequired[list[tuple[Any, ...]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +101,11 @@ class PicturePlan:
     files: Mapping[str, PlanFile]
     #: The shape of the whole show, as an export makes it.
     shape: ReviewPictureAspectRatio
+    #: Of every camera on screen, so those of a grid overlap.
     pieces: tuple[PicturePiece, ...]
+    #: None on a version published before links showed grids and crops: it plays one camera at a
+    #: time, all of its picture.
+    frames: tuple[PictureFrame, ...] | None = None
 
     def quick_fps(self) -> frozenset[str]:
         """Cache keys of the files the plan shows."""
@@ -76,11 +113,14 @@ class PicturePlan:
 
     def to_json(self) -> StoredPicturePlan:
         shown = {piece.media_id for piece in self.pieces}
-        return {
+        stored: StoredPicturePlan = {
             "files": {key: astuple(file) for key, file in self.files.items() if key in shown},
             "shape": self.shape,
             "pieces": [astuple(piece) for piece in self.pieces],
         }
+        if self.frames is not None:
+            stored["frames"] = [astuple(frame) for frame in self.frames]
+        return stored
 
     @classmethod
     def from_json(cls, raw: object) -> PicturePlan:
@@ -104,11 +144,21 @@ class PicturePlan:
                 for start, end, cam, media, at, rate in raw["pieces"]
             )
             shape = _stored_shape(raw, pieces)
+            frames = None
+            if "frames" in raw:
+                frames = tuple(
+                    PictureFrame(
+                        _stored_number(start),
+                        _stored_number(end),
+                        tuple(_stored_tile(*tile) for tile in tiles),
+                    )
+                    for start, end, tiles in raw["frames"]
+                )
             if any(piece.media_id not in files for piece in pieces):
                 raise _damaged()
         except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise _damaged() from exc
-        return cls(files, shape, pieces)
+        return cls(files, shape, pieces, frames)
 
 
 def _damaged() -> CodedValueError:
@@ -122,6 +172,21 @@ def _stored_number(raw: Any) -> float:
     if not 0.0 <= value <= _MAX_STORED_SEC:
         raise _damaged()
     return value
+
+
+def _stored_tile(
+    camera_id: Any, width: Any, height: Any, cx: Any, cy: Any, zoom: Any, whole: Any
+) -> PictureTile:
+    box = FrameBox(aspect="16:9", cx=cx, cy=cy, zoom=zoom, whole=whole)
+    if not (0 < int(width) < _MAX_SIDE and 0 < int(height) < _MAX_SIDE):
+        raise _damaged()
+    return _tile(str(camera_id), (int(width), int(height)), box)
+
+
+def _tile(camera_id: str, size: tuple[int, int], box: FrameBox | None) -> PictureTile:
+    if box is None:
+        return PictureTile(camera_id, *size)
+    return PictureTile(camera_id, *size, box.cx, box.cy, box.zoom, box.whole)
 
 
 def _stored_shape(
@@ -143,28 +208,76 @@ def _show_shape(upright: Iterable[bool]) -> ReviewPictureAspectRatio:
     return "9:16" if cameras and all(cameras) else "16:9"
 
 
+@dataclass(frozen=True, slots=True)
+class ShownTile:
+    """A camera on screen at one moment. Without *file* it has no preview to show there."""
+
+    #: None for a version that says nothing of its place: all of its picture shows.
+    tile: PictureTile | None
+    file: PlanFile | None
+    file_sec: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class ShownMoment:
+    shape: ReviewPictureAspectRatio
+    tiles: tuple[ShownTile, ...]
+
+
 def plan_review_picture(project: EpisodeProject) -> PicturePlan:
     """The picture of *project* as it is edited now."""
     files = _camera_files(project)
-    pieces = tuple(_picture_pieces(project, files)) if files else ()
-    shown = {piece.camera_id for piece in pieces}
-    cameras = (cam for cam in project.timeline.cameras if cam.id in shown)
-    return PicturePlan(files, _show_shape(_is_upright(project, cam) for cam in cameras), pieces)
+    if not files:
+        return PicturePlan(files, "16:9", (), ())
+    pieces, stretches = _on_screen(project, files)
+    shown = {cam_id for stretch in stretches for cam_id in stretch.cameras}
+    cameras = [cam for cam in project.timeline.cameras if cam.id in shown]
+    shape = _show_shape(_is_upright(project, cam) for cam in cameras)
+    return PicturePlan(files, shape, tuple(pieces), tuple(_frames(project, stretches, shape)))
 
 
-def frame_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> tuple[PlanFile, float]:
-    """The camera file on screen at *at_sec* and the second of it. No picture there is refused."""
-    if isinstance(shown, PicturePlan):
-        files, pieces = shown.files, list(shown.pieces)
+def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> ShownMoment:
+    """The cameras on screen at *at_sec*, each at its second then. No picture there is refused."""
+    plan = shown if isinstance(shown, PicturePlan) else _plan_around(shown, at_sec)
+    here = [piece for piece in plan.pieces if _covers(piece, at_sec)]
+    if plan.frames is None:
+        frame = None
+        tiles: list[PictureTile | None] = [None] if here else []
     else:
-        # Just around the moment: a long episode is not planned whole for one frame.
-        files = _camera_files(shown)
-        pieces = _picture_pieces(shown, files, max(0.0, at_sec - _AROUND_SEC), at_sec + _AROUND_SEC)
-    here = next((p for p in reversed(pieces) if p.start - _SAME_SEC <= at_sec), None)
-    if here is None or at_sec > here.end + _SAME_SEC:
+        # Where two meet, the later one shows.
+        frame = next((f for f in reversed(plan.frames) if _covers(f, at_sec)), None)
+        tiles = list(frame.tiles) if frame is not None else []
+    if not tiles:
         raise CodedValueError("There is no picture at this moment.", code="not_found")
-    file = files[here.media_id]
-    return file, min(max(0.0, here.file_at(at_sec)), file.duration_sec)
+    out = []
+    for tile in tiles:
+        piece = next(
+            (p for p in reversed(here) if tile is None or p.camera_id == tile.camera_id), None
+        )
+        if piece is None:
+            out.append(ShownTile(tile, None))
+            continue
+        file = plan.files[piece.media_id]
+        file_sec = min(max(0.0, piece.file_at(at_sec)), file.duration_sec)
+        out.append(ShownTile(tile, file, file_sec))
+    return ShownMoment(plan.shape, tuple(out))
+
+
+def _covers(part: PicturePiece | PictureFrame, at_sec: float) -> bool:
+    return part.start - _SAME_SEC <= at_sec <= part.end + _SAME_SEC
+
+
+def _plan_around(project: EpisodeProject, at_sec: float) -> PicturePlan:
+    """The plan just around a moment: a long episode is not planned whole for one frame."""
+    files = _camera_files(project)
+    if not files:
+        return PicturePlan(files, "16:9", (), ())
+    around = (max(0.0, at_sec - _AROUND_SEC), at_sec + _AROUND_SEC)
+    pieces, stretches = _on_screen(project, files, *around)
+    upright = {_is_upright(project, cam) for cam in project.timeline.cameras}
+    # Only a show with both kinds has to be seen whole to tell which of them it shows.
+    shape = _show_shape(upright) if len(upright) == 1 else plan_review_picture(project).shape
+    return PicturePlan(files, shape, tuple(pieces), tuple(_frames(project, stretches, shape)))
 
 
 def _is_upright(project: EpisodeProject, cam: Camera) -> bool:
@@ -195,12 +308,22 @@ def _camera_files(project: EpisodeProject) -> Mapping[str, PlanFile]:
     return files
 
 
-def _picture_pieces(
+@dataclass(frozen=True, slots=True)
+class _Stretch:
+    """A stretch with the same cameras on screen, the lead one first, and where each goes on
+    in another of its files."""
+
+    start: float
+    end: float
+    cameras: Mapping[str, Sequence[tuple[float, str]]]
+
+
+def _on_screen(
     project: EpisodeProject,
     files: Mapping[str, PlanFile],
     start: float = 0.0,
     end: float = math.inf,
-) -> list[PicturePiece]:
+) -> tuple[list[PicturePiece], list[_Stretch]]:
     """What the edited program shows, in timeline order. Stretches with no picture are left out."""
     timeline = SessionTimeline(project, frozen=True)
     starts = {
@@ -210,27 +333,86 @@ def _picture_pieces(
         if (src := project.source_by_id(media.source_id)) is not None and src.video is not None
     }
     pieces: list[PicturePiece] = []
+    stretches: list[_Stretch] = []
+    last: dict[str, int] = {}
     for shown in timeline.picture_spans(start, min(end, timeline_duration_sec(project))):
         if shown.camera_id is None:
             continue
-        for span in timeline.camera_spans(shown.camera_id, shown.start, shown.end):
-            file = files.get(span.media_id) if isinstance(span, CameraSpan) else None
-            if file is None or not isinstance(span, CameraSpan):
-                continue
-            piece = PicturePiece(
-                span.timeline_start,
-                span.timeline_end,
-                span.camera_id,
-                span.media_id,
-                max(0.0, span.pts_start - starts[span.media_id]),
-                span.scale,
+        cameras: dict[str, list[tuple[float, str]]] = {}
+        for camera_id in normalize_shot_cameras(shown.camera_id, shown.also):
+            media = cameras[camera_id] = []
+            for span in timeline.camera_spans(camera_id, shown.start, shown.end):
+                if not isinstance(span, CameraSpan):
+                    continue
+                media.append((span.timeline_start, span.media_id))
+                if span.media_id not in files:
+                    continue
+                piece = PicturePiece(
+                    span.timeline_start,
+                    span.timeline_end,
+                    camera_id,
+                    span.media_id,
+                    max(0.0, span.pts_start - starts[span.media_id]),
+                    span.scale,
+                )
+                before = last.get(camera_id)
+                if before is not None and _plays_on(pieces[before], piece):
+                    pieces[before] = replace(pieces[before], end=piece.end)
+                else:
+                    last[camera_id] = len(pieces)
+                    pieces.append(piece)
+        stretches.append(_Stretch(shown.start, shown.end, cameras))
+    return pieces, stretches
+
+
+def _frames(
+    project: EpisodeProject, stretches: Iterable[_Stretch], shape: ReviewPictureAspectRatio
+) -> list[PictureFrame]:
+    """Where each camera is in the picture, as an export places and crops it."""
+    cameras = {cam.id: cam for cam in project.timeline.cameras}
+    sizes = {
+        media.id: src.video.shown_size
+        for cam in project.timeline.cameras
+        for media in cam.media
+        if (src := project.source_by_id(media.source_id)) is not None and src.video is not None
+    }
+    shots = sorted(project.timeline.program.shots, key=lambda shot: shot.start)
+    shot_starts = [shot.start for shot in shots]
+    frames: list[PictureFrame] = []
+    for stretch in stretches:
+        first = max(0, bisect_right(shot_starts, stretch.start) - 1)
+        inside = shots[first : bisect_right(shot_starts, stretch.end)]
+        edges = {
+            *(at for media in stretch.cameras.values() for at, _ in media),
+            *(at for shot in inside for at in (shot.start, shot.end)),
+        }
+        cuts = sorted(at for at in edges if stretch.start < at < stretch.end)
+        for lo, hi in pairwise((stretch.start, *cuts, stretch.end)):
+            shot = _shot_at(inside, (lo + hi) / 2.0)
+            tiles = tuple(
+                _tile(
+                    camera_id,
+                    sizes[_media_at(media, lo)],
+                    resolve_frame_box(shot_framing(shot, camera_id), shape, cameras[camera_id]),
+                )
+                for camera_id, media in stretch.cameras.items()
+                if media
             )
-            last = pieces[-1] if pieces else None
-            if last is not None and _plays_on(last, piece):
-                pieces[-1] = replace(last, end=piece.end)
+            last = frames[-1] if frames else None
+            if last is not None and last.tiles == tiles and lo - last.end <= _SAME_SEC:
+                frames[-1] = replace(last, end=hi)
             else:
-                pieces.append(piece)
-    return pieces
+                frames.append(PictureFrame(lo, hi, tiles))
+    return frames
+
+
+def _shot_at(shots: Iterable[Shot], at_sec: float) -> Shot | None:
+    return next((shot for shot in shots if shot.start <= at_sec < shot.end), None)
+
+
+def _media_at(media: Sequence[tuple[float, str]], at_sec: float) -> str:
+    """The file of a camera at *at_sec*, or its first one where that comes a moment later."""
+    return next((name for start, name in reversed(media) if start <= at_sec), media[0][1])
 
 
 def _plays_on(last: PicturePiece, piece: PicturePiece) -> bool:

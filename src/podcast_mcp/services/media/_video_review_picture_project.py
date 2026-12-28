@@ -7,7 +7,7 @@ import math
 import re
 from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
@@ -34,7 +34,9 @@ from podcast_mcp.services.media.video_review_picture import (
     REVIEW_SEGMENT_DURATION_SEC,
     GuestReviewPictureRequest,
     PinnedReviewPictureVersion,
+    ReviewPictureFrame,
     ReviewPictureManifestEntry,
+    ReviewPictureTile,
     ReviewSegmentDescriptor,
     VersionedReviewPictureManifest,
     build_guest_review_picture_payload,
@@ -45,8 +47,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.video_proxies import _Published
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# Shorter than a frame at 240 fps: a rounding sliver at a file or cut edge, not a picture. The
-# next entry starts where the last one ended, so the player never blinks there.
+# Shorter than a frame at 240 fps: a rounding sliver at a file or cut edge, not a picture.
 _MIN_SHOWN_SEC = 0.004
 _GUEST_PROXY_TIERS: tuple[ProxyTier, ...] = ("proxy_360p", "proxy_540p")
 
@@ -104,8 +105,25 @@ def _still_ranges(file: PlanFile, found: Sequence[_Published]) -> list[_FileRang
 
 def _on_timeline(
     piece: PicturePiece, ranges: Sequence[_FileRange]
+) -> list[tuple[float, float, _FileRange]]:
+    """Timeline start and end of each file range *piece* plays, in order.
+
+    A sliver goes to the range beside it, so the player never blinks there.
+    """
+    out: list[tuple[float, float, _FileRange]] = []
+    for start, end, part in _parts(piece, ranges):
+        if out and out[-1][1] - out[-1][0] < _MIN_SHOWN_SEC:
+            out[-1] = (out[-1][0], end, part)
+        elif out and end - start < _MIN_SHOWN_SEC:
+            out[-1] = (out[-1][0], end, out[-1][2])
+        else:
+            out.append((start, end, part))
+    return [row for row in out if row[1] - row[0] >= _MIN_SHOWN_SEC]
+
+
+def _parts(
+    piece: PicturePiece, ranges: Sequence[_FileRange]
 ) -> Iterator[tuple[float, float, _FileRange]]:
-    """Timeline start and end of each file range *piece* plays, in order."""
     first = max(0, bisect_right(ranges, piece.file_start, key=lambda r: r.lo) - 1)
     file_end = piece.file_at(piece.end)
     for part in ranges[first:]:
@@ -117,7 +135,7 @@ def _on_timeline(
         if piece.rate > 0.0:
             start = max(start, piece.start + (part.lo - piece.file_start) / piece.rate)
             end = min(end, piece.start + (part.hi - piece.file_start) / piece.rate)
-        if end - start >= _MIN_SHOWN_SEC:
+        if end > start:
             yield start, end, part
         if piece.rate <= 0.0:
             return
@@ -136,7 +154,7 @@ class _PictureScan:
     def entries(
         self, tier: ProxyTier | Literal["full_res_still"]
     ) -> list[ReviewPictureManifestEntry]:
-        """One entry per stretch of one cached file.
+        """One entry per stretch of one cached file, for every camera on screen.
 
         ``segment_index`` counts the stretches the edit needs, so a file that isn't cached yet
         leaves a gap in the numbers.
@@ -149,16 +167,18 @@ class _PictureScan:
         ranges: dict[str, list[_FileRange]] = {}
         played: dict[str, tuple[Span, ...]] = {}
         out: list[ReviewPictureManifestEntry] = []
-        index, last_end = 0, 0.0
+        index = 0
+        ended: dict[str, float] = {}
         for piece in self._pieces:
             fp = self._files[piece.media_id].fp
             if fp not in ranges:
                 played[fp] = played_spans(self._plan, fp)
                 ranges[fp] = self._ranges(self._files[piece.media_id], tier, played[fp])
             for start, end, part in _on_timeline(piece, ranges[fp]):
-                if 0.0 < start - last_end < _MIN_SHOWN_SEC:
-                    start = last_end
-                item, index, last_end = part.asset, index + 1, end
+                # Over a piece that was itself a sliver, this one starts where the last one ended.
+                last_end = ended.get(piece.camera_id, start)
+                start = last_end if 0.0 < start - last_end < _MIN_SHOWN_SEC else start
+                item, index, ended[piece.camera_id] = part.asset, index + 1, end
                 if item is None:
                     continue
                 moving = tier != "full_res_still"
@@ -211,9 +231,21 @@ class _PictureScan:
         return _segment_ranges(file, spec.segment_duration_sec, found)
 
 
+def _shown_frames(plan: PicturePlan) -> tuple[ReviewPictureFrame, ...]:
+    return tuple(
+        ReviewPictureFrame(
+            start_sec=round(frame.start, 6),
+            end_sec=round(frame.end, 6),
+            tiles=tuple(ReviewPictureTile(*astuple(tile)) for tile in frame.tiles),
+        )
+        for frame in plan.frames or ()
+    )
+
+
 def _manifest_version(
     camera_id: str,
     entries: Sequence[ReviewPictureManifestEntry],
+    frames: Sequence[ReviewPictureFrame],
     *,
     frozen_review: bool,
     review_version_id: str | None,
@@ -225,8 +257,11 @@ def _manifest_version(
     for entry in entries:
         h.update(
             f"{entry.tier}|{entry.segment_index}|{entry.segment_hash}|{entry.bytes}|{entry.uri}"
-            f"|{entry.start_sec}|{entry.end_sec}|{entry.media_start_sec}|{entry.media_rate}\n".encode()
+            f"|{entry.start_sec}|{entry.end_sec}|{entry.media_start_sec}|{entry.media_rate}"
+            f"|{entry.camera_id}\n".encode()
         )
+    for frame in frames:
+        h.update(f"{astuple(frame)}\n".encode())
     return f"mv-{h.hexdigest()[:16]}"
 
 
@@ -303,9 +338,11 @@ def build_project_guest_review_picture(
         return None
     camera_id = min(entries, key=lambda entry: entry.start_sec or 0.0).camera_id
     assert camera_id is not None
+    frames = _shown_frames(plan)
     manifest_ver = _manifest_version(
         camera_id,
         entries,
+        frames,
         frozen_review=frozen_review,
         review_version_id=clean_vid,
     )
@@ -344,6 +381,7 @@ def build_project_guest_review_picture(
             picture_enabled=True,
             manifest_version=manifest_ver,
             entries=tuple(entries),
+            frames=frames,
             guest_mode=guest_mode,
             share_capabilities=capabilities,
             pinned_version=pinned_version,

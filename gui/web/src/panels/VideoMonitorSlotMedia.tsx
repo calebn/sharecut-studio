@@ -1,6 +1,5 @@
 import {
   type ComponentProps,
-  type CSSProperties,
   useCallback,
   useMemo,
   useState,
@@ -23,6 +22,7 @@ import {
 import { pictureSec } from "../video/pictureClock";
 import { createUpcomingVideoReader } from "../video/slotBuffers";
 import { BufferedVideo } from "./BufferedVideo";
+import { slotLookProps } from "./slotLookProps";
 
 export type VideoMonitorSlotMediaProps = {
   readonly surface?: MonitorSlotMediaSurface;
@@ -202,12 +202,12 @@ export function VideoMonitorSlotMedia({
     clearFailures("videos");
   };
 
-  const framingVars = monitorSlotMediaFramingVars(framing, sourceUv);
   const drawn = {
     className: "video-monitor-media",
-    "data-fit": fit,
-    "data-framed": framingVars ? "true" : undefined,
-    style: framingVars as CSSProperties | undefined,
+    ...slotLookProps({
+      fit,
+      crop: monitorSlotMediaFramingVars(framing, sourceUv),
+    }),
   };
 
   return (

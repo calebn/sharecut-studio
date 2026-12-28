@@ -1516,6 +1516,13 @@ export interface GuestReviewPictureEgressBudgetResponse {
   nextSegmentBytes?: number | null;
 }
 
+/** The cameras on screen over a stretch of the show, the lead one first. */
+export interface GuestReviewPictureFrameResponse {
+  startSec: number;
+  endSec: number;
+  tiles: Array<GuestReviewPictureTileResponse>;
+}
+
 /** One sanitized video proxy or full-resolution still entry. ``startSec`` and ``endSec`` are on the edited timeline. The file plays from ``mediaStartSec`` (0 when absent) at ``mediaRate`` (1 when absent); 0 holds that frame. */
 export interface GuestReviewPictureManifestEntryResponse {
   tier: "proxy_360p" | "proxy_540p" | "full_res_still";
@@ -1530,10 +1537,11 @@ export interface GuestReviewPictureManifestEntryResponse {
   cameraId?: string | null;
 }
 
-/** Sanitized guest-safe proxy/still manifest. */
+/** Sanitized guest-safe proxy/still manifest. A version published before links showed grids has no ``frames``. */
 export interface GuestReviewPictureManifestResponse {
   manifestVersion: string;
   entries: Array<GuestReviewPictureManifestEntryResponse>;
+  frames?: Array<GuestReviewPictureFrameResponse> | null;
 }
 
 /** Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links. */
@@ -1564,6 +1572,17 @@ export interface GuestReviewPictureSegmentResponse {
   bytes: number;
   startSec: number;
   endSec: number;
+}
+
+/** A camera on screen: the size of its picture, and its crop or all of it. */
+export interface GuestReviewPictureTileResponse {
+  cameraId: string;
+  width: number;
+  height: number;
+  cx?: number | null;
+  cy?: number | null;
+  zoom?: number | null;
+  whole?: boolean | null;
 }
 
 /** Versioned segment list for ``frozenManifest`` or ``liveManifest``. */

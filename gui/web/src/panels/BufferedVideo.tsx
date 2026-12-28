@@ -18,6 +18,7 @@ import {
   type UpcomingVideo,
   waitsAtJump,
 } from "../video/slotBuffers";
+import { slotLookProps } from "./slotLookProps";
 import {
   attachVideoElementClockSync,
   releaseVideoOnceGone,
@@ -189,6 +190,8 @@ export function BufferedVideo({
     if (!item) return null;
     const { url } = item.surface;
     const isPlaying = index === playing;
+    // The one that waits, or still holds its last frame, lies as its own piece does.
+    const look = (isPlaying && video?.look) || item.surface.look;
     const hasFrame = ({
       currentTarget,
       type,
@@ -204,6 +207,7 @@ export function BufferedVideo({
         key={[reloadEpoch, index, item.element].join("-")}
         ref={videoRefAt[index]}
         {...drawn}
+        {...(look && slotLookProps(look))}
         src={srcOf(url)}
         data-media-kind="video"
         data-pending={index !== shown || undefined}

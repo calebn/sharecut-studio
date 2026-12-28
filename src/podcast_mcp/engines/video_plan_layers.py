@@ -86,12 +86,19 @@ def picture_place(stream: VideoStreamInfo, slot: Rect, box: FrameBox | None) -> 
 
 def pixel_crop(stream: VideoStreamInfo, dest: Rect, box: FrameBox | None) -> Rect:
     w, h = stream.shown_size
+    crop = crop_shown((w, h), (dest.w, dest.h), box).to_pixel_crop(w, h, align=2)
+    return Rect(crop.x, crop.y, crop.width, crop.height)
+
+
+def crop_shown(
+    size: tuple[int, int], dest: tuple[int, int], box: FrameBox | None
+) -> NormalizedRect:
+    """The part of a picture of *size* that fills *dest*."""
     cx, cy, zoom = (0.5, 0.5, 1.0) if box is None else (box.cx, box.cy, box.zoom)
-    target = Fraction(dest.w, dest.h)
-    source = Fraction(w, h)
+    target = Fraction(*dest)
+    source = Fraction(*size)
     nw = min(Fraction(1), target / source) / Fraction(zoom)
     nh = min(Fraction(1), source / target) / Fraction(zoom)
     x = min(max(Fraction(cx) - nw / 2, Fraction(0)), 1 - nw)
     y = min(max(Fraction(cy) - nh / 2, Fraction(0)), 1 - nh)
-    crop = NormalizedRect(float(x), float(y), float(nw), float(nh)).to_pixel_crop(w, h, align=2)
-    return Rect(crop.x, crop.y, crop.width, crop.height)
+    return NormalizedRect(float(x), float(y), float(nw), float(nh))

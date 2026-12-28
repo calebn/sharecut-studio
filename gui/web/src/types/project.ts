@@ -669,6 +669,26 @@ export type GuestReviewPictureManifestEntry = {
   readonly localOnly?: boolean;
 };
 
+export type GuestReviewPictureTile = {
+  readonly cameraId: string;
+  /** The size of the camera's picture. */
+  readonly width: number;
+  readonly height: number;
+  /** The crop, left out where the middle of the picture fills the tile. */
+  readonly cx?: number;
+  readonly cy?: number;
+  readonly zoom?: number;
+  /** Shows all of the picture, with room beside it. */
+  readonly whole?: boolean;
+};
+
+/** The cameras on screen over a stretch of the show, the lead one first. */
+export type GuestReviewPictureFrame = {
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly tiles: readonly GuestReviewPictureTile[];
+};
+
 export interface GuestReviewPictureSegment {
   index: number;
   hash: string;
@@ -683,6 +703,8 @@ export interface GuestReviewPicturePayload {
   manifest?: {
     manifestVersion: string;
     entries: readonly GuestReviewPictureManifestEntry[];
+    /** Left out by a version published before links showed grids and crops. */
+    frames?: readonly GuestReviewPictureFrame[];
   } | null;
   pinnedVersion?: {
     versionId: string;

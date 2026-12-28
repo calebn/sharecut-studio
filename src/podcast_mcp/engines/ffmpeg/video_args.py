@@ -59,7 +59,12 @@ from podcast_mcp.engines.video_proxy_plan import (
     SpriteSheetPlan,
     compute_proxy_dimensions,
 )
-from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop, WholePicture
+from podcast_mcp.engines.video_reframe import (
+    NormalizedRect,
+    OverlayCrop,
+    PixelCrop,
+    WholePicture,
+)
 
 
 def build_proxy_transcode_args(
@@ -265,25 +270,53 @@ def build_clip_picture_args(
     return _png_args(source, frame + fit, output_path, ffmpeg_bin)
 
 
+@dataclass(frozen=True, slots=True)
+class ThumbnailTile:
+    """One camera of a small picture: a moment of its preview, and where it goes."""
+
+    clip_path: Path
+    at_sec: float
+    length_sec: float
+    #: x, y, width and height in the picture.
+    dest: tuple[int, int, int, int]
+    #: The part that fills *dest*, or None for all of it with room beside it.
+    crop: NormalizedRect | None
+
+
 def build_thumbnail_args(
-    clip_path: str | Path,
+    tiles: Sequence[ThumbnailTile],
     output_path: str | Path,
-    at_sec: float,
     *,
+    width: int,
     height: int,
-    length_sec: float | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """Build FFmpeg argv for a small JPEG of the frame of a preview on screen at *at_sec*."""
+    """Build FFmpeg argv for a small JPEG of the frames of previews on screen at one moment."""
+    w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
-    seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
-    source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
-    size = f"trunc({h}*dar/2)*2:{h}"
-    vf = f"{frame}scale={size}:flags=lanczos:out_color_matrix=bt601:out_range=full,setsar=1"
+    sources: list[str] = []
+    graph = [f"color=c=black:s={w}x{h}:r=1,format=gbrp[p0]"]
+    for n, tile in enumerate(tiles):
+        seek, frame = _shown_frame(_flt(tile.at_sec, "at_sec") + _FRAME_SNAP_SEC, tile.length_sec)
+        clip = validate_cli_path(tile.clip_path, "clip")
+        sources += ["-noaccurate_seek", *seek.input_args(), "-i", clip]
+        x, y, tile_w, tile_h = tile.dest
+        if tile.crop is None:
+            fit = ",".join(fit_steps(WholePicture(), tile_w, tile_h))
+        else:
+            part = tile.crop
+            fit = (
+                f"crop=w=iw*{part.width:.6f}:h=ih*{part.height:.6f}"
+                f":x=iw*{part.x:.6f}:y=ih*{part.y:.6f},scale={tile_w}:{tile_h}:flags=lanczos"
+            )
+        graph.append(f"[{n}:v:0]{frame}{fit},setsar=1,format=gbrp[t{n}]")
+        graph.append(f"[p{n}][t{n}]overlay=x={x}:y={y}:format=gbrp[p{n + 1}]")
+    graph.append(f"[p{len(tiles)}]scale=out_color_matrix=bt601:out_range=full,setsar=1[out]")
     output = ("-an", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe")
     out = validate_cli_path(output_path, "output_path")
-    return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output, out)
+    head = (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *sources)
+    return (*head, "-filter_complex", ";".join(graph), "-map", "[out]", *output, out)
 
 
 def build_full_res_still_args(

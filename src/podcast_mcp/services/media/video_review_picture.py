@@ -157,19 +157,64 @@ class ReviewPictureManifestEntry:
 
 
 @dataclass(frozen=True)
+class ReviewPictureTile:
+    """A camera on screen: the size of its picture, and the part of it that shows."""
+
+    camera_id: str
+    width: int
+    height: int
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+    whole: bool = False
+
+    def to_wire(self) -> Mapping[str, Any]:
+        payload: dict[str, Any] = {
+            "cameraId": self.camera_id,
+            "width": self.width,
+            "height": self.height,
+        }
+        if self.whole:
+            payload["whole"] = True
+        elif (self.cx, self.cy, self.zoom) != (0.5, 0.5, 1.0):
+            payload |= {"cx": self.cx, "cy": self.cy, "zoom": self.zoom}
+        return payload
+
+
+@dataclass(frozen=True)
+class ReviewPictureFrame:
+    """The cameras on screen over a stretch of the edited timeline, the lead one first."""
+
+    start_sec: float
+    end_sec: float
+    tiles: tuple[ReviewPictureTile, ...]
+
+    def to_wire(self) -> Mapping[str, Any]:
+        return {
+            "startSec": self.start_sec,
+            "endSec": self.end_sec,
+            "tiles": [tile.to_wire() for tile in self.tiles],
+        }
+
+
+@dataclass(frozen=True)
 class SanitizedGuestPictureManifest:
     """Guest-safe picture manifest with local-only, proxy-1080p, and unsafe URIs stripped."""
 
     manifest_version: str
     entries: tuple[ReviewPictureManifestEntry, ...]
     stripped_count: int
+    frames: tuple[ReviewPictureFrame, ...] = ()
 
     def to_wire(self) -> Mapping[str, Any]:
         """Serialize into ``GuestReviewPicturePayload['manifest']``."""
-        return {
+        payload: dict[str, Any] = {
             "manifestVersion": self.manifest_version,
             "entries": [entry.to_wire() for entry in self.entries],
         }
+        if self.frames:
+            payload["frames"] = [frame.to_wire() for frame in self.frames]
+        return payload
 
 
 @dataclass(frozen=True)
@@ -265,6 +310,7 @@ class GuestReviewPictureRequest:
     picture_enabled: bool = True
     manifest_version: str = ""
     entries: Sequence[ReviewPictureManifestEntry] = ()
+    frames: tuple[ReviewPictureFrame, ...] = ()
     guest_mode: str | None = None
     share_capabilities: Sequence[str] | None = None
     pinned_version: PinnedReviewPictureVersion | None = None
@@ -373,6 +419,7 @@ def _sanitize_entry(raw: ReviewPictureManifestEntry) -> ReviewPictureManifestEnt
 def sanitize_guest_picture_manifest(
     manifest_version: str,
     entries: Sequence[ReviewPictureManifestEntry],
+    frames: tuple[ReviewPictureFrame, ...] = (),
 ) -> SanitizedGuestPictureManifest:
     """Strip local-only tiers/flags and unsafe URIs, deduplicating per ``(tier, segmentIndex)``."""
     clean_version = _req_non_empty_id(manifest_version, "manifest_version")
@@ -395,6 +442,7 @@ def sanitize_guest_picture_manifest(
         manifest_version=clean_version,
         entries=tuple(kept),
         stripped_count=stripped,
+        frames=frames,
     )
 
 
@@ -588,7 +636,9 @@ def build_guest_review_picture_result(
         return None
     if not request.manifest_version.strip():
         return None
-    sanitized = sanitize_guest_picture_manifest(request.manifest_version, request.entries)
+    sanitized = sanitize_guest_picture_manifest(
+        request.manifest_version, request.entries, request.frames
+    )
     if not sanitized.entries:
         return None
     frozen_validated = (
@@ -661,7 +711,9 @@ __all__ = [
     "PinnedReviewPictureVersion",
     "ReviewEgressBudgetDecision",
     "ReviewPictureAspectRatio",
+    "ReviewPictureFrame",
     "ReviewPictureManifestEntry",
+    "ReviewPictureTile",
     "ReviewSegmentDescriptor",
     "SanitizedGuestPictureManifest",
     "VersionedReviewPictureManifest",

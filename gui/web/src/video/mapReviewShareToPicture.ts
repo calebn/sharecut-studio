@@ -103,7 +103,10 @@ export function reviewPictureEdges(
   manifest: RawGuestVideoManifest | null | undefined,
 ): readonly number[] {
   const edges = new Set<number>();
-  for (const { startSec, endSec } of manifest?.entries ?? []) {
+  for (const { startSec, endSec } of [
+    ...(manifest?.entries ?? []),
+    ...(manifest?.frames ?? []),
+  ]) {
     if (startSec !== undefined) edges.add(startSec);
     if (endSec !== undefined) edges.add(endSec);
   }

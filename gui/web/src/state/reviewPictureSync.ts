@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type {
   GuestReviewPictureEgressBudgetResponse,
+  GuestReviewPictureFrameResponse,
   GuestReviewPictureManifestEntryResponse,
   GuestReviewPicturePinnedVersionResponse,
   GuestReviewPictureResponse,
@@ -8,6 +9,7 @@ import type {
   GuestReviewPictureVersionedManifestResponse,
 } from "../types/api.generated";
 import type {
+  GuestReviewPictureFrame,
   GuestReviewPictureManifestEntry,
   GuestReviewPicturePayload,
   GuestReviewPictureSegment,
@@ -53,6 +55,28 @@ function normalizeEntry(
     ...(raw.mediaRate != null ? { mediaRate: raw.mediaRate } : {}),
     ...(raw.cameraId != null ? { cameraId: raw.cameraId } : {}),
     ...(localOnly !== undefined ? { localOnly } : {}),
+  };
+}
+
+function normalizeFrame({
+  startSec,
+  endSec,
+  tiles,
+}:
+  | GuestReviewPictureFrameResponse
+  | GuestReviewPictureFrame): GuestReviewPictureFrame {
+  return {
+    startSec,
+    endSec,
+    tiles: tiles.map(({ cameraId, width, height, cx, cy, zoom, whole }) => ({
+      cameraId,
+      width,
+      height,
+      ...(cx != null ? { cx } : {}),
+      ...(cy != null ? { cy } : {}),
+      ...(zoom != null ? { zoom } : {}),
+      ...(whole ? { whole } : {}),
+    })),
   };
 }
 
@@ -166,6 +190,9 @@ export function normalizeGuestReviewPicture(
     manifest: {
       manifestVersion: raw.manifest.manifestVersion,
       entries: raw.manifest.entries.map(normalizeEntry),
+      ...(raw.manifest.frames != null
+        ? { frames: raw.manifest.frames.map(normalizeFrame) }
+        : {}),
     },
     ...(pinnedVersion !== undefined ? { pinnedVersion } : {}),
     ...(versionedManifests !== undefined ? { versionedManifests } : {}),

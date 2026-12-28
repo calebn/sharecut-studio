@@ -46,6 +46,14 @@ HOST_RATE_ROWS = [
         60.0,
     ),
     (
+        "review_picture",
+        "host_review_picture",
+        "PODCAST_REVIEW_PICTURE_RPM",
+        1200.0,
+        "PODCAST_REVIEW_PICTURE_BURST",
+        240.0,
+    ),
+    (
         "review_picture_bytes",
         "host_review_picture_bytes",
         "PODCAST_REVIEW_PICTURE_BYTES_RPM",
@@ -233,6 +241,12 @@ HOST_RATE_ROWS = [
 # (attribute, bucket, env, default limit)
 HOST_GATE_ROWS = [
     (
+        "review_picture_concurrent",
+        "host_review_picture_concurrent",
+        "PODCAST_REVIEW_PICTURE_CONCURRENT",
+        36,
+    ),
+    (
         "review_frame_concurrent",
         "host_review_frame_concurrent",
         "PODCAST_REVIEW_FRAME_CONCURRENT",
@@ -384,7 +398,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (56, 29)
+    assert (len(host), len(relay)) == (59, 29)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)

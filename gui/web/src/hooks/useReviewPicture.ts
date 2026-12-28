@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
+import type { AspectRatio } from "../video/compositorLayout";
 import type {
   AvailableVideoTiers,
   MonitorDeviceClass,
@@ -26,6 +27,8 @@ import {
   selectReviewVideoTier,
   type VersionedReviewManifest,
 } from "../video/reviewPicture";
+import { type GuestTilePlace, guestPlaces } from "../video/reviewPictureFrames";
+import type { SlotLook } from "../video/slotBuffers";
 
 export type SaveDataChoice = "auto" | "save_data" | "show_picture" | "off";
 
@@ -51,8 +54,15 @@ export type UseReviewPictureOptions = {
   readonly quantizedTimeSec?: number;
   readonly sourceSec?: number;
   readonly online?: boolean;
+  /** The shape of the show, which the cameras are laid out in. */
+  readonly aspectRatio?: AspectRatio;
   /** False until the reviewer plays or moves the playhead: until then only a still loads. */
   readonly started?: boolean;
+};
+
+/** A camera on screen, and what plays in its place: null where it has nothing to show. */
+export type ReviewPictureTile = GuestTilePlace & {
+  readonly entry: GuestManifestEntry | null;
 };
 
 export type ReviewPictureModel = {
@@ -63,9 +73,22 @@ export type ReviewPictureModel = {
   readonly manifestResolution: ReviewManifestSourceResolution | null;
   readonly policy: ReviewPicturePolicy;
   readonly tierSelection: ReviewVideoTierSelection;
+  /** The cameras on screen, the lead one first. */
+  readonly tiles: readonly ReviewPictureTile[];
+  /** The most cameras the show ever has on screen at once. */
+  readonly mostTiles: number;
+  /** What the first camera that has a picture shows. */
   readonly activeEntry: GuestManifestEntry | null;
-  /** The video at a second still to come; null when there is no other one to load. */
-  readonly videoAt: ((tSec: number) => GuestManifestEntry | null) | null;
+  /** The video of a tile at a second still to come; null when there is no other one to load. */
+  readonly videoAt:
+    | ((
+        tile: number,
+        tSec: number,
+      ) => {
+        readonly entry: GuestManifestEntry;
+        readonly look: SlotLook;
+      } | null)
+    | null;
   readonly pinnedUnavailable: boolean;
   /** The edit shows no camera at this moment, or its preview isn't ready. */
   readonly pictureGap: boolean;
@@ -155,21 +178,41 @@ function pickExactTierEntryForTime(
   return pickSpanForTime(sameTier, tSec);
 }
 
-/** The sizes the link has for the moment at `tSec`: a camera can have fewer than another. */
+/**
+ * The sizes a camera has for the moment at `tSec`, of its `entries`. In a grid each one is
+ * small on screen, so its smallest preview is enough whatever the connection is.
+ */
 function tiersAt(
-  manifest: SanitizedGuestVideoManifest | null,
+  entries: readonly GuestManifestEntry[],
   tSec: number,
+  inGrid: boolean,
 ): AvailableVideoTiers {
-  if (!manifest) return EMPTY_TIERS;
   const has = (tier: string) =>
-    pickExactTierEntryForTime(manifest.entries, tier, tSec) !== null;
+    pickExactTierEntryForTime(entries, tier, tSec) !== null;
+  const proxy360p = has("proxy_360p");
   return {
-    ...manifest.availableTiers,
-    proxy360p: has("proxy_360p"),
-    proxy540p: has("proxy_540p"),
+    ...EMPTY_TIERS,
+    proxy360p,
+    proxy540p: !(inGrid && proxy360p) && has("proxy_540p"),
     fullResStill: has("full_res_still"),
   };
 }
+
+type EntriesOf = (cameraId: string | null) => readonly GuestManifestEntry[];
+
+/** The files of each camera; of all of them where the link names none. */
+function entriesByCamera(entries: readonly GuestManifestEntry[]): EntriesOf {
+  const byCamera = new Map<string | undefined, GuestManifestEntry[]>();
+  for (const entry of entries) {
+    const files = byCamera.get(entry.cameraId);
+    if (files) files.push(entry);
+    else byCamera.set(entry.cameraId, [entry]);
+  }
+  return (cameraId) =>
+    cameraId === null ? entries : (byCamera.get(cameraId) ?? []);
+}
+
+const NO_ENTRIES: readonly GuestManifestEntry[] = [];
 
 export function isProxyVideoTier(
   tier: string,
@@ -226,6 +269,7 @@ export function useReviewPicture(
     quantizedTimeSec,
     sourceSec,
     online = true,
+    aspectRatio = "16:9",
     started = true,
   } = options;
 
@@ -349,7 +393,14 @@ export function useReviewPicture(
     quantizedTimeSec >= 0
       ? quantizedTimeSec
       : 0;
-  const tiersHere = tiersAt(sanitizedManifest, safeQuantizedSec);
+  const { entries = NO_ENTRIES, frames } = sanitizedManifest ?? {};
+  const entriesOf = useMemo(() => entriesByCamera(entries), [entries]);
+  const places = useMemo(
+    () => guestPlaces(frames, aspectRatio),
+    [aspectRatio, frames],
+  );
+  const placesHere = places.at(safeQuantizedSec);
+  const inGrid = placesHere.length > 1;
   const hasCameraMedia = (sanitizedManifest?.entries.length ?? 0) > 0;
   const selectTier = useCallback(
     (
@@ -393,53 +444,87 @@ export function useReviewPicture(
     readonly scopeKey: string;
     readonly tier: "proxy_360p" | "proxy_540p";
   }>(undefined);
-  const tierSelection = selectTier(
-    tiersHere,
+  const lastTier =
     lastVideoTier.current?.scopeKey === scopeKey
       ? lastVideoTier.current.tier
-      : undefined,
+      : undefined;
+  const selections = (placesHere.length > 0 ? placesHere : [null]).map(
+    (place) =>
+      selectTier(
+        place
+          ? tiersAt(entriesOf(place.cameraId), safeQuantizedSec, inGrid)
+          : EMPTY_TIERS,
+        lastTier,
+      ),
   );
+  // The first camera that has a video, else the lead one.
+  const tierSelection = (selections.find(({ tier }) =>
+    isProxyVideoTier(tier),
+  ) ?? selections[0]) as ReviewVideoTierSelection;
   const { tier } = tierSelection;
   useEffect(() => {
-    if (isProxyVideoTier(tier)) {
+    // The size of a grid's tiles says nothing of the connection.
+    if (isProxyVideoTier(tier) && !inGrid) {
       lastVideoTier.current = { scopeKey, tier };
     }
-  }, [scopeKey, tier]);
+  }, [inGrid, scopeKey, tier]);
 
   const pictureOff = visible && saveDataChoice === "off";
   const pictureOn = visible && !pictureOff && !pinnedUnavailable;
-  // Without a video for this moment, or offline, a still can take its place.
-  const playedTier =
-    tierSelection.reason === "waiting_for_proxy" ||
-    tierSelection.tier === "offline_slate"
-      ? "full_res_still"
-      : tierSelection.tier;
-  const pickEntry = (tier: string, tSec: number) =>
-    pictureOn && sanitizedManifest
-      ? pickManifestEntryForTime(sanitizedManifest.entries, tier, tSec)
+  const pickEntry = (cameraId: string | null, tier: string) =>
+    pictureOn
+      ? pickManifestEntryForTime(entriesOf(cameraId), tier, safeQuantizedSec)
       : null;
-  const playedEntry = pickEntry(playedTier, safeQuantizedSec);
-  const activeEntry = started
-    ? playedEntry
-    : pickEntry("full_res_still", safeQuantizedSec);
+  const playedEntries = placesHere.map(({ cameraId }, index) => {
+    const selection = selections[index] ?? tierSelection;
+    // Without a video for this moment, or offline, a still can take its place.
+    return pickEntry(
+      cameraId,
+      selection.reason === "waiting_for_proxy" ||
+        selection.tier === "offline_slate"
+        ? "full_res_still"
+        : selection.tier,
+    );
+  });
+  const tiles = placesHere.map(
+    (place, index): ReviewPictureTile => ({
+      ...place,
+      entry: started
+        ? (playedEntries[index] ?? null)
+        : pickEntry(place.cameraId, "full_res_still"),
+    }),
+  );
+  const firstEntry = (found: readonly (GuestManifestEntry | null)[]) =>
+    found.find((entry) => entry !== null) ?? null;
+  const playedEntry = firstEntry(playedEntries);
+  const activeEntry = firstEntry(tiles.map(({ entry }) => entry));
+  const playsTier = lastTier ?? (isProxyVideoTier(tier) ? tier : undefined);
   const videoAt = useMemo(() => {
-    if (!started || !pictureOn || !sanitizedManifest) return null;
-    const { entries } = sanitizedManifest;
+    if (!started || !pictureOn) return null;
     if (entries.filter((entry) => isProxyVideoTier(entry.tier)).length < 2) {
       return null;
     }
-    return (tSec: number) => {
+    return (tile: number, tSec: number) => {
+      const placesThen = places.at(tSec);
+      const place = placesThen[tile];
+      if (!place) return null;
+      const files = entriesOf(place.cameraId);
       const then = selectTier(
-        tiersAt(sanitizedManifest, tSec),
-        isProxyVideoTier(tier) ? tier : undefined,
+        tiersAt(files, tSec, placesThen.length > 1),
+        playsTier,
       );
-      const entry = pickManifestEntryForTime(entries, then.tier, tSec);
-      return entry && isProxyVideoTier(entry.tier) ? entry : null;
+      const entry = pickManifestEntryForTime(files, then.tier, tSec);
+      return entry && isProxyVideoTier(entry.tier)
+        ? { entry, look: place.look }
+        : null;
     };
-  }, [pictureOn, sanitizedManifest, selectTier, started, tier]);
+  }, [entries, entriesOf, pictureOn, places, playsTier, selectTier, started]);
   const waitingForPlay = activeEntry === null && playedEntry !== null;
   const heldBack =
-    (tiersHere.proxy360p || tiersHere.proxy540p) &&
+    placesHere.some(({ cameraId }) => {
+      const here = tiersAt(entriesOf(cameraId), safeQuantizedSec, inGrid);
+      return here.proxy360p || here.proxy540p;
+    }) &&
     (tierSelection.saveData || budgetExhausted);
   const pictureGap =
     pictureOn && !waitingForPlay && !heldBack && activeEntry === null;
@@ -473,10 +558,16 @@ export function useReviewPicture(
         : safeSec;
 
     const stillEntry =
-      pickExactTierEntryForTime(
-        sanitizedManifest.entries,
-        "full_res_still",
-        safeSec,
+      firstEntry(
+        places
+          .at(safeSec)
+          .map(({ cameraId: shownId }) =>
+            pickExactTierEntryForTime(
+              entriesOf(shownId),
+              "full_res_still",
+              safeSec,
+            ),
+          ),
       ) ??
       activeEntry ??
       playedEntry;
@@ -535,6 +626,8 @@ export function useReviewPicture(
     manifestResolution,
     policy,
     tierSelection,
+    tiles,
+    mostTiles: places.most,
     activeEntry,
     videoAt,
     pinnedUnavailable,

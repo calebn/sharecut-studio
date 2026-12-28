@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -14,7 +14,7 @@ from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.deps import coded_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
-from podcast_mcp.gui.routes.share_common import audio_slot, check_share_token, rate_limit_share
+from podcast_mcp.gui.routes.share_common import check_share_token
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
@@ -116,6 +116,24 @@ def _require_video() -> None:
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
 
 
+def _allow_picture(token: str) -> None:
+    if host_rate_limit_enabled():
+        left = get_host_limiters().review_picture.allow(token)
+        if not left.allowed:
+            raise rate_limited_error(left)
+
+
+def _picture_slot(token: str) -> Callable[[], None] | None:
+    """A place among the previews a link sends at once, to give back. A full link answers 429."""
+    if not host_rate_limit_enabled():
+        return None
+    gate = get_host_limiters().review_picture_concurrent
+    left = gate.try_enter(token)
+    if not left.allowed:
+        raise rate_limited_error(left)
+    return lambda: gate.exit(token)
+
+
 @contextmanager
 def _frame_slot(token: str) -> Iterator[None]:
     if not host_rate_limit_enabled():
@@ -140,7 +158,7 @@ def get_review_picture(
 ) -> PinnedFileResponse:
     _require_video()
     row = check_share_token(token)
-    rate_limit_share(token, "read")
+    _allow_picture(token)
     with guest_boundary(log, "review picture"):
         return serve_review_picture(token, row, quick_fp, asset_path, request=request)
 
@@ -214,7 +232,7 @@ def serve_review_picture(
         )
         if left is not None and not left.allowed:
             raise rate_limited_error(left)
-        slot = audio_slot(token) if sends else None
+        slot = _picture_slot(token) if sends else None
         sent: list[PinnedFileResponse] = []
 
         def release() -> None:
