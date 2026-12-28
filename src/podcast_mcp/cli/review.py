@@ -18,10 +18,17 @@ from podcast_mcp.cli.cut_speech import (
 from podcast_mcp.cli.record import echo_live_keys_note, echo_stale_record_room
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
+    CliShareCreateOutcome,
+    CliShareCreateRequest,
     RecordStaleLinksError,
     ReviewService,
+    ShareCliUsageError,
+    ShareInviteNotFoundError,
     ShareService,
-    capabilities_for_role,
+    create_cli_share,
+    invite_share_acl,
+    revoke_project_share,
+    revoke_share_acl,
 )
 from podcast_mcp.util.coded_error import CodedError, describe_error
 
@@ -270,83 +277,6 @@ def review_set_active_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
-def _cli_create_record_share(
-    *,
-    project: Path,
-    base_url: str,
-    session_id: str | None,
-    expires_at: str | None,
-    role: str | None,
-    with_mcp: bool,
-    general_access: str,
-    require_sign_in: bool,
-    invite: list[str] | None,
-    target: str | None,
-    land_first: bool,
-) -> None:
-    if land_first and session_id:
-        typer.echo("--land-first only applies when minting a new room", err=True)
-        raise typer.Exit(2)
-    if with_mcp or general_access != "link" or require_sign_in or invite:
-        typer.echo(
-            "record links do not support --with-mcp, "
-            "--general-access restricted, --require-sign-in, or --invite",
-            err=True,
-        )
-        raise typer.Exit(2)
-    ws = ProjectWorkspace.open(project)
-    try:
-        if session_id:
-            if not role:
-                typer.echo(
-                    "record re-invite requires --role guest or producer",
-                    err=True,
-                )
-                raise typer.Exit(2)
-            row = ShareService(ws).create_record_token(
-                role=role,
-                session_id=session_id,
-                public_base_url=base_url,
-                expires_at=expires_at,
-            )
-            typer.echo(json.dumps(row, indent=2))
-            echo_live_keys_note({})
-            typer.echo(f"\nShare URL: {row['url']}", err=True)
-            return
-        room = ShareService(ws).create_record_room(
-            public_base_url=base_url,
-            expires_at=expires_at,
-            target=target,
-            land_first=land_first,
-        )
-    except RecordStaleLinksError as exc:
-        echo_stale_record_room(exc)
-        raise typer.Exit(1) from None
-    except (KeyError, ValueError) as exc:
-        typer.echo(describe_error(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(room, indent=2))
-    if room.get("warning"):
-        hint = " Add --land-first to save first." if room.get("land_first_possible") else ""
-        typer.echo(f"\nWarning: {room['warning']}{hint}", err=True)
-    warned: set[str] = set()
-    for warning in [
-        *(room["guest"].get("warnings") or []),
-        *(room["producer"].get("warnings") or []),
-    ]:
-        if warning["code"] not in warned:
-            warned.add(warning["code"])
-            typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
-    echo_live_keys_note(room)
-    guest_url = room["guest"]["url"]
-    producer_url = room["producer"]["url"]
-    typer.echo(f"\nGuest URL: {guest_url}", err=True)
-    typer.echo(
-        f"Producer URL: {producer_url} (intended silent monitor; not recorded — keep private)",
-        err=True,
-    )
-
-
 _mcp_profile_ctx: ContextVar[str | None] = ContextVar("cli_review_mcp_profile", default=None)
 _listen_ctx: ContextVar[bool] = ContextVar("cli_review_listen", default=False)
 
@@ -389,18 +319,36 @@ class _ReviewShareCommand(TyperCommand):
             _mcp_profile_ctx.reset(profile_token)
 
 
-def _print_review_share_result(
-    row: Mapping[str, Any], review_role: str, invite: list[str] | None
-) -> None:
-    output: Mapping[str, Any] = row
-    if invite:
-        from podcast_mcp.services.share_auth import get_identity_store
-
-        store = get_identity_store()
-        invites = [store.invite_to_share(row["token"], email=e, role=review_role) for e in invite]
-        output = {**row, "invites": invites}
-    typer.echo(json.dumps(output, indent=2))
-    _print_review_share_notes(row)
+def _print_share_create_outcome(outcome: CliShareCreateOutcome) -> None:
+    if outcome.kind == "record_token":
+        typer.echo(json.dumps(outcome.row, indent=2))
+        echo_live_keys_note({})
+        typer.echo(f"\nShare URL: {outcome.row['url']}", err=True)
+        return
+    if outcome.kind == "record_room":
+        room = outcome.room
+        typer.echo(json.dumps(room, indent=2))
+        if room.get("warning"):
+            hint = " Add --land-first to save first." if room.get("land_first_possible") else ""
+            typer.echo(f"\nWarning: {room['warning']}{hint}", err=True)
+        warned: set[str] = set()
+        for warning in [
+            *(room["guest"].get("warnings") or []),
+            *(room["producer"].get("warnings") or []),
+        ]:
+            if warning["code"] not in warned:
+                warned.add(warning["code"])
+                typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
+        echo_live_keys_note(room)
+        typer.echo(f"\nGuest URL: {room['guest']['url']}", err=True)
+        typer.echo(
+            f"Producer URL: {room['producer']['url']} "
+            "(intended silent monitor; not recorded — keep private)",
+            err=True,
+        )
+        return
+    typer.echo(json.dumps(outcome.payload, indent=2))
+    _print_review_share_notes(outcome.payload)
 
 
 def _print_review_share_notes(row: Mapping[str, Any]) -> None:
@@ -436,41 +384,6 @@ def _print_review_share_notes(row: Mapping[str, Any]) -> None:
                 "(/r/<token>/mcp is also accepted as an alias).",
                 err=True,
             )
-
-
-def _cli_create_listen_share(
-    *,
-    project: Path,
-    base_url: str,
-    role: str | None = None,
-    version: str | None = None,
-    pin: bool = False,
-    with_mcp: bool = False,
-    invite: list[str] | None = None,
-    general_access: str = "link",
-    require_sign_in: bool = False,
-    expires_at: str | None = None,
-) -> None:
-    from podcast_mcp.services.collaboration import validate_listen_create_options
-
-    try:
-        validate_listen_create_options(
-            role=role,
-            version_id=version,
-            pin=pin,
-            with_mcp=with_mcp,
-            mcp_profile=_mcp_profile_ctx.get() or "full",
-            invite_emails=invite,
-            general_access=general_access,
-            require_sign_in=require_sign_in,
-            expires_at=expires_at,
-        )
-        ws = ProjectWorkspace.open(project)
-        row = ShareService(ws).create_for_host(listen=True, public_base_url=base_url)
-    except (KeyError, ValueError, CodedError) as exc:
-        typer.echo(describe_error(exc), err=True)
-        raise typer.Exit(1) from exc
-    _print_review_share_result(row, "viewer", None)
 
 
 def review_share_cmd(
@@ -556,74 +469,36 @@ def review_share_cmd(
     ),
 ) -> None:
     """Create a review link (Anyone with the link; login-free by default)."""
-    mcp_profile = _mcp_profile_ctx.get()
-    kind_key = (kind or "review").strip().lower()
-    if _listen_ctx.get():
-        if kind_key not in ("review", "listen"):
-            typer.echo("--listen cannot be combined with --kind record", err=True)
-            raise typer.Exit(2)
-        kind_key = "listen"
-    if kind_key == "record":
-        if mcp_profile is not None:
-            typer.echo("--mcp-profile only applies with --kind review", err=True)
-            raise typer.Exit(2)
-        _cli_create_record_share(
-            project=project,
-            base_url=base_url,
-            session_id=session_id,
-            expires_at=expires_at,
-            role=role,
-            with_mcp=with_mcp,
-            general_access=general_access,
-            require_sign_in=require_sign_in,
-            invite=invite,
-            target=target,
-            land_first=land_first,
-        )
-        return
-    if land_first:
-        typer.echo("--land-first only applies with --kind record", err=True)
-        raise typer.Exit(2)
-    if kind_key == "listen":
-        _cli_create_listen_share(
-            project=project,
-            base_url=base_url,
-            role=role,
-            version=version,
-            pin=pin,
-            with_mcp=with_mcp,
-            invite=invite,
-            general_access=general_access,
-            require_sign_in=require_sign_in,
-            expires_at=expires_at,
-        )
-        return
-    if kind_key != "review":
-        typer.echo(f"unknown share kind {kind!r}", err=True)
-        raise typer.Exit(2)
-    review_role = "commenter" if role is None else role
+    request = CliShareCreateRequest(
+        project=project,
+        base_url=base_url,
+        kind=kind,
+        listen=_listen_ctx.get(),
+        pin=pin,
+        version=version,
+        session_id=session_id,
+        expires_at=expires_at,
+        role=role,
+        with_mcp=with_mcp,
+        mcp_profile=_mcp_profile_ctx.get(),
+        general_access=general_access,
+        require_sign_in=require_sign_in,
+        invite=invite or (),
+        target=target,
+        land_first=land_first,
+    )
     try:
-        caps = capabilities_for_role(review_role, with_mcp=with_mcp)
-    except ValueError as exc:
-        typer.echo(describe_error(exc), err=True)
-        raise typer.Exit(1) from exc
-    ws = ProjectWorkspace.open(project)
-    try:
-        service = ShareService(ws)
-        row = service.create(
-            review_version_id=service.resolve_start_version(version),
-            public_base_url=base_url,
-            capabilities=caps,
-            general_access=general_access,
-            require_sign_in=require_sign_in,
-            expires_at=expires_at,
-            follow_latest=not (version or pin),
-            mcp_profile=mcp_profile,
-        )
+        outcome = create_cli_share(request)
+    except ShareCliUsageError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except RecordStaleLinksError as exc:
+        echo_stale_record_room(exc)
+        raise typer.Exit(1) from None
     except (KeyError, ValueError, CodedError) as exc:
         typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
-    _print_review_share_result(row, review_role, invite)
+    _print_share_create_outcome(outcome)
 
 
 def review_list_shares_cmd(
@@ -681,10 +556,7 @@ def review_invite_share_cmd(
     ),
 ) -> None:
     """Add an email to a Restricted share ACL (does not rotate the coolname)."""
-    from podcast_mcp.services.share_auth import get_identity_store
-
-    row = get_identity_store().invite_to_share(token, email=email, role=role)
-    typer.echo(json.dumps(row, indent=2))
+    typer.echo(json.dumps(invite_share_acl(token, email=email, role=role), indent=2))
 
 
 def review_revoke_invite_cmd(
@@ -692,13 +564,12 @@ def review_revoke_invite_cmd(
     email: str = typer.Option(..., "--email"),
 ) -> None:
     """Remove a person from a share ACL without rotating the coolname."""
-    from podcast_mcp.services.share_auth import get_identity_store
-
-    ok = get_identity_store().revoke_acl(token, email=email)
-    if not ok:
-        typer.echo("invite not found", err=True)
-        raise typer.Exit(1)
-    typer.echo(json.dumps({"revoked": True, "token": token, "email": email}, indent=2))
+    try:
+        result = revoke_share_acl(token, email=email)
+    except ShareInviteNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result, indent=2))
 
 
 def review_revoke_share_cmd(
@@ -710,16 +581,11 @@ def review_revoke_share_cmd(
         help="Revoke every token in a record room",
     ),
 ) -> None:
-    if bool(token) == bool(session_id):
-        typer.echo("provide exactly one of --token or --session-id", err=True)
-        raise typer.Exit(2)
-    ws = ProjectWorkspace.open(project)
     try:
-        result: Mapping[str, Any] = (
-            ShareService(ws).revoke_room(session_id)
-            if session_id
-            else ShareService(ws).revoke(str(token))
-        )
+        result = revoke_project_share(project, token=token, session_id=session_id)
+    except ShareCliUsageError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
     except KeyError as exc:
         typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
