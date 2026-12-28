@@ -88,7 +88,7 @@ def export_transcript(
     the preview only; with_text adds the full reading text. Result keys: language, turns,
     duration_sec, preview, cue_sample, files (format, path, name, bytes, language, written,
     current), text. Errors: export_busy (another export is running), transcript_empty.
-    For an assistant at ``agent_review`` ``required``, a write that would replace a file waits
+    For an assistant at either ``agent_review`` setting, a write that would replace a file waits
     whole (``pending_host_approval``, no text): stop, do not retry. New formats: ask separately.
     """
     ws = ProjectWorkspace.open(project_path)
@@ -137,8 +137,8 @@ def set_transcript_vocabulary_tool(
     Pass null only when that read returned a null revision. A stale revision rejects
     the write; the existing show title and other transcript context stay unchanged.
     This changes future transcription prompts, not existing transcript words. An agent's call
-    is held for the host by default (the reply is pending_host_approval and nothing is saved
-    until the host approves; stop and wait, do not retry); read the vocabulary again after
+    is held for the host at either agent review setting (the reply is pending_host_approval and
+    nothing is saved until the host approves; stop and wait, do not retry); read the vocabulary again after
     approval.
     """
     ws = ProjectWorkspace.open(project_path)
@@ -168,10 +168,10 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     true when the rule exists (nothing written). Errors: glossary_not_learnable,
     glossary_conflict, glossary_full, project_busy. Undo with remove_glossary_entry_tool.
 
-    An agent's call is held for the host by default: the reply is pending_host_approval with
-    no entry, so stop and wait, do not retry, then call list_glossary_entries_tool after the
-    host approves to read the entry id. At agent review `off` it applies at once.
-    """
+    An agent's call is held for the host at either agent review setting: the reply is
+    pending_host_approval with no entry, so stop and wait, do not retry, then call list_glossary_entries_tool after the
+    host approves to read the entry id.
+"""
     ws = ProjectWorkspace.open(project_path)
     return to_json(submit_glossary_add(ws, heard, corrected))
 
@@ -209,7 +209,7 @@ def apply_glossary_entries_tool(
 def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
     """Remove a learned word-list entry by the id the list returned; removed=false when gone.
 
-    An agent's call is held for the host by default (pending_host_approval; the entry stays
+    An agent's call is held for the host at either agent review setting (pending_host_approval; the entry stays
     until the host approves; stop and wait, do not retry).
     """
     ws = ProjectWorkspace.open(project_path)
@@ -273,7 +273,7 @@ def transcript_refine_done_tool(
     """Mark transcript refinement done, with optional notes.
 
     Pass the status ``fingerprint`` you reviewed as ``expected_fingerprint`` to refuse if the
-    transcript changed since. An agent's call is held for the host by default and the gate
+    transcript changed since. An agent's call is held for the host at either agent review setting and the gate
     stays closed until the host approves; stop and wait, do not retry.
     """
     return _stamp_refine(project_path, "done", notes, expected_fingerprint)
@@ -282,7 +282,7 @@ def transcript_refine_done_tool(
 def transcript_refine_waive_tool(project_path: str, reason: str) -> str:
     """Waive transcript refinement with a recorded reason.
 
-    An agent's call is held for the host by default and the gate stays closed until the host
+    An agent's call is held for the host at either agent review setting and the gate stays closed until the host
     approves; stop and wait, do not retry.
     """
     return _stamp_refine(project_path, "waived", reason, None)

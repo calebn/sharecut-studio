@@ -32,7 +32,7 @@ def publish_review_version_tool(
     that's stale vs the project (Refresh first) or a master not mastered from
     the current premix (export first).
 
-    At agent review `required` (the default) an assistant is refused unless `set_active=false` and existing links would not play the new version.
+    At either agent review setting an assistant is refused unless `set_active=false` and existing links would not play the new version.
     """
     ws = ProjectWorkspace.open(project_path)
     service = ReviewService(ws)
@@ -212,7 +212,7 @@ def set_active_review_version_tool(
 ) -> str:
     """Set or clear review.active_version_id (pass null/omit to clear).
 
-    At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry.
+    At either agent review setting an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry.
     """
     from podcast_mcp.services.document_sync import submit_host_command_result
 
@@ -393,7 +393,7 @@ def update_listen_link_tool(
 ) -> str:
     """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*).
 
-    At agent review `required` (the default) an assistant is refused (`actor_not_permitted`): the host uses Update link in Studio for the current export; a chosen *version_id* is the host's from the command line.
+    At either agent review setting an assistant is refused (`actor_not_permitted`): the host uses Update link in Studio for the current export; a chosen *version_id* is the host's from the command line.
     """
     from podcast_mcp.services.collaboration import ShareService
     from podcast_mcp.services.jobs import current_job_manager

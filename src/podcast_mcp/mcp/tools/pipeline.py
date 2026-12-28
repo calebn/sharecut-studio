@@ -99,7 +99,9 @@ def pipeline_run(
     ``podcast bootstrap --component word-aligner``). Forced alignment is otherwise on by
     default whenever that model is installed (``transcribe.forced_alignment.enabled`` unset);
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
-    Replacing edited transcripts is refused when
+    At ``off`` a run that reaches the export does not replace a file for an assistant: taken
+    names wait for the host (``pending_host_approval``), no gate is waived, and ``extra_args``
+    are refused. Replacing edited transcripts is refused when
     ``unattended``; the host runs attended, or confirms in Studio (Prepare, Advanced,
     More on Transcribe each track, Run again from here).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
@@ -198,8 +200,8 @@ def pipeline_set_config_tool(
 ) -> str:
     """Update the shared GUI/agent pipeline working set (visible params).
 
-    While the host's ``agent_review`` is ``required``, an assistant cannot set
-    ``unattended=true``, ``reset``, turn a review gate step off (unticking ``align_tracks``
+    An assistant cannot ``reset`` at either agent review setting. While the host's
+    ``agent_review`` is ``required``, it also cannot set ``unattended=true``, turn a review gate step off (unticking ``align_tracks``
     turns the align gate off with it), set ``transcribe.overwrite_edited``, change a gate mode
     or the speaker count, or pass ``export.formats[].extra_args`` other than the staged ones.
     """
@@ -309,7 +311,7 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
 def render_final(project_path: str) -> str:
     """Render the final mastered export and return its path.
 
-    At agent review `required` (the default) an assistant's render that runs at once writes no
+    At either agent review setting an assistant's render that runs at once writes no
     feed file; a second line of the reply says to call `feed_write`. If a file it would write is
     already there, the whole call waits: the reply is ``pending_host_approval``, so stop and do not retry. An
     assistant is also refused (`actor_not_permitted`) while the staged export formats carry
@@ -339,8 +341,8 @@ def export_audio_tool(
     wait for a reply to the cancelled request (over JSON-RPC there is none); check ``export/``.
 
     ``formats`` objects name an extension (``{"ext": "mp3"}``, ``{"ext": "flac"}``); a bare
-    ``{"ext": "m4a"}`` is the 128 kbps AAC preset. Their ``extra_args`` are the host's: at agent
-    review `required` an assistant is refused (``actor_not_permitted``) when the formats used,
+    ``{"ext": "m4a"}`` is the 128 kbps AAC preset. Their ``extra_args`` are the host's: at either
+    agent review setting an assistant is refused (``actor_not_permitted``) when the formats used,
     passed here or staged, carry them.
 
     ``target`` exports a standalone one-off loudness copy (``"broadcast"``, ``"podcast"``,
@@ -357,7 +359,7 @@ def export_audio_tool(
     but never the episode's files; ask the user before passing it. The result adds ``part``
     (``number``, ``name``, ``replaced``) and ``file_ids``.
 
-    At agent review `required` (the default) an assistant's export of the episode (no range, no
+    At either agent review setting an assistant's export of the episode (no range, no
     ``target``) that runs at once writes no feed file; the result's ``feed`` says to call ``feed_write``. If any
     file of the episode export is already there, the whole call waits, and so does
     ``overwrite=true`` of a Part name that is taken: the reply is ``pending_host_approval``,
@@ -386,7 +388,7 @@ def cancel_export_tool(project_path: str) -> str:
     Refuses with ``export_running_elsewhere`` when another process (CLI or stdio MCP) is
     writing exports; stop it where that export was started.
 
-    At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio.
+    At either agent review setting an assistant is refused (`actor_not_permitted`); the host does this in Studio.
     """
     ws = ProjectWorkspace.open(project_path, adopt=False)
     if must_ask(Effect.HOST_JOB):
