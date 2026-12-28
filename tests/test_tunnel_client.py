@@ -1095,6 +1095,15 @@ async def test_proxy_ws_forwards_query_to_local_gui(path, query, token, expected
     assert connect.call_args.args[0] == expected
 
 
+_STORE_YAML = """object_store:
+  endpoint_url: https://store.example.test
+  region: us-east-1
+  bucket: media
+  access_key_id: k
+  secret_access_key: s
+"""
+
+
 class _LiveRelayWs:
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
@@ -1170,6 +1179,28 @@ async def test_readvertise_sends_one_register_on_live_session(record_project):
     assert len(ws.sent) == 3
     assert ws.sent[2]["type"] == "register"
     assert [share["token"] for share in ws.sent[2]["shares"]] == [first, second]
+
+
+@pytest.mark.asyncio
+async def test_readvertise_sends_the_store_origins_in_effect_now(
+    record_project, monkeypatch, tmp_path
+):
+    config = tmp_path / "relay.yaml"
+    monkeypatch.setenv("PODCAST_RELAY_CONFIG", str(config))
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        config.write_text(_STORE_YAML, encoding="utf-8")
+        assert await client.readvertise(record_project) is True
+        config.write_text("{}", encoding="utf-8")
+        assert await client.readvertise(record_project) is True
+
+    assert [m["object_store_origins"] for m in ws.sent[2:]] == [
+        ["https://store.example.test"],
+        [],
+    ]
 
 
 @pytest.mark.asyncio

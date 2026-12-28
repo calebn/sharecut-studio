@@ -408,3 +408,15 @@ def test_tunnel_hello_admits_object_store_origin_under_enforced_csp_per_host(
                     == "'self' wss://share.example.com https://review-media.s3.example.test"
                 )
                 assert d_two["connect-src"] == "'self' wss://share.example.com"
+
+
+def test_ipv6_literals_never_reach_the_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PODCAST_RELAY_CSP_CONNECT_SRC", "http://[::1]:9000 https://[2001:db8::1]")
+
+    declared = filter_tunnel_connect_origins(
+        ["http://[::1]:9000", "http://127.0.0.1:9000"], allow_http_loopback=True
+    )
+
+    assert declared == ("http://127.0.0.1:9000",)
+    directives = dict(d.split(" ", 1) for d in guest_csp(ORIGIN).split("; "))
+    assert directives["connect-src"] == "'self' wss://share.example.com"

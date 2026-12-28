@@ -136,6 +136,32 @@ def test_share_minted_after_connect_routes_without_reconnect(relay, project, ope
         assert wait_for(lambda: all(_session(relay, t) is session for t in minted))
 
 
+def test_store_configured_after_connect_reaches_relay_without_reconnect(
+    relay, project, open_studio, monkeypatch, tmp_path
+) -> None:
+    config = tmp_path / "relay.yaml"
+    monkeypatch.setenv("PODCAST_RELAY_CONFIG", str(config))
+    token = mint_record_link(project)
+
+    with open_studio():
+        session = wait_for(lambda: _session(relay, token))
+        assert session is not None
+        assert session.object_store_origins == ()
+
+        config.write_text(
+            "object_store:\n"
+            "  endpoint_url: https://store.example.test\n"
+            "  region: us-east-1\n"
+            "  bucket: media\n"
+            "  access_key_id: k\n"
+            "  secret_access_key: s\n",
+            encoding="utf-8",
+        )
+
+        assert wait_for(lambda: session.object_store_origins == ("https://store.example.test",))
+        assert _session(relay, token) is session
+
+
 def test_no_tunnel_without_relay_config(relay, project, open_studio, monkeypatch) -> None:
     monkeypatch.delenv("PODCAST_RELAY_URL")
     monkeypatch.delenv("PODCAST_RELAY_HOST_TOKEN")
