@@ -16,6 +16,8 @@ from podcast_mcp.segments.kit import KitFile, KitStore
 from podcast_mcp.segments.kit_summary import ResolvedEntry, resolve_kit
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.kit_offer import report_kit_offer
+from podcast_mcp.services.document.read_only_open import open_read_only
 from podcast_mcp.services.document.segment_insert import (
     preview_segment_insert_on,
     timeline_revision,
@@ -45,6 +47,13 @@ def _stale_plan() -> CodedValueError:
     return CodedValueError(
         "The show kit plan changed. Run the dry run again and review what will move before applying.",
         code="kit_plan_changed",
+    )
+
+
+def _not_offered() -> CodedValueError:
+    return CodedValueError(
+        "This episode is no longer offered that kit. Reload to see what is available.",
+        code="kit_not_offered",
     )
 
 
@@ -82,6 +91,7 @@ def submit_kit_apply(
     kit_version: int | None = None,
     dry_run: bool = False,
     expected_plan_token: str | None = None,
+    expected_revision: str | None = None,
     client_id: str = "mcp-agent",
 ) -> KitApplyReport:
     """Apply a show kit to an episode, one ``InsertSegment`` per entry, in the kit's order.
@@ -110,7 +120,9 @@ def submit_kit_apply(
     kit = kits.get(kit_id, kit_version)
     resolved = resolve_kit(kit, segments)
     ws = ProjectWorkspace.open(project_path, adopt=False)
-    revision = timeline_revision(ws.project) if dry_run or expected_plan_token is not None else None
+    revision = expected_revision
+    if revision is None and (dry_run or expected_plan_token is not None):
+        revision = timeline_revision(ws.project)
     plan_token = _plan_token(kit, resolved, revision) if revision is not None else None
     if not dry_run and expected_plan_token is not None and expected_plan_token != plan_token:
         raise _stale_plan()
@@ -192,6 +204,33 @@ def submit_kit_apply(
         entries=applied,
         undo_steps=len(applied),
     )
+
+
+def submit_offered_kit_apply(
+    project_path: str | Path, kit_id: str, *, kit_version: int, client_id: str
+) -> KitApplyReport:
+    revision = timeline_revision(open_read_only(project_path).project)
+    offer = report_kit_offer(project_path, KitStore(), SegmentStore())
+    offered = next((kit for kit in offer["kits"] if kit["id"] == kit_id), None)
+    if offer["reason"] != "offer" or offered is None:
+        raise _not_offered()
+    if offered["version"] != kit_version:
+        raise CodedValueError(
+            "The show kit changed since it was offered. Reload to see the latest.",
+            code="kit_changed",
+        )
+    try:
+        return submit_kit_apply(
+            project_path,
+            kit_id,
+            kit_version=kit_version,
+            expected_revision=revision,
+            client_id=client_id,
+        )
+    except CodedValueError as exc:
+        if exc.code != "kit_plan_changed":
+            raise
+        raise _not_offered() from exc
 
 
 def _entry_error(

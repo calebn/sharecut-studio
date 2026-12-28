@@ -1450,7 +1450,7 @@ def test_the_apply_route_refuses_a_stale_kit_version(
 def test_the_apply_route_keeps_the_accepted_version_when_a_newer_kit_is_saved(
     project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.gui.routes import kits as routes
+    from podcast_mcp.services.document import kit_apply
 
     intro, outro = library
     kit = _show_kit(library)
@@ -1459,14 +1459,14 @@ def test_the_apply_route_keeps_the_accepted_version_when_a_newer_kit_is_saved(
     assert preview.status_code == 200, preview.text
     offered = preview.json()["kits"][0]
     assert (offered["id"], offered["version"]) == (kit.id, kit.version)
-    report_kit_offer = routes.report_kit_offer
+    report_kit_offer = kit_apply.report_kit_offer
 
     def report_then_save(path: str | Path, kits: KitStore, segments: SegmentStore) -> KitOffer:
         offer = report_kit_offer(path, kits, segments)
         save_kit(kits, segments, kit.name, [KitEntry(segment_id=outro, at="start")])
         return offer
 
-    monkeypatch.setattr(routes, "report_kit_offer", report_then_save)
+    monkeypatch.setattr(kit_apply, "report_kit_offer", report_then_save)
     res = client.post("/api/kits/apply", json=_apply_body(project, kit))
 
     assert KitStore().get(kit.id).version == kit.version + 1
@@ -1516,14 +1516,14 @@ def test_the_apply_route_refuses_an_unknown_kit_when_nothing_is_offered(project:
 def test_the_apply_route_maps_a_kit_that_vanished_to_not_found(
     project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.gui.routes import kits as routes
+    from podcast_mcp.services.document import kit_apply
 
     kit = _show_kit(library)
 
     def gone(*_a: object, **_k: object) -> None:
         raise CodedValueError("There is no kit called x.", code="kit_unknown")
 
-    monkeypatch.setattr(routes, "submit_kit_apply", gone)
+    monkeypatch.setattr(kit_apply, "submit_kit_apply", gone)
     res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
     assert (res.status_code, res.headers["X-Sharecut-Error-Code"]) == (404, "kit_unknown")
 
@@ -1576,23 +1576,33 @@ def test_the_apply_route_reports_a_partial_failure_with_its_service_code(
 def test_the_apply_route_sends_other_service_codes_as_400(
     project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.gui.routes import kits as routes
+    from podcast_mcp.services.document import kit_apply
 
     kit = _show_kit(library)
 
     def refuse(*_a: object, **_k: object) -> None:
         raise CodedValueError("Moved.", code="segment_hash_mismatch")
 
-    monkeypatch.setattr(routes, "submit_kit_apply", refuse)
+    monkeypatch.setattr(kit_apply, "submit_kit_apply", refuse)
     res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
     assert (res.status_code, res.headers["X-Sharecut-Error-Code"]) == (400, "segment_hash_mismatch")
 
 
 def test_the_apply_route_applies_once_when_two_posts_race(
-    project: str, library: tuple[str, str]
+    project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import threading
 
+    from podcast_mcp.services.document import kit_apply
+
+    both_past_the_offer_check = threading.Barrier(2, timeout=60)
+    real = kit_apply.submit_kit_apply
+
+    def together(*args: object, **kwargs: object):
+        both_past_the_offer_check.wait()
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(kit_apply, "submit_kit_apply", together)
     kit = _show_kit(library)
     client = _apply_client()
     body = _apply_body(project, kit)
