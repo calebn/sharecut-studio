@@ -8,6 +8,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import active_override
+from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
 from podcast_mcp.edits.comment_anchors import reanchor_comments_for_replace
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.comments import add_comment
@@ -641,6 +642,7 @@ def _apply_replace(
     removed = to_sec - from_sec
     delta = length - removed
     unplayed_before = set(unplayed_pending_ids(project))
+    chapters_before = list(project.editorial.chapters)
     replaced_comment_ids = {
         c.id
         for c in project.review.comments
@@ -697,6 +699,7 @@ def _apply_replace(
     comments_not_placed = sum(len(take.comments) for take in row.takes if take.take_index != chosen)
     discarded = discard_unchosen_takes(project, row, chosen)
     row.selected_take = chosen
+    dropped = dropped_chapter_titles(chapters_before, project.editorial.chapters)
     return {
         "suggestion": row.model_dump(mode="json"),
         "discarded_takes": discarded,
@@ -715,6 +718,7 @@ def _apply_replace(
         "clamped_comment_ids": clamped,
         "retired_decision_ids": sorted(set(unplayed_pending_ids(project)) - unplayed_before),
         "unmoved_track_ids": unmoved,
+        "dropped_chapter_titles": dropped,
     }
 
 

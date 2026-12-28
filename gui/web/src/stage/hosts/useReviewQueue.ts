@@ -7,6 +7,7 @@ import {
   loadSessionTakes,
   loadTranscriptCheck,
   rejectEdits,
+  replyDroppedChapters,
   replyHistoryHead,
   type SessionTakes,
   selectSessionTakeCommand,
@@ -661,10 +662,8 @@ export function useReviewQueue(guestShare = false) {
               overrideAudioChecks: intent.override === true,
             });
       if (!current()) return;
-      const ask = pickupConfirmation(
-        reply,
-        useDawStore.getState().project?.tracks ?? [],
-      );
+      const tracks = useDawStore.getState().project?.tracks ?? [];
+      const ask = pickupConfirmation(reply, tracks);
       if (reply.needs_confirmation != null) {
         session.revert(plan.decidedIds, plan.selectedId);
         if (!ask) {
@@ -689,6 +688,7 @@ export function useReviewQueue(guestShare = false) {
         });
       say(plan.message, {
         undo: historyHead,
+        droppedChapterTitles: replyDroppedChapters(reply),
         onUndone: () => {
           session.revert(plan.decidedIds);
           stageRef.current?.focus({ preventScroll: true });

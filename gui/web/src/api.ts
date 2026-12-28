@@ -101,6 +101,7 @@ export {
   renameProjectCommand,
   reorderTrackCommand,
   replaceRoomToneBedCommand,
+  replyDroppedChapters,
   replyHistoryHead,
   restoreAppliedEdit,
   rippleDeleteClips,

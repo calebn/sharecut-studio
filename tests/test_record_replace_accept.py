@@ -237,8 +237,31 @@ def test_a_longer_take_ripples_every_dialogue_track_by_the_difference(ws) -> Non
     assert host[2] == ("src-host", 4.0, 10.0, 5.0)
     assert _shape(ws, "guest") == [("src-guest", 0.0, 2.0, 0.0), ("src-guest", 4.0, 10.0, 5.0)]
     assert result["unmoved_track_ids"] == ["music"]
+    assert result["dropped_chapter_titles"] == []
     assert _clips(ws, "music")[0].timeline_start == 8.0
     assert ws.project.timeline.duration_sec == pytest.approx(11.0)
+
+
+def test_the_reply_names_the_chapters_that_went_with_the_range(ws) -> None:
+    def chapters(project) -> None:
+        project.editorial.chapters = [
+            ChapterMarker(time=t, title=title) for t, title in ((0, "A"), (2.5, "B"), (3, "C"))
+        ]
+
+    ws.mutate("before", "after", chapters)
+    sid = _stage_replace(ws, 2.0, 5.0, {0: [("host", 0.0, 1.0)]})
+    result = SessionSuggestionService(ws).accept(sid)
+    left = [c.title for c in ws.project.editorial.chapters]
+    assert left != ["A", "B", "C"]
+    assert result["dropped_chapter_titles"] == [t for t in "ABC" if t not in left]
+
+
+def test_going_back_does_not_count_the_takes_that_were_not_chosen(ws) -> None:
+    before = ws.project.history.head_id()
+    sid = _stage_replace(ws, 2.0, 4.0, {take: [("host", 0.0, 2.0)] for take in range(3)})
+    SessionSuggestionService(ws).accept(sid)
+    preview = HistoryService(ws).preview(entry_id=before, snapshot_id=None)
+    assert preview.recordings_removed == 0
 
 
 def test_a_shorter_take_closes_the_difference_and_a_same_length_one_moves_nothing(ws) -> None:

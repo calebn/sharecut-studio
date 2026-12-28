@@ -109,6 +109,7 @@ const server = {
   refuse: null as { code: string; message: string } | null,
   /** Takes the route reports as refused: take_index to message. */
   refusals: {} as Record<number, string>,
+  dropped: undefined as string[] | undefined,
 };
 
 const projectOf = () =>
@@ -187,6 +188,9 @@ function answer(body: { type: string; payload: Record<string, unknown> }) {
     ok: true,
     data: {
       history_head_id: server.head,
+      command: {
+        payload: { result: { dropped_chapter_titles: server.dropped } },
+      },
       snapshot: { server_seq: server.seq, project: projectOf() },
     },
   };
@@ -246,6 +250,7 @@ beforeEach(() => {
     fail: false,
     refuse: null,
     refusals: {},
+    dropped: undefined,
   });
   wire.rows = [];
   wire.odd = false;
@@ -344,6 +349,15 @@ describe("Review host pickups", () => {
       suggestion_id: "ss-r",
       take_index: 1,
     });
+  });
+
+  it("says which chapters went with the range", async () => {
+    server.dropped = ["Tangent"];
+    mount([REPLACE]);
+    press("Enter");
+    await waitFor(() =>
+      expect(toast()).toBe('Added Session 3. Removed chapter: "Tangent"'),
+    );
   });
 
   it("sends the last take when none is picked", async () => {
