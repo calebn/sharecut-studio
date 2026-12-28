@@ -242,7 +242,8 @@ def test_a_hand_off_plays_no_picture_twice_where_the_export_holds_one(tmp_path: 
 @pytest.mark.parametrize(
     ("next_at", "next_from", "over_the_hole"),
     [
-        pytest.param(3.4, 3.4, [("a0", 3.0, 0.4, 3.0)], id="the file rolls on"),
+        pytest.param(3.4, 3.42, [("a0", 3.0, 0.4, 3.0)], id="the file rolls on"),
+        pytest.param(3.033, 4.0, [("a0", 3.0, 0.033, 3.0)], id="a frame"),
         pytest.param(3.5, 3.0, [], id="silence was put in"),
         pytest.param(3.4, 4.0, [], id="something was cut"),
     ],
@@ -263,6 +264,19 @@ def test_a_hand_off_plays_on_over_a_held_frame_only_where_nothing_repeats(
     clips = [clip for clip in _handed(ws)[0] if clip[1] < 5.0]
     after = ("a0", next_at, pytest.approx(5.0 - next_at), next_from)
     assert clips == [("a0", 0.0, 3.0, 0.0), *over_the_hole, after]
+
+
+def test_a_shot_that_begins_in_a_held_frame_goes_on_where_the_file_is_by_then(
+    tmp_path: Path,
+) -> None:
+    shots = [Shot(id="s1", start=0.0, end=3.2, cam="a"), Shot(id="s2", start=3.2, end=5.0, cam="a")]
+    ws = _episode(tmp_path / "ep", {"a": [(0.0, _LENGTH, _RED)]}, shots)
+    (clip,) = ws.project.timeline.clips
+    clip.source_end = 3.0
+    later = {"id": "c2", "timeline_start": 3.4, "source_start": 3.42, "source_end": _LENGTH}
+    ws.project.timeline.clips.append(clip.model_copy(update=later))
+    held = [clip for clip in _handed(ws)[0] if 3.0 <= clip[1] < 3.4]
+    assert held == [("a0", 3.0, 0.2, 3.0), ("a0", 3.2, 0.2, 3.2)]
 
 
 def test_a_whole_file_at_another_rate_starts_at_its_start() -> None:

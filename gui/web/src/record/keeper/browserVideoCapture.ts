@@ -52,11 +52,12 @@ export const MAX_START_DELAY_SEC = 1;
 /**
  * How long the camera took for its first picture, when a recorder gave its first fragments
  * *lateSec* after what is in them was recorded. Chromium keeps a fragment of *heldSec* until its
- * next keyframe, so what it gives is late by about that much more.
+ * next keyframe, so what it gives is late by about one or two of those more.
  */
 function firstPictureSec(lateSec: number, heldSec: number): number {
-  const sec = lateSec > MAX_START_DELAY_SEC ? lateSec - heldSec : lateSec;
-  return sec > MAX_START_DELAY_SEC ? 0 : Math.max(0, sec);
+  const sec = heldSec > 0 ? Math.max(0, lateSec) % heldSec : lateSec;
+  // Its fragments aren't of one length, so a little less than one more is nothing too.
+  return sec > 0.9 * heldSec ? 0 : Math.min(sec, MAX_START_DELAY_SEC);
 }
 
 export type BrowserVideoFragment = {

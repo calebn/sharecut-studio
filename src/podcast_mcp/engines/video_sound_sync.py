@@ -181,14 +181,16 @@ def _search(
                     at = int(np.argmax(corr))
                     peaks[start].append((float(corr[at]) / scale, (begin + at) / rate - start))
                     corr[max(0, at - lobe) : at + lobe + 1] = 0.0
-        for start, rows in peaks.items():
+        for start, near in peaks.items():
+            # A block with no place between *offsets* has none.
+            rows = [row for row in near if row[0] > 0.0]
             if not rows:
                 continue
             rows.sort(reverse=True)
             z, offset = rows[0]
             # A small jump within the stretch leaves two peaks. Further apart, one may be an echo.
             rest = next((r[0] for r in rows[1:] if abs(r[1] - offset) > _STEP_SEC), 1.0)
-            found.append(_Found(start + window / 2.0, offset, z, rest))
+            found.append(_Found(start + window / 2.0, offset, z, max(1.0, rest)))
         yield found
 
 

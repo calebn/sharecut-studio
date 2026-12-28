@@ -1603,7 +1603,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   first included. Where the export holds the last frame of a file, the hand-off has a gap of up to
   0.5 s: Premiere lists only constant speeds for OTIO, and an editor that skips a freeze frame would
   play other footage there. A held frame inside a file plays on only where that leads right to the next
-  picture: elsewhere it would show a moment twice, or one that was cut.
+  picture: elsewhere it would show a moment twice, or one that was cut. For up to three frames it always plays on.
 - **Hand-off files (#6038):** the timeline runs at the cameras' usual frame rate
   (`camera_frame_rate`), and a file counts from the timecode its camera wrote. Overlay
   tracks follow the overlay rows, lowest first. Beside the mix, FCPXML takes only the

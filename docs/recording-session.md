@@ -1204,8 +1204,8 @@ segments from the records on device storage.
   a while for its first picture, so the first piece of video corrects the start, by
   a second at most: it came that much later than its own length after the recorder was
   started, and the record on the device is written again with it. Chromium keeps the
-  fragment it is writing until the next keyframe, so where more than a second is missing,
-  one fragment is taken off, and what is still over a second is no reading. That still
+  fragment it is writing until the next keyframe, so whole fragments that are missing
+  don't count. That still
   counts the time the encoder took, some hundredths of a second; the
   [sync sound](#the-sync-sound-in-a-cameras-file-6040) is exact. While the room briefly
   has no id for the local person, the keeper keeps the last one it knew.

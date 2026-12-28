@@ -604,9 +604,12 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
 
   it.each([
     ["keeps a fragment until its next keyframe, as Chromium does", 14_100, 0.1],
-    ["is far too late to tell", 17_000, 0],
+    ["keeps one a little longer than its slice", 13_980, 0],
+    ["is late by another one", 16_100, 0.1],
+    ["gives everything, but the camera took more than a second", 13_300, 1],
+    ["gives everything and the camera took a moment", 12_300, 0.3],
   ])(
-    "doesn't take it for the camera's delay when the recorder %s",
+    "tells how long the camera took when the recorder %s",
     async (_why, at, delay) => {
       const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
       const { session, send, fragments } = start({ supports: () => true });
