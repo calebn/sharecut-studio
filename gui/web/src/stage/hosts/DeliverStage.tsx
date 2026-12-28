@@ -85,6 +85,7 @@ import { namedExportFiles, useDeliverFiles } from "./useDeliverFiles";
 import { useEpisodePeaks } from "./useEpisodePeaks";
 import { useStallAnnouncement } from "./useStallAnnouncement";
 import { useTranscriptFlow } from "./useTranscriptFlow";
+import { useTypingHold } from "./useTypingHold";
 
 export type DeliverStageProps = {
   loadFailure?: LoadFailure | null;
@@ -381,15 +382,16 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       return;
     patchDeliverDraft(projectPath, () => ({ page: seed }));
   }, [projectPath, state, draft.page, seedKey, seed]);
+  const { typing, handlers: typingHandlers } = useTypingHold(page.key);
   useEffect(() => {
-    if (!projectPath || settling || state !== "ready") return;
+    if (!projectPath || settling || typing || state !== "ready") return;
     if (
       !sameChapters(page.chapters, chaptersOf(docChapters ?? [])) ||
       !sameClips(page.clips, clipsOf(docClips ?? []))
     ) {
       patchDeliverDraft(projectPath, (d) => ({ epoch: d.epoch + 1 }));
     }
-  }, [projectPath, page, docChapters, docClips, settling, state]);
+  }, [projectPath, page, docChapters, docClips, settling, typing, state]);
 
   const commit = (patch: Partial<Pick<DeliverPage, "chapters" | "clips">>) => {
     if (projectPath)
@@ -507,7 +509,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const selectedClipId = selection?.kind === "social" ? selection.id : null;
   return (
     <HostBody stage="deliver" shell={shell} state={state} failure={loadFailure}>
-      <div className="stage-host-deliver">
+      <div className="stage-host-deliver" {...typingHandlers}>
         {unsaved ? (
           <div className="stage-host-status" role="alert">
             <StatusRow

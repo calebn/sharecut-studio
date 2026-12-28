@@ -160,6 +160,34 @@ describe("GuestDeliver Editor layout and files", () => {
     expect(listed.addChapter).toHaveBeenCalledOnce();
   });
 
+  it("keeps a chapter title an Editor is typing when someone else renames another", async () => {
+    asGuest("edit");
+    render(<GuestDeliver />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Chapters/ }),
+    );
+    const title = await screen.findByRole("textbox", {
+      name: "Title of Intro",
+    });
+    await userEvent.type(title, " two");
+    act(() => {
+      const { project, setProject } = useDawStore.getState();
+      if (!project) throw new Error("no project");
+      setProject({
+        ...project,
+        chapters: [
+          { time: 10, title: "Intro" },
+          { time: 60, title: "Rivers" },
+        ],
+      });
+    });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Intro two");
+    await userEvent.keyboard("{Escape}");
+    act(() => title.blur());
+    await screen.findByRole("textbox", { name: "Title of Rivers" });
+  });
+
   it("shows only the 4 Editor Readiness checks (no Loudness, Peaks, Chapters, or Edits saved rows)", async () => {
     asGuest("edit");
     render(

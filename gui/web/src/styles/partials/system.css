@@ -8964,6 +8964,11 @@ textarea.sys-inline-edit {
   font-size: var(--font-size-small);
 }
 
+/* Out of the row until it has something to say. */
+.sys-inline-edit-conflict:empty {
+  position: absolute;
+}
+
 .sys-inline-edit:hover {
   border-color: var(--color-border-subtle);
 }

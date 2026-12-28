@@ -101,7 +101,7 @@ describe("social clip content", () => {
 
     expect(title).toHaveValue("My title");
     expect(title).toHaveFocus();
-    expect(title).toHaveAccessibleDescription(/Title changed elsewhere/);
+    expect(title).toHaveAccessibleDescription(/This changed elsewhere/);
     expect(
       screen
         .getAllByRole("status")
@@ -179,10 +179,10 @@ describe("social clip content", () => {
     fireEvent.change(title, { target: { value: "My title" } });
     replaceSavedTitle("Peer title");
     await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
-    const discard = screen.getByRole("button", { name: "Use saved title" });
+    const discard = screen.getByRole("button", { name: "Use saved text" });
     expect(title).toHaveAttribute("aria-busy", "true");
     expect(title).toHaveAccessibleDescription(
-      /Wait for the current action to finish.*Title changed elsewhere/,
+      /Wait for the current action to finish.*This changed elsewhere/,
     );
     expect(discard).toBeGated();
     await user.click(discard);
@@ -199,7 +199,7 @@ describe("social clip content", () => {
     title.blur();
     expect(updateSocialClipDetails).toHaveBeenCalledTimes(1);
     expect(title).toHaveValue("My title");
-    expect(title).toHaveAccessibleDescription(/Title changed elsewhere/);
+    expect(title).toHaveAccessibleDescription(/This changed elsewhere/);
 
     title.focus();
     await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
@@ -235,7 +235,7 @@ describe("social clip content", () => {
     replaceSavedTitle(clip.title_suggestion ?? "");
 
     expect(title).toHaveValue("Draft");
-    await user.click(screen.getByRole("button", { name: "Use saved title" }));
+    await user.click(screen.getByRole("button", { name: "Use saved text" }));
     expect(title).toHaveFocus();
     expect(title).toHaveValue(clip.title_suggestion);
     expect(updateSocialClipDetails).not.toHaveBeenCalled();

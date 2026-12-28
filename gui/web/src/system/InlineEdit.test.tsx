@@ -217,4 +217,34 @@ describe("InlineEdit", () => {
     fireEvent.blur(field());
     expect(field()).toHaveValue("Cy");
   });
+
+  it("keeps what is being typed when the saved text changes elsewhere", async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const field = (value: string) => (
+      <>
+        <InlineEdit label="Intro" value={value} onCommit={onCommit} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const { rerender } = render(field("Rivers"));
+    const input = screen.getByRole("textbox", { name: "Intro" });
+    rerender(field("Lakes"));
+    expect(input).toHaveValue("Lakes");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await user.type(input, " and seas");
+    rerender(field("Boats"));
+    expect(input).toHaveValue("Lakes and seas");
+    expect(input).toHaveAccessibleDescription(/changed elsewhere/);
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onCommit).not.toHaveBeenCalled();
+    await user.type(input, "{Enter}");
+    expect(onCommit.mock.calls).toEqual([["Lakes and seas"]]);
+
+    await user.click(screen.getByRole("button", { name: "Use saved text" }));
+    expect(input).toHaveValue("Boats");
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
