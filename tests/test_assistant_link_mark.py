@@ -202,3 +202,17 @@ def test_an_older_database_gains_the_column(episode: ProjectWorkspace) -> None:
 
     assert _mark(old) is None
     assert _mark(new) == MADE_BY
+
+
+def test_a_healed_listen_row_carries_the_mark(episode: ProjectWorkspace, sample_wav: Path) -> None:
+    _record_current_export(episode, sample_wav)
+    with acting_as(HOST_AGENT):
+        made = ShareService(episode).create_for_host(listen=True)
+    path = shares_path(episode.project)
+    path.write_text("[]", encoding="utf-8")
+
+    ShareService(episode).sweep_pending()
+
+    assert [(r["id"], r["minted_by"]) for r in json.loads(path.read_text(encoding="utf-8"))] == [
+        (made["id"], MADE_BY)
+    ]

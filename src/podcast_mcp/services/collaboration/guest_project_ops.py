@@ -16,6 +16,7 @@ from typing import Any, cast
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS
 from podcast_mcp.project.history.author import history_author
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.assistant_link import Rule, refuse_on_assistant_link
 from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
 from podcast_mcp.services.collaboration.guest_results import (
     GuestExportArchiveInfo,
@@ -112,6 +113,7 @@ def _require_editable_share(token: str, *, expected_author: str | None = None) -
     refuse_if_paused(row, "Editing")
     opened_row, ws = open_resolved_share_workspace(row)
     refuse_if_frozen(opened_row, ws, "Editing")
+    refuse_on_assistant_link(row, Rule.WAITS)
 
 
 def lookup_guest_job(

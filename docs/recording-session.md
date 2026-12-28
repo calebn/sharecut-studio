@@ -423,7 +423,7 @@ default, reset to off for each new room; comments marked `visibility="hosts"` st
 `control` (start/stop/pause), `talk` (producer push-to-talk). Roles are a
 **kind-scoped** map (`RECORD_ROLE_PRESETS` in `share_capabilities.py` / `contracts/caps.json`), not
 keys stuffed into review `REVIEW_ROLE_CAPABILITIES`: **guest** = `join monitor comment` (`+ video` when opted in);
-**producer** = `monitor comment` (`+ video` when opted in; allows `SetGuestsSeeNotes`, not `control`); **host** = all.
+**producer** = `monitor comment` (`+ video` when opted in; allows `SetGuestsSeeNotes`, except turning it on through a link an assistant made; not `control`); **host** = all.
 
 Chunk upload is on for `join` tokens (`build.upload: true`). Producer tokens
 advertise `build.upload: false` (no `join` cap). `build.capture` and

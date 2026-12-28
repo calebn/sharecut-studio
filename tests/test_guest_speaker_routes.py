@@ -11,12 +11,16 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_held_av_exports import _review
 
+from actors import HOST_AGENT, HOST_PERSON
 from guest_job_helpers import create_guest_job_app
 from podcast_mcp.engines.speaker_id import MockSpeakerBackend, _speaker_model_missing
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.assistant_link import LINK_LIMITED
 from podcast_mcp.services.collaboration.guest_project_ops import (
     GUEST_MOVE_LANE_SPAN_KEYS,
     guest_move_lane_span,
@@ -1085,6 +1089,33 @@ def test_revoked_or_downgraded_link_running_speaker_split_does_not_land(
     assert _lanes(world) == ["room"]
     assert world.ws.path.read_bytes() == before_project
     assert history_index.read_bytes() == before_history
+
+
+@pytest.mark.parametrize("assistant", [True, False], ids=["assistant", "person"])
+def test_review_turned_on_during_a_split_stops_only_an_assistants_link(
+    world, assistant: bool
+) -> None:
+    _review(world.ws.path, "off")
+    with acting_as(HOST_AGENT if assistant else HOST_PERSON):
+        world.tokens["editor"] = world.share.create(
+            review_version_id=lookup_share(world.tokens["editor"])["review_version_id"],
+            capabilities=capabilities_for_role("editor"),
+        )["token"]
+    world.gate.clear()
+    job_id = _split(world).json()["job"]["id"]
+    assert world.started.wait(5)
+
+    _review(world.ws.path, "required")
+    world.gate.set()
+    _settle(world, job_id)
+
+    job = world.app.state.jobs.get_job(job_id)
+    if assistant:
+        assert (job.status, job.error_code) == ("error", LINK_LIMITED)
+        assert _lanes(world) == ["room"]
+    else:
+        assert job.status == "ok"
+        assert _lanes(world) == ["room", "room_ben"]
 
 
 def test_second_editor_link_cannot_see_or_cancel_first_editors_speaker_job(world) -> None:
