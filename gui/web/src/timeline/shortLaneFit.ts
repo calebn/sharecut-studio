@@ -2,7 +2,6 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { isTypingTarget } from "../keymap/typing";
 import { isFrameFolded } from "../stage/frame/useShortFrame";
 import { useDawStore } from "../state/dawStore";
-import { LARGE_TEXT_ROOT_PX } from "../ui/crampedScreen";
 import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { scriptColumnShown } from "../utils/editArrangement";
@@ -136,10 +135,9 @@ function fitShortLanes(
       ? null
       : shrunkShortLane({
           spacePx: space - trimmed - RULER_HEIGHT - input.markerLaneHeightPx,
-          scriptPx:
-            stacked && rootFontPx() >= LARGE_TEXT_ROOT_PX
-              ? scriptShownPx(stacked, stacked.clientHeight - trimmed)
-              : 0,
+          scriptPx: stacked
+            ? scriptShownPx(stacked, stacked.clientHeight - trimmed)
+            : 0,
           headerSparePx,
           trackCount: input.trackCount,
           floorPx: input.floorPx,
