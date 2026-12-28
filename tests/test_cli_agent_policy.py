@@ -688,6 +688,16 @@ def test_an_agent_replaces_no_caption_file(tmp_path: Path) -> None:
     assert _files(project.parent) == before
 
 
+@pytest.mark.usefixtures("agent")
+def test_a_title_only_update_names_the_flag_and_offers_no_terms(project: Path) -> None:
+    where = ["transcript", "context", "set", "--project", str(project)]
+    title = _refused([*where, "--show-title", "New"])
+    assert "--show-title" in title
+    assert "show_title" not in title and "Leave that out" not in title
+    both = _refused([*where, "--show-title", "New", "--term", "Zed"])
+    assert "--show-title" in both and "Leave that out" in both
+
+
 @pytest.mark.parametrize(
     ("text", "flags"),
     [
