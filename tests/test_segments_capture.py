@@ -298,3 +298,24 @@ def test_a_range_with_impossible_clock_fields_or_size_is_refused(text: str) -> N
 def test_a_range_still_takes_ordinary_clocks() -> None:
     assert parse_range("0:59-1:15") == (59.0, 75.0)
     assert parse_range("1:02:03.5-1:03:00") == (3723.5, 3780.0)
+
+
+def test_a_range_leaves_muted_tracks_out(workspace: ProjectWorkspace, tmp_path: Path) -> None:
+    clip = workspace.project.clips[0]
+    muted = Track(id="noise", label="Noise", role=TrackRole.DIALOGUE, muted=True)
+    muted.media = workspace.project.track_by_id(clip.track_id).media
+    workspace.project.tracks.insert(0, muted)
+    workspace.project.clips.append(
+        clip.model_copy(update={"id": "noise1", "track_id": "noise", "timeline_start": 10.0})
+    )
+    whole = (10.0, 13.25)
+    segment = capture_segment(
+        workspace, name="Opening", directory=tmp_path / "cut", time_range=whole
+    )
+    assert "noise" not in {clip.lane for clip in segment.clips}
+
+    for track in workspace.project.tracks:
+        track.muted = True
+    with pytest.raises(CodedValueError, match="aren't muted") as error:
+        capture_segment(workspace, name="Quiet", directory=tmp_path / "cut2", time_range=whole)
+    assert error.value.code == "segment_selection_empty"

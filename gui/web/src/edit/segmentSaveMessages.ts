@@ -15,6 +15,8 @@ const REFUSALS: Record<SegmentSaveRefusal, string> = {
     "Your library could not be written to. Check that there is room on the disk, then try again.",
   segment_name_invalid:
     "Use a name with at least one letter, digit or symbol, so the library can file it.",
+  segment_selection_empty:
+    "Nothing plays in this selection. Pick a part where a track that isn't muted plays.",
   segment_invalid:
     "That selection cannot be saved as a segment. Pick a different clip or range.",
 };

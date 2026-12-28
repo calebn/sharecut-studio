@@ -112,6 +112,26 @@ describe("segmentSelectionOf", () => {
     });
   });
 
+  it("leaves muted tracks out, as the save does", () => {
+    const p = project([one, two]);
+    const mute = (...ids: string[]) => ({
+      ...p,
+      tracks: p.tracks.map((t) => ({ ...t, muted: ids.includes(t.id) })),
+    });
+    const span = [{ start: 301.5, end: 315 }];
+    const target = makeRangeTarget(p, span, ["t1", "t2"])!;
+    expect(
+      segmentSelectionOf(mute("t2"), { kind: "range", target }),
+    ).toMatchObject({ clipCount: 1 });
+    const heard = makeRangeTarget(p, span, ["t1"])!;
+    expect(
+      segmentSelectionOf(mute("t2"), { kind: "range", target: heard }),
+    ).toMatchObject({ clipCount: 1 });
+    expect(
+      segmentSelectionOf(mute("t1", "t2"), { kind: "range", target }),
+    ).toEqual({ ok: false, reason: "Nothing plays in that range" });
+  });
+
   it("refuses a range that leaves a track out, since a segment keeps them all", () => {
     const p = project([one, two]);
     const target = makeRangeTarget(p, [{ start: 301.5, end: 315 }], ["t1"])!;

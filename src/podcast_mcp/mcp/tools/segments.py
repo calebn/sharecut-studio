@@ -46,7 +46,7 @@ def segment_save_tool(
 ) -> str:
     """Save clips of an episode into the library as a copy (``podcast segment save``).
 
-    Pass ``clip_ids`` or ``time_range`` (such as ``0:00-0:22``), not both. ``kind`` is
+    Pass ``clip_ids`` or ``time_range`` (such as ``0:00-0:22``, muted tracks left out), not both. ``kind`` is
     intro, outro, sponsor, sting or other; it is guessed from the position when omitted. The
     episode is not changed (a project still under its retired entry-file name is not renamed). The same name with new audio becomes the next version of that
     segment; identical audio is reported ``unchanged``. Returns ``{status, id, version}``.

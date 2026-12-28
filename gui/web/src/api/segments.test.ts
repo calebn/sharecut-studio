@@ -116,6 +116,7 @@ describe("segmentSaveRefusal", () => {
       "segment_write_failed",
       "segment_invalid",
       "segment_name_invalid",
+      "segment_selection_empty",
     ])
       expect(segmentSaveRefusal(new ApiError("x", code, 400))).toBe(code);
     expect(segmentSaveRefusal(new ApiError("x", "other", 400))).toBeNull();

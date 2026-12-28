@@ -74,6 +74,12 @@ function found(
 const savedClips = (project: ProjectView): ClipRow[] =>
   project.tracks.flatMap((track) => project.clips.tracks[track.id] ?? []);
 
+/** Clips on tracks that are heard: a range is saved as it plays, so muted ones are left out. */
+const heardClips = (project: ProjectView): ClipRow[] =>
+  project.tracks
+    .filter((track) => !track.muted)
+    .flatMap((track) => project.clips.tracks[track.id] ?? []);
+
 const secondsText = (sec: number) => sec.toFixed(3);
 
 export function segmentSelectionOf(
@@ -105,7 +111,7 @@ export function segmentSelectionOf(
   const { start, end } = target.intervals[0]!;
   if (!(end > start)) return { ok: false, reason: NO_SEGMENT_SELECTION };
   const held = new Set(target.track_ids);
-  const inSpan = savedClips(project).filter(
+  const inSpan = heardClips(project).filter(
     (clip) => clip.timeline_start < end && clip.timeline_end > start,
   );
   if (inSpan.some((clip) => !held.has(clip.track_id)))
@@ -115,7 +121,7 @@ export function segmentSelectionOf(
         "A segment keeps every track. Select a timeline range across all tracks",
     };
   if (!inSpan.length)
-    return { ok: false, reason: "There is no audio in that range" };
+    return { ok: false, reason: "Nothing plays in that range" };
   return found(
     project,
     { time_range: `${secondsText(start)}-${secondsText(end)}` },
