@@ -3597,7 +3597,7 @@ else. The server decides this; it needs the saved lease, the same link and the c
   `closed` and `unsent` phases). With only video left, the cover points to the copies listed
   below it, and unless the host refused them says to send the files to the host; an unsent
   video-only cover keeps **Try saving again**. When this browser's storage could not be read
-  (`unreadable`), the cover says so rather than showing the title alone.
+  (`unreadable`) and no audio was found, the cover says so, beside any video it did find.
 - **After the link ends** (End room, a new room, or revoked), the page keeps a removal the room
   told it, and a refusal it heard, in this browser beside the saved lease. Where the link still
   reaches Studio, the dead-link cover uses them (`GuestBootFailureCover`); a browser that never

@@ -136,9 +136,9 @@ function closedSendCover(
     );
   } else if (holdsRecording && !audio) {
     lines.push(videoOnlyLine(host, !(refused || saved)));
-  } else if (unreadable && !holdsRecording) {
-    lines.push(UNREADABLE_STORAGE);
   }
+  // With no audio found, unread storage may still hold some.
+  if (unreadable && !audio) lines.push(UNREADABLE_STORAGE);
   if (actions.downloaded) lines.push("Check your downloads.");
   return {
     ...page,
