@@ -1034,18 +1034,28 @@ def test_a_guest_who_cancelled_their_export_fetches_again_when_they_press_play(
     gate = _Gate(store)
     export = f"/api/review/{token}/daw/export"
 
+    first_press = {"restore": "true", "play": "press-before-cancel"}
     job = api.post(export, json={"formats": ["flac"]})
     assert job.status_code == 202, job.text
     assert gate.reached.wait(30)
+    during = api.get(_manifest_url(token), params=first_press)
     cancelled = api.post(f"{export}/jobs/{job.json()['job']['id']}/cancel")
     assert cancelled.status_code == 200, cancelled.text
     gate.open.set()
     _settle()
-    mine = api.get(_manifest_url(token), params={"restore": "true"})
+    fetching = _Gate(store)
+    resent = api.get(_manifest_url(token), params=first_press)
+    pressed = api.get(
+        _manifest_url(token), params={"restore": "true", "play": "press-after-cancel"}
+    )
     theirs = api.get(_manifest_url(other), params={"restore": "true"})
+    fetching.open.set()
     _settle()
 
-    assert mine.headers["X-Sharecut-Error-Code"] == "source_restoring", mine.text
+    assert during.headers["X-Sharecut-Error-Code"] == "source_restoring", during.text
+    # The page resends the earlier press while it waits; that is not a new Play.
+    assert resent.headers["X-Sharecut-Error-Code"] == "source_released", resent.text
+    assert pressed.headers["X-Sharecut-Error-Code"] == "source_restoring", pressed.text
     assert theirs.headers["X-Sharecut-Error-Code"] == "source_restoring", theirs.text
 
 

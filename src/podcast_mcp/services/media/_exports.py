@@ -42,6 +42,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "restore_local": "storage_restore",
     "RestoreUnderLockError": "restore_on_demand",
     "restore_freed": "restore_on_demand",
+    "PLAY_ID_PATTERN": "restore_on_demand",
     "restoring_for_guest": "restore_on_demand",
     "run_restore_job": "restore_on_demand",
     "announcing_restores": "storage_restore",

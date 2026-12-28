@@ -175,6 +175,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.range_audio import render_range_audio
     from podcast_mcp.services.media.restore_on_demand import (
+        PLAY_ID_PATTERN,
         RestoreUnderLockError,
         SourceRestoringError,
         restore_freed,
@@ -439,6 +440,7 @@ __all__ = [
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "PINNED_OPENH264_DIGESTS",
     "PLAN_COMMAND",
+    "PLAY_ID_PATTERN",
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
     "SPLIT_COMMAND",

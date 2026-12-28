@@ -59,6 +59,7 @@ import {
 import { sortedVolumePoints } from "../utils/envelopes";
 import { type PageFrame, requestPageFrame } from "../utils/pageFrames";
 import { projectHasSourceAudio } from "../utils/projectMedia";
+import { randomUuid } from "../utils/randomUuid";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
 import {
@@ -149,7 +150,8 @@ export function useProxyTransport(): boolean {
   const acceptedKeyRef = useRef<string | null>(null);
   const ownedErrorRef = useRef<string | null>(null);
   const freedRef = useRef(false);
-  const restoreNextRef = useRef(false);
+  // The id of the Play press that asks to fetch freed originals back, until sent.
+  const restoreNextRef = useRef<string | null>(null);
   const engineFaultRef = useRef<{ retryable: boolean } | null>(null);
   const engineScopeRef = useRef("");
   const ctxRef = useRef<{ scope: string; ctx: AudioContext } | null>(null);
@@ -326,7 +328,7 @@ export function useProxyTransport(): boolean {
       useDawStore.getState().setIsPlaying(false);
       return;
     }
-    restoreNextRef.current = freedRef.current;
+    restoreNextRef.current = freedRef.current ? randomUuid() : null;
     setRefresh((value) => value + 1);
   });
   useEffect(() => {
@@ -488,13 +490,12 @@ export function useProxyTransport(): boolean {
         if (!manifest || keyOf(manifest.project_basis) !== basisKey) {
           setUpdating(true);
           try {
-            const restore = restoreNextRef.current;
-            restoreNextRef.current = false;
-            const raw = await loadProxyManifest(
-              projectPath,
-              proxyMode,
-              restore,
-            );
+            const playId = restoreNextRef.current;
+            restoreNextRef.current = null;
+            const raw =
+              playId === null
+                ? await loadProxyManifest(projectPath, proxyMode, false)
+                : await loadProxyManifest(projectPath, proxyMode, true, playId);
             if (!current()) return;
             if (raw === null) throw new Error(PLAYBACK_AUDIO_UNAVAILABLE);
             manifest = parseProxyManifest(raw);

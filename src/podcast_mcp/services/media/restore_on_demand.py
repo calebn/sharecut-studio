@@ -9,7 +9,9 @@ naming that job, until it is done.
 
 from __future__ import annotations
 
+import itertools
 import logging
+import re
 import threading
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
@@ -74,8 +76,16 @@ _cancelled: set[Path] = set()
 # fetch job: a cancel after the request answers it, even one before the job takes the lock.
 _host_cancels: dict[Path, int] = {}
 _asked_after: dict[Path, int] = {}
-# The share links (share authors) through which a job's cancel stopped a fetch of each project.
-_cancelled_by_guest: dict[Path, set[str]] = {}
+# The share links (share authors) through which a job's cancel stopped a fetch of each project,
+# each with the moment it did, and the Play presses each link sent, by id, with the moment each
+# was first seen, oldest first. Only a press first seen after a link's cancel undoes it: the page
+# resends a request, its press id included, while a fetch runs.
+_cancelled_by_guest: dict[Path, dict[str, int]] = {}
+_plays: dict[tuple[Path, str], dict[str, int]] = {}
+_moments = itertools.count(1)
+PLAY_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
+_PLAY_ID = re.compile(PLAY_ID_PATTERN)
+_PLAYS_PER_LINK = 8
 _guest_job: ContextVar[str | None] = ContextVar("guest_job", default=None)
 
 
@@ -250,9 +260,21 @@ def _forget_link_cancel(project_file: Path, share: str) -> None:
     """Drop the cancel made through share link *share*; the caller holds ``_guard``."""
     shares = _cancelled_by_guest.get(project_file)
     if shares is not None:
-        shares.discard(share)
+        shares.pop(share, None)
         if not shares:
             del _cancelled_by_guest[project_file]
+
+
+def _play_seen(project_file: Path, share: str, play_id: str | None) -> int | None:
+    """When link *share* first sent Play press *play_id*; the caller holds ``_guard``."""
+    if play_id is None or not _PLAY_ID.fullmatch(play_id):
+        return None
+    seen = _plays.setdefault((project_file, share), {})
+    if play_id not in seen:
+        seen[play_id] = next(_moments)
+        while len(seen) > _PLAYS_PER_LINK:
+            del seen[next(iter(seen))]
+    return seen[play_id]
 
 
 def _forget_cancels(project_file: Path) -> None:
@@ -262,7 +284,7 @@ def _forget_cancels(project_file: Path) -> None:
 
 
 def _request_restore(
-    project_file: Path, *, guest: bool, share: str | None, pressed_play: bool
+    project_file: Path, *, guest: bool, share: str | None, play_id: str | None
 ) -> None:
     from podcast_mcp.services.jobs import shared_job_manager
 
@@ -274,10 +296,13 @@ def _request_restore(
             _forget_cancels(project_file)
         elif project_file in _cancelled:
             raise _failure("cancelled")
-        elif share is not None and pressed_play:
-            _forget_link_cancel(project_file, share)
-        elif share in _cancelled_by_guest.get(project_file, ()):
-            raise _failure("cancelled")
+        elif share is not None:
+            pressed = _play_seen(project_file, share, play_id)
+            cancelled = _cancelled_by_guest.get(project_file, {}).get(share)
+            if cancelled is not None:
+                if pressed is None or pressed < cancelled:
+                    raise _failure("cancelled")
+                _forget_link_cancel(project_file, share)
         _asked_after[project_file] = _host_cancels.get(project_file, 0)
     raise SourceRestoringError(
         "Your originals are being fetched back from your bucket. Try again in a moment.",
@@ -293,7 +318,7 @@ def restore_freed(
     cancel_check: Callable[[], bool] | None = None,
     picture: Collection[str] = (),
     sound: bool = True,
-    pressed_play: bool = False,
+    play_id: str | None = None,
 ) -> EpisodeProject:
     """Return the project with no freed original of its sound missing, else raise.
 
@@ -304,7 +329,8 @@ def restore_freed(
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
     restore the host cancelled, nor one cancelled through its own share link. Only a fetch with
     the *sound* forgets a cancel: the host's forgets every one, a link's job only that link's.
-    ``pressed_play`` is a guest's Play: it fetches again after that link's own cancel.
+    *play_id* names a guest's Play press: a press first seen after that link's own cancel
+    fetches again, and a resend of an earlier press does not.
     ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
@@ -320,7 +346,7 @@ def restore_freed(
                 _forget_cancels(ws.path)
         return project
     if not wait:
-        _request_restore(ws.path, guest=guest, share=ws.share_author, pressed_play=pressed_play)
+        _request_restore(ws.path, guest=guest, share=ws.share_author, play_id=play_id)
     share = _guest_job.get()
     if sound:
         with _guard:
@@ -335,12 +361,13 @@ def restore_freed(
             if share is None:
                 _note_host_cancel(ws.path)
             else:
-                _cancelled_by_guest.setdefault(ws.path, set()).add(share)
+                _cancelled_by_guest.setdefault(ws.path, {})[share] = next(_moments)
         raise
     return ws.reload()
 
 
 __all__ = [
+    "PLAY_ID_PATTERN",
     "RestoreUnderLockError",
     "SourceRestoringError",
     "restore_freed",

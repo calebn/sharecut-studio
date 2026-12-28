@@ -34968,6 +34968,25 @@
               "title": "Restore",
               "type": "boolean"
             }
+          },
+          {
+            "description": "A new id for each Play press, kept when the page resends the request",
+            "in": "query",
+            "name": "play",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A new id for each Play press, kept when the page resends the request",
+              "title": "Play"
+            }
           }
         ],
         "responses": {

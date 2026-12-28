@@ -941,16 +941,18 @@ the audio a clip on the shared timeline plays (see
    Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
    On a live link, when the host has freed originals to their bucket, opening the link downloads
    nothing: the manifest answers 404 `source_released` and the guest reads that Play fetches the
-   recording back. The Play after that answer sends `?restore=true`, which starts the host's restore of
+   recording back. The Play after that answer sends `?restore=true&play=<id>`, with a new id for each
+   press that the page keeps when it resends the request while it waits. It starts the host's restore of
    every freed original (503 `source_restoring` with `Retry-After`, no job id) and plays when it is
    done. A paused link never starts one, and a guest cannot restart a restore the host cancelled. That
    holds for a download the host stopped by cancelling an export, bounce, video export or render job
    too. When a guest cancels an export or render job of their own, the download stops for that share
-   link only: Play on that link fetches it again, and other links' Play still does. The link's other
-   requests wait for that Play, another job from the link, a host fetch, or another link's fetch that
-   brings the recording back. After a failed restore, or one the host cancelled, the guest is told to
-   ask the host. A copy saved on the guest's device
-   is not used in either state. A pinned Viewer or Commenter link starts no restore: its published MP3
+   link only: a Play pressed on that link after the cancel fetches it again, and other links' Play
+   still does. A request the page resends from a press made before the cancel, or one without a press
+   id, does not. The link's other requests wait for such a Play, another job from the link, a host
+   fetch, or another link's fetch that brings the recording back. After a failed restore, or one the
+   host cancelled, the guest is told to ask the host. A copy saved on the guest's device is not used
+   in either state. A pinned Viewer or Commenter link starts no restore: its published MP3
    is not one of the freed originals.
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
