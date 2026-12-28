@@ -418,7 +418,7 @@ describe("VideoIngestPanel", () => {
       pick.queryByRole("group", { name: "Follows" }),
     ).not.toBeInTheDocument();
     expect(
-      pick.queryByLabelText("Camera label (optional)"),
+      pick.queryByLabelText("Camera name (optional)"),
     ).not.toBeInTheDocument();
     await expectNoA11yViolations(container);
 
@@ -1396,7 +1396,7 @@ describe("VideoIngestPanel", () => {
     expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
       "imports/riverside/GH01.MP4\nimports/riverside/GH02.MP4",
     );
-    expect(screen.getByLabelText("Camera label (optional)")).toHaveValue(
+    expect(screen.getByLabelText("Camera name (optional)")).toHaveValue(
       "Alice",
     );
     expect(
