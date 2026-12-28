@@ -111,8 +111,12 @@ def _selected(
             raise CodedValueError(
                 "The range must end after it starts.", code="segment_range_invalid"
             )
+        # What the range plays is what is saved: a muted track isn't heard in it.
+        heard = {track.id for track in project.tracks if not track.muted}
         chosen = []
         for original in project.clips:
+            if original.track_id not in heard:
+                continue
             for piece in extract_clips_in_timeline_range(
                 [original], start, end, edge_fade=RangeEdgeFade.cut(0)
             ):
@@ -121,7 +125,10 @@ def _selected(
                     piece.model_copy(update={"timeline_start": piece.timeline_start + start})
                 )
     if not chosen:
-        raise CodedValueError("No clips are in that selection.", code="segment_selection_empty")
+        raise CodedValueError(
+            "Nothing plays in that selection. Pick a part with clips on tracks that aren't muted.",
+            code="segment_selection_empty",
+        )
     return sorted(chosen, key=lambda clip: clip.timeline_start)
 
 

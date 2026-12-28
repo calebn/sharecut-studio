@@ -108,6 +108,7 @@ export const SEGMENT_SAVE_REFUSALS = [
   "segment_write_failed",
   "segment_invalid",
   "segment_name_invalid",
+  "segment_selection_empty",
 ] as const;
 
 export type SegmentSaveRefusal = (typeof SEGMENT_SAVE_REFUSALS)[number];
