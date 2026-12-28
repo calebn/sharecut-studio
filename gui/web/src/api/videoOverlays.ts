@@ -143,6 +143,8 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
     !isTextOrNone(value.subtitle) ||
     (value.source_start !== undefined && !isFiniteNum(value.source_start)) ||
     (value.sound !== undefined && typeof value.sound !== "boolean") ||
+    (value.sound_moved !== undefined &&
+      typeof value.sound_moved !== "boolean") ||
     (value.align !== undefined &&
       (typeof value.align !== "string" || !ALIGNMENTS.has(value.align)))
   ) {

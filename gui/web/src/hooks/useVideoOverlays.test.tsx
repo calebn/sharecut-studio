@@ -317,6 +317,7 @@ describe("useVideoOverlays", () => {
       whole: false,
       sound: false,
       hasSound: null,
+      soundMoved: false,
       name: "",
       subtitle: "",
       alignment: "left",

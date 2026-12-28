@@ -2190,6 +2190,7 @@ export interface OverlayEntryResponse {
   align?: "left" | "center" | "right";
   source_start?: number;
   sound?: boolean;
+  sound_moved?: boolean;
   clip?: OverlayClipResponse | null;
 }
 

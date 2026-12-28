@@ -656,12 +656,12 @@ export function useVideoOverlays(
       return;
     }
     const overlay = activeEditingOverlay;
+    const typed = ownValue(typedByPath, projectPath);
     const next = {
       ...editValidation,
-      sourceStartTyped:
-        ownValue(typedByPath, projectPath)?.sourceStartText !== undefined,
-      whole: ownValue(typedByPath, projectPath)?.whole ?? null,
-      sound: ownValue(typedByPath, projectPath)?.sound ?? null,
+      sourceStartTyped: typed?.sourceStartText !== undefined,
+      whole: typed?.whole ?? null,
+      sound: typed?.sound === undefined ? null : playsSound(editDraft),
       text: editDraft,
     };
     const { kind } = overlay;

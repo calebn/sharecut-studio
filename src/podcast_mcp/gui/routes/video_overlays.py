@@ -75,6 +75,8 @@ class OverlayEntryResponse(_FromAttr):
     source_start: float = 0.0
     #: Whether b-roll plays its file's own sound.
     sound: bool = False
+    #: Whether someone moved that sound by hand, so it plays but doesn't follow the b-roll.
+    sound_moved: bool = False
     clip: OverlayClipResponse | None = None
 
 

@@ -28,8 +28,12 @@ from podcast_mcp.util.atomic_file import publish_completed_file
 OVERLAY_FOLDER = Path("raw") / "overlays"
 #: The level that Prepare gives the talk, where the settings name none (``balance.dialogue_lufs``).
 TALK_LUFS = -20.0
-#: Enough of a long clip to tell how loud it is.
+#: Enough of a long clip to tell how loud it is, and of a short one: a moment alone can be a
+#: bang, or too short to measure.
 _LISTEN_SEC = 600.0
+_LISTEN_AT_LEAST_SEC = 3.0
+#: What there is to tell of a sound that was made ready for an edit, until that edit tells it.
+_untold: dict[Path, str] = {}
 
 
 @dataclass(frozen=True)
@@ -66,11 +70,33 @@ def keep_overlay_sound(
     return KeptSound(path, " ".join(made.notes) or None, True)
 
 
-def _louder_than_talk_db(wav: Path, overlay: Overlay, talk_lufs: float) -> float:
-    """How far the part that plays is above the level of the talk, or 0 where it isn't."""
-    length = min(overlay.end - overlay.start, _LISTEN_SEC)
-    heard = FFmpegEngine().measure_loudness_screen(wav, (overlay.source_start, length))
-    return max(0.0, heard["integrated_lufs"] - talk_lufs) if heard else 0.0
+def ready_overlay_sound(root: Path, video: Path) -> None:
+    """Make the sound of *video* before the edit that plays it, which holds the show."""
+    kept = keep_overlay_sound(root, video, video.stem)
+    if kept.note:
+        _untold[kept.path] = kept.note
+
+
+def _gain_db(wav: Path, wav_sec: float | None, overlay: Overlay, talk_lufs: float) -> float:
+    """The volume that brings the part that plays down to the level of the talk, or 0."""
+    length = min(max(overlay.end - overlay.start, _LISTEN_AT_LEAST_SEC), _LISTEN_SEC)
+    start = overlay.source_start
+    if wav_sec is not None:
+        start = max(0.0, min(start, wav_sec - length))
+    heard = FFmpegEngine().measure_loudness_screen(wav, (start, length))
+    louder = heard["integrated_lufs"] - talk_lufs if heard else 0.0
+    return max(CLIP_GAIN_MIN_DB, round(-louder, 1)) if louder > 0 else 0.0
+
+
+def listened_again(
+    project: EpisodeProject, root: Path, overlay: Overlay, sound: OverlaySound, talk_lufs: float
+) -> OverlaySound:
+    """*sound* at the volume for another part of its file, unless someone chose the volume."""
+    source = project.source_by_id(sound.ref)
+    if sound.volume_set or source is None or not (wav := root / source.path).is_file():
+        return sound
+    gain = _gain_db(wav, source.duration_sec, overlay, talk_lufs)
+    return sound.model_copy(update={"gain_db": gain})
 
 
 @dataclass(frozen=True)
@@ -104,9 +130,9 @@ def sound_to_play(
             sample_rate=media.sample_rate,
             channels=media.channels,
         )
-    down = _louder_than_talk_db(kept.path, overlay, talk_lufs)
-    gain = max(CLIP_GAIN_MIN_DB, round(-down, 1)) if down else 0.0
-    return SoundToPlay(OverlaySound(ref=source.id, gain_db=gain), added, kept.note)
+    gain = _gain_db(kept.path, source.duration_sec, overlay, talk_lufs)
+    note = kept.note or _untold.pop(kept.path, None)
+    return SoundToPlay(OverlaySound(ref=source.id, gain_db=gain), added, note)
 
 
 __all__ = [
@@ -115,5 +141,7 @@ __all__ = [
     "KeptSound",
     "SoundToPlay",
     "keep_overlay_sound",
+    "listened_again",
+    "ready_overlay_sound",
     "sound_to_play",
 ]

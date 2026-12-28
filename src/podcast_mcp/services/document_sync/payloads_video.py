@@ -318,7 +318,9 @@ class UpdateOverlayPayload(BaseModel):
         "changes the length moves this along, and another ref starts at 0.",
     )
     sound: bool | None = Field(
-        default=None, description="As in AddOverlay. false takes the sound off its track again."
+        default=None,
+        description="As in AddOverlay. false takes the sound off its track again. true also lines up a "
+        "sound that was moved by hand with the b-roll again.",
     )
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')

@@ -129,6 +129,7 @@ function PictureFitField({
 function BrollSoundField({
   sound,
   hasSound,
+  soundMoved,
   onChoose,
 }: BrollSoundDraft & { readonly onChoose: (sound: boolean) => void }) {
   const noteId = useId();
@@ -149,7 +150,9 @@ function BrollSoundField({
       <span id={noteId} className="video-overlays-meta">
         {sound
           ? "It follows the video on a track of its own, B-roll sound. Set its volume there."
-          : "Without it, the video is silent."}
+          : soundMoved
+            ? "Its sound plays where it was moved by hand and no longer follows the video. Tick this to line it up with the video again."
+            : "Without it, the video is silent."}
       </span>
     </div>
   );
@@ -254,6 +257,7 @@ export function VideoOverlayFields({
         <BrollSoundField
           sound={draft.sound}
           hasSound={draft.hasSound}
+          soundMoved={draft.soundMoved}
           onChoose={onSound}
         />
       ) : null}

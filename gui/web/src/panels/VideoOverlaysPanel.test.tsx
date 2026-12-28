@@ -410,6 +410,119 @@ describe("VideoOverlaysPanel", () => {
     );
   });
 
+  it("says where a sound that was moved by hand plays, and lines it up again", async () => {
+    setHostProject();
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "trailer",
+      media_path: "raw/overlays/Trailer.mov",
+      kind: "broll",
+      note: null,
+    });
+    serve([
+      overlayEntry({
+        id: "ov-1",
+        kind: "broll",
+        ref: "trailer",
+        media_path: "raw/overlays/Trailer.mov",
+        start_sec: 0,
+        end_sec: 6,
+        sound_moved: true,
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    expect(
+      await screen.findByText(
+        "Trailer.mov · 0:00 to 0:06 · Sound moved by hand",
+      ),
+    ).toBeInTheDocument();
+    const name = "Edit b-roll Trailer.mov, 0:00 to 0:06";
+    await user.click(screen.getByRole("button", { name }));
+    const edit = screen.getByRole("form", { name });
+    const sound = within(edit).getByRole("checkbox", {
+      name: "Play its sound",
+    });
+    expect(sound).not.toBeChecked();
+    expect(sound).toHaveAccessibleDescription(
+      "Its sound plays where it was moved by hand and no longer follows the video. Tick this to line it up with the video again.",
+    );
+    await user.click(sound);
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "UpdateOverlay",
+        { overlay_id: "ov-1", sound: true },
+      ),
+    );
+  });
+
+  it("asks for no sound of another file that has none", async () => {
+    setHostProject();
+    vi.mocked(pickOverlayFile).mockResolvedValue({
+      chosen: {
+        path: "/Users/ada/Mute.mov",
+        kind: "broll",
+        durationSec: 6,
+        hasSound: false,
+      },
+    });
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "mute",
+      media_path: "raw/overlays/Mute.mov",
+      kind: "broll",
+      note: null,
+    });
+    serve([
+      overlayEntry({
+        id: "ov-1",
+        kind: "broll",
+        ref: "trailer",
+        media_path: "raw/overlays/Trailer.mov",
+        start_sec: 0,
+        end_sec: 6,
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: true }}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const name = "Edit b-roll Trailer.mov, 0:00 to 0:06";
+    await user.click(await screen.findByRole("button", { name }));
+    const edit = screen.getByRole("form", { name });
+    await user.click(
+      within(edit).getByRole("checkbox", { name: "Play its sound" }),
+    );
+    await user.click(within(edit).getByRole("button", { name: "Choose file" }));
+    expect(
+      await within(edit).findByText("This video has no sound."),
+    ).toBeInTheDocument();
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "UpdateOverlay",
+        {
+          overlay_id: "ov-1",
+          ref: "mute",
+          media_path: "raw/overlays/Mute.mov",
+        },
+      ),
+    );
+    expect(keepOverlayFile).toHaveBeenCalledWith(
+      PROJECT_PATH,
+      { file: "/Users/ada/Mute.mov", kind: "broll", sound: false },
+      expect.any(String),
+      expect.any(AbortSignal),
+    );
+  });
+
   it("shows a new still whole and fills the frame with b-roll, until someone chooses", async () => {
     setHostProject();
     const box = (aspect: "16:9" | "9:16" | "1:1") =>

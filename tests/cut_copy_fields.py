@@ -20,7 +20,7 @@ SHARED_FIELDS: dict[str, str] = {
     "FrameBox": ("aspect cx cy whole zoom"),
     "MediaStorage": ("bookmark mode quick_fp remote sha256 size_bytes"),
     "Overlay": ("align end framing id kind name ref sound source_start start subtitle z"),
-    "OverlaySound": ("gain_db ref"),
+    "OverlaySound": ("fade_in_ms fade_out_ms gain_db moved ref volume_set"),
     "Program": ("captions colors director font outputs overlays shots"),
     "ProgramOutput": ("aspect fps_den fps_num framing_default id preset social_candidate_id"),
     "RemoteCopy": ("key profile released sha256 size_bytes verified_at"),

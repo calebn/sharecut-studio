@@ -238,6 +238,7 @@ def overlay_list_cmd(
             f"{item.id} · {item.kind} {item.ref} · "
             f"{item.start_sec:g}s to {item.end_sec:g}s · row {item.z}"
             f"{' · plays its sound' if item.sound else ''}"
+            f"{' · its sound was moved by hand' if item.sound_moved else ''}"
         )
     if not found.overlays:
         typer.echo("no overlays")
@@ -378,7 +379,10 @@ def overlay_sound_cmd(
     ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Play b-roll's own sound, on the track B-roll sound. It follows the b-roll. New b-roll is silent."""
+    """Play b-roll's own sound, on the track B-roll sound. It follows the b-roll. New b-roll is silent.
+
+    A sound that was moved by hand no longer follows. --on lines it up with the b-roll again.
+    """
     payload = {"overlay_id": overlay, "sound": on}
     _overlay_edit(project, "UpdateOverlay", "changed", json_out, **payload)
 

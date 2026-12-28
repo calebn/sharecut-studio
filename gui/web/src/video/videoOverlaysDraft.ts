@@ -22,6 +22,8 @@ export type BrollSoundDraft = {
   readonly sound: boolean;
   /** Whether the file has any; null for one that nothing has looked into. */
   readonly hasSound: boolean | null;
+  /** Whether someone moved the sound by hand: it plays, but doesn't follow the video. */
+  readonly soundMoved: boolean;
 };
 
 export type VideoOverlayEditDraft = LowerThirdTextDraft & {
@@ -51,7 +53,10 @@ export type VideoOverlayDraft = LowerThirdTextDraft & {
 } & BrollSoundDraft;
 
 /** Whether b-roll with these choices plays a sound. A file without one has none to play. */
-export const playsSound = ({ sound, hasSound }: BrollSoundDraft): boolean =>
+export const playsSound = ({
+  sound,
+  hasSound,
+}: Pick<BrollSoundDraft, "sound" | "hasSound">): boolean =>
   sound && hasSound !== false;
 
 /** Whether an overlay shows all of its picture. Until someone chooses, a new still does. */
@@ -353,6 +358,7 @@ export function seedEditDraft(
     whole: overlayFits(overlay, true),
     sound: overlay.sound ?? false,
     hasSound: null,
+    soundMoved: overlay.sound_moved ?? false,
     name: overlay.name ?? "",
     subtitle: overlay.subtitle ?? "",
     alignment: overlay.align ?? "left",
@@ -377,6 +383,7 @@ export function editDraftOf(
   return {
     ...saved,
     ...typed,
+    soundMoved: saved.soundMoved && !other,
     sourceStartText:
       typed.sourceStartText ?? (other ? CLIP_BEGINNING : saved.sourceStartText),
   };
@@ -392,6 +399,7 @@ export const NEW_OVERLAY_DRAFT: VideoOverlayDraft = {
   whole: null,
   sound: false,
   hasSound: null,
+  soundMoved: false,
   name: "",
   subtitle: "",
   alignment: "left",

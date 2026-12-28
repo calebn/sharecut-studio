@@ -65,6 +65,7 @@ function overlaySummary(
     overlaySpanText(overlay),
     ...(overlay.z > 0 ? [`Row ${overlay.z + 1}`] : []),
     ...(overlay.sound ? ["With sound"] : []),
+    ...(overlay.sound_moved ? ["Sound moved by hand"] : []),
   ].join(" · ");
 }
 

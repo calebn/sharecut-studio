@@ -23024,7 +23024,7 @@
             }
           ],
           "default": null,
-          "description": "As in AddOverlay. false takes the sound off its track again.",
+          "description": "As in AddOverlay. false takes the sound off its track again. true also lines up a sound that was moved by hand with the b-roll again.",
           "title": "Sound"
         },
         "source_start": {

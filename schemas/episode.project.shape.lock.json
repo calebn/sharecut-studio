@@ -2906,13 +2906,31 @@
         },
         "OverlaySound": {
           "properties": {
+            "fade_in_ms": {
+              "default": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "fade_out_ms": {
+              "default": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
             "gain_db": {
               "default": 0.0,
               "type": "number"
             },
+            "moved": {
+              "default": false,
+              "type": "boolean"
+            },
             "ref": {
               "minLength": 1,
               "type": "string"
+            },
+            "volume_set": {
+              "default": false,
+              "type": "boolean"
             }
           },
           "required": [
@@ -9380,13 +9398,31 @@
         },
         "OverlaySound": {
           "properties": {
+            "fade_in_ms": {
+              "default": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "fade_out_ms": {
+              "default": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
             "gain_db": {
               "default": 0.0,
               "type": "number"
             },
+            "moved": {
+              "default": false,
+              "type": "boolean"
+            },
             "ref": {
               "minLength": 1,
               "type": "string"
+            },
+            "volume_set": {
+              "default": false,
+              "type": "boolean"
             }
           },
           "required": [
