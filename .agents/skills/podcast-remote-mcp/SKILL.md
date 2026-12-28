@@ -94,4 +94,4 @@ Agents never pass `project_path`; the token binds the workspace. Audio is via sh
 - **podcast-timeline-comments** — publish/share/comments
 - Docs: [host-online-relay.md](../../../docs/host-online-relay.md), [timeline-comments.md](../../../docs/timeline-comments.md)
 
-Guest agents are unaffected by the host's agent review setting: a share link's rules never change, whether the host's own assistants wait for approval or apply directly.
+A link a person made has the same rules whether the host's own assistants wait for approval or apply directly. A link an assistant made (its row carries `minted_by`) also has the assistant's limits, for anyone who holds it: it follows that setting, and it never approves the episode, exports or runs the pipeline (`assistant_link_limited`). For someone who must do those, ask the host to make the link in Studio ([share-tokens.md](../../../docs/share-tokens.md#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).

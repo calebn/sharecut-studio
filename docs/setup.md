@@ -750,7 +750,9 @@ rules its MCP tools follow:
   `Held for host review:` is a success (exit 0).
 - Commands that read run. So do making, pausing and ending links, running a recording session,
   and writes of derived files or of new files at a path the command names. That path is not
-  checked for being inside the episode folder.
+  checked for being inside the episode folder. A link it makes carries its limits, and
+  `review list-shares` shows it no token for a link a person made
+  ([share-tokens.md](share-tokens.md#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 - An export writes new files. One that would replace a file is refused, and so are
   `pipeline export-audio` formats that carry `extra_args`. `video captions --file` counts as an
   export.
@@ -792,7 +794,7 @@ At either setting an assistant still asks before anything Undo cannot reverse
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
   `refuse-removed-audio`, `video-delete` and `guests-see-notes` on; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
-  `reject`; `fixture seed-transcript`; `episode mark-streams-current`; and the
+  `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`; and the
   commands above that belong to no episode.
 - At `off`, `pipeline run` runs its other steps and then exports only new files: a taken name is
   refused and the command exits 1. At `required` the whole command is refused.
@@ -819,6 +821,9 @@ must not set it, or unset those variables, to get past a refusal.
 
 This is not a security boundary. An assistant can remove the variable, set `PODCAST_ACTOR=host`
 or write the project files itself.
+
+Restart Studio after updating. A Studio still running an older build does not limit links an
+assistant made, and links made through it are not marked.
 
 ## Global skills (optional)
 
@@ -1439,7 +1444,8 @@ While a Studio bound off-loopback serves a project, the stdio MCP server refuses
 The global share index / registry is written mode `0600` (see [share-tokens.md](share-tokens.md)).
 `podcast review backup-registry` creates a standalone backup with a new generated
 name. `--dest` requires an unused filename in an existing trusted private directory;
-existing files and SQLite sidecar names are refused. See [backup and offline
+existing files and SQLite sidecar names are refused. A coding agent's terminal is refused it,
+because the copy holds every link. See [backup and offline
 restore](share-tokens.md#backup--restore) before moving registry data.
 
 `PODCAST_REVIEW_CORS_ORIGINS` is a comma-separated list of **exact origins** (`https://host[:port]`, or `http://` on loopback only) added to the loopback defaults (`127.0.0.1` / `localhost` on ports `5173` and `8765`). The GUI allows credentialed cross-origin requests from these origins, so `*`, wildcards, paths, query strings, fragments, user info, and non-loopback `http://` entries are refused and `podcast gui` fails to start with an error naming the variable. A trailing slash and letter case are normalized (`https://A.example/` becomes `https://a.example`). Unset or blank keeps the defaults. Same-origin pages (the GUI's own host) need no entry.

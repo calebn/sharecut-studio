@@ -205,7 +205,7 @@ and Undo toasts; counts only, never tokens.
 
 Tables (portable schema contract for a future relay backend):
 
-- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id, deliver_listen, paused, paused_at)`; the per-workspace sidecar row also mirrors `deliver_listen`, `paused`, `paused_at` plus `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`); `deliver_listen` (`INTEGER NOT NULL DEFAULT 0`, additive migration) marks the tracked Deliver Listen link; `paused` (`INTEGER NOT NULL DEFAULT 0`, additive migration) and `paused_at` (`TEXT`) track whether live updates are temporarily paused on an unpinned live review link
+- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id, deliver_listen, paused, paused_at, minted_by)`; the per-workspace sidecar row also mirrors `deliver_listen`, `paused`, `paused_at` plus `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`); `deliver_listen` (`INTEGER NOT NULL DEFAULT 0`, additive migration) marks the tracked Deliver Listen link; `minted_by` (`TEXT`, additive migration, null for a person) names the assistant that made the link; `paused` (`INTEGER NOT NULL DEFAULT 0`, additive migration) and `paused_at` (`TEXT`) track whether live updates are temporarily paused on an unpinned live review link
 - `cooldown_shares(token PRIMARY KEY, last_used_at, reserved_until, reason, project_workspace)`
 - `pending_revokes(token PRIMARY KEY, group_id, project_workspace, snapshot_json, revoked_at, restorable_until, finalize_lease_until)`: one row per link revoked with `restorable_for` and not yet finalized. `snapshot_json` is the full active row (including `deliver_listen`), so a restore returns the same token and `id`; `group_id` is the token of a single share or the `session_id` of a record room. Additive: no existing table changed
 - `pending_repins(token PRIMARY KEY, project_workspace, previous_version_id, set_version_id, restorable_until, finalize_lease_until)`: additive compare-and-set undo tickets for GUI Listen link updates; deleted by revoke, replaced on a newer update, swept on `sweep_pending`, rewritten by `rebase_workspace`, counted in `known_tokens`, and backed up by `backup_to_new`. MCP `update_listen_link_tool` and CLI `podcast review update-listen-link` take an optional `version_id` (`--version`) and pass no window (`restorable_for=0`) so the host undoes an update by passing `previous_version_id` (an assistant cannot update a Listen link at either agent review setting)
@@ -387,7 +387,8 @@ The host's share list (`ShareService.list` / `list_presented`, `GET /api/shares`
 `podcast review list-shares`) joins each row's token from the registry's active
 rows for that workspace (`list_active_for_workspace`), and Copy link uses the URL
 built from it. A revoked or demoted share has no active row, so it has no token or
-link; the Invite sheet lists only live links. A restorable revoke's pending row is not an
+link; the Invite sheet lists only live links. An assistant gets no token for a link a person
+made ([why](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)). A restorable revoke's pending row is not an
 active row either, so it has no link until restored. Revoke and drop map a token to its
 `id` through the registry before touching the sidecar.
 
@@ -673,6 +674,9 @@ included (owner, 2026-11-12: "Yes, I think it's useful still"). A Viewer
 receives each heard word's text and timing, so its Script follows playback and
 a tap on a word seeks; it receives no confidence or unsure-word detail, and
 selecting words, commenting and suggesting stay with the roles that hold them.
+
+A link an assistant made is narrower than its role
+([carries the assistant's limits](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 Suppressed words never reach a guest of any role, and a share that holds no
 review role reads no words. Cut and muted words reach only an Editor (see
 [Guest transcript words](#guest-transcript-words)). Guest document snapshots and edit updates preserve
@@ -1459,9 +1463,9 @@ version would not play the version it starts on, it makes that version active. N
 host, although `publish_review_version_tool` and `set_active_review_version_tool` called directly
 are limited. A Listen link publishes its own version from the current export without making it
 active, so while no version is active, links that follow the latest version play that one. A link it
-makes may be an Editor link, and `with_mcp=true` also returns an MCP URL for it: whatever is done
-through that link is judged as that guest, not as the host's assistant, so the holds and refusals in
-this decision do not apply there.
+makes may be an Editor link, and `with_mcp=true` also returns an MCP URL for it. Such a link
+carries the assistant's limits, whoever holds it
+([below](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 
 Some limits remain, and are a default the owner can still change. At either setting an agent is
 refused (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`,
@@ -1617,6 +1621,67 @@ A CLI command runs as the host person unless `PODCAST_ACTOR` or a coding agent's
 names an agent. A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.
+
+### Proposed decision: A link an assistant made carries the assistant's limits
+
+<!-- decision
+id: D-assistant-link-limits
+status: proposed
+date: 2026-12-28
+decided-by: pending #3125
+evidence:
+- #3125: what an assistant may not do unasked, it could do through a share link it made itself
+enforced-by:
+- tests/test_assistant_link.py::test_every_guest_mutation_and_tool_has_one_rule
+- tests/test_assistant_link.py::test_the_link_changes_no_clip_the_assistant_could_not
+- tests/test_assistant_link.py::test_a_limited_action_is_refused_over_http_and_mcp
+- tests/test_assistant_link_mark.py::test_the_mark_survives_a_lost_sidecar_row_and_file
+- tests/test_assistant_link_tokens.py::test_no_terminal_command_prints_a_persons_token
+- tests/test_assistant_link_tokens.py::test_no_tool_returns_a_persons_token
+-->
+
+A link minted by a host agent (MCP, or the CLI in a coding agent's terminal) carries
+`minted_by` (`agent:<name>`), in the registry and in `shares.json`. A link a person made has
+none and works as its role says. On a marked link, anyone who holds it also has the limits the
+assistant has. Nothing lifts them from a link; for someone who must approve, export or edit
+freely, the host makes the link in Studio.
+
+Document commands and comments are judged by the gate as the assistant's own call would be,
+after the link's role. What the assistant's call would hold or refuse is refused, what it would
+only propose becomes a suggestion, and what it may do only to its own items is limited to the
+link's own. The link never overrides the audio checks. The host's
+[agent review setting](#decision-the-host-chooses-whether-assistants-wait-for-review) applies.
+
+Every other guest action has one row in `services/collaboration/assistant_link.py`; an action
+with no row is refused:
+
+| On a marked link | Actions (HTTP route and its guest MCP tool) |
+|---|---|
+| Judged by the gate | document command, comment, reply, action done |
+| Runs | render preview, replacement preview, word timing context, boundary context, range audio, media upload, cancel a staged upload |
+| Refused while agent review is `required` | speaker split, move a lane span |
+| Refused at either setting | set or clear episode approval, pipeline run, export, transcript export, vocabulary save, refine done and waive, feed write and edit, cancel a pipeline, export or speaker job |
+
+Reading is unchanged. A refusal is HTTP 403 or a tool error with `assistant_link_limited`.
+Recording room links are marked too, but what a seat does in the room is not limited.
+
+An assistant is also not handed a person's link: the share list (`podcast review list-shares`)
+and `create_review_share_tool(listen=True)`, when the Listen link already exists, return the
+row without `token`, `url` or `mcp_url`, with `link_hidden`. So it cannot pause, resume or
+revoke a person's review link unless it is given the token (ending a recording room still
+works), and `podcast review backup-registry`, which copies every token, is refused to it.
+
+Limits of this:
+
+- A link an assistant made before this shipped has no mark and is not limited.
+- A Studio still running an older build serves marked links with no limits, and a link made
+  through it (the stdio MCP server forwards every call to it) is unmarked. Restart Studio after
+  updating.
+- A comment through a marked link shows the name its writer typed.
+- The guest page still shows Approve and Export on a marked link; using them answers with the
+  refusal.
+- This is not a security boundary against an assistant with a shell, which can read the
+  registry file or call Studio's local HTTP API.
 
 ### Decision: The host chooses whether assistants wait for review
 
