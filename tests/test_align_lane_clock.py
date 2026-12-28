@@ -57,7 +57,12 @@ def test_stepping_and_drifting_lane_lands_and_stays(tmp_path: Path, ppm: float) 
 
 
 def _align_pinned(
-    tmp_path: Path, audio: dict[str, np.ndarray], *, pinned: str | None, host: bool = True
+    tmp_path: Path,
+    audio: dict[str, np.ndarray],
+    *,
+    pinned: str | None,
+    host: bool = True,
+    realign: bool = False,
 ) -> tuple[EpisodeProject, AlignResult, dict]:
     """Align with ``pinned``'s offset set by the ingest manifest; also the artifact written."""
     with write_grant(WriteGrantKind.DISPATCHER):
@@ -70,7 +75,9 @@ def _align_pinned(
                 session_start_in_file_sec=0.0, content_align_sec=0.0, align_method="manual"
             )
             project.meta.ingest_alignment = {pinned.title(): pin}
-        result = run_conversation_align(project, defaults=load_defaults())
+        defaults = load_defaults()
+        defaults["align"]["realign"] = realign
+        result = run_conversation_align(project, defaults=defaults)
     return project, result, json.loads(align_artifact_path(project).read_text())
 
 
@@ -110,6 +117,40 @@ def test_a_pinned_stepping_lane_is_not_reported_as_stepped(tmp_path: Path) -> No
     assert "audra: bleed lag steps" not in result.summary()
     assert "audra" not in artifact["bleed_lag_segments"]
     assert next(c for c in project.clips if c.track_id == "audra").timing is None
+
+
+def test_a_lane_the_clocks_place_carries_no_older_proposal(tmp_path: Path) -> None:
+    """``zed`` neither hears nor is heard, so the older solve speaks for every lane first."""
+    audio = bh.call(latency=LATENCY, ppm={"audra": -80.0}, steps={"audra": 0.2}, repeats=2)
+    audio["zed"] = np.resize(bh.voices(SEED + 1)["lana"], audio["caleb"].size)
+    _project, result, _artifact = _align_pinned(tmp_path, audio, pinned=None, host=False)
+
+    plan = next(p for p in result.plans if p.track_id == "audra")
+    assert "audra: bleed lag steps" in result.summary()
+    assert (plan.proposal, plan.candidate_offset_sec) == (None, None)
+    assert "audra: bleed lag -" not in result.summary()
+
+
+@pytest.mark.parametrize(("realign", "reference"), [(False, "audra"), (True, "lana")])
+def test_a_pinned_longest_file_stays_the_reference_until_realign(
+    tmp_path: Path, realign: bool, reference: str
+) -> None:
+    audio = bh.call(
+        latency=LATENCY,
+        ppm={"audra": 80.0},
+        steps={"audra": 0.2},
+        tail_sec={"audra": 1.0},
+        repeats=2,
+    )
+    project, result, _artifact = _align_pinned(
+        tmp_path, audio, pinned="audra", host=False, realign=realign
+    )
+
+    assert result.reference_track_id == reference
+    # Second 5 is before the pinned file's first step.
+    said = {c.track_id: c.source_to_timeline(5.0 + LATENCY[c.track_id]) for c in project.clips}
+    assert said["caleb"] == pytest.approx(said["audra"], abs=0.04)
+    assert said["lana"] == pytest.approx(said["audra"], abs=0.04)
 
 
 def test_a_stepping_run_writes_every_lane_latency_decision(tmp_path: Path) -> None:
