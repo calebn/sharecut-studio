@@ -89,11 +89,18 @@ export function ScriptHost({
   const noticeShown = useTranscriptStaleNotice();
   const pane = useRef<ScriptPaneHandle>(null);
   const hostEl = useRef<HTMLDivElement>(null);
+  const handFocusBack = useStableCallback(() => {
+    const word = hostEl.current?.querySelector<HTMLElement>(
+      "[data-header-yields] .sys-script-body [data-selected]",
+    );
+    if (word) word.focus();
+    else pane.current?.focusFind();
+  });
   const onUpdate = useStableCallback(() => {
     const row = hostEl.current?.querySelector(".sys-script-notice");
     const active = document.activeElement;
     if (!active || active === document.body || row?.contains(active)) {
-      pane.current?.focusFind();
+      handFocusBack();
     }
     runPointerCommand("render.refreshMix", { subject: "transcript" });
   });
@@ -316,7 +323,7 @@ export function ScriptHost({
                     }
                   : undefined
               }
-              returnFocus={() => pane.current?.focusFind()}
+              returnFocus={handFocusBack}
             />
           ) : null
         }

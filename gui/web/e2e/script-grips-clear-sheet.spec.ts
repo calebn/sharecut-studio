@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { inspectSelection, openPanel, openProject } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
@@ -115,26 +115,46 @@ test.describe("Script grips 320x640", () => {
     return word;
   }
 
-  test("closing Find at half puts focus on the Find button", async ({
+  async function expectWordClear(page: Page, word: Locator) {
+    const sheet = page.locator(".sys-inspector--phone");
+    await expect
+      .poll(async () => {
+        const sheetTop = (await sheet.boundingBox())!.y;
+        const box = (await word.boundingBox())!;
+        return sheetTop - (box.y + box.height + 20);
+      })
+      .toBeGreaterThanOrEqual(0);
+  }
+
+  test("closing Find at half lets the header give way again", async ({
     page,
   }) => {
-    await selectLastAtHalf(page);
-    await page.keyboard.press("ControlOrMeta+f");
-    await expect(page.locator(".sys-edit-find input").first()).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".sys-edit-find")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Find in transcript" }),
-    ).toBeFocused();
+    const word = await selectLastAtHalf(page);
+    for (let i = 0; i < 2; i += 1) {
+      await page.keyboard.press("ControlOrMeta+f");
+      await expect(page.locator(".sys-edit-find input").first()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".sys-script-header")).toBeHidden();
+      await expect(word).toBeFocused();
+      await expectWordClear(page, word);
+    }
   });
 
-  test("a status that arrives at half is shown", async ({ page }) => {
-    await selectLastAtHalf(page);
+  test("a status is shown at half, and the header gives way after it", async ({
+    page,
+  }) => {
+    const word = await selectLastAtHalf(page);
     await page.locator(".sys-script-notice").evaluate((el) => {
       el.append(document.createElement("button"));
       el.lastElementChild!.textContent = "Update";
     });
     await expect(page.getByRole("button", { name: "Update" })).toBeVisible();
+    await page.waitForTimeout(300);
+    await page
+      .locator(".sys-script-notice")
+      .evaluate((el) => el.lastElementChild!.remove());
+    await expect(page.locator(".sys-script-header")).toBeHidden();
+    await expectWordClear(page, word);
   });
 
   test("the dock Clear keeps focus on the word", async ({ page }) => {

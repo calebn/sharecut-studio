@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
 import { fitDrawnLaneHeight, useShortLaneRefit } from "./shortLaneFit";
 import { shortTouchFit } from "./timelineMetrics";
 
@@ -35,14 +36,14 @@ describe("useShortLaneRefit", () => {
 });
 
 describe("fitDrawnLaneHeight under a folded stacked Script", () => {
-  function mount(stageHeight: number) {
+  function mount(stageHeight: number, script = true, rootPx = 16) {
     document.body.innerHTML = `
       <div class="stage-frame" data-folded><div class="stage-frame-body">
         <div class="edit-workspace edit-workspace--stacked">
           <div class="edit-timeline-col"><div class="timeline-scroll">
             <div class="lane-row"></div><div class="lane-row"></div>
             <div class="plus-menu"></div></div></div>
-          <section class="edit-script"></section></div></div></div>`;
+          ${script ? '<section class="edit-script"></section>' : ""}</div></div></div>`;
     document.documentElement.setAttribute("data-frame-short", "");
     const column = document.querySelector<HTMLElement>(".edit-timeline-col")!;
     const stacked = document.querySelector(".edit-workspace")!;
@@ -60,7 +61,7 @@ describe("fitDrawnLaneHeight under a folded stacked Script", () => {
       {
         mode: "fixed",
         fixedPx: 72,
-        fit: shortTouchFit(16),
+        fit: shortTouchFit(rootPx),
         trackCount: 2,
         markerLaneHeightPx: 28,
       },
@@ -72,6 +73,16 @@ describe("fitDrawnLaneHeight under a folded stacked Script", () => {
   afterEach(() => {
     document.body.replaceChildren();
     document.documentElement.removeAttribute("data-frame-short");
+  });
+
+  it("counts the unmounted Script at its stylesheet minimum", () => {
+    const style = document.createElement("style");
+    style.textContent = ".edit-script { min-block-size: 80px }";
+    document.head.append(style);
+    mount(300, false, 24);
+    style.remove();
+    expect(useDawStore.getState().scriptYields).toBe(false);
+    expect(document.querySelector(".edit-script")).toBeNull();
   });
 
   it("ends the column at the lanes when that is what gives the Script a line", () => {
