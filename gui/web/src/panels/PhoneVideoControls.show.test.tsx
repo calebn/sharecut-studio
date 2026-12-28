@@ -205,6 +205,7 @@ describe("PhoneVideoControls playing the show", () => {
   it("shows every camera of a grid and names the lead", async () => {
     const { container, preview } = await openPreview(2);
     await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     expect(slotsOf(preview)).toHaveLength(1);
     expect(cropBoxOf(preview)).toBeNull();
 
@@ -339,7 +340,8 @@ describe("PhoneVideoControls playing the show", () => {
 
   it("does not render again while a shot plays on", async () => {
     const { preview } = await openPreview(2);
-    await waitFor(() => expect(videoOf(preview, "cam-b")).not.toBeNull());
+    await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     onRender.mockClear();
     playTo(2.5);
     playTo(3);
@@ -379,6 +381,7 @@ describe("PhoneVideoControls playing the show", () => {
   it("shows a picked camera whole with its crop box, and Show goes back", async () => {
     const { preview, user } = await openPreview(6);
     await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     await user.click(pick("Guest"));
     expect(cropBoxOf(preview)).not.toBeNull();
     expect(slotsOf(preview)).toEqual([]);
@@ -467,6 +470,7 @@ describe("PhoneVideoControls playing the show", () => {
       ),
     });
     await loaded(preview, "cam-a");
+    await loaded(preview, "cam-b");
     expect(stageAspect(preview)).toBeCloseTo(16 / 9);
     await user.click(press("Aspect 9:16"));
     expect(stageAspect(preview)).toBeCloseTo(9 / 16);
@@ -502,6 +506,7 @@ describe("PhoneVideoControls playing the show", () => {
         : Promise.resolve(videoManifest({ quick_fp: fp })),
     );
     const { container, preview } = await openPreview(6);
+    await loaded(preview, "cam-b");
     const [tile] = slotsOf(preview, "slate");
     if (!tile) throw new Error("A tile without a picture expected.");
     expect(tile).toHaveTextContent("Host");
@@ -550,6 +555,7 @@ describe("PhoneVideoControls playing the show", () => {
       cameras: CAMERAS.map((cam) => ({ ...cam, synced: false })),
       shots: [],
     });
+    await loaded(preview, "cam-a");
     expect(cropBoxOf(preview)).not.toBeNull();
     expect(slotsOf(preview)).toEqual([]);
     expect(preview.querySelectorAll("video")).toHaveLength(1);
