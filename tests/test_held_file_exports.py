@@ -178,14 +178,14 @@ async def test_one_taken_name_holds_the_whole_call(project: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_dry_run_the_host_and_off_never_wait(project: Path) -> None:
+async def test_a_dry_run_and_the_host_never_wait_but_an_agent_at_off_does(project: Path) -> None:
     await _transcripts(project, "md")
 
     assert (await _transcripts(project, "md", dry_run=True))["files"] == []
     mcp_server.export_transcript(str(project), formats=["md"])
-    _edit(project, lambda p: setattr(p.meta, "agent_review", "off"))
-    assert (await _transcripts(project, "md"))["files"][0]["written"]
     assert _pending(project) == []
+    _edit(project, lambda p: setattr(p.meta, "agent_review", "off"))
+    assert (await _transcripts(project, "md"))["status"] == "pending_host_approval"
 
 
 @pytest.mark.asyncio

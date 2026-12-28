@@ -198,15 +198,15 @@ async def test_one_taken_name_among_new_ones_holds_them_all(project: Path) -> No
     assert _file(project, "wav").name in lines[1] and lines[1].startswith("New: ")
 
 
-async def test_the_host_and_agent_review_off_replace_at_once(project: Path) -> None:
+async def test_an_export_over_a_file_waits_at_agent_review_off(project: Path) -> None:
     await _ok(project, "export_audio_tool")
     _review(project, "off")
     _file(project, "wav").write_bytes(b"hand made")
 
-    await _ok(project, "export_audio_tool")
+    assert (await _reply(project, "export_audio_tool"))["status"] == "pending_host_approval"
 
-    assert _file(project, "wav").read_bytes() != b"hand made"
-    assert not _pending(project)
+    assert _file(project, "wav").read_bytes() == b"hand made"
+    assert len(_pending(project)) == 1
 
 
 async def test_without_studio_the_item_stays(project: Path, monkeypatch) -> None:
@@ -492,13 +492,14 @@ async def test_an_assistants_own_formats_run_past_staged_extra_args(project: Pat
     assert victim.read_bytes() == b"keep me"
 
 
-async def test_agent_review_off_keeps_extra_args(project: Path) -> None:
+async def test_agent_review_off_refuses_extra_args(project: Path) -> None:
     victim, formats = _writes_outside(project)
     _review(project, "off")
 
-    await _ok(project, "export_audio_tool", formats=formats)
+    reply = await _call(project, "export_audio_tool", formats=formats)
 
-    assert victim.read_bytes() != b"keep me"
+    assert reply.is_error
+    assert victim.read_bytes() == b"keep me"
 
 
 @pytest.mark.parametrize("span", [{}, {**_SPAN, "name": "intro", "overwrite": True}])

@@ -135,25 +135,18 @@ async def test_an_agent_call_waits_and_approval_applies_it_once_without_a_histor
 
 
 @pytest.mark.asyncio
-async def test_with_agent_review_off_both_apply_at_once_with_the_same_reply_keys(
-    svc: DocumentSyncService,
-) -> None:
+async def test_with_agent_review_off_both_still_wait(svc: DocumentSyncService) -> None:
     path = Path(svc.ws.path)
     _edit(path, lambda p: setattr(p.meta, "agent_review", "off"))
     _approve_as(path, "sh_dana", "Dana")
-    steps = _steps(path)
+    before = _state(path)
 
     version = await _call(path, "set_active_review_version_tool", version_id="v2")
     cleared = await _call(path, "clear_review_approval_tool")
 
-    assert version == {"active_version_id": "v2"}
-    assert cleared["cleared"] == 1
-    assert set(cleared) == {
-        *LiveApprovalService.host_status(ProjectWorkspace.open(path)),
-        "cleared",
-    }
-    assert _state(path) == ("v2", [])
-    assert _steps(path) == steps
+    assert version["status"] == "pending_host_approval"
+    assert cleared["status"] == "pending_host_approval"
+    assert _state(path) == before
 
 
 @pytest.mark.asyncio

@@ -318,21 +318,15 @@ def test_the_held_label_leads_with_the_effect(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("tool", "gate", "args"), TOOLS)
-async def test_each_gate_tool_applies_at_once_at_off(
+async def test_each_gate_tool_waits_at_off(
     svc: DocumentSyncService, tool: str, gate: str, args: dict[str, Any]
 ) -> None:
     _set_review(svc, "off")
-    steps = len(load_project(Path(svc.ws.path)).history.entries)
+    before = _gate_data(svc, gate)
     reply = await _agent(svc, tool, **args)
-    assert reply["status"] in ("done", "waived")
-    assert reply["source"] == "agent"
-    data = _gate_data(svc, gate)
-    assert data is not None and data["source"] == "agent"
-    assert len(load_project(Path(svc.ws.path)).history.entries) == steps
-    rows = [
-        r for r in journal(DocumentSyncService.open(svc.ws.path)) if r["type"] == "StampReviewGate"
-    ]
-    assert [r["audit"]["actor_author"] for r in rows] == ["agent:claude-code"]
+    assert reply["status"] == "pending_host_approval"
+    assert _pending(svc) == reply["proposal_ids"]
+    assert _gate_data(svc, gate) == before
 
 
 @pytest.mark.asyncio

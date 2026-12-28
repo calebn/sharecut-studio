@@ -433,30 +433,23 @@ async def test_a_held_vocabulary_approval_times_out_cleanly_while_the_context_lo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool", sorted(_ARGS))
-async def test_each_context_tool_applies_at_once_at_off(
-    svc: DocumentSyncService, tool: str
-) -> None:
+async def test_each_context_tool_waits_at_off(svc: DocumentSyncService, tool: str) -> None:
     _set_review(svc, "off")
-    steps = len(svc.ws.project.history.entries)
-    seq0 = head_seq(svc)
+    before = _bytes(svc)
     reply = await _call(svc, tool, **_ARGS[tool])
-    assert "pending_host_approval" not in json.dumps(reply)
-    assert _pending(svc) == []
-    assert _bytes(svc) is not None
-    svc.ws.reload()
-    assert len(svc.ws.project.history.entries) == steps
-    (row,) = [r for r in journal(svc, seq0) if r["type"] in {t for t, _ in WRITERS}]
-    assert row["audit"]["actor_author"] == "agent:claude-code"
+    assert reply["status"] == "pending_host_approval"
+    assert _pending(svc) == reply["proposal_ids"]
+    assert _bytes(svc) == before
 
 
 @pytest.mark.asyncio
-async def test_a_removal_at_off_returns_the_removed_entry(svc: DocumentSyncService) -> None:
+async def test_a_removal_at_off_waits(svc: DocumentSyncService) -> None:
     _approve(svc, [await _hold_add(svc)])
     (entry,) = _entries(svc)
     _set_review(svc, "off")
     reply = await _call(svc, "remove_glossary_entry_tool", entry_id=entry["id"])
-    assert reply["removed"] is True
-    assert _entries(svc) == []
+    assert reply["status"] == "pending_host_approval"
+    assert _entries(svc) == [entry]
 
 
 @pytest.mark.asyncio
@@ -476,9 +469,10 @@ async def test_an_agent_count_is_stamped_agent_and_a_split_will_not_trust_it(
 
 
 @pytest.mark.asyncio
-async def test_an_agent_count_at_off_is_stamped_agent(svc: DocumentSyncService) -> None:
+async def test_an_agent_count_approved_at_off_is_stamped_agent(svc: DocumentSyncService) -> None:
     _set_review(svc, "off")
-    await _call(svc, "speaker_set_count_tool", expected_speaker_count=4)
+    reply = await _call(svc, "speaker_set_count_tool", expected_speaker_count=4)
+    _approve(svc, reply["proposal_ids"])
     assert "speaker_count_source: agent" in _sidecar(svc).read_text("utf-8")
 
 
@@ -514,7 +508,7 @@ def test_a_guest_cannot_write_the_context(command_type: str) -> None:
     for role in ("guest_viewer", "guest_commenter", "guest_editor"):
         assert verdict(role, command_type) is Verdict.REFUSE
     assert verdict("host_agent", command_type) is Verdict.HOLD
-    assert verdict("host_agent", command_type, agent_review="off") is Verdict.ALLOW
+    assert verdict("host_agent", command_type, agent_review="off") is Verdict.HOLD
 
 
 def test_the_held_labels_lead_with_the_effect() -> None:
