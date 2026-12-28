@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.engines import alignment_key, mute_regions, session_timeline
-from podcast_mcp.engines.dragged_clips import mark_emptied_lanes
+from podcast_mcp.engines.dragged_clips import mark_emptied_lanes, unpin_at_home
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (
     Clip,
@@ -1135,6 +1135,7 @@ def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> l
                     code="clip_move_needs_media",
                 )
             clip.track_id = tid
+            unpin_at_home(project, clip)
         clip.timeline_start = tl
     mark_emptied_lanes(project, touched)
     update_timeline_duration(project)

@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     ClipMuteRegion,
     EpisodeProject,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
@@ -128,6 +129,36 @@ def test_a_split_speakers_dragged_clip_does_not_speak_for_the_other(tmp_path: Pa
     archive_unplayed_words(project, [t.key for t in project.transcripts])
     assert _words(project, BEN) == ["yes", "um", "no"]
     assert _words(project, ANA) == ana_words
+
+
+def test_a_clip_that_comes_back_to_its_lane_is_as_before(tmp_path: Path) -> None:
+    project = _recording(tmp_path)
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+    recorded = project.model_copy(deep=True)
+    recorded.sources.append(SourceRecording(id="rec-1", path="raw/room.wav", duration_sec=SECONDS))
+    recorded.clips[0].source_id = "rec-1"
+    for lane in ("host", ANA):
+        move = {"clip_id": ANA, "track_id": lane, "timeline_start": 0.0}
+        move_clips(project, [move], defaults=DEFAULTS)
+        move_clips(recorded, [move], defaults=DEFAULTS)
+    # A take finds its clip by the name of the recording.
+    assert [c.source_id for c in (*project.clips, *recorded.clips)] == [None, "rec-1"]
+    _split(project)
+    assert _words(project, BEN) == ["yes", "um", "no", "maybe"]
+
+
+def test_an_earlier_cut_comes_back_after_its_clip_went_to_another_lane_and_back(show) -> None:
+    show.cut(10.0, 14.0)
+    project = show.sync.ws.project
+    entry = project.editorial.edit_log[-1]
+    [late] = [c for c in project.clips if c.track_id == "guest" and c.source_start == 14.0]
+    _drag(show, late.id, "host", 70.0)
+    _drag(show, late.id, "guest", 10.0)
+    show.send("RestoreAppliedEdit", {"ids": [entry.id]})
+    guest = [c for c in show.sync.ws.project.clips if c.track_id == "guest"]
+    places = sorted((c.source_start, c.source_end, c.timeline_start) for c in guest)
+    assert places == [(0.0, 10.0, 0.0), (10.0, 14.0, 10.0), (14.0, 30.0, 14.0)]
 
 
 def test_a_split_speaker_on_the_others_lane_keeps_the_words(tmp_path: Path) -> None:
