@@ -367,4 +367,30 @@ describe("program payloads", () => {
     });
     expect(validator("PinShot")(shiftedPreMerge)).toBe(true);
   });
+
+  it.each([
+    ["before", 20, { start: 20, end: 60, times_head_id: "h0" }],
+    ["after", 59.5, { start: 60, end: 61 }],
+  ])(
+    "keeps the longer part of a live switch, the one %s the trim, when the trim's new audio parts them",
+    (_part, startedAtSec, kept) => {
+      const payload = livePinPayloadAt(
+        {
+          kind: "camera",
+          pick: { cam: "camA", also: [] },
+          startedAtSec,
+          stretches: [
+            { fromSec: startedAtSec, headId: "h0" as HistoryEntryId },
+          ],
+          pendingFromSec: 60,
+        },
+        61,
+        {
+          headId: "h0" as HistoryEntryId,
+          rippleSteps: [{ kind: "insert", at: 10, duration: 80 }],
+        },
+      );
+      expect(payload).toEqual({ cam: "camA", ...kept });
+    },
+  );
 });

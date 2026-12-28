@@ -252,7 +252,10 @@ export function livePinPayloadAt(
         Math.max(movedPre.end, endSec),
       );
     }
-    return pinPayload(pick, splitSec, endSec);
+    // The trim put new audio between the two parts, and one pin can't cover both.
+    return pre && splitSec - startedAtSec > endSec - splitSec
+      ? pre
+      : pinPayload(pick, splitSec, endSec);
   }
   const postStarts = stretches.map((s) =>
     redoPendingRipplePoint(base.rippleSteps, s.fromSec),
