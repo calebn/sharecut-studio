@@ -55,6 +55,7 @@ from podcast_mcp.services.pipeline import (
     PipelineService,
     model_spec,
     reconcile_pending,
+    refuse_agent_export_job,
     run_bootstrap,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, CodedValueError
@@ -190,6 +191,10 @@ class JobManager(MixRebuild, StorageJobStarts):
         config: Mapping[str, Any] | None = None,
         origin: JobOrigin | None = None,
     ) -> Job:
+        if origin is not None and origin.held is None:
+            refuse_agent_export_job(
+                origin.author, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+            )
         return self._spawn(
             project_path,
             kind="pipeline",

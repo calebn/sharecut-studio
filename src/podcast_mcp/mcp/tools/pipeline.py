@@ -9,7 +9,8 @@ from podcast_mcp.export.part import check_part_target, parse_part_request
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import agent_is_held, must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import current_job_manager
 from podcast_mcp.services.pipeline import (
@@ -388,7 +389,7 @@ def cancel_export_tool(project_path: str) -> str:
     At agent review `required` (the default) an assistant is refused (`actor_not_permitted`); the host does this in Studio.
     """
     ws = ProjectWorkspace.open(project_path, adopt=False)
-    if agent_is_held(ws.project):
+    if must_ask(Effect.HOST_JOB):
         refuse_host_agent(
             "cancel_export_tool",
             "ask the host to use Cancel export in Studio; to stop an export you started, "
