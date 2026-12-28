@@ -1,0 +1,108 @@
+name: build-ffmpeg
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "contracts/ffmpeg-build.json"
+      - "scripts/build_ffmpeg.py"
+      - ".github/workflows/build-ffmpeg.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('build-ffmpeg-pr-{0}-{1}', github.event.pull_request.number, github.run_attempt)
+    || format('build-ffmpeg-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            slug: linux-x64
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            slug: macos-arm64
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            slug: macos-x64
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            slug: windows
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkgconf curl xz-utils
+      - name: Install macOS build prerequisites
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            brew install pkgconf
+          fi
+      - name: Install Windows MSYS2 MINGW64 build prerequisites
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bash = "C:\msys64\usr\bin\bash.exe"
+          & $bash -lc "pacman --noconfirm -Sy --needed make diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build, prove, and pack FFmpeg payload (Unix)
+        if: runner.os != 'Windows'
+        env:
+          SLUG: ${{ matrix.slug }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("contracts/ffmpeg-build.json"))["version"])')
+          OUT="${RUNNER_TEMP}/ffmpeg-build-${SLUG}"
+          ART="${RUNNER_TEMP}/ffmpeg-artifact-${SLUG}"
+          mkdir -p "${ART}"
+          ARCHIVE="${ART}/ffmpeg-${VERSION}-${SLUG}.tar.xz"
+          python3 scripts/build_ffmpeg.py \
+            --output "${OUT}" \
+            --pack "${ARCHIVE}" \
+            --target "${TARGET}" \
+            --jobs 4 | tee "${ART}/build-output.txt"
+          ls -lh "${ARCHIVE}"
+      - name: Build, prove, and pack FFmpeg payload (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SLUG: ${{ matrix.slug }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $version = python -c 'import json; print(json.load(open("contracts/ffmpeg-build.json"))["version"])'
+          $out = Join-Path $env:RUNNER_TEMP "ffmpeg-build-$env:SLUG"
+          $art = Join-Path $env:RUNNER_TEMP "ffmpeg-artifact-$env:SLUG"
+          New-Item -ItemType Directory -Force -Path $art | Out-Null
+          $archive = Join-Path $art "ffmpeg-$version-$env:SLUG.tar.xz"
+          $env:MSYSTEM = "MINGW64"
+          $env:PATH = "C:\msys64\mingw64\bin;C:\msys64\usr\bin;$env:PATH"
+          python scripts/build_ffmpeg.py `
+            --output $out `
+            --pack $archive `
+            --target $env:TARGET `
+            --jobs 4 | Tee-Object -FilePath (Join-Path $art "build-output.txt")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item $archive | Select-Object Name, Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-prebuilt-${{ matrix.slug }}
+          path: ${{ runner.temp }}/ffmpeg-artifact-${{ matrix.slug }}
+          retention-days: 7
+          if-no-files-found: error

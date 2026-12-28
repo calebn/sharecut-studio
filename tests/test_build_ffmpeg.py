@@ -114,6 +114,33 @@ def test_safe_extract_rejects_nonregular_members(tmp_path, kind):
     assert not (tmp_path / "unpacked/source/unsafe").exists()
 
 
+def test_safe_extract_only_skips_top_level_symlinks_but_rejects_symlinks_under_only(tmp_path):
+    builder = load_script("build_ffmpeg")
+    good = tmp_path / "good.tar"
+    with tarfile.open(good, "w") as handle:
+        for name, data in (("hb/COPYING", b"MIT"), ("hb/src/harfbuzz.cc", b"int f(){return 0;}")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            handle.addfile(info, io.BytesIO(data))
+        top_link = tarfile.TarInfo("hb/CLAUDE.md")
+        top_link.type = tarfile.SYMTYPE
+        top_link.linkname = "AGENTS.md"
+        handle.addfile(top_link)
+    builder.safe_extract(good, tmp_path / "unpacked", only=("src/",))
+    assert (tmp_path / "unpacked/hb/COPYING").read_bytes() == b"MIT"
+    assert (tmp_path / "unpacked/hb/src/harfbuzz.cc").is_file()
+    assert not (tmp_path / "unpacked/hb/CLAUDE.md").exists()
+
+    bad = tmp_path / "bad.tar"
+    with tarfile.open(bad, "w") as handle:
+        inner_link = tarfile.TarInfo("hb/src/evil")
+        inner_link.type = tarfile.SYMTYPE
+        inner_link.linkname = "../../outside"
+        handle.addfile(inner_link)
+    with pytest.raises(ValueError, match="unsafe"):
+        builder.safe_extract(bad, tmp_path / "unpacked-bad", only=("src/",))
+
+
 def test_static_recipe_requests_private_pkg_config_dependencies():
     builder = load_script("build_ffmpeg")
     assert "--pkg-config-flags=--static" in builder.ffmpeg_policy()["ffmpeg_configure"]

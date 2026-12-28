@@ -113,7 +113,7 @@ def _prepare_sources(directory: Path, *, download: bool) -> dict[str, Path]:
 
 
 def safe_extract(archive: Path, destination: Path, only: Sequence[str] = ()) -> None:
-    """Unpack *archive*, or its top files and what is under *only* in its one folder."""
+    """Unpack *archive*, or its top regular files and what is under *only* in its one folder."""
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
     with tarfile.open(archive) as handle:
@@ -121,7 +121,8 @@ def safe_extract(archive: Path, destination: Path, only: Sequence[str] = ()) -> 
             member
             for member in handle.getmembers()
             if not only
-            or "/" not in (inside := member.name.partition("/")[2])
+            or (inside := member.name.partition("/")[2]) == ""
+            or ("/" not in inside and member.isfile())
             or inside.startswith(tuple(only))
         ]
         if sum(member.size for member in members) > 1024 * 1024 * 1024:
