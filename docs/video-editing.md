@@ -1059,25 +1059,34 @@ first and saves everything at the end in one undo step (`AutoFrameShots`), so a 
 
 - A crop that someone sets pins its shot, and one found here does not, so the automatic cameras go on.
   That also tells the two apart: a pinned shot that has a crop for the shape keeps it, and any other is
-  looked at again on the next run. A shot that was pinned without a crop gets one, and keeps it from then
-  on; Undo or **Clear shot framing** lets it be looked at again.
+  looked at again on the next run. So a pinned shot with a crop counts as framed by hand, wherever the crop
+  is from. A shot that was pinned without a crop gets one, and keeps it from then on; Undo or
+  **Clear shot framing** lets it be looked at again.
+- An unpinned shot is up to the app again, its crop too: the next run can replace one that was set by hand.
+- A pin takes over the crops of the shot that showed its camera there for longest, also one from the playhead
+  or from a live switch, so pinning the camera that shows already does not move the picture
+  (`crops_there` in `edits/program_direct.py`). It never takes one from another camera.
 - A camera without a crop for the shape gets the middle of the ones found for its shots. So most shots
   need none of their own, and new shots, shots without a clear face and the other tiles of a grid look
-  at the place where the person mostly sits. A camera with a crop keeps it, and lends its zoom to its
-  shots.
+  at the place where the person mostly sits. Pinned shots count for it only where the camera has no others.
+  A camera with a crop keeps it, and lends its zoom to its shots.
 - A shot within 4% of the picture from its camera's crop uses that one, and one as near to the crop of
   the shot before it from the same camera takes the same crop, so the picture does not shift by a
   little from shot to shot. With a zoom, 4% of what then shows.
-- A shot without a clear face uses its camera's crop. One whose file can't be read stays as it is, and
-  the result names the camera. An original that is only in the bucket is refused before it looks.
+- A shot without a clear face uses its camera's crop. So does one whose file is missing, is broken or
+  ends too early, unless it has a crop from before, which it keeps: "The video of Bob can't
+  be read for 2 shots, so they use their camera's crop." An original that is only in the bucket is refused
+  before it looks.
 - The show can be edited meanwhile. Each crop names its shot, its camera and the crop it was found over,
-  and one that no longer fits is left out: "2 shots changed meanwhile, so they stay as they are."
+  and one that no longer fits is left out: "2 shots changed meanwhile, so they stay as they are." The
+  numbers are those of the show as it is once the crops are saved.
 - When the automatic cameras cut a part again, a new shot takes over the crops of the one that showed
   the same camera there (`write_plan` in `edits/program_direct.py`).
 
 Shots within 10 s of each other in a file are read in one go, only the keyframes, in stretches of up to a
-minute (`services/media/_shot_frames.py`). A shot with fewer than two gets three exact frames, as do
-most shots of a file with nothing but keyframes, where a read stops at 4 for each second. For a 2 hour show of 593 shots in 1080p files that took 2
+minute (`services/media/_shot_frames.py`). A shot with fewer than two gets three exact frames. So does
+every shot of a file with nothing but keyframes, such as ProRes: a read stops at 4 for each second, and
+after one that did, the file gets no more of them. For a 2 hour show of 593 shots in 1080p files that took 2
 minutes on 4 cores with a keyframe a second, and 4 with one every 8 seconds; five exact frames for each
 shot, one FFmpeg start each, take 15 and 26. Those times are without the face finder itself, which
 looks at up to five small pictures a shot.

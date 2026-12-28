@@ -315,7 +315,6 @@ if TYPE_CHECKING:
         video_export_request,
     )
     from podcast_mcp.services.media.video_frame_shots import (
-        AllShotsFramed,
         apply_auto_frame_shots,
         check_frame_all_shots,
         frame_all_shots,

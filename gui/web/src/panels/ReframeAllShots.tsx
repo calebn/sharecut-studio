@@ -83,7 +83,7 @@ export function ReframeAllShots({
         <span className="video-reframe-meta">
           {model.result
             ? `Last run: ${model.result}`
-            : "Each shot gets a crop that holds still. Shots you framed yourself stay as they are."}
+            : "Each shot gets a crop that holds still. Framing a shot yourself pins it, and pinned shots keep their crop."}
         </span>
       </div>
       {model.job ? (

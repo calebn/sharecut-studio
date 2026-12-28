@@ -262,7 +262,7 @@ async function auditReframeAndExportAt200Pct(
     }),
   ).toBeVisible();
 
-  const shotSelect = reframePanel.getByLabel("Shot");
+  const shotSelect = reframePanel.getByRole("combobox", { name: /^Shot/ });
   await expect(shotSelect).toBeVisible();
   const fontSelect = reframePanel.getByLabel(
     "Font for name titles and captions",

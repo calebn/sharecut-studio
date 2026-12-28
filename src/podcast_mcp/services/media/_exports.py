@@ -256,7 +256,7 @@ for _mod, _syms in (
     ),
     (
         "video_frame_shots",
-        "AllShotsFramed check_frame_all_shots frame_all_shots frame_all_shots_job apply_auto_frame_shots",
+        "check_frame_all_shots frame_all_shots frame_all_shots_job apply_auto_frame_shots",
     ),
     (
         "video_reframe",
