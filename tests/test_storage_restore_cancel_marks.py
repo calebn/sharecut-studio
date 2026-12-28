@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Collection, Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from podcast_mcp.services.media import (
     SourceRestoringError,
     restore_freed,
     restore_on_demand,
+    run_restore_job,
 )
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.workspace_paths import SourceReleasedError
@@ -131,3 +133,33 @@ def test_an_export_with_a_master_audio_file_keeps_a_host_cancel(
 
     assert _guest_play(fetch) is SourceReleasedError
     assert fetch.jobs_asked == 0 and not fetch.here
+
+
+def test_a_fetch_job_waiting_for_the_lock_stops_when_the_host_cancels_the_holder(
+    fetch: _Fetch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tries = 0
+    waiting = threading.Event()
+    real_lock = restore_on_demand.restore_lock
+
+    def lock(project: EpisodeProject, *, timeout: float = -1) -> AbstractContextManager[object]:
+        nonlocal tries
+        tries += 1
+        if tries >= 3:  # the holder's one try, then the waiter's second
+            waiting.set()
+        return real_lock(project, timeout=timeout)
+
+    monkeypatch.setattr(restore_on_demand, "restore_lock", lock)
+    fetch.hold()
+    holder = _Job(lambda check: restore_freed(_ws(fetch), cancel_check=check))
+    assert fetch.started.wait(30)
+    # A guest's listening request started the fetch job while the host's fetch held the lock.
+    waiter = _Job(lambda check: run_restore_job(_ws(fetch), check))
+    assert waiting.wait(30)
+    holder.stop.set()
+    fetch.go.set()
+
+    assert holder.end() == [CancelledProgress]
+    assert waiter.end() == [CancelledProgress]
+    assert fetch.downloads == 1 and not fetch.here
+    assert _guest_play(fetch) is SourceReleasedError
