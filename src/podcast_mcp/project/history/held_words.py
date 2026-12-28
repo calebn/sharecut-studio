@@ -69,6 +69,14 @@ def held_changed() -> CodedValueError:
     )
 
 
+def newer_here() -> CodedValueError:
+    return CodedValueError(
+        "This was changed after the suggestion was made, and approving it would lose the "
+        "newer version. Reject it, or ask again.",
+        code=HELD_CHANGED,
+    )
+
+
 def names_words(kind: str, payload: Mapping[str, Any]) -> bool:
     """Whether *payload* names words; without them it means all that a rule finds then."""
     return without_word_places(payload) != payload or any(payload.get(n) for n in _LISTS[kind])

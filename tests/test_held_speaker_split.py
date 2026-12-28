@@ -389,3 +389,16 @@ async def test_stored_split_refreshes_grace_and_survives_interleaved_cleanup(
     result = _approve(svc, held["proposal_ids"])
     assert (result["approved_ids"], result["held"]) == (held["proposal_ids"], [])
     assert len(_lanes(svc)) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_track_that_was_named_since_is_not_split_over_its_name(
+    svc: DocumentSyncService,
+) -> None:
+    held = await _call(svc, TOOL, **APPLY)
+    host(svc, "SetTrackMeta", track_id="host", label="Anna-Lee", speaker="Anna-Lee")
+    result = _approve(svc, held["proposal_ids"])
+    assert result["approved_ids"] == []
+    assert result["held"][0]["code"] == "held_times_changed"
+    svc.ws.reload()
+    assert svc.ws.project.track_by_id("host").label == "Anna-Lee"
