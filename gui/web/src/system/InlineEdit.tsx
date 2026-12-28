@@ -11,6 +11,9 @@ import { BUSY_REASON } from "../ui/disabledReason";
 
 export type InlineEditEnd = "enter" | "escape" | "blur";
 
+const CHANGED_ELSEWHERE =
+  "This changed elsewhere. Press Enter to save your draft.";
+
 type EditActions = {
   save: () => void;
   cancel: (onDiscard?: () => void) => void;
@@ -26,6 +29,7 @@ function EditActionSlot({
 type Props = {
   /** Accessible name; the field shows no visible label. */
   label: string;
+  /** The saved text. When it changes while someone types, the draft stays with a note and a way back to the saved text. */
   value: string;
   /** Called with a text that differs from `value`, on Enter and on blur. A parent that ignores it sees the same text sent again on the next end. Returning `false` refuses the text and the field shows `value` again. */
   onCommit: (value: string) => void | false;
@@ -45,7 +49,6 @@ type Props = {
   maxLength?: number;
   readOnly?: boolean;
   className?: string;
-  draftConflict?: { hint: string; discardLabel: string };
   /** Keep the draft open while focus moves between the field and its actions. */
   group?: {
     wrapper: { className?: string; "data-field"?: string };
@@ -67,7 +70,6 @@ export function InlineEdit({
   maxLength,
   readOnly = false,
   className,
-  draftConflict,
   group,
 }: Props) {
   const lastSent = useRef<string | null>(null);
@@ -84,7 +86,7 @@ export function InlineEdit({
     if (draft === null || next === value) {
       setText(value);
       if (draft !== null) setDraft(null);
-    } else if (!conflict) {
+    } else if (value !== lastSent.current) {
       setDraft("conflict");
     }
     lastSent.current = null;
@@ -117,10 +119,7 @@ export function InlineEdit({
   }, [commitOnUnmount]);
   const change = (next: string) => {
     ended.current = false;
-    if (draftConflict) {
-      const edited = normalize(next);
-      setDraft(edited === value ? null : (draft ?? "edited"));
-    }
+    setDraft(normalize(next) === value ? null : (draft ?? "edited"));
     setText(next);
   };
   const discard = () => {
@@ -193,12 +192,14 @@ export function InlineEdit({
   ) : (
     <input {...shared} onChange={(event) => change(event.target.value)} />
   );
-  const content = draftConflict ? (
+  const content = (
     <>
       {editor}
-      <p id={conflictId} className="sys-inline-edit-conflict" role="status">
-        {conflict ? draftConflict.hint : null}
-      </p>
+      {draft === null ? null : (
+        <p id={conflictId} className="sys-inline-edit-conflict" role="status">
+          {conflict ? CHANGED_ELSEWHERE : null}
+        </p>
+      )}
       {conflict && (
         <Button
           disabledReason={readOnly ? BUSY_REASON : undefined}
@@ -207,12 +208,10 @@ export function InlineEdit({
             field.current?.focus();
           }}
         >
-          {draftConflict.discardLabel}
+          Use saved text
         </Button>
       )}
     </>
-  ) : (
-    editor
   );
   if (!group) return content;
   return (

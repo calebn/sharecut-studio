@@ -45,6 +45,7 @@ import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { useDeliverFiles } from "./useDeliverFiles";
 import { useGuestExport } from "./useGuestExport";
+import { useTypingHold } from "./useTypingHold";
 
 type Props = { loadFailure?: LoadFailure | null };
 
@@ -122,12 +123,14 @@ export function GuestDeliver({ loadFailure }: Props) {
       return;
     patchDeliverDraft(projectPath, () => ({ page: seed }));
   }, [projectPath, state, draft.page, seedKey, seed]);
+  const { typing, handlers: typingHandlers } = useTypingHold(page.key);
   useEffect(() => {
-    if (!projectPath || draft.pending > 0 || state !== "ready") return;
+    if (!projectPath || draft.pending > 0 || typing || state !== "ready")
+      return;
     if (!sameChapters(page.chapters, chaptersOf(docChapters ?? []))) {
       patchDeliverDraft(projectPath, (d) => ({ epoch: d.epoch + 1 }));
     }
-  }, [projectPath, page.chapters, docChapters, draft.pending, state]);
+  }, [projectPath, page.chapters, docChapters, draft.pending, typing, state]);
 
   const exportAllowed = files.guestRender === true;
   const exportOff = files.guestRender === false;
@@ -341,7 +344,7 @@ export function GuestDeliver({ loadFailure }: Props) {
       scrollRef={scrollRef}
     >
       {state === "ready" && projectPath ? (
-        <div className="stage-host-deliver">
+        <div className="stage-host-deliver" {...typingHandlers}>
           <DeliverStageBody
             key={`${projectPath}|${page.key}`}
             projectPath={projectPath}

@@ -270,6 +270,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "the track header is draggable except on its controls so the column can reorder it by HTML drag; Shift with Up or Down asks the host to do the same by key; it is not a timeline target",
   "system/SuggestionWaveform.tsx":
     "a suggestion's edge handles move a control inside one Decision card, not a timeline target; they preview the range and the card saves on decision",
+  "stage/hosts/useTypingHold.ts":
+    "waits for the end of the press that leaves a text field, moves nothing",
   "stages/deliver/ClipTrimWave.tsx":
     "a clip's In and Out handles move a control inside one Deliver clip card, not a timeline target; a drag snaps to words and edits the clip's range",
   "stages/deliver/DeliverStage.tsx":

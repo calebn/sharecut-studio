@@ -326,7 +326,10 @@ findings tagged by platform, and the state of the feed file. Fictional show and
 episode fixtures (`feedFixture.ts`) cover preview, in-place editing, a drifted
 pin with Undo, missing values, first-run show setup and show picking, checks,
 stale, writing and failed feed files, the XML view, an agent pin and 360px. Deliver mounts it on the host page and the Editor's Deliver (the spec makes it the Show notes and feed bench).
-Its in-place edit is `System/InlineEdit`, shared with the chapter title.
+Its in-place edit is `System/InlineEdit`, shared with the chapter, clip and session
+names. A draft stays when the saved text changes elsewhere: the field says so, Enter saves
+the draft and **Use saved text** drops it. Deliver mounts its chapter and clip lists again
+to show an edit from elsewhere, so it waits until the field in use is left.
 
 ### Shell chrome
 

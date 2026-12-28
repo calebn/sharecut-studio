@@ -819,8 +819,76 @@ describe("Deliver host edits still being made when the page goes away", () => {
   });
 });
 
-describe("Deliver host time text typed but not yet entered", () => {
+describe("Deliver host text typed but not yet entered", () => {
   const renamed = { chapters: [{ time: 0, title: "Opening" }, MIDDLE] };
+
+  it("keeps a chapter title being typed when the document changes under it", async () => {
+    seedDeliverView("chapters");
+    render(<DeliverStage />);
+    const title = screen.getByRole("textbox", { name: "Title of Middle" });
+    await userEvent.type(title, " two");
+    setProject(projectAt("h2", renamed));
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Middle two");
+    expect(wire.post).not.toHaveBeenCalled();
+    server.held = { ...server.held, ...renamed };
+    await userEvent.keyboard("!{Tab}");
+    await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
+    expect(sent()[0]).toEqual([
+      "UpdateChapter",
+      { old_time: 120, old_title: "Middle", time: 120, title: "Middle two!" },
+    ]);
+    act(() => (document.activeElement as HTMLElement).blur());
+    await screen.findByRole("textbox", { name: "Title of Opening" });
+    screen.getByRole("textbox", { name: "Title of Middle two!" });
+  });
+
+  it.each([
+    ["mouse", "[MouseLeft]"],
+    ["finger", "[TouchA]"],
+  ])(
+    "does the press of a %s that leaves a field after someone else's change",
+    async (_n, keys) => {
+      seedDeliverView("chapters");
+      render(<DeliverStage />);
+      await userEvent.click(
+        screen.getByRole("textbox", { name: "Title of Middle" }),
+      );
+      setProject(projectAt("h2", renamed));
+      server.held = { ...server.held, ...renamed };
+      await userEvent.pointer({
+        keys,
+        target: screen.getByRole("button", { name: "Remove Middle" }),
+      });
+      await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
+      expect(sent()[0]).toEqual([
+        "DeleteChapter",
+        { time: 120, title: "Middle" },
+      ]);
+      await screen.findByRole("textbox", { name: "Title of Opening" });
+    },
+  );
+
+  it("shows later changes after a refused edit mounted the page again", async () => {
+    seedDeliverView("chapters");
+    render(<DeliverStage />);
+    wire.post.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      failure: new ApiError("taken", "chapter_time_taken", 409),
+    });
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Title of Middle" }),
+      " two{Enter}",
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Title of Middle" }),
+      ).toHaveValue("Middle"),
+    );
+    setProject(projectAt("h3", renamed));
+    await screen.findByRole("textbox", { name: "Title of Opening" });
+  });
 
   it("sends a chapter time once when the document changes under it", async () => {
     seedDeliverView("chapters");
@@ -829,8 +897,9 @@ describe("Deliver host time text typed but not yet entered", () => {
       screen.getByRole("spinbutton", { name: "Time of Middle" }),
     );
     await userEvent.keyboard("2:30");
-    expect(wire.post).not.toHaveBeenCalled();
     setProject(projectAt("h2", renamed));
+    expect(wire.post).not.toHaveBeenCalled();
+    await userEvent.tab();
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     expect(sent()[0]).toEqual([
       "UpdateChapter",
@@ -858,8 +927,9 @@ describe("Deliver host time text typed but not yet entered", () => {
       await userEvent.keyboard(
         `{Control>}a{/Control}0:${edge === "In" ? "12" : "42"}`,
       );
-      expect(wire.post).not.toHaveBeenCalled();
       setProject(projectAt("h2", renamed));
+      expect(wire.post).not.toHaveBeenCalled();
+      await userEvent.tab();
       await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
       expect(sent()[0]?.[0]).toBe("UpdateSocialClip");
       expect(JSON.stringify(sent()[0])).toContain(`"start":${start}`);
