@@ -167,6 +167,7 @@ export function usePipelineJob(
       options.onStatusJobs?.(statusJobs(st));
       // Before the unchanged-chrome return: a failed job need not be the primary.
       useDawStore.getState().noteItemRuns(statusJobs(st));
+      useDawStore.getState().noteVideoExports(statusJobs(st));
       options.setVideoJob?.(pickJob(st, isVideoJob));
       options.setDebleedJob?.(pickJob(st, isDebleedJob));
       const count =
@@ -193,6 +194,7 @@ export function usePipelineJob(
     if (isVideoJob(job)) options.setVideoJob?.(job);
     if (isDebleedJob(job)) options.setDebleedJob?.(job);
     useDawStore.getState().noteItemRuns([job]);
+    useDawStore.getState().noteVideoExports([job]);
     if (
       activityJob == null ||
       activityJob.id === job.id ||

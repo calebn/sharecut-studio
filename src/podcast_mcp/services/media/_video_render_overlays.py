@@ -17,6 +17,7 @@ from podcast_mcp.models.video import FrameBox, Overlay, VideoStreamInfo, crop_fo
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._see_through import picture_is_see_through
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
+from podcast_mcp.services.media.storage_restore import empty_claim
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_head_tail
@@ -67,12 +68,10 @@ def resolve_overlay_media(
             code="missing_media",
         )
     media_path = _resolve_contained_path(ws_root, src.path, label=f"overlay {ov.id}")
-    if not media_path.is_file():
-        if (
-            src.storage is not None
-            and src.storage.remote is not None
-            and src.storage.remote.released
-        ):
+    remote = None if src.storage is None else src.storage.remote
+    freed = remote is not None and remote.released
+    if not media_path.is_file() or (freed and empty_claim(media_path)):
+        if freed:
             raise CodedValueError(
                 f"The original of {src.label or media_path.name} is only in your bucket. "
                 "Get originals back in Storage.",

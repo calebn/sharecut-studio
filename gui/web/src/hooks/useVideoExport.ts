@@ -3,6 +3,7 @@ import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   JobCancelledError,
+  parseFinishedVideoExport,
   type SocialVideoClipRenderResponse,
   type SocialVideoClipsRenderResponse,
   type VideoExportReadinessResponse,
@@ -120,7 +121,7 @@ function mergeSnapshot(
   const same = prev?.projectPath === targetPath;
   return {
     projectPath: targetPath,
-    visible: patch.visible ?? (same && prev ? prev.visible : true),
+    visible: patch.visible ?? (same && prev ? prev.visible : false),
     readiness:
       patch.readiness !== undefined
         ? patch.readiness
@@ -342,6 +343,19 @@ export function useVideoExport(
     applyReadinessSuccess,
     projectPath,
   ]);
+
+  // Also what an earlier visit to the tab, the page before a reload or an assistant exported.
+  const finished = useDawStore((state) => state.finishedVideoExport);
+  useEffect(() => {
+    if (!active || finished?.project_path !== projectPath) return;
+    let made: ReturnType<typeof parseFinishedVideoExport>;
+    try {
+      made = parseFinishedVideoExport(finished.result);
+    } catch {
+      return; // another version of ShareCut made it
+    }
+    setSnapshot((prev) => mergeSnapshot(prev, projectPath, made));
+  }, [active, finished, projectPath]);
 
   const updateDraft = useCallback(
     (patch: Partial<VideoExportDraft>) => {

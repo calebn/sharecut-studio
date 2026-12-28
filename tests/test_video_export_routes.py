@@ -97,6 +97,7 @@ _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
             "preset_id": "social_vertical",
         },
     ),
+    ("POST", "/api/video/export/social-clips/render", {"preset_id": "social_vertical"}),
 )
 
 
@@ -551,7 +552,7 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
         assert pinned.status_code == 403, (method, url)
         assert pinned.headers["X-Sharecut-Error-Code"] == "project_path_not_allowed"
 
-    # Evil Origin / Host / X-Sharecut-Relayed blocked across all 4 routes.
+    # Evil Origin / Host / X-Sharecut-Relayed blocked across all routes.
     for method, url, payload in _ALL_ROUTE_SPECS:
         evil_origin = client.request(
             method, url, json=payload, headers={"Origin": "https://evil.example"}
@@ -774,6 +775,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "failed": [{"clip_id": "c2", "title": "Dog", "reason": "It is gone."}],
         "cancelled": False,
         "warnings": ['"Dog" wasn\'t exported: It is gone.'],
+        "notice": 'Exported 1 of 2 clips. "Dog" wasn\'t exported. The Export tab says why.',
     }
     assert (captured_all[0].preset_id, captured_all[0].write_sidecar) == ("social_square", False)
     assert captured_all[0].burn_captions and captured_all[0].highlight_active_word

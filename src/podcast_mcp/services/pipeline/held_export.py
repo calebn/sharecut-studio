@@ -15,6 +15,7 @@ from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.held_exports import (
     CLIP_GONE,
     NAMES_CHANGED,
+    NO_CLIP_APPROVED,
     USES_NOW,
     missing_clips,
     names_line,
@@ -131,7 +132,10 @@ def _outputs(
             [],
         )
     if command_type == "ExportVideo":
-        return _nameable(_video_files(project, payload), [])
+        files = _video_files(project, payload)
+        if not files:
+            raise CodedValueError(NO_CLIP_APPROVED, code="social_clip_not_found")
+        return _nameable(files, [])
     if command_type == "ExportPart":
         name = payload["name"]
         export_cfg = held_run_defaults(payload).get("export", {})

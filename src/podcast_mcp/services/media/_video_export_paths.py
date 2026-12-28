@@ -13,6 +13,7 @@ from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
 from podcast_mcp.models import EpisodeProject, SourceRecording
 from podcast_mcp.models.video import Aspect, Camera, FrameBox, crop_for
 from podcast_mcp.services.media._video_file_check import file_quick_fp
+from podcast_mcp.services.media.storage_restore import empty_claim
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -98,12 +99,13 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
     path = Path(source.path)
     if storage is None or storage.mode != "reference" or not path.is_absolute():
         resolved = _resolve_contained_path(ws_root, source.path, label=label)
+        freed = storage is not None and storage.remote is not None and storage.remote.released
         try:
-            if resolved.is_file():
+            if resolved.is_file() and not (freed and empty_claim(resolved)):
                 return resolved
         except OSError as exc:
             raise _invalid(f"The file of {label} can't be read.", "missing_media") from exc
-        if storage is not None and storage.remote is not None and storage.remote.released:
+        if freed:
             raise _invalid(
                 f"The original of {label} is only in your bucket. Get originals back in Storage, "
                 "or run: podcast storage restore-local PROJECT",

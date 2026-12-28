@@ -121,8 +121,8 @@ class CameraFiles:
         if not self.in_bucket:
             return None
         return (
-            f"The show was edited while its export started, and files of "
-            f"{listed(self.in_bucket.values())} are only in your bucket. Export it again."
+            f"Files of {listed(self.in_bucket.values())} are only in your bucket. Export again to "
+            "fetch them. If that fails, check the bucket in Storage."
         )
 
 

@@ -5,6 +5,9 @@ import { END_BEFORE_START, noTimeReason, timeFieldText } from "./timeField";
 /** Matches backend `_CLIP_ID_RE = re.compile(r"\\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\\Z")`. */
 const CLIP_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
+/** Names that Windows keeps for devices, as ``is_device_name`` in export/names.py has them. */
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 const UNTITLED_CLIP = "Untitled clip";
 const DEFAULT_SOCIAL_DURATION_SEC = 30;
 const MIN_RANGE_STEP_SEC = 0.1;
@@ -86,12 +89,12 @@ export function extractSocialClipOptions(
     if (seen.has(option.id)) continue;
     seen.add(option.id);
     // A Mac or Windows disk takes "Hook.mp4" and "hook.mp4" for one file.
-    const wanted = clipFileStem(option.label).toLowerCase();
-    const name =
-      wanted === "" || names.has(wanted)
-        ? `${option.id} ${option.label}`
-        : option.label;
-    names.add(wanted);
+    const fileKey = (name: string) => clipFileStem(name).toLowerCase();
+    const withId = `${option.id} ${option.label}`;
+    let name = option.label;
+    for (let next = 1; !fileKey(name) || names.has(fileKey(name)); next += 1)
+      name = next === 1 ? withId : `${next} ${withId}`;
+    names.add(fileKey(name));
     deduped.push({ ...option, name });
   }
   return deduped;
@@ -99,13 +102,14 @@ export function extractSocialClipOptions(
 
 /** The file name, without its ending, that a clip called *name* gets. Empty when it has none. */
 export function clipFileStem(name: string): string {
-  return name
+  const stem = name
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
     .replace(/[^A-Za-z0-9_-]+/g, "-")
     .replace(/^[-_]+/, "")
     .slice(0, 80)
     .replace(/-+$/, "");
+  return DEVICE_NAME.test(stem) ? `${stem}_file` : stem;
 }
 
 /** Why the episode's file can't have this name, or null. An empty one takes the usual name. */

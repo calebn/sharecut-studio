@@ -125,6 +125,12 @@ describe("videoExportDraft", () => {
       `-_ ${"long ".repeat(30)}`,
       "  Two\nlines ",
       "",
+      "c10 Tea",
+      "Tea",
+      "tea",
+      "Con",
+      "nul.",
+      "con_file",
     ];
     const options = extractSocialClipOptions(
       titles.map((title_suggestion, n) =>
@@ -145,6 +151,12 @@ describe("videoExportDraft", () => {
       `${"long-".repeat(15)}long`,
       "Two-lines",
       "c7-Untitled-clip",
+      "c10-Tea",
+      "Tea",
+      "2-c10-tea",
+      "Con_file",
+      "nul_file",
+      "c13-con_file",
     ]);
   });
 

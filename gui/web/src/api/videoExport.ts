@@ -47,6 +47,8 @@ export type SocialVideoClipRenderResponse = {
 export type SocialVideoClipsRenderResponse = {
   /** What happened: "Exported 7 of 9 clips." */
   readonly summary: string;
+  /** The summary with the clips that weren't exported, for one line. */
+  readonly notice: string;
   readonly cancelled: boolean;
   readonly clips: readonly {
     readonly video_relpath: string;
@@ -353,6 +355,7 @@ export function parseSocialClipsRenderResponse(
   if (
     !isRecord(body) ||
     typeof body.summary !== "string" ||
+    typeof body.notice !== "string" ||
     typeof body.cancelled !== "boolean" ||
     !Array.isArray(body.clips) ||
     !body.clips.every(
@@ -367,6 +370,28 @@ export function parseSocialClipsRenderResponse(
     throw new Error("Invalid social video clips render payload.");
   }
   return body as unknown as SocialVideoClipsRenderResponse;
+}
+
+type FinishedVideoExport =
+  | { readonly lastRender: VideoExportRenderResponse }
+  | {
+      readonly lastSocialRender: SocialVideoClipRenderResponse | null;
+      readonly lastAllClips: SocialVideoClipsRenderResponse | null;
+    };
+
+/** The result of a finished export's job, whoever started it. */
+export function parseFinishedVideoExport(body: unknown): FinishedVideoExport {
+  if (isRecord(body) && "clips" in body)
+    return {
+      lastAllClips: parseSocialClipsRenderResponse(body),
+      lastSocialRender: null,
+    };
+  if (isRecord(body) && "clip_id" in body)
+    return {
+      lastAllClips: null,
+      lastSocialRender: parseSocialClipRenderResponse(body),
+    };
+  return { lastRender: parseVideoRenderResponse(body) };
 }
 
 function validateSocialClipArgs(options: {

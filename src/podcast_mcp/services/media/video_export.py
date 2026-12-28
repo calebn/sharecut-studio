@@ -19,8 +19,10 @@ from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_handoff as _vh
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.export.names import is_device_name
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_clip_range import range_in_episode
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
 from podcast_mcp.services.media._video_export_notes import black_warning, pieces_warning
 from podcast_mcp.services.media._video_export_paths import (
@@ -479,19 +481,14 @@ def plan_project_social_clip(
     project, preset = _require_video(ws), _resolve_preset(preset_id)
     if not isinstance(clip_id, str) or not _CLIP_ID_RE.fullmatch(clip_id):
         raise _invalid(f"Invalid social clip_id: {clip_id!r}")
+    if is_device_name(clip_id):
+        raise _invalid(
+            f'Windows can\'t use "{clip_id}" as a file name. Choose another name for the clip.'
+        )
     nums = (start_sec, end_sec)
     if any(isinstance(v, bool) or not isinstance(v, int | float) for v in nums):
         raise _invalid("Clip start_sec and end_sec must be finite numbers.")
-    s0, s1, dur_ep = float(start_sec), float(end_sec), _episode_duration_sec(project)
-    bad_win = (
-        not (math.isfinite(s0) and math.isfinite(s1))
-        or s0 < 0.0
-        or s1 <= s0
-        or dur_ep <= 0.0
-        or s1 > dur_ep + 1e-6
-    )
-    if bad_win:
-        raise _invalid(f"Clip range [{s0}, {s1}) is outside episode duration {dur_ep}.")
+    s0, s1 = range_in_episode(float(start_sec), float(end_sec), _episode_duration_sec(project))
     p = _resolve_probe(probe)
     enc = _resolve_encoder_ladder(p, preset, allow_hevc_hardware=allow_hevc_hardware)[0]
     fps, cdur = _program_fps(project, preset), s1 - s0

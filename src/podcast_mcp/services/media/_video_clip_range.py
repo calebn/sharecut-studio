@@ -6,6 +6,7 @@ when other sound plays there now, nobody asked for that.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -13,9 +14,38 @@ from typing import Any
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.timebase import clock_label
 
 _SAME_SEC = 1e-3
+#: People read and type tenths, so a clip up to the end of the episode can be that much past it.
+_SHOWN_STEP_SEC = 0.1
 _Piece = tuple[str, str | None, float, float, float]
+
+
+def _bad_range(message: str) -> CodedValueError:
+    return CodedValueError(message, code="invalid_arguments")
+
+
+def range_in_episode(start: float, end: float, episode_sec: float) -> tuple[float, float]:
+    """The range of a clip, which ends with the episode at the latest, or why it is none."""
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0.0:
+        raise _bad_range("The clip needs a start and an end inside the episode.")
+    if end <= start:
+        raise _bad_range("The clip's end has to be after its start.")
+    if episode_sec <= 0.0:
+        raise _bad_range("The episode is empty, so there is no clip to export.")
+    long = clock_label(episode_sec)
+    if start >= episode_sec:
+        raise _bad_range(
+            f"The clip starts after the end of the episode, which is {long} long. "
+            "Set an earlier start and end, then export again."
+        )
+    if end > episode_sec + _SHOWN_STEP_SEC:
+        raise _bad_range(
+            f"The clip ends at {clock_label(end)}, but the episode is only {long} long. "
+            "Set an earlier end, then export again."
+        )
+    return start, min(end, episode_sec)
 
 
 def _saved(project: EpisodeProject, clip_id: str) -> SocialClipCandidate | None:

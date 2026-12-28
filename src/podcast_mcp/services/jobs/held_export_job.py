@@ -18,6 +18,7 @@ from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.jobs.held_run_job import settle_approval
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import (
+    SocialClipsRenderResult,
     VideoExportRequest,
     check_video_export,
     held_video_export,
@@ -61,11 +62,11 @@ def render_video(
         ws, request, cancel_check=lambda: job.cancel_requested, replaceable=replaceable
     )
     result = dict(done.to_dict())
-    if request.all_clips is None:
+    if not isinstance(done, SocialClipsRenderResult):
         return "Video exported", result
     with job._lock:
         job.message = None  # the last clip's
-    return result["summary"], result
+    return done.notice, {**result, "notice": done.notice}
 
 
 def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:

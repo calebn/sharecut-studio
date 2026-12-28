@@ -520,6 +520,7 @@ export type {
 export {
   exportVideoHandoff,
   fetchVideoExportReadiness,
+  parseFinishedVideoExport,
   parseSocialClipRenderResponse,
   parseSocialClipsRenderResponse,
   parseVideoRenderResponse,

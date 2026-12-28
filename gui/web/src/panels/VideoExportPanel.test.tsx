@@ -28,6 +28,7 @@ import {
   videoHandoffResult,
 } from "../test/videoExportFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { HistoryEntryId } from "../types/project";
 import {
   renderVideoExport,
@@ -806,6 +807,55 @@ describe("VideoExportPanel", () => {
     ).toHaveTextContent("Warning: libopenh264 made the whole file.");
 
     await expectNoA11yViolations(container);
+  });
+
+  it("shows what the last export made when the tab opens again, and what one made meanwhile", async () => {
+    setHostProject();
+    const finished = (id: string, result: object) =>
+      pipelineJobSnapshot({
+        id,
+        kind: "video_export",
+        project_path: PROJECT_PATH,
+        status: "ok",
+        result: { ...result },
+      });
+    const note = (...jobs: PipelineJobSnapshot[]) =>
+      act(() => useDawStore.getState().noteVideoExports(jobs));
+    const reason = '"Tea" wasn\'t exported: First sync Ann in Cameras.';
+    const all = finished(
+      "v1",
+      socialVideoClipsRenderResult({
+        summary: "Exported 2 of 3 clips.",
+        warnings: [reason],
+      }),
+    );
+    note(all);
+    const open = () =>
+      render(
+        <ModelsContext value={models(true)}>
+          <VideoExportPanel />
+        </ModelsContext>,
+      );
+    const first = open();
+    expect(await screen.findByText(/^Exported 2 of 3 clips\./)).toBeVisible();
+    expect(screen.getByText(`Warning: ${reason}`)).toBeVisible();
+    first.unmount();
+    open();
+    expect(await screen.findByText(`Warning: ${reason}`)).toBeVisible();
+
+    note(finished("v2", socialVideoClipRenderResult()), all);
+    expect(await screen.findByText(/^Exported clip-1\.mp4/)).toBeVisible();
+    expect(screen.queryByText(`Warning: ${reason}`)).toBeNull();
+
+    note(finished("v3", videoExportRenderResult()));
+    expect(
+      await screen.findByText(/^Exported youtube_1080p\.mp4/),
+    ).toBeVisible();
+    expect(screen.getByText(/^Exported clip-1\.mp4/)).toBeVisible();
+
+    // Another version of ShareCut made it.
+    note(finished("v4", { clips: "?" }));
+    expect(screen.getByText(/^Exported youtube_1080p\.mp4/)).toBeVisible();
   });
 
   it("shows a running render with its progress, cancels it and holds a second one", async () => {

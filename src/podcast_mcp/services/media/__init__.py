@@ -8,10 +8,7 @@ if TYPE_CHECKING:
         plan_camera_import,
     )
     from podcast_mcp.services.media._video_ingest_folder import plan_vendor_video_folder
-    from podcast_mcp.services.media._video_piece_cache import (
-        clear_pieces,
-        piece_storage,
-    )
+    from podcast_mcp.services.media._video_piece_cache import clear_pieces, piece_storage
     from podcast_mcp.services.media.bounce import (
         BounceRequest,
         BounceService,
@@ -298,6 +295,7 @@ if TYPE_CHECKING:
         project_preview_sources,
         resolve_preview_source,
     )
+    from podcast_mcp.services.media.video_clips_export import SocialClipsRenderResult
     from podcast_mcp.services.media.video_export import (
         check_video_export_readiness,
         export_video_handoff,
@@ -488,6 +486,7 @@ __all__ = [
     "SocialClipRenderOptions",
     "SocialClipRenderResult",
     "SocialClipRequest",
+    "SocialClipsRenderResult",
     "SourceRestoringError",
     "SpeakerPlanService",
     "SpeakerService",

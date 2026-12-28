@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
 import type {
   PipelineJobSnapshot,
   PipelineStatusResponse,
@@ -168,6 +169,28 @@ describe("usePipelineJob", () => {
       expect(setActivityJob).not.toHaveBeenCalledWith(video);
     },
   );
+
+  it("keeps the last video export that made something, also behind a later job", async () => {
+    const project_path = "/ep/episode.sharecut";
+    useDawStore.setState({
+      projectPath: project_path,
+      finishedVideoExport: null,
+    });
+    const ended = { kind: "video_export", status: "ok", result: {} } as const;
+    const made = job({ ...ended, id: "v2", project_path });
+    const jobs = [
+      job({ id: "s1", kind: "video_sync", project_path }),
+      job({ ...ended, id: "v4", project_path, status: "error", result: null }),
+      job({ ...ended, id: "v3", project_path: "/other/episode.sharecut" }),
+      made,
+      job({ ...ended, id: "v1", project_path }),
+    ];
+    loadPipelineStatus.mockResolvedValue({ running: true, job: jobs[0], jobs });
+    renderHook(() => usePipelineJob(null, vi.fn()));
+    await waitFor(() =>
+      expect(useDawStore.getState().finishedVideoExport).toBe(made),
+    );
+  });
 
   it.each([
     ["a primary agent job", agent()],

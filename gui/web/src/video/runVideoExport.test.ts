@@ -101,6 +101,17 @@ it("says how many clips are exported, with the way to all of them", async () => 
   });
 });
 
+it("names the clips that weren't exported", async () => {
+  const notice =
+    'Exported 2 of 3 clips. "Tea" wasn\'t exported. The Export tab says why.';
+  const result = socialVideoClipsRenderResult({ notice });
+  vi.mocked(followJobToOk).mockResolvedValue({ ...job, status: "ok", result });
+  await renderVideoSocialClips(ALL_CLIPS);
+  expect(useDawStore.getState().jobFeedback.get("v1")).toMatchObject({
+    outcome: { copy: notice },
+  });
+});
+
 it("says how many clips a cancel left done, not that it came too late", async () => {
   const result = socialVideoClipsRenderResult({
     summary: "Export cancelled. 2 of 9 clips are done.",
