@@ -6,12 +6,72 @@ from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
-from podcast_mcp.models import Clip, EpisodeProject, Track
+from podcast_mcp.engines.split_lanes import split_for_track, split_lane_ids
+from podcast_mcp.models import Clip, EpisodeProject, Track, Transcript
 
 
 def is_primary_track_clip(project: EpisodeProject, track_id: str, clip: Clip) -> bool:
     """Whether ``clip`` reads ``track_id``'s primary recording (``source_id`` None or equivalent)."""
     return None in project.equivalent_source_ids(track_id, clip.source_id)
+
+
+def is_pad(clip: Clip) -> bool:
+    """Whether ``clip`` is room tone that was laid into a gap, which nobody recorded."""
+    return clip.source_id is not None and clip.source_id.startswith(PAD_SOURCE_PREFIXES)
+
+
+def reads_itself(
+    project: EpisodeProject, track_id: str, source_id: str | None, *, among: Collection[str]
+) -> bool:
+    """Whether a lane has its own words for a recording that another lane made too.
+
+    It does when it was given the same file and is not one of ``among``, the lanes of a split. An
+    older version also transcribed a dragged clip a second time, for the lane it sits on.
+    """
+    if any(t.track_id == track_id and t.source_id == source_id for t in project.transcripts):
+        return True
+    return track_id not in among and None in project.equivalent_source_ids(track_id, source_id)
+
+
+class RecordingTranscripts:
+    """The transcripts with a clip's words: its lane's, and those of the lane it was dragged from.
+
+    Built for one state of the project. Each recording on a lane is looked up once.
+    """
+
+    def __init__(self, project: EpisodeProject) -> None:
+        self._project = project
+        self._found: dict[tuple[str, str | None], list[Transcript]] = {}
+        self._names: dict[int, frozenset[str | None]] = {}
+
+    def of(self, clip: Clip) -> list[Transcript]:
+        return [] if is_pad(clip) else self.of_recording(clip.track_id, clip.source_id)
+
+    def of_recording(self, track_id: str, source_id: str | None) -> list[Transcript]:
+        key = track_id, source_id
+        if (found := self._found.get(key)) is None:
+            own = self._project.transcript_for_source(track_id, source_id)
+            found = [] if own is None else [own]
+            if source_id is not None and not source_id.startswith(PAD_SOURCE_PREFIXES):
+                found += [
+                    tr for tr in self._project.transcripts if self._left(tr, track_id, source_id)
+                ]
+            self._found[key] = found
+        return found
+
+    def _left(self, transcript: Transcript, track_id: str, source_id: str) -> bool:
+        """Whether a clip of the transcript's recording was dragged from its lane to this one."""
+        if transcript.track_id == track_id:
+            return False
+        if (names := self._names.get(id(transcript))) is None:
+            names = self._names[id(transcript)] = self._project.equivalent_source_ids(
+                transcript.track_id, transcript.source_id
+            )
+        if source_id not in names:
+            return False
+        split = split_for_track(self._project, transcript.track_id)
+        lanes = split_lane_ids(split) if split is not None else ()
+        return not reads_itself(self._project, track_id, source_id, among=lanes)
 
 
 def mark_emptied_lanes(project: EpisodeProject, touched: Collection[str]) -> None:
@@ -31,8 +91,7 @@ def recorded_on(project: EpisodeProject, track: Track, clip: Clip) -> Track:
     It is ``track`` when nobody else's is de-bled, or when two tracks share that file, as after a
     split by speaker, because the clip doesn't say whose it was.
     """
-    source_id = clip.source_id
-    if source_id is None or source_id.startswith(PAD_SOURCE_PREFIXES):
+    if clip.source_id is None or is_pad(clip):
         return track
     others = [t for t in project.tracks if t.id != track.id and t.media is not None]
     if not any(other.debleed for other in others) or is_primary_track_clip(project, track.id, clip):
@@ -51,9 +110,7 @@ def carried_debleed(
     if not any(other.debleed for other in project.tracks if other.id != track.id):
         return {}
     by_source = {
-        clip.source_id: clip
-        for clip in clips
-        if clip.source_id is not None and not clip.source_id.startswith(PAD_SOURCE_PREFIXES)
+        clip.source_id: clip for clip in clips if clip.source_id is not None and not is_pad(clip)
     }
     owners = {
         owner.id: owner for owner in (recorded_on(project, track, c) for c in by_source.values())
