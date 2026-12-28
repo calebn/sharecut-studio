@@ -169,7 +169,7 @@ describe("shownStatus", () => {
     expect(RECOVERY_LABEL[shownStatus(listener, NOW)]).toBe("Incomplete");
   });
 
-  it("never reads Received while a take is stored, held or missing", () => {
+  it("never reads Received while a take is stored, held or missing", async () => {
     const takes = fc.uniqueArray(fc.nat(3), { maxLength: 3 });
     const items = fc.array(
       fc.record({
@@ -186,7 +186,7 @@ describe("shownStatus", () => {
       }),
       { maxLength: 4 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         takes,
         takes,

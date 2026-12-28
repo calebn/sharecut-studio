@@ -90,10 +90,10 @@ const CLOSE =
   /You can close this tab|Everything on this device|everything it holds/;
 
 describe("surfaceOf says a tab can close only on evidence", () => {
-  it("has a waiting or saved row for every local file first", () => {
+  it("has a waiting or saved row for every local file first", async () => {
     let claimed = 0;
     let savedCaveat = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...PHASES),
         fc.boolean(),
