@@ -29,7 +29,9 @@ from podcast_mcp.engines.play_audit import (
     stem_is_fresh,
 )
 from podcast_mcp.engines.room_tone import (
+    PREVIEW_POOL_WAIT_SEC,
     record_room_tone_pool,
+    require_room_tone_pools,
     room_tone_bed_digest,
     room_tone_pool_digest,
 )
@@ -57,6 +59,7 @@ from podcast_mcp.util.parallel import (
 from podcast_mcp.util.process import run
 from podcast_mcp.util.project_state import (
     RENDER_LOCK_TIMEOUT_SEC,
+    render_lock,
     snapshot_project,
 )
 from podcast_mcp.util.tracks import stem_path, tracks_with_audio
@@ -66,7 +69,7 @@ from podcast_mcp.util.workspace_paths import SourceReleasedError
 from .play_cache import _with_workspace
 from .play_compose import _PlayCompose
 from .play_headroom import _PlayHeadroom
-from .play_support import PlayResult
+from .play_support import PendingPreviewAudio, PlayResult
 
 log = logging.getLogger(__name__)
 
@@ -170,6 +173,29 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             end_sec=span.end_sec,
             tier=f"pending_{kind}",
         )
+
+    @_with_workspace
+    def prepare_pending_preview(
+        self,
+        edit_id: str,
+        *,
+        mode: str = "suggested",
+        pad_sec: float = DEFAULT_PAD_SEC,
+    ) -> PendingPreviewAudio:
+        """Wait briefly for room-tone pools, read cache or lock-render, and compute the span."""
+        # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
+        # so a pool still being measured is waited for, briefly (#4874).
+        require_room_tone_pools(self.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
+        # A preview already rendered (by the warm) is a file read: it waits for no render,
+        # approve or other holder of the lock.
+        audio = self.pending_preview_cached_wav(edit_id, mode=mode, pad_sec=pad_sec)
+        if audio is None:
+            with render_lock(self.project), self.ws.transaction():
+                audio = self.play_pending_preview(
+                    edit_id, mode=mode, pad_sec=pad_sec, dry_run=True
+                ).wav_path
+        span = self.pending_preview_span(edit_id, audio, mode=mode, pad_sec=pad_sec)
+        return PendingPreviewAudio(wav_path=audio, span=span)
 
     @_with_workspace
     def pending_preview_cached_wav(
