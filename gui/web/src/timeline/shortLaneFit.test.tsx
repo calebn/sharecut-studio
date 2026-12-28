@@ -75,11 +75,23 @@ describe("fitDrawnLaneHeight under a folded stacked Script", () => {
     document.documentElement.removeAttribute("data-frame-short");
   });
 
+  it.each([
+    ["keeps the Script at 175% text", 28, false],
+    ["hides the Script at 200% text", 32, true],
+  ])("%s when large text leaves nothing to shrink", (_name, rootPx, yields) => {
+    document.documentElement.style.fontSize = `${rootPx}px`;
+    mount(300, true, rootPx);
+    document.documentElement.style.fontSize = "";
+    expect(useDawStore.getState().scriptYields).toBe(yields);
+  });
+
   it("counts the unmounted Script at its stylesheet minimum", () => {
     const style = document.createElement("style");
     style.textContent = ".edit-script { min-block-size: 80px }";
     document.head.append(style);
-    mount(300, false, 24);
+    document.documentElement.style.fontSize = "32px";
+    mount(300, false, 32);
+    document.documentElement.style.fontSize = "";
     style.remove();
     expect(useDawStore.getState().scriptYields).toBe(false);
     expect(document.querySelector(".edit-script")).toBeNull();
