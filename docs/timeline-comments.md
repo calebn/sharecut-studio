@@ -267,7 +267,7 @@ A pinned Viewer or Commenter link and a paused link play an older cut of the epi
 seconds are not the live ones once the host has edited. `edits/comment_versions.py` moves comments
 between the two cuts by the audio they are about:
 
-- **What such a guest posts** (`GuestPost.heard`, over HTTP and guest MCP) is anchored to the
+- **What such a guest posts** (`PostOrigin.heard`, over HTTP and guest MCP) is anchored to the
   recordings their version plays at that second, so the host sees it on the same words. Times typed
   in the text (`3:05`) and in replies mean their version too. Audio the host has cut since gives
   `audio_removed` at the seam, and Undo or Restore brings the comment back with the audio. A track
@@ -276,6 +276,13 @@ between the two cuts by the audio they are about:
 - **What such a guest reads** (the review bootstrap, `daw/project`, `daw/document/state`, live
   document events and the answer to their own post) is every live comment at the second where their
   version plays its audio. The answer changes only times, never what is stored.
+- **What is sent after the link was paused or resumed.** Pause saves the step of History that its
+  timeline is of (`head` in the snapshot), and the paused page gets that step as `history.head_id`,
+  also in live events, however far the host has edited on. So a comment or reply that was begun while
+  the link was paused, and is sent after Resume or in a later pause, still names its step and goes to
+  the words that the guest heard; so does one that was begun before the pause. A comment without a
+  step, or on a link that an earlier version paused, has the seconds of the version the link plays
+  when it arrives.
 - A passage that plays twice keeps the play the comment was on when both cuts play it as often. A
   comment in a pause or on a passage recorded again keeps its distance to the nearest audio both play,
   and an episode without clips keeps its seconds.

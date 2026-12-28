@@ -80,7 +80,7 @@ def share_add_comment(
             "timeline_spans": timeline_spans,
             "edit_decision_id": edit_decision_id,
             "track_ids": track_ids,
-            "times_head_id": times_head_id,
+            "times_head_id": guest_scope.step_read_at(frozen_snap, times_head_id),
         },
         trusted_context=TrustedCommandContext(
             comment_id=stored_id,
@@ -110,7 +110,8 @@ def share_add_reply(
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
     who = guest_display_name(author)
-    heard = guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
+    frozen_snap = _sp.snapshot_for_share(row, ws)
+    heard = guest_scope.heard_view(frozen_snap)
     posted = submit_guest_comment_command(
         ws,
         row,
@@ -119,7 +120,7 @@ def share_add_reply(
             "comment_id": comment_id,
             "body": body,
             "author": who,
-            "times_head_id": times_head_id,
+            "times_head_id": guest_scope.step_read_at(frozen_snap, times_head_id),
         },
         trusted_context=TrustedCommandContext(
             reply_id=stored_id,

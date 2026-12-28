@@ -133,6 +133,7 @@ def _frozen_project_view(
                 "can_redo": status.can_redo,
                 "entries": [],
                 "groups": [],
+                **frozen.get("head", {}),
             }
             owners = ws.history().step_owners(ws.project)
     dumped["comments"] = frozen_comments_for_share(row, ws, frozen)

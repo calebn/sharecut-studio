@@ -69,6 +69,17 @@ def heard_view(snapshot: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     return None if snapshot is None else snapshot["view"]
 
 
+def step_read_at(snapshot: Mapping[str, Any] | None, times_head_id: str | None) -> str | None:
+    """The step of History a guest read their times at; None for the seconds of *snapshot*.
+
+    A page can still hold times from before its link was paused, or from an earlier pause.
+    """
+    if snapshot is None:
+        return times_head_id
+    taken_at = snapshot.get("head", {}).get("head_id")
+    return None if taken_at in (None, times_head_id) else times_head_id
+
+
 def guest_comments_for_view(
     project: EpisodeProject, heard: Mapping[str, Any] | None = None
 ) -> list[dict[str, Any]]:

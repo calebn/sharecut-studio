@@ -10,7 +10,7 @@ import shutil
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired
 from uuid import uuid4
 
 from filelock import Timeout
@@ -86,6 +86,13 @@ class SharePauseAudioError(CodedValueError):
     """Pause refused because the link's audio could not be frozen (HTTP 409)."""
 
     code = "share_pause_audio_unavailable"
+
+
+class PausedTimeline(TimelineSnapshot):
+    """What a paused link shows. One paused by an earlier version has no ``head``."""
+
+    #: The step of History it is of: a comment on it can be sent after the link was resumed.
+    head: NotRequired[Mapping[str, str]]
 
 
 def is_share_paused(row: Mapping[str, Any]) -> bool:
@@ -265,7 +272,11 @@ def capture_paused_snapshot(
         dumped, _ = dump_projection_locked(
             ws, projection=ViewProjection.FULL.value, audience="guest"
         )
-        snapshot = build_timeline_snapshot(dumped, ws.project)
+        history = ws.project.history
+        snapshot: PausedTimeline = {
+            **build_timeline_snapshot(dumped, ws.project),
+            "head": {"head_id": history.head_id(), "edit_head_id": history.edit_head_id()},
+        }
         review_version_id = effective_review_version_id(ws.project, row)
         proxy_manifest = _snapshot_proxy_manifest(ws, staging)
         has_premix = _snapshot_premix_audio(ws, staging)

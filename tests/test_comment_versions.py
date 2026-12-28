@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from aligned_share_world import AlignedShareWorld, build_aligned_share_world
@@ -110,6 +112,104 @@ def test_a_resumed_link_shows_the_comment_at_the_live_second(world) -> None:
     posted = _post(world, "live", 30.0)
     _pause(world, paused=False)
     assert _seen(world, "live", posted["id"])["timeline_start"] == pytest.approx(20.0, abs=1e-3)
+
+
+def _step(world: AlignedShareWorld) -> str:
+    """The step of History that the live link's page has for the times it shows."""
+    [head] = {
+        _project(world, "live", "shell")["history"]["head_id"],
+        world.client.get(_api(world, "live", "daw/document/state?phase=shell")).json()["project"][
+            "history"
+        ]["head_id"],
+    }
+    return head
+
+
+def _cut_while_paused(world: AlignedShareWorld) -> str:
+    _pause(world)
+    _cut_ten_to_twenty(world)
+    return _step(world)
+
+
+def _resumed(world: AlignedShareWorld) -> str:
+    read_at = _cut_while_paused(world)
+    _pause(world, paused=False)
+    assert _step(world) != read_at
+    return read_at
+
+
+def _paused_again(world: AlignedShareWorld) -> str:
+    read_at = _resumed(world)
+    _pause(world)
+    return read_at
+
+
+def _paused_after_the_cut(world: AlignedShareWorld) -> str:
+    read_at = _step(world)
+    _cut_ten_to_twenty(world)
+    _pause(world)
+    return read_at
+
+
+_SENT_LATE = pytest.mark.parametrize(
+    "begun", [_cut_while_paused, _resumed, _paused_again, _paused_after_the_cut]
+)
+
+
+@_SENT_LATE
+def test_a_comment_sent_after_a_pause_or_resume_is_on_the_words_it_was_begun_on(
+    world, begun
+) -> None:
+    read_at = begun(world)
+    late = _post(world, "live", 30.0, body="see 0:40", times_head_id=read_at)
+    gone = _post(world, "live", 15.0, times_head_id=read_at)
+
+    stored = _stored(world, late["id"])
+    assert (stored.timeline_start, stored.audio_removed) == (pytest.approx(20.0, abs=2e-3), False)
+    assert [m.timeline_sec for m in stored.time_mentions] == pytest.approx([30.0], abs=2e-3)
+    cut = _stored(world, gone["id"])
+    assert (cut.timeline_start, cut.audio_removed) == (pytest.approx(10.0, abs=2e-3), True)
+
+
+@_SENT_LATE
+def test_a_time_in_a_reply_means_the_show_that_the_reply_was_begun_in(world, begun) -> None:
+    posted = _post(world, "live", 5.0)
+    read_at = begun(world)
+    reply = world.client.post(
+        _api(world, "live", f"comments/{posted['id']}/replies"),
+        json={"body": "or 0:50", "author": "Ana", "times_head_id": read_at},
+    )
+    assert reply.status_code == 200, reply.text
+    [mention] = _stored(world, posted["id"]).time_mentions
+    assert mention.timeline_sec == pytest.approx(40.0, abs=2e-3)
+
+
+def test_a_paused_page_keeps_its_step_when_the_host_goes_on_editing(world) -> None:
+    before = _step(world)
+    _pause(world)
+    with world.client.websocket_connect(_api(world, "live", "daw/ws")) as ws:
+        first = _until(ws, _is_document)
+        _cut_ten_to_twenty(world)
+        posted = _post(world, "live", 30.0)
+        later = _until(
+            ws,
+            lambda frame: any(
+                c["id"] == posted["id"] for c in (frame.get("snapshot") or {}).get("comments", [])
+            ),
+        )
+    assert first["snapshot"]["project"]["history"]["head_id"] == before
+    assert later["snapshot"]["history"]["head_id"] == before
+
+
+def test_a_link_paused_by_an_earlier_version_still_takes_comments_at_its_seconds(world) -> None:
+    _pause(world)
+    [saved] = world.path.parent.glob("artifacts/review/paused/*/timeline.json")
+    snapshot = json.loads(saved.read_text())
+    del snapshot["head"]
+    saved.write_text(json.dumps(snapshot))
+    _cut_ten_to_twenty(world)
+    posted = _post(world, "live", 30.0, times_head_id=_step(world))
+    assert _stored(world, posted["id"]).timeline_start == pytest.approx(20.0, abs=2e-3)
 
 
 def test_a_range_across_a_later_cut_covers_what_is_left(world) -> None:
