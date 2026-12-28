@@ -623,7 +623,10 @@ describe("Record stage", () => {
   });
 
   it.each([
-    ["succeeds", "ShareCut won't accept any more audio from Ava."],
+    [
+      "succeeds",
+      "ShareCut won't accept any more audio from Ava in this recording session.",
+    ],
     [
       "fails",
       "Removed Ava, but couldn't confirm that their recordings were stopped.",
@@ -2222,7 +2225,7 @@ describe("Record stage", () => {
         screen.getByRole("button", { name: "Stop adding" }),
       );
       const said = await screen.findByText(
-        "ShareCut won't accept any more audio from Noor.",
+        "ShareCut won't accept any more audio from Noor in this recording session.",
       );
       expect(said).toBeVisible();
       await waitFor(() => expect(said).toHaveFocus());

@@ -405,7 +405,9 @@ export const RemovedPersonConfirm: Story = {
 
 export const RemovedPersonRefused: Story = {
   args: refusable("refused"),
-  play: says("ShareCut won't accept any more audio from Noor."),
+  play: says(
+    "ShareCut won't accept any more audio from Noor in this recording session.",
+  ),
 };
 
 export const StorageNotConfirmed: Story = {

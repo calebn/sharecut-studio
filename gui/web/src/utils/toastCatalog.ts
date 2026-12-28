@@ -411,7 +411,7 @@ export const TOAST_COPY = {
   "record.recoveryLinkRevoked": (name: string) =>
     `Recovery link revoked for ${name}.`,
   "record.stopAddingAudioDone": (name: string) =>
-    `ShareCut won't accept any more audio from ${name}.`,
+    `ShareCut won't accept any more audio from ${name} in this recording session.`,
   "record.stopAddingAudioFailed": (name: string) =>
     `Couldn't confirm that recordings from ${name} were stopped. Try again.`,
   "record.removeUnconfirmed": (name: string) =>

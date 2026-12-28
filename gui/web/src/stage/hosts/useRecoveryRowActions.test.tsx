@@ -39,7 +39,7 @@ describe("stopping a removed guest's audio", () => {
     expect(refuseRemovedAudio).toHaveBeenCalledWith("/p", "s1", "p_dara");
     expect(refresh).toHaveBeenCalledOnce();
     expect(announced).toHaveBeenCalledWith(
-      "ShareCut won't accept any more audio from Dara.",
+      "ShareCut won't accept any more audio from Dara in this recording session.",
       { toast: false },
     );
     expect(setBusyKey.mock.calls).toEqual([["s1:p_dara"], [null]]);
