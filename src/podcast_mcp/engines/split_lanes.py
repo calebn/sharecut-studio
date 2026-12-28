@@ -215,6 +215,67 @@ def word_owner(project: EpisodeProject, split: SpeakerSplit) -> Callable[[float]
     return lane_at
 
 
+def clip_speaker(project: EpisodeProject, split: SpeakerSplit) -> Callable[[Clip], str | None]:
+    """Names the lane that has most of the words a clip of the split recording plays, if any.
+
+    Words that several lanes play say little about whose clip it is. Without others it is the
+    lane that is silent where the clip is.
+    """
+    return frozen(
+        ("split_clip_speaker", id(project), split.id),
+        lambda: _clip_speaker(project, split),
+        keep=project,
+    )
+
+
+def _clip_speaker(project: EpisodeProject, split: SpeakerSplit) -> Callable[[Clip], str | None]:
+    owner = word_owner(project, split)
+    turns = [
+        (t.start_s, t.end_s, owner((t.start_s + t.end_s) / 2), len(_turn_owners(split, t)) > 1)
+        for t in split.turns
+    ]
+    starts = [turn[0] for turn in turns]
+    lanes = {track.id for track in project.tracks}
+    owned = owned_spans(split)
+    known: dict[int, tuple[Clip, str | None]] = {}
+
+    def speaker(clip: Clip) -> str | None:
+        if (found := known.get(id(clip))) is None:
+            found = known[id(clip)] = (clip, most_words(clip))
+        return found[1]
+
+    def most_words(clip: Clip) -> str | None:
+        alone: dict[str, float] = {}
+        together: dict[str, float] = {}
+        whole = [(clip.source_start, clip.source_end)]
+        for lo, hi in subtract_intervals(whole, _silences(clip)):
+            first = max(0, bisect_right(starts, lo) - 1)
+            for start, end, lane, several in turns[first : bisect_right(starts, hi)]:
+                heard = min(end, hi) - max(start, lo)
+                if lane in lanes and heard > 0:
+                    talks = together if several else alone
+                    talks[lane] = talks.get(lane, 0.0) + heard
+        if alone or not together:
+            return max(alone, key=alone.__getitem__, default=None)
+        heard_spans = subtract_intervals(whole, _silences(clip))
+
+        def unlike(lane: str) -> tuple[float, float]:
+            theirs = intersect_intervals(owned[lane], whole)
+            apart = subtract_intervals(heard_spans, theirs) + subtract_intervals(
+                theirs, heard_spans
+            )
+            return round(_length(apart), 1), -together.get(lane, 0.0)
+
+        theirs_too = [
+            lane
+            for lane in split.lanes
+            if lane in lanes and intersect_intervals(owned[lane], heard_spans)
+        ]
+        return min(theirs_too, key=unlike, default=None)
+
+    return speaker
+
+
 def covers(spans: Sequence[Span], at: float) -> bool:
     return any(start <= at < end for start, end in spans)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from podcast_mcp.engines.split_lanes import clip_speaker, split_for_track
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -25,9 +26,12 @@ def origin_resolver(project: EpisodeProject) -> ClipOrigin:
     Each distinct source and each track's media is resolved once, so a pass over every
     clip pays one path resolution per recording, not one per clip and track. The
     resolver reads the project as it is when called; build a new one after a mutation.
+
+    The lanes of a speaker split share a file. There it is the lane of who talks in the clip.
     """
     by_source: dict[str, str | None] = {}
     track_media: dict[str, Path] = {}
+    speakers: dict[str, Callable[[Clip], str | None]] = {}
 
     def media_of(track_id: str, stored: str) -> Path:
         if track_id not in track_media:
@@ -57,7 +61,13 @@ def origin_resolver(project: EpisodeProject) -> ClipOrigin:
     def origin(clip: Clip) -> str:
         if clip.source_id is None:
             return clip.track_id
-        return origin_of_source(clip, clip.source_id) or clip.track_id
+        first = origin_of_source(clip, clip.source_id)
+        if first is None:  # a take, a pickup, room tone or a saved segment
+            return clip.track_id
+        if first not in speakers:
+            split = split_for_track(project, first)
+            speakers[first] = clip_speaker(project, split) if split else lambda _clip: None
+        return speakers[first](clip) or first
 
     return origin
 
