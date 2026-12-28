@@ -7,7 +7,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { horizontalStop } from "../ui/Tabs";
+import { horizontalStop } from "../ui/horizontalStop";
 
 const CONTROL = "button:not(:disabled), a[href]";
 const NOT_OF_THE_BAR =

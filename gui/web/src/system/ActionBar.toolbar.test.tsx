@@ -52,7 +52,12 @@ describe.each<Form>(["floating", "dock"])("%s Action bar toolbar", (form) => {
     const user = userEvent.setup();
     const view = render(<Scene form={form} />, {
       wrapper: ({ children }) => (
-        <div onKeyDown={(event) => outsideKeys.push(event.key)}>{children}</div>
+        <div
+          role="presentation"
+          onKeyDown={(event) => outsideKeys.push(event.key)}
+        >
+          {children}
+        </div>
       ),
     });
     button("before").focus();
