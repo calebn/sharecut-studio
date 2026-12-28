@@ -34,6 +34,7 @@ import { savedCameraCrops } from "../video/videoReframeMath";
 import { CameraFollowsField } from "./CameraFollowsField";
 import { CameraNameField } from "./CameraNameField";
 import { CameraWideToggle } from "./CameraWideToggle";
+import { FindMissingFiles } from "./FindMissingFiles";
 import { ImportFollowsRow } from "./ImportFollowsRow";
 import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
@@ -135,9 +136,6 @@ function VideoIngestPanelView({
   );
   const newPerson = !addTo && model.importDraft.newPerson;
   const hasSearchRoots = model.searchRootsText.trim().length > 0;
-  const missing = model.cameras
-    .flatMap((camera) => camera.media)
-    .filter((media) => media.file_state === "missing").length;
   const scanDisabledReason = model.busy
     ? BUSY_REASON
     : !model.folderPathText.trim()
@@ -264,25 +262,7 @@ function VideoIngestPanelView({
               }
             />
           </div>
-          {missing > 1 ? (
-            <div className="video-ingest-row">
-              <span className="video-ingest-meta">
-                {`${missing} camera files aren't where they were.`}
-              </span>
-              <Button
-                disabledReason={
-                  model.busy
-                    ? BUSY_REASON
-                    : !hasSearchRoots
-                      ? "Choose the folder or drive that has the files."
-                      : undefined
-                }
-                onClick={() => void model.findMissing()}
-              >
-                Find all missing files
-              </Button>
-            </div>
-          ) : null}
+          <FindMissingFiles model={model} />
           <ul className="video-ingest-list">
             {model.cameras.map((cam) => {
               const title = cameraName(cam, model.cameras);

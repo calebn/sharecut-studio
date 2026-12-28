@@ -504,7 +504,7 @@ video's sound makes the track (below).
 
 `podcast video camera` lists, checks, imports, renames, lines up, relinks and removes cameras from the
 command line, by the same rules (`cli/video_camera.py`), and `video_cameras_tool` gives an assistant
-the list and the check. Adding, moving or removing media stays with the host.
+the list, the check and the renaming. Adding, moving or removing media stays with the host.
 
 ### A new person from a camera file
 

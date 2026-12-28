@@ -3,16 +3,10 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.media._video_import_plan import (
-        CameraImportPlan,
-        plan_camera_import,
-    )
+    from podcast_mcp.services.media._video_import_plan import CameraImportPlan, plan_camera_import
     from podcast_mcp.services.media._video_ingest_folder import plan_vendor_video_folder
     from podcast_mcp.services.media._video_piece_cache import clear_pieces, piece_storage
-    from podcast_mcp.services.media.bounce import (
-        BounceRequest,
-        BounceService,
-    )
+    from podcast_mcp.services.media.bounce import BounceRequest, BounceService
     from podcast_mcp.services.media.bucket_setup import (
         ABORT_MPU_DAYS,
         EXPIRE_REC_UPLOADS_RULE_ID,
@@ -191,15 +185,9 @@ if TYPE_CHECKING:
         upload_review_version_to_object_store,
     )
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
-    from podcast_mcp.services.media.shared_waveform import (
-        shared_tile_bytes,
-        shared_waveform_status,
-    )
+    from podcast_mcp.services.media.shared_waveform import shared_tile_bytes, shared_waveform_status
     from podcast_mcp.services.media.shown_frame import draw_shown_frame
-    from podcast_mcp.services.media.speaker import (
-        SpeakerService,
-        coerce_enrollment,
-    )
+    from podcast_mcp.services.media.speaker import SpeakerService, coerce_enrollment
     from podcast_mcp.services.media.speaker_plans import (
         PLAN_COMMAND,
         SPLIT_COMMAND,
