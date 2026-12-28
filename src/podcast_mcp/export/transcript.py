@@ -13,6 +13,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import (
+    UTTERANCE_GAP_SEC,
     recording_span_mapper,
     require_clip_media,
     transcript_word_runs,
@@ -515,6 +516,9 @@ def _split_run_into_cues(
     single word (e.g. "Anyway," alone) is skipped so a phrase break never strands a
     one-word lead cue (#790). When everything remaining fits, it stays one cue even if
     it contains internal punctuation: `` "Yeah, totally." `` is one cue, not two.
+
+    A pause or a sting put in between two words ends the cue, or the words after it would
+    show before they are said.
     """
     cues: list[_Cue] = []
     i, total = 0, len(words)
@@ -526,6 +530,8 @@ def _split_run_into_cues(
         truncated = False
         while j <= total:
             candidate = words[i:j]
+            if j - i >= 2 and words[j - 1].start - words[j - 2].end > UTTERANCE_GAP_SEC:
+                break
             if not _cue_fits(candidate, limits):
                 truncated = True
                 break

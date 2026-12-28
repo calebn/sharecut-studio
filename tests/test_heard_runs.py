@@ -285,3 +285,12 @@ def test_a_word_across_two_clips_that_blend_into_each_other_stays_whole(project)
     second.id, second.source_start, second.timeline_start = "d", 4.2, 4.16
     project.timeline.clips = [first, second]
     assert _stretches(project) == [(2.0, 5.86, " ".join(WORDS))]
+
+
+def test_a_pause_that_was_put_in_ends_the_caption(project) -> None:
+    insert_gap(project, 3.0, 3.0, defaults=load_defaults())
+    srt = utterances_to_srt(project)
+    assert "00:00:02,000 --> 00:00:03,000\nalpha bravo\n" in srt
+    assert "00:00:06,000 --> " in srt
+    assert srt.split("00:00:06,000 --> ")[1].splitlines()[1].startswith("charlie delta")
+    assert captions_match(srt, project)
