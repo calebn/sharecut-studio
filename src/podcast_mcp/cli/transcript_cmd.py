@@ -562,7 +562,12 @@ def transcript_context_set_cmd(
         typer.echo(f"Wrote {path}")
         return
     if held.beyond_vocabulary:
-        refuse_beyond_vocabulary(held.beyond_vocabulary)
+        settings = [
+            "--show-title" if name == "show_title" and show_title else name
+            for name in held.beyond_vocabulary
+        ]
+        asks = (held.terms, held.guest_names) != (held.base_terms, held.base_guest_names)
+        refuse_beyond_vocabulary(settings, vocabulary_changes=asks)
     saved = submit_vocabulary(
         ws,
         terms=held.terms,
