@@ -153,6 +153,31 @@ def test_a_pinned_longest_file_stays_the_reference_until_realign(
     assert said["lana"] == pytest.approx(said["audra"], abs=0.04)
 
 
+def test_a_lane_that_steps_back_after_long_pauses_stays_on_the_next_run(tmp_path: Path) -> None:
+    """Its clip steps late in each pause, so half of a pause still plays at the older latency."""
+    dry = bh.voices(SEED)
+    phrase = sum(dry.values())[bh.RATE : 5 * bh.RATE]
+    guest = np.zeros(round(bh.DURATION_SEC) * bh.RATE)
+    host = np.zeros(guest.size)
+    for turn in range(0, guest.size - 40 * bh.RATE, 40 * bh.RATE):
+        for sec in (0, 6, 12, 32):
+            guest[turn + sec * bh.RATE :][: phrase.size] = phrase
+        host[turn + 18 * bh.RATE :][: phrase.size] = phrase[::-1]
+    # Later after each turn's first phrase, back in its 16 s pause.
+    late = bh._recorded(guest, guest, latency_sec=0.12, ppm=0.0, step_sec=0.2)
+    noise = 1e-4 * np.random.default_rng(SEED).standard_normal(host.size)
+    audio = {"caleb": host + 0.1 * guest + noise, "audra": late}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        project.tracks[0].label = "Host"
+        run_conversation_align(project, defaults=load_defaults())
+        placed = [clip.model_dump() for clip in project.clips]
+        again = run_conversation_align(project, defaults=load_defaults()).summary()
+    assert "audra: bleed lag steps" in again
+    assert [clip.model_dump() for clip in project.clips] == placed
+
+
 def test_a_stepping_run_writes_every_lane_latency_decision(tmp_path: Path) -> None:
     _project, result, artifact = _align_pinned(tmp_path, _stepping_call(), pinned=None, host=False)
 
