@@ -97,6 +97,43 @@ def test_the_times_typed_in_it_are_those_of_its_view(show) -> None:
     ]
 
 
+def _reply(show: Show, body: str, **more: Any) -> list[tuple[str, float, bool]]:
+    [comment] = show.sync.ws.project.comments
+    reply = {"comment_id": comment.id, "body": body, "author": "Ben"}
+    show.send("AddReply", {**reply, "times_head_id": show.seen, **more})
+    [comment] = show.sync.ws.project.comments
+    return [
+        (m.original_text, round(m.timeline_sec, 2), m.audio_removed)
+        for m in comment.time_mentions
+        if m.reply_id is not None
+    ]
+
+
+def test_the_times_typed_in_a_reply_are_those_of_its_view(show) -> None:
+    show.cut(10, 20)
+    _comment(show, 61)
+    assert _reply(show, "Like 0:25, unlike 0:12") == [("0:25", 15, False), ("0:12", 10, True)]
+
+
+def test_a_reply_with_no_known_step_is_taken_as_it_is(show) -> None:
+    show.cut(10, 20)
+    _comment(show, 61)
+    assert _reply(show, "Like 0:15", times_head_id="no-such-step") == [("0:15", 15, False)]
+
+
+def test_a_new_word_in_a_comment_leaves_its_times_at_their_audio(show) -> None:
+    [first, second] = ["Same joke as at 0:25", "The same joke as at 0:25, and 0:05"]
+    comment = _comment(show, 61, body=first, times_head_id=None)
+    show.cut(10, 20)
+    show.send("UpdateComment", {"comment_id": comment.id, "body": second})
+    [comment] = show.sync.ws.project.comments
+    assert [(m.original_text, round(m.timeline_sec, 2)) for m in comment.time_mentions] == [
+        ("0:25", 15),
+        ("0:05", 5),
+    ]
+    assert all(second[m.char_start : m.char_end] == m.original_text for m in comment.time_mentions)
+
+
 def test_every_part_of_a_picked_range_moves(show) -> None:
     show.cut(10, 12)
     spans = [{"start": 5, "end": 8}, {"start": 20, "end": 25}]
@@ -233,7 +270,7 @@ def test_late_or_in_time_a_comment_ends_up_in_one_place(
     assert places[1] == places[0]
 
 
-def test_a_guests_kept_comment_goes_with_the_cuts_made_while_it_waited(
+def test_a_guests_kept_posts_go_with_the_cuts_made_while_it_waited(
     minimal_project, sample_wav
 ) -> None:
     premix = minimal_project.parent / "artifacts" / "premix.wav"
@@ -261,3 +298,9 @@ def test_a_guests_kept_comment_goes_with_the_cuts_made_while_it_waited(
 
     assert sent.status_code == 200, sent.text
     assert sent.json()["comment"]["timeline_start"] == pytest.approx(51)
+    reply = client.post(
+        f"/api/review/{link['token']}/comments/{sent.json()['comment']['id']}/replies",
+        json={"body": "Or 1:02", "author": "Ana", "times_head_id": head},
+    )
+    assert reply.status_code == 200, reply.text
+    assert [m["timeline_sec"] for m in reply.json()["time_mentions"]] == [pytest.approx(52)]

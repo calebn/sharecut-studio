@@ -23,6 +23,8 @@ export type OutboxRow = {
   attempted?: true;
   anchor?: OutboxAnchor;
   parent_comment_id?: string;
+  /** For a reply, as in an anchor. */
+  times_head_id?: HistoryEntryId;
 };
 
 type ReturnedPost = OutboxRow & {
@@ -148,6 +150,7 @@ function parseOutboxRow(value: unknown): OutboxRow {
   ) {
     throw new Error("Invalid saved reply");
   }
+  const headId = parseHistoryEntryId(value.times_head_id);
   return {
     id: value.id,
     kind: "reply",
@@ -156,6 +159,7 @@ function parseOutboxRow(value: unknown): OutboxRow {
     created_at: value.created_at,
     parent_comment_id: value.parent_comment_id,
     ...(value.attempted === true ? { attempted: true } : {}),
+    ...(headId === null ? {} : { times_head_id: headId }),
   };
 }
 

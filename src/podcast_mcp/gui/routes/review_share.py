@@ -768,9 +768,7 @@ def post_review_reply(token: str, comment_id: str, req: ShareReplyRequest) -> Ma
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
-        return share_add_reply(
-            token, comment_id, body=req.body, author=req.author, reply_id=req.reply_id
-        )
+        return share_add_reply(token, comment_id, **req.model_dump())
 
 
 @router.post(

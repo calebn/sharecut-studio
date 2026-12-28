@@ -28,9 +28,8 @@ export function CommentThread({ commentId }: { commentId: string }) {
   const pictureAt = useCommentPicture();
   const [replyBody, setReplyBody] = useState("");
   useUnsentText("Your reply", replyBody);
-  const { busy, error, resolve, reply, toggleAction } = useCommentActions({
-    role,
-  });
+  const { busy, error, resolve, typing, reply, toggleAction } =
+    useCommentActions({ role });
   const comment = project?.comments?.find((c) => c.id === commentId);
   if (!project || !comment)
     return <p className="ui-field-hint">Comment not found</p>;
@@ -61,7 +60,10 @@ export function CommentThread({ commentId }: { commentId: string }) {
           mayReply
             ? {
                 body: replyBody,
-                onBodyChange: setReplyBody,
+                onBodyChange: (next) => {
+                  typing(comment, replyBody);
+                  setReplyBody(next);
+                },
                 onSubmit: () =>
                   void reply(comment, replyBody).then((ok) => {
                     if (ok) setReplyBody("");

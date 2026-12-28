@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.edits.comment_versions import (
-    anchor_reply_to_version,
+    anchor_reply_to_heard,
     anchor_to_heard,
     heard_episode,
 )
@@ -43,12 +43,21 @@ class PostOrigin(NamedTuple):
     heard: Mapping[str, Any] | None = None
     """The published ``ProjectView`` the guest hears, when their link does not play the live edit."""
     times_head_id: str | None = None
-    """The step of History that a comment's times were read at. Edits made since take it along."""
+    """The step of History that its times were read at. Edits made since take them along."""
 
 
 class CommentService:
     def __init__(self, ws: ProjectWorkspace) -> None:
         self.ws = ws
+
+    def _seen(self, now: EpisodeProject, origin: PostOrigin) -> EpisodeProject | None:
+        """The episode that a post's times were read on; None when that is *now*."""
+        if origin.heard is not None:
+            return heard_episode(now, origin.heard)
+        if origin.times_head_id is None:
+            return None
+        seen = Past(self.ws.history(), now).episode(origin.times_head_id)
+        return None if seen is now else seen
 
     def list(
         self,
@@ -84,7 +93,7 @@ class CommentService:
         review_version_id: str | None = None,
         origin: PostOrigin | None = None,
     ) -> TimelineComment:
-        receipt, heard, times_head_id = origin or PostOrigin()
+        origin = origin or PostOrigin()
 
         def mutate(p: EpisodeProject) -> TimelineComment:
             comment = add_comment(
@@ -100,14 +109,9 @@ class CommentService:
                 comment_id=comment_id,
                 review_version_id=review_version_id,
             )
-            seen: EpisodeProject | None = None
-            if heard is not None:
-                seen = heard_episode(p, heard)
-            elif times_head_id is not None:
-                seen = Past(self.ws.history(), p).episode(times_head_id)
-            if seen is not None and seen is not p:
+            if (seen := self._seen(p, origin)) is not None:
                 comment = anchor_to_heard(p, comment, seen)
-            if receipt:
+            if origin.receipt:
                 p.document_sync.guest_post_receipts[f"comment:{comment.id}"] = True
             return comment
 
@@ -200,13 +204,13 @@ class CommentService:
         reply_id: str | None = None,
         origin: PostOrigin | None = None,
     ) -> CommentReplyResult:
-        receipt, heard, _ = origin or PostOrigin()
+        origin = origin or PostOrigin()
 
         def mutate(p: EpisodeProject) -> CommentReplyResult:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)
-            if heard is not None:
-                anchor_reply_to_version(p, get_comment(p, comment_id), reply, heard)
-            if receipt:
+            if (seen := self._seen(p, origin)) is not None:
+                anchor_reply_to_heard(p, get_comment(p, comment_id), reply, seen)
+            if origin.receipt:
                 p.document_sync.guest_post_receipts[f"reply:{reply.id}"] = True
             resolved = resolve_comment_from_anchors(p, get_comment(p, comment_id))
             return CommentReplyResult(

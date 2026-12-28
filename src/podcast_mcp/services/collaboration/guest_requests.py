@@ -322,3 +322,8 @@ class ShareReplyRequest(GuestRequest):
         pattern=_CLIENT_POST_ID_PATTERN,
         description="A repeat of this key returns the reply it already made.",
     )
+    times_head_id: str | None = Field(
+        default=None,
+        max_length=GUEST_ID_MAX_CHARS,
+        description="The History head that the times in it were read at, as for a comment.",
+    )

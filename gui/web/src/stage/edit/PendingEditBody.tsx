@@ -237,6 +237,7 @@ export function PendingEditBody({
     error: threadError,
     setError: setThreadError,
     resolve,
+    typing,
     reply,
     toggleAction,
   } = useCommentActions({ role, author, setAuthor });
@@ -559,7 +560,10 @@ export function PendingEditBody({
   const inlineActions = !barHasVerbs && (canApply || edit.exact_range != null);
   const askComposer = {
     body: askBody,
-    onBodyChange: setAskBody,
+    onBodyChange: (next: string) => {
+      if (thread) typing(thread, askBody);
+      setAskBody(next);
+    },
     onSubmit: () => void postAsk(),
     state: busy || threadBusy ? ("posting" as const) : ("idle" as const),
     name: { value: author, onChange: setAuthor },

@@ -190,7 +190,11 @@ describe("share guest requests go to the review base without the host token", ()
       timelineStart: 1,
     });
     await setCommentActionDone(GUEST, "c 1", "a 1", { done: true, by: "g" });
-    await addCommentReply(GUEST, "c 1", { body: "r", author: "g" });
+    await addCommentReply(GUEST, "c 1", {
+      body: "r",
+      author: "g",
+      timesHeadId: null,
+    });
     await uploadMediaFile(GUEST, new File(["x"], "a.wav"));
     await startRenderPreview(GUEST);
     await loadWaveformStatus(GUEST, "raw");

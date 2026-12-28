@@ -290,6 +290,7 @@ class DeleteCommentPayload(BaseModel):
 
 
 class AddReplyPayload(BaseModel):
+    times_head_id: str | None = None  # as in MoveClips
     comment_id: str
     body: PlainText = Field(max_length=COMMENT_BODY_MAX)
     author: str

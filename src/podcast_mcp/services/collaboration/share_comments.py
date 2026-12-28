@@ -102,6 +102,7 @@ def share_add_reply(
     body: str,
     author: str,
     reply_id: str | None = None,
+    times_head_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
     authorize_document_command(row.get("capabilities") or [], "AddReply")
@@ -118,6 +119,7 @@ def share_add_reply(
             "comment_id": comment_id,
             "body": body,
             "author": who,
+            "times_head_id": times_head_id,
         },
         trusted_context=TrustedCommandContext(
             reply_id=stored_id,

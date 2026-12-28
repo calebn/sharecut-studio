@@ -25,6 +25,7 @@ import {
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { HISTORY_ROOT_ID } from "../../types/project";
 import { GUESTS_HEAR_FULL_MIX } from "../../utils/auditionModes";
 import { PlayerBar } from "../frame/PlayerBar";
 import { ReviewHost } from "./ReviewHost";
@@ -581,6 +582,7 @@ describe("Review queue for a guest", () => {
       body: "thanks",
       author: "Guest",
       postKey: expect.any(String),
+      timesHeadId: HISTORY_ROOT_ID,
     });
   });
 
