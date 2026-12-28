@@ -39,6 +39,7 @@ from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.services.media import TranscriptContextBusyError
 from podcast_mcp.services.remote_mcp.protocol import _tool_failure
 from podcast_mcp.services.session_sync import AuthzDecision
+from podcast_mcp.services.share_auth import flows as share_auth_flows
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
 from podcast_mcp.util.coded_error import (
     _GUEST_MESSAGES,
@@ -343,17 +344,17 @@ def test_auth_routes_never_leak_exception_text_or_query_error(
         session = store.create_session(user["id"])
         monkeypatch.setattr(auth, "get_identity_store", lambda: store)
         monkeypatch.setattr(
-            auth,
+            share_auth_flows,
             "authorization_url",
             lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError(secret)),
         )
         monkeypatch.setattr(
-            auth,
+            share_auth_flows,
             "finish_registration",
             lambda *_a, **_k: (_ for _ in ()).throw(ValueError(secret)),
         )
         monkeypatch.setattr(
-            auth,
+            share_auth_flows,
             "finish_authentication",
             lambda *_a, **_k: (_ for _ in ()).throw(
                 CodedValueError(secret, code="passkey_authentication_challenge_invalid")
