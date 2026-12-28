@@ -27,7 +27,9 @@ def _settle_plan_entries(entries: list[dict[str, Any]], review_all: bool) -> lis
 
 def _settle_review(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
     payload.pop(REVIEW_WAIVED, None)
-    waived = gate.agent_review == "off" and payload.get("review_required") is not True
+    waived = (
+        not gate.guest and gate.agent_review == "off" and payload.get("review_required") is not True
+    )
     payload["review_required"] = True
     if waived:
         payload[REVIEW_WAIVED] = True
@@ -59,5 +61,5 @@ def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) 
             "an agent may not override the audio checks; the host decides",
             code="actor_not_permitted",
         )
-    if command_type in REVIEWABLE_BY_DEFAULT and not (gate.guest and gate.agent_review == "off"):
+    if command_type in REVIEWABLE_BY_DEFAULT:
         _settle_review(gate, command_type, payload)

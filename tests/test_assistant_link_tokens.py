@@ -6,6 +6,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.test_cli_agent_policy import GATED_ARGS, LEAVES, _waiting_argv
@@ -23,6 +24,7 @@ from podcast_mcp.services.collaboration import (
     ReviewService,
     ShareService,
     capabilities_for_role,
+    listen_link,
 )
 from podcast_mcp.services.collaboration.assistant_link import LINK_HIDDEN
 
@@ -153,3 +155,24 @@ def test_an_assistant_copies_no_link_registry(
 
     assert "It copies the private links you gave people" in printed
     assert not dest.exists()
+
+
+def test_a_persons_listen_link_that_wins_the_race_is_hidden(
+    links: Links, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first look finds no Listen link; the one under the lock finds the person's."""
+    find = listen_link._live_listen_row
+    looks: list[object] = []
+
+    def first_look_misses(*args: Any) -> Any:
+        looks.append(args)
+        return None if len(looks) == 1 else find(*args)
+
+    monkeypatch.setattr(listen_link, "_live_listen_row", first_look_misses)
+
+    with acting_as(HOST_AGENT):
+        made = ShareService(ProjectWorkspace.open(links.project)).create_for_host(listen=True)
+
+    assert len(looks) > 1
+    assert made["link_hidden"] == LINK_HIDDEN
+    assert _leaked(links, json.dumps(made)) == []

@@ -822,8 +822,8 @@ must not set it, or unset those variables, to get past a refusal.
 This is not a security boundary. An assistant can remove the variable, set `PODCAST_ACTOR=host`
 or write the project files itself.
 
-Restart Studio after updating. A Studio still running an older build does not limit links an
-assistant made, and links made through it are not marked.
+Restart Studio after updating. A Studio running an older build, or gone back to one, does not
+limit links an assistant made, and links made through it are not marked.
 
 ## Global skills (optional)
 

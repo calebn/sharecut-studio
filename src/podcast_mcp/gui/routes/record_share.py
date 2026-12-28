@@ -206,6 +206,7 @@ async def record_ws(
         connection_id=connection_id,
         name=name,
         capabilities=list(admission.row.get("capabilities") or []),
+        assistant_made=bool(admission.row.get("minted_by")),
         watching=observe == "1" and admission.role == "producer",
     )
     send_lock = asyncio.Lock()

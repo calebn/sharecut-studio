@@ -8,12 +8,18 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from fastapi.testclient import TestClient
+from tests.test_held_av_exports import _review
+from tests.test_record_ws import _drain_until, _join, _record_command
 from typer.testing import CliRunner
 
+from actors import HOST_AGENT, HOST_PERSON
 from podcast_mcp.cli.main import app as cli_app
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import record as record_tools
 from podcast_mcp.mcp.tools.record import record_guests_see_notes_tool, record_state_tool
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import (
@@ -514,3 +520,32 @@ def test_a_new_room_starts_with_the_setting_off() -> None:
     first = _set(empty_record_snapshot("room-one"), True)
     assert first.guests_see_notes is True
     assert empty_record_snapshot("room-two").guests_see_notes is False
+
+
+@pytest.mark.parametrize("review", ["required", "off"])
+@pytest.mark.parametrize("assistant", [True, False], ids=["assistant", "person"])
+def test_only_a_persons_producer_link_shows_guests_the_notes(
+    minimal_project, sample_wav, assistant: bool, review: str
+) -> None:
+    ws = _seed_ws(minimal_project, sample_wav)
+    _review(ws.path, review)
+    with acting_as(HOST_AGENT if assistant else HOST_PERSON):
+        room = ShareService(ws).create_record_room()
+    svc = RecordSessionService(ws.project, session_id=room["session_id"])
+
+    with TestClient(create_app()).websocket_connect(
+        f"/api/rec/{room['producer']['token']}/ws"
+    ) as producer:
+        _join(producer, name="Pat")
+        _drain_until(producer, lambda m: m.get("type") == "Snapshot")
+        producer.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
+        reply = _drain_until(
+            producer,
+            lambda m: m.get("type") == "Error" or m.get("command_type") == "SetGuestsSeeNotes",
+        )
+        assert reply.get("code") == ("forbidden" if assistant else None)
+        assert svc.snapshot()["guests_see_notes"] is not assistant
+
+        producer.send_json(_record_command("SetGuestsSeeNotes", {"enabled": False}, seq=3))
+        _drain_until(producer, lambda m: m.get("command_type") == "SetGuestsSeeNotes")
+        assert svc.snapshot()["guests_see_notes"] is False

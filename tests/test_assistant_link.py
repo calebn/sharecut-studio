@@ -70,7 +70,11 @@ OUTSIDE_THE_TABLE = {
         "POST",
         "/api/rec/{token}/video/segments/presign",
     ): "a recording room seat sends its own recording",
-    ("WEBSOCKET", "/api/rec/{token}/ws"): "the recording room's own control plane",
+    ("POST", "/mcp/{token}/mcp"): "each tool it calls has its own rule",
+    (
+        "WEBSOCKET",
+        "/api/rec/{token}/ws",
+    ): "the room's control plane; it refuses showing guests the notes",
     ("WEBSOCKET", "/api/review/{token}/daw/ws"): "takes presence only; edits use the command route",
 }
 
@@ -119,9 +123,7 @@ def _code(response: Any) -> str | None:
 def test_every_guest_mutation_and_tool_has_one_rule() -> None:
     live = _load_contract()._iter_app_routes()
     mutations = {
-        (method, path)
-        for method, path in live
-        if method not in _READS and path.startswith(("/api/review/", "/api/rec/"))
+        (method, path) for method, path in live if method not in _READS and "{token}" in path
     }
     rows = [(a.method, a.path) for a in ACTIONS]
     tools = [a.tool for a in ACTIONS if a.tool]
@@ -255,14 +257,13 @@ def test_the_link_changes_no_clip_the_assistant_could_not(
     assert looser == []
 
 
-@pytest.mark.parametrize(("command_type", "extra"), FORGED[:2], ids=str)
+@pytest.mark.parametrize("review", ["required", "off"])
+@pytest.mark.parametrize(("command_type", "extra"), FORGED[:3], ids=str)
 def test_a_marked_link_stages_no_row_that_skips_the_host(
-    command_type: str, extra: dict[str, Any], template: Path, tmp_path: Path
+    command_type: str, extra: dict[str, Any], review: str, template: Path, tmp_path: Path
 ) -> None:
-    """Such a row changes no clip itself, but a later plan applies it."""
-
     def waived(actor: SubmitActor, root: Path) -> list[bool]:
-        path = _cell(template, root, "required")
+        path = _cell(template, root, review)
         seeded = {edit.id for edit in load_project(path).edit_decisions}
         _attempt(path, actor, command_type, extra)
         return [
@@ -271,7 +272,6 @@ def test_a_marked_link_stages_no_row_that_skips_the_host(
             if edit.id not in seeded
         ]
 
-    assert waived(_link(ReviewRole.EDITOR, assistant=False), tmp_path / "person") == [True]
     assert waived(_link(ReviewRole.EDITOR, assistant=True), tmp_path / "limited") == [False]
 
 
@@ -412,3 +412,32 @@ def test_a_marked_links_staged_cut_is_not_a_persons(template: Path, tmp_path: Pa
     assert [(e.proposal_origin, e.boundary_intent) for e in staged] == [
         ("programmatic", "programmatic")
     ]
+
+
+@pytest.mark.parametrize("role", ROLES, ids=str)
+@pytest.mark.parametrize("command_type", ["ProposeChapter", "ProposeEnvelope"])
+def test_a_marked_links_proposal_waits_at_review_off(
+    command_type: str, role: ReviewRole, template: Path, tmp_path: Path
+) -> None:
+    path = _cell(template, tmp_path / "cell", "off")
+    before = load_project(path)
+
+    _submit(path, _link(role, assistant=True), command_type, _sample(path, command_type, {}))
+
+    after = load_project(path)
+    seeded = {edit.id for edit in before.edit_decisions}
+    assert [(e.review_required, e.applied) for e in after.edit_decisions if e.id not in seeded] == [
+        (True, False)
+    ]
+    assert after.chapters == before.chapters
+    assert after.tracks == before.tracks
+
+
+def test_a_comment_through_a_marked_link_keeps_the_typed_name(world: SimpleNamespace) -> None:
+    response = world.client.post(
+        f"/api/review/{world.tokens['assistant']}/comments",
+        json={"body": "Tighten this", "author": "Sam", "timeline_start": 0.5},
+    )
+
+    assert response.status_code == 200, response.text
+    assert [c.author for c in load_project(world.path).comments] == ["Sam"]

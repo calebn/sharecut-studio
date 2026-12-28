@@ -98,7 +98,7 @@ def _on_assistant_link(share: Verdict, assistant: Verdict) -> Verdict:
     """What an assistant-made link may do: the share's verdict, narrowed to the assistant's."""
     if assistant in (Verdict.HOLD, Verdict.REFUSE):
         raise assistant_link_refusal()
-    return share if assistant is Verdict.ALLOW or share is Verdict.ALLOW_OWN else assistant
+    return share if assistant is Verdict.ALLOW else assistant
 
 
 def open_gate(

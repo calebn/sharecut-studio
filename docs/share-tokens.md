@@ -1635,6 +1635,9 @@ enforced-by:
 - tests/test_assistant_link.py::test_every_guest_mutation_and_tool_has_one_rule
 - tests/test_assistant_link.py::test_the_link_changes_no_clip_the_assistant_could_not
 - tests/test_assistant_link.py::test_a_limited_action_is_refused_over_http_and_mcp
+- tests/test_assistant_link.py::test_a_marked_links_proposal_waits_at_review_off
+- tests/test_guest_speaker_routes.py::test_review_turned_on_during_a_split_stops_only_an_assistants_link
+- tests/test_record_guests_see_notes.py::test_only_a_persons_producer_link_shows_guests_the_notes
 - tests/test_assistant_link_mark.py::test_the_mark_survives_a_lost_sidecar_row_and_file
 - tests/test_assistant_link_tokens.py::test_no_terminal_command_prints_a_persons_token
 - tests/test_assistant_link_tokens.py::test_no_tool_returns_a_persons_token
@@ -1651,6 +1654,8 @@ after the link's role. What the assistant's call would hold or refuse is refused
 only propose becomes a suggestion, and what it may do only to its own items is limited to the
 link's own. The link never overrides the audio checks. The host's
 [agent review setting](#decision-the-host-chooses-whether-assistants-wait-for-review) applies.
+A staged cut, edit plan, chapter, envelope or ducking sent through the link always waits as a
+suggestion, also at `off`, where the assistant's own would apply.
 
 Every other guest action that changes something has one row in
 `services/collaboration/assistant_link.py`; a change with no row is refused:
@@ -1662,8 +1667,11 @@ Every other guest action that changes something has one row in
 | Refused while agent review is `required` | speaker split, move a lane span |
 | Refused at either setting | set or clear episode approval, pipeline run, export, transcript export, vocabulary save, refine done and waive, feed write and edit, cancel a pipeline, export or speaker job |
 
+A speaker split checks the setting again before it lands.
+
 Reading is unchanged. A refusal is HTTP 403 or a tool error with `assistant_link_limited`.
-Recording room links are marked too, but what a seat does in the room is not limited.
+Recording room links are marked too. A seat records, sends its recording and comments as usual,
+but the producer link cannot turn on **Guests see comments**, which the assistant is refused too.
 
 An assistant is also not handed a person's link: the share list (`podcast review list-shares`)
 and `create_review_share_tool(listen=True)`, when the Listen link already exists, return the
@@ -1674,9 +1682,11 @@ works), and `podcast review backup-registry`, which copies every token, is refus
 Limits of this:
 
 - A link an assistant made before this shipped has no mark and is not limited.
-- A Studio still running an older build serves marked links with no limits, and a link made
-  through it (the stdio MCP server forwards every call to it) is unmarked. Restart Studio after
-  updating.
+- A suggestion made through a marked link can be approved by anyone with an Editor link a person
+  made, like any guest's suggestion. An assistant's own proposals are decided by the host only.
+- A Studio running an older build, or gone back to one, serves marked links with no limits, and a
+  link made through it (the stdio MCP server forwards every call to it) is unmarked. Restart
+  Studio after updating.
 - A comment through a marked link shows the name its writer typed.
 - The guest page still shows Approve and Export on a marked link; using them answers with the
   refusal.
