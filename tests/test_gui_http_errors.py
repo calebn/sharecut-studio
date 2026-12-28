@@ -674,7 +674,7 @@ def test_kits_apply_route_delegates_guard_refusal_caught_as_coded_error(
     minimal_project, monkeypatch, client, caplog
 ):
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.kits.report_kit_offer",
+        "podcast_mcp.services.document.kit_apply.report_kit_offer",
         _raise(SignInRequiredError(HOST_PATH_MESSAGE)),
     )
     with caplog.at_level(logging.WARNING):
