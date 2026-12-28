@@ -26,6 +26,7 @@ class DocumentHistoryWire(TypedDict):
     can_redo: bool
     groups: list[dict[str, Any]]
     snapshots: list[dict[str, Any]]
+    entries: NotRequired[list[dict[str, Any]]]
 
 
 class DocumentJournalSnapshot(TypedDict):

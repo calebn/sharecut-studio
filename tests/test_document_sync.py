@@ -88,7 +88,7 @@ def test_document_add_comment_and_idempotent(minimal_project):
     assert _current_projection(svc, result)["comments"][0]["body"] == "Live note"
     assert "history" in _current_projection(svc, result)
     assert "can_undo" in _current_projection(svc, result)["history"]
-    assert "entries" not in _current_projection(svc, result)["history"]
+    assert _current_projection(svc, result)["history"]["entries"]
     groups = _current_projection(svc, result)["history"]["groups"]
     assert groups
     assert any(
@@ -2475,7 +2475,7 @@ def test_document_set_track_meta_snapshot_includes_history_groups(minimal_projec
     assert "transcript" in _current_projection(svc, result)["project"]
     hist = _current_projection(svc, result)["history"]
     assert hist["can_undo"] is True
-    assert "entries" not in hist
+    assert [e["current"] for e in hist["entries"]].count(True) == 1
     assert any(
         isinstance(g, dict)
         and "set track meta" in str(g.get("title") or g.get("label") or "").lower()

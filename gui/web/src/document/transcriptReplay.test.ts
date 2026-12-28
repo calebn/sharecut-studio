@@ -78,10 +78,7 @@ describe("a replay of real commands", () => {
       expect(documentAuthority.phase.kind, step.name).toBe("ready");
       expect(rows(), step.name).toEqual(fresh(step.full));
     }
-    expect(reloaded).toEqual([
-      "move lane span",
-      "word edit after the unsure line moved",
-    ]);
+    expect(reloaded).toEqual([]);
     expect(hydrated).toBeGreaterThan(0);
   });
 

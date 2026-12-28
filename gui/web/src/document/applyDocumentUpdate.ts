@@ -318,8 +318,7 @@ export function applyDocumentSnapshot(
       )
         return invalidate(seq, scope);
       // Guest deltas diff word-free views, so they apply to a word-free basis.
-      const wordFree =
-        delta.projection === "shell" || isGuestAudience(delta.audience);
+      const wordFree = isGuestAudience(delta.audience);
       const wordsOpMissing =
         !delta.words &&
         !wordFree &&

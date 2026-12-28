@@ -120,7 +120,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert DocumentHistoryWire.__required_keys__ == frozenset(
         {"cursor", "head_id", "edit_head_id", "can_undo", "can_redo", "groups", "snapshots"}
     )
-    assert DocumentHistoryWire.__optional_keys__ == frozenset()
+    assert DocumentHistoryWire.__optional_keys__ == frozenset({"entries"})
 
     assert DocumentJournalSnapshot.__required_keys__ == frozenset({"server_seq"})
     assert DocumentJournalSnapshot.__optional_keys__ == frozenset({"last_command_id", "last_type"})
@@ -455,7 +455,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         **after_snap,
         "comments": [{"id": f"c{i}", "body": "x" * 2048} for i in range(200)],
     }
-    resync_delta = applied_mod._delta_snapshot(before_snap, huge_after, "shell")
+    resync_delta = applied_mod._delta_snapshot(before_snap, huge_after, "shell", audience="guest")
     _strict_validate(DocumentResyncSnapshot, resync_delta)
     assert resync_delta == {"server_seq": 2, "resync": True}
 

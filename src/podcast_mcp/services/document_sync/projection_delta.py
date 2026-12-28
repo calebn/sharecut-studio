@@ -176,16 +176,23 @@ def splice(before: Any, after: Any) -> SpliceOp:
 
 
 def row_update(
-    section: str, before: Mapping[str, Any], after: Mapping[str, Any]
+    section: str, before: Mapping[str, Any], after: Mapping[str, Any], *, by_field: bool = False
 ) -> Mapping[str, Any]:
     if section == "envelopes":
         return {
             "set": {k: v for k, v in after.items() if k != "points" and before.get(k) != v},
             "unset": [k for k in before if k not in after],
-            "point_edits": list_delta("points", before.get("points", []), after.get("points", [])),
+            "point_edits": list_delta(
+                "points", before.get("points", []), after.get("points", []), by_field=by_field
+            ),
         }
     if section != "utterances":
-        return {"value": after}
+        if not by_field:
+            return {"value": after}
+        return {
+            "set": {k: v for k, v in after.items() if k not in before or before[k] != v},
+            "unset": [k for k in before if k not in after],
+        }
     headers = {k: v for k, v in after.items() if k != "text" and before.get(k) != v}
     deleted = [k for k in before if k not in after]
     op: dict[str, Any] = {"set": headers, "unset": deleted}
@@ -213,7 +220,11 @@ def inserted_utterance(
 
 
 def list_delta(
-    section: str, before: list[dict[str, Any]], after: list[dict[str, Any]]
+    section: str,
+    before: list[dict[str, Any]],
+    after: list[dict[str, Any]],
+    *,
+    by_field: bool = False,
 ) -> ListDelta:
     keys_before = [match_key(section, row) for row in before]
     keys_after = [match_key(section, row) for row in after]
@@ -248,7 +259,8 @@ def list_delta(
         if tag == "equal":
             for a, b in zip(range(i, j), range(x, y), strict=True):
                 if before[a] != after[b]:
-                    updates.append({"index": b, **row_update(section, before[a], after[b])})
+                    update = row_update(section, before[a], after[b], by_field=by_field)
+                    updates.append({"index": b, **update})
         else:
             inserted: list[Any] = (
                 [inserted_utterance(row, before, text_budget) for row in after[x:y]]
@@ -272,7 +284,14 @@ def list_delta(
     return delta
 
 
-def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+def diff_projection(
+    before: dict[str, Any], after: dict[str, Any], *, by_field: bool = False
+) -> list[dict[str, Any]]:
+    """The ops that turn *before* into *after*.
+
+    ``by_field`` is the host's form: a changed row sends its changed fields, not itself,
+    and the words go only when a word or a row changed.
+    """
     old, new = split(before), split(after)
     ops: list[dict[str, Any]] = []
     for key, value in new.items():
@@ -290,7 +309,7 @@ def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[
                     "type": "rows",
                     "section": section,
                     "parent": parent,
-                    **list_delta(section, old[key], value),
+                    **list_delta(section, old[key], value, by_field=by_field),
                 }
             )
         else:
@@ -299,4 +318,10 @@ def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[
         root = PARENTS.get(section, section)
         if root in after and (section, parent) != _WORDS:
             ops.append({"type": "remove", "section": section, "parent": parent})
+    if (
+        by_field
+        and old.get(_WORDS) == new.get(_WORDS)
+        and not any(op["section"] == "utterances" for op in ops)
+    ):
+        return [op for op in ops if op["type"] != "words"]
     return ops

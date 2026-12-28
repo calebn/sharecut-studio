@@ -1,0 +1,299 @@
+"""A host ripple Cut's delta carries everything a reload would (#6503).
+
+Each case drives a real Cut and records the full state before, the delta, and the full
+state after. ``applyDocumentUpdate.cut.test.ts`` applies each delta with the real client and
+compares the page with the reload; this file keeps the recorded states true.
+Rewrite them with ``python tests/test_document_host_delta.py --write``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import tempfile
+import wave
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from actors import HOST_PERSON
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.engines.transcript_sync import rebuild_combined
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    SourceRecording,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
+from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
+from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
+from podcast_mcp.services.document_sync.word_views import word_views
+from podcast_mcp.services.session_sync.hub import get_hub
+
+FIXTURE = Path(__file__).parent / "fixtures" / "document_delta" / "host_cuts.json"
+# name: (intervals, tracks the range names, a second take on the host lane)
+CUTS: dict[str, tuple[list[tuple[float, float]], list[str], bool]] = {
+    "early": ([(1.0, 1.5)], ["host"], False),
+    "late": ([(17.0, 17.5)], ["host"], False),
+    "mid_word": ([(5.25, 6.25)], ["host", "guest"], False),
+    "multi_span": ([(2.0, 2.5), (8.0, 8.5), (14.0, 14.5)], ["host"], False),
+    "cross_talk": ([(4.0, 5.0)], ["host", "guest"], False),
+    "multi_take": ([(11.0, 11.5)], ["host"], True),
+    "music_lane": ([(6.0, 8.0)], ["host", "guest", "bed"], False),
+    "chapter_in_cut": ([(9.0, 11.0)], ["host", "guest"], False),
+}
+
+
+def command(kind: str, payload: dict[str, Any], seq: int = 1) -> DocumentCommand:
+    return DocumentCommand(
+        type=kind, payload=payload, client_id="host-delta", role="host", client_seq=seq
+    )
+
+
+def _words(prefix: str, count: int, offset: float) -> list[TranscriptWord]:
+    return [
+        TranscriptWord(
+            text=f"{prefix}{i}{'.' if i % 4 == 3 else ''}",
+            start=round(i + offset, 3),
+            end=round(i + offset + 0.3, 3),
+            confidence=0.2 if i % 7 == 0 else 0.9,
+        )
+        for i in range(count)
+    ]
+
+
+def _silence(path: Path) -> None:
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(8000)
+        out.writeframes(bytes(2 * 8000 * 30))
+
+
+def build(workspace: Path, *, take: bool = False) -> Path:
+    project = EpisodeProject.create("cuts", str(workspace))
+    project.ensure_dirs()
+    for name in ("host", "guest", "bed", "take2"):
+        _silence(workspace / "raw" / f"{name}.wav")
+    project.tracks = [
+        Track(
+            id=ident,
+            label=ident,
+            role=role,
+            media=MediaAsset(path=f"raw/{ident}.wav", duration_sec=30.0),
+        )
+        for ident, role in (
+            ("host", TrackRole.DIALOGUE),
+            ("guest", TrackRole.DIALOGUE),
+            ("bed", TrackRole.MUSIC),
+        )
+    ]
+    first_end = 10.0 if take else 20.0
+    project.clips = [
+        Clip(id="h", track_id="host", source_start=0, source_end=first_end, timeline_start=0),
+        Clip(id="g", track_id="guest", source_start=0, source_end=20, timeline_start=0),
+        Clip(id="m", track_id="bed", source_start=0, source_end=20, timeline_start=0),
+    ]
+    project.transcripts = [
+        Transcript(track_id="host", words=_words("h", 20, 0.1)),
+        Transcript(track_id="guest", words=_words("g", 20, 0.6)),
+    ]
+    if take:
+        project.sources = [SourceRecording(id="take2", path="raw/take2.wav", speaker="host")]
+        project.clips.append(
+            Clip(
+                id="h2",
+                track_id="host",
+                source_start=0,
+                source_end=10,
+                timeline_start=10,
+                source_id="take2",
+            )
+        )
+        project.transcripts.append(
+            Transcript(track_id="host", source_id="take2", words=_words("t", 10, 0.2))
+        )
+    rebuild_combined(project, defaults=load_defaults())
+    return save_project(project)
+
+
+def cut(
+    path: Path, intervals: Sequence[tuple[float, float]], tracks: list[str], seq: int
+) -> DocumentCommand:
+    target = build_range_target(
+        load_project(path), [RangeInterval(start=a, end=b) for a, b in intervals], tracks
+    )
+    payload = {
+        "action": "cut",
+        "mode": "ripple",
+        "targets": [target.model_dump(mode="json")],
+    }
+    return command("EditSelectedRange", payload, seq)
+
+
+def record(name: str, workspace: Path) -> dict[str, Any]:
+    intervals, tracks, take = CUTS[name]
+    path = build(workspace, take=take)
+    svc = DocumentSyncService.open(path)
+    svc.submit(command("AddChapter", {"time": 10.0, "title": "Middle"}), actor=HOST_PERSON)
+    before = svc.document_snapshot(projection="full")
+    reply = svc.submit(cut(path, intervals, tracks, 2), actor=HOST_PERSON, intent="apply")
+    return {
+        "before": before,
+        "reply": reply["snapshot"],
+        "after": svc.document_snapshot(projection="full"),
+    }
+
+
+def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
+    """The case with ids, hashes, times and file stamps in a fixed spelling."""
+    seen: dict[str, str] = {}
+
+    def fixed(match: re.Match[str]) -> str:
+        found = match.group(0)
+        return seen.setdefault(found, f"f{len(seen):0{len(found) - 1}x}")
+
+    def walk(value: Any, key: str = "") -> Any:
+        if isinstance(value, dict):
+            return {walk(k): walk(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if key in ("mtime_ns", "size"):
+            return 1
+        if not isinstance(value, str):
+            return value
+        text = value.replace(str(workspace.resolve()), "/episode")
+        text = re.sub(r"\d{4}-\d\d-\d\dT[0-9:.]+(?:Z|\+00:00)?", "2026-01-01T00:00:00Z", text)
+        text = text.replace("rec_", "key-")
+        return re.sub(r"(?<![0-9a-z])[0-9a-f]{8,64}(?![0-9a-z])", fixed, text)
+
+    # Key order is kept: a delta's row indices follow it.
+    return walk(json.loads(json.dumps(case)))
+
+
+def _recorded(name: str, root: Path) -> dict[str, Any]:
+    snapshot_cache.__init__()
+    word_views.clear()
+    return _stable(record(name, root / name), root / name)
+
+
+def _ops(reply: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {}
+    for op in reply["delta"]["operations"]:
+        out.setdefault(op["section"], []).append(op)
+    return out
+
+
+@pytest.mark.parametrize("name", list(CUTS))
+def test_a_host_cut_sends_words_history_entries_and_changed_fields(name, tmp_path):
+    case = _recorded(name, tmp_path)
+    recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))[name]
+    assert case == recorded
+    ops = _ops(case["reply"])
+    assert ops["words"][0]["recordings"]
+    assert ops["history_entries"][0]["splices"]
+    updates = [
+        update
+        for section, found in ops.items()
+        for op in found
+        if op["type"] == "rows"
+        for update in op["updates"]
+    ]
+    assert updates and not any("value" in update for update in updates)
+    for row in ops.get("clip_rows", []):
+        assert all("source_start" not in update["set"] for update in row["updates"][1:])
+
+
+def test_guest_deltas_carry_no_words_entries_or_field_rows(tmp_path):
+    path = build(tmp_path / "guest")
+    svc = DocumentSyncService.open(path)
+    published: list[dict[str, Any]] = []
+    with (
+        patch.object(get_hub(), "publish", side_effect=lambda _k, e: published.append(e)),
+        patch.object(get_hub(), "has_guest_listeners", return_value=True),
+        patch.object(get_hub(), "listener_count", return_value=1),
+    ):
+        svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
+    event = published[-1]
+    assert any(op["type"] == "words" for op in event["snapshot"]["delta"]["operations"])
+    for key in ("_guest_snapshot", "_editor_snapshot"):
+        delta = event[key]["delta"]
+        ops = delta["operations"]
+        assert not {op["section"] for op in ops} & {"words", "history_entries"}
+        for op in ops:
+            if op["type"] == "rows" and op["section"] not in ("utterances", "envelopes"):
+                assert all(set(update) == {"index", "value"} for update in op["updates"])
+        assert "unheard_word_indices" not in json.dumps(ops)
+
+
+def test_the_cache_holds_no_words_and_a_warm_cut_builds_them_once(tmp_path):
+    from podcast_mcp.gui import assembler
+
+    path = build(tmp_path / "warm")
+    svc = DocumentSyncService.open(path)
+    svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
+    for key in [k for k in snapshot_cache._data if k.projection == "shell"]:
+        transcript = (snapshot_cache.get(key).get("project") or {}).get("transcript") or {}
+        assert "words" not in transcript
+    built: list[bool] = []
+    real = assembler.map_transcript_utterances_to_timeline
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        built.append(kwargs.get("include_words", True))
+        return real(*args, **kwargs)
+
+    with patch.object(assembler, "map_transcript_utterances_to_timeline", spy):
+        reply = svc.submit(
+            cut(path, [(5.0, 5.5)], ["host", "guest"], 2), actor=HOST_PERSON, intent="apply"
+        )
+    assert built == [True]
+    assert any(op["type"] == "words" for op in reply["snapshot"]["delta"]["operations"])
+
+
+def test_a_cut_after_a_shell_read_builds_the_words_it_replaces(tmp_path):
+    path = build(tmp_path / "cold")
+    svc = DocumentSyncService.open(path)
+    shell = svc.document_snapshot()
+    assert "words" not in shell["project"]["transcript"]
+    word_views.clear()
+    reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
+    words = next(op for op in reply["snapshot"]["delta"]["operations"] if op["type"] == "words")
+    assert all("base_rev" in recording for recording in words["recordings"])
+
+
+def test_a_marker_sends_no_words(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "marker"))
+    reply = svc.submit(command("AddChapter", {"time": 0, "title": "A"}), actor=HOST_PERSON)
+    assert not any(op["type"] == "words" for op in reply["snapshot"]["delta"]["operations"])
+
+
+def test_only_a_host_delta_may_pass_the_guest_cap(tmp_path):
+    path = build(tmp_path / "cap")
+    svc = DocumentSyncService.open(path)
+    with patch.object(applied_snapshots, "HOST_DELTA_MAX", 1000):
+        reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
+    assert reply["snapshot"] == {"server_seq": 1, "resync": True}
+    with patch.object(applied_snapshots, "GUEST_DELTA_MAX", 1):
+        reply = svc.submit(
+            cut(path, [(5.0, 5.5)], ["host", "guest"], 2), actor=HOST_PERSON, intent="apply"
+        )
+    assert reply["snapshot"]["delta"]["audience"] == "host"
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--write"]:
+    with tempfile.TemporaryDirectory() as root:
+        cases = {name: _recorded(name, Path(root)) for name in CUTS}
+    FIXTURE.write_text(json.dumps(cases, separators=(",", ":")) + "\n", encoding="utf-8")

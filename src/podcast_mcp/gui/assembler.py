@@ -194,6 +194,7 @@ def _assemble_project_view_fields(
     projection: ViewProjection | str = ViewProjection.FULL,
     history: HistoryListResult | None = None,
     audience: Literal["host", "guest"] = "host",
+    transcript_words: bool = False,
 ) -> tuple[dict[str, Any], list[TrackView]]:
     proj = (
         projection
@@ -231,7 +232,7 @@ def _assemble_project_view_fields(
         transcript = map_transcript_utterances_to_timeline(
             project,
             _raw_transcript(ws),
-            include_words=include_words,
+            include_words=include_words or transcript_words,
             is_unsure=TranscriptService(ws).unsure_predicate(),
         )
 
@@ -336,6 +337,7 @@ def dump_project_projection(
     projection: ViewProjection | str = ViewProjection.SHELL,
     history: HistoryListResult | None = None,
     audience: Literal["host", "guest"] = "host",
+    transcript_words: bool = False,
 ) -> dict[str, Any]:
     """Dict payload for HTTP/WS. ``SHELL``/``FULL`` are complete views; others are patches.
 
@@ -346,7 +348,8 @@ def dump_project_projection(
     ``TRANSCRIPT_AUDIO`` is DETAIL plus that same ``tracks``/``render_status``
     freshness patch and the clip rows (an ignored word is a mute on them), for a
     transcript-audio mutation (ignore/restore, #633) whose stem the GUI must know to
-    re-render.
+    re-render. ``transcript_words`` leaves the words on a ``SHELL`` transcript, for a
+    caller that takes them off again (``word_views.take_words``).
     """
     proj = (
         projection
@@ -390,15 +393,8 @@ def dump_project_projection(
             }
         else:
             hist = history if history is not None else HistoryService(ws).list_entries()
-            with batch_scope():
-                transcript = map_transcript_utterances_to_timeline(
-                    ws.project,
-                    _raw_transcript(ws),
-                    include_words=True,
-                    is_unsure=TranscriptService(ws).unsure_predicate(),
-                )
             base = {
-                "transcript": transcript,
+                "transcript": host_words_transcript(ws),
                 "history": hist.model_dump(),
                 "meta": {
                     "hydration": _hydration(transcript_words=True, history_groups=True),
@@ -424,10 +420,25 @@ def dump_project_projection(
                 ws, projection=proj, history=history, audience=audience
             ).model_dump()
         fields, track_views = _assemble_project_view_fields(
-            ws, projection=proj, history=history, audience=audience
+            ws,
+            projection=proj,
+            history=history,
+            audience=audience,
+            transcript_words=transcript_words,
         )
         fields["tracks"] = [t.model_dump() for t in track_views]
         return fields
+
+
+def host_words_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
+    """The host's transcript with its words, as a full view holds it."""
+    with batch_scope():
+        return map_transcript_utterances_to_timeline(
+            ws.project,
+            _raw_transcript(ws),
+            include_words=True,
+            is_unsure=TranscriptService(ws).unsure_predicate(),
+        )
 
 
 def projection_dependencies(
