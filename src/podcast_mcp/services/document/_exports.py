@@ -148,6 +148,7 @@ MODULE_BY_NAME = {
     "SegmentUpdateApplied": "segment_update",
     "SegmentUpdatePreview": "segment_update",
     "submit_kit_apply": "kit_apply",
+    "submit_offered_kit_apply": "kit_apply",
     "parse_range": "segment_capture",
     "preview_segment_insert": "segment_insert",
     "preview_segment_insert_on": "segment_insert",

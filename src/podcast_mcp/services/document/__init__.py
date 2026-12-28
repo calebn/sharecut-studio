@@ -188,7 +188,11 @@ if TYPE_CHECKING:
         JoinLabelResult,
         JoinTrainResult,
     )
-    from podcast_mcp.services.document.kit_apply import KitApplyReport, submit_kit_apply
+    from podcast_mcp.services.document.kit_apply import (
+        KitApplyReport,
+        submit_kit_apply,
+        submit_offered_kit_apply,
+    )
     from podcast_mcp.services.document.kit_offer import report_kit_offer
     from podcast_mcp.services.document.lane_recordings import LaneRecording, LaneRecordings
     from podcast_mcp.services.document.media_import import (
@@ -661,6 +665,7 @@ __all__ = [
     "show_kit",
     "show_segment",
     "submit_kit_apply",
+    "submit_offered_kit_apply",
     "to_mcp_audio_content",
     "update_saved_segment",
     "warm_in_background",
