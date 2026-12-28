@@ -180,8 +180,9 @@ describe("VideoMonitor playing the show", () => {
 
   it("keeps the next camera's video through the cut", async () => {
     const { viewport } = await openMonitor(2);
+    await waitFor(() => expect(videoOf(viewport, "cam-a")).not.toBeNull());
+    await waitFor(() => expect(videoOf(viewport, "cam-b")).not.toBeNull());
     const next = videoOf(viewport, "cam-b");
-    expect(next).not.toBeNull();
     const hidden = next?.closest(".video-monitor-slot");
     expect(hidden).toHaveAttribute("data-slot-kind", "hidden");
     expect(hidden).toHaveAttribute("aria-hidden", "true");
@@ -194,6 +195,7 @@ describe("VideoMonitor playing the show", () => {
     expect(hidden).not.toHaveAttribute("aria-hidden");
     // The host comes back in the grid at 10 s.
     const host = videoOf(viewport, "cam-a");
+    expect(host).not.toBeNull();
     playTo(10);
     expect(videoOf(viewport, "cam-a")).toBe(host);
     expect(videoOf(viewport, "cam-b")).toBe(next);
