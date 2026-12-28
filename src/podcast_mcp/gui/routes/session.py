@@ -21,21 +21,16 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.remote_mcp import ws_roster_request_allowed
 from podcast_mcp.services.session_sync import (
-    ROSTER_REQUEST,
-    ClientSequenceConflictError,
     CommandType,
     SessionAccess,
     SessionApiSnapshot,
     SessionMeta,
     SessionSyncService,
     SubmitResult,
-    SyncCommand,
-    TransportRole,
+    dispatch_ws_client_message,
     publish_viewer_snapshot,
     read_session_state,
-    retry_command_id,
-    wire_full_snapshot,
-    wire_session_event,
+    submit_client_command,
 )
 
 router = APIRouter()
@@ -115,93 +110,16 @@ def apply_ws_client_message(
     by ``host_ws`` via ``apply_ws_viewer_state``; here it is ignored like any
     unknown type.
     """
-    mtype = msg.get("type")
-    if mtype == "Record":
-        return None, seq
-    if mtype == ROSTER_REQUEST:
-        # Throttled per client id (one reply/s by default; the guest socket keys by its
-        # assigned guest client id the same way): a throttled request gets no reply and
-        # the client's 2 s RosterRequest retry asks again.
-        if not ws_roster_request_allowed(f"host:{client_id}"):
-            return None, seq
-        # Sent directly, not via the hub queue: order vs hub frames is not guaranteed;
-        # clients drop a full Presence older than their roster version (presenceFrames.ts).
-        return svc.roster_event(), seq
-    if mtype == "Command":
-        client_seq = int(msg["client_seq"])
-        payload = msg.get("payload") or {}
-        command_type = msg["command_type"]
-        command_id = msg.get("command_id") or retry_command_id(
-            client_id=client_id,
-            client_seq=client_seq,
-            role=role,
-            type=command_type,
-            payload=payload,
-        )
-        cmd = SyncCommand(
-            type=command_type,
-            payload=payload,
-            client_id=client_id,
-            role=cast(TransportRole, role),
-            client_seq=client_seq,
-            command_id=command_id,
-            access=access,
-        )
-        try:
-            result = svc.submit(cmd)
-        except ClientSequenceConflictError as exc:
-            return {
-                "type": "Error",
-                "code": "client_seq_conflict",
-                "client_seq": client_seq,
-                "command_id": command_id,
-                "detail": str(exc),
-            }, seq
-        echo = {**result, "type": "Echo"}
-        if result["type"] == "Applied" and not result.get("idempotent"):
-            echo.update(
-                wire_session_event(
-                    result["command"], result["snapshot"], roster_version=result["roster_version"]
-                )
-            )
-            echo["type"] = "Echo"
-        else:
-            echo["snapshot"] = wire_full_snapshot(result["snapshot"])
-            echo["server_seq"] = result["snapshot"]["server_seq"]
-        return echo, seq
-    if mtype == "Ack":
-        svc.submit(
-            SyncCommand(
-                type="Ack",
-                payload={
-                    "acked_server_seq": int(msg.get("acked_server_seq") or 0),
-                    "playhead_sec": msg.get("playhead_sec"),
-                    "label": label,
-                },
-                client_id=client_id,
-                role=cast(TransportRole, role),
-                client_seq=int(msg.get("client_seq") or seq),
-                access=access,
-            )
-        )
-        return None, seq + 1
-    if mtype == "Presence":
-        svc.submit(
-            SyncCommand(
-                type="PresenceHeartbeat",
-                payload={
-                    "label": label or msg.get("label"),
-                    "playhead_sec": msg.get("playhead_sec"),
-                    "meta": msg.get("meta"),
-                },
-                client_id=client_id,
-                role=cast(TransportRole, role),
-                client_seq=int(msg.get("client_seq") or seq),
-                access=access,
-            )
-        )
-        return None, seq + 1
-    return None, seq
+    return dispatch_ws_client_message(
+        svc,
+        msg,
+        client_id=client_id,
+        role=role,
+        label=label,
+        seq=seq,
+        access=access,
+        allow_roster_request=lambda: ws_roster_request_allowed(f"host:{client_id}"),
+    )
 
 
 @router.get("/api/session/meta", response_model=SessionMetaResponse)
@@ -249,25 +167,17 @@ def post_session_command(
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     svc = SessionSyncService(ws.project)
-    cmd = SyncCommand(
-        type=cast(CommandType, body.type),
-        payload=body.payload,
-        client_id=body.client_id,
-        role=cast(TransportRole, body.role),
-        client_seq=body.client_seq,
-        command_id=body.command_id
-        or retry_command_id(
-            client_id=body.client_id,
-            client_seq=body.client_seq,
-            role=body.role,
-            type=body.type,
-            payload=body.payload,
-            causation_id=body.causation_id,
-        ),
-        causation_id=body.causation_id,
-    )
     try:
-        return svc.submit(cmd)
+        return submit_client_command(
+            svc,
+            command_type=cast(CommandType, body.type),
+            payload=body.payload,
+            client_id=body.client_id,
+            role=body.role,
+            client_seq=body.client_seq,
+            command_id=body.command_id,
+            causation_id=body.causation_id,
+        )
     except Exception as exc:
         raise coded_exception_error(400, exc, code="session_command_refused") from exc
 
