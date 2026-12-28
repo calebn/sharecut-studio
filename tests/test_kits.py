@@ -1612,6 +1612,28 @@ def test_the_apply_route_applies_once_when_two_posts_race(
     assert sum(1 for s in _spans(project) if s[0] in library) == 2
 
 
+def test_the_apply_route_refuses_when_another_writer_applies_after_its_offer_check(
+    project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.document import kit_apply
+
+    kit = _show_kit(library)
+    real = kit_apply.submit_segment_insert
+    calls: list[int] = []
+
+    def after_another_writer(*args: object, **kwargs: object) -> object:
+        calls.append(1)
+        if len(calls) == 1:
+            submit_kit_apply(project, kit.id, client_id="mcp:host")
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(kit_apply, "submit_segment_insert", after_another_writer)
+    res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
+
+    assert (res.status_code, res.headers.get("X-Sharecut-Error-Code")) == (409, "kit_not_offered")
+    assert sum(1 for s in _spans(project) if s[0] in library) == 2
+
+
 def test_each_entry_reports_its_own_lock_time_head(
     project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
