@@ -19,7 +19,7 @@ Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode, a
 5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. To frame every shot from that camera at once, press **Whole camera** first. **Auto-frame** finds the face for you, and **Auto-frame all shots** does it for every shot of the show in one step. Framing a shot yourself pins it, and pinned shots keep their crop. Once you unpin a shot, **Auto-frame all shots** can change its crop again. Every change is saved as you make it.
 6. **Turn captions on.** In the same tab, turn **Captions on** and pick their style. **Make caption file** puts the captions in the show's export folder as a file of their own, one for each shape, and **Download** or **Show in folder** gets you to it.
 7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them. B-roll is silent, so it can go under someone's talk. To hear a trailer or a news excerpt, tick **Play its sound**: the sound gets a track of its own, **B-roll sound**, and stays with the video when you move it, trim it or cut the show.
-8. **Export.** In **Export**, fix what is listed under **To export, fix this**, then press **Export video**. When it is done, **Download** or **Show in folder** gets you to the file. Clips and files for DaVinci Resolve or Final Cut Pro are in the same tab. The next export in the same format makes only what you changed.
+8. **Export.** In **Export**, fix what is listed under **To export, fix this**, then press **Export video**. When it is done, **Download** or **Show in folder** gets you to the file. Clips and files for DaVinci Resolve or Final Cut Pro are in the same tab. To get a video of every clip you approved, pick **All approved clips** under **Clip**, choose the shape and captions once and press **Export 9 clips**. Each file is named after its clip. If one can't be made, the others still are, and ShareCut says which one and why. The next export in the same format makes only what you changed.
 
 The phone has the same switching, framing and preview under **Video**, but importing and exporting are easier on a computer.
 
@@ -117,6 +117,7 @@ B-roll with **Play its sound** also has a clip on the **B-roll sound** track. It
 | `POST` | `/api/video/export/render` | `host_gate` | Start a job that renders the video in chunks and muxes the master audio |
 | `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | Start a job that renders a social clip with optional burned captions and sidecar |
+| `POST` | `/api/video/export/social-clips/render` | `host_gate` | Start a job that renders every approved social clip, one after another, with optional burned captions |
 
 ### OpenH264 encoder opt-in
 

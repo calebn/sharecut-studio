@@ -27,7 +27,8 @@ An auto-frame of all shots (`video_frame`) counts the shots that are done and na
 looks at. It checks for a cancel before every shot and saves only at the end.
 
 A video render counts its 60 s pieces plus the final mux. The mix it makes first reports
-its own steps before that count starts. The panel shows the row with elapsed time and
+its own steps before that count starts. An export of all approved clips counts the clips
+that are done and names the one it makes ("Clip 3 of 9: Tea time"). The panel shows the row with elapsed time and
 Cancel, also for a render that an earlier visit started.
 
 ## Loading placeholders

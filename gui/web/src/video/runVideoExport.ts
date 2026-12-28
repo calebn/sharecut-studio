@@ -1,12 +1,16 @@
 import {
   JobCancelledError,
   parseSocialClipRenderResponse,
+  parseSocialClipsRenderResponse,
   parseVideoRenderResponse,
   type RenderVideoExportOptions,
   type RenderVideoSocialClipOptions,
+  type RenderVideoSocialClipsOptions,
   type SocialVideoClipRenderResponse,
+  type SocialVideoClipsRenderResponse,
   startVideoExport,
   startVideoSocialClip,
+  startVideoSocialClips,
   type VideoExportRenderResponse,
 } from "../api";
 import { projectScopedSignal } from "../state/projectScopedSignal";
@@ -21,9 +25,10 @@ const RENDER_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 async function followRender(
   projectPath: string,
   start: (signal: AbortSignal) => Promise<PipelineJobSnapshot>,
-  done: {
+  done: (result: unknown) => {
     readonly copy: string;
-    readonly file: (result: unknown) => string;
+    readonly files: readonly string[];
+    readonly stopped?: boolean;
   },
 ): Promise<PipelineJobSnapshot> {
   const scope = projectScopedSignal(projectPath);
@@ -35,12 +40,13 @@ async function followRender(
       failLabel: "Video export failed.",
       summarizeResult: ({ result }) => {
         if (!result) return null;
-        const action = exportedVideoAction(projectPath, done.file(result));
-        return { copy: done.copy, ...(action ? { action } : {}) };
+        const { files, ...said } = done(result);
+        const action = exportedVideoAction(projectPath, ...files);
+        return { ...said, ...(action ? { action } : {}) };
       },
     });
   } catch (error) {
-    // Cancelled after the file was written: the file counts.
+    // Cancelled after a file was written: the file counts.
     if (error instanceof JobCancelledError && error.job.result)
       return error.job;
     throw error;
@@ -57,10 +63,10 @@ export async function renderVideoExport(
   const job = await followRender(
     options.projectPath,
     (signal) => startVideoExport({ ...options, signal }),
-    {
+    (result) => ({
       copy: "Video exported.",
-      file: (result) => parseVideoRenderResponse(result).output_relpath,
-    },
+      files: [parseVideoRenderResponse(result).output_relpath],
+    }),
   );
   return parseVideoRenderResponse(job.result);
 }
@@ -71,10 +77,29 @@ export async function renderVideoSocialClip(
   const job = await followRender(
     options.projectPath,
     (signal) => startVideoSocialClip({ ...options, signal }),
-    {
+    (result) => ({
       copy: "Social clip exported.",
-      file: (result) => parseSocialClipRenderResponse(result).video_relpath,
-    },
+      files: [parseSocialClipRenderResponse(result).video_relpath],
+    }),
   );
   return parseSocialClipRenderResponse(job.result);
+}
+
+export async function renderVideoSocialClips(
+  options: WithoutSignal<RenderVideoSocialClipsOptions>,
+): Promise<SocialVideoClipsRenderResponse> {
+  const job = await followRender(
+    options.projectPath,
+    (signal) => startVideoSocialClips({ ...options, signal }),
+    (result) => {
+      const { summary, clips, cancelled } =
+        parseSocialClipsRenderResponse(result);
+      return {
+        copy: summary,
+        files: clips.map((clip) => clip.video_relpath),
+        stopped: cancelled,
+      };
+    },
+  );
+  return parseSocialClipsRenderResponse(job.result);
 }

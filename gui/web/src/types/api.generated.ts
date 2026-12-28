@@ -5223,6 +5223,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
   readonly "POST /api/video/export/render": ExportJobStartedResponse;
   readonly "POST /api/video/export/social-clip/render": ExportJobStartedResponse;
+  readonly "POST /api/video/export/social-clips/render": ExportJobStartedResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;

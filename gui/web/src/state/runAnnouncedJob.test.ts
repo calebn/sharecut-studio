@@ -188,6 +188,23 @@ describe("runAnnouncedJob", () => {
     expect(useDawStore.getState().jobFeedback).toEqual(new Map([]));
   });
 
+  it("lets a job that stopped halfway say so itself", async () => {
+    followMock.mockRejectedValue(
+      new JobCancelledError({ ...snap, status: "cancelled" }, "Cancelled"),
+    );
+    await expect(
+      runAnnouncedJob(async () => snap, {
+        kind: "export",
+        failLabel: "F",
+        summarizeResult: () => ({ copy: "1 of 3 is done.", stopped: true }),
+      }),
+    ).rejects.toBeInstanceOf(JobCancelledError);
+    expect(useDawStore.getState().jobFeedback.get("j1")).toEqual({
+      kind: "ready",
+      outcome: { kind: "verified", copy: "1 of 3 is done." },
+    });
+  });
+
   it("announces the files a cancel arrived too late to stop", async () => {
     followMock.mockRejectedValue(
       new JobCancelledError(

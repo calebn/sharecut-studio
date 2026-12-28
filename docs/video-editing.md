@@ -1377,7 +1377,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `video_sample_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_frame_shots.py`, `_shot_frames.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_frame_shots.py`, `_shot_frames.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_clips_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `AutoFrameShots` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1750,6 +1750,20 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   each of nine cameras these take about 6 seconds. The plan maps the words once for the whole export, and each piece takes its own
   (`CaptionWords`). The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
+- **All approved clips (#6038):** `POST /api/video/export/social-clips/render`, `podcast video clip --all`
+  and `export_video_tool` with `all_clips` make every approved clip in one job, in the order of the
+  episode, with one preset and one choice for captions (`video_clips_export.py`). The mix is made once.
+  The clips and the show are then those of the edit at that moment: a clip approved, moved or
+  unapproved before it counts, and later edits wait for the next export. Each file is named after its
+  clip, with the name that the Export tab gives one clip (`approved_clips`, `clipFileStem`), so a clip
+  that is exported again by itself replaces its file. The job says "Clip 3 of 9: Tea time" and counts
+  clips. A clip that can't be made, or whose file is open in another app, doesn't stop the others;
+  `failed` names it, and `warnings` has one line for each reason. A full disk stops the rest. Cancel
+  keeps the finished files and says how many ("Export cancelled. 3 of 9 clips are done."). The job
+  fails only when it made no clip. Before it starts it is refused when no clip is approved, when the
+  disk has no room for all of them, or when none can be made; it looks only as far as the first clip
+  that can. Black parts of all clips are one warning. Every run makes all clips again, because nothing
+  records what a clip's file was made from.
 - **Getting to the file:** `GET /api/export/files` lists the `.mp4`, `.otio` and `.fcpxml` files in
   `export/`, the Reframe tab's caption files ("Captions, SRT", or "Captions, SRT, 9:16") and the `.mp4` files in
   `export/clips/` as kind `video`, for the host only and never in
@@ -1902,6 +1916,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/export/render` | `host_gate` | `video_export:video_export_render` |
 | `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
+| `POST` | `/api/video/export/social-clips/render` | `host_gate` | `video_export:video_export_social_clips_render` |
 | `GET` | `/api/video/frame` | `media_host_gate` | `video_proxies:video_frame` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
 | `GET` | `/api/video/prepare` | `host_gate` | `video_proxies:video_prepare_status` |

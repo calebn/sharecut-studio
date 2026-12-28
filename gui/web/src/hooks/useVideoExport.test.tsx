@@ -28,6 +28,7 @@ vi.mock("../api", async (importOriginal) => ({
 vi.mock("../video/runVideoExport", () => ({
   renderVideoExport: vi.fn(),
   renderVideoSocialClip: vi.fn(),
+  renderVideoSocialClips: vi.fn(),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";

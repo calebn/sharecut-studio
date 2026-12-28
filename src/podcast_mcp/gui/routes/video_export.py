@@ -87,6 +87,12 @@ class SocialVideoClipRenderRequest(_StrictInput):
     master_audio_path: StrictStr | None = None
 
 
+class SocialVideoClipsRenderRequest(_StrictInput):
+    preset_id: PresetId = "social_vertical"
+    burn_captions: StrictBool = False
+    highlight_active_word: StrictBool = False
+
+
 class FrameRateResponse(_FromAttr):
     num: int
     den: int
@@ -292,3 +298,20 @@ def video_export_social_clip_render(
         options=options,
     )
     return _start_render(request, ws, VideoExportRequest(clip=clip))
+
+
+@router.post("/api/video/export/social-clips/render", response_model=ExportJobStartedResponse)
+def video_export_social_clips_render(
+    body: SocialVideoClipsRenderRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> ExportJobStartedResponse:
+    """Start a job that renders every approved clip, one after another."""
+    options = SocialClipRenderOptions(
+        preset_id=body.preset_id,
+        burn_captions=body.burn_captions,
+        highlight_active_word=body.highlight_active_word,
+        write_sidecar=False,
+    )
+    ws = _require_video_workspace(request, path)
+    return _start_render(request, ws, VideoExportRequest(all_clips=options))

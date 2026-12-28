@@ -33,7 +33,7 @@ from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 from podcast_mcp.services.media import (
     VideoExportRequest,
     check_held_range,
-    video_export_file,
+    video_export_files,
 )
 from podcast_mcp.services.pipeline.agent_runs import config_diff, settings_lines
 from podcast_mcp.services.pipeline.config import merge_pipeline_config
@@ -105,11 +105,17 @@ def held_video_request(
     project: EpisodeProject, asked: Mapping[str, Any], request: VideoExportRequest
 ) -> Mapping[str, Any]:
     """The ``ExportVideo`` payload: what ``export_video_tool`` was asked, what played in its
-    range then, and the file."""
-    out = video_export_file(project, asked["preset"], asked["clip_id"])
+    range then, and the files."""
+    written, _ = _nameable(_video_files(project, asked), [])
     clip = request.clip
     span = None if clip is None or clip.asked is None else clip.asked.record()
-    return {**asked, "range": span, "files": [out.name]}
+    return {**asked, "range": span, "files": [path.name for path in written]}
+
+
+def _video_files(project: EpisodeProject, asked: Mapping[str, Any]) -> list[Path]:
+    # A request from before all clips could be asked for doesn't have the field.
+    all_clips = bool(asked.get("all_clips"))
+    return video_export_files(project, asked["preset"], asked["clip_id"], all_clips=all_clips)
 
 
 def _outputs(
@@ -125,7 +131,7 @@ def _outputs(
             [],
         )
     if command_type == "ExportVideo":
-        return _nameable([video_export_file(project, payload["preset"], payload["clip_id"])], [])
+        return _nameable(_video_files(project, payload), [])
     if command_type == "ExportPart":
         name = payload["name"]
         export_cfg = held_run_defaults(payload).get("export", {})

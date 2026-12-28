@@ -22,6 +22,7 @@ import {
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   socialVideoClipRenderResult,
+  socialVideoClipsRenderResult,
   videoExportReadiness,
   videoExportRenderResult,
   videoHandoffResult,
@@ -31,6 +32,7 @@ import type { HistoryEntryId } from "../types/project";
 import {
   renderVideoExport,
   renderVideoSocialClip,
+  renderVideoSocialClips,
 } from "../video/runVideoExport";
 import { VideoExportPanel, VideoExportPanelView } from "./VideoExportPanel";
 
@@ -49,6 +51,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 vi.mock("../video/runVideoExport", () => ({
   renderVideoExport: vi.fn(),
   renderVideoSocialClip: vi.fn(),
+  renderVideoSocialClips: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -564,6 +567,104 @@ describe("VideoExportPanel", () => {
       screen.getAllByRole("button", { name: "Use playhead" }),
     ).toHaveLength(1);
     unmount();
+  });
+
+  it("exports all approved clips with one look, and says what came of them", async () => {
+    const saved = (id: string, start: number, approved: boolean) => ({
+      id,
+      track_id: "track-1",
+      start,
+      end: start + 40,
+      score: 0.5,
+      title_suggestion: `Title ${id}`,
+      approved,
+      review_required: !approved,
+    });
+    const showClips = (...social_clips: ReturnType<typeof saved>[]) =>
+      useDawStore.getState().hydrate(
+        PROJECT_PATH,
+        minimalProject({
+          tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+          social_clips,
+        }),
+      );
+    showClips(saved("a", 0, false));
+    vi.mocked(fetchVideoExportReadiness).mockResolvedValue(
+      videoExportReadiness(),
+    );
+    const why = '"Title c" wasn\'t exported: First sync Ann in Cameras.';
+    vi.mocked(renderVideoSocialClips).mockResolvedValue(
+      socialVideoClipsRenderResult({
+        summary: "Exported 2 of 3 clips.",
+        warnings: [why],
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+
+    expect(await screen.findByLabelText("Clip name")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "One clip" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "All approved clips" }));
+    const none = screen.getByRole("button", { name: "Export clips" });
+    expect(none).toBeGated();
+    expect(
+      screen.getByText(
+        "No clip is approved yet. Press Use clip on the ones you want in Deliver.",
+      ),
+    ).toBeInTheDocument();
+
+    act(() =>
+      showClips(
+        saved("a", 0, true),
+        saved("b", 60, true),
+        saved("no", 200, false),
+        saved("c", 120, true),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "3 approved clips, 2:00 in all. Each file is named after its clip.",
+      ),
+    ).toBeInTheDocument();
+    for (const ofOne of ["Clip name", "Start", "End"]) {
+      expect(screen.queryByLabelText(ofOne)).toBeNull();
+    }
+    expect(screen.queryByRole("group", { name: "Clip ideas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Shape"), "Square (1:1)");
+    await user.click(screen.getByRole("button", { name: "Burn captions" }));
+    await user.click(screen.getByRole("button", { name: "Export 3 clips" }));
+
+    expect(renderVideoSocialClips).toHaveBeenCalledWith({
+      projectPath: PROJECT_PATH,
+      presetId: "social_square",
+      burnCaptions: true,
+      highlightActiveWord: true,
+    });
+    expect(renderVideoSocialClip).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("Exported 2 of 3 clips. 1:13 in all, 10 MB."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`Warning: ${why}`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Download: 2 clips" }),
+    ).toBeEnabled();
+    await expectNoA11yViolations(container);
+
+    vi.mocked(renderVideoSocialClip).mockResolvedValue(
+      socialVideoClipRenderResult(),
+    );
+    await user.click(screen.getByRole("radio", { name: "One clip" }));
+    await user.click(screen.getByRole("button", { name: "Export clip" }));
+    expect(
+      await screen.findByText(/^Exported clip-1\.mp4/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Exported 2 of 3 clips/)).toBeNull();
+    expect(screen.queryByText(`Warning: ${why}`)).toBeNull();
   });
 
   it("renders full export and social clip with Burn captions, gates blocked readiness, and passes axe", async () => {

@@ -833,6 +833,8 @@ export interface ExportVideoPayload {
   preset: string;
   /** Null renders the show. */
   clip_id: string | null;
+  /** Renders every clip that is approved by then instead; clip_id is null. */
+  all_clips?: boolean;
   start_s: number | null;
   end_s: number | null;
   burn_captions: boolean;

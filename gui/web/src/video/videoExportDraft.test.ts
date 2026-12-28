@@ -115,6 +115,39 @@ describe("videoExportDraft", () => {
     expect(extractSocialClipOptions(undefined)).toEqual([]);
   });
 
+  // The host names the files of all approved clips the same (tests/test_video_clips_export.py).
+  it("names each clip's file after its title, and no two the same", () => {
+    const titles = [
+      "Crème brûlée, again",
+      "creme brulee again",
+      null,
+      "Чай",
+      `-_ ${"long ".repeat(30)}`,
+      "  Two\nlines ",
+      "",
+    ];
+    const options = extractSocialClipOptions(
+      titles.map((title_suggestion, n) =>
+        clip({
+          id: `c${n + 1}`,
+          start: n,
+          end: n + 1,
+          title_suggestion,
+          approved: true,
+        }),
+      ),
+    );
+    expect(options.map(({ name }) => clipFileStem(name))).toEqual([
+      "Creme-brulee-again",
+      "c2-creme-brulee-again",
+      "Untitled-clip",
+      "c4",
+      `${"long-".repeat(15)}long`,
+      "Two-lines",
+      "c7-Untitled-clip",
+    ]);
+  });
+
   it("formats playhead ranges safely with episode duration capping and end-of-timeline clamping", () => {
     // Standard unbounded range
     expect(formatSocialPlayheadRange(12.34)).toEqual({

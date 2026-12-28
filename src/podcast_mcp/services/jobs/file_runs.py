@@ -11,7 +11,7 @@ from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.names import BOUNCES_DIRNAME
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.jobs.held_export_job import run_held_export
+from podcast_mcp.services.jobs.held_export_job import render_video, run_held_export
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.pipeline import ExportTarget, PipelineService
 
@@ -78,16 +78,10 @@ def run_export(
 
 
 def run_video_export(job: Job) -> FileRun:
-    from podcast_mcp.services.media import render_video_export
-
     if job.held is not None:
         return run_held_export(job)
-
     ws = ProjectWorkspace.open(Path(job.project_path))
-    rendered = render_video_export(
-        ws, (job.config or {})["request"], cancel_check=lambda: job.cancel_requested
-    )
-    return "Video exported", dict(rendered.to_dict())
+    return render_video(job, ws, (job.config or {})["request"])
 
 
 def run_video_collect(job: Job) -> FileRun:

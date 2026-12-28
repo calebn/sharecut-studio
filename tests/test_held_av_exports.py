@@ -337,6 +337,45 @@ async def test_a_replacing_video_export_waits_then_renders_as_a_job(
     assert not _pending(show.path)
 
 
+async def test_all_clip_videos_wait_when_one_of_them_is_there(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager
+) -> None:
+    project = load_project(show.path)
+    project.social_clip_candidates = [
+        SocialClipCandidate(
+            id=clip_id,
+            track_id="host",
+            start=at,
+            end=at + 1.0,
+            title_suggestion=title,
+            approved=True,
+        )
+        for clip_id, at, title in (("c1", 1.0, "Tea time"), ("c2", 3.0, "A dog"))
+    ]
+    save_project(project, show.path)
+    folder = show.path.parent / "export" / "clips"
+    folder.mkdir(parents=True)
+    (folder / "A-dog.mp4").write_bytes(b"hand made")
+
+    reply = await _reply(show.path, "export_video_tool", all_clips=True, burn_captions=True)
+
+    assert reply["status"] == "pending_host_approval"
+    assert [path.name for path in folder.iterdir()] == ["A-dog.mp4"]
+    (item,) = _pending(show.path)
+    assert _details(show.path, item.id)[:3] == [
+        "Replaces A-dog.mp4.",
+        "New: Tea-time.mp4.",
+        "Burns in captions.",
+    ]
+    job = _run(show.path, jobs, item.id)
+    assert (job.kind, job.status) == ("video_export", "ok"), job.error
+    assert job.message == "Exported 2 clips."
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == {
+        "A-dog.mp4": b"mp4",
+        "Tea-time.mp4": b"mp4",
+    }
+
+
 @pytest.mark.parametrize("clip", [{}, {"clip_id": "best"}], ids=["show", "clip"])
 async def test_a_video_name_taken_while_rendering_is_not_replaced(
     show: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, clip: dict[str, str]

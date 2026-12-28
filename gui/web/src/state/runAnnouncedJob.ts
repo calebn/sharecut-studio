@@ -9,14 +9,19 @@ import { useDawStore } from "./dawStore";
 import { seedStudioJob } from "./seedStudioJob";
 import type { AnnouncedJobKind, JobResultOwner, ToastAction } from "./types";
 
+type JobSummary = {
+  copy: string;
+  action?: ToastAction;
+  /** The job stopped halfway, and `copy` says so. */
+  stopped?: boolean;
+};
+
 export async function runAnnouncedJob(
   start: () => Promise<PipelineJobSnapshot>,
   opts: {
     kind: AnnouncedJobKind;
     failLabel: string;
-    summarizeResult: (
-      job: PipelineJobSnapshot,
-    ) => { copy: string; action?: ToastAction } | null;
+    summarizeResult: (job: PipelineJobSnapshot) => JobSummary | null;
     signal?: AbortSignal;
     timeoutMs?: number;
     onStart?: (job: PipelineJobSnapshot) => void;
@@ -85,7 +90,7 @@ export async function runAnnouncedJob(
     if (cancellation && !isCurrent()) throw cancellation;
     assertCurrent();
 
-    let summary: { copy: string; action?: ToastAction } | null;
+    let summary: JobSummary | null;
     try {
       summary = opts.summarizeResult(done);
       if (!summary && !cancellation) throw new Error(opts.failLabel);
@@ -109,7 +114,10 @@ export async function runAnnouncedJob(
       summary
         ? {
             kind: "verified",
-            copy: cancellation ? lateCancelCopy(summary.copy) : summary.copy,
+            copy:
+              cancellation && !summary.stopped
+                ? lateCancelCopy(summary.copy)
+                : summary.copy,
             ...(summary.action ? { action: summary.action } : {}),
           }
         : opts.surface === "toast" && opts.cancelledCopy

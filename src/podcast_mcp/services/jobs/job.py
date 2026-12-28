@@ -270,7 +270,7 @@ KIND_META: dict[str, KindMeta] = {
     "video_export": KindMeta(
         "Video export cancelled",
         "Video export",
-        frozenset({"video_render", "video_social_clip_render"}),
+        frozenset({"video_render", "video_social_clip_render", "video_clips_render"}),
     ),
     "video_collect": KindMeta(
         "Collect media cancelled", "Collect media", frozenset({"storage_collect"}), lands=True

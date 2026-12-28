@@ -311,7 +311,7 @@ if TYPE_CHECKING:
         render_video_export,
         restore_video_originals,
         social_clip_request,
-        video_export_file,
+        video_export_files,
         video_export_request,
     )
     from podcast_mcp.services.media.video_frame_shots import (
@@ -713,7 +713,7 @@ __all__ = [
     "use_changed_file",
     "validate_batch_id",
     "verify_result_to_dict",
-    "video_export_file",
+    "video_export_files",
     "video_export_request",
     "video_prepare_queue",
     "waveform_status",

@@ -43,6 +43,11 @@ from podcast_mcp.services.app.workspace_quiescence import WorkspaceQuiescingErro
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
 from podcast_mcp.services.media import SocialClipRenderResult, VideoRenderResult
 from podcast_mcp.services.media import video_export as ve_svc
+from podcast_mcp.services.media.video_clips_export import (
+    ClipNotExported,
+    ExportedClip,
+    SocialClipsRenderResult,
+)
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -733,6 +738,45 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "master_audio_muxed": False,
         "warnings": [],
     }
+
+    captured_all: list[Any] = []
+
+    def _fake_render_clips(_ws: Any, options: Any, **_kw: Any) -> SocialClipsRenderResult:
+        captured_all.append(options)
+        return SocialClipsRenderResult(
+            summary="Exported 1 of 2 clips.",
+            asked=2,
+            clips=(ExportedClip("c1", "Tea", "export/clips/Tea.mp4", 2048, 10.0),),
+            failed=(ClipNotExported("c2", "Dog", "It is gone."),),
+            cancelled=False,
+            warnings=('"Dog" wasn\'t exported: It is gone.',),
+        )
+
+    job = "podcast_mcp.services.media.video_export_job"
+    monkeypatch.setattr(f"{job}.check_approved_clips", lambda *_a: None)
+    monkeypatch.setattr(f"{job}.render_approved_clips", _fake_render_clips)
+    all_resp = client.post(
+        "/api/video/export/social-clips/render",
+        json={"preset_id": "social_square", "burn_captions": True, "highlight_active_word": True},
+    )
+    assert _finished_result(client, all_resp) == {
+        "summary": "Exported 1 of 2 clips.",
+        "asked": 2,
+        "clips": [
+            {
+                "clip_id": "c1",
+                "title": "Tea",
+                "video_relpath": "export/clips/Tea.mp4",
+                "bytes_written": 2048,
+                "duration_sec": 10.0,
+            }
+        ],
+        "failed": [{"clip_id": "c2", "title": "Dog", "reason": "It is gone."}],
+        "cancelled": False,
+        "warnings": ['"Dog" wasn\'t exported: It is gone.'],
+    }
+    assert (captured_all[0].preset_id, captured_all[0].write_sidecar) == ("social_square", False)
+    assert captured_all[0].burn_captions and captured_all[0].highlight_active_word
 
     # Error mapping & host path scrubbing across render routes.
     def _raise_missing(*_args: Any, **_kwargs: Any) -> Any:

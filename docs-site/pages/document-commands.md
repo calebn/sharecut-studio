@@ -73,7 +73,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ExportPart` | `end_s` (number), `files` (array[string]), `name` (string), `settings` (object), `start_s` (number) | — |
 | `ExportSocialClips` | `files` (array[string]), `ids` (array[string]) | — |
 | `ExportTranscript` | `files` (array[string]), `formats` (array[txt \| md \| readable.txt \| srt \| vtt]) | — |
-| `ExportVideo` | `burn_captions` (boolean), `clip_id` (string \| null), `end_s` (number \| null), `files` (array[string]), `mark_word` (boolean), `preset` (string), `range` (object \| null), `start_s` (number \| null) | — |
+| `ExportVideo` | `burn_captions` (boolean), `clip_id` (string \| null), `end_s` (number \| null), `files` (array[string]), `mark_word` (boolean), `preset` (string), `range` (object \| null), `start_s` (number \| null) | `all_clips` (boolean) |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `times_head_id` (string \| null), `track_id` (string \| null) |
