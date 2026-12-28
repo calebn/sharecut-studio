@@ -228,7 +228,7 @@ def require_unit_playrate(timeline: DawTimeline, export: str, code: str) -> None
         if any(item.playrate != 1 for item in track.items):
             raise CodedValueError(
                 f"{export} export cannot yet carry the clock-drift rate on {track.label!r}; "
-                "export a REAPER session, which plays each clip at its rate.",
+                "export a REAPER or Audition (SESX) session, which plays each clip at its rate.",
                 code=code,
             )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from fractions import Fraction
@@ -12,7 +13,6 @@ from podcast_mcp.export.daw_timeline import (
     DawTimeline,
     DawTrack,
     partition_overlapping_items,
-    require_unit_playrate,
 )
 from podcast_mcp.models import FadeCurve
 from podcast_mcp.util.atomic_file import atomic_write
@@ -20,6 +20,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 AUDITION_SESSION_NAME = "session.sesx"
 _FALLBACK_SAMPLE_RATE = 48_000
+_MIN_STRETCH_RATIO = 0.01
+_MAX_STRETCH_RATIO = 100.0
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class _Clip:
     source_end: int
     fade_in: int
     fade_out: int
+    stretch_ratio: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,21 @@ class AuditionProject:
                             "type": "lin",
                         },
                     )
+                if clip.stretch_ratio != 1.0:
+                    ET.SubElement(
+                        audio_clip,
+                        "clipStretch",
+                        {
+                            "adaptiveWindowSize": "37",
+                            "pitchAdjustment": "0",
+                            "preserveFormants": "false",
+                            "stretchMode": "realtime",
+                            "stretchQuality": "high",
+                            "stretchRatio": f"{clip.stretch_ratio:.17g}",
+                            "stretchType": "varispeed",
+                            "transientSensitivity": "40",
+                        },
+                    )
         ET.SubElement(
             tracks_node, "masterTrack", {"index": str(len(self.tracks) + 1), "id": "1000"}
         )
@@ -148,14 +166,35 @@ class _PlacedClip:
     source_end: int
     fade_in: int
     fade_out: int
+    stretch_ratio: float
+    raw_source_end: int
 
 
 def _round_frames(value: Fraction, sample_rate: int) -> int:
     return round(value * sample_rate)
 
 
+def _stretch_ratio(playrate: float) -> float:
+    if not math.isfinite(playrate) or playrate <= 0:
+        raise CodedValueError(
+            "SESX export found an invalid clip playback rate.", code="sesx_export_drift"
+        )
+    ratio = 1.0 if playrate == 1 else 1.0 / playrate
+    if not math.isfinite(ratio) or not _MIN_STRETCH_RATIO <= ratio <= _MAX_STRETCH_RATIO:
+        raise CodedValueError(
+            "SESX export supports clip speed ratios between 0.01 and 100.",
+            code="sesx_export_drift",
+        )
+    return ratio
+
+
 def _fade_frames(
-    item: DawItem, duration: int, sample_rate: int, field: str, curve: FadeCurve
+    item: DawItem,
+    duration: int,
+    sample_rate: int,
+    field: str,
+    curve: FadeCurve,
+    scale: Fraction,
 ) -> int:
     milliseconds = getattr(item, field)
     if milliseconds < 0:
@@ -166,7 +205,7 @@ def _fade_frames(
         raise CodedValueError(
             "SESX export supports only linear clip fades.", code="sesx_export_fade_curve"
         )
-    frames = round(Fraction(milliseconds * sample_rate, 1000))
+    frames = round(Fraction(milliseconds, 1000) * scale * sample_rate)
     if frames > duration:
         raise CodedValueError(
             "SESX export found a fade longer than its clip.", code="sesx_export_fade"
@@ -175,20 +214,48 @@ def _fade_frames(
 
 
 def _clip_on_session_clock(item: DawItem, order: int, rate: int) -> _PlacedClip:
-    source_start = _round_frames(Fraction(item.start_frame, item.media.sample_rate), rate)
-    source_end = _round_frames(Fraction(item.end_frame, item.media.sample_rate), rate)
+    stretch_ratio = _stretch_ratio(item.playrate)
+    scale = Fraction(1) if stretch_ratio == 1.0 else Fraction(str(stretch_ratio))
+    raw_source_start = _round_frames(Fraction(item.start_frame, item.media.sample_rate), rate)
+    raw_source_end = _round_frames(Fraction(item.end_frame, item.media.sample_rate), rate)
+    source_start = (
+        raw_source_start
+        if stretch_ratio == 1.0
+        else _round_frames(Fraction(item.start_frame, item.media.sample_rate) * scale, rate)
+    )
+    source_end = (
+        raw_source_end
+        if stretch_ratio == 1.0
+        else _round_frames(Fraction(item.end_frame, item.media.sample_rate) * scale, rate)
+    )
     start = _round_frames(Fraction(str(item.position_sec)), rate)
     duration = source_end - source_start
     end = start + duration
-    if start < 0 or source_start < 0 or source_end <= source_start:
+    if (
+        start < 0
+        or raw_source_start < 0
+        or raw_source_end <= raw_source_start
+        or source_end <= source_start
+    ):
         raise CodedValueError("SESX export found invalid clip bounds.", code="sesx_export_bounds")
-    fade_in = _fade_frames(item, duration, rate, "fade_in_ms", item.fade_in_curve)
-    fade_out = _fade_frames(item, duration, rate, "fade_out_ms", item.fade_out_curve)
+    fade_in = _fade_frames(item, duration, rate, "fade_in_ms", item.fade_in_curve, scale)
+    fade_out = _fade_frames(item, duration, rate, "fade_out_ms", item.fade_out_curve, scale)
     if fade_in + fade_out > duration:
         raise CodedValueError(
             "SESX export cannot overlap the clip's linear fades.", code="sesx_export_fade_overlap"
         )
-    return _PlacedClip(item, order, start, end, source_start, source_end, fade_in, fade_out)
+    return _PlacedClip(
+        item,
+        order,
+        start,
+        end,
+        source_start,
+        source_end,
+        fade_in,
+        fade_out,
+        stretch_ratio,
+        raw_source_end,
+    )
 
 
 def _lanes(
@@ -205,7 +272,6 @@ def _lanes(
 def audition_project(timeline: DawTimeline) -> AuditionProject:
     if not timeline.media:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
-    require_unit_playrate(timeline, "SESX", "sesx_export_drift")
     rates = {media.sample_rate for media in timeline.media}
     rate = next(iter(rates)) if len(rates) == 1 else _FALLBACK_SAMPLE_RATE
     media_by_package: dict[str, _Media] = {}
@@ -237,12 +303,13 @@ def audition_project(timeline: DawTimeline) -> AuditionProject:
                 placed.source_end,
                 placed.fade_in,
                 placed.fade_out,
+                placed.stretch_ratio,
             )
             for clip_index, placed in enumerate(lane.items)
         )
-        for clip, placed in zip(clips, lane.items, strict=True):
+        for placed in lane.items:
             packaged = media_by_package[placed.item.media.package_name]
-            if clip.source_end > packaged.frames:
+            if placed.raw_source_end > packaged.frames:
                 raise CodedValueError(
                     "SESX clip bounds exceed the converted WAV media.",
                     code="sesx_export_bounds",
