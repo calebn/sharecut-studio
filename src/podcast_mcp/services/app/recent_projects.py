@@ -530,8 +530,8 @@ def default_workspace_reservation(name: str) -> tuple[Path, WorkspaceRef]:
 def duplicate_project(project_path: Path | str) -> tuple[Path, str]:
     """Copy an episode into a new "<name> copy" folder under the workspace root and list it.
 
-    The copy keeps the media, transcripts and project file; the history and derived artifacts
-    stay behind, as for any relocated workspace. Building video previews waits for the copy. The
+    The copy keeps the media, transcripts, project file and the cleaned files that its tracks
+    play; the history and other derived artifacts stay behind, as for any relocated workspace. Building video previews waits for the copy. The
     reserved folder is kept through the copy, so a concurrent create cannot take its number.
     Returns the new project file and its name.
     """

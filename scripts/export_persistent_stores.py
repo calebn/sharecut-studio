@@ -27,7 +27,8 @@ losing it merely resets a gate or proposal, or drops this machine's own records 
 step reads back (preferences, logs, counters, unsent diagnostics reports), never an editorial
 decision, a frozen artifact or a record the relay serves to others.
 **Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
-`_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP`; **Move** renames the whole folder, so every project path travels
+`_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP` and the de-bleed and gate-fill
+file that each track plays (`WORKSPACE_COPY_TRACK_FILES`); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
 third copier: a duplicate plus `artifacts/premix.wav`, `premix.hash` and
 `transcript_refine_status.json` (rows marked in **Notes**). Host paths start with a

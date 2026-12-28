@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 WORKSPACE_COPY_IGNORE = ("artifacts", "history", "_build", ".git")
 WORKSPACE_COPY_KEEP = ("artifacts/deliver/grounded_copy.json",)
 """What a copy takes from an ignored folder, because nothing makes it again."""
+WORKSPACE_COPY_TRACK_FILES = ("debleed", "gate_fill")
+"""Track fields that name a file in an ignored folder which the track plays."""
 RETIRED_PROJECT_FILENAME = "episode.project.json"
 _WARNED_STRANDED: set[Path] = set()
 
@@ -206,6 +208,25 @@ def _copy_plain_file(src_ws: Path, dest_ws: Path, relative: str) -> None:
     copy_file_atomic(source, dest)
 
 
+def _played_track_files(project_file: Path) -> list[str]:
+    """The files under ``artifacts/`` that tracks play in place of, or under, their recording.
+
+    Only a run of Prepare writes them, so a copy without them sounds different.
+    """
+    data = json.loads(read_text_shared(project_file))
+    timeline = data.get("timeline") if isinstance(data, dict) else None
+    tracks = (timeline or {}).get("tracks") or []
+    stored = [
+        str((track.get(field) or {}).get("path") or "").replace("\\", "/")
+        for track in tracks
+        for field in WORKSPACE_COPY_TRACK_FILES
+    ]
+    parts = {path: PurePosixPath(path).parts for path in stored}
+    return [
+        path for path in stored if parts[path][:1] == ("artifacts",) and ".." not in parts[path]
+    ]
+
+
 def copy_relocated_workspace(
     src_project: Path | str,
     dest_workspace: Path,
@@ -238,7 +259,7 @@ def copy_relocated_workspace(
             symlinks=True,
             dirs_exist_ok=True,
         )
-        for kept in WORKSPACE_COPY_KEEP:
+        for kept in (*WORKSPACE_COPY_KEEP, *_played_track_files(dest_file)):
             _copy_plain_file(src_ws, dest_ws, kept)
         # A copy without history/ starts with an empty history, as the index would
         # point at snapshot files that were not copied (#6580).
