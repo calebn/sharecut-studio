@@ -90,7 +90,8 @@ function clipOverlap(
  * `cut`: the range end is a new edge, so it gets a linear `ms` fade (clamped to
  * the piece) and a fade join, never the clip's far-edge fade; Studio Cut uses
  * it, as `move_segment` and `duplicate_segment` do. `keep`: a plain copy keeps
- * the clip's own fades and curves, as `copy_segment` does.
+ * the clip's own fades and curves, as `copy_segment` does, except a crossfade's
+ * whose other clip the range leaves out.
  */
 export type RangeEdgeFade = { kind: "keep" } | { kind: "cut"; ms: number };
 
@@ -106,6 +107,19 @@ export function edgeFadeFor(mode: "copy" | "cut"): RangeEdgeFade {
 
 const EDGE_EPS_SEC = 1e-6;
 const EXTRACT_EPS_SEC = 1e-9;
+
+/** Whether `right`, the clip after `left` on its lane, starts with a crossfade from it. */
+function blends(
+  left: ClipRow | undefined,
+  right: ClipRow | undefined,
+): right is ClipRow {
+  return (
+    left !== undefined &&
+    right?.join_in_mode === "crossfade" &&
+    left.fade_out_ms > 0 &&
+    right.timeline_start <= left.timeline_end + EDGE_EPS_SEC
+  );
+}
 
 function pieceMs(sourceStart: number, sourceEnd: number): number {
   return Math.max(0, Math.floor((sourceEnd - sourceStart) * 1000 + 1e-6));
@@ -130,7 +144,7 @@ export function extractClipsInRange(
     if (allow && !allow.has(tid)) {
       continue;
     }
-    for (const clip of clips ?? []) {
+    for (const [index, clip] of (clips ?? []).entries()) {
       const ovStart = Math.max(timelineStart, clip.timeline_start);
       const ovEnd = Math.min(timelineEnd, clip.timeline_end);
       if (!(ovEnd > ovStart + EXTRACT_EPS_SEC)) {
@@ -141,8 +155,18 @@ export function extractClipsInRange(
         continue;
       }
       const cut = edgeFade.kind === "cut";
-      const cutIn = cut && clip.timeline_start < timelineStart - EDGE_EPS_SEC;
-      const cutOut = cut && clip.timeline_end > timelineEnd + EDGE_EPS_SEC;
+      const insideIn =
+        cut && clip.timeline_start < timelineStart - EDGE_EPS_SEC;
+      const cutIn =
+        insideIn ||
+        (blends(clips?.[index - 1], clip) &&
+          timelineStart > clip.timeline_start - EDGE_EPS_SEC);
+      const insideOut = cut && clip.timeline_end > timelineEnd + EDGE_EPS_SEC;
+      const next = clips?.[index + 1];
+      const cutOut =
+        insideOut ||
+        (blends(clip, next) &&
+          timelineEnd < next.timeline_start + EDGE_EPS_SEC);
       const cutMs = cut
         ? Math.min(edgeFade.ms, pieceMs(src.sourceStart, src.sourceEnd))
         : 0;
@@ -153,8 +177,17 @@ export function extractClipsInRange(
         source_end: src.sourceEnd,
         relative_timeline_start: src.at - timelineStart,
         source_id: clip.source_id,
-        fade_in_ms: cutIn ? cutMs : clip.fade_in_ms,
-        fade_out_ms: cutOut ? cutMs : clip.fade_out_ms,
+        // A crossfade the range leaves out ends in the cut's fade, never a longer one.
+        fade_in_ms: insideIn
+          ? cutMs
+          : cutIn
+            ? Math.min(clip.fade_in_ms, cutMs)
+            : clip.fade_in_ms,
+        fade_out_ms: insideOut
+          ? cutMs
+          : cutOut
+            ? Math.min(clip.fade_out_ms, cutMs)
+            : clip.fade_out_ms,
         ...(fade_in_curve && !cutIn ? { fade_in_curve } : {}),
         ...(fade_out_curve && !cutOut ? { fade_out_curve } : {}),
         gain_db: clip.gain_db,

@@ -79,8 +79,9 @@ def _write_join_fades(
                     defaults=defaults,
                 )
             fade = cap_fade_ms(project, tid, fade, defaults)
-            left.fade_out_ms = max(left.fade_out_ms, fade)
-            right.fade_in_ms = max(right.fade_in_ms, fade)
+            blended = right.join_in_mode == ClipJoinMode.CROSSFADE  # its fades are a blend's length
+            left.fade_out_ms = fade if blended else max(left.fade_out_ms, fade)
+            right.fade_in_ms = fade if blended else max(right.fade_in_ms, fade)
             right.join_in_mode = ClipJoinMode.FADE
             for clip in (left, right):
                 contributors[clip.id] = contributors.get(clip.id, frozenset()) | frozenset(

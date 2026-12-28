@@ -8,7 +8,12 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from podcast_mcp.engines.clips_ops import RangeEdgeFade, extract_clips_in_timeline_range
+from podcast_mcp.engines.clips_ops import (
+    RangeEdgeFade,
+    clips_for_track,
+    extract_clips_in_timeline_range,
+)
+from podcast_mcp.engines.crossfade_ends import within
 from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import (
@@ -115,9 +120,9 @@ def _selected(
         # What the range plays is what is saved: a muted track isn't heard in it.
         heard = {track.id for track in project.tracks if not track.muted}
         chosen = []
-        for original in project.clips:
-            if original.track_id not in heard:
-                continue
+        lanes = [within(clips_for_track(project, tid), start, end, 0) for tid in heard]
+        held = {clip.id: clip for lane in lanes for clip in lane}
+        for original in (held[clip.id] for clip in project.clips if clip.id in held):
             for piece in extract_clips_in_timeline_range(
                 [original], start, end, edge_fade=RangeEdgeFade.cut(0)
             ):

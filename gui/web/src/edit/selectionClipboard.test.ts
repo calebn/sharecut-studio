@@ -7,7 +7,7 @@ import {
   contractClipRow,
   contractTrack,
 } from "../test/contractProject";
-import { minimalProject } from "../test/fixtures";
+import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { extractClipsInRange, KEEP_CLIP_FADES } from "./selectionClipboard";
 
@@ -63,5 +63,47 @@ describe("Copy keeps a clip's timing map (contracts/trim-edge-limits.json)", () 
           }
         : undefined,
     );
+  });
+});
+
+describe("Copy and a crossfade (tests/test_crossfade_ends.py)", () => {
+  const row = (id: string, start: number, end: number, blend: boolean) =>
+    clipRow({
+      id,
+      track_id: "host",
+      timeline_start: start,
+      timeline_end: end,
+      source_start: start,
+      source_end: end,
+      fade_in_ms: blend ? 1000 : 0,
+      fade_out_ms: blend ? 0 : 1000,
+      join_in_mode: blend ? "crossfade" : "fade",
+    });
+  const project = minimalProject({
+    tracks: [sampleTrack({ id: "host" })],
+    clips: {
+      tracks: { host: [row("a", 0, 10, false), row("b", 10, 27, true)] },
+      clip_count: 2,
+    },
+  });
+  const fades = (from: number, to: number) =>
+    extractClipsInRange(project, from, to, KEEP_CLIP_FADES).map((e) => [
+      e.fade_in_ms,
+      e.fade_out_ms,
+      e.join_in_mode,
+    ]);
+
+  it("leaves it behind when the range holds one side only", () => {
+    expect(fades(14, 16)).toEqual([[0, 0, "fade"]]);
+    expect(fades(4, 6)).toEqual([[0, 0, "fade"]]);
+    expect(fades(10, 12)).toEqual([[0, 0, "fade"]]);
+    expect(fades(8, 10)).toEqual([[0, 0, "fade"]]);
+  });
+
+  it("takes it along when the range holds the join", () => {
+    expect(fades(8, 12)).toEqual([
+      [0, 1000, "fade"],
+      [1000, 0, "crossfade"],
+    ]);
   });
 });

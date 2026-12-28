@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.engines import alignment_key, mute_regions, session_timeline
+from podcast_mcp.engines.crossfade_ends import within, without_partner
 from podcast_mcp.engines.dragged_clips import mark_emptied_lanes, unpin_at_home
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (
@@ -342,7 +343,6 @@ def _cut_timeline_range_from_clips(
         return clips
     duration = timeline_end - timeline_start
     out: list[Clip] = []
-
     for clip in clips:
         if clip_clear_of_range(clip, timeline_start, timeline_end):
             out.append(
@@ -374,7 +374,7 @@ def _cut_timeline_range_from_clips(
             if ripple
             else piece
         )
-    return sorted(out, key=lambda c: c.timeline_start)
+    return without_partner(clips, out, split_micro_fade_ms(defaults))
 
 
 def remove_timeline_range_from_clips(
@@ -446,18 +446,17 @@ def extract_clips_in_timeline_range(
     A range end inside a clip is a new edge. With :meth:`RangeEdgeFade.cut` that edge gets
     the cut's linear fade, clamped to the piece (and a fade join on the in edge), instead of
     the clip's own fade from its far edge. :meth:`RangeEdgeFade.keep_clip_fades` copies the
-    clip's fades as they are. ``gui/web/src/edit/selectionClipboard.ts``
-    ``extractClipsInRange`` follows the same rule.
+    clip's fades as they are, except a crossfade's that the range leaves out.
+    ``gui/web/src/edit/selectionClipboard.ts`` ``extractClipsInRange`` follows the same rule.
     """
     extracted: list[Clip] = []
-    for clip in clips:
-        tl_end = clip.timeline_end
+    for clip in within(clips, timeline_start, timeline_end, edge_fade.ms):
         ov_start = max(timeline_start, clip.timeline_start)
-        ov_end = min(timeline_end, tl_end)
+        ov_end = min(timeline_end, clip.timeline_end)
         if ov_end <= ov_start + 1e-9:
             continue
         cut_in = not edge_fade.keep_clip and clip.timeline_start < timeline_start - 1e-6
-        cut_out = not edge_fade.keep_clip and tl_end > timeline_end + 1e-6
+        cut_out = not edge_fade.keep_clip and clip.timeline_end > timeline_end + 1e-6
         if (
             src_bounds := session_timeline.clip_timeline_overlap_to_source(clip, ov_start, ov_end)
         ) is None:
@@ -515,8 +514,7 @@ def place_clips_at(
         c.model_copy(deep=True, update={"timeline_start": insert_at + c.timeline_start})
         for c in extracted
     ]
-    merged = clips + placed
-    return sorted(merged, key=lambda c: c.timeline_start)
+    return sorted([*clips, *placed], key=lambda c: c.timeline_start)
 
 
 def update_timeline_duration(project: EpisodeProject) -> None:

@@ -97,6 +97,16 @@ CLIP_LAYOUTS = {
     ],
 }
 
+# The evaluator leaves this one to the render, so it has a test of its own.
+CROSSFADED_BACK = "reordered and crossfaded"
+_BACK_LAYOUT = {
+    CROSSFADED_BACK: [
+        (8.5, 12, 0, 40, 40, FADE),
+        (0, 3.5, 3.5, 40, 40, CROSSFADE),
+        (4, 8, 7.0, 40, 40, CROSSFADE),
+    ],
+}
+
 
 def _ffmpeg_or_skip() -> None:
     if not FFmpegEngine().check_available()[0]:
@@ -138,7 +148,9 @@ def _project(tmp_path: Path, layout: str, *, mono_rate: int | None = None) -> Ep
             fade_out_ms=fade_out,
             join_in_mode=mode,
         )
-        for i, (start, end, at, fade_in, fade_out, mode) in enumerate(CLIP_LAYOUTS[layout])
+        for i, (start, end, at, fade_in, fade_out, mode) in enumerate(
+            (CLIP_LAYOUTS | _BACK_LAYOUT)[layout]
+        )
     ]
     return project
 
@@ -161,6 +173,17 @@ def _frame_db(samples: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize("layout", CLIP_LAYOUTS)
 def test_evaluation_matches_the_ffmpeg_render(layout: str, tmp_path: Path) -> None:
+    _check_against_the_render(layout, tmp_path)
+
+
+def test_a_crossfade_back_into_the_same_recording_renders_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(audio_eval, "_rereads_earlier_source", lambda _audio: False)
+    _check_against_the_render(CROSSFADED_BACK, tmp_path)
+
+
+def _check_against_the_render(layout: str, tmp_path: Path) -> None:
     _ffmpeg_or_skip()
     project = _project(tmp_path, layout)
     track = project.track_by_id("caleb")

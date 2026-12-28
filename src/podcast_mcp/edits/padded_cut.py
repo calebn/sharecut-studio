@@ -35,7 +35,8 @@ def _settle(project: EpisodeProject, span: RippledSpan, pad: PadEdges) -> Ripple
         inverse=span.inverse.model_copy(
             update={
                 "pad": pad.pad,
-                "edges": [*span.inverse.edges, *pad.edges],
+                # The seam's edges come last: they are from before the cut, so Restore ends on them.
+                "edges": [*pad.edges, *span.inverse.edges],
                 "anchors": [
                     *(a for a in span.inverse.anchors if a.kind != "chapter"),
                     *chapter_anchors(
