@@ -231,15 +231,7 @@ def link(
     sign = 1 if talks else -1
 
     def trails(sign: int, later: int = 0) -> bool:
-        """Later than its copy at times, or never ahead of it: a path delay does neither."""
-        for lag in (lags, played):
-            most, least = (
-                _middle(sign * (lag + later), path.weight, q)
-                for q in (1 - TRAILING_SHARE, TRAILING_SHARE)
-            )
-            if most <= dead and least < -dead:
-                return False
-        return True
+        return all(_trails(sign * (lag + later), path.weight, dead) for lag in (lags, played))
 
     latency = 0 if trails(sign) else None
     if (not talks) not in heard:
@@ -253,6 +245,12 @@ def link(
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
+
+
+def _trails(behind: np.ndarray, weight: np.ndarray, dead: float) -> bool:
+    """Later than its copy at times, or never ahead of it: a path delay does neither."""
+    most, least = (_middle(behind, weight, q) for q in (1 - TRAILING_SHARE, TRAILING_SHARE))
+    return most > dead or least >= -dead
 
 
 def _loudest(level: np.ndarray, blocks: Blocks) -> np.ndarray:
