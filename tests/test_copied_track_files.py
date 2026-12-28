@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_accept_status import alignment_drift_report
 from podcast_mcp.edits.pipeline_restorers import apply_and_archive_debleed
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.gate_fill import current_gate_fill_path, fill_gate_holes
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
@@ -54,6 +56,18 @@ def test_a_copy_keeps_the_filled_gaps_of_a_gated_guest(tmp_path: Path) -> None:
     path = current_gate_fill_path(copied, copied.track_by_id("guest"))
     assert path is not None and path.is_relative_to(copy.parent)
     assert _rendered(copy, "guest") == _rendered(source, "guest")
+
+
+@pytest.mark.refine_gate
+def test_a_copy_keeps_the_transcript_check_that_approving_a_cut_waits_for(tmp_path: Path) -> None:
+    source = _make_lab_bleed_workspace(tmp_path)
+    copied = load_project(copy_relocated_workspace(source, tmp_path / "before", name="Before"))
+    assert not REFINE_GATE.is_clear(copied)
+
+    REFINE_GATE.mark_done(load_project(source), source="user")
+    copied = load_project(copy_relocated_workspace(source, tmp_path / "after", name="After"))
+    assert REFINE_GATE.is_clear(copied)
+    assert not alignment_drift_report(copied, defaults=load_defaults())["issues"]
 
 
 def _debleed(ws: ProjectWorkspace) -> str:

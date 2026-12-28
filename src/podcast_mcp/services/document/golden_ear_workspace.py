@@ -111,9 +111,9 @@ def _prepare_workspace(src_file: Path, out: Path, staging: Path) -> Path:
     dest_file = _reuse_workspace(src_file, out / "workspace", dest_ws)
     if dest_file is None:
         dest_file = copy_relocated_project(src_file, dest_ws)
-    # The generic copy excludes derived artifacts, but an existing refine
-    # decision is input evidence. Keep exactly the source's current sidecar;
-    # the ordinary EditService gate still checks its status and fingerprint.
+    # A reused workspace can hold an older refine decision, which is input evidence.
+    # Keep exactly the source's current sidecar; the ordinary EditService gate still
+    # checks its status and fingerprint.
     source_refine = workspace_artifacts_dir(src_file.parent) / REFINE_GATE.filename
     scratch_refine = workspace_artifacts_dir(dest_ws) / REFINE_GATE.filename
     if source_refine.is_file():

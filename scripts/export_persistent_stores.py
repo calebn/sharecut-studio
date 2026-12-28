@@ -30,8 +30,8 @@ decision, a frozen artifact or a record the relay serves to others.
 `_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP` and the de-bleed and gate-fill
 file that each track plays (`WORKSPACE_COPY_TRACK_FILES`); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
-third copier: a duplicate plus `artifacts/premix.wav`, `premix.hash` and
-`transcript_refine_status.json` (rows marked in **Notes**). Host paths start with a
+third copier: a duplicate plus `artifacts/premix.wav` and `premix.hash` (rows marked in
+**Notes**). Host paths start with a
 root in angle brackets: `<config>`, `<state>`, `<cache>` and `<log>` are the
 [Data roots](#data-roots); `<relay>`, `<backup>` and `<tauri-config>` are the relay's, the
 registry backup's and the desktop app's own folders."""

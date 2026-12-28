@@ -18,8 +18,12 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operatio
 log = logging.getLogger(__name__)
 
 WORKSPACE_COPY_IGNORE = ("artifacts", "history", "_build", ".git")
-WORKSPACE_COPY_KEEP = ("artifacts/deliver/grounded_copy.json",)
-"""What a copy takes from an ignored folder, because nothing makes it again."""
+WORKSPACE_COPY_KEEP = (
+    "artifacts/deliver/grounded_copy.json",
+    "artifacts/transcript_refine_status.json",
+)
+"""What a copy takes from an ignored folder, because nothing makes it again: accepted texts and
+the transcript check that a person has done, which no longer counts when the words have changed."""
 WORKSPACE_COPY_TRACK_FILES = ("debleed", "gate_fill")
 """Track fields that name a file in an ignored folder which the track plays."""
 RETIRED_PROJECT_FILENAME = "episode.project.json"
