@@ -267,6 +267,27 @@ test("a tapped word does not hold the Script on screen", async ({ page }) => {
   });
 });
 
+test("844x390 shows a whole Script line under whole lanes", async ({
+  page,
+}) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    await expectPlain(page);
+    const body = page.locator(".edit-script-body .sys-script-body");
+    const word = body.locator(".sys-script-word").first();
+    await expect
+      .poll(async () => {
+        const [w, b] = [await word.boundingBox(), await body.boundingBox()];
+        return b!.y + b!.height - (w!.y + w!.height);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await expectEveryLaneWhole(page);
+    await page.screenshot({ path: test.info().outputPath("844x390.png") });
+    const add = page.locator(".plus-menu-trigger");
+    await add.scrollIntoViewIfNeeded();
+    await expect(add).toBeInViewport({ ratio: 1 });
+  });
+});
+
 const storedScriptFocus = (page: Page) =>
   page.evaluate(() => localStorage.getItem("sharecut.scriptFocus"));
 

@@ -168,4 +168,50 @@ describe("useKeepTargetClear", () => {
       expect(body.scrollTop).toBe(0);
     });
   });
+
+  describe("for a Script body too short for the word and its grips", () => {
+    const WORDS = ".sys-script-body [data-selected]";
+    function mount(detent: string, extra = "") {
+      document.body.innerHTML = `
+        <section class="sys-script"><div class="sys-script-header"></div>${extra}
+          <div class="sys-script-body"><button data-selected></button></div></section>
+        <div class="bottom-sheet-root"><div class="sys-inspector--phone" data-detent="${detent}"></div></div>`;
+      place(document.querySelector(".sys-script-header")!, 164, 209);
+      place(document.querySelector(".sys-script-body")!, 209, 458);
+      place(document.querySelector("[data-selected]")!, 209, 237);
+      place(document.querySelector(".bottom-sheet-root")!, 0, 528);
+      Object.defineProperty(
+        document.querySelector(".sys-inspector--phone"),
+        "offsetHeight",
+        { value: 288 },
+      );
+      return document.querySelector(".sys-script")!;
+    }
+
+    it("collapses the Script header at half and restores it when the hook ends", () => {
+      const script = mount("half");
+      const hook = renderHook(() => useKeepTargetClear(WORDS));
+      expect(script.hasAttribute("data-header-yields")).toBe(true);
+      expect(hook.result.current).toBe(true);
+      hook.unmount();
+      expect(script.hasAttribute("data-header-yields")).toBe(false);
+    });
+
+    it.each([
+      ["at the dock", "dock", ""],
+      ["while Find is open", "half", '<div class="sys-edit-find"></div>'],
+      [
+        "while the header holds a status",
+        "half",
+        '<div class="sys-script-notice"><button></button></div>',
+      ],
+    ])("keeps the header %s", (_name, detent, extra) => {
+      const script = mount(detent, extra);
+      const notice = script.querySelector(".sys-script-notice");
+      if (notice) script.querySelector(".sys-script-header")!.append(notice);
+      const hook = renderHook(() => useKeepTargetClear(WORDS));
+      expect(script.hasAttribute("data-header-yields")).toBe(false);
+      expect(hook.result.current).toBe(false);
+    });
+  });
 });

@@ -857,9 +857,17 @@ describe("EditActionBar in the Inspector dock", () => {
     },
   );
 
-  it("shows neither without onClose", () => {
+  it("shows Clear in the Close slot when the host asks and wires no onClose", () => {
     host(EDIT_SELECTIONS.clip);
     render(<EditActionBar form="dock" root={null} inInspector clear />);
+    expect(
+      screen.getByRole("button", { name: "Clear selection" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows neither without onClose or clear", () => {
+    host(EDIT_SELECTIONS.clip);
+    render(<EditActionBar form="dock" root={null} inInspector />);
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Clear selection" }),
