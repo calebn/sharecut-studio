@@ -40,7 +40,7 @@ _MOST, _FEWEST, _EXACT = 5, 2, 3
 #: Shots this near each other in a file are read in one go, up to a stretch this long.
 _NEAR_SEC = 10.0
 _STRETCH_SEC = 60.0
-#: A file with nothing but keyframes gives those of its first shots, as seeking is quicker there.
+#: More than this and a file is taken to have nothing but keyframes (ProRes): no shared reads there.
 _MOST_KEYFRAMES_PER_SEC = 4
 _READ_TIMEOUT_SEC = 120.0
 _WORKER_BYTES = 400 * 1024 * 1024
@@ -155,9 +155,14 @@ def _together(parts: Iterable[ShotPart]) -> Iterator[tuple[ShotPart, ...]]:
         yield tuple(held)
 
 
-def _keyframes(stretch: Stretch) -> list[Frame]:
-    """The keyframes of a stretch, or none when it can't be read."""
+def _keyframes(stretch: Stretch, all_keyframes: set[Path]) -> list[Frame]:
+    """The keyframes of a stretch, or none when it can't be read or the file has nothing else.
+
+    Such a file goes into *all_keyframes*, so that only its first read is for nothing.
+    """
     start, end = stretch.parts[0].start, max(part.end for part in stretch.parts)
+    if stretch.path in all_keyframes:
+        return []
     if end - start > _STRETCH_SEC:
         return []  # one long shot: a few exact frames of it say as much
     width, height = stretch.size
@@ -169,6 +174,10 @@ def _keyframes(stretch: Stretch) -> list[Frame]:
         done = process.run(read.argv, capture_output=True, check=True, timeout=_READ_TIMEOUT_SEC)
     except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
         logger.debug("Reading keyframes failed (%s)", type(exc).__name__)
+        return []
+    if len(done.stdout) >= most * width * height * 3:
+        # It stopped early, so the last shot would be judged by its first second. Seeking is quick.
+        all_keyframes.add(stretch.path)
         return []
     times = read.times(done.stderr)
     if len(done.stdout) != len(times) * width * height * 3:
@@ -196,9 +205,14 @@ def _exact(stretch: Stretch, parts: Sequence[ShotPart]) -> Sequence[Frame]:
     return sample_ffmpeg_bgr_frames(stretch.path, times, stretch.size)
 
 
-def _look(stretch: Stretch, detect: FaceDetector, check: Callable[[], None]) -> list[ShotFaces]:
+def _look(
+    stretch: Stretch,
+    detect: FaceDetector,
+    check: Callable[[], None],
+    all_keyframes: set[Path],
+) -> list[ShotFaces]:
     check()
-    keyframes = _keyframes(stretch)
+    keyframes = _keyframes(stretch, all_keyframes)
     by_shot: dict[str, list[ShotPart]] = {}
     for part in stretch.parts:
         by_shot.setdefault(part.shot_id, []).append(part)
@@ -232,9 +246,10 @@ def look_at_shots(
 
     *check* raises once it is to stop. It runs before every shot, on any thread.
     """
+    all_keyframes: set[Path] = set()
     map_in_order(
         stretches,
-        lambda stretch: _look(stretch, detect, check),
+        lambda stretch: _look(stretch, detect, check, all_keyframes),
         max_workers=spare_core_workers(
             2, item_count=len(stretches), bytes_per_worker=_WORKER_BYTES
         ),

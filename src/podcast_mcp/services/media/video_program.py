@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args
 from pydantic import ValidationError
 
 from podcast_mcp.edits.program_direct import (
+    crops_there,
     direct_full,
     duration_of,
     locks,
@@ -329,7 +330,17 @@ def _splice_shot(
         elif sh.end > hi + _EPS:
             out.append(sh.model_copy(update={"start": hi}))
     out.append(
-        Shot(id=pin_id, start=lo, end=hi, cam=cam, also=list(also), source="pinned", reason=reason)
+        Shot(
+            id=pin_id,
+            start=lo,
+            end=hi,
+            cam=cam,
+            also=list(also),
+            source="pinned",
+            reason=reason,
+            # Pinning the camera that shows already must not move its picture.
+            framing=crops_there(shots, cam, lo, hi),
+        )
     )
     out.sort(key=lambda s: (s.start, s.end))
     return out, pin_id

@@ -85,7 +85,9 @@ it("frames the shots of all cameras, with progress and Cancel, and says what cam
   const user = userEvent.setup();
   const { container } = show();
   expect(
-    screen.getByText(/Shots you framed yourself stay as they are\./),
+    screen.getByText(
+      /Framing a shot yourself pins it, and pinned shots keep their crop\./,
+    ),
   ).toBeInTheDocument();
   await user.click(button());
   expect(startAutoFrameShots).toHaveBeenCalledWith(

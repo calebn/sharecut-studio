@@ -45,7 +45,6 @@ from podcast_mcp.services.document_sync.held import HeldForHost
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
-    AllShotsFramed,
     FaceDetection,
     FaceLandmarks,
     Point2D,
@@ -167,7 +166,7 @@ def talk(tmp_path: Path, engine: FFmpegEngine) -> Path:
 
 def _run(
     path: Path, *, before_saving: Callable[[], object] = lambda: None, **given: Any
-) -> AllShotsFramed:
+) -> video_frame_shots.AllShotsFramed:
     def submit(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         before_saving()
         return submit_host_command_result(path, "AutoFrameShots", payload)
@@ -294,8 +293,21 @@ def test_what_changed_while_it_looked_stays(talk: Path) -> None:
     assert (crops["a"], crops["s4"]) == (pytest.approx(0.31, abs=0.02), 0.5)
     assert "s1" not in crops
     assert crops["s5"] is None
+    # s1 and s2 were cut out meanwhile, so the show has 5 shots by now.
     assert (done.newer, done.changed) == (2, True)
-    assert done.summary.endswith("2 shots changed meanwhile, so they stay as they are.")
+    assert done.summary == (
+        "Framed 3 of 5 shots in 9:16. 2 shots changed meanwhile, so they stay as they are."
+    )
+
+
+def test_a_shot_made_while_it_looked_counts_as_changed(talk: Path) -> None:
+    def edit() -> None:
+        _send(talk, "PinShot", cam="b", start=1.0, end=4.0)
+        _send(talk, "SetShotFraming", shot_id="s2", framing={"aspect": "9:16", "whole": True})
+
+    done = _run(talk, before_saving=edit)
+    # The pin splits s1 in two around itself. The two new shots were not looked at.
+    assert (done.shots, done.framed, done.newer, done.whole) == (9, 6, 2, 1)
 
 
 def test_a_camera_crop_set_while_it_looked_wins_for_the_shots_that_show_it(talk: Path) -> None:
@@ -305,7 +317,8 @@ def test_a_camera_crop_set_while_it_looked_wins_for_the_shots_that_show_it(talk:
     )
     assert _crops(talk)["a"] == 0.45
     assert {_crops(talk)[shot] for shot in ("s4", "s5")} == {None}
-    assert (done.newer, done.changed) == (2, False)
+    # Ann's other three shots show the crop that her camera has by now.
+    assert (done.newer, done.framed, done.changed) == (5, 2, False)
 
 
 def test_a_shot_without_a_clear_face_uses_the_crop_of_its_camera(talk: Path) -> None:
@@ -343,8 +356,55 @@ def test_a_file_that_cannot_be_read_leaves_its_shots_and_names_the_camera(
         file.write_bytes(b"not a video")
     done = _run(talk)
     assert (done.unreadable, done.unreadable_cameras, done.framed) == (2, ("Bob",), 5)
-    assert done.summary.endswith("The video of Bob can't be read, so 2 shots stay as they are.")
+    assert done.summary.endswith(
+        "The video of Bob can't be read for 2 shots, so they use their camera's crop."
+    )
     assert _crops(talk)["s4"] is not None
+
+
+def test_a_shot_after_the_real_end_of_its_file_uses_the_crop_of_its_camera(
+    talk: Path, engine: FFmpegEngine
+) -> None:
+    _film(engine.ffmpeg, talk.parent / "raw" / "b.mp4", [(0.0, 0.3)], gop=10, seconds=20.0)
+    done = _run(talk)
+    assert (_crops(talk)["b"], _crops(talk)["s6"]) == (pytest.approx(0.3, abs=0.02), None)
+    assert done.summary == (
+        "Framed 6 of 7 shots in 9:16. "
+        "The video of Bob can't be read for 1 shot, so it uses its camera's crop."
+    )
+
+
+def test_a_shot_that_can_no_longer_be_read_keeps_the_crop_it_has(talk: Path) -> None:
+    _run(talk)
+    before = _picture(talk)
+    (talk.parent / "raw" / "a.mp4").unlink()
+    done = _run(talk)
+    assert (_picture(talk), done.changed) == (before, False)
+    assert (done.unreadable, done.unreadable_own) == (5, 2)
+    assert done.summary.endswith(
+        "The video of Ann can't be read for 5 shots, "
+        "so they keep the crop they have or use their camera's."
+    )
+
+
+@pytest.mark.parametrize(
+    ("shots", "shows"),
+    [
+        (1, "for 1 shot, so it keeps the crop it has."),
+        (3, "for 3 shots, so they keep the crops they have."),
+    ],
+)
+def test_the_words_for_shots_that_all_keep_a_crop(shots: int, shows: str) -> None:
+    done = video_frame_shots.AllShotsFramed(
+        changed=False,
+        aspect="9:16",
+        shots=shots + 1,
+        framed=1,
+        unreadable=shots,
+        unreadable_own=shots,
+        unreadable_cameras=("Ann", "Bob"),
+    )
+    assert done.summary.endswith(f"The video of Ann and Bob can't be read {shows}")
 
 
 def test_an_original_that_is_only_in_the_bucket_is_refused_before_it_looks(talk: Path) -> None:
@@ -371,6 +431,15 @@ def test_a_cancel_changes_nothing(talk: Path, asked: int) -> None:
     assert _picture(talk) == before
 
 
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    started: list[Any] = []
+    run = process.run
+    monkeypatch.setattr(
+        _shot_frames.process, "run", lambda argv, **how: (started.append(argv), run(argv, **how))[1]
+    )
+    return started
+
+
 def test_neighbouring_shots_are_read_together(
     tmp_path: Path, engine: FFmpegEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -378,17 +447,85 @@ def test_neighbouring_shots_are_read_together(
     path = _show(tmp_path / "ep", _shots(*ends))
     for cam, places in (("a", ANN), ("b", BOB)):
         _film(engine.ffmpeg, path.parent / "raw" / f"{cam}.mp4", places, gop=10)
-    started: list[Any] = []
-    run = process.run
-    monkeypatch.setattr(
-        _shot_frames.process, "run", lambda argv, **how: (started.append(argv), run(argv, **how))[1]
-    )
+    started = _count_reads(monkeypatch)
     recorded = RecordingProgress()
     with bind_progress(recorded):
         assert _run(path).framed == len(ends) == 16
     assert len(started) == 2  # one for each file
     task = [event for event in recorded.events if event.task_id == "video_frame"]
     assert (task[0].total, max(event.current or 0 for event in task)) == (16, 16)
+
+
+def test_a_file_with_only_keyframes_is_read_shot_by_shot(
+    tmp_path: Path, engine: FFmpegEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A shared read of the first minute would stop at 17 s, a little into the second shot.
+    shots = _shots((14.0, "a"), (36.0, "a"), (58.0, "a"), (80.0, "a"), (100.0, "a"))
+    path = _show(tmp_path / "ep", shots, 100.0)
+    places = [(0.0, 0.3), (18.0, 0.7), (36.0, 0.3)]
+    _film(engine.ffmpeg, path.parent / "raw" / "a.mp4", places, gop=1, seconds=100.0)
+    monkeypatch.setattr(_shot_frames, "spare_core_workers", lambda *_, **__: 1)
+    started = _count_reads(monkeypatch)
+    _run(path)
+    assert _crops(path)["s2"] == pytest.approx(0.7, abs=0.02)
+    # The first of the two stretches shows what kind of file it is, and the second is spared.
+    assert sum("-skip_frame" in argv for argv in started) == 1
+
+
+def test_a_second_run_finds_the_same_place_without_the_pinned_shots(
+    tmp_path: Path, engine: FFmpegEngine
+) -> None:
+    seats = [0.3, 0.3, 0.32, 0.5, 0.7, 0.7, 0.7]
+    path = _show(tmp_path / "ep", _shots(*[(5.0 * n + 5.0, "a") for n in range(len(seats))]))
+    places = [(5.0 * n, x) for n, x in enumerate(seats)]
+    _film(engine.ffmpeg, path.parent / "raw" / "a.mp4", places, gop=10)
+    for shot in ("s1", "s2"):
+        _send(path, "SetShotAngle", shot_id=shot, cam="a", also=["b"])
+    _run(path)
+    crops = _crops(path)
+    assert (crops["a"], crops["s3"]) == (pytest.approx(0.7, abs=0.02), crops["s2"])
+    after = _picture(path)
+    again = _run(path)
+    assert (again.changed, _picture(path)) == (False, after)
+    assert again.summary == (
+        "Nothing to change: 5 of 7 shots are framed in 9:16 already. "
+        "2 shots are pinned and keep their crops."
+    )
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [
+        {"start": 20.0, "end": 28.0},
+        {"start": 24.0},  # from the playhead to the next cut
+        {"start": 22.0, "end": 26.0},  # a live switch
+        {"start": 15.0, "end": 27.0},  # over two shots: the one that showed longest
+    ],
+)
+def test_a_pin_of_the_camera_that_shows_keeps_its_crop(talk: Path, pin: dict[str, float]) -> None:
+    _run(talk)
+    before = {s.id: s.framing for s in load_project(talk).timeline.program.shots}
+    pinned = _send(talk, "PinShot", cam="a", **pin)["shot_id"]
+    shots = {s.id: s for s in load_project(talk).timeline.program.shots}
+    assert before["s4"] is not None
+    assert (shots[pinned].source, shots[pinned].framing) == ("pinned", before["s4"])
+    # It counts as framed by hand from then on.
+    assert _run(talk).pinned == 1
+
+
+def test_a_pin_never_takes_the_crop_of_another_camera(talk: Path) -> None:
+    _run(talk)
+    pinned = _send(talk, "PinShot", cam="b", start=20.0, end=28.0)["shot_id"]
+    assert _crops(talk)[pinned] is None
+
+
+def test_an_unpinned_shot_can_get_another_crop(talk: Path) -> None:
+    _send(talk, "SetShotFraming", shot_id="s4", framing={"aspect": "9:16", "cx": 0.2})
+    _run(talk)
+    assert _crops(talk)["s4"] == 0.2
+    _send(talk, "UnpinShots", shot_ids=["s4"])
+    assert _run(talk).framed == 7
+    assert _crops(talk)["s4"] == pytest.approx(0.7, abs=0.02)
 
 
 def test_a_cut_shot_and_a_grid(talk: Path) -> None:

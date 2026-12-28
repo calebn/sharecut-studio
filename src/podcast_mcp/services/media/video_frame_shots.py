@@ -6,6 +6,7 @@ as before, and a pinned shot that has a crop is one that a person framed: it is 
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from statistics import median_low
@@ -23,7 +24,7 @@ from podcast_mcp.engines.video_reframe import (
     plan_shot_reframe,
     within_deadband,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.video import Aspect, Camera, FrameBox, Shot, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._newer_crop import same_crop
@@ -47,7 +48,7 @@ Submit = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 @dataclass(frozen=True)
 class AllShotsFramed:
-    """What an auto-frame of all shots did, by the number of shots."""
+    """What an auto-frame of all shots did, by the number of shots in the show once it was saved."""
 
     changed: bool
     aspect: Aspect
@@ -60,6 +61,8 @@ class AllShotsFramed:
     whole: int = 0
     no_face: int = 0
     unreadable: int = 0
+    #: Of those, the ones with a crop of their own from before. The rest use their camera's.
+    unreadable_own: int = 0
     unreadable_cameras: tuple[str, ...] = ()
     newer: int = 0
 
@@ -94,12 +97,19 @@ class AllShotsFramed:
             f"{count_noun(n, 'shot')} {one if n == 1 else many}." for n, one, many in rest if n
         ]
         if self.unreadable:
-            stay = "stays as it is" if self.unreadable == 1 else "stay as they are"
             lines.append(
-                f"The video of {listed(self.unreadable_cameras)} can't be read, so "
-                f"{count_noun(self.unreadable, 'shot')} {stay}."
+                f"The video of {listed(self.unreadable_cameras)} can't be read for "
+                f"{count_noun(self.unreadable, 'shot')}, so {self._unread_shows()}."
             )
         return [lead, *lines]
+
+    def _unread_shows(self) -> str:
+        one = self.unreadable == 1
+        if not self.unreadable_own:
+            return "it uses its camera's crop" if one else "they use their camera's crop"
+        if self.unreadable_own == self.unreadable:
+            return "it keeps the crop it has" if one else "they keep the crops they have"
+        return "they keep the crop they have or use their camera's"
 
     def to_dict(self) -> Mapping[str, Any]:
         return {
@@ -138,7 +148,10 @@ class _Found:
     crops: dict[str, FrameBox | None]
     no_face: frozenset[str]
     one_of_two: frozenset[str]
+    #: A crop for the camera, which had none.
     camera_crop: FrameBox | None
+    #: What the camera shows once that is saved.
+    camera_shows: FrameBox
 
 
 def _framed_by_hand(shot: Shot, aspect: Aspect) -> bool:
@@ -213,6 +226,7 @@ def _frame_camera(project: EpisodeProject, camera: Camera, search: _Search) -> _
     """The crops for the shots of one camera that were looked at."""
     aspect = search.aspect
     shots = [s for s in search.look if s.cam == camera.id and search.readable(s)]
+    by_hand = [s for s in search.pinned if s.cam == camera.id]
     width, height = camera_dimensions(project, camera)
     own = camera.crop_for(aspect)
     zoom = 1.0 if own is None else own.zoom
@@ -235,8 +249,11 @@ def _frame_camera(project: EpisodeProject, camera: Camera, search: _Search) -> _
     camera_crop = None
     if own is None and faces:
         # Where someone sits, not halfway between two seats. New shots, a grid and shots without a
-        # face look there too.
-        crops = [plan.crop for plan in faces.values()]
+        # face look there too. A pin keeps what it gets now and is not looked at again, so it counts
+        # only without others: the next run then finds the same place.
+        pins = {shot.id for shot in shots if shot.source == "pinned"}
+        crops = [plan.crop for shot_id, plan in faces.items() if shot_id not in pins]
+        crops = crops or [plan.crop for plan in faces.values()]
         mostly = around(
             median_low([c.center_x for c in crops]), median_low([c.center_y for c in crops])
         )
@@ -245,7 +262,11 @@ def _frame_camera(project: EpisodeProject, camera: Camera, search: _Search) -> _
 
     found: dict[str, FrameBox | None] = {}
     last = of_camera
-    for shot in shots:
+    for shot in sorted([*shots, *by_hand], key=lambda s: (s.start, s.end)):
+        if shot.id not in plans:
+            box = (shot.framing or {})[aspect]
+            last = around(box.cx, box.cy) if box.zoom == zoom else last
+            continue
         plan = plans[shot.id]
         crop = plan.crop
         if plan.source != "face" or within_deadband(crop, of_camera, cfg):
@@ -259,6 +280,7 @@ def _frame_camera(project: EpisodeProject, camera: Camera, search: _Search) -> _
         no_face=frozenset(plans.keys() - faces.keys()),
         one_of_two=frozenset(i for i, plan in faces.items() if plan.split_recommended),
         camera_crop=camera_crop,
+        camera_shows=camera_crop or own or FrameBox(aspect=aspect),
     )
 
 
@@ -334,24 +356,57 @@ def frame_all_shots(
     payload = _payload(project, search, found)
     raise_if_cancel_requested(cancel_check, _CANCELLED)
     reply: Mapping[str, Any] = {} if payload is None else submit(payload)
-    newer = set(reply.get("newer_shot_ids", ()))
-    no_face = {i for crops in found.values() for i in crops.no_face} - newer
-    one_of_two = {i for crops in found.values() for i in crops.one_of_two} - newer
-    unreadable = [shot for shot in search.look if not search.readable(shot)]
-    unread_ids = {shot.cam for shot in unreadable}
+    # Someone can have edited the show meanwhile, so what counts is what is there now.
+    return _counted(
+        load_project(ws.path), search, found, camera_id, changed=bool(reply.get("changed"))
+    )
+
+
+def _counted(
+    project: EpisodeProject,
+    search: _Search,
+    found: Mapping[str, _Found],
+    camera_id: str | None,
+    *,
+    changed: bool,
+) -> AllShotsFramed:
+    aspect = search.aspect
     everyone = project.timeline.cameras
+    cameras = {camera.id: camera for camera in everyone}
+    looked = {shot.id: shot for shot in search.look}
+    now = _shots_of(project, aspect, camera_id)
+
+    def outcome(shot: Shot) -> str:
+        before, own = looked.get(shot.id), (shot.framing or {}).get(aspect)
+        if before is None or before.cam != shot.cam:
+            return "pinned" if _framed_by_hand(shot, aspect) else "newer"
+        if not search.readable(before):
+            return "unreadable" if own == (before.framing or {}).get(aspect) else "newer"
+        crops = found[shot.cam]
+        if shot.id in crops.no_face:
+            return "no_face" if own is None else "newer"
+        wanted = crops.crops[shot.id] or crops.camera_shows
+        return "framed" if same_crop(_shown(shot, aspect, cameras[shot.cam]), wanted) else "newer"
+
+    outcomes = {shot.id: outcome(shot) for shot in (*now.pinned, *now.look)}
+    count = Counter(outcomes.values())
+    unread = [s for s in (*now.pinned, *now.look) if outcomes[s.id] == "unreadable"]
+    unread_ids = {shot.cam for shot in unread}
     return AllShotsFramed(
-        changed=bool(reply.get("changed")),
+        changed=changed,
         aspect=aspect,
-        shots=len(search.look) + len(search.pinned) + len(search.whole),
-        framed=len(search.look) - len(unreadable) - len(no_face) - len(newer),
-        one_of_two=len(one_of_two),
-        pinned=len(search.pinned),
-        whole=len(search.whole),
-        no_face=len(no_face),
-        unreadable=len(unreadable),
+        shots=len(outcomes) + len(now.whole),
+        framed=count["framed"],
+        one_of_two=sum(
+            outcomes.get(i) == "framed" for crops in found.values() for i in crops.one_of_two
+        ),
+        pinned=count["pinned"],
+        whole=len(now.whole),
+        no_face=count["no_face"],
+        unreadable=len(unread),
+        unreadable_own=sum(aspect in (shot.framing or {}) for shot in unread),
         unreadable_cameras=tuple(camera_name(c, everyone) for c in everyone if c.id in unread_ids),
-        newer=len(newer),
+        newer=count["newer"],
     )
 
 

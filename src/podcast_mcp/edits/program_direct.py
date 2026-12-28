@@ -244,11 +244,11 @@ def _engine_shots(
     return out
 
 
-def _crops_there(
+def crops_there(
     shots: Iterable[Shot], camera_id: str, start: float, end: float
 ) -> dict[Aspect, FrameBox] | None:
     """The crops of the shot that showed this camera there for longest, as the same person sat in
-    the same place. A new shot has nothing else of an old one."""
+    the same place. A new shot, or a pin, has nothing else of an old one."""
     over = [(min(end, s.end) - max(start, s.start), s) for s in shots if s.cam == camera_id]
     longest, shot = max(over, key=lambda row: row[0], default=(0.0, None))
     return dict(shot.framing) if shot and shot.framing and longest > _EPS else None
@@ -284,7 +284,7 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
                 end=end,
                 cam=sh.camera_id,
                 reason=reason,
-                framing=_crops_there(framed, sh.camera_id, start, end),
+                framing=crops_there(framed, sh.camera_id, start, end),
             )
         )
     shots.sort(key=lambda s: (s.start, s.end))
