@@ -70,13 +70,18 @@ _LOCK_POLL_SEC = 0.25
 _guard = threading.Lock()
 _failed: dict[Path, SourceReleasedError] = {}
 _cancelled: set[Path] = set()
-_guest_job: ContextVar[bool] = ContextVar("guest_job", default=False)
+# The guests (share authors) who cancelled a fetch of each project with a job of their own.
+_cancelled_by_guest: dict[Path, set[str]] = {}
+_guest_job: ContextVar[str | None] = ContextVar("guest_job", default=None)
 
 
 @contextmanager
-def restoring_for_guest(guest: bool) -> Iterator[None]:
-    """A *guest*'s job neither stops nor resumes fetching for the other guests."""
-    token = _guest_job.set(guest)
+def restoring_for_guest(share_id: str | None) -> Iterator[None]:
+    """The job of guest *share_id* neither stops nor resumes fetching for anyone else.
+
+    Its cancel is remembered for that guest alone, until a job of theirs fetches again.
+    """
+    token = _guest_job.set(share_id)
     try:
         yield
     finally:
@@ -228,7 +233,13 @@ def run_restore_job(
         raise
 
 
-def _request_restore(project_file: Path, *, guest: bool) -> None:
+def _forget_cancels(project_file: Path) -> None:
+    """Drop the host's and every guest's cancel of *project_file*; the caller holds ``_guard``."""
+    _cancelled.discard(project_file)
+    _cancelled_by_guest.pop(project_file, None)
+
+
+def _request_restore(project_file: Path, *, guest: bool, share: str | None) -> None:
     from podcast_mcp.services.jobs import shared_job_manager
 
     with _guard:
@@ -236,8 +247,8 @@ def _request_restore(project_file: Path, *, guest: bool) -> None:
         if failed is not None:
             raise failed
         if not guest:
-            _cancelled.discard(project_file)
-        elif project_file in _cancelled:
+            _forget_cancels(project_file)
+        elif project_file in _cancelled or share in _cancelled_by_guest.get(project_file, ()):
             raise _failure("cancelled")
     raise SourceRestoringError(
         "Your originals are being fetched back from your bucket. Try again in a moment.",
@@ -261,7 +272,8 @@ def restore_freed(
     Without *sound* only they are fetched.
     Raises ``source_released`` with why the restore failed, or, with ``wait=False``,
     ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
-    restore the host cancelled, and only a host fetch with the *sound* forgets that cancel.
+    restore the host cancelled, nor one that guest cancelled with a job of their own. Only a
+    fetch with the *sound* forgets a cancel: the host's forgets every one, a guest job's its own.
     ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
@@ -274,20 +286,25 @@ def restore_freed(
         if sound:
             with _guard:
                 _failed.pop(ws.path, None)
-                _cancelled.discard(ws.path)
+                _forget_cancels(ws.path)
         return project
     if not wait:
-        _request_restore(ws.path, guest=guest)
-    host = not _guest_job.get()
-    if host and sound:
+        _request_restore(ws.path, guest=guest, share=ws.share_author)
+    share = _guest_job.get()
+    if sound:
         with _guard:
-            _cancelled.discard(ws.path)
+            if share is None:
+                _forget_cancels(ws.path)
+            else:
+                _cancelled_by_guest.get(ws.path, set()).discard(share)
     try:
         _restore_missing(ws, cancel_check, picture, sound=sound)
     except CancelledProgress:
-        if host:
-            with _guard:
+        with _guard:
+            if share is None:
                 _cancelled.add(ws.path)
+            else:
+                _cancelled_by_guest.setdefault(ws.path, set()).add(share)
         raise
     return ws.reload()
 

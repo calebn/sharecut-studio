@@ -21,6 +21,7 @@ from podcast_mcp.services.media import (
     SourceRestoringError,
     restore_freed,
     restore_on_demand,
+    restoring_for_guest,
     run_restore_job,
 )
 from podcast_mcp.util.progress import CancelledProgress
@@ -163,3 +164,36 @@ def test_a_fetch_job_waiting_for_the_lock_stops_when_the_host_cancels_the_holder
     assert waiter.end() == [CancelledProgress]
     assert fetch.downloads == 1 and not fetch.here
     assert _guest_play(fetch) is SourceReleasedError
+
+
+def _guest_job(fetch: _Fetch, share: str) -> _Job:
+    def run(check: Callable[[], bool]) -> None:
+        with restoring_for_guest(share):
+            restore_freed(_ws(fetch), cancel_check=check)
+
+    return _Job(run)
+
+
+def test_a_guest_cancelling_their_job_stops_only_their_own_requests_until_they_retry(
+    fetch: _Fetch,
+) -> None:
+    fetch.hold()
+    export = _guest_job(fetch, "share:editor")
+    assert fetch.started.wait(30)
+    export.stop.set()
+    fetch.go.set()
+    assert export.end() == [CancelledProgress]
+
+    assert _guest_play(fetch, "share:editor") is SourceReleasedError
+    assert fetch.jobs_asked == 0
+    assert _guest_play(fetch, "share:listener") is SourceRestoringError
+    assert fetch.jobs_asked == 1
+
+    fetch.hold()
+    retry = _guest_job(fetch, "share:editor")
+    assert fetch.started.wait(30)
+    during = _guest_play(fetch, "share:editor")
+    fetch.go.set()
+
+    assert retry.end() == []
+    assert during is SourceRestoringError and fetch.here

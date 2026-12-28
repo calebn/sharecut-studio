@@ -723,7 +723,7 @@ class JobManager(MixRebuild, StorageJobStarts):
             try:
                 # Nobody waits for a copy that starts by itself, so it may go on another time.
                 awake = nullcontext() if job.automatic else keep_awake()
-                with bind_progress(reporter), awake, restoring_for_guest(job.share_id is not None):
+                with bind_progress(reporter), awake, restoring_for_guest(job.share_id):
                     done_message, result = self._execute_job(job, reporter)
                 with job._lock:
                     if job.stopped:
