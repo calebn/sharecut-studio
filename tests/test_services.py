@@ -488,6 +488,48 @@ def test_transcript_service_transcribe_all_and_combined_get(minimal_project):
     assert "hi" in body
 
 
+def test_transcript_service_get_per_track_json_matches_model_dump(minimal_project):
+    import json
+
+    ws = ProjectWorkspace.open(minimal_project)
+    _host_dialogue(ws)
+    from podcast_mcp.engines.off_record import heard_transcripts
+    from podcast_mcp.models import Transcript, TranscriptWord
+
+    ws.project.transcript_data.per_track = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(
+                    text="wörld", start=-0.0, end=0.5, confidence=0.8, text_source="asr"
+                ),
+                TranscriptWord(text="exact", start=0.5, end=0.8, confidence=1.0, text_source="asr"),
+                TranscriptWord(
+                    text="fixed",
+                    start=0.8,
+                    end=1.0,
+                    confidence=0.9,
+                    text_source="person",
+                    segment_avg_logprob=-0.25,
+                ),
+            ],
+        )
+    ]
+
+    rendered = TranscriptService(ws).get(combined=False)
+    parsed = json.loads(rendered)
+    expected = json.loads(
+        json.dumps([t.model_dump() for t in heard_transcripts(ws.project)], indent=2)
+    )
+    assert parsed == expected
+    assert [list(word) for word in parsed[0]["words"]] == [
+        list(word) for word in expected[0]["words"]
+    ]
+    assert "text_source" not in parsed[0]["words"][0]
+    assert parsed[0]["words"][1]["text_source"] == "asr"
+    assert parsed[0]["words"][2]["text_source"] == "person"
+
+
 def test_transcript_service_applies_saved_vocabulary(minimal_project):
     from podcast_mcp.project.transcript_context import DEFAULT_PROMPT_PRIMER, TranscriptContext
 

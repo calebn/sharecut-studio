@@ -37,7 +37,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -51,6 +51,7 @@ from podcast_mcp.models.transcript import (
     TranscriptWord,
     TranscriptWords,
 )
+from podcast_mcp.models.word_text_source import TextSource
 
 WORDS_FORMAT = "words/1"
 TIME_FIELDS = ("start", "end")
@@ -58,6 +59,11 @@ MAX_WORDS = 5_000_000
 _MEMO_KEY = "stored_transcripts.pack"
 _COMBINED_MEMO_KEY = "stored_transcripts.pack_combined"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
+_TEXT_SOURCES: frozenset[str] = frozenset(get_args(TextSource))
+_isfinite = math.isfinite
+_SENTINEL = object()
+_WORDS_ADAPTER: TypeAdapter[list[TranscriptWord]] = TypeAdapter(list[TranscriptWord])
+_UTTERANCES_ADAPTER: TypeAdapter[list[CombinedUtterance]] = TypeAdapter(list[CombinedUtterance])
 
 
 class StoredWordsError(ProjectUnreadableError):
@@ -112,10 +118,6 @@ def _bad(message: str) -> StoredWordsError:
     )
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _float(value: int | float) -> float:
     try:
         return float(value)
@@ -124,10 +126,14 @@ def _float(value: int | float) -> float:
 
 
 def _time(value: Any) -> float:
-    if not _is_number(value):
+    if type(value) is float and _isfinite(value):
+        return value
+    if type(value) is int:
+        return _float(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _bad("a time is not a number")
     number = _float(value)
-    if not math.isfinite(number):
+    if not _isfinite(number):
         raise _bad("a time is not finite")
     return number
 
@@ -135,13 +141,19 @@ def _time(value: Any) -> float:
 def _optional_float(value: Any) -> float | None:
     if value is None:
         return None
-    if not _is_number(value):
+    if type(value) is float:
+        return value if _isfinite(value) else None
+    if type(value) is int:
+        return _float(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _bad("a score is not a number")
     number = _float(value)
-    return number if math.isfinite(number) else None
+    return number if _isfinite(number) else None
 
 
 def _text(value: Any) -> str:
+    if type(value) is str and value.isascii():
+        return value
     if not isinstance(value, str):
         raise _bad("a word is not text")
     try:
@@ -153,6 +165,12 @@ def _text(value: Any) -> str:
 
 def _optional_text(value: Any) -> str | None:
     return None if value is None else _text(value)
+
+
+def _text_source(value: Any) -> TextSource:
+    if not isinstance(value, str) or value not in _TEXT_SOURCES:
+        raise _bad("a word is not valid")
+    return cast(TextSource, value)
 
 
 def _flag(value: Any) -> bool:
@@ -174,6 +192,7 @@ _ACCEPTED: dict[Coerce, TypeAdapter[Any]] = {
     _optional_float: TypeAdapter(float | None),
     _text: TypeAdapter(str),
     _optional_text: TypeAdapter(str | None),
+    _text_source: TypeAdapter(TextSource),
     _flag: TypeAdapter(bool),
     _pair: TypeAdapter(tuple[float, float] | None),
 }
@@ -218,7 +237,7 @@ COLUMNS: tuple[Column, ...] = _model_columns(
     ("overlong", Kind.SPARSE, _flag),
     ("ignored", Kind.SPARSE, _flag),
     ("audibility_locked", Kind.SPARSE, _flag),
-    ("text_source", Kind.SPARSE, _text),
+    ("text_source", Kind.SPARSE, _text_source),
 )
 
 
@@ -333,11 +352,34 @@ def accepted_rows(
         raise _bad("a value is not valid") from None
 
 
-def _check_runs(raw: Any, count: int, name: str) -> list[tuple[Any, int]]:
+def _decode_dense_column(values: Any, size: int, name: str, coerce: Coerce) -> list[Any]:
+    if not isinstance(values, list) or len(values) != size:
+        raise _bad(f"column {name} does not match the word count")
+    if coerce is _text:
+        return [v if type(v) is str and v.isascii() else _text(v) for v in values]
+    if coerce is _time:
+        return [v if type(v) is float and _isfinite(v) else _time(v) for v in values]
+    if coerce is _optional_float:
+        return [
+            None if v is None else (v if type(v) is float and _isfinite(v) else _optional_float(v))
+            for v in values
+        ]
+    if coerce is _optional_text:
+        return [
+            None if v is None else (v if type(v) is str and v.isascii() else _text(v))
+            for v in values
+        ]
+    return [coerce(v) for v in values]
+
+
+def _expand_runs_column(raw: Any, count: int, name: str, coerce: Coerce) -> list[Any]:
     if not isinstance(raw, list):
         raise _bad(f"column {name} is not a list")
     total = 0
-    runs: list[tuple[Any, int]] = []
+    expanded: list[Any] = []
+    extend = expanded.extend
+    last_raw: Any = _SENTINEL
+    last_parsed: Any = None
     for item in raw:
         if not isinstance(item, list) or len(item) != 2:
             raise _bad(f"column {name} has a malformed run")
@@ -347,10 +389,23 @@ def _check_runs(raw: Any, count: int, name: str) -> list[tuple[Any, int]]:
         total += length
         if total > count:
             raise _bad(f"column {name} runs are longer than the word count")
-        runs.append((item[0], length))
+        raw_value = item[0]
+        # Reuse cached str/identical coercions without coalescing distinct 0.0 / -0.0 floats.
+        if raw_value is last_raw or (
+            type(raw_value) is str and type(last_raw) is str and raw_value == last_raw
+        ):
+            parsed = last_parsed
+        else:
+            parsed = coerce(raw_value)
+            last_raw = raw_value
+            last_parsed = parsed
+        if length == 1:
+            expanded.append(parsed)
+        else:
+            extend([parsed] * length)
     if total != count:
         raise _bad(f"column {name} runs do not add up to the word count")
-    return runs
+    return expanded
 
 
 def _check_sparse(raw: Any, count: int, name: str) -> list[tuple[int, Any]]:
@@ -376,26 +431,68 @@ def _section(raw: Any, kind: Kind, table: ColumnTable) -> tuple[dict[str, Any], 
     return raw, by_name
 
 
-def _apply_runs(rows: list[dict[str, Any]], raw: Any, count: int, table: ColumnTable) -> None:
-    section, by_name = _section(raw, Kind.RUNS, table)
-    if count:
-        for column in by_name.values():
-            if column.required and column.name not in section:
-                raise _bad(f"column {column.name} is missing")
-    for name, runs in section.items():
-        slot = 0
-        for value, length in _check_runs(runs, count, name):
-            parsed = by_name[name].coerce(value)
-            for row in rows[slot : slot + length]:
-                row[name] = parsed
-            slot += length
+def _materialize_rows(columns: dict[str, list[Any]], size: int) -> list[dict[str, Any]]:
+    """Build row dicts from aligned column lists, using dict literals on common table shapes."""
+    if not columns:
+        return [{} for _ in range(size)]
+    keys = tuple(columns)
+    if keys == ("text", "start", "end", "track_id", "speaker"):
+        return [
+            {"text": t, "start": s, "end": e, "track_id": tid, "speaker": spk}
+            for t, s, e, tid, spk in zip(
+                columns["text"],
+                columns["start"],
+                columns["end"],
+                columns["track_id"],
+                columns["speaker"],
+                strict=True,
+            )
+        ]
+    if keys == ("text", "start", "end", "track_id", "source_id", "speaker"):
+        return [
+            {
+                "text": t,
+                "start": s,
+                "end": e,
+                "track_id": tid,
+                "source_id": sid,
+                "speaker": spk,
+            }
+            for t, s, e, tid, sid, spk in zip(
+                columns["text"],
+                columns["start"],
+                columns["end"],
+                columns["track_id"],
+                columns["source_id"],
+                columns["speaker"],
+                strict=True,
+            )
+        ]
+    if keys == ("text", "start", "end", "confidence"):
+        return [
+            {"text": t, "start": s, "end": e, "confidence": conf}
+            for t, s, e, conf in zip(
+                columns["text"],
+                columns["start"],
+                columns["end"],
+                columns["confidence"],
+                strict=True,
+            )
+        ]
+    if keys == ("text", "start", "end"):
+        return [
+            {"text": t, "start": s, "end": e}
+            for t, s, e in zip(columns["text"], columns["start"], columns["end"], strict=True)
+        ]
+    return [dict(zip(keys, values, strict=True)) for values in zip(*columns.values(), strict=True)]
 
 
 def _apply_sparse(rows: list[dict[str, Any]], raw: Any, count: int, table: ColumnTable) -> None:
     section, by_name = _section(raw, Kind.SPARSE, table)
     for name, entries in section.items():
+        coerce = by_name[name].coerce
         for slot, value in _check_sparse(entries, count, name):
-            rows[slot][name] = by_name[name].coerce(value)
+            rows[slot][name] = coerce(value)
 
 
 def decode_rows(
@@ -422,22 +519,25 @@ def decode_rows(
             if column.required:
                 raise _bad(f"column {column.name} is missing")
             continue
-        values = document[column.name]
-        if not isinstance(values, list) or len(values) != size:
-            raise _bad(f"column {column.name} does not match the word count")
-        columns[column.name] = [column.coerce(value) for value in values]
-    rows: list[dict[str, Any]] = [{} for _ in range(size)]
-    for name, values in columns.items():
-        for row, value in zip(rows, values, strict=True):
-            row[name] = value
-    _apply_runs(rows, document.get("runs", {}), size, table)
+        columns[column.name] = _decode_dense_column(
+            document[column.name], size, column.name, column.coerce
+        )
+    runs_section, run_columns = _section(document.get("runs", {}), Kind.RUNS, table)
+    if size:
+        for column in run_columns.values():
+            if column.required and column.name not in runs_section:
+                raise _bad(f"column {column.name} is missing")
+    for name, raw_runs in runs_section.items():
+        columns[name] = _expand_runs_column(raw_runs, size, name, run_columns[name].coerce)
+    rows = _materialize_rows(columns, size)
     _apply_sparse(rows, document.get("sparse", {}), size, table)
     return rows
 
 
 def _words_from_rows(rows: Iterable[Mapping[str, Any]]) -> list[TranscriptWord]:
+    row_list = rows if isinstance(rows, list) else list(rows)
     try:
-        return [TranscriptWord.model_validate(row) for row in rows]
+        return _WORDS_ADAPTER.validate_python(row_list)
     except ValidationError as exc:
         raise _bad("a word is not valid") from exc
 
@@ -625,8 +725,6 @@ def pack_combined(combined: CombinedTranscript) -> PackedCombined:
 def unpack_combined(data: bytes, *, count: int | None = None) -> CombinedTranscript:
     rows = decode_rows(data, count=count, table=COMBINED)
     try:
-        return CombinedTranscript(
-            utterances=[CombinedUtterance.model_validate(row) for row in rows]
-        )
+        return CombinedTranscript(utterances=_UTTERANCES_ADAPTER.validate_python(rows))
     except ValidationError as exc:
         raise _bad("an utterance is not valid") from exc
