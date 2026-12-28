@@ -1238,9 +1238,11 @@ segments from the records on device storage.
   and each marked one.
 - **Bucket origin.** The browser sends each part straight to the bucket, so the
   page's `connect-src` has to allow the bucket's origin. Studio's own policy
-  allows only itself and loopback, and the relay's guest policy only itself, so
-  enforcing either one blocks the parts to any other bucket host. The relay's is
-  report-only unless `PODCAST_RELAY_CSP_ENFORCE=1`
+  allows only itself and loopback, so it blocks parts to any other bucket host.
+  Through a relay, the guest policy allows the relay itself, the store origins
+  that the host declares and the relay accepts, and the origins in
+  `PODCAST_RELAY_CSP_CONNECT_SRC`. Under `PODCAST_RELAY_CSP_ENFORCE=1` it blocks
+  parts to any other origin. Without that setting the policy is report-only
   ([Guest page headers](host-online-relay.md#guest-page-headers)).
 
 ### Saving a copy of unsent video

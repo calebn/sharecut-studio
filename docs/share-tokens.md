@@ -67,7 +67,7 @@ stateDiagram-v2
 | **Create rollback** | Sidecar write failure → `release_claim` (delete active, **no** cooldown) so flaky disk does not burn coolnames |
 | **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); a restorable end ends it for good too, since it has no row to restore it from. Review links are left alone unless marked `deliver_listen`, which **Crash repair** heals into the sidecar |
 | **Remint** | Allowed only if token absent from active and (absent from cooldown or `reserved_until` passed) |
-| **Tunnel** | Advertise **usable** active tokens only (`list_usable_shares`; `usable_share_tokens` is its token set). The Studio tunnel re-advertises on mint, revoke, expiry and project switch with one `register` frame, with no reconnect ([host-online-relay.md](host-online-relay.md#studio-brings-the-tunnel-up-on-its-own)) |
+| **Tunnel** | Advertise **usable** active tokens only (`list_usable_shares`; `usable_share_tokens` is its token set). The Studio tunnel re-advertises on mint, revoke, expiry, project switch and `object_store` change with one `register` frame, with no reconnect ([host-online-relay.md](host-online-relay.md#studio-brings-the-tunnel-up-on-its-own)) |
 
 ### Clocks
 

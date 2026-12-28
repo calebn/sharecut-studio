@@ -420,3 +420,9 @@ def test_ipv6_literals_never_reach_the_policy(monkeypatch: pytest.MonkeyPatch) -
     assert declared == ("http://127.0.0.1:9000",)
     directives = dict(d.split(" ", 1) for d in guest_csp(ORIGIN).split("; "))
     assert directives["connect-src"] == "'self' wss://share.example.com"
+
+
+def test_names_that_point_at_private_addresses_are_accepted() -> None:
+    names = ["https://router.lan", "https://10.0.0.1.nip.io"]
+
+    assert filter_tunnel_connect_origins(names) == tuple(names)

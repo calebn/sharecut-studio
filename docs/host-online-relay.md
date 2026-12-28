@@ -59,7 +59,7 @@ converges to it every `POLL_SEC` (2 s). The first matching row wins:
 | No served project | `Idle(no_project)` | none |
 | A live `podcast tunnel` file for this identity | `Idle(elsewhere)` | none, the CLI is untouched |
 | No usable link for 120 s | `Idle(no_live_links)` | closed |
-| Otherwise | `Serve(relay, project, links)` | connect, or one `register` when only the links or project changed |
+| Otherwise | `Serve(relay, project, links, store)` | connect, or one `register` when only the links, project, or `object_store` settings changed |
 
 Links are the project's usable share tokens: not revoked and not past an expiry the
 host chose. The supervisor reads them from the share registry and `shares.json` each
@@ -578,14 +578,29 @@ has no `report-to` and it sends no `Reporting-Endpoints` on them; browsers repor
 does not go through the meter.
 
 When a host configures an [object store](#proxy-media-sharecut-studio-view), its tunnel `hello`
-declares its presigned GET/PUT origin(s) (`object_store_origins`, at most two, covering the
-bucket and an optional `cdn_endpoint`). The relay accepts only exact `https://` public DNS
-origins (no IP literals, loopback, or `.local`/`.internal` suffixes, and no CSP punctuation;
-`http://` loopback is admitted only under local/dev `PODCAST_RELAY_ALLOW_OPEN_TUNNEL=1` or when
-explicitly listed in the relay's `PODCAST_RELAY_CSP_CONNECT_SRC`), and merges them into that
-tunnel's `connect-src` so guest pages can fetch proxy chunks directly under
-`PODCAST_RELAY_CSP_ENFORCE=1`, with or without a signing key. Other tunnels on the same relay do
-not inherit another host's object-store origins.
+declares the origins of its presigned URLs (`object_store_origins`, at most two: the download
+origin, which is `cdn_endpoint` when set, and the upload origin). The relay adds the ones it
+accepts to `connect-src` on the responses it proxies for that tunnel, not for other tunnels. The
+bucket's CORS rule must still admit the guest page.
+
+The relay accepts an `https://` origin whose host is a DNS name of two or more labels (ASCII
+letters, digits, and inner hyphens), with a last label of two or more characters that starts with
+a letter, and that does not end in `.localhost`, `.local`, `.internal`, or `.arpa`. It refuses IP literals, `localhost`, single-label names, user
+info, queries, fragments, and any path other than `/`. It does not resolve names, so it accepts a
+name that points at a private or loopback address, such as `https://router.lan` or
+`https://10.0.0.1.nip.io`. It accepts `http://127.0.0.1` and `http://localhost` from a host only
+under `PODCAST_RELAY_ALLOW_OPEN_TUNNEL=1`, for local development. It logs nothing for a refused
+origin.
+
+`PODCAST_RELAY_CSP_CONNECT_SRC` is the relay operator's own list, added to the guest policy of
+every tunnel. It takes `http://` and `https://` origins on DNS names of two or more labels,
+`localhost`, or IPv4 addresses. Neither list takes an IPv6 literal: Chromium ignores one in a
+source list, so the relay drops it.
+
+A store change reaches a running tunnel as follows. Studio's tunnel checks the `object_store`
+settings on each 2 s poll and, when they change, sends a `register` frame with the current origins
+(an empty list when there is no usable store). `podcast tunnel` sends the new origins when it next
+connects, so restart it. A guest page keeps the policy it loaded with until the guest reloads it.
 
 ### First-visit notice
 

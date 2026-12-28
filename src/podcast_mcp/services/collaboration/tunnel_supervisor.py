@@ -19,10 +19,11 @@ from pathlib import Path
 
 from filelock import Timeout
 
-from podcast_mcp.config.runtime import RelayConfig, ready_relay_config
+from podcast_mcp.config.runtime import ObjectStoreConfig, RelayConfig, ready_relay_config
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.collaboration.review_shares import usable_share_tokens
 from podcast_mcp.services.collaboration.tunnel import TunnelClient
+from podcast_mcp.services.collaboration.tunnel_http import host_object_store
 from podcast_mcp.services.collaboration.tunnel_status import (
     LineListener,
     StatusFileListener,
@@ -59,12 +60,13 @@ class Idle:
 
 @dataclass(frozen=True, slots=True)
 class Serve:
-    """The one tunnel that should run. A different ``relay`` means restart; a different project or
-    link set means readvertise."""
+    """The one tunnel that should run. A different ``relay`` means restart; a different project,
+    link set or object store means readvertise."""
 
     relay: RelayConfig
     project: Path
     links: frozenset[str]
+    store: ObjectStoreConfig | None = None
 
 
 Plan = Idle | Serve
@@ -79,6 +81,7 @@ class Inputs:
     links: frozenset[str]
     cli_live: bool
     now: float
+    store: ObjectStoreConfig | None = None
 
 
 def _loopback_url(host: str, port: int) -> str | None:
@@ -108,7 +111,7 @@ def plan(inputs: Inputs, *, rejected: RelayConfig | None, last_live_at: float | 
     lingering = last_live_at is not None and inputs.now - last_live_at <= LINGER_SEC
     if not inputs.links and not lingering:
         return Idle(IdleReason.NO_LIVE_LINKS)
-    return Serve(inputs.relay, inputs.project, inputs.links)
+    return Serve(inputs.relay, inputs.project, inputs.links, inputs.store)
 
 
 ClientFactory = Callable[[RelayConfig, Path, list[StatusListener]], TunnelClient]
@@ -125,7 +128,7 @@ class _Serving:
     relay: RelayConfig
     client: TunnelClient
     task: asyncio.Task[None]
-    advertised: tuple[Path, frozenset[str]]
+    advertised: tuple[Path, frozenset[str], ObjectStoreConfig | None]
 
 
 class TunnelSupervisor:
@@ -218,11 +221,13 @@ class TunnelSupervisor:
         project = self._served_project()
         links: frozenset[str] = frozenset()
         cli_live = False
+        store = None
         if relay is not None:
+            store = host_object_store()
             cli_live = status_file_is_live(tunnel_status_path(relay))
             if project is not None:
                 links = self._links(project)
-        return Inputs(port, host, relay, project, links, cli_live, self._clock())
+        return Inputs(port, host, relay, project, links, cli_live, self._clock(), store)
 
     def _links(self, project: Path) -> frozenset[str]:
         episode = self._episodes.get(project)
@@ -260,11 +265,9 @@ class TunnelSupervisor:
         if serving is None:
             self._plan = desired if self._start(desired) else Idle(IdleReason.ELSEWHERE)
             return
-        if serving.advertised != (
-            desired.project,
-            desired.links,
-        ) and await serving.client.readvertise(desired.project):
-            serving.advertised = (desired.project, desired.links)
+        advertised = (desired.project, desired.links, desired.store)
+        if serving.advertised != advertised and await serving.client.readvertise(desired.project):
+            serving.advertised = advertised
         self._plan = desired
 
     def _start(self, desired: Serve) -> bool:
@@ -285,7 +288,7 @@ class TunnelSupervisor:
             relay=desired.relay,
             client=client,
             task=task,
-            advertised=(desired.project, desired.links),
+            advertised=(desired.project, desired.links, desired.store),
         )
         return True
 
