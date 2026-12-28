@@ -187,12 +187,18 @@ def time_put_in(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Spa
     if payload.get("times_head_id") is None:
         return []
     heads = {part["times_head_id"] for part in (*(payload.get("watched") or ()), payload)}
-    return joined([span for head in heads for span in _put_in_since(project, head)])
+    walked: list[_Moves] = []
+    for moves in sorted((_moves(project, head) for head in heads), key=len, reverse=True):
+        # The moves since a later step are mostly the last ones since an earlier step, and what
+        # they put in is found with those.
+        if not any(moves == longer[len(longer) - len(moves) :] for longer in walked):
+            walked.append(moves)
+    return joined([span for moves in walked for span in _put_in_by(project, moves)])
 
 
-def _put_in_since(project: EpisodeProject, head: str) -> list[Span]:
+def _put_in_by(project: EpisodeProject, moves: _Moves) -> list[Span]:
     spans: list[Span] = []
-    for move in _moves(project, head):
+    for move in moves:
         spans = [moved for span in spans for moved in _shot_spans(project, span, [move])]
         if isinstance(move, Opened) and move.duration > 0:
             spans.append((move.at, move.at + move.duration))

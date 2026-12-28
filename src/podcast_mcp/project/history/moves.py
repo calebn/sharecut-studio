@@ -142,7 +142,7 @@ def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves
     try:
         first, out = _place(history, start_id)
         last, into = _place(history, end_id)
-        return (*undone(out), *_step_moves(history, first, last), *into)
+        return without_restored_cuts((*undone(out), *_all_moves(history, first, last), *into))
     except _Unknown:
         return None
 
