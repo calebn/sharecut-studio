@@ -214,20 +214,44 @@ class LaneRecordings:
             ends.append(b)
         return tuple(starts), tuple(ends)
 
+    def unheard(
+        self, recording: LaneRecording, words: Sequence[Any], indices: Sequence[int]
+    ) -> list[int]:
+        """The *indices* of *words* the timeline does not play (:meth:`hears`, one row at once)."""
+        found = self._spans_of(recording)
+        if found is None:
+            return []
+        starts, ends = found
+        out: list[int] = []
+        for index in indices:
+            low, high = words[index].start, words[index].end
+            at = bisect_right(ends, low)
+            # Most words lie inside one heard span, which needs no coverage sum.
+            if at < len(starts) and starts[at] <= low < high <= ends[at]:
+                continue
+            if not self.hears(recording, low, high):
+                out.append(index)
+        return out
+
+    def _spans_of(
+        self, recording: LaneRecording
+    ) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
+        entry = self._heard_by_id.get(id(recording))
+        if entry is not None and entry[0] is recording:
+            return entry[1]
+        key = (recording.track_id, recording.placements)
+        if key in self._heard:
+            found = self._heard[key]
+        else:
+            found = self._heard_spans(*key)
+            self._heard[key] = found
+        self._heard_by_id[id(recording)] = (recording, found)
+        return found
+
     def hears(
         self, recording: LaneRecording, start: float, end: float, *, whole: bool = False
     ) -> bool:
-        entry = self._heard_by_id.get(id(recording))
-        if entry is not None and entry[0] is recording:
-            found = entry[1]
-        else:
-            key = (recording.track_id, recording.placements)
-            if key in self._heard:
-                found = self._heard[key]
-            else:
-                found = self._heard_spans(*key)
-                self._heard[key] = found
-            self._heard_by_id[id(recording)] = (recording, found)
+        found = self._spans_of(recording)
         if found is None:
             return True
         low = start if type(start) is float else float(start)
