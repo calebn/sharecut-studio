@@ -63,10 +63,22 @@ def speech_gated_lufs(
     blocks: Sequence[tuple[float, float]], intervals: Sequence[tuple[float, float]]
 ) -> GatedLoudness:
     """Speech-gated loudness; falls back to ungated with too little speech."""
-    if intervals:
-        chosen = [m for _t, m in blocks_within(blocks, intervals)]
-        if len(chosen) >= MIN_SPEECH_BLOCKS:
-            lufs = integrated_lufs_from_blocks(chosen)
-            if lufs is not None:
-                return GatedLoudness(lufs, True)
-    return GatedLoudness(integrated_lufs_from_blocks([m for _t, m in blocks]), False)
+    return pooled_speech_lufs([(blocks, intervals)])
+
+
+def pooled_speech_lufs(
+    recordings: Sequence[tuple[Sequence[tuple[float, float]], Sequence[tuple[float, float]]]],
+) -> GatedLoudness:
+    """:func:`speech_gated_lufs` of several recordings as one, each with its own clock."""
+    spoken = [
+        m
+        for blocks, intervals in recordings
+        if intervals
+        for _t, m in blocks_within(blocks, intervals)
+    ]
+    if len(spoken) >= MIN_SPEECH_BLOCKS:
+        lufs = integrated_lufs_from_blocks(spoken)
+        if lufs is not None:
+            return GatedLoudness(lufs, True)
+    every = [m for blocks, _intervals in recordings for _t, m in blocks]
+    return GatedLoudness(integrated_lufs_from_blocks(every), False)

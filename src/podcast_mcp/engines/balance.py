@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.engines.effect_filters import require_rnnoise_model
@@ -10,7 +12,8 @@ from podcast_mcp.engines.ffmpeg.render_filters import track_filter_af
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.timeline import ProcessingChain, Track
+from podcast_mcp.models.timeline import Clip, ProcessingChain, Track
+from podcast_mcp.models.transcript import Transcript
 from podcast_mcp.util.binaries import (
     FFmpegPairResolutionError,
     in_process_identity,
@@ -19,7 +22,13 @@ from podcast_mcp.util.binaries import (
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.intervals import subtract_intervals
+from podcast_mcp.util.loudness import GatedLoudness, blocks_within, pooled_speech_lufs
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.tracks import (
+    SEGMENT_SOURCE_PREFIX,
+    recording_audio_path,
+    track_audio_path,
+)
 
 BALANCE_SEMANTICS_REVISION = 1
 
@@ -27,33 +36,115 @@ BALANCE_SEMANTICS_REVISION = 1
 UNRENDERABLE_CHAIN = "unrenderable-chain"
 
 
-def kept_speech_intervals(
-    project: EpisodeProject, track_id: str
-) -> list[tuple[float, float]] | None:
+@dataclass(frozen=True)
+class SpokenRecording:
+    """A recording whose speech decides its track's level."""
+
+    path: Path
+    speech: list[tuple[float, float]] | None
+    """The words its clips keep; empty without a transcript, None when they keep none."""
+    given: list[tuple[float, float]]
+    """Seconds a speaker split gave to another lane."""
+
+
+def spoken_recordings(project: EpisodeProject, track_id: str) -> list[SpokenRecording]:
+    """The track's own file, then each other recording of this speaker on it: takes and pickups.
+
+    Room tone, a saved segment and a clip dragged from another speaker's lane don't count.
+    """
     from podcast_mcp.engines.clips_ops import clips_for_track
-    from podcast_mcp.engines.transcript_gated_play import source_word_intervals
+
+    names = {None, *project.equivalent_source_ids(track_id, None)}
+    main: list[Clip] = []
+    others: dict[str, list[Clip]] = {}
+    for clip in clips_for_track(project, track_id):
+        if clip.source_id is None or clip.source_id in names:
+            main.append(clip)
+        else:
+            others.setdefault(clip.source_id, []).append(clip)
+    words = {t.source_id: t for t in project.transcripts if t.track_id == track_id}
+    own = _spoken_here(project, track_id, others, words)
+    first_words = next((t for source_id, t in words.items() if source_id in names), None)
+    first = SpokenRecording(
+        track_audio_path(project, track_id),
+        _kept_speech(first_words, main) if main or not own else None,
+        given_spans(project, track_id),
+    )
+    return [first] + [
+        SpokenRecording(
+            recording_audio_path(project, track_id, source_id, from_project=True),
+            _kept_speech(words.get(source_id), clips),
+            [],
+        )
+        for source_id, clips in own.items()
+    ]
+
+
+def _spoken_here(
+    project: EpisodeProject,
+    track_id: str,
+    clips: dict[str, list[Clip]],
+    words: Mapping[str | None, Transcript],
+) -> dict[str, list[Clip]]:
+    from podcast_mcp.engines.clip_origin import lane_player
+    from podcast_mcp.engines.dragged_clips import is_pad
+
+    if not clips:
+        return clips
+    plays = lane_player(project)
+    others = [track.id for track in project.tracks if track.id != track_id]
+
+    def dragged_here(clip: Clip) -> bool:
+        try:
+            return any(plays(clip, other) for other in others)
+        except ValueError:  # another track's file lies outside the workspace
+            return False
+
+    elsewhere = {t.source_id for t in project.transcripts if t.track_id != track_id}
+    return {
+        source_id: rows
+        for source_id, rows in clips.items()
+        if project.source_by_id(source_id) is not None
+        and not (is_pad(rows[0]) or source_id.startswith(SEGMENT_SOURCE_PREFIX))
+        and (source_id in words or not (source_id in elsewhere or dragged_here(rows[0])))
+    }
+
+
+def _kept_speech(
+    transcript: Transcript | None, clips: list[Clip]
+) -> list[tuple[float, float]] | None:
+    from podcast_mcp.engines.transcript_gated_play import word_spans
     from podcast_mcp.util.intervals import intersect_intervals
 
-    speech = source_word_intervals(project, track_id, 0.0, math.inf)
-    kept = [
-        (clip.source_start, clip.source_end)
-        for clip in clips_for_track(project, track_id)
-        if not clip.source_id and clip.source_end > clip.source_start
-    ]
+    speech = word_spans(transcript, 0.0, math.inf)
+    kept = [(c.source_start, c.source_end) for c in clips if c.source_end > c.source_start]
     if not speech or not kept:
         return speech
     return intersect_intervals(speech, kept) or None
 
 
-def own_blocks(
-    project: EpisodeProject, track_id: str, blocks: list[tuple[float, float]]
-) -> list[tuple[float, float]]:
-    """``blocks`` of ``track_id``'s file, less those a speaker split gave to another lane."""
-    from podcast_mcp.util.loudness import blocks_within
+def measure_speech(
+    recordings: list[SpokenRecording],
+    blocks: Callable[[Path, str | None], list[tuple[float, float]]],
+    af: str | None,
+) -> GatedLoudness:
+    """How loud the speaker is after ``af`` over all ``recordings``: one gain plays them all."""
+    return pooled_speech_lufs(
+        [
+            (own_blocks(row, blocks(row.path, af)), row.speech)
+            for row in recordings
+            if row.speech is not None
+        ]
+    )
 
-    given = given_spans(project, track_id)
-    own = subtract_intervals([(0.0, math.inf)], given)
-    return blocks_within(blocks, own) if given else blocks
+
+def own_blocks(
+    recording: SpokenRecording, blocks: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """``blocks`` of the recording, less those a speaker split gave to another lane."""
+    if not recording.given:
+        return blocks
+    return blocks_within(blocks, subtract_intervals([(0.0, math.inf)], recording.given))
 
 
 def _rewrite_stamp(path: Path) -> list[int]:
@@ -115,12 +206,11 @@ def balance_basis_digest(project: EpisodeProject, track_id: str) -> str | None:
     track = project.track_by_id(track_id)
     if track is None or track.media is None:
         return None
-    path = Path(track.media.path)
-    if not path.is_absolute():
-        path = project.workspace_path() / path
     try:
-        stamp = file_stamp(path)
-    except OSError:
+        main, *takes = spoken_recordings(project, track_id)
+        stamp = file_stamp(main.path)
+        heard = [_heard(take) for take in takes]
+    except (OSError, ValueError):  # a file is gone, or its path leads out of the workspace
         return None
     chain = next((item for item in project.processing_chains if item.track_id == track_id), None)
     try:
@@ -134,15 +224,28 @@ def balance_basis_digest(project: EpisodeProject, track_id: str) -> str | None:
         "media_revision": [*stamp.revision, stamp.ctime_ns],
         "af": af,
         "arnndn_models": arnndn_models,
-        "kept_speech": kept_speech_intervals(project, track_id),
+        "kept_speech": main.speech,
         "measurement": _measurement_identity(),
     }
-    if given := given_spans(project, track_id):
-        payload["given"] = given
-    if has_several_audio_streams(path):
+    if main.given:
+        payload["given"] = main.given
+    if has_several_audio_streams(main.path):
         payload["audio_stream"] = 0
+    if heard:
+        payload["takes"] = heard
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _heard(take: SpokenRecording) -> dict[str, object]:
+    stamp = file_stamp(take.path)
+    heard: dict[str, object] = {
+        "media_revision": [*stamp.revision, stamp.ctime_ns],
+        "kept_speech": take.speech,
+    }
+    if has_several_audio_streams(take.path):
+        heard["audio_stream"] = 0
+    return heard
 
 
 def balance_status(project: EpisodeProject, track: Track) -> dict[str, bool | float | None]:

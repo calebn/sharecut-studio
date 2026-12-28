@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.models import EpisodeProject, TrackRole, Transcript
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import track_has_audio
 
@@ -44,11 +44,23 @@ def source_word_intervals(
     merge_gap_sec: float = GATE_MERGE_GAP_SEC,
 ) -> list[tuple[float, float]]:
     """Source-clock spans of non-suppressed words within ``[start_sec, end_sec)``."""
-    tr = project.transcript_for_track(track_id)
-    if not tr:
+    return word_spans(
+        project.transcript_for_track(track_id), start_sec, end_sec, merge_gap_sec=merge_gap_sec
+    )
+
+
+def word_spans(
+    transcript: Transcript | None,
+    start_sec: float,
+    end_sec: float,
+    *,
+    merge_gap_sec: float = GATE_MERGE_GAP_SEC,
+) -> list[tuple[float, float]]:
+    """:func:`source_word_intervals` of one transcript; none without it."""
+    if transcript is None:
         return []
     raw: list[tuple[float, float]] = []
-    for w in tr.words:
+    for w in transcript.words:
         if w.suppressed:
             continue
         if w.end <= start_sec or w.start >= end_sec:

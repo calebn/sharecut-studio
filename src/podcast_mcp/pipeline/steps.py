@@ -646,35 +646,25 @@ def fill_gate_holes(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
     return fill_gate_holes_with_reuse(project, defaults)
 
 
-def _track_media_path(project: EpisodeProject, track: Track) -> Path:
-    assert track.media is not None
-    path = Path(track.media.path)
-    return path if path.is_absolute() else project.workspace_path() / path
-
-
 def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
     """Stage each dialogue track's ``gain_db`` so its post-FX own-speech loudness hits the target.
 
     Measures the media through the track's processing chain (what the stem renders),
     gated to the track's non-suppressed transcript words that its clips keep, so bleed,
-    silence and cut material don't count. A track whose clips keep none of its words
+    silence and cut material don't count. The takes and pickups of the speaker count together,
+    since one gain plays them all. A track whose clips keep none of its words
     keeps its ``gain_db``.
     """
     from podcast_mcp.edits.pipeline_restorers import apply_and_archive_balance
     from podcast_mcp.engines.balance import (
         balance_basis_digest,
-        kept_speech_intervals,
-        own_blocks,
+        measure_speech,
+        spoken_recordings,
     )
-    from podcast_mcp.util.loudness import speech_gated_lufs
 
     eng = ffmpeg()
     target = float(defaults.get("balance", {}).get("dialogue_lufs", -20.0))
-    jobs = [
-        (t, _track_media_path(project, t))
-        for t in project.tracks
-        if t.role == TrackRole.DIALOGUE and t.media
-    ]
+    jobs = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
     staged: list[tuple[Track, float, float, bool, str]] = []
     skipped: list[str] = []
     skip_details: list[str] = []
@@ -682,7 +672,7 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         "balance_tracks", "Balancing track levels", total=max(1, len(jobs)), prefer_parent=True
     ) as prog:
         prog.set_phase("measure", f"Measuring {len(jobs)} tracks after FX…")
-        for done, (track, path) in enumerate(jobs, start=1):
+        for done, track in enumerate(jobs, start=1):
             basis_digest = balance_basis_digest(project, track.id)
             if basis_digest is None:
                 skip_details.append(f"{track.id}: media revision unavailable")
@@ -691,8 +681,10 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                     message=f"Skipped {track.id}: media revision unavailable ({done}/{len(jobs)})",
                 )
                 continue
-            speech = kept_speech_intervals(project, track.id)
-            if speech is None:  # every word it spoke was cut: nothing on the timeline to stage
+            spoken = spoken_recordings(project, track.id)
+            if all(
+                row.speech is None for row in spoken
+            ):  # every word it spoke was cut: nothing on the timeline to stage
                 skipped.append(track.id)
                 prog.advance(1, message=f"Skipped {track.id}: no kept speech ({done}/{len(jobs)})")
                 continue
@@ -716,8 +708,8 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                 continue
             chain = next((c for c in project.processing_chains if c.track_id == track.id), None)
             # Envelope left out: its times are stem-clock mix automation, not level.
-            blocks = eng.measure_loudness_blocks(path, eng.build_track_filter(chain, None))
-            measured = speech_gated_lufs(own_blocks(project, track.id, blocks), speech)
+            af = eng.build_track_filter(chain, None)
+            measured = measure_speech(spoken, eng.measure_loudness_blocks, af)
             if measured.lufs is None:
                 skipped.append(track.id)
                 prog.advance(

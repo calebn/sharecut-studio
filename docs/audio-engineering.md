@@ -421,7 +421,10 @@ which prints the 400 ms momentary loudness every 100 ms; those are the BS.1770 g
 blocks). [`util/loudness.py`](../src/podcast_mcp/util/loudness.py) keeps the blocks whose
 window centre falls inside the track's own non-suppressed transcript words that its clips
 keep on the timeline (words in material focus/tighten cut don't count), then applies the
--70 LUFS absolute and -10 LU relative gates. Bleed and silence therefore don't count. With no
+-70 LUFS absolute and -10 LU relative gates. A speaker's takes and pickups, each its own file,
+are measured one by one and gated together, because one gain plays them all: a quiet first take
+doesn't raise the ones after it. Room tone, a saved segment and a clip dragged from another
+speaker's lane don't count. Bleed and silence therefore don't count. With no
 transcript or under 3 s of speech it falls back to ungated BS.1770 and reports `ungated`.
 `gain_db = target - measured`; `gain_db` is applied only in the mix, never baked into stems.
 A track whose loudness can't be measured (ffmpeg error, no momentary blocks), or whose clips keep none of its words, keeps its
@@ -432,7 +435,7 @@ whether speech gated, and a digest of the media file revision (device, inode, si
 and ctime, so a same-size rewrite that restores the mtime still moves it), the rendered
 filter graph of the chain (bypassed effects and unknown effect names drop out), the stamp
 (size, mtime, ctime) of each active `arnndn` model file, resolved as the formatter resolves
-it, exact kept speech intervals, the gating constants of `util/loudness.py`, the FFmpeg
+it, exact kept speech intervals, the file revision and kept speech of each other take, the gating constants of `util/loudness.py`, the FFmpeg
 build (version and the binary's size, mtime and ctime, not its path), and the measurement
 semantics revision. A chain that cannot render (`arnndn` without its model, an effect whose
 parameters fail validation) gives the digest `unrenderable-chain`: readers report the track
