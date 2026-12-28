@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import wave
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from late_view import Show
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import move_clips
+from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.dragged_clips import recorded_on
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import lane_transcripts, word_timeline_window
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -28,6 +31,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.segment_capture import capture_segment
 from test_copied_track_files import _debleed
 from test_debleed_pipeline import _make_lab_bleed_workspace
 from test_split_lane_cuts import ANA, BEN, SECONDS, _recording, _split
@@ -228,6 +232,25 @@ def test_a_word_muted_in_the_script_stays_silent_on_another_lane(tmp_path: Path)
     well.ignored = True
     assert loudest(well.start + 0.1, well.end - 0.1) == 0
     assert track_render_hash(project, "host", defaults=DEFAULTS) != fresh
+
+
+def test_a_saved_segment_has_the_cleaned_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path))
+    cleaned = _debleed(ws)
+    read: list[Path] = []
+    cut = FFmpegEngine.extract_segment
+
+    def spy(self: FFmpegEngine, source: Path, *args: Any, **kwargs: Any) -> Any:
+        read.append(source)
+        return cut(self, source, *args, **kwargs)
+
+    monkeypatch.setattr(FFmpegEngine, "extract_segment", spy)
+    [clip, *_] = [c for c in ws.project.clips if c.track_id == cleaned]
+    capture_segment(ws, name="Part", directory=tmp_path / "cut", clip_ids=[clip.id])
+    track = ws.project.track_by_id(cleaned)
+    assert read == [current_debleed_path(ws.project, track)]
 
 
 def test_a_dragged_clip_plays_its_cleaned_recording(tmp_path: Path) -> None:
