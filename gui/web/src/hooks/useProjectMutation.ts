@@ -1,11 +1,15 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import type { ProjectView } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 
 /**
  * Shared busy/error wrapper for inspector/panel mutations that hit the project API.
+ *
+ * `scope` is what is being edited, such as a clip. Its error shows only while it is; one that
+ * comes back after another was picked is announced instead, unless another project is open.
  */
 export function useProjectMutation<ErrorOwner extends string | number = never>(
   scope?: string,
@@ -28,6 +32,11 @@ export function useProjectMutation<ErrorOwner extends string | number = never>(
     owner?: ErrorOwner;
   } | null>(null);
 
+  const shownScope = useRef(scope);
+  useEffect(() => {
+    shownScope.current = scope;
+  }, [scope]);
+
   const setError = useCallback(
     (message: string | null, owner?: ErrorOwner) => {
       setFailure(
@@ -49,11 +58,19 @@ export function useProjectMutation<ErrorOwner extends string | number = never>(
       try {
         return await fn();
       } catch (e) {
-        setFailure({
-          message: errorMessage(e),
-          code: e instanceof ApiError ? e.code : null,
-          scope,
-        });
+        const shown = shownScope.current;
+        const state = useDawStore.getState();
+        if (shown !== scope && state.projectPath === projectPath)
+          state.announceStatus(errorMessage(e), { tone: "error" });
+        setFailure((now) =>
+          shown !== scope && now?.scope === shown
+            ? now
+            : {
+                message: errorMessage(e),
+                code: e instanceof ApiError ? e.code : null,
+                scope,
+              },
+        );
         return undefined;
       } finally {
         setPending((list) => {
@@ -62,7 +79,7 @@ export function useProjectMutation<ErrorOwner extends string | number = never>(
         });
       }
     },
-    [scope],
+    [scope, projectPath],
   );
 
   const visible =

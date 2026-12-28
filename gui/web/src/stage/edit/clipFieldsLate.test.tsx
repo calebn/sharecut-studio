@@ -1,4 +1,4 @@
-/** The clip's number fields, open or dragged while an edit from elsewhere lands. */
+/** The clip's number fields, open or dragged while something else changes. */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { setClipFade } from "../../api";
@@ -163,5 +163,87 @@ it.each(["Start", "End"])(
     expect(executePointerCommand).not.toHaveBeenCalled();
     expect(saveClipEdge).not.toHaveBeenCalled();
     said.mockRestore();
+  },
+);
+
+it.each([
+  ["another clip", { kind: "clip", id: "a", trackId: "host" }],
+  ["a track", { kind: "track", trackId: "host" }],
+] as const)(
+  "a typed End is saved on its own clip when %s is picked",
+  async (_name, selection) => {
+    const input = await openField("End");
+    fireEvent.change(input, { target: { value: "38" } });
+    await act(async () => {
+      useDawStore.getState().setSelection(selection, null);
+    });
+    if (input.isConnected) await act(async () => fireEvent.blur(input));
+    expect(saveClipEdge).toHaveBeenCalledOnce();
+    const [, saved, edit] = vi.mocked(saveClipEdge).mock.calls[0] ?? [];
+    expect(saved?.id).toBe("b");
+    expect(edit).toMatchObject({ edge: "out", sourceSec: 38 });
+  },
+);
+
+it("an opened field saves nothing when another clip is picked", async () => {
+  await openField("End");
+  await act(async () => {
+    useDawStore
+      .getState()
+      .setSelection({ kind: "clip", id: "a", trackId: "host" }, null);
+  });
+  expect(saveClipEdge).not.toHaveBeenCalled();
+  expect(field("End")).toHaveAttribute("aria-valuenow", "20");
+});
+
+it("says it when that save fails, and not on the clip shown now", async () => {
+  vi.mocked(saveClipEdge).mockRejectedValueOnce(new Error("Trim refused"));
+  const input = await openField("End");
+  fireEvent.change(input, { target: { value: "38" } });
+  await act(async () => {
+    useDawStore
+      .getState()
+      .setSelection({ kind: "clip", id: "a", trackId: "host" }, null);
+  });
+  expect(useDawStore.getState().statusAnnouncement).toBe("Trim refused");
+  expect(screen.queryByText("Trim refused")).toBeNull();
+});
+
+it("a failed save of the clip left behind keeps the shown clip's error", async () => {
+  const fail: Array<(why: Error) => void> = [];
+  vi.mocked(saveClipEdge).mockImplementation(
+    () => new Promise((_, reject) => fail.push(reject)),
+  );
+  const type = async (value: string) => {
+    const input = await openField("End");
+    fireEvent.change(input, { target: { value } });
+    return input;
+  };
+  await type("38");
+  await act(async () => {
+    useDawStore
+      .getState()
+      .setSelection({ kind: "clip", id: "a", trackId: "host" }, null);
+  });
+  await enter(await type("18"));
+  await act(async () => fail[1]?.(new Error("Second refused")));
+  await act(async () => fail[0]?.(new Error("First refused")));
+  vi.mocked(saveClipEdge).mockImplementation(async () => ({ undo: null }));
+  expect(screen.getByText("Second refused")).toBeInTheDocument();
+  expect(screen.queryByText("First refused")).toBeNull();
+  expect(useDawStore.getState().statusAnnouncement).toBe("First refused");
+});
+
+it.each(["Start", "Fade in"])(
+  "a typed %s is not saved in a duplicate opened over it",
+  async (name) => {
+    const input = await openField(name);
+    fireEvent.change(input, { target: { value: "35" } });
+    await act(async () => {
+      useDawStore.getState().hydrate("/tmp/copy.json", project(shown));
+    });
+    expect(input).not.toBeInTheDocument();
+    expect(setClipFade).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
   },
 );

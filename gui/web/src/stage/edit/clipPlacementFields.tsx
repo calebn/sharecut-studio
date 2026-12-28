@@ -12,6 +12,7 @@ import { useDawStore } from "../../state/dawStore";
 import { ScrubField } from "../../system/ScrubField";
 import type { ClipRow } from "../../types/project";
 import { ToggleButton } from "../../ui";
+import { BUSY_REASON } from "../../ui/disabledReason";
 
 /**
  * One clip move, driven by the Start field and the Track row. A drag on Start
@@ -40,7 +41,7 @@ function useClipMove(clip: ClipRow) {
     };
   }, [clip.id, drop]);
   const open = () => {
-    token.current ??= beginClipPlacement(clip.id);
+    token.current ??= beginClipPlacement(clip.id, true);
     return token.current;
   };
   return {
@@ -50,10 +51,15 @@ function useClipMove(clip: ClipRow) {
     },
     commit: async (start: number, trackId: string) => {
       const at = open();
-      if (at === null) return;
+      if (at === null) {
+        if (getClipPlacement().kind === "committing")
+          useDawStore.getState().announceStatus(BUSY_REASON, { tone: "error" });
+        return;
+      }
       updateClipPlacement(at, String(start), trackId);
-      await applyClipPlacement(at);
+      // It is saved now, so showing another clip no longer drops it.
       token.current = null;
+      await applyClipPlacement(at);
       const settled = getClipPlacement();
       if (settled.kind !== "idle" && settled.capture.token === at) {
         // A refused move has no form to show its error: say it and drop the ghost.
@@ -87,6 +93,7 @@ export function ClipStartField({
   const [draft, setDraft] = useState<number | null>(null);
   return (
     <ScrubField
+      subject={clip.id}
       label="Start"
       value={draft ?? clip.timeline_start}
       unit="s"

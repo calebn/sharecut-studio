@@ -96,6 +96,7 @@ export function useEnvelopePointSections(
           label: "Time",
           control: (
             <ScrubField
+              subject={pointId}
               label="Time"
               value={point.time}
               unit="s"
@@ -116,6 +117,7 @@ export function useEnvelopePointSections(
           label: "Level",
           control: (
             <ScrubField
+              subject={pointId}
               label="Level"
               variant="level"
               value={point.value}

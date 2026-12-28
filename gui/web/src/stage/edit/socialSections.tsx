@@ -30,7 +30,9 @@ export function useSocialSections(
     projectPath: s.projectPath,
   }));
   const duration = project?.timeline_duration_sec ?? 0;
-  const { busy, error, setError, run } = useProjectMutation();
+  const { busy, error, setError, run } = useProjectMutation(
+    selection?.kind === "social" ? selection.id : undefined,
+  );
   const editable = !isShareProjectKey(projectPath);
   const wait = useDisabledReasonNote(
     editable && busy ? BUSY_REASON : undefined,
@@ -77,6 +79,7 @@ export function useSocialSections(
     max: number | undefined,
   ) => (
     <ScrubField
+      subject={clip.id}
       label={which === "start" ? "Start" : "End"}
       value={clip[which]}
       unit="s"
@@ -114,7 +117,7 @@ export function useSocialSections(
           label: "Title",
           control: editable ? (
             <InlineEdit
-              key={JSON.stringify([projectPath, clip.id])}
+              subject={JSON.stringify([projectPath, clip.id])}
               label="Title"
               value={clip.title_suggestion ?? ""}
               placeholder="Untitled clip"

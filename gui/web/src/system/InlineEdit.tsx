@@ -1,11 +1,4 @@
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { BUSY_REASON } from "../ui/disabledReason";
 
@@ -42,6 +35,8 @@ type Props = {
   focusOnMount?: boolean;
   /** Sends text typed but not yet committed when the field unmounts, unless Enter or Escape already ended it. For a field whose stage can close under it. */
   commitOnUnmount?: boolean;
+  /** What the text belongs to, such as a chapter. When the field shows another one or goes away, typed text is sent for the one it was typed for. */
+  subject?: string;
   /** The id of text that says how to finish, such as a key hint. */
   describedBy?: string;
   placeholder?: string;
@@ -65,6 +60,7 @@ export function InlineEdit({
   multiline = false,
   focusOnMount = false,
   commitOnUnmount = false,
+  subject,
   describedBy,
   placeholder,
   maxLength,
@@ -75,13 +71,19 @@ export function InlineEdit({
   const lastSent = useRef<string | null>(null);
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
+  const [seenSubject, setSeenSubject] = useState(subject);
   const [draft, setDraft] = useState<"edited" | "conflict" | null>(null);
   const conflictId = useId();
   const normalize = (raw: string) =>
     typeof trim === "function" ? trim(raw) : trim ? raw.trim() : raw;
   const next = normalize(text);
   const conflict = draft === "conflict";
-  if (value !== seen) {
+  if (subject !== seenSubject) {
+    setSeenSubject(subject);
+    setSeen(value);
+    setText(value);
+    setDraft(null);
+  } else if (value !== seen) {
     setSeen(value);
     if (draft === null || next === value) {
       setText(value);
@@ -110,13 +112,19 @@ export function InlineEdit({
     lastSent.current = next;
     if (onCommit(next) === false) setText(value);
   };
-  const leave = useEffectEvent(() => {
-    if (!ended.current && !conflict) commit();
-  });
+  const leave = useRef(() => {});
   useEffect(() => {
-    if (!commitOnUnmount) return;
-    return () => leave();
-  }, [commitOnUnmount]);
+    leave.current = () => {
+      if (!ended.current && draft === "edited" && !readOnly && next !== value)
+        onCommit(next);
+    };
+  });
+  const leaves = commitOnUnmount || subject !== undefined;
+  // The cleanup runs before the effects of the render that shows the next one, so `leave` still
+  // belongs to the last one.
+  useEffect(() => {
+    if (leaves) return () => leave.current();
+  }, [leaves, subject]);
   const change = (next: string) => {
     ended.current = false;
     setDraft(normalize(next) === value ? null : (draft ?? "edited"));

@@ -452,6 +452,28 @@ describe("chapter content", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says a refusal of the chapter left behind without showing it on the next one", async () => {
+    open("host", [
+      { time: 5, title: "Opening" },
+      { time: 12, title: "Interview" },
+    ]);
+    fireEvent.keyDown(screen.getByRole("spinbutton", { name: "Time" }), {
+      key: "Enter",
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Time" }), {
+      target: { value: "12.4" },
+    });
+    await act(async () => {
+      useDawStore.setState({
+        selection: { kind: "chapter", id: "Interview", time: 12 },
+      });
+    });
+    const message = "Interview already starts at 0:12";
+    expect(updateChapter).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(message);
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
   it("refuses a retime into a second another chapter starts in", async () => {
     open("host", [
       { time: 5, title: "Opening" },

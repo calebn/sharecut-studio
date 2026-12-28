@@ -104,6 +104,7 @@ export function multiClipSections({
     };
     return (
       <ScrubField
+        subject={clipIds.join()}
         label={edge === "in" ? "Fade in" : "Fade out"}
         value={common}
         emptyText="Mixed"
@@ -209,6 +210,7 @@ export function multiClipSections({
   };
   const gainField = (
     <ScrubField
+      subject={clipIds.join()}
       variant="level"
       label="Gain"
       value={commonGain}

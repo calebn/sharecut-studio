@@ -257,6 +257,7 @@ export function useTrackSections(
           label: "Level",
           control: (
             <ScrubField
+              subject={track.id}
               label="Level"
               value={trackFaderDb(track)}
               unit="dB"

@@ -172,3 +172,58 @@ it("a refused move says why and leaves no ghost preview", async () => {
     tone: "error",
   });
 });
+
+it.each([
+  ["another clip", { kind: "clip", id: "b", trackId: "host" }],
+  ["both clips", { kind: "clip", id: "b", trackId: "host", ids: ["a", "b"] }],
+] as const)(
+  "a typed Start moves only its own clip when %s is picked",
+  async (_name, selection) => {
+    const other: ClipRow = {
+      ...clip,
+      id: "b",
+      timeline_start: 20,
+      timeline_end: 22,
+    };
+    const state = useDawStore.getState();
+    if (!state.project) throw new Error("no project");
+    state.setProject({
+      ...state.project,
+      clips: { tracks: { host: [clip, other], guest: [] }, clip_count: 2 },
+    });
+    const { rerender } = render(
+      <ClipStartField clip={clip} disabled={false} />,
+    );
+    fireEvent.keyDown(start(), { key: "Enter" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Start" }), {
+      target: { value: "9" },
+    });
+    await act(async () => {
+      state.setSelection(selection as never, null);
+      rerender(<ClipStartField clip={other} disabled={false} />);
+    });
+    await vi.waitFor(() => expect(moveClips).toHaveBeenCalledOnce());
+    expect(vi.mocked(moveClips).mock.calls[0]?.[1]).toEqual([
+      { clip_id: "a", track_id: "host", timeline_start: 9 },
+    ]);
+    expect(start()).toHaveAttribute("aria-valuenow", "20");
+  },
+);
+
+it("says so when a Start can't be taken because another clip's is being saved", async () => {
+  vi.mocked(moveClips).mockReturnValueOnce(new Promise(() => {}));
+  const type = async (value: string) => {
+    fireEvent.keyDown(start(), { key: "Enter" });
+    const input = screen.getByRole("textbox", { name: "Start" });
+    fireEvent.change(input, { target: { value } });
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  };
+  const { rerender } = render(<ClipStartField clip={clip} disabled={false} />);
+  await type("9");
+  rerender(<ClipStartField clip={{ ...clip, id: "b" }} disabled={false} />);
+  await type("30");
+  expect(moveClips).toHaveBeenCalledOnce();
+  expect(useDawStore.getState().statusAnnouncement).toBe(
+    "Wait for the current action to finish.",
+  );
+});
