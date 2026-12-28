@@ -1,16 +1,8 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    SerializerFunctionWrapHandler,
-    StringConstraints,
-    model_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from podcast_mcp.models.video import (
     MAX_FPS,
@@ -18,7 +10,7 @@ from podcast_mcp.models.video import (
     MAX_FPS_NUM,
     Aspect,
     CaptionLook,
-    FrameBox,
+    FrameBoxChange,
     HexColor,
     LowerThirdAlign,
     OverlayKind,
@@ -197,14 +189,8 @@ def _repeats(cam: str, also: list[str]) -> bool:
     return cam in also or len(set(also)) != len(also)
 
 
-class FramingBox(FrameBox):
+class FramingBox(FrameBoxChange):
     model_config = ConfigDict(extra="forbid")
-
-    @model_serializer(mode="wrap")
-    def _keep_what_was_given(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Also where it is the default: ``FrameBox.over`` keeps what was left out."""
-        data: dict[str, Any] = handler(self)
-        return {key: value for key, value in data.items() if key in self.model_fields_set}
 
 
 _BOX = "A crop, or with whole all of the picture, black beside it."

@@ -111,6 +111,16 @@ class FrameBox(SparseModel):
         return self.model_copy(update=kept)
 
 
+class FrameBoxChange(FrameBox):
+    """A box that somebody sent. It is written with all they gave, also where that is the default,
+    since ``over`` keeps what was left out."""
+
+    @model_serializer(mode="wrap")
+    def _keep_what_was_given(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        return {key: value for key, value in data.items() if key in self.model_fields_set}
+
+
 _CENTER_FROM: dict[str, tuple[Aspect, ...]] = {
     "16:9": ("1:1", "9:16"),
     "9:16": ("1:1", "16:9"),
