@@ -31,6 +31,9 @@ from podcast_mcp.models import (
     MediaAsset,
     SocialClipCandidate,
     Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -662,3 +665,46 @@ def test_two_clips_whose_ids_reduce_to_one_file_name_stop_the_export(tmp_path, m
 
     with pytest.raises(ValueError, match="share the file name"):
         export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX, ids=["a b", "a-b"])
+
+
+@pytest.mark.parametrize(
+    ("title", "start"),
+    [
+        ("Как мы начали", "как-мы-начали_"),
+        ("四つの話", "四つの話_"),
+        ("Été à Évian!", "été-à-évian-_"),
+        ("हिन्दी में", "हिन्दी-में_"),
+        ("“Why?” she said", "why-she-said_"),
+        ("🎙️", "clip_"),
+    ],
+)
+def test_a_clip_file_has_the_words_of_its_title(tmp_path, monkeypatch, title, start):
+    proj = _one_approved_clip(tmp_path, monkeypatch, lambda _m, out, *_a: out.write_bytes(b"x"))
+    proj.social_clip_candidates[0].title_suggestion = title
+    (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    assert Path(exported["wav"]).name.startswith(start)
+
+
+def test_an_exported_clip_has_the_words_that_it_plays_now(tmp_path, monkeypatch):
+    proj = _one_approved_clip(tmp_path, monkeypatch, lambda _m, out, *_a: out.write_bytes(b"x"))
+    proj.tracks = [Track(id="host", label="Host", role=TrackRole.DIALOGUE)]
+    words = ["Export", "me", "now,", "um,", "please?", "Later."]
+    proj.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=text, start=4.0 * i, end=4.0 * i + 1, ignored=text == "um,")
+                for i, text in enumerate(words)
+            ],
+        )
+    ]
+    (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    sidecar = json.loads(Path(exported["json"]).read_text(encoding="utf-8"))
+    assert sidecar["transcript_excerpt"] == "Export me now, please?"
+    assert sidecar["caption_suggestion"] == "Export me now, please?"
+
+    for word in proj.transcripts[0].words:
+        word.ignored = True
+    (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    sidecar = json.loads(Path(exported["json"]).read_text(encoding="utf-8"))
+    assert sidecar["transcript_excerpt"] == ""

@@ -22,6 +22,7 @@ from podcast_mcp.engines.utterance_runs import placement_ids
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
+from podcast_mcp.export.spoken import spoken_words
 from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
 from podcast_mcp.models.actor import current_history_author
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -490,14 +491,26 @@ class ClipOutput:
         return self.wav, self.sidecar
 
 
+def _file_words(title: str) -> str:
+    """The start of *title* for a file name: its letters and digits, of any script."""
+    kept = ""
+    for char in unicodedata.normalize("NFC", title.lower()):
+        kind = unicodedata.category(char)[0]
+        # A mark belongs to the letter before it, as in Hindi. An emoji can have one too.
+        if kind in "LN" or (kind == "M" and kept[-1:].strip("-")):
+            kept += char
+        elif not kept.endswith("-"):
+            kept += "-"
+    return kept.lstrip("-")[:40] or "clip"
+
+
 def clip_outputs(project: EpisodeProject, ids: Collection[str] | None) -> list[ClipOutput]:
     """What an export of ``ids`` writes."""
     out_dir = project.export_dir() / "clips"
     outputs: list[ClipOutput] = []
     stems: set[str] = set()
     for clip in social_clips_to_export(project, ids):
-        slug = re.sub(r"[^a-z0-9]+", "-", (clip.title_suggestion or clip.id).lower())[:40]
-        stem = f"{slug}_{re.sub(r'[^A-Za-z0-9_-]+', '-', clip.id)}"
+        stem = f"{_file_words(clip.title_suggestion or clip.id)}_{re.sub(r'[^A-Za-z0-9_-]+', '-', clip.id)}"
         if stem in stems:
             raise CodedValueError(
                 f"two social clips share the file name {stem!r}",
@@ -540,6 +553,7 @@ def export_social_clips(
     from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
 
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
+    said_in = spoken_words(project)
     try:
         for output in outputs:
             raise_if_cancel_requested(current_cancel_check(), "Clip export cancelled")
@@ -553,6 +567,11 @@ def export_social_clips(
             record_held_audio(project, [wav_out], heard)
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
             sidecar = clip.model_dump()
+            if project.transcripts and clip.transcript_excerpt is not None:
+                # Words may have been cut or corrected since the clip was suggested.
+                said = said_in(clip.track_id, (clip.start, clip.end))
+                sidecar["transcript_excerpt"] = said
+                sidecar["caption_suggestion"] = _truncate_at_word(said, 280)
             copy = accepted_copy.get(clip.id)
             if copy is not None:
                 sidecar["title_suggestion"] = copy.title
