@@ -146,7 +146,7 @@ describe("reviewPictureSync", () => {
   });
 
   it("normalizes valid aspectRatio literals fail-closed and omits unknown values", () => {
-    for (const valid of ["16:9", "9:16", "1:1", "4:5"] as const) {
+    for (const valid of ["16:9", "9:16"] as const) {
       const normalized = normalizeGuestReviewPicture({
         ...SAMPLE_PAYLOAD,
         aspectRatio: valid,
@@ -154,7 +154,7 @@ describe("reviewPictureSync", () => {
       expect(normalized?.aspectRatio).toBe(valid);
     }
 
-    for (const invalid of ["21:9", "", " 9:16 ", 123, null, undefined]) {
+    for (const invalid of ["21:9", "1:1", "", " 9:16 ", 123, null, undefined]) {
       const normalized = normalizeGuestReviewPicture({
         ...SAMPLE_PAYLOAD,
         aspectRatio: invalid as GuestReviewPicturePayload["aspectRatio"],

@@ -303,7 +303,6 @@ def build_project_guest_review_picture(
         return None
     camera_id = min(entries, key=lambda entry: entry.start_sec or 0.0).camera_id
     assert camera_id is not None
-    aspect_ratio = plan.aspects.get(camera_id)
     manifest_ver = _manifest_version(
         camera_id,
         entries,
@@ -352,7 +351,7 @@ def build_project_guest_review_picture(
             frozen_manifest=frozen_manifest,
             live_manifest=live_manifest,
             camera_id=camera_id,
-            aspect_ratio=aspect_ratio,
+            aspect_ratio=plan.shape,
         )
     )
 

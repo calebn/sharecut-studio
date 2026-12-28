@@ -409,12 +409,10 @@ describe("GuestReviewPicture", () => {
 
     rerender(
       <main>
-        <GuestReviewPicture videoEnabled={true} aspectRatio="1:1" />
+        <GuestReviewPicture videoEnabled={true} aspectRatio="16:9" />
       </main>,
     );
     expect(container.querySelector(".review-picture-stage--9-16")).toBeNull();
-    expect(
-      container.querySelector(".review-picture-stage--1-1"),
-    ).not.toBeNull();
+    expect(container.querySelector(".review-picture-stage")).not.toBeNull();
   });
 });

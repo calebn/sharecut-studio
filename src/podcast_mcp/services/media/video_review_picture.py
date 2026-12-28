@@ -30,8 +30,8 @@ EgressBudgetReason = Literal[
     "egress_cap_reached",
     "segment_exceeds_remaining_cap",
 ]
-ReviewPictureAspectRatio = Literal["16:9", "9:16", "1:1", "4:5"]
-REVIEW_PICTURE_ASPECT_RATIOS: tuple[ReviewPictureAspectRatio, ...] = ("16:9", "9:16", "1:1", "4:5")
+ReviewPictureAspectRatio = Literal["16:9", "9:16"]
+REVIEW_PICTURE_ASPECT_RATIOS: tuple[ReviewPictureAspectRatio, ...] = ("16:9", "9:16")
 
 
 def _validate_aspect_ratio(raw: object) -> ReviewPictureAspectRatio:
@@ -39,9 +39,7 @@ def _validate_aspect_ratio(raw: object) -> ReviewPictureAspectRatio:
         for ratio in REVIEW_PICTURE_ASPECT_RATIOS:
             if ratio == raw:
                 return ratio
-    raise CodedValueError(
-        "aspect_ratio must be one of 16:9, 9:16, 1:1, or 4:5.", code="invalid_input"
-    )
+    raise CodedValueError("aspect_ratio must be 16:9 or 9:16.", code="invalid_input")
 
 
 def _req_non_empty_id(raw: object, field: str, *, code: str = "invalid_input") -> str:

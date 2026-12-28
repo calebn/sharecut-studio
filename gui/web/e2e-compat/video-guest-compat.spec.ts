@@ -53,7 +53,7 @@ type GumCall = { audio: boolean; video: boolean };
 
 function makeReviewPicturePayload(
   token: string,
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5",
+  aspectRatio?: "16:9" | "9:16",
 ) {
   const base = `/api/review/${encodeURIComponent(token)}/picture/camcompatfp01`;
   return {

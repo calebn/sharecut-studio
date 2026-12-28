@@ -1552,7 +1552,7 @@ export interface GuestReviewPictureResponse {
   pinnedVersion?: GuestReviewPicturePinnedVersionResponse | null;
   versionedManifests?: GuestReviewPictureVersionedManifestsResponse | null;
   cameraId?: string | null;
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5" | null;
+  aspectRatio?: "16:9" | "9:16" | null;
   egressBudget?: GuestReviewPictureEgressBudgetResponse | null;
   egressExhausted?: boolean | null;
 }

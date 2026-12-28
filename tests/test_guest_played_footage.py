@@ -435,7 +435,7 @@ def test_two_different_cuts_get_different_addresses_and_footage(
 def test_one_camera_file_does_not_show_what_another_plays() -> None:
     plan = PicturePlan(
         files={"a": PlanFile("fp_a", 40.0), "b": PlanFile("fp_b", 40.0)},
-        aspects={},
+        shape="16:9",
         pieces=(
             PicturePiece(0.0, 5.0, "cam", "a", 0.0, 1.0),
             PicturePiece(5.0, 10.0, "cam", "b", 20.0, 1.0),
@@ -448,7 +448,7 @@ def test_one_camera_file_does_not_show_what_another_plays() -> None:
 def test_a_frame_held_on_a_segment_boundary_is_served() -> None:
     plan = PicturePlan(
         files={"a": PlanFile("fp_a", 40.0)},
-        aspects={},
+        shape="16:9",
         pieces=(PicturePiece(0.0, 5.0, "cam", "a", 8.0, 0.0),),
     )
     spans = played_spans(plan, "fp_a")
