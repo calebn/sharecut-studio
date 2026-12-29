@@ -1,6 +1,7 @@
 import type { ShowPictureRow } from "../api";
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
 import {
+  type CameraTimeline,
   type CameraTimelines,
   fileTimeAt,
   spanIndexAt,
@@ -122,6 +123,37 @@ export type LaneThumb = Placed & {
 
 export type SheetUrlOf = (quickFp: string, sheetIndex: number) => string | null;
 
+/** The frame of a filmstrip sheet at one moment, by its place among the sheet's. */
+export type SheetFrame = {
+  readonly quickFp: string;
+  readonly sheetUrl: string;
+  readonly col: number;
+  readonly row: number;
+};
+
+/** The filmstrip frame of a camera at `showSec`; null without a picture there, or one not built yet. */
+export function sheetFrameAt(
+  timeline: CameraTimeline | undefined,
+  showSec: number,
+  sheetUrlOf: SheetUrlOf,
+): SheetFrame | null {
+  const file = timeline ? fileTimeAt(timeline, showSec) : null;
+  if (!file?.quickFp) return null;
+  const frame = Math.floor(Math.max(0, file.sec) / DEFAULT_SPRITE_INTERVAL_SEC);
+  const sheetUrl = sheetUrlOf(
+    file.quickFp,
+    Math.floor(frame / FRAMES_PER_SHEET),
+  );
+  if (!sheetUrl) return null;
+  const cell = frame % FRAMES_PER_SHEET;
+  return {
+    quickFp: file.quickFp,
+    sheetUrl,
+    col: cell % DEFAULT_SPRITE_COLS,
+    row: Math.floor(cell / DEFAULT_SPRITE_COLS),
+  };
+}
+
 export const thumbWidthPx = (heightPx: number): number =>
   (heightPx * DEFAULT_SPRITE_TILE_WIDTH_PX) / DEFAULT_SPRITE_TILE_HEIGHT_PX;
 
@@ -179,25 +211,18 @@ export function shotThumbs({
       const lead = picture
         ? (picture[spanIndexAt(picture, showSec)]?.[2] ?? null)
         : cam;
-      const timeline = lead === null ? undefined : timelines[lead];
-      const file = timeline ? fileTimeAt(timeline, showSec) : null;
-      if (!file?.quickFp) continue;
-      const frame = Math.floor(
-        Math.max(0, file.sec) / DEFAULT_SPRITE_INTERVAL_SEC,
+      const frame = sheetFrameAt(
+        lead === null ? undefined : timelines[lead],
+        showSec,
+        sheetUrlOf,
       );
-      const sheetUrl = sheetUrlOf(
-        file.quickFp,
-        Math.floor(frame / FRAMES_PER_SHEET),
-      );
-      if (!sheetUrl) continue;
-      const cell = frame % FRAMES_PER_SHEET;
+      if (!frame) continue;
       thumbs.push({
         leftPx,
         widthPx,
-        sheetUrl,
-        sheetXPx:
-          -(cell % DEFAULT_SPRITE_COLS) * fullPx - (fullPx - widthPx) / 2,
-        sheetYPx: -Math.floor(cell / DEFAULT_SPRITE_COLS) * heightPx,
+        sheetUrl: frame.sheetUrl,
+        sheetXPx: -frame.col * fullPx - (fullPx - widthPx) / 2,
+        sheetYPx: -frame.row * heightPx,
       });
     }
   }

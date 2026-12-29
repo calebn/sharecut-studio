@@ -18,7 +18,7 @@ type Read = { readonly built: number | null; readonly complete: boolean };
 const NO_MANIFESTS: Manifests = {};
 
 /**
- * What the row of camera shots draws its pictures from: the filmstrips that are
+ * What the row of camera shots and the phone's camera buttons draw their pictures from: the filmstrips that are
  * ready, and more of them while a surface that shows the picture has the host
  * build them. It starts no build itself, as it has no place to say so or to stop it.
  */

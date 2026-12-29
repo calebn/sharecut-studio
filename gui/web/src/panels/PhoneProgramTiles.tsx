@@ -1,15 +1,18 @@
+import type { VideoCameraResponse } from "../api";
 import type { PhoneVideoControlsModel } from "../hooks/usePhoneVideoControls";
+import { useShotLanePictures } from "../hooks/useShotLanePictures";
 import { useVideoProgram } from "../hooks/useVideoProgram";
 import { useDawStore } from "../state/dawStore";
-import { Pill, SegmentedControl, ToggleButton } from "../ui";
+import { SegmentedControl, ToggleButton } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { angleTiles, pressAngle } from "./angleTiles";
+import { CameraFace, GridDrawing, PhoneAngleTile } from "./PhoneAngleTile";
 
 /**
  * Why a button is refused, for the eye: touch has no hover, and the button
  * already carries this for a screen reader.
  */
-export function PhoneRefusal({
+function PhoneRefusal({
   label,
   reason,
 }: {
@@ -23,28 +26,32 @@ export function PhoneRefusal({
   );
 }
 
+type PhoneTilesProps = {
+  readonly projectPath: string;
+  readonly cameras: readonly VideoCameraResponse[];
+  /** What to say of a camera that isn't in sync. */
+  readonly outOfSync: string;
+};
+
 /**
  * The phone's camera, wide and grid buttons. They switch the Program with the
  * same targets as the digits, W and G on a computer: live while playing, to the
  * next cut when paused, or over the selected range or shot.
  */
 export function PhoneProgramTiles({
+  projectPath,
+  cameras,
   onSwitch,
   outOfSync,
-}: {
+}: PhoneTilesProps & {
   /** A press switched the Program, so the preview shows the show again. */
   readonly onSwitch: () => void;
-  /** What to say of a camera that isn't in sync. */
-  readonly outOfSync: string;
 }) {
   const program = useDawStore((s) => s.project?.video);
-  const hostPath = useDawStore((s) => s.programSession?.hostPath ?? "");
-  const model = useVideoProgram({
-    enabled: true,
-    projectPath: hostPath,
-    program,
-  });
+  const model = useVideoProgram({ enabled: true, projectPath, program });
+  const pictures = useShotLanePictures(projectPath);
   const tiles = angleTiles(model, outOfSync);
+  const wideId = model.cameras.find((cam) => cam.wide && cam.synced)?.id;
   return (
     <>
       <div
@@ -53,29 +60,76 @@ export function PhoneProgramTiles({
         aria-label="Switch camera"
       >
         {tiles.map(({ item, label, refused }) => (
-          <ToggleButton
+          <PhoneAngleTile
             key={item.id}
-            className="phone-video-angle-tile"
+            label={label}
             pressed={item.isActive}
+            live={item.isLivePinned}
             disabledReason={refused}
             onClick={() => {
               pressAngle(item);
               if (refused === undefined) onSwitch();
             }}
           >
-            {label}
-            {item.isLivePinned ? (
-              <>
-                {" "}
-                <Pill tone="warning">Live</Pill>
-              </>
-            ) : null}
-          </ToggleButton>
+            {item.gridLayout ? (
+              <GridDrawing layout={item.gridLayout} />
+            ) : (
+              <CameraFace
+                cameraId={item.tileKind === "wide" ? wideId : item.cameraId}
+                cameras={cameras}
+                pictures={pictures}
+              />
+            )}
+          </PhoneAngleTile>
         ))}
       </div>
       {tiles.map(({ item, refused }) =>
         refused === undefined ? null : (
           <PhoneRefusal key={item.id} label={item.label} reason={refused} />
+        ),
+      )}
+    </>
+  );
+}
+
+/** One button for each camera while the show has no shots: a press picks the one to look at. */
+export function PhoneCameraTiles({
+  projectPath,
+  model,
+  outOfSync,
+}: Omit<PhoneTilesProps, "cameras"> & {
+  readonly model: PhoneVideoControlsModel;
+}) {
+  const pictures = useShotLanePictures(projectPath);
+  return (
+    <>
+      <div className="phone-video-angles-grid">
+        {model.angleTiles.map((tile) => (
+          <PhoneAngleTile
+            key={tile.cameraId}
+            label={tile.label}
+            aria-label={tile.ariaLabel}
+            pressed={tile.active}
+            disabledReason={
+              model.busy ? BUSY_REASON : tile.synced ? undefined : outOfSync
+            }
+            onClick={() => model.selectCamera(tile.cameraId)}
+          >
+            <CameraFace
+              cameraId={tile.cameraId}
+              cameras={model.cameras}
+              pictures={pictures}
+            />
+          </PhoneAngleTile>
+        ))}
+      </div>
+      {model.angleTiles.map((tile) =>
+        tile.synced ? null : (
+          <PhoneRefusal
+            key={tile.cameraId}
+            label={tile.label}
+            reason={outOfSync}
+          />
         ),
       )}
     </>

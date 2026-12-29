@@ -4,9 +4,11 @@ import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
+import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { PlayWithoutProgramRow } from "../stage/edit/StudioPlay";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import type { SheetProps } from "../system/Sheet";
 import {
   Button,
   InlineError,
@@ -36,9 +38,9 @@ import {
 } from "../video/videoReframeMath";
 import { FaceModelNeed } from "./FaceModelNeed";
 import {
+  PhoneCameraTiles,
   PhoneFramedCamera,
   PhoneProgramTiles,
-  PhoneRefusal,
 } from "./PhoneProgramTiles";
 import { PhoneShowTiles } from "./PhoneShowTiles";
 import { PictureSyncControls } from "./PictureSyncControls";
@@ -241,41 +243,17 @@ function PhoneVideoControlsView({
         <h3 className="phone-video-section-title">Camera angles</h3>
         {switchesProgram ? (
           <PhoneProgramTiles
+            projectPath={projectPath}
+            cameras={model.cameras}
             onSwitch={model.followShow}
             outOfSync={outOfSync}
           />
         ) : (
-          <>
-            <div className="phone-video-angles-grid">
-              {model.angleTiles.map((tile) => (
-                <ToggleButton
-                  key={tile.cameraId}
-                  className="phone-video-angle-tile"
-                  aria-label={tile.ariaLabel}
-                  pressed={tile.active}
-                  disabledReason={
-                    model.busy
-                      ? BUSY_REASON
-                      : tile.synced
-                        ? undefined
-                        : outOfSync
-                  }
-                  onClick={() => model.selectCamera(tile.cameraId)}
-                >
-                  {tile.label}
-                </ToggleButton>
-              ))}
-            </div>
-            {model.angleTiles.map((tile) =>
-              tile.synced ? null : (
-                <PhoneRefusal
-                  key={tile.cameraId}
-                  label={tile.label}
-                  reason={outOfSync}
-                />
-              ),
-            )}
-          </>
+          <PhoneCameraTiles
+            projectPath={projectPath}
+            model={model}
+            outOfSync={outOfSync}
+          />
         )}
       </div>
 
@@ -391,19 +369,30 @@ function PhoneVideoControlsView({
   );
 }
 
+type PhoneVideoControlsProps = {
+  /** How tall the sheet around the controls is. */
+  readonly sheetDetent?: SheetProps["detent"];
+  readonly emptyFallback?: ReactNode;
+};
+
 function PhoneVideoControlsHost({
   projectPath,
+  sheetDetent,
   emptyFallback,
-}: {
-  readonly projectPath: string;
-  readonly emptyFallback?: ReactNode;
-}) {
+}: PhoneVideoControlsProps & { readonly projectPath: string }) {
   const isPlaying = useDaw(pictureRuns);
   const model = usePhoneVideoControls({
     enabled: true,
     projectPath,
     mode: isPlaying ? "playing" : "paused",
   });
+  // Full takes most of a lower sheet, so the picture makes room for the buttons under it.
+  // Full pressed there still shows Full.
+  useTriggerEffect(() => {
+    if (sheetDetent !== "full" && model.monitorSize === "full") {
+      model.setMonitorSize("mini");
+    }
+  }, [sheetDetent]);
   if (!model.visible) {
     if (model.error) {
       return (
@@ -439,14 +428,14 @@ function PhoneVideoControlsHost({
  * for guests, on Home, or when `visible === false`.
  */
 export function PhoneVideoControls({
+  sheetDetent,
   emptyFallback,
-}: {
-  readonly emptyFallback?: ReactNode;
-} = {}) {
+}: PhoneVideoControlsProps = {}) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
     <PhoneVideoControlsHost
       projectPath={hostPath}
+      sheetDetent={sheetDetent}
       emptyFallback={emptyFallback}
     />
   ) : null;

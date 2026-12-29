@@ -3,7 +3,7 @@ import { useViewportClass } from "../hooks/useViewportClass";
 import { VIDEO_SHEET_SHORTCUTS } from "../keymap/registryVideo";
 import { ProgramBar } from "../stage/edit/ProgramBar";
 import { useDawStore } from "../state/dawStore";
-import { Sheet } from "../system/Sheet";
+import { Sheet, type SheetProps } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
 import { PhoneVideoControls } from "./PhoneVideoControls";
 import { ProgramSessionHost } from "./ProgramSessionHost";
@@ -24,6 +24,9 @@ export function VideoStudio({ hostPath }: { readonly hostPath: string }) {
   const asksForTab = useDawStore(
     (s) => (s.programSession?.studioIntent ?? null) !== null,
   );
+  // On a phone: how much of the screen the sheet takes. It opens at half.
+  const [detent, setDetent] = useState<SheetProps["detent"]>("half");
+  if (!open && detent !== "half") setDetent("half");
   if (asksForTab && compactView !== "workspace") setCompactView("workspace");
 
   const handleClose = () => {
@@ -44,6 +47,8 @@ export function VideoStudio({ hostPath }: { readonly hostPath: string }) {
         form={phone ? "bottom" : "end"}
         open={open}
         onClose={handleClose}
+        detent={detent}
+        onDetentChange={setDetent}
         title={VIDEO_STUDIO_LABEL}
         panelClassName="video-studio-sheet"
         shortcuts={VIDEO_SHEET_SHORTCUTS}
@@ -74,6 +79,7 @@ export function VideoStudio({ hostPath }: { readonly hostPath: string }) {
               </SegmentedControl>
               {compactView === "phone" ? (
                 <PhoneVideoControls
+                  sheetDetent={detent}
                   emptyFallback={
                     <div className="video-workspace-empty">
                       <h3 className="video-workspace-empty-title">
