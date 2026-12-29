@@ -45,6 +45,7 @@ export function shareOptionsOf(
     onCreateRecord: flow.createRecord,
     onReplaceInvite: flow.replaceInvite,
     onEndRoom: flow.endRoom,
+    onLoadQr: flow.loadQr,
     onOpenRecord: host.onOpenRecord,
   };
 }

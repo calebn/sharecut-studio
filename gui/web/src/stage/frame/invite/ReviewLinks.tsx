@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatListenExportTime } from "../../../stages/deliver/outputLogic";
 import {
   reachOf,
@@ -13,6 +14,7 @@ import { type LinkMoreItem, LinkRow } from "../../../system/LinkRow";
 import { type HostShareRow, REVIEW_ROLES } from "../../../types/shares";
 import { BUSY_REASON } from "../../../ui/disabledReason";
 import { copyReasonOf, needsMixFor, SET_AT_MAKING } from "./inviteLogic";
+import { ShareQrDialog } from "./ShareQrDialog";
 
 type StopProps = {
   options: ShareOptions;
@@ -43,7 +45,8 @@ export function MadeLinkRow({
   canUpdateListen?: boolean;
   listenNote?: string;
 }) {
-  const { busy, copiedKey, blockedKey, tunnel, onCopy } = options;
+  const { busy, copiedKey, blockedKey, tunnel, onCopy, onLoadQr } = options;
+  const [qrOpen, setQrOpen] = useState(false);
   const role = roleLabel(row);
   const key = shareCopyKey("link", row.token);
   const busyReason = busy ? BUSY_REASON : undefined;
@@ -54,6 +57,20 @@ export function MadeLinkRow({
       : reviewMeta(row));
   const pausingThis = options.pausingToken === row.token;
   const more: LinkMoreItem[] = [
+    ...(onLoadQr
+      ? [
+          {
+            id: "qr",
+            label: "Show QR code",
+            description:
+              "Check reachability and show a scannable HTTPS QR code",
+            disabledReason:
+              busyReason ??
+              (row.url ? undefined : "This link has no address to scan yet."),
+            onSelect: () => setQrOpen(true),
+          },
+        ]
+      : []),
     ...(!row.tracked && row.follow_latest === true && options.onPause
       ? [
           {
@@ -94,7 +111,7 @@ export function MadeLinkRow({
       onSelect: () => onStop(row.token),
     },
   ];
-  return (
+  const linkRow = (
     <LinkRow
       access={roleOf(row)}
       link={row.url}
@@ -142,6 +159,22 @@ export function MadeLinkRow({
         )
       }
     />
+  );
+  return onLoadQr ? (
+    <>
+      {linkRow}
+      <ShareQrDialog
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        token={row.token}
+        roleLabel={role}
+        fallbackUrl={row.url}
+        onLoadQr={onLoadQr}
+        onCopy={(url) => onCopy("link", row.token, "Link", url)}
+      />
+    </>
+  ) : (
+    linkRow
   );
 }
 

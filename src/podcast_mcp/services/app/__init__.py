@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         resolve_gui_static_root,
         viewer_url,
     )
+    from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
     from podcast_mcp.services.app.move_project import (
         MovePartial,
         MoveRefused,
@@ -143,6 +144,7 @@ __all__ = [
     "HandoffRefused",
     "HandoffRun",
     "HistoryPreviewPayload",
+    "LocalTlsCert",
     "MovePartial",
     "MoveRefused",
     "MovedProjectResult",
@@ -185,6 +187,7 @@ __all__ = [
     "drop_oldest_overflow",
     "duplicate_episode_project",
     "duplicate_project",
+    "ensure_local_tls_cert",
     "ensure_viewer",
     "env_differences",
     "fetch_track_topology",
@@ -247,6 +250,8 @@ _MODULE_BY_NAME = {
     "packaged_cli_gui_refusal": "gui_launch",
     "resolve_gui_static_root": "gui_launch",
     "viewer_url": "gui_launch",
+    "LocalTlsCert": "local_tls",
+    "ensure_local_tls_cert": "local_tls",
     "MovePartial": "move_project",
     "MoveRefused": "move_project",
     "move_episode_folder": "move_project",

@@ -9193,6 +9193,12 @@
           "minimum": 1,
           "title": "Port",
           "type": "integer"
+        },
+        "tls": {
+          "default": false,
+          "description": "Serve HTTPS using a local self-signed TLS certificate for LAN playback.",
+          "title": "Tls",
+          "type": "boolean"
         }
       },
       "required": [

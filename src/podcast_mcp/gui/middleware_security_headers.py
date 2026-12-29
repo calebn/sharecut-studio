@@ -32,6 +32,19 @@ def self_only_csp(listen_port: int | None) -> str:
     return re.sub(r"connect-src [^;]*;", f"connect-src {connect};", GUI_CSP)
 
 
+def _https_csp(netloc: str) -> str:
+    """Extend ``GUI_CSP`` ``connect-src`` with same-origin ``wss://`` on HTTPS LAN listeners."""
+    cleaned = netloc.strip()
+    if not cleaned or any(ch.isspace() or ch in ";,\"'" for ch in cleaned):
+        return GUI_CSP
+    return re.sub(
+        r"connect-src ([^;]*);",
+        rf"connect-src \1 wss://{cleaned};",
+        GUI_CSP,
+        count=1,
+    )
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Attach CSP, X-Frame-Options, and nosniff on every GUI response.
 
@@ -42,7 +55,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         if host_platform.current().loopback_is_trusted:
-            response.headers.setdefault("Content-Security-Policy", GUI_CSP)
+            csp = _https_csp(request.url.netloc) if request.url.scheme == "https" else GUI_CSP
+            response.headers.setdefault("Content-Security-Policy", csp)
         else:
             port = getattr(request.app.state, "listen_port", None)
             response.headers.setdefault("Content-Security-Policy", self_only_csp(port))

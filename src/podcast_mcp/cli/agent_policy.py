@@ -138,7 +138,10 @@ OPEN = (
     | _ops("kit", "export import save")
     | _ops("pipeline", "bounce")
     | _ops("record", "land marker pause pre-roll resume room-tone start stop target")
-    | _ops("review", "backup-registry invite-share pause-share revoke-invite revoke-share share")
+    | _ops(
+        "review",
+        "backup-registry deliver invite-share pause-share revoke-invite revoke-share share",
+    )
     | _ops("segment", "export import save")
     | _ops("session", "mode play region seek stop")
     | _ops("speaker", "enroll")

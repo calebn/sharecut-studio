@@ -1,5 +1,6 @@
 import { REVIEW_ROLE_IDS } from "../../types/roles.generated";
 import {
+  type HostShareQrResponse,
   type HostShareRow,
   listenRowOf,
   REVIEW_ROLES,
@@ -205,8 +206,13 @@ export function createRecoveryOf(
   return { kind: "error" };
 }
 
-export type ShareLinkWarningCode =
-  "online_sharing_not_set_up" | "object_store_cors";
+const WARNING_ORDER = [
+  "relay_at_capacity",
+  "online_sharing_not_set_up",
+  "object_store_cors",
+] as const;
+
+export type ShareLinkWarningCode = (typeof WARNING_ORDER)[number];
 
 /** A note about a link just made that still needs the host: what guests get, and the guide. */
 export type ShareLinkWarning = {
@@ -221,6 +227,13 @@ export type ShareLinkWarning = {
 export const SHARE_WARNING_COPY: Readonly<
   Record<ShareLinkWarningCode, Pick<ShareLinkWarning, "text" | "guide">>
 > = {
+  relay_at_capacity: {
+    text: "Online sharing has reached its live link limit, so extra links return 503 until a slot frees up or you open an explicit HTTPS link on this network.",
+    guide: {
+      label: "How online sharing limits work",
+      href: ONLINE_SHARING_GUIDE_URL,
+    },
+  },
   online_sharing_not_set_up: {
     text: "Online sharing isn't set up on this computer, so only people on this network can open this link. Turn on online sharing to reach anyone.",
     guide: {
@@ -236,11 +249,6 @@ export const SHARE_WARNING_COPY: Readonly<
     },
   },
 };
-
-const WARNING_ORDER: readonly ShareLinkWarningCode[] = [
-  "online_sharing_not_set_up",
-  "object_store_cors",
-];
 
 /** The one note to show for a link just made: not set up before slow audio. Slow audio is only for Editor links (Viewer and Commenter guests play the published mix from this computer); unknown codes are ignored. */
 export function shareWarning(share: HostShareRow): ShareLinkWarning | null {
@@ -364,6 +372,8 @@ export type ShareOptions = {
     sessionId: string,
     focus?: () => HTMLElement | null,
   ) => boolean | void;
+  /** Loads a verified HTTPS QR code and reachability check for an existing share. */
+  onLoadQr?: (token: string) => Promise<HostShareQrResponse>;
   /** Without it a room has no "Open Record stage" button (the sheet is already over Record). */
   onOpenRecord?: () => void;
 };

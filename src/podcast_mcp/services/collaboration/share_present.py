@@ -37,9 +37,17 @@ def online_sharing_warnings() -> list[_sr.ShareWarning]:
     except Exception:
         log.debug("online sharing check failed; skipping warning", exc_info=True)
         return []
-    if ready:
-        return []
-    return [{"code": "online_sharing_not_set_up", "message": _NOT_SET_UP_MESSAGE}]
+    if not ready:
+        return [{"code": "online_sharing_not_set_up", "message": _NOT_SET_UP_MESSAGE}]
+    try:
+        from podcast_mcp.services.collaboration.share_delivery import relay_capacity_report
+
+        capacity = relay_capacity_report()
+        if capacity["at_capacity"]:
+            return [{"code": "relay_at_capacity", "message": capacity["summary"]}]
+    except Exception:
+        log.debug("relay capacity check failed; skipping warning", exc_info=True)
+    return []
 
 
 _DEFAULT_SHARE_ORIGIN = "http://127.0.0.1:8765"

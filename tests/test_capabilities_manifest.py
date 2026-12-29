@@ -469,11 +469,11 @@ def test_mcp_setup_profile_table_counts_must_match_the_live_profiles(
     docs.mkdir()
     text = (ROOT / "docs" / "mcp-setup.md").read_text()
     (docs / "mcp-setup.md").write_text(
-        text.replace("| `review` | 38 | 20 |", "| `review` | 39 | 17 |")
+        text.replace("| `review` | 39 | 20 |", "| `review` | 40 | 17 |")
     )
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     (error,) = mod._mcp_setup_table_errors()
-    assert "review=(39, 17) != live (38, 20)" in error
+    assert "review=(40, 17) != live (39, 20)" in error
 
 
 def _render_block(data: dict) -> str:

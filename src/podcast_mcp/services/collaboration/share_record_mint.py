@@ -16,6 +16,7 @@ from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.delegated_sharing import (
     record_delegated_sharing_activity,
     require_delegated_sharing_allowed,
+    suppress_nested_sharing_activity,
 )
 from podcast_mcp.services.collaboration.review_shares import (
     create_share,
@@ -152,7 +153,6 @@ class ShareRecordMint(ShareRoomRevocation):
         expires_at: str | None = None,
         require_room: bool = True,
         with_video: bool = False,
-        record_activity: bool = True,
     ) -> _sr.PresentedShare:
         """Mint one kind=record token. No object storage upload, proxies, or mix version."""
         decision = require_delegated_sharing_allowed(self.ws.path, "create_record_room")
@@ -184,19 +184,18 @@ class ShareRecordMint(ShareRoomRevocation):
         )
         if warnings := online_sharing_warnings():
             presented["warnings"] = warnings
-        if record_activity:
-            record_delegated_sharing_activity(
-                self.ws,
-                action="create_record_room",
-                outcome="applied",
-                grant_id=decision.grant_id,
-                details={
-                    "share_id": str(row.get("id") or ""),
-                    "session_id": session_id,
-                    "role": role,
-                    "kind": SHARE_KIND_RECORD,
-                },
-            )
+        record_delegated_sharing_activity(
+            self.ws,
+            action="create_record_room",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={
+                "share_id": str(row.get("id") or ""),
+                "session_id": session_id,
+                "role": role,
+                "kind": SHARE_KIND_RECORD,
+            },
+        )
         return presented
 
     def _present_recovery_link(
@@ -308,7 +307,7 @@ class ShareRecordMint(ShareRoomRevocation):
         public_base_url: str | None = None,
     ) -> _sr.PresentedShare:
         """Mint a same-room, same-role invite only after its source was closed by removal."""
-        require_delegated_sharing_allowed(self.ws.path, "replace_record_invite")
+        decision = require_delegated_sharing_allowed(self.ws.path, "replace_record_invite")
         from podcast_mcp.services.record import (
             InviteClosure,
             RecordSessionService,
@@ -356,13 +355,22 @@ class ShareRecordMint(ShareRoomRevocation):
                 "room is closed. Start a new room."
             )
         with_video = has_capability(list(source.get("capabilities") or []), CAP_VIDEO)
-        return self.create_record_token(
-            role=role,
-            session_id=session_id,
-            public_base_url=public_base_url,
-            expires_at=source.get("expires_at"),
-            with_video=with_video,
+        with suppress_nested_sharing_activity():
+            replaced = self.create_record_token(
+                role=role,
+                session_id=session_id,
+                public_base_url=public_base_url,
+                expires_at=source.get("expires_at"),
+                with_video=with_video,
+            )
+        record_delegated_sharing_activity(
+            self.ws,
+            action="replace_record_invite",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={"kind": SHARE_KIND_RECORD, "role": role, "session_id": session_id},
         )
+        return replaced
 
     def create_record_room(
         self,
@@ -428,23 +436,22 @@ class ShareRecordMint(ShareRoomRevocation):
                         raise RecordLandingError(why)
             session_id = uuid.uuid4().hex[:12]
             try:
-                guest = self.create_record_token(
-                    role="guest",
-                    session_id=session_id,
-                    public_base_url=public_base_url,
-                    expires_at=expires_at,
-                    require_room=False,
-                    with_video=with_video,
-                    record_activity=False,
-                )
-                producer = self.create_record_token(
-                    role="producer",
-                    session_id=session_id,
-                    public_base_url=public_base_url,
-                    expires_at=expires_at,
-                    with_video=with_video,
-                    record_activity=False,
-                )
+                with suppress_nested_sharing_activity():
+                    guest = self.create_record_token(
+                        role="guest",
+                        session_id=session_id,
+                        public_base_url=public_base_url,
+                        expires_at=expires_at,
+                        require_room=False,
+                        with_video=with_video,
+                    )
+                    producer = self.create_record_token(
+                        role="producer",
+                        session_id=session_id,
+                        public_base_url=public_base_url,
+                        expires_at=expires_at,
+                        with_video=with_video,
+                    )
                 begin_record_session(self.ws.project, session_id, target, with_video=with_video)
             except Exception:
                 self._rollback_room(session_id)

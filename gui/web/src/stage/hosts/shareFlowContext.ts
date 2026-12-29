@@ -8,7 +8,7 @@ import type {
   ShareCreateRecovery,
   ShareLinkWarning,
 } from "../../stages/deliver/shareLogic";
-import type { HostShareRow } from "../../types/shares";
+import type { HostShareQrResponse, HostShareRow } from "../../types/shares";
 import type { TunnelStatus } from "../../types/tunnel";
 
 export type ShareFlow = {
@@ -69,6 +69,8 @@ export type ShareFlow = {
   endRoom: (sessionId: string, focus?: () => HTMLElement | null) => boolean;
   /** Ends a record room and settles with the outcome; it needs no visit to the links. */
   endRoomAsync: (sessionId: string) => Promise<EndResult>;
+  /** Loads a verified HTTPS QR code and reachability check for an existing share. */
+  loadQr?: (token: string) => Promise<HostShareQrResponse>;
 };
 
 /** How ending a room went. A refusal changed nothing; a failure left the room as it was or mid-way, with its message. */

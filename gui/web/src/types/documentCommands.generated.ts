@@ -971,6 +971,8 @@ export interface OpenNetworkViewerPayload {
   port?: number;
   /** Whether to open the local browser after starting. */
   open_browser?: boolean;
+  /** Serve HTTPS using a local self-signed TLS certificate for LAN playback. */
+  tls?: boolean;
 }
 
 export interface OutputRate {

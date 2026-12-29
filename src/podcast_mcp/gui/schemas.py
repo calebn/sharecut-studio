@@ -572,6 +572,21 @@ class NetworkViewerLaunchRequest(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
     open_browser: bool = False
+    tls: bool = False
+
+
+class ShareDeliverRequest(BaseModel):
+    path: str
+    role: ReviewRole = ReviewRole.EDITOR
+    public_base_url: str | None = None
+    lan_host: str | None = None
+    lan_port: int = Field(default=8765, ge=1, le=65535)
+    tls: bool = True
+    with_mcp: bool = False
+    mcp_profile: str | None = None
+    review_version_id: str | None = None
+    pin: bool = False
+    existing_token: str | None = None
 
 
 class TranscriptReplacementPreviewRequest(TranscriptReplacementOptions):

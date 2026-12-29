@@ -43,7 +43,7 @@ def _validate_cli_project(project: Path | None) -> Path | None:
 
 
 def _authorize_foreground_network_launch(
-    project: Path | None, *, host: str, port: int, open_browser: bool
+    project: Path | None, *, host: str, port: int, open_browser: bool, tls: bool
 ) -> None:
     if is_loopback_host(host):
         return
@@ -60,7 +60,7 @@ def _authorize_foreground_network_launch(
         submit_host_command_result(
             project,
             "OpenNetworkViewer",
-            {"host": host, "port": port, "open_browser": open_browser},
+            {"host": host, "port": port, "open_browser": open_browser, "tls": tls},
             client_id="cli",
         )
         raise typer.Exit(0)
@@ -72,7 +72,7 @@ def _authorize_foreground_network_launch(
             outcome="applied",
             scope_key=launch_scope_key(host, port),
             grant_id=decision.grant_id,
-            details={"host": normalize_bind_host(host), "port": port, "ok": True},
+            details={"host": normalize_bind_host(host), "port": port, "tls": tls, "ok": True},
         )
 
 
@@ -96,6 +96,11 @@ def gui_cmd(
         False,
         "--dev",
         help="API only; run `npm run dev` in gui/web for hot reload on :5173",
+    ),
+    tls: bool = typer.Option(
+        False,
+        "--tls/--no-tls",
+        help="Serve HTTPS using a local self-signed TLS certificate for LAN playback",
     ),
 ) -> None:
     """Launch the DAW episode viewer.
@@ -124,12 +129,15 @@ def gui_cmd(
             host=host,
             port=port,
             open_browser=not no_open,
+            tls=tls,
             surface="cli",
         )
         typer.echo(result.to_json())
         raise typer.Exit(0 if result.ok else 1)
 
-    _authorize_foreground_network_launch(project, host=host, port=port, open_browser=not no_open)
+    _authorize_foreground_network_launch(
+        project, host=host, port=port, open_browser=not no_open, tls=tls
+    )
 
     from podcast_mcp.gui.bind import gui_server_deps_available
 
@@ -140,12 +148,20 @@ def gui_cmd(
         )
         raise typer.Exit(1)
 
+    _run_foreground_viewer(project, host=host, port=port, no_open=no_open, dev=dev, tls=tls)
+
+
+def _run_foreground_viewer(
+    project: Path | None, *, host: str, port: int, no_open: bool, dev: bool, tls: bool
+) -> None:
+    from podcast_mcp.gui.bind import run_gui_server
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.gui.static_assets import (
         missing_bundle_message,
         resolve_gui_static_root,
         static_bundle_ready,
     )
+    from podcast_mcp.services.app import ensure_local_tls_cert
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth, is_bind_loopback
 
     if project is None and not is_bind_loopback(host):
@@ -155,6 +171,7 @@ def gui_cmd(
         )
         raise typer.Exit(1)
 
+    tls_cert = ensure_local_tls_cert(host) if tls else None
     session_token = ensure_non_loopback_session_auth(host)
     if session_token is not None:
         typer.echo(
@@ -164,18 +181,17 @@ def gui_cmd(
         )
 
     app = create_app(served_project=project, bind_host=host)
+    scheme = "https" if tls else "http"
+    url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     if project is not None:
-        url = viewer_url(host, port, project, session_token=session_token)
+        url = viewer_url(host, port, project, session_token=session_token, tls=tls)
     else:
-        q = {}
-        if session_token:
-            q["session_token"] = session_token
-        qs = f"?{urlencode(q)}" if q else ""
-        url = f"http://{host}:{port}/{qs}"
+        qs = f"?{urlencode({'session_token': session_token})}" if session_token else ""
+        url = f"{scheme}://{url_host}:{port}/{qs}"
     if dev:
         typer.echo(
             "Dev mode: API on "
-            f"http://{host}:{port} - run `cd gui/web && npm run dev` "
+            f"{scheme}://{url_host}:{port} - run `cd gui/web && npm run dev` "
             "and open http://127.0.0.1:5173"
         )
     else:
@@ -186,7 +202,12 @@ def gui_cmd(
         if not no_open:
             webbrowser.open(url)
 
-    from podcast_mcp.gui.bind import run_gui_server
-
     with without_actor():
-        run_gui_server(app, host=host, port=port, log_level="info")
+        run_gui_server(
+            app,
+            host=host,
+            port=port,
+            log_level="info",
+            ssl_certfile=None if tls_cert is None else tls_cert.certfile,
+            ssl_keyfile=None if tls_cert is None else tls_cert.keyfile,
+        )

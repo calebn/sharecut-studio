@@ -808,3 +808,57 @@ def test_adapters_do_not_reintroduce_split_delegated_sharing_refusals() -> None:
     gui_shares_src = (root / "src/podcast_mcp/gui/routes/shares.py").read_text(encoding="utf-8")
     assert "launch_viewer_for_sharing" in gui_shares_src
     assert "ensure_viewer" not in gui_shares_src
+
+
+def test_scoped_sharing_gate_rejects_malformed_ports_and_guest_recovery_links(
+    project: Path,
+) -> None:
+    """Slice 1 Judge polish: malformed port bounds, Guest recovery link refusal, room revoke Activity."""
+    from podcast_mcp.services.document_sync.policy import (
+        Verdict,
+        apply_scoped_sharing_gate,
+        open_gate,
+    )
+
+    ws = ProjectWorkspace.open(project)
+    _set_review(project, "required")
+    ws.reload()
+    grant_delegated_sharing_approval(
+        project,
+        action="launch_network_viewer",
+        scope_key=launch_scope_key(LAN_HOST, 1),
+        actor_slug="claude-code",
+    )
+    agent = HostAgent(slug=AgentSlug("claude-code"), client_id="mcp:claude-code")
+    hold_gate = open_gate(agent, "OpenNetworkViewer", None, project=ws.project)
+    assert hold_gate.verdict is Verdict.HOLD
+    for bad_port in (True, False, 0, -1, 65536, "8765"):
+        updated = apply_scoped_sharing_gate(
+            hold_gate,
+            "OpenNetworkViewer",
+            {"host": LAN_HOST, "port": bad_port},
+            agent,
+            project,
+        )
+        assert updated.verdict is Verdict.HOLD, (
+            f"malformed port {bad_port!r} must never match grant"
+        )
+
+    # Direct Guest refusal on record recovery link helpers.
+    service = ShareService(ws)
+    guest = Guest("sh_g", "guest:editor", frozenset(capabilities_for_role("editor")), "Guest")
+    with acting_as(guest):
+        with pytest.raises(CodedPermissionError) as create_exc:
+            service.create_record_recovery_link(session_id="s1", participant_id="p1")
+        assert create_exc.value.code == "actor_not_permitted"
+        with pytest.raises(CodedPermissionError) as revoke_exc:
+            service.revoke_record_recovery_link(session_id="s1", participant_id="p1")
+        assert revoke_exc.value.code == "actor_not_permitted"
+
+    # Non-restorable room revoke logs one top-level revoke_record_room row (no duplicate revoke_share).
+    room = service.create_record_room()
+    before_len = len(list_delegated_sharing_activity(project))
+    service.revoke_room(room["session_id"])
+    added = list_delegated_sharing_activity(project)
+    new_actions = [row["action"] for row in added[: len(added) - before_len]]
+    assert new_actions == ["revoke_record_room"]

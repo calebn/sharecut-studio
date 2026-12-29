@@ -264,6 +264,7 @@ export interface NetworkViewerLaunchRequest {
   host?: string;
   port?: number;
   open_browser?: boolean;
+  tls?: boolean;
 }
 
 export interface PipelineAnalyzeRequest {
@@ -512,6 +513,20 @@ export interface ShareCreateRequest {
   review_version_id?: string | null;
   freeze?: boolean;
   listen?: boolean;
+}
+
+export interface ShareDeliverRequest {
+  path: string;
+  role?: ReviewRole;
+  public_base_url?: string | null;
+  lan_host?: string | null;
+  lan_port?: number;
+  tls?: boolean;
+  with_mcp?: boolean;
+  mcp_profile?: string | null;
+  review_version_id?: string | null;
+  pin?: boolean;
+  existing_token?: string | null;
 }
 
 export interface SharePauseRequest {

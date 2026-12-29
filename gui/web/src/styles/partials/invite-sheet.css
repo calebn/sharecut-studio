@@ -219,3 +219,25 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
+
+.inv-qr-body {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.inv-qr-frame {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.inv-qr-image {
+  display: block;
+  inline-size: min(14rem, 100%);
+  block-size: auto;
+  aspect-ratio: 1;
+}

@@ -1406,7 +1406,9 @@ host-only controls (`SetAgentReview`, `record_guests_see_notes_tool`, `update_li
 
 Links and live recording are the assistant's to run (owner, 2026-12-24, asked whether to stop it
 making share links and starting recordings: "Leave it as today"). At either setting it may call
-`create_review_share_tool` (the Listen link included), `create_record_room_tool`,
+`create_review_share_tool` (the Listen link included), `deliver_review_share_tool` (verified
+role-scoped HTTPS link + QR code + truthful relay-capacity check; explicit `--lan-host` / `lan_host`
+HTTPS LAN launch still obeys the `OpenNetworkViewer` approval rule), `create_record_room_tool`,
 `revoke_record_room_tool`, `set_review_share_paused_tool` (pause and resume), `record_start_tool`,
 `record_resume_tool`, `record_room_tone_tool`, `record_pause_tool`, `record_stop_tool`,
 `record_marker_tool` and `record_pre_roll_tool`. A link reaches people outside the project, and

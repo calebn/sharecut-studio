@@ -107,7 +107,8 @@ def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
     host = str(p["host"])
     port = int(p["port"])
     open_browser = bool(p.get("open_browser", False))
-    result = ensure_viewer(ws.path, host=host, port=port, open_browser=open_browser)
+    tls = bool(p.get("tls", False))
+    result = ensure_viewer(ws.path, host=host, port=port, open_browser=open_browser, tls=tls)
     if not result.ok:
         raise DocumentConflictError(
             result.error or f"Could not open Studio on {host}:{port}.",
@@ -150,11 +151,26 @@ def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
         details={
             "host": normalize_bind_host(host),
             "port": port,
+            "tls": tls,
             "already_running": result.already_running,
             "ok": result.ok,
         },
     )
     payload: dict[str, Any] = asdict(result)
+    # Never persist a live owner session_token in the sync.db command journal.
+    raw_url = payload.get("url")
+    if isinstance(raw_url, str) and raw_url:
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+        parts = urlsplit(raw_url)
+        filtered = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k != "session_token"
+        ]
+        payload["url"] = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(filtered), "")
+        )
     if grant_id is not None:
         payload["grant_id"] = grant_id
     return payload

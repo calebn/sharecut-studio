@@ -1482,6 +1482,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:deliver_host_share",
+      "method": "POST",
+      "path": "/api/shares/deliver"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.shares:launch_host_network_viewer",
       "method": "POST",
       "path": "/api/shares/network-viewer"
@@ -1527,6 +1533,12 @@
       "handler": "podcast_mcp.gui.routes.shares:set_host_share_paused",
       "method": "POST",
       "path": "/api/shares/{share_token}/pause"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:get_host_share_qr",
+      "method": "GET",
+      "path": "/api/shares/{share_token}/qr"
     },
     {
       "gate": "host",
