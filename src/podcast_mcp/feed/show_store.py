@@ -12,6 +12,7 @@ knows about episodes except the ledger, which maps an episode's guid to its numb
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
@@ -51,14 +52,26 @@ class ShowFile(BaseModel):
 
 
 def show_id_for(name: str) -> ShowId:
-    """The file-safe id a show name spells: ASCII letters and digits joined by single hyphens."""
-    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")[:_SLUG_MAX].strip("-")
-    if not slug:
+    """The file-safe id a show name spells: ASCII letters and digits joined by single hyphens.
+
+    A name that ASCII cannot spell in full (another alphabet, or too long) also gets a short
+    hash of itself, so "東京 FM" and "大阪 FM" are not one show.
+    """
+    folded = unicodedata.normalize("NFKD", name)
+    if not any(char.isalnum() for char in folded):
         raise CodedValueError(
             "A show needs a name with letters or digits in it.", code="feed_show_name_invalid"
         )
-    return slug
+    slug = re.sub(r"[^a-z0-9]+", "-", folded.lower().encode("ascii", "ignore").decode()).strip("-")
+    if len(slug) <= _SLUG_MAX and not any(c.isalnum() and not c.isascii() for c in folded):
+        return slug
+    digest = hashlib.sha256(_same_name(name).encode("utf-8", "surrogatepass")).hexdigest()[:8]
+    return f"{slug[: _SLUG_MAX - 9].strip('-') or 'show'}-{digest}"
+
+
+def _same_name(name: str) -> str:
+    """``name`` as compared with others: ignoring case, width and how its accents are typed."""
+    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
 def default_directory() -> Path:
@@ -146,6 +159,20 @@ class ShowStore:
             title = show.pins.get(TITLE_KEY) if show else None
             found.append(ShowSummary(show_id, str(title.value) if title else show_id))
         return found
+
+    def named(self, name: str) -> ShowId:
+        """The show ``name`` is the id or the title of, else the id a new show of that name gets."""
+        shows = self.shows()
+        spelled = show_id_for(name)
+        if any(show.id == name for show in shows):
+            return name
+        titled = [show.id for show in shows if _same_name(show.title) == _same_name(name)]
+        if len(titled) > 1 and spelled not in titled:
+            raise CodedValueError(
+                f"{len(titled)} shows have that name. Choose one by its id: {', '.join(titled)}.",
+                code="feed_show_ambiguous",
+            )
+        return spelled if spelled in titled or not titled else titled[0]
 
     def problems(self) -> list[str]:
         """One sentence for each show file that cannot be used, naming the file."""

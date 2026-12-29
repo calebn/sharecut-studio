@@ -46,7 +46,7 @@ from podcast_mcp.feed.resolve import (
     refuse_lone_surrogate,
     resolve,
 )
-from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory, show_id_for
+from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory
 from podcast_mcp.feed.urls import is_local_art
 from podcast_mcp.feed.writer import (
     FEED_NOT_WRITTEN,
@@ -290,7 +290,7 @@ class FeedService:
                 "That show is no longer there. Choose another or create a new one.",
                 code="feed_show_not_found",
             )
-        show_id = name if name in ids else show_id_for(name)
+        show_id = name if edit.link else store.named(name)
         if show_id not in ids:
             if by == "agent":
                 raise CodedPermissionError(

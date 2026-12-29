@@ -57,11 +57,47 @@ def test_creating_a_show_that_exists_is_refused_and_changes_nothing(store: ShowS
         ("The Long River", "the-long-river"),
         ("  Café  Nöir!! ", "cafe-noir"),
         ("field-notes", "field-notes"),
-        ("A" * 90, "a" * 64),
+        ("A" * 64, "a" * 64),
     ],
 )
 def test_a_title_becomes_a_safe_file_name(title: str, slug: str) -> None:
     assert show_id_for(title) == slug
+
+
+def test_names_that_ascii_cannot_spell_keep_their_own_shows() -> None:
+    names = [
+        *("\u6771\u4eac FM", "\u5927\u962a FM", "FM", "\u6771\u4eac", "\u0439\u043e\u0433\u0430"),
+        *("\u0643\u062a\u0628", "\u00d8st", "St", "A" * 90, "A" * 89 + "B"),
+    ]
+    ids = [show_id_for(name) for name in names]
+    assert len(set(ids)) == len(names)
+    assert all(len(show_id) <= 64 for show_id in ids)
+    assert ids[2] == "fm"
+    assert ids[3].startswith("show-")
+    assert show_id_for("\uff26\uff2d \u6771\u4eac ") == show_id_for("fm \u6771\u4eac")
+
+
+def test_a_show_is_found_by_its_id_its_title_now_or_the_name_it_was_made_with(
+    store: ShowStore,
+) -> None:
+    def rename(show_id: str, title: str) -> None:
+        pin = Pin(value=title, by="person")
+        store.update(show_id, lambda show: show.pins.update({"channel.title": pin}))
+
+    store.create("The Long River")
+    rename("the-long-river", "Big Lake")
+    for name in ("the-long-river", "BIG  lake", "The Long River"):
+        assert store.named(name) == "the-long-river"
+    assert store.named("Big Lakes") == "big-lakes"
+
+    store.create("Pond")
+    rename("pond", "Big Lake")
+    with pytest.raises(CodedValueError, match="pond, the-long-river") as raised:
+        store.named("Big Lake")
+    assert raised.value.code == "feed_show_ambiguous"
+    store.create("Big Lake")
+    assert store.named("Big Lake") == "big-lake"
+    assert store.named("pond") == "pond"
 
 
 @pytest.mark.parametrize("title", ["", "   ", "!!!", "../../etc"])
