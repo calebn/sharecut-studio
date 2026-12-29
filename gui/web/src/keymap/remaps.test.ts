@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { blockStorage } from "../test/blockStorage";
-import { _resetKeymapOverridesForTests, getKeymapOverride } from "./remaps";
+import {
+  _resetKeymapOverridesForTests,
+  getKeymapOverride,
+  setKeymapOverride,
+} from "./remaps";
 
 const KEY = "sharecut.keymap.overrides";
 const stored = () => JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown;
@@ -89,4 +93,32 @@ describe("keymap remaps", () => {
       expect(getKeymapOverride("layout.timeline")).toBeUndefined();
     },
   );
+
+  it("keeps a remap that another window saved meanwhile", () => {
+    setKeymapOverride("edit.split", ["W"]);
+    const elsewhere = JSON.stringify({ "edit.mute": ["Q"] });
+    localStorage.setItem(KEY, elsewhere);
+    setKeymapOverride("view.fit", ["B"]);
+    expect(stored()).toEqual({ "edit.mute": ["Q"], "view.fit": ["B"] });
+    localStorage.setItem(KEY, elsewhere);
+    window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
+    expect(getKeymapOverride("view.fit")).toBeUndefined();
+  });
+
+  it("keeps a remap the browser refused to save when the next one is made", () => {
+    localStorage.setItem(KEY, JSON.stringify({ "edit.mute": ["Q"] }));
+    const refuse = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("full");
+      });
+    setKeymapOverride("edit.split", ["W"]);
+    refuse.mockRestore();
+    setKeymapOverride("view.fit", ["B"]);
+    expect(stored()).toEqual({
+      "edit.mute": ["Q"],
+      "edit.split": ["W"],
+      "view.fit": ["B"],
+    });
+  });
 });

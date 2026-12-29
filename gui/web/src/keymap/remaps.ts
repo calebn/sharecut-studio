@@ -10,6 +10,8 @@ const STORAGE_KEY = "sharecut.keymap.overrides";
 export type KeymapOverrides = Record<string, string[]>;
 
 let memory: KeymapOverrides | null = null;
+/** The browser refused the last save (full or blocked), so only `memory` has it. */
+let unsaved = false;
 
 /** Remaps saved under command ids that were renamed or removed; null = removed. */
 const RENAMED_COMMANDS: Readonly<Record<string, string | null>> = {
@@ -81,7 +83,7 @@ function readStorage(): KeymapOverrides {
 
 function writeStorage(next: KeymapOverrides): void {
   memory = next;
-  writeLocal(STORAGE_KEY, JSON.stringify(next));
+  unsaved = !writeLocal(STORAGE_KEY, JSON.stringify(next));
 }
 
 /**
@@ -101,14 +103,30 @@ export function getKeymapOverride(commandId: string): string[] | undefined {
   return keys.length ? keys : undefined;
 }
 
+/** The remaps to change: another window may have saved some since this one read them. */
+function latest(): KeymapOverrides {
+  forget();
+  return readStorage();
+}
+
+function forget(): void {
+  if (!unsaved) memory = null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === STORAGE_KEY || event.key === null) forget();
+  });
+}
+
 export function setKeymapOverride(commandId: string, keys: string[]): void {
   const normalized = keys.map(normalizeRemapKey).filter(Boolean);
-  const next = { ...readStorage(), [commandId]: normalized };
+  const next = { ...latest(), [commandId]: normalized };
   writeStorage(next);
 }
 
 export function clearKeymapOverride(commandId: string): void {
-  const next = { ...readStorage() };
+  const next = { ...latest() };
   delete next[commandId];
   writeStorage(next);
 }
@@ -120,5 +138,6 @@ export function clearAllKeymapOverrides(): void {
 /** Test helper — reset in-memory + storage. */
 export function _resetKeymapOverridesForTests(): void {
   memory = null;
+  unsaved = false;
   removeLocal(STORAGE_KEY);
 }
