@@ -127,8 +127,14 @@ export type UseVideoKeeperCaptureResult = {
     readonly startDelaySec?: number;
   }) => Promise<void>;
   readonly setAudioUploadActive: (active: boolean) => void;
-  /** Makes the recorded picture smaller, or ends it below the smallest, until the next take. */
-  readonly stepDown: (reason: PressureReason) => Promise<void>;
+  /**
+   * Makes the recorded picture smaller until the next take, or ends it if it *mayEnd* and
+   * can't get smaller. Resolves to whether it changed anything.
+   */
+  readonly stepDown: (
+    reason: PressureReason,
+    mayEnd: boolean,
+  ) => Promise<boolean>;
   readonly retryFailedUploads: () => void;
   readonly recoverSegments: (
     descriptors: readonly VideoRecoveryDescriptor[],
@@ -286,6 +292,7 @@ export function startHookCaptureSession(params: {
   readonly sound: SyncSound | null;
   readonly smaller: MediaStreamTrackLike | null;
   readonly onSoundStalled: () => void;
+  readonly onSmallerFailed: () => void;
   readonly initialRung: ActiveVideoRungId;
   readonly mimeType: string | null;
   readonly factories?: BrowserVideoCaptureFactories;
@@ -302,6 +309,7 @@ export function startHookCaptureSession(params: {
     sound: params.sound,
     smaller: params.smaller,
     onSoundStalled: params.onSoundStalled,
+    onSmallerFailed: params.onSmallerFailed,
     initialRung: params.initialRung,
     mimeType: params.mimeType,
     factories: params.factories,
@@ -440,6 +448,8 @@ export type TakeProgress = {
   readonly totalDurableBytes: number;
   /** How far the take's video went down: a pause doesn't bring it back up. */
   readonly load: VideoLoad | null;
+  /** The recorder of a smaller picture failed, so none is tried again in the take. */
+  readonly smallerFailed?: boolean;
 };
 
 export function advanceTakeProgress(
@@ -467,37 +477,42 @@ export function advanceTakeProgress(
 }
 
 /**
- * Records on with a smaller picture, or ends the video below the smallest one. A size that
- * this browser can't record is passed over, because the audio comes first.
+ * Records on with a smaller picture. A size that this browser can't record is passed over.
+ * Where none is left it ends the video, if it *mayEnd*. Resolves to whether it changed anything.
  */
 export async function stepVideoDown(params: {
   readonly runtime: VideoKeeperRuntime;
   readonly captureRef: { current: BrowserVideoCaptureSession | null };
   readonly camera: MediaStreamTrackLike | null;
   readonly reason: PressureReason;
+  readonly smallerFailed: boolean;
+  readonly mayEnd: boolean;
   /** Not once this stretch of recording is over. */
   readonly isCurrent: () => boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   const { runtime, captureRef, camera, reason, isCurrent } = params;
   const capture = captureRef.current;
   const { tier } = runtime.status();
-  if (!tier) return;
+  if (!tier) return false;
   const lines = camera && pictureLines(camera);
-  let rung = runtime.nextRung(lines);
+  let rung = params.smallerFailed ? "audio-only" : runtime.nextRung(lines);
   while (rung !== "audio-only") {
     const next = rung;
     const lower = () => runtime.lowerTo(next, reason);
     try {
-      return await (capture ? capture.reconfigure(next, lower) : lower());
+      await (capture ? capture.reconfigure(next, lower) : lower());
+      return true;
     } catch {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return true;
       rung = lowerRung(tier, next, lines);
     }
   }
+  if (!params.mayEnd) return false;
   // First the pictures that it still holds.
   await capture?.stop().catch(() => undefined);
   if (captureRef.current === capture) captureRef.current = null;
   if (isCurrent()) await runtime.stopVideo(reason);
+  return true;
 }
 
 export async function stopHookCaptureAndRuntime(params: {
@@ -527,6 +542,7 @@ export async function executeHookStartRecording(params: {
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly withSound: boolean;
   readonly onSoundStalled: () => void;
+  readonly onSmallerFailed: () => void;
   readonly mediaStream: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly uploadSignal: AbortSignal;
@@ -602,12 +618,21 @@ export async function executeHookStartRecording(params: {
       sound = await openSyncSound();
       if (!isCurrentStart()) return null;
     }
-    const { load } = startProgress;
+    let { load } = startProgress;
     const camera = params.mediaStream?.getVideoTracks()[0];
-    if (load && camera) {
+    if (
+      load &&
+      load.rung !== "audio-only" &&
+      camera &&
+      preflightReport.capabilities.tier === "K3"
+    ) {
       const { height } = VIDEO_RUNG_SPECS[load.rung];
-      smaller = await openSmallerPicture(camera, height).catch(() => null);
+      smaller = startProgress.smallerFailed
+        ? null
+        : await openSmallerPicture(camera, height).catch(() => null);
       if (!isCurrentStart()) return null;
+      // Then the whole picture is recorded, and the page says no other.
+      if (!smaller) load = null;
     }
 
     const records =
@@ -684,6 +709,7 @@ export async function executeHookStartRecording(params: {
           sound,
           smaller,
           onSoundStalled: params.onSoundStalled,
+          onSmallerFailed: params.onSmallerFailed,
           initialRung: nextStatus.rung as ActiveVideoRungId,
           mimeType: preflightReport.mediaRecorderMp4MimeType,
           factories: params.captureFactories,

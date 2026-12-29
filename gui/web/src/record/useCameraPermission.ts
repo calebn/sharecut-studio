@@ -8,6 +8,7 @@ import {
   cameraVideoConstraints,
   copyForCameraStatus,
   enumerateCameraDevices,
+  preferSmoothPicture,
   selectedCameraMissing,
   statusFromCameraError,
   stopCameraTracks,
@@ -303,11 +304,16 @@ export function useCameraPermission(
             mediaDevices,
             cameraVideoConstraints(deviceId),
           );
-          if (!mountedRef.current || requestSeqRef.current !== seq) {
+          const isCurrent = () =>
+            mountedRef.current && requestSeqRef.current === seq;
+          if (isCurrent()) {
+            clearSlowTimer();
+            await preferSmoothPicture(mediaStream);
+          }
+          if (!isCurrent()) {
             stopCameraTracks(mediaStream);
             return null;
           }
-          clearSlowTimer();
           attachStream(mediaStream, seq, deviceId);
           void enumerateCameraDevices(mediaDevices).then((list) => {
             if (mountedRef.current && requestSeqRef.current === seq) {

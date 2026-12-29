@@ -477,10 +477,8 @@ describe("HostRoomVideo", () => {
     await settle();
     recorders[0]?.give(FIRST);
     tell([{ state: "critical" }]);
-    const oneStep = async () => {
-      act(() => {
-        vi.advanceTimersByTime(26_000);
-      });
+    const oneStep = async (seconds = 26) => {
+      await act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
       await settle();
     };
 
@@ -495,14 +493,15 @@ describe("HostRoomVideo", () => {
     expect(server.files[0]?.bytes).toEqual([...FIRST, ...LAST]);
     expect(server.files[0]?.end).toBeTruthy();
 
-    await oneStep();
-    await oneStep();
+    // The live pictures end first.
+    await oneStep(140);
+    await oneStep(140);
     expect(server.files.map(({ body }) => body.rung_id)).toEqual([
       "1080p30",
       "360p30",
     ]);
     const stopped =
-      "Your video stopped recording, because this computer was too busy. Your audio is still recording. Your camera is recorded again in the next take.";
+      "Your video stopped recording, because this computer was too busy. Your audio isn't affected. Your camera is recorded again in the next take.";
     expect(screen.getByText(stopped)).toBeTruthy();
     expect(screen.queryByText(lower)).toBeNull();
 

@@ -78,7 +78,7 @@ export function hostVideoAlert({
   if (declined || !takeOpen) return null;
   if (stopped !== null) {
     const { why, fix } = STOPPED[stopped];
-    return `Your video stopped recording, because ${why}. Your audio is still recording. ${fix}`;
+    return `Your video stopped recording, because ${why}. Your audio isn't affected. ${fix}`;
   }
   return faulty
     ? `${FAULTY} Pause and resume to record your camera again.`

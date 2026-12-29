@@ -13,19 +13,23 @@ import type { MediaStreamTrackLike } from "./browserVideoCapture";
 import {
   assessPressure,
   type ComputePressureLevel,
+  type LastingPressure,
   type PressureReason,
-  type PressureSeverity,
 } from "./pressureLadder";
 
 const LOOK_MS = 1000;
 /**
  * Counted in looks, not by the clock, so that a computer that slept or a page that
  * was held up isn't taken for one that was busy all the while.
+ *
+ * Hopeless takes two minutes: an update, an export or a call that starts can fill the
+ * processor for a minute or more, and a video that ended doesn't come back in the take.
  */
-const LASTS_LOOKS: Record<PressureSeverity, number> = {
-  serious: 15,
-  critical: 6,
-};
+const LASTS_LOOKS: readonly (readonly [LastingPressure, number])[] = [
+  ["hopeless", 120],
+  ["critical", 6],
+  ["serious", 15],
+];
 /** After a start or a step nothing counts: both are heavy, and a step needs time to help. */
 const SETTLE_LOOKS = 20;
 
@@ -102,14 +106,15 @@ export function browserPressureParts(
 }
 
 /**
- * Tells of trouble that lasted, until the function it gives is called. *onPressure*
+ * Tells of trouble that lasts, until the function it gives is called. *onPressure*
  * says whether it changed something; the next reading then waits for that to settle.
+ * Where it changed nothing, it is told again at each look.
  */
 export function startPressureFeed(
   parts: PressureParts,
   onPressure: (
     reason: PressureReason,
-    severity: PressureSeverity,
+    lasting: LastingPressure,
   ) => Promise<boolean>,
 ): () => void {
   if (!parts.watchCpu && !parts.frames && !parts.battery) {
@@ -121,16 +126,8 @@ export function startPressureFeed(
   let settling = SETTLE_LOOKS;
   let stepping = false;
   let over = false;
-  const lasted = {
-    busy: { serious: 0, critical: 0 },
-    battery: { serious: 0, critical: 0 },
-  };
-  const forget = () => {
-    for (const looks of Object.values(lasted)) {
-      looks.serious = 0;
-      looks.critical = 0;
-    }
-  };
+  const noLooks = { serious: 0, critical: 0 };
+  let lasted = { busy: noLooks, battery: noLooks };
 
   const lostRatio = (): number | null => {
     const now = parts.frames?.();
@@ -140,14 +137,21 @@ export function startPressureFeed(
     return total > 0 ? Math.max(0, lost) / total : null;
   };
 
-  const step = async (reason: PressureReason, severity: PressureSeverity) => {
+  const step = async () => {
     stepping = true;
-    const changed = await onPressure(reason, severity).catch(() => true);
-    stepping = false;
-    if (changed) {
-      forget();
-      settling = SETTLE_LOOKS;
+    for (const reason of ["busy", "battery"] as const) {
+      const { serious, critical } = lasted[reason];
+      const lasting = LASTS_LOOKS.find(
+        ([each, looks]) => (each === "serious" ? serious : critical) >= looks,
+      )?.[0];
+      if (!lasting) continue;
+      if (await onPressure(reason, lasting).catch(() => true)) {
+        lasted = { busy: noLooks, battery: noLooks };
+        settling = SETTLE_LOOKS;
+        break;
+      }
     }
+    stepping = false;
   };
 
   const look = () => {
@@ -162,18 +166,12 @@ export function startPressureFeed(
       settling -= 1;
       return;
     }
-    for (const reason of ["busy", "battery"] as const) {
-      const looks = lasted[reason];
-      looks.serious = now[reason] === null ? 0 : looks.serious + 1;
-      looks.critical = now[reason] === "critical" ? looks.critical + 1 : 0;
-      const severity = (["critical", "serious"] as const).find(
-        (each) => looks[each] >= LASTS_LOOKS[each],
-      );
-      if (!severity) continue;
-      looks[severity] = 0;
-      void step(reason, severity);
-      return;
-    }
+    const longer = (reason: PressureReason) => ({
+      serious: now[reason] === null ? 0 : lasted[reason].serious + 1,
+      critical: now[reason] === "critical" ? lasted[reason].critical + 1 : 0,
+    });
+    lasted = { busy: longer("busy"), battery: longer("battery") };
+    void step();
   };
 
   const stopCpu = parts.watchCpu?.((next) => {

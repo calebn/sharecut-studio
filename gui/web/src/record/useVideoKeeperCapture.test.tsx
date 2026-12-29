@@ -362,13 +362,13 @@ describe("useVideoKeeperCapture", () => {
     });
 
     await act(async () => {
-      await result.current.stepDown("busy");
+      await result.current.stepDown("busy", true);
     });
 
     expect(result.current.status?.rung).toBe("720p30");
 
     await act(async () => {
-      await result.current.stepDown("busy");
+      await result.current.stepDown("busy", true);
     });
 
     expect(result.current.status?.rung).toBe("360p30");
@@ -638,7 +638,7 @@ describe("useVideoKeeperCapture", () => {
     const { result, run, pass, recorders, segments, camera } = room;
     try {
       await pass(9500);
-      await run(() => result.current.stepDown("busy"));
+      await run(() => result.current.stepDown("busy", true));
       await pass(9500);
       expect(result.current.status).toMatchObject({
         phase: "recording",
@@ -675,7 +675,7 @@ describe("useVideoKeeperCapture", () => {
     const { result, run, pass, recorders } = room;
     try {
       await pass(4000);
-      await run(() => result.current.stepDown("busy"));
+      await run(() => result.current.stepDown("busy", true));
       await run(() => result.current.stopRecording());
       await run(() => result.current.startRecording());
       expect(result.current.status).toMatchObject({
@@ -703,7 +703,7 @@ describe("useVideoKeeperCapture", () => {
     try {
       for (let i = 0; i < 3; i += 1) {
         await pass(4000);
-        await run(() => result.current.stepDown("busy"));
+        await run(() => result.current.stepDown("busy", true));
       }
       expect(result.current.status).toMatchObject({
         videoStopped: true,

@@ -1234,6 +1234,41 @@ describe("onSegmentOpened", () => {
     },
   );
 
+  it.each([
+    ["a step that left no hole", 0, 50, 57.5],
+    ["a step while the camera was away", 5, 55, 62.5],
+  ])(
+    "keeps the camera's first delay out of a cutoff after %s",
+    async (_, gapSec, clockSec, endSec) => {
+      const asked: unknown[] = [];
+      const askedForSec = (...recording: [number, number]) => {
+        asked.push(recording);
+        return 7.5;
+      };
+      const { runtime, sealed } = harness(50, {}, { askedForSec });
+      await runtime.start();
+      const push = (ptsSec: number, startDelaySec?: number) =>
+        runtime.pushFragment({
+          data: new Uint8Array(10),
+          durationSec: 2,
+          ptsSec,
+          startDelaySec,
+        });
+      await push(2, 0.5);
+      await push(4);
+      await runtime.lowerTo("720p30", "busy");
+      await push(6, gapSec);
+      await push(8);
+      await runtime.stop();
+      expect(asked).toEqual([[clockSec, 8]]);
+      expect(sealed.map((s) => s.segmentStartedSec)).toEqual([
+        50.5,
+        54.5 + gapSec,
+      ]);
+      expect(sealed.at(-1)?.segmentEndedSec).toBe(endSec);
+    },
+  );
+
   it("reports nothing when the first file fails to open", async () => {
     const { runtime, opened, state } = harness();
     state.failOpen = true;

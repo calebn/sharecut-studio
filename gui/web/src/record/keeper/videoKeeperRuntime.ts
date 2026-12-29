@@ -6,7 +6,7 @@
  * `deps`; this file touches no browser global.
  */
 
-import { MAX_START_DELAY_SEC } from "./browserVideoCapture";
+import { MAX_START_DELAY_SEC, VIDEO_NOT_SAVED } from "./browserVideoCapture";
 import { concatBytes } from "./fmp4";
 import * as Ladder from "./pressureLadder";
 import { isOutOfRoom } from "./syncWriterProtocol";
@@ -18,8 +18,6 @@ import type { UploadTaskHandle, VideoUploadPacer } from "./videoUploadPacer";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const noop = () => undefined;
 const MAX_INT = Number.MAX_SAFE_INTEGER;
-const VIDEO_NOT_SAVED =
-  "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const VIDEO_NO_ROOM =
   "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again.";
 
@@ -194,7 +192,7 @@ class VideoKeeperRuntimeImpl {
   private takeBaseSec = 0;
   private clockBaseSec = 0;
   /** What the camera took to its first picture, as far as `clockBaseSec` leaves it out. */
-  private startDelaySec = 0;
+  private startDelaySec: number | null = null;
   /** The writer was told where the open segment starts. */
   private announced = false;
   private rung: Capabilities.VideoRungId | null = null;
@@ -385,9 +383,13 @@ class VideoKeeperRuntimeImpl {
     if (this.announced) return;
     this.announced = true;
     this.takeBaseSec += startDelaySec;
-    // It can be read too high by this much, and a cutoff must not come too early.
-    this.startDelaySec = Math.min(startDelaySec, MAX_START_DELAY_SEC);
-    this.clockBaseSec += startDelaySec - this.startDelaySec;
+    // The first can be read too high by this much, and a cutoff must not come too early.
+    const unsureSec =
+      this.startDelaySec === null
+        ? Math.min(startDelaySec, MAX_START_DELAY_SEC)
+        : 0;
+    this.startDelaySec ??= unsureSec;
+    this.clockBaseSec += startDelaySec - unsureSec;
     const segment = this.openedSegment(journal);
     this.deps.writer.opened?.(this.deps.takeIndex, segment);
     if (startDelaySec > 0) this.deps.onSegmentOpened?.(segment);
@@ -524,7 +526,7 @@ class VideoKeeperRuntimeImpl {
         .truncate?.(cut.segmentIndex, cut.durableLenBytes)
         .catch(noop);
     }
-    return Math.max(0, askedSec - startDelaySec);
+    return Math.max(0, askedSec - (startDelaySec ?? 0));
   }
 
   /** Seals the open segment after its pending bytes are durable. */

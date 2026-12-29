@@ -17,10 +17,10 @@ function feed(changes = true) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("startPressureFeed", () => {
-  it.each<[string, "serious" | "critical", number]>([
-    ["serious", "serious", 15],
-    ["critical, sooner", "critical", 6],
-  ])("tells of what lasts: %s", async (_name, level, looks) => {
+  it.each<["serious" | "critical", number]>([
+    ["serious", 15],
+    ["critical", 6],
+  ])("tells of what lasts: %s", async (level, looks) => {
     const f = feed();
     await f.pass(SETTLED);
     f.cpu(level);
@@ -28,6 +28,22 @@ describe("startPressureFeed", () => {
     expect(f.told).toEqual([]);
     await f.pass(1);
     expect(f.told).toEqual([`busy ${level}`]);
+  });
+
+  it("calls it hopeless only after two critical minutes in a row", async () => {
+    const f = feed(false);
+    await f.pass(SETTLED);
+    f.cpu("serious");
+    await f.pass(600);
+    f.cpu("critical");
+    await f.pass(119);
+    f.cpu("serious");
+    await f.pass(1);
+    f.cpu("critical");
+    await f.pass(119);
+    expect(new Set(f.told)).toEqual(new Set(["busy serious", "busy critical"]));
+    await f.pass(1);
+    expect(f.told.at(-1)).toBe("busy hopeless");
   });
 
   it("does nothing about a spike", async () => {
@@ -104,9 +120,9 @@ describe("startPressureFeed", () => {
     await f.pass(SETTLED + 14);
     f.cpu("serious");
     await f.pass(14);
-    expect(f.told).toEqual(["battery serious"]);
+    expect(new Set(f.told)).toEqual(new Set(["battery serious"]));
     await f.pass(1);
-    expect(f.told).toEqual(["battery serious", "busy serious"]);
+    expect(f.told.slice(-2)).toEqual(["busy serious", "battery serious"]);
   });
 
   it("lets go of everything once stopped", async () => {

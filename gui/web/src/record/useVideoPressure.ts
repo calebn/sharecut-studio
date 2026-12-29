@@ -29,14 +29,19 @@ type VideoPressureOptions = {
   readonly load: VideoLoad | null;
   /** The recorded picture is the smallest there is. */
   readonly smallest: boolean;
-  readonly stepDown: (reason: PressureReason) => Promise<void>;
+  /** Resolves to whether it changed anything. */
+  readonly stepDown: (
+    reason: PressureReason,
+    mayEnd: boolean,
+  ) => Promise<boolean>;
   readonly partsFor?: (camera: MediaStreamTrackLike) => PressureParts;
 };
 
 /**
  * Takes load off a computer that can't keep up while its camera records (#6040, #6043),
- * one step at a time: a smaller live picture, a smaller recorded one, no live pictures,
- * and last no recorded one. None of it comes back within the take.
+ * one step at a time: a smaller live picture, then a smaller recorded one. Only when it
+ * stays hopeless at the smallest: no live pictures, and last no recorded one. None of it
+ * comes back within the take.
  */
 export function useVideoPressure(
   options: VideoPressureOptions,
@@ -50,23 +55,28 @@ export function useVideoPressure(
   });
   useEffect(() => {
     if (!camera) return;
-    return startPressureFeed(partsFor(camera), async (reason, severity) => {
+    let cantGetSmaller = false;
+    return startPressureFeed(partsFor(camera), async (reason, lasting) => {
       const { options: now, live: shown } = latest.current;
-      // A low battery stays low: it lowers the picture once, and only an almost empty one ends it.
-      const done = now.load !== null || now.smallest;
-      if (reason === "battery" && severity === "serious" && done) return false;
-      const nextLevel =
-        shown.level === "nominal"
-          ? "serious"
-          : now.smallest && shown.level !== "critical"
-            ? "critical"
-            : null;
-      if (now.sendsLive && nextLevel) {
-        setLive({ takeKey, load: { level: nextLevel, reason } });
+      const lowerLive = (level: ComputePressureLevel) => {
+        setLive({ takeKey, load: { level, reason } });
         return true;
+      };
+      // A low battery stays low: it lowers the picture once.
+      const done = now.load !== null || now.smallest;
+      if (reason === "battery" && lasting === "serious" && done) return false;
+      if (now.sendsLive && shown.level === "nominal") {
+        return lowerLive("serious");
       }
-      await now.stepDown(reason);
-      return true;
+      if (!now.smallest && !cantGetSmaller) {
+        if (await now.stepDown(reason, false)) return true;
+        cantGetSmaller = true;
+      }
+      if (lasting !== "hopeless") return false;
+      if (now.sendsLive && shown.level !== "critical") {
+        return lowerLive("critical");
+      }
+      return now.stepDown(reason, true);
     });
   }, [camera, partsFor, takeKey]);
   return load;

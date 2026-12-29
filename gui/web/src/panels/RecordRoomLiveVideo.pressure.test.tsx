@@ -128,12 +128,23 @@ async function room(size: readonly [number, number], others = true) {
     act(() => screen.getByRole("button", { name: "Enable camera" }).click());
     await settle();
   };
-  /** Long enough for one step, and for it to settle. */
-  const oneStep = async () => {
-    await act(() => computer.pass(26));
+  /** Long enough for one step to a smaller picture on a critical computer. */
+  const oneStep = async (seconds = 26) => {
+    await act(() => computer.pass(seconds));
     await settle();
   };
-  return { ...shown, computer, pressureParts, cameras, show, enable, oneStep };
+  /** Long enough for one that ends something. */
+  const oneEnd = () => oneStep(140);
+  return {
+    ...shown,
+    computer,
+    pressureParts,
+    cameras,
+    show,
+    enable,
+    oneStep,
+    oneEnd,
+  };
 }
 
 const LOWER =
@@ -141,7 +152,7 @@ const LOWER =
 const LIVE_OFF =
   "Live pictures are off until this take ends, because this device is busy. Your recording goes on.";
 const STOPPED =
-  "This device is too busy to record video, so your video stopped. Your audio is still recording. Video records again in the next take.";
+  "This device is too busy to record video, so your video stopped. Your audio isn't affected. Video records again in the next take.";
 const FULL_FPS = 15;
 const fps = () => getLocalLiveVideo()?.caps.maxFramerate ?? null;
 
@@ -168,19 +179,23 @@ describe("RecordRoomLiveVideo on a computer that can't keep up", () => {
     expect(screen.getByText("360p30")).toBeTruthy();
     expect(r.cameras.at(-1)?.overloaded).toBeNull();
 
-    await r.oneStep();
+    await r.oneStep(139);
+    expect(getLocalLiveVideo()).not.toBeNull();
+    await r.oneStep(1);
     expect(getLocalLiveVideo()).toBeNull();
     expect(screen.getByText(LIVE_OFF)).toBeTruthy();
     expect(screen.getAllByText("Off to protect the audio")).toHaveLength(2);
     expect(screen.getByText(LOWER)).toBeTruthy();
     await expectNoA11yViolations(r.container);
 
-    await r.oneStep();
+    await r.oneEnd();
     expect(screen.getByText(STOPPED)).toBeTruthy();
     expect(screen.queryByText(LOWER)).toBeNull();
     expect(r.cameras.at(-1)?.overloaded).toBe("busy");
     expect(r.computer.watchers()).toBe(0);
 
+    await r.show("paused");
+    expect(screen.getByText(STOPPED)).toBeTruthy();
     await r.show("stopped");
     expect(fps()).toBe(FULL_FPS);
     expect(screen.queryByText(LIVE_OFF)).toBeNull();
@@ -193,6 +208,21 @@ describe("RecordRoomLiveVideo on a computer that can't keep up", () => {
     expect(fps()).toBe(FULL_FPS);
     expect(screen.getByText("1080p30")).toBeTruthy();
     expect(r.computer.watchers()).toBe(2);
+  });
+
+  it.each<[string, (computer: ReturnType<typeof fakePressure>) => void]>([
+    ["that is only fairly busy", (computer) => computer.cpu("serious")],
+    ["that loses some pictures", (computer) => computer.loseFrames(12)],
+  ])("only makes the pictures smaller on a computer %s", async (_, burden) => {
+    const r = await room([1920, 1080]);
+    await r.enable();
+    await r.show("recording");
+    burden(r.computer);
+    for (let i = 0; i < 30; i += 1) await r.oneStep(60);
+    expect(screen.getByText(LOWER)).toBeTruthy();
+    expect(screen.getByText("360p30")).toBeTruthy();
+    expect(fps()).toBe(10);
+    expect(screen.queryByText(LIVE_OFF)).toBeNull();
   });
 
   it("keeps all of it down over a pause", async () => {
@@ -237,10 +267,11 @@ describe("RecordRoomLiveVideo on a computer that can't keep up", () => {
     ).toBeTruthy();
     r.computer.battery.level = 0.04;
     await r.oneStep();
-    await r.oneStep();
+    expect(screen.getByText(/The battery is low, .* 360p/)).toBeTruthy();
+    await r.oneEnd();
     expect(
       screen.getByText(
-        "The battery is almost empty, so your video stopped. Your audio is still recording. Video records again in the next take.",
+        "The battery is almost empty, so your video stopped. Your audio isn't affected. Video records again in the next take.",
       ),
     ).toBeTruthy();
     expect(r.cameras.at(-1)?.overloaded).toBe("battery");
