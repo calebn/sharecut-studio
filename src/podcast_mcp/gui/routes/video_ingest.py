@@ -44,6 +44,7 @@ from podcast_mcp.services.media import (
     remove_camera,
     shown_media_path,
     stored_media_path,
+    use_timecode_place,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -102,6 +103,15 @@ class VideoCameraSyncRequest(BaseModel):
     lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
 
 
+class VideoCameraTimecodeRequest(_StrictInput):
+    """The proposed place of one file, as its row showed it."""
+
+    camera_id: StrictStr = Field(..., min_length=1)
+    media_id: StrictStr = Field(..., min_length=1)
+    lead_source_id: StrictStr = Field(..., min_length=1)
+    starts_at_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
+
+
 class VideoCameraSyncRunRequest(_StrictInput):
     #: Leave both out for every camera.
     camera_id: StrictStr | None = Field(default=None, min_length=1)
@@ -123,6 +133,14 @@ class VideoCameraSyncSummaryResponse(BaseModel):
     synced: bool
 
 
+class VideoCameraProposedPlaceResponse(BaseModel):
+    """Where only its timecode puts a file. The show doesn't use it before someone takes it."""
+
+    lead_source_id: str
+    #: The second of that recording at which the file starts.
+    starts_at_sec: float
+
+
 class VideoCameraMediaResponse(BaseModel):
     media_id: str
     source_id: str
@@ -142,8 +160,7 @@ class VideoCameraMediaResponse(BaseModel):
     file_state: CameraFileState = "present"
     outside_project: bool = False
     synced: bool
-    #: Where the file starts by its timecode, for a file that has only that and is not in sync.
-    start_to_check_sec: float | None = None
+    proposed: VideoCameraProposedPlaceResponse | None = None
     sync: list[VideoCameraSyncSummaryResponse]
 
 
@@ -272,6 +289,11 @@ def _media_view(
         for row in media.sync
     ]
     row = camera_file_row(project, camera, media, workspace, in_sync)
+    proposed = None
+    if row.proposed and row.lead_source_id is not None and row.starts_at_sec is not None:
+        proposed = VideoCameraProposedPlaceResponse(
+            lead_source_id=row.lead_source_id, starts_at_sec=row.starts_at_sec
+        )
     rotation = video.rotation if video is not None else None
     if video is not None:
         disp_w, disp_h = video.shown_size
@@ -300,7 +322,7 @@ def _media_view(
         file_state=row.state,
         outside_project=_outside_project(source, workspace),
         synced=bool(in_sync),
-        start_to_check_sec=row.starts_at_sec if row.to_check else None,
+        proposed=proposed,
         sync=sync_rows,
     )
 
@@ -519,6 +541,20 @@ def video_cameras_sync(
     if mentions_host_path(item.detail):
         item.detail = "Sync updated"
     return VideoCameraSyncResponse(results=[item])
+
+
+@router.post("/api/video/cameras/sync/timecode", response_model=VideoCameraSyncResponse)
+def video_cameras_sync_timecode(
+    body: VideoCameraTimecodeRequest, request: Request, path: str | None = Query(None)
+) -> VideoCameraSyncResponse:
+    """Take the place that its timecode proposes for one camera file, if it still does."""
+    require_video_enabled()
+    project_path = require_project(request, path)
+    _video_project(project_path)
+    placed = answered(
+        lambda: use_timecode_place(ProjectWorkspace.open(project_path), **body.model_dump())
+    )
+    return VideoCameraSyncResponse(results=[VideoCameraSyncItemResponse.model_validate(placed)])
 
 
 @router.post("/api/video/cameras/sync/run", response_model=ExportJobStartedResponse)

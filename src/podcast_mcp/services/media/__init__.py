@@ -60,7 +60,9 @@ if TYPE_CHECKING:
         SyncEvidence,
         camera_syncs,
         place_camera,
+        proposed_starts,
     )
+    from podcast_mcp.services.media.camera_timecode_sync import use_timecode_place
     from podcast_mcp.services.media.camera_timeline import (
         camera_places,
         camera_timelines,
@@ -658,6 +660,7 @@ __all__ = [
     "project_has_cameras",
     "project_preview_quick_fps",
     "project_preview_sources",
+    "proposed_starts",
     "proxy_manifest_payload",
     "publish_staged_items",
     "read_overlay_file",
@@ -707,6 +710,7 @@ __all__ = [
     "tile_bytes",
     "upload_review_version_to_object_store",
     "use_changed_file",
+    "use_timecode_place",
     "validate_batch_id",
     "verify_result_to_dict",
     "video_export_files",

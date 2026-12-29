@@ -25,7 +25,12 @@ from podcast_mcp.models.video import (
     VideoFont,
 )
 from podcast_mcp.services.document.read_only_open import open_read_only
-from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode, overlay_label
+from podcast_mcp.services.media import (
+    ProgramEditOutcome,
+    ProgramMode,
+    overlay_label,
+    proposed_starts,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -76,6 +81,8 @@ class ProgramCameraView(BaseModel):
     #: Its files, so a screen that lists them sees one come, go or get its sync.
     media_ids: list[str]
     synced_media_ids: list[str]
+    #: By file, the second at which its timecode suggests it starts, for one that waits for a yes.
+    proposed_starts: dict[str, float]
     #: Its crops, one for each aspect that has one.
     framing: list[ProgramFramingView]
 
@@ -200,6 +207,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 synced=bool(syncs),
                 media_ids=[media.id for media in cam.media],
                 synced_media_ids=list(syncs),
+                proposed_starts=dict(proposed_starts(project, cam)),
                 framing=[_framing_view(box) for box in (cam.framing or {}).values()],
             )
             for cam, syncs in in_sync

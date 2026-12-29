@@ -5513,7 +5513,7 @@
       "id": "daw.video.syncCameras",
       "label": "Line cameras up",
       "effect": "project",
-      "service": "camera_sound_sync.sync_cameras_from_sound, camera_sync.place_camera",
+      "service": "camera_sound_sync.sync_cameras_from_sound, camera_sync.place_camera, camera_timecode_sync.use_timecode_place",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"

@@ -13,8 +13,7 @@ const nothing: CamerasImportResult = {
   not_heard: [],
   missing: [],
   changed: [],
-  by_timecode: [],
-  to_check: [],
+  proposed: [],
   sync_failed: false,
 };
 
@@ -35,8 +34,7 @@ describe("cameraImportLines", () => {
       not_heard: [],
       missing: [],
       changed: [],
-      by_timecode: [],
-      to_check: [],
+      proposed: [],
     };
     expect(cameraImportLines(cameraImportResult({ sound }))).toEqual([
       "Imported 1 file for Host camera.",
@@ -120,17 +118,12 @@ describe("camerasImportLine", () => {
     );
   });
 
-  it("tells a place by timecode from one that nobody confirmed", () => {
-    expect(camerasImportLine({ ...nothing, by_timecode: ["Wide"] })).toBe(
-      "Wide is in place by its timecode, to about a frame. Check it once in Monitor.",
+  it("says that a place by the camera's clock waits for a press", () => {
+    expect(camerasImportLine({ ...nothing, proposed: ["Wide"] })).toBe(
+      "The sound doesn't tell where Wide goes, but the camera's clock suggests a place. Press Use this place, then check the lips or a clap in Monitor.",
     );
-    expect(
-      camerasImportLine({ ...nothing, by_timecode: ["Wide", "Close"] }),
-    ).toBe(
-      "Wide and Close are in place by their timecodes, to about a frame. Check them once in Monitor.",
-    );
-    expect(camerasImportLine({ ...nothing, to_check: ["Wide"] })).toBe(
-      "ShareCut found a place for Wide by timecode, but nothing else confirms it. Press Use this place, then check the picture in Monitor.",
+    expect(camerasImportLine({ ...nothing, proposed: ["Wide", "Close"] })).toBe(
+      "The sound doesn't tell where Wide and Close go, but the cameras' clocks suggest a place for each. Press each one's own Use this place, then check the lips or a clap in Monitor.",
     );
   });
 });

@@ -79,6 +79,7 @@ export function buildGridProgram(shotCountCameras: number): ProgramView {
       synced: true,
       media_ids: cam.media.map((m) => m.media_id),
       synced_media_ids: cam.media.map((m) => m.media_id),
+      proposed_starts: {},
       framing: [],
     })),
     shots: [

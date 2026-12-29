@@ -11,11 +11,14 @@ type ListedCamera = Pick<
 > & {
   readonly media_ids: readonly string[];
   readonly synced_media_ids: readonly string[];
+  /** Where a timecode suggests that files start. A window that shows another place is late. */
+  readonly proposed_starts: Readonly<Record<string, number>>;
 };
 
 function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
   return JSON.stringify(
-    rows
+    [...rows]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([id, camera]) => [
         id,
         camera.label,
@@ -23,8 +26,18 @@ function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
         camera.wide,
         camera.media_ids,
         camera.synced_media_ids,
-      ])
-      .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+        camera.proposed_starts,
+      ]),
+  );
+}
+
+function proposedStarts(
+  media: VideoCameraResponse["media"],
+): Record<string, number> {
+  return Object.fromEntries(
+    media.flatMap(({ media_id, proposed }) =>
+      proposed ? [[media_id, proposed.starts_at_sec]] : [],
+    ),
   );
 }
 
@@ -39,6 +52,7 @@ export function cameraListKey(cameras: readonly VideoCameraResponse[]): string {
         synced_media_ids: row.media
           .filter((media) => media.synced)
           .map((media) => media.media_id),
+        proposed_starts: proposedStarts(row.media),
       },
     ]),
   );

@@ -99,7 +99,7 @@ export type VideoIngestModel = {
     cameraId?: string | null,
     mediaId?: string | null,
   ) => Promise<void>;
-  /** Puts a file where its timecode says, for one with a place that nothing else confirms. */
+  /** Takes the place that its timecode suggests for a file. */
   readonly acceptPlace: (
     cameraId: string,
     media: VideoCameraMediaResponse,

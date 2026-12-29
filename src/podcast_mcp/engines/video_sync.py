@@ -31,8 +31,7 @@ _PHAT_REG_RATIO: float = 1e-4
 _CLAP_MATCH_TOL_SEC: float = 0.025
 _LEDGER_TIGHT_SPREAD_SEC: float = 0.002
 _LEDGER_BASE_CONFIDENCE: float = 10.0
-_TIMECODE_CONFIDENCE: float = 4.0
-_TIMECODE_ALONE_CONFIDENCE: float = 1.0
+_TIMECODE_CONFIDENCE: float = 1.0
 _SMPTE_RE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})\Z")
 
 SyncMethod = Literal["ledger", "audio", "clap", "timecode", "manual"]
@@ -220,13 +219,19 @@ def timecode_measurement(
     offset_sec: float,
     drift_ppm: float,
     *,
-    sure: bool,
+    confirmed: bool = False,
 ) -> CameraSyncMeasurement:
-    """A ``timecode`` measurement. One that is not *sure* is kept for a look and stays unsynced."""
+    """A ``timecode`` measurement. It stays unsynced until a person has *confirmed* it."""
     tgt = _target(media_id, lead_source_id, lip_offset_ms, SYNC_CONFIDENCE_GATE)
-    confidence = _TIMECODE_CONFIDENCE if sure else _TIMECODE_ALONE_CONFIDENCE
-    detail = "Its timecode fits." if sure else "Its timecode fits, and nothing else confirms it."
-    return _make(tgt, offset_sec, "timecode", confidence, detail, drift=drift_ppm)
+    return _make(
+        tgt,
+        offset_sec,
+        "timecode",
+        _TIMECODE_CONFIDENCE,
+        "By the camera's clock.",
+        drift=drift_ppm,
+        confirmed=confirmed,
+    )
 
 
 def sync_from_ledger(

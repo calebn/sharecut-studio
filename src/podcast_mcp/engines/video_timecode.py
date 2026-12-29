@@ -1,8 +1,8 @@
 """Where a camera file belongs by its timecode, from files that are in place already (#6033).
 
-Two timecodes can be compared only where one clock made both. Nothing in a file says so: a camera's
-clock can be off by a minute, or stand still between two recordings. So a place is sure only where
-files that are in place show that the clock is shared and runs on. Otherwise it is one to look at.
+Two timecodes can be compared only where one clock made both, and nothing in a file says so: a
+camera's clock can be off by a minute, or stand still between two recordings. So a place that is
+worked out here is only ever a proposal, for a person to take.
 """
 
 from __future__ import annotations
@@ -15,11 +15,8 @@ from fractions import Fraction
 from podcast_mcp.engines.video_sync import parse_smpte_timecode
 from podcast_mcp.util.coded_error import CodedValueError
 
-#: A file starts anywhere in a frame, so two that share a clock can be this many apart.
-_AGREE_FRAMES = 2.0
-#: Two cameras that one button started agree without a shared clock. So do two files without a
-#: pause between them on a clock that stands still in a pause.
-_APART_SEC = 1.0
+#: The files of one take follow each other, give or take the frames that are rounded.
+_OVERLAP_SEC = 0.5
 #: From a shorter file the speed of the clock is not known well enough to count on with it.
 _SPEED_FROM_SEC = 600.0
 _FULL_HOUR = re.compile(r"\d\d:00:00[:;]00\Z")
@@ -81,81 +78,59 @@ class Placed:
 @dataclass(frozen=True)
 class ClockedFile:
     camera_id: str
-    clock: FileClock
+    #: None for one whose timecode can't be read, or that has none.
+    clock: FileClock | None
+    #: Of the recording, with the pauses in it, for a file that is in place.
     length_sec: float
-    #: None for one that is not in place, or only by a timecode.
+    #: None for one that the show doesn't use yet.
     placed: Placed | None = None
 
 
+def place_by_clock(file: ClockedFile, others: Sequence[ClockedFile]) -> Placed | None:
+    """Where *file* starts by its clock and that of the file in place that is nearest in time.
+
+    One of its own camera, if there is any. None if no clock can be compared, or if the camera
+    would have two files at once there.
+    """
+    preset = {one.camera_id for one in (file, *others) if one.clock and one.clock.preset}
+    if file.clock is None or file.camera_id in preset:
+        return None
+    own = [one for one in others if one.camera_id == file.camera_id]
+    near = _nearest(file.clock, own) or _nearest(
+        file.clock, [one for one in others if one.camera_id not in preset]
+    )
+    if near is None:
+        return None
+    place = near.place_of(file.clock)
+    for one in own:
+        there = one.placed or (near.place_of(one.clock) if one.clock else None)
+        if there is not None and _overlap(place, file, there, one) > _OVERLAP_SEC:
+            return None
+    return place
+
+
 @dataclass(frozen=True)
-class ClockPlace(Placed):
-    #: Other files prove that the clock is shared. Without that the place is worth a look.
-    sure: bool
+class _Reference:
+    clock: FileClock
+    placed: Placed
+
+    def place_of(self, clock: FileClock) -> Placed:
+        speed = self.placed.speed
+        return Placed(self.placed.start_sec + clock.later_than(self.clock) * speed, speed)
 
 
-def place_by_clock(file: ClockedFile, others: Sequence[ClockedFile]) -> ClockPlace | None:
-    """Where *file* starts by its clock and the *others* of the show, or None if they don't tell.
-
-    Those of its own camera count alone, if some are in place. All that count have to agree.
-    """
-    preset = {one.camera_id for one in (file, *others) if one.clock.preset}
-    if file.camera_id in preset:
-        return None
-    fit = [
-        one for one in others if one.camera_id not in preset and one.clock.slow == file.clock.slow
+def _nearest(clock: FileClock, files: Sequence[ClockedFile]) -> _Reference | None:
+    found = [
+        _Reference(
+            one.clock,
+            one.placed if one.length_sec >= _SPEED_FROM_SEC else Placed(one.placed.start_sec, 1.0),
+        )
+        for one in files
+        if one.clock and one.placed and one.clock.slow == clock.slow
     ]
-    placed = [one for one in fit if one.placed is not None]
-    own = [one for one in placed if one.camera_id == file.camera_id]
-    count = own or placed
-    if not count:
-        return None
-    near = min(count, key=lambda one: abs(file.clock.later_than(one.clock)))
-    if not all(_agree(near, one) for one in count):
-        return None
-    sure = any(_share_a_clock(one, other) for one in count for other in placed) or (
-        len(own) > 1
-        and _runs_in_a_pause(own, [file, *(f for f in fit if f.camera_id == file.camera_id)])
-    )
-    return ClockPlace(_start_by(near, file.clock), _speed(near), sure)
+    return min(found, key=lambda one: abs(clock.later_than(one.clock)), default=None)
 
 
-def _speed(one: ClockedFile) -> float:
-    if one.placed is None or one.length_sec < _SPEED_FROM_SEC:
-        return 1.0
-    return one.placed.speed
-
-
-def _start_by(one: ClockedFile, clock: FileClock) -> float:
-    assert one.placed is not None
-    return one.placed.start_sec + clock.later_than(one.clock) * _speed(one)
-
-
-def _agree(one: ClockedFile, other: ClockedFile) -> bool:
-    assert other.placed is not None
-    off = abs(_start_by(one, other.clock) - other.placed.start_sec)
-    return off <= _AGREE_FRAMES * max(one.clock.frame_sec, other.clock.frame_sec)
-
-
-def _share_a_clock(one: ClockedFile, other: ClockedFile) -> bool:
-    """Whether two cameras that began at different moments agree."""
-    return (
-        one.camera_id != other.camera_id
-        and abs(other.clock.later_than(one.clock)) > _APART_SEC
-        and _agree(one, other)
-    )
-
-
-def _runs_in_a_pause(own: Sequence[ClockedFile], files: Sequence[ClockedFile]) -> bool:
-    """Whether the camera of *files* paused between two of its *own* that are in place.
-
-    They agree, so its clock went on meanwhile. One that stands still leaves no gap.
-    """
-    zero = own[0].clock
-    at = [one.clock.later_than(zero) for one in own]
-    end = min(at)
-    for start, length in sorted((one.clock.later_than(zero), one.length_sec) for one in files):
-        if min(at) <= start <= max(at):
-            if start - end > _APART_SEC:
-                return True
-            end = max(end, start + length)
-    return False
+def _overlap(here: Placed, file: ClockedFile, there: Placed, other: ClockedFile) -> float:
+    ends = here.start_sec + file.length_sec, there.start_sec + other.length_sec
+    return min(ends) - max(here.start_sec, there.start_sec)

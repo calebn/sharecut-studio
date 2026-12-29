@@ -449,8 +449,8 @@ to a few minutes, not a full read.
 
 The files are read before anything is saved, and all cameras that were found are saved in
 one undo step. Each file of a camera has its own place. A file whose sound does not match
-the recording, or can't be read, is put where [its timecode](#syncing-a-camera-by-its-timecode)
-says. Where that doesn't tell either, it keeps what it had, and a line names it: type a manual
+the recording, or can't be read, keeps what it had. [Its timecode](#syncing-a-camera-by-its-timecode)
+may suggest a place for it. Where that doesn't tell either, a line names it: type a manual
 offset, then press its **Sync** button. The same goes when less than a quarter of the
 windows that have sound on both sides match, since then the two may share only the show's
 music. A camera with several inputs can have its microphone on any of them: when the first
@@ -470,37 +470,46 @@ milliseconds early. **Lip-sync offset** corrects that.
 ### Syncing a camera by its timecode
 
 A camera without sound, or whose sound matches nothing, can carry a timecode: what the camera's
-clock read at the first picture. Whenever ShareCut listens to cameras, it compares the timecode of
-each file that the sound didn't place with those of the files that are in place by their sound, by
-hand or from the recording (`services/media/camera_timecode_sync.py`, `engines/video_timecode.py`),
-in the same undo step. A file that is in place by its sound or by hand is never moved by it.
+clock read at the first picture. Nothing in a file shows whether two clocks were set together, and
+no comparison of other cameras proves it. So a timecode never puts a camera in sync by itself. It
+suggests a place, and a person takes it with one press.
 
-A timecode says nothing of whose clock made it, so the other files have to show that:
+**The suggestion.** Whenever ShareCut listens to cameras, it compares the timecode of each file that the
+sound didn't place with the file in place that is nearest in time, one of its own camera if there
+is any (`services/media/camera_timecode_sync.py`, `engines/video_timecode.py`). In place is what the
+show uses: by sound, by hand, from the recording or by a timecode that someone took. Files with a suggestion are
+worked out anew at each sync, of one camera as of all: one that no longer holds goes, and the
+result names every file that has one now. It is saved with a confidence of 1, so the file stays
+Unsynced: the show, the automatic cuts and the exports don't use it. A file whose own sound was heard and
+matches nothing gets one too, and it may well be from another recording. None is made
 
-- **In place.** The file counts as in sync when a shared clock is proven. Either two other cameras
-  that started more than a second apart agree to within two frames, and so do all others that are
-  in place. Or files of its own camera are in place and agree with another camera, or with each
-  other over a pause between them, in which the clock went on.
-- **Worth a look.** With one other camera, or one other file of its own camera, nothing proves the
-  clock. The place is saved with a confidence of 1, so the file stays Unsynced: the show and the automatic
-  cuts don't use it. Its row says "By timecode, worth a look", and **Use this place** makes it a
-  place by hand. The command line shows the place in `podcast video camera list`, and
-  `sync --camera --offset` uses it.
-- **Nothing.** Clocks that disagree, a clock that stands still between two recordings, one that was
-  set to a full hour, one that counts at another speed (24 or 30 frames as a second at 23.976 or
-  29.97), and a place outside what the show plays.
+- for a clock that was set to a full hour, or that counts at another speed (24 or 30 frames as a
+  second at 23.976 or 29.97),
+- where the camera would have two of its files at once,
+- where the show plays nothing of the file.
 
-Files of its own camera count before those of others. The nearest file in time gives the place, over midnight if that is
-shorter, and from a file of ten minutes or more also how fast its clock runs. Two tracks with
-recordings of their own are compared where the show plays both. Above 30 frames a second a camera may count only
-every second frame. MOV and MP4 files say so. Where a file doesn't, and its first frame number
-fits both, its timecode is not used.
+**Use this place** in the file's row takes it (`POST /api/video/cameras/sync/timecode`), and
+`podcast video camera sync --camera C --file M --use-timecode` does the same. The request names the file,
+the recording and the start that was shown. The host works the place out anew under the project
+lock. If the file is in place by now or the clock says something else, nothing moves, and the row
+shows the new state. Otherwise the file counts as synced by timecode (`confirmed`), in one undo
+step. Assistants see the suggestion (`proposed`), and taking it is the host's to do. Then look at the lips or a clap in
+Monitor: a wrong clock shows there at once.
 
-A timecode counts whole frames, so the place can be off by a frame, and the clocks of two cameras by
-one more. It has no date: a file from another day at the same hour can seem to fit. It tells where a file
-starts, not a pause inside it. Two cameras on a shared clock don't prove that a third one was on
-it too, only that this recording had one. So look once at a camera that came in place this way.
-A camera that comes in before the others is placed with **Sync all cameras** once they are in.
+What a timecode can't tell:
+
+- Clocks can be set differently, by seconds or by an hour, and drift apart by up to a second over a day.
+- It counts whole frames, so the place can be off by a frame, and the clocks of two cameras by one more.
+- It has no date. A file from another day at the same hour can seem to fit. Over midnight, the
+  shorter way counts.
+- Some clocks count only while the camera records. Their place is wrong after a pause.
+- It tells where a file starts, not a pause inside it.
+
+The speed of the clock goes along from a reference of ten minutes or more. Two tracks with recordings of their own are
+compared where the show plays both. Above 30 frames a second a camera may count only every second
+frame. MOV and MP4 files say so. A file above 30 frames a second that doesn't state it is skipped, unless its
+first frame number fits only one of the two. A camera that comes in before the others gets its
+suggestion with **Sync all cameras** once they are in.
 
 ### Choosing camera files
 
@@ -1966,6 +1975,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | `video_ingest:video_cameras_sync_run` |
+| `POST` | `/api/video/cameras/sync/timecode` | `host_gate` | `video_ingest:video_cameras_sync_timecode` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |

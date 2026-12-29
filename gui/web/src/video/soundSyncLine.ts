@@ -9,24 +9,18 @@ const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** What came of listening to the cameras, and what is left for the host to do. */
 export function soundSyncLine(result: CameraSoundSyncResult): string {
-  const { synced, not_heard: notHeard, missing, changed } = result;
-  const { by_timecode: byTimecode, to_check: toCheck } = result;
+  const { synced, proposed, not_heard: notHeard, missing, changed } = result;
   const lines: string[] = [];
   if (synced.length > 0) {
     lines.push(
       `${names.format(synced)} ${synced.length === 1 ? "is" : "are"} in sync.`,
     );
   }
-  if (byTimecode.length > 0) {
+  if (proposed.length > 0) {
     lines.push(
-      byTimecode.length === 1
-        ? `${byTimecode[0]} is in place by its timecode, to about a frame. Check it once in Monitor.`
-        : `${names.format(byTimecode)} are in place by their timecodes, to about a frame. Check them once in Monitor.`,
-    );
-  }
-  if (toCheck.length > 0) {
-    lines.push(
-      `ShareCut found a place for ${names.format(toCheck)} by timecode, but nothing else confirms it. Press Use this place, then check the picture in Monitor.`,
+      proposed.length === 1
+        ? `The sound doesn't tell where ${proposed[0]} goes, but the camera's clock suggests a place. Press Use this place, then check the lips or a clap in Monitor.`
+        : `The sound doesn't tell where ${names.format(proposed)} go, but the cameras' clocks suggest a place for each. Press each one's own Use this place, then check the lips or a clap in Monitor.`,
     );
   }
   if (notHeard.length > 0) {
@@ -53,8 +47,7 @@ export function soundSyncLine(result: CameraSoundSyncResult): string {
 function saysOfSound(result: CameraSoundSyncResult): boolean {
   return [
     result.synced,
-    result.by_timecode,
-    result.to_check,
+    result.proposed,
     result.not_heard,
     result.missing,
     result.changed,

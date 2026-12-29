@@ -206,8 +206,9 @@ for _mod, _syms in (
     ),
     (
         "camera_sync",
-        "SyncCameraResult SyncEvidence camera_syncs place_camera",
+        "SyncCameraResult SyncEvidence camera_syncs place_camera proposed_starts",
     ),
+    ("camera_timecode_sync", "use_timecode_place"),
     ("camera_remove", "remove_camera"),
     ("video_sound_file", "add_video_sound prepare_new_track"),
     ("camera_use_changed", "check_changed_file use_changed_file"),

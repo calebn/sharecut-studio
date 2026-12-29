@@ -1,4 +1,4 @@
-"""A camera without sound goes in place by its timecode, next to cameras that have some (#6033)."""
+"""A camera without sound gets a place proposed by its timecode, for a person to take (#6033)."""
 
 from __future__ import annotations
 
@@ -6,24 +6,35 @@ import json
 import subprocess
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 from tests.test_camera_cli import _cli
-from tests.test_camera_sound_sync import FFMPEG, _file_second_at, _import, _wav
+from tests.test_camera_sound_sync import FFMPEG, NOTHING_ELSE, _file_second_at, _import, _wav
 from tests.test_camera_sound_sync import ws as ws  # the fixture
 from tests.test_video_ingest_routes import _make_client
-from tests.test_video_sound_sync import heard, lead_part
+from tests.test_video_sound_sync import RATE, heard, lead_part
 from tests.test_video_timecode import NOON, NTSC, label
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app
 from podcast_mcp.engines.camera_frame import camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.video_sync import timecode_measurement
 from podcast_mcp.models import Clip, SourceRecording, Track
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import program_view
 from podcast_mcp.services.document_sync import submit_system_mutation
-from podcast_mcp.services.media import import_camera, list_cameras, sync_cameras_from_sound
-from podcast_mcp.services.media.camera_sync import SyncEvidence, place_camera, sync_camera_to_track
+from podcast_mcp.services.media import (
+    CameraFileRow,
+    import_camera,
+    list_cameras,
+    place_camera,
+    remove_camera,
+    sync_cameras_from_sound,
+    use_timecode_place,
+)
 
 
 def _clip(
@@ -75,31 +86,73 @@ def _two_cameras(ws: ProjectWorkspace, folder: Path, zero: float = NOON) -> None
         _in_place(ws, _clip(folder, name, start, zero=zero), name, start)
 
 
-def _label(ws: ProjectWorkspace, camera_id: str) -> tuple[str, float]:
-    camera = next(
-        c for c in ProjectWorkspace.open(ws.path).project.timeline.cameras if c.id == camera_id
+def _refused(ws: ProjectWorkspace, *args: str) -> str:
+    done = CliRunner().invoke(app, ["video", "camera", *args, "--project", str(ws.path)])
+    assert done.exit_code != 0, done.output
+    return " ".join(done.output.replace("│", " ").split())
+
+
+def _row(ws: ProjectWorkspace, camera_id: str, file: int = 0) -> CameraFileRow:
+    project = ProjectWorkspace.open(ws.path).project
+    cameras = list_cameras(project, ws.path.parent)
+    return next(row for row in cameras if row.camera_id == camera_id).files[file]
+
+
+def _use(ws: ProjectWorkspace, camera_id: str, seen: CameraFileRow | None = None) -> None:
+    seen = seen or _row(ws, camera_id)
+    assert seen.lead_source_id is not None and seen.starts_at_sec is not None
+    use_timecode_place(
+        ProjectWorkspace.open(ws.path),
+        camera_id=camera_id,
+        media_id=seen.media_id,
+        lead_source_id=seen.lead_source_id,
+        starts_at_sec=seen.starts_at_sec,
     )
-    row = camera.media[0].sync[0]
-    return row.method, row.confidence
 
 
-def test_a_silent_camera_lands_beside_two_that_have_sound(
+def _undo(ws: ProjectWorkspace) -> None:
+    now = ProjectWorkspace.open(ws.path)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        now.undo()
+
+
+def _steps(ws: ProjectWorkspace) -> int:
+    return len(ProjectWorkspace.open(ws.path).project.history.entries)
+
+
+def _data(ws: ProjectWorkspace) -> dict[str, Any]:
+    return ProjectWorkspace.open(ws.path).project.model_dump()
+
+
+def test_a_silent_camera_waits_for_a_person_and_lands_beside_two_that_have_sound(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:
-    """All of them come in, and one Sync puts them in place in one undo step."""
-    sound_from = {"Ann": 12.3, "Bob": 40.7}
-    for name, start in sound_from.items():
+    """One Sync finds all of them, and the show uses the silent one only after a press."""
+    for name, start in {"Ann": 12.3, "Bob": 40.7}.items():
         _import(ws, _clip(tmp_path, name, start, seconds=50.0, sound=True), name)
     silent = _import(ws, _clip(tmp_path, "Wide", 63.26), "Wide")
     done = sync_cameras_from_sound(ws.path)
-    assert (done.synced, done.by_timecode) == (("Ann", "Bob"), ("Wide",))
-    assert (done.not_heard, done.to_check, done.changed) == ((), (), ())
-    assert _label(ws, silent) == ("timecode", 4.0)
+    assert done.to_dict() == {**NOTHING_ELSE, "synced": ["Ann", "Bob"], "proposed": ["Wide"]}
+    project = ProjectWorkspace.open(ws.path).project
+    assert silent not in SessionTimeline(project).eligible_cameras(70.0)
+    seen = _row(ws, silent)
+    assert (seen.synced, seen.proposed, seen.sync_method) == (False, True, "timecode")
+    assert seen.starts_at_sec == pytest.approx(63.26, abs=0.045)
+
+    _use(ws, silent)
+    row = _row(ws, silent)
+    assert (row.synced, row.proposed, row.sync_method) == (True, False, "timecode")
     assert _file_second_at(ws, silent, 70.0) == pytest.approx(70.0 - 63.26, abs=0.045)
-    ws = ProjectWorkspace.open(ws.path)
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert all(not camera_syncs(ws.project, c) for c in ws.project.timeline.cameras)
+    # What a person took stays, whatever is listened to again.
+    assert sync_cameras_from_sound(ws.path, camera_id=silent, remeasure=True).proposed == ()
+    assert _row(ws, silent) == row
+
+    _undo(ws)
+    assert _row(ws, silent) == seen
+    _undo(ws)
+    project = ProjectWorkspace.open(ws.path).project
+    assert all(not camera_syncs(project, c) for c in project.timeline.cameras)
+    assert not _row(ws, silent).proposed
 
 
 @pytest.mark.parametrize(
@@ -129,89 +182,147 @@ def test_it_lands_within_a_frame_at_each_rate(
     for name, start in (("Ann", 10.0), ("Bob", 31.0)):
         _in_place(ws, clip(name, start), name, start)
     silent = _import(ws, clip("Wide", 63.26), "Wide")
-    assert sync_cameras_from_sound(ws.path).by_timecode == ("Wide",)
+    assert sync_cameras_from_sound(ws.path).proposed == ("Wide",)
+    _use(ws, silent)
     frame = float(1 / (counts or fps))
     assert _file_second_at(ws, silent, 70.0) == pytest.approx(70.0 - 63.26, abs=frame + 0.004)
 
 
-def test_one_other_camera_gives_a_place_to_check(
+def test_the_app_shows_the_place_and_takes_the_one_it_showed(
     ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The show doesn't use it before someone says so."""
-    _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 10.0)
+    ann = _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 15.0)
     silent = _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
-    done = sync_cameras_from_sound(ws.path)
-    assert (done.to_check, done.by_timecode, done.not_heard) == (("Wide",), (), ())
-    project = ProjectWorkspace.open(ws.path).project
-    assert SessionTimeline(project).eligible_cameras(70.0) == []
-    row = list_cameras(project, ws.path.parent)[1].files[0]
-    assert (row.synced, row.to_check, row.sync_method) == (False, True, "timecode")
-    assert row.starts_at_sec == pytest.approx(63.24, abs=0.04)
-
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     client, _ = _make_client(served_project=ws.path)
-    ann, wide = client.get("/api/video/cameras").json()["cameras"]
-    assert ann["media"][0]["start_to_check_sec"] is None
-    assert wide["media"][0]["start_to_check_sec"] == pytest.approx(row.starts_at_sec)
 
-    assert "Wide.mov  present  not in sync, may start at 63.240s by its timecode" in _cli(
-        ws, "list"
+    def shown() -> dict[str, Any]:
+        rows = client.get("/api/video/cameras").json()["cameras"]
+        assert rows[0]["media"][0]["proposed"] is None
+        media = next(row for row in rows if row["camera_id"] == silent)["media"][0]
+        view = program_view(ProjectWorkspace.open(ws.path).project).cameras
+        starts = next(row for row in view if row.id == silent).proposed_starts
+        place = media["proposed"]
+        assert starts == ({media["media_id"]: place["starts_at_sec"]} if place else {})
+        return media
+
+    def press(place: dict[str, Any]) -> tuple[int, str]:
+        body = {"camera_id": silent, "media_id": f"{silent}_m1", **place}
+        res = client.post("/api/video/cameras/sync/timecode", json=body)
+        return res.status_code, res.json().get("detail", "")
+
+    assert shown()["proposed"] is None
+    sync_cameras_from_sound(ws.path)
+    first = shown()["proposed"]
+    assert first == {"lead_source_id": "lead", "starts_at_sec": pytest.approx(68.24, abs=0.001)}
+
+    # Ann is put right, so the place in the row is 5 s late. The press shows the new one.
+    place_camera(ProjectWorkspace.open(ws.path), camera_id=ann, offset_sec=10.0)
+    assert shown()["proposed"] == first
+    moved = "The camera's clock gives Wide another place now, so nothing was moved. "
+    assert press(first) == (400, f"{moved}Look at the new place before you use it.")
+    second = shown()["proposed"]
+    assert second["starts_at_sec"] == pytest.approx(63.24, abs=0.001)
+    steps = _steps(ws)
+    assert press(first)[0] == 400  # a window that still shows the old one
+    assert press({**second, "lead_source_id": "other"})[0] == 400
+    assert (shown()["proposed"], _steps(ws)) == (second, steps)
+
+    assert press(second) == (200, "")
+    media = shown()
+    assert (media["synced"], media["proposed"]) == (True, None)
+    assert [row["method"] for row in media["sync"] if row["synced"]] == ["timecode"]
+    before = _data(ws)
+    assert press(second) == (400, "Wide is in sync by now, so nothing was moved.")
+    assert _data(ws) == before
+
+    # Without a file in place, no clock tells anything.
+    _undo(ws)
+    remove_camera(ProjectWorkspace.open(ws.path), camera_id=ann)
+    assert press(second) == (
+        400,
+        "The camera's clock gives Wide no place now, so nothing was moved. Set its offset by hand.",
     )
-    _cli(ws, "sync", "--camera", silent, "--offset", "63.24")
-    assert _label(ws, silent)[0] == "manual"
-    assert _file_second_at(ws, silent, 70.0) == pytest.approx(6.76, abs=0.045)
-    assert "by its timecode" not in _cli(ws, "list")
+    assert not _row(ws, silent).proposed
+
+
+def test_every_sync_works_the_proposals_out_anew(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    ann = _in_place(ws, _clip(tmp_path, "Ann", 10.0, sound=True, seconds=50.0), "Ann", 15.0)
+    silent = _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
+    sync_cameras_from_sound(ws.path)
+    assert _row(ws, silent).starts_at_sec == pytest.approx(68.24, abs=0.001)
+    # Ann alone is listened to, and it was typed 5 s off.
+    done = sync_cameras_from_sound(ws.path, camera_id=ann, remeasure=True)
+    assert (done.synced, done.proposed, done.not_heard) == (("Ann",), ("Wide",), ())
+    assert _row(ws, silent).starts_at_sec == pytest.approx(63.24, abs=0.01)
+    before = _data(ws)
+    assert sync_cameras_from_sound(ws.path).proposed == ("Wide",)
+    assert _data(ws) == before  # nothing new is no undo step
+
+    # Ann goes, and the clock of the camera that comes was set to a full hour.
+    remove_camera(ProjectWorkspace.open(ws.path), camera_id=ann)
+    preset = _clip(tmp_path, "Bob", 40.0, sound=True, seconds=50.0, timecode="01:00:00:00")
+    other = _import(ws, preset, "Bob")
+    done = sync_cameras_from_sound(ws.path, camera_id=other)
+    assert (done.synced, done.proposed, done.not_heard) == (("Bob",), (), ("Wide",))
+    assert not _row(ws, silent).proposed
 
 
 def test_what_the_command_line_says(ws: ProjectWorkspace, tmp_path: Path) -> None:
     _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 10.0)
-    _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
-    said = "May fit by timecode, see list, then set --offset to use it: Wide"
-    assert said in _cli(ws, "sync")
-    _in_place(ws, _clip(tmp_path, "Bob", 31.0), "Bob", 31.0)
-    assert "In place by timecode, to about a frame: Wide" in _cli(ws, "sync")
-    late = _clip(tmp_path, "Late", 80.0)
-    said = _cli(ws, "import", str(late), "--track", "host", "--label", "Late", "--json")
-    assert json.loads(said)["sound"]["by_timecode"] == ["Late"]
-
-
-def test_an_import_puts_it_in_place_by_itself(ws: ProjectWorkspace, tmp_path: Path) -> None:
-    _two_cameras(ws, tmp_path)
-    paths = [_clip(tmp_path, "one", 50.0), _clip(tmp_path, "two", 90.0)]
-    done = import_camera(
-        ws.path, source_paths=paths, follows_track_id="host", label="Wide", storage_mode="reference"
+    silent = _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
+    use = ("sync", "--camera", silent, "--use-timecode")
+    assert "list shows no place by timecode for Wide.mov" in _refused(ws, *use)
+    said = (
+        "Not in place yet, but the camera's clock suggests where. See list, then use it with "
+        "sync --camera and --use-timecode, and check the lips or a clap in Monitor: Wide"
     )
-    assert done.sound is not None
-    assert done.sound.by_timecode == ("one.mov of Wide", "two.mov of Wide")
+    assert said in _cli(ws, "sync")
+    assert "Wide.mov  present  not in sync, may start at 63.240s by its timecode" in _cli(
+        ws, "list"
+    )
+    assert "give --camera" in _refused(ws, "sync", "--use-timecode")
+    assert "without other options" in _refused(ws, *use, "--offset", "3")
+    assert _cli(ws, *use).strip() == (
+        f"{silent} {silent}_m1 at 63.240s by its timecode. Check the lips or a clap in Monitor."
+    )
+    assert "Wide.mov  present  in sync at 63.240s (timecode)" in _cli(ws, "list")
+    paths = [str(_clip(tmp_path, name, at)) for name, at in (("one", 30.0), ("two", 85.0))]
+    said = _cli(ws, "import", *paths, "--track", "host", "--label", "Late", "--json")
+    assert json.loads(said)["sound"]["proposed"] == ["one.mov of Late", "two.mov of Late"]
+    late = json.loads(said)["camera_id"]
+    assert "for one file" in _refused(ws, "sync", "--camera", late, "--use-timecode")
 
 
-def test_clocks_that_disagree_place_nothing(ws: ProjectWorkspace, tmp_path: Path) -> None:
-    _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 10.0)
-    _in_place(ws, _clip(tmp_path, "Bob", 31.0, zero=NOON + 0.4), "Bob", 31.0)
-    silent = _import(ws, _clip(tmp_path, "Wide", 63.0), "Wide")
-    before = ProjectWorkspace.open(ws.path).project.model_dump()
-    assert sync_cameras_from_sound(ws.path).not_heard == ("Wide",)
-    assert ProjectWorkspace.open(ws.path).project.model_dump() == before
-    assert _label(ws, silent)[0] != "timecode"
-
-
-def test_a_clock_that_counts_only_while_recording_places_nothing(
+def test_a_camera_with_another_sound_gets_no_more_than_a_proposal(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:
+    """Such as a file of last week, at the same hour."""
     _two_cameras(ws, tmp_path)
-    for n, code in enumerate(("00:00:00:00", "00:00:20:00")):
-        _import(ws, _clip(tmp_path, f"wide{n}", None, timecode=code), f"Wide {n}")
-    # Nor does one of a camera that is in place twice, with a pause that its clock doesn't have.
-    paths = [
-        _clip(tmp_path, f"part{n}", None, timecode=f"00:12:{at}:05")
-        for n, at in enumerate(("10", "30", "50"))
-    ]
-    own = _import(ws, paths, "Own")
-    for media, start in (("m1", 20.0), ("m2", 70.0)):
-        now = ProjectWorkspace.open(ws.path)
-        place_camera(now, camera_id=own, media_id=f"{own}_{media}", offset_sec=start)
+    noise = np.random.default_rng(3).normal(size=20 * RATE) * 0.1
+    sound = _wav(tmp_path / "other.wav", noise)
+    clip, path = _clip(tmp_path, "tmp", 63.24), tmp_path / "Wide.mov"
+    streams = ["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le"]
+    code = ["-timecode", label(NOON + 63.24, Fraction(25))]
+    argv = [FFMPEG, "-v", "error", "-y", "-i", clip, "-i", sound, *streams, *code, path]
+    subprocess.run(argv, check=True)
+    other = _import(ws, path, "Wide")
+    assert sync_cameras_from_sound(ws.path).proposed == ("Wide",)
+    assert (_row(ws, other).synced, _row(ws, other).proposed) == (False, True)
+
+
+def test_two_files_of_one_camera_at_once_get_no_place(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    """The second one was made after a pause that the camera's clock doesn't have."""
+    _two_cameras(ws, tmp_path)
+    _import(ws, [_clip(tmp_path, "one", 40.0), _clip(tmp_path, "two", 45.0)], "Wide")
     done = sync_cameras_from_sound(ws.path)
-    assert done.not_heard == ("Wide 0", "Wide 1", "part2.mov of Own")
+    assert (done.proposed, done.not_heard) == ((), ("one.mov of Wide", "two.mov of Wide"))
+
+
+def test_a_clock_set_to_a_full_hour_proposes_nothing(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    _two_cameras(ws, tmp_path)
+    _import(ws, _clip(tmp_path, "Wide", None, timecode="12:00:00:00"), "Wide")
+    assert sync_cameras_from_sound(ws.path).not_heard == ("Wide",)
 
 
 def test_a_file_from_outside_the_show_gets_no_place(ws: ProjectWorkspace, tmp_path: Path) -> None:
@@ -224,17 +335,8 @@ def test_a_place_by_hand_or_by_sound_stays(ws: ProjectWorkspace, tmp_path: Path)
     _two_cameras(ws, tmp_path)
     typed = _in_place(ws, _clip(tmp_path, "Wide", 63.0), "Wide", 70.0)
     done = sync_cameras_from_sound(ws.path, camera_id=typed, remeasure=True)
-    assert (done.by_timecode, done.to_check, done.not_heard) == ((), (), ("Wide",))
-    assert _label(ws, typed)[0] == "manual"
-
-
-def test_a_place_by_timecode_proves_no_other(ws: ProjectWorkspace, tmp_path: Path) -> None:
-    """Two silent cameras beside one that has a place: neither of them confirms the other."""
-    _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 10.0)
-    for name, start in (("Wide", 50.0), ("Close", 70.0)):
-        _import(ws, _clip(tmp_path, name, start), name)
-    for _ in range(2):
-        assert sync_cameras_from_sound(ws.path).to_check == ("Wide", "Close")
+    assert (done.proposed, done.not_heard) == ((), ("Wide",))
+    assert _row(ws, typed).sync_method == "manual"
 
 
 def test_a_camera_that_follows_another_recording_counts(
@@ -271,7 +373,6 @@ def test_a_camera_that_follows_another_recording_counts(
     submit_system_mutation(
         ws, "add guest", add_guest, mode="mutate", client_id="system:test", projection="full"
     )
-    _in_place(ws, _clip(tmp_path, "Ann", 10.0), "Ann", 10.0)
     bob = import_camera(
         ws.path,
         source_paths=[_clip(tmp_path, "Bob", 31.0)],
@@ -281,7 +382,8 @@ def test_a_camera_that_follows_another_recording_counts(
     )
     assert bob.camera.lead_source_id == "guest"
     silent = _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
-    assert sync_cameras_from_sound(ws.path).by_timecode == ("Wide",)
+    assert sync_cameras_from_sound(ws.path).proposed == ("Wide",)
+    _use(ws, silent)
     # 70 s into the host's recording is 60 s into the show, after the cut.
     assert _file_second_at(ws, silent, 60.0) == pytest.approx(6.76, abs=0.045)
 
@@ -295,18 +397,3 @@ def test_a_rate_that_the_file_does_not_say_is_not_guessed(
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", clip, "-c", "copy", mkv], check=True)
     _import(ws, mkv, "Wide")
     assert sync_cameras_from_sound(ws.path).not_heard == ("Wide",)
-
-
-def test_using_the_place_keeps_the_speed_of_the_clock(ws: ProjectWorkspace, tmp_path: Path) -> None:
-    camera = _import(ws, _clip(tmp_path, "Wide", 30.0), "Wide")
-    found = timecode_measurement(f"{camera}_m1", "lead", 0.0, 30.0, 40.0, sure=False)
-    evidence = SyncEvidence(timecode=found)
-    now = ProjectWorkspace.open(ws.path)
-    sync_camera_to_track(now, camera_id=camera, media_id=f"{camera}_m1", evidence=evidence)
-    project = ProjectWorkspace.open(ws.path).project
-    row = list_cameras(project, ws.path.parent)[0].files[0]
-    assert row.to_check and row.starts_at_sec is not None
-    place_camera(ProjectWorkspace.open(ws.path), camera_id=camera, offset_sec=row.starts_at_sec)
-    saved = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].media[0].sync[0]
-    assert (saved.method, saved.usable) == ("manual", True)
-    assert saved.drift_ppm == pytest.approx(-40.0, abs=0.01)

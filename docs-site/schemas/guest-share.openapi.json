@@ -14673,6 +14673,13 @@
             "title": "Media Ids",
             "type": "array"
           },
+          "proposed_starts": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Proposed Starts",
+            "type": "object"
+          },
           "synced": {
             "title": "Synced",
             "type": "boolean"
@@ -14697,6 +14704,7 @@
           "synced",
           "media_ids",
           "synced_media_ids",
+          "proposed_starts",
           "framing"
         ],
         "title": "ProgramCameraView",

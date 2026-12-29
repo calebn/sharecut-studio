@@ -502,6 +502,13 @@ export {
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
 export type {
+  SyncVideoCamerasOptions,
+  TakeProposedPlaceOptions,
+  VideoCameraSyncItemResponse,
+  VideoCameraSyncResponse,
+} from "./api/videoCameraPlace";
+export { syncVideoCameras, takeProposedPlace } from "./api/videoCameraPlace";
+export type {
   ExportVideoHandoffOptions,
   FetchVideoExportReadinessOptions,
   RenderVideoExportOptions,
@@ -539,10 +546,7 @@ export type {
   StartVideoImportOptions,
   StartVideoRelinkOptions,
   StartVideoSyncOptions,
-  SyncVideoCamerasOptions,
   VideoCameraPreflightResponse,
-  VideoCameraSyncItemResponse,
-  VideoCameraSyncResponse,
   VideoChapterGroupResponse,
   VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
@@ -568,7 +572,6 @@ export {
   startVideoImport,
   startVideoRelink,
   startVideoSync,
-  syncVideoCameras,
 } from "./api/videoIngest";
 export type {
   ShowPictureRow,

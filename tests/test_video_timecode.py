@@ -8,7 +8,6 @@ import pytest
 
 from podcast_mcp.engines.video_timecode import (
     ClockedFile,
-    ClockPlace,
     Placed,
     clock_rate,
     file_clock,
@@ -52,7 +51,7 @@ def _file(
     return ClockedFile(camera, clock, length, placed)
 
 
-def _place(silent: ClockedFile, *others: ClockedFile) -> ClockPlace | None:
+def _place(silent: ClockedFile, *others: ClockedFile) -> Placed | None:
     return place_by_clock(silent, others)
 
 
@@ -70,7 +69,7 @@ def _place(silent: ClockedFile, *others: ClockedFile) -> ClockPlace | None:
 )
 @pytest.mark.parametrize("zero", [NOON, 86400.0 - 25.0], ids=["noon", "midnight"])
 def test_a_silent_file_lands_within_a_frame(rate: Fraction, drop: bool, zero: float) -> None:
-    """Two cameras in place agree, and a third starts 41.3 s and an hour into the recording."""
+    """Beside two cameras in place, one starts 41.3 s and an hour into the recording."""
     day = 86400.0 if drop or rate.denominator == 1 else 86486.4
     zero += day - 86400.0 if zero > NOON else 0.0
 
@@ -81,7 +80,7 @@ def test_a_silent_file_lands_within_a_frame(rate: Fraction, drop: bool, zero: fl
     others = [at("a", 2.0), at("b", 17.6)]
     for start in (41.3, 3600.0):
         place = _place(at("c", start, placed=False), *others)
-        assert place is not None and place.sure
+        assert place is not None
         assert place.start_sec == pytest.approx(start, abs=float(1 / rate) + 0.004)
 
 
@@ -109,59 +108,34 @@ def test_a_rate_that_cannot_be_told_is_not_guessed() -> None:
     assert file_clock("morning", Fraction(25)) is None
 
 
-def test_one_other_camera_gives_a_place_to_look_at() -> None:
-    place = _place(_file("c", NOON + 40.0), _file("a", NOON + 10.0, 10.0))
-    assert place is not None and not place.sure
-    assert place.start_sec == pytest.approx(40.0)
-    # Several files of it prove that its clock runs on, and nothing of this camera.
-    more = [_file("a", NOON + 10.0, 10.0), _file("a", NOON + 300.0, 300.0)]
-    place = _place(_file("c", NOON + 40.0), *more)
-    assert place is not None and not place.sure
-
-
-def test_two_cameras_that_one_button_started_prove_nothing() -> None:
-    pair = [_file("a", 600.0, 10.0), _file("b", 600.04, 10.0)]
-    place = _place(_file("c", 640.0), *pair)
-    assert place is not None and not place.sure
-
-
-def test_clocks_that_disagree_place_nothing() -> None:
-    silent = _file("c", NOON + 40.0)
-    assert _place(silent, _file("a", NOON + 10.0, 10.0), _file("b", NOON + 20.0, 20.2)) is None
-    # The two that agree say nothing of a clock that someone else set.
-    agree = [_file("a", NOON + 10.0, 10.0), _file("b", NOON + 25.0, 25.0)]
-    assert _place(silent, *agree, _file("d", NOON + 90.0, 60.0)) is None
+def test_the_file_in_place_that_is_nearest_in_time_tells() -> None:
+    """Clocks drift apart, and this one was 0.2 s further off by the end of the day."""
+    others = [_file("a", NOON + 10.0, 10.0), _file("b", NOON + 9000.0, 9000.2)]
+    place = _place(_file("c", NOON + 8000.0), *others)
+    assert place is not None and place.start_sec == pytest.approx(8000.2)
+    place = _place(_file("c", NOON + 100.0), *others)
+    assert place is not None and place.start_sec == pytest.approx(100.0)
 
 
 def test_its_own_camera_counts_more_than_the_others() -> None:
-    own = _file("c", 500.0, 20.0)
     others = [_file("a", NOON + 10.0, 10.0), _file("b", NOON + 25.0, 25.0)]
-    place = _place(_file("c", 700.0), own, *others)
-    assert place is not None and not place.sure
-    assert place.start_sec == pytest.approx(220.0)
-    agrees = _place(_file("c", NOON + 700.0), _file("c", NOON + 500.0, 500.0), *others)
-    assert agrees is not None and agrees.sure
+    place = _place(_file("c", 700.0), _file("c", 500.0, 20.0), *others)
+    assert place is not None and place.start_sec == pytest.approx(220.0)
 
 
-def test_a_pause_that_the_clock_went_on_in_proves_it() -> None:
-    first, later = _file("c", 1000.0, 0.0), _file("c", 1300.0, 300.0)
-    place = _place(_file("c", 1600.0), first, later)
-    assert place is not None and place.sure
-
-
-def test_parts_of_one_take_do_not_prove_that_the_clock_runs_in_a_pause() -> None:
-    """The one between them is not in place. It is what fills the time, and no pause."""
-    parts = [_file("c", 1000.0, 0.0), _file("c", 1060.0), _file("c", 1120.0, 120.0)]
-    place = _place(_file("c", 1180.0), *parts)
-    assert place is not None and not place.sure
-
-
-def test_a_clock_that_counts_only_while_recording_places_nothing() -> None:
-    # Its second file started 100 s after the first one ended, and the clock says at once.
-    own = [_file("c", 1000.0, 0.0), _file("c", 1060.0, 160.0)]
-    assert _place(_file("c", 1120.0), *own) is None
-    # It says nothing of another camera either.
-    assert _place(_file("d", 1010.0), *own) is None
+def test_two_files_of_a_camera_are_never_at_once() -> None:
+    sound = _file("a", NOON + 10.0, 10.0)
+    # The one that is in place is there already.
+    own = _file("c", NOON + 100.0, 100.0)
+    assert _place(_file("c", NOON + 130.0), own, sound) is None
+    # So is one without a timecode, which the clocks can't tell of.
+    assert _place(_file("c", NOON + 130.0), ClockedFile("c", None, 60.0, own.placed), sound) is None
+    # Two of the same clock time can't both be right, and nobody knows which one is.
+    assert _place(_file("c", NOON + 130.0), _file("c", NOON + 130.0), sound) is None
+    # One right after the other is how a camera splits a take.
+    place = _place(_file("c", NOON + 160.0), own, _file("c", NOON + 220.0), sound)
+    assert place is not None and place.start_sec == pytest.approx(160.0)
+    assert _place(_file("c", NOON + 130.0), _file("d", NOON + 130.0), sound) is not None
 
 
 def test_a_clock_set_to_a_full_hour_tells_nothing() -> None:
@@ -176,6 +150,7 @@ def test_clocks_that_count_at_another_speed_are_not_compared() -> None:
     film = Fraction(24) * NTSC
     others = [_file("a", NOON + 10.0, 10.0), _file("b", NOON + 25.0, 25.0)]
     assert _place(_file("c", NOON + 40.0, rate=film), *others) is None
+    assert _place(ClockedFile("c", None, 60.0), *others) is None
 
 
 def test_the_speed_of_a_long_file_goes_along() -> None:

@@ -6,6 +6,7 @@ import {
   videoFolderDiscoveryResult,
   videoImportPlan,
 } from "../test/videoIngestFixtures";
+import { syncVideoCameras, takeProposedPlace } from "./videoCameraPlace";
 import {
   discoverVideoCameraFolder,
   parseCameraImport,
@@ -20,7 +21,6 @@ import {
   startVideoImport,
   startVideoRelink,
   startVideoSync,
-  syncVideoCameras,
 } from "./videoIngest";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -272,6 +272,30 @@ describe("videoIngest API adapter", () => {
     ).rejects.toThrow(/unreadable/);
   });
 
+  it("takes a suggested place just as the row showed it", async () => {
+    const expected = videoCameraSyncResult();
+    const spy = reply(expected);
+    await expect(
+      takeProposedPlace({
+        projectPath: PROJECT_PATH,
+        cameraId: "cam-a",
+        mediaId: "cam-a_m1",
+        place: { lead_source_id: "mic-1", starts_at_sec: 63.24 },
+      }),
+    ).resolves.toEqual(expected);
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(
+      `/api/video/cameras/sync/timecode?${PATH_QUERY}`,
+    );
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      camera_id: "cam-a",
+      media_id: "cam-a_m1",
+      lead_source_id: "mic-1",
+      starts_at_sec: 63.24,
+    });
+  });
+
   it("starts the job that listens to the cameras and reads what it found", async () => {
     const spy = reply({
       job_id: "s1",
@@ -294,8 +318,7 @@ describe("videoIngest API adapter", () => {
       not_heard: [],
       missing: ["Guest"],
       changed: [],
-      by_timecode: [],
-      to_check: [],
+      proposed: [],
     };
     expect(parseCameraSoundSync(found)).toEqual(found);
     expect(() => parseCameraSoundSync({ synced: ["Wide"] })).toThrow(
@@ -375,8 +398,7 @@ describe("videoIngest API adapter", () => {
       not_heard: [],
       missing: [],
       changed: [],
-      by_timecode: [],
-      to_check: [],
+      proposed: [],
       sync_failed: false,
     };
     expect(parseCamerasImport(result)).toEqual(result);

@@ -31,6 +31,7 @@ from podcast_mcp.services.media import (
     remove_camera,
     sync_cameras_from_sound,
     use_changed_file,
+    use_timecode_place,
 )
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.text import plain_name
@@ -86,8 +87,8 @@ def _full(paths: list[Path]) -> list[Path]:
 def _heard_lines(heard: Mapping[str, Any]) -> list[str]:
     said = {
         "synced": "In sync",
-        "by_timecode": "In place by timecode, to about a frame",
-        "to_check": "May fit by timecode, see list, then set --offset to use it",
+        "proposed": "Not in place yet, but the camera's clock suggests where. See list, then use it "
+        "with sync --camera and --use-timecode, and check the lips or a clap in Monitor",
         "not_heard": "Sound does not match, set --offset",
         "missing": "Its file, or the recording it follows, is not on this computer",
         "changed": "Changed while it was listened to, so left as it is now",
@@ -99,7 +100,7 @@ def _file_line(row: CameraFileRow) -> str:
     if row.synced:
         at = f" at {row.starts_at_sec:.3f}s" if row.starts_at_sec is not None else ""
         sync = f"in sync{at} ({row.sync_method})"
-    elif row.to_check:
+    elif row.proposed:
         sync = f"not in sync, may start at {row.starts_at_sec:.3f}s by its timecode"
     else:
         sync = "not in sync"
@@ -321,18 +322,30 @@ def camera_sync_cmd(
     again: bool = typer.Option(
         False, "--again", help="Also measure files that are in sync, as --camera does"
     ),
+    timecode: bool = typer.Option(
+        False,
+        "--use-timecode",
+        help="Start the file where its timecode puts it, as list shows it. For one file, like --offset",
+    ),
     lip_offset: float = _LIP,
     json_out: bool = _JSON,
 ) -> None:
     """Line cameras up with the sound of the track they follow, or put one at --offset.
 
-    A file whose sound does not tell goes where its timecode says, next to files that are in
-    sync. Where nothing else confirms that place, list shows it, and --offset uses it.
+    Where a file's sound does not tell, its timecode may suggest a place next to files that are
+    in sync. The show doesn't use that place before --use-timecode takes it.
     """
-    if camera is None and (file is not None or offset is not None):
-        raise typer.BadParameter("--file and --offset are for one camera, so give --camera")
+    if camera is None and (file is not None or offset is not None or timecode):
+        raise typer.BadParameter(
+            "--file, --offset and --use-timecode are for one camera, so give --camera"
+        )
+    if timecode and (offset is not None or again or lip_offset):
+        raise typer.BadParameter("--use-timecode takes the place as it is, without other options")
     if offset is not None and again:
         raise typer.BadParameter("--again listens, so it doesn't go with --offset")
+    if camera is not None and timecode:
+        _use_timecode(project, camera, file, json_out)
+        return
     if camera is not None and offset is not None:
         placed = place_camera(
             ProjectWorkspace.open(project),
@@ -355,6 +368,31 @@ def camera_sync_cmd(
     _say(
         heard, json_out, *(_heard_lines(heard) or ["Nothing to line up: every camera has a sync."])
     )
+
+
+def _use_timecode(project: Path, camera: str, file: str | None, json_out: bool) -> None:
+    ws = ProjectWorkspace.open(project)
+    files = [
+        row
+        for shown in list_cameras(ws.project, ws.path.parent)
+        if shown.camera_id == camera
+        for row in shown.files
+        if file in (None, row.media_id)
+    ]
+    if len(files) != 1:
+        raise typer.BadParameter("--use-timecode is for one file. Give its camera and --file")
+    (row,) = files
+    if not row.proposed or row.starts_at_sec is None or row.lead_source_id is None:
+        raise typer.BadParameter(f"list shows no place by timecode for {row.name}")
+    placed = use_timecode_place(
+        ws,
+        camera_id=camera,
+        media_id=row.media_id,
+        lead_source_id=row.lead_source_id,
+        starts_at_sec=row.starts_at_sec,
+    )
+    at = f"{camera} {row.media_id} at {row.starts_at_sec:.3f}s by its timecode."
+    _say(placed.to_dict(), json_out, f"{at} Check the lips or a clap in Monitor.")
 
 
 @camera_app.command("relink")

@@ -8,10 +8,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
-from podcast_mcp.engines.camera_frame import camera_syncs
+from podcast_mcp.engines.camera_frame import camera_syncs, file_start_sec
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, SourceRecording
 from podcast_mcp.services.media._video_file_check import looks_changed
-from podcast_mcp.services.media.camera_sync import camera_file_name, followed_recording
+from podcast_mcp.services.media.camera_sync import (
+    camera_file_name,
+    followed_recording,
+    proposed_sync,
+)
 
 #: "changed" is another file in the place of the imported one.
 CameraFileState = Literal["present", "changed", "missing", "released"]
@@ -32,8 +36,8 @@ class CameraFileRow:
     sync_method: str | None
     #: The second at which the file starts in the recording *lead_source_id*, as a typed offset.
     starts_at_sec: float | None
-    #: It is there only by its timecode, and nothing confirms it. The show doesn't use it yet.
-    to_check: bool
+    #: Only its timecode puts it there. The show doesn't use it before a person takes that place.
+    proposed: bool
     lead_source_id: str | None
     confidence: float | None
 
@@ -120,7 +124,6 @@ def camera_file_row(
     typed = next((row for row in rows if lead and row.lead_source_id == lead.id), None)
     best = typed or max(rows, key=lambda row: row.confidence, default=None)
     video = source.video if source is not None else None
-    clock = video.start_pts_sec if video is not None else 0.0
     return CameraFileRow(
         media_id=media.id,
         name=camera_file_name(camera, media),
@@ -129,8 +132,8 @@ def camera_file_row(
         duration_sec=video.duration_sec if video is not None else None,
         synced=bool(usable),
         sync_method=best.method if best is not None else None,
-        starts_at_sec=clock - typed.offset_sec if typed is not None else None,
-        to_check=not usable and typed is not None and typed.method == "timecode",
+        starts_at_sec=file_start_sec(typed, source) if typed is not None else None,
+        proposed=proposed_sync(project, camera, media) is not None,
         lead_source_id=typed.lead_source_id if typed is not None else None,
         confidence=best.confidence if best is not None else None,
     )

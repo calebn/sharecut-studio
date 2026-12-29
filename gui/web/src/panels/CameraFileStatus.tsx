@@ -1,9 +1,14 @@
+import { useId } from "react";
 import type { VideoCameraMediaResponse } from "../api";
 import { Button, Pill } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { rotationBadgeLabel, syncSummaryLabel } from "./videoIngestLabels";
+import {
+  proposedPlaceLine,
+  rotationBadgeLabel,
+  syncSummaryLabel,
+} from "./videoIngestLabels";
 
-/** What is to know of a camera file, and the button for a place that nothing confirms. */
+/** What is to know of a camera file, and the place that its timecode suggests. */
 export function CameraFileStatus({
   media,
   name,
@@ -17,6 +22,8 @@ export function CameraFileStatus({
   readonly onUsePlace: () => void;
 }) {
   const rotationBadge = rotationBadgeLabel(media);
+  const proposed = proposedPlaceLine(media);
+  const lineId = useId();
   return (
     <>
       {media.file_state === "missing" ? (
@@ -30,14 +37,20 @@ export function CameraFileStatus({
         {syncSummaryLabel(media)}
       </Pill>
       {rotationBadge ? <Pill tone="neutral">{rotationBadge}</Pill> : null}
-      {media.start_to_check_sec != null ? (
-        <Button
-          aria-label={`Use this place for ${name}`}
-          disabledReason={busy ? BUSY_REASON : undefined}
-          onClick={onUsePlace}
-        >
-          Use this place
-        </Button>
+      {proposed ? (
+        <>
+          <span id={lineId} className="video-ingest-meta">
+            {proposed}
+          </span>
+          <Button
+            aria-label={`Use this place for ${name}`}
+            aria-describedby={lineId}
+            disabledReason={busy ? BUSY_REASON : undefined}
+            onClick={onUsePlace}
+          >
+            Use this place
+          </Button>
+        </>
       ) : null}
     </>
   );

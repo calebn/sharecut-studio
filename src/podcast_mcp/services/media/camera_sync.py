@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal, TypeVar
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
-from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES, steps_later
+from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES, file_start_sec, steps_later
 from podcast_mcp.engines.camera_frame import camera_syncs as camera_syncs
 from podcast_mcp.engines.video_segment_leads import rows_moved
 from podcast_mcp.engines.video_sync import (
@@ -30,7 +30,7 @@ from podcast_mcp.models import (
     Track,
 )
 from podcast_mcp.models.timeline import TrackRole
-from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, SyncStep
+from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, SyncStep, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -48,7 +48,7 @@ class SyncEvidence:
     #: What the two sounds say, measured beforehand (``sync_from_sound``).
     sound: CameraSyncMeasurement | None = None
     clap: ClapFlashEvidence | None = None
-    #: What its timecode says next to files that are in place (``place_by_timecode``).
+    #: What its timecode says (``camera_timecode_sync``), which counts once a person took it.
     timecode: CameraSyncMeasurement | None = None
     #: Typed: the second of the recording at which the file starts.
     manual_offset_sec: float | None = None
@@ -270,7 +270,7 @@ def _identity(source: SourceRecording) -> tuple[str | None, ...]:
     return source.path, *((stored.quick_fp, stored.sha256) if stored is not None else ())
 
 
-def _put_row(
+def put_sync_row(
     project: EpisodeProject, evidence: SyncEvidence | None, camera_id: str, media_id: str
 ) -> tuple[CameraSync, str]:
     camera, media, source = locate_camera_media(project, camera_id, media_id)
@@ -286,7 +286,7 @@ def _put_row(
         media.sync.append(row.model_copy(update={"id": row_id}))
     else:
         found = media.sync[slot]
-        if row.method == "manual" and (found.usable or found.method == "timecode"):
+        if row.method == "manual" and found.usable:
             row = _nudged(found, row)
         row = row.model_copy(update={"id": found.id})
         end = clock + (video.duration_sec if video is not None else 0.0)
@@ -319,7 +319,7 @@ def sync_camera_to_track(
 
     def apply(project: EpisodeProject) -> tuple[CameraSync, str]:
         before = camera_media_spans(project, {media_id})
-        saved = _put_row(project, evidence, camera_id, media_id)
+        saved = put_sync_row(project, evidence, camera_id, media_id)
         redirect_after_media(project, {media_id}, before)
         return saved
 
@@ -373,6 +373,12 @@ def camera_file_name(camera: Camera, media: CameraMedia) -> str:
     return (media.label or "").strip() or media.id
 
 
+def camera_file_title(project: EpisodeProject, camera: Camera, media: CameraMedia) -> str:
+    """The camera's name in a message about *media*, with the file's where it has several."""
+    name = camera_name(camera, project.timeline.cameras)
+    return f"{camera_file_name(camera, media)} of {name}" if len(camera.media) > 1 else name
+
+
 def followed_recording(
     project: EpisodeProject, camera: Camera, media: CameraMedia
 ) -> SourceRecording | None:
@@ -381,6 +387,29 @@ def followed_recording(
         return file_lead(project, camera, media)
     except CodedValueError:
         return None
+
+
+def proposed_sync(project: EpisodeProject, camera: Camera, media: CameraMedia) -> CameraSync | None:
+    """The place that only its timecode gives *media*, which the show doesn't use before a person
+    takes it. None for a file in place, and for a recorded take, which the room's clock places."""
+    if media.kind == "segment" or not any(
+        row.method == "timecode" and row.unsynced for row in media.sync
+    ):
+        return None
+    lead = followed_recording(project, camera, media)
+    row = media.sync_for(lead.id) if lead is not None else None
+    if row is None or row.usable or row.method != "timecode":
+        return None
+    return None if media.id in camera_syncs(project, camera) else row
+
+
+def proposed_starts(project: EpisodeProject, camera: Camera) -> Mapping[str, float]:
+    """By file of *camera*, where the ones with a proposal would start."""
+    return {
+        media.id: file_start_sec(row, project.source_by_id(media.source_id))
+        for media in camera.media
+        if (row := proposed_sync(project, camera, media)) is not None
+    }
 
 
 @dataclass(frozen=True)
@@ -409,13 +438,11 @@ class HeardFile:
 class SavedSyncs:
     """The ids of the files that :func:`save_sound_syncs` saved, and of those it left alone."""
 
-    saved: frozenset[str]
-    #: Those that their timecode put in place, where their sound didn't tell.
-    by_timecode: frozenset[str]
-    #: Those with a place by timecode that nothing else confirms, so the show doesn't use it yet.
-    to_check: frozenset[str]
+    saved: frozenset[str] = frozenset()
     #: Someone changed their sync, or whom their camera follows, while they were listened to.
-    changed: frozenset[str]
+    changed: frozenset[str] = frozenset()
+    #: Those that had a place proposed by their timecode, which no longer holds.
+    dropped: frozenset[str] = frozenset()
 
 
 def _same_file(now: SourceRecording | None, heard: SourceRecording) -> bool:
@@ -447,20 +474,19 @@ def state_since(project: EpisodeProject, file: ListenedFile) -> Literal["same", 
 def save_sound_syncs(
     ws: ProjectWorkspace,
     found: Sequence[HeardFile],
-    unheard: Sequence[ListenedFile],
-    by_timecode: Callable[[EpisodeProject, ListenedFile], CameraSyncMeasurement | None],
+    propose: Callable[[EpisodeProject], frozenset[str]],
 ) -> SavedSyncs:
-    """Save what the sounds said in one undo step, and then what the timecodes of the rest say.
+    """Save what the sounds said in one undo step, with what the timecodes propose after that.
 
     The project can have changed while the sounds were compared: a file that is gone is left out,
     and so is one that someone lined up meanwhile, or that now follows another recording.
+    *propose* works the proposals out anew and says which are gone.
     """
 
     def apply(project: EpisodeProject) -> SavedSyncs:
         saved: set[str] = set()
         changed: set[str] = set()
-        files = [*(heard.file for heard in found), *unheard]
-        before = camera_media_spans(project, {file.media_id for file in files})
+        before = camera_media_spans(project, {heard.file.media_id for heard in found})
         for heard in found:
             file = heard.file
             state = state_since(project, file)
@@ -468,18 +494,11 @@ def save_sound_syncs(
                 changed.add(file.media_id)
             elif state == "same":
                 evidence = SyncEvidence(sound=heard.measured)
-                _put_row(project, evidence, file.camera_id, file.media_id)
+                put_sync_row(project, evidence, file.camera_id, file.media_id)
                 saved.add(file.media_id)
-        placed: set[str] = set()
-        to_check: set[str] = set()
-        for file in unheard:
-            measured = by_timecode(project, file)
-            if measured is not None:
-                _put_row(project, SyncEvidence(timecode=measured), file.camera_id, file.media_id)
-                (placed if measured.director_eligible else to_check).add(file.media_id)
-        if saved or placed:
-            redirect_after_media(project, saved | placed, before)
-        return SavedSyncs(*map(frozenset, (saved, placed, to_check, changed)))
+        if saved:
+            redirect_after_media(project, saved, before)
+        return SavedSyncs(frozenset(saved), frozenset(changed), propose(project))
 
     return submit_camera_mutation(
         ws, "sync cameras", "synced cameras", apply, operation="sync_cameras_from_sound"
