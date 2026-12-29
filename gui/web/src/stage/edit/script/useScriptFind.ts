@@ -295,9 +295,11 @@ export function useScriptFind(
       preview.preview_token,
     );
     // The result may be queued, with no count to give, so the toast carries none.
-    announceStatus(
-      toastCopy(result.queued ? "script.replaceQueued" : "script.replacedAll"),
-    );
+    if (result.queued) announceStatus(toastCopy("script.replaceQueued"));
+    else
+      announceStatus(toastCopy("script.replacedAll"), {
+        undo: replyHistoryHead(result),
+      });
     return preview.count;
   };
 
