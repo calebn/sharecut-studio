@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -71,6 +71,20 @@ def _slug(name: str) -> str:
     return s or "speaker"
 
 
+def speaker_ids(names: Iterable[str]) -> dict[str, str]:
+    """A track id for each speaker, numbered where two names leave the same letters."""
+    names = list(names)
+    slugs = {_slug(name) for name in names}
+    ids: dict[str, str] = {}
+    for name in names:
+        track_id, number = _slug(name), 1
+        while track_id in ids.values() or (number > 1 and track_id in slugs):
+            number += 1
+            track_id = f"{_slug(name)}_{number}"
+        ids.setdefault(name, track_id)
+    return ids
+
+
 def output_stem(speaker: str, index: int) -> str:
     """The file name, without number or suffix, of a speaker's ``index``-th extracted source."""
     return _slug(speaker) + ("" if index == 0 else f"_src{index}")
@@ -102,7 +116,8 @@ def _resolve_cross_speaker_offsets(
     use_transcript = align_mode in ("auto", "transcript") and transcript_path is not None
     if use_transcript and transcript_path is not None:
         words = load_transcripts(transcript_path)
-        pairs = [(name, _slug(name)) for name in names]
+        ids = speaker_ids(name for name, _paths in groups)
+        pairs = [(name, ids[name]) for name in names]
         anchor_rows = [a.model_dump() for a in manifest.align_anchors]
         transcript_results = cross_speaker_offsets_from_transcripts(
             pairs,

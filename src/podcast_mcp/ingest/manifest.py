@@ -5,6 +5,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from podcast_mcp.util.coded_error import CodedValueError
+
 
 class SessionConfig(BaseModel):
     """Shared podcast session clock (remote recorders with different start/stop)."""
@@ -54,9 +56,16 @@ class IngestManifest(BaseModel):
     align_anchors: list[AlignAnchor] = Field(default_factory=list)
 
     def reference_speaker_name(self) -> str:
-        if self.session and self.session.reference_speaker:
-            return self.session.reference_speaker
-        return self.speakers[0].name
+        names = [speaker.name for speaker in self.speakers]
+        if not (self.session and self.session.reference_speaker):
+            return names[0]
+        if self.session.reference_speaker not in names:
+            raise CodedValueError(
+                f"ingest.yaml names {self.session.reference_speaker!r} as the reference speaker, "
+                f"but the speakers are {', '.join(names)}. Set session.reference_speaker to one of these names.",
+                code="ingest_reference_unknown",
+            )
+        return self.session.reference_speaker
 
     @classmethod
     def load(cls, path: Path) -> IngestManifest:
