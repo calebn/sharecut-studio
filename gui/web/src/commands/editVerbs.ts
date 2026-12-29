@@ -1,68 +1,33 @@
-import {
-  applyFadeRecommendations,
-  deleteChapter,
-  rejectEdits,
-  updateSocialClipDetails,
-} from "../api";
-import { playPendingPreview } from "../audio/pendingPreview";
-import { getClipboard } from "../edit/clipboard";
-import {
-  type EditFacts,
-  type EditKind,
-  type EditRole,
-  editFacts,
-} from "../edit/editSelection";
-import { exportRequestNow, exportScopeOf } from "../edit/exportRange";
+import type { EditFacts, EditKind } from "../edit/editSelection";
 import { envelopePointTime, trackHearSpan } from "../edit/hearSpan";
-import { JOIN_MODES, joinTypeChoices } from "../edit/joinType";
+import { joinTypeChoices } from "../edit/joinType";
 import {
   insertTargetOf,
   lastClipEndSec,
   replaceableSpan,
 } from "../edit/pickupTarget";
-import {
-  makeRangeTarget,
-  rangeIsCurrent,
-  resolveSelectionRange,
-} from "../edit/rangeSelection";
-import { type Seam, seamById } from "../edit/seam";
+import { resolveSelectionRange } from "../edit/rangeSelection";
+import { seamById } from "../edit/seam";
 import {
   SEGMENT_HOST_ONLY,
   SEGMENT_INSERT_HOST_ONLY,
   segmentSelectionOf,
 } from "../edit/segmentSelection";
-import { tappedWordOf } from "../edit/tappedWord";
 import {
   canApplyPass12,
   canManageProjects,
-  canReviewPendingEdit,
-  commentRole,
   hasShareCapability,
-  rangeEditMode,
 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import {
   inspectorOpenFor,
-  samePick,
   selectedClipIdsOf,
   selectedTrackIdsOf,
 } from "../state/selection";
 import type { BarItem, SPLIT_OPTIONS_ARG } from "../system/actionBarSlots";
 import { type BarId, resolveBar } from "../system/editActionSets";
-import type { ProjectView, Selection } from "../types/project";
 import { BUSY_REASON } from "../ui/disabledReason";
-import {
-  ApiError,
-  errorMessage,
-  REFINE_GATE_GUI_MESSAGE,
-  TRANSCRIPT_REFINE_REQUIRED_CODE,
-} from "../utils/apiError";
-import { commitCommentActor } from "../utils/commentAuthor";
 import { joinModeOf } from "../utils/editMarkerRegistry";
-import {
-  capturePendingReview,
-  finishPendingReview,
-} from "../utils/pendingReviewPass";
 import {
   oneWordOf,
   wordSelection,
@@ -73,30 +38,54 @@ import {
   speakerLaneMoveTarget,
 } from "../utils/speakerSplit";
 import { toastCopy } from "../utils/toastCatalog";
-import {
-  bounceRunning,
-  cancelBounce,
-  exportBusyReason,
-  startBounce,
-} from "./bounceRunnerHandle";
-import { COMMANDS } from "./catalog";
-import { bleedKeepReason, selectedBleedRegion } from "./clipBleed";
-import { buildCommandContext, evaluateWhen } from "./context";
+import { bounceRunning, exportBusyReason } from "./bounceRunnerHandle";
+import { bleedKeepReason } from "./clipBleed";
 import { runDeleteClips } from "./editing";
-import { inProject, removeEnvelopePoint } from "./envelopes";
+import {
+  approveSocial,
+  commentVerb,
+  exportVerb,
+  openTrackLevel,
+  removeMarker,
+  resolveComment,
+  runMuteVerb,
+  setJoinType,
+  smoothJoins,
+} from "./editVerbActions";
+import {
+  currentEditFacts,
+  currentSeam,
+  type DawState,
+  disabled,
+  editFactsOf,
+  HEAR_PAD_SEC,
+  LEVEL_ONE_TRACK,
+  MARKER_HEAR_SEC,
+  moveToSpeakerReason,
+  moveTrackReason,
+  OK,
+  RESTORE_IGNORED_LABEL,
+  SAVING_SHOT,
+  SMOOTH_ONE_TRACK,
+  selectedPendingId,
+  splitPlan,
+  trackRemoveReason,
+  type VerbArg,
+  withFacts,
+} from "./editVerbFacts";
+import {
+  decidePending,
+  hearSide,
+  inspectPending,
+  keepVerb,
+  pendingVerbReason,
+  seekPending,
+} from "./editVerbPending";
 import { registerCommand } from "./execute";
 import { fixTextAvailability } from "./fixTextAvailability";
-import { acceptPending } from "./pendingAccept";
-import {
-  decideThroughSheet,
-  EXACT_RANGE_REVIEW_REASON,
-  focusPendingTimingField,
-  pendingBarWords,
-  pendingDecisionBusy,
-} from "./pendingDecision";
+import { pendingBarWords } from "./pendingDecision";
 import { playSpan } from "./playSpan";
 import { executePointerCommand } from "./pointer";
-import { REMOVE_ONE_TRACK } from "./projectMedia";
 import {
   armRangeDraft,
   PLAY_FULL_MIX_LABEL,
@@ -111,89 +100,16 @@ import {
   EDITING_OFF_REASON,
   hearAcross,
   hearAppliedMute,
-  keepSelectedAppliedMute,
-  replayIfInspected,
-  restoreCutWords,
-  restoreSeam,
   seamKeepReason,
-  setSeamJoin,
 } from "./seamCommands";
-import { seekTransport } from "./seek";
 import { requestInlineEdit } from "./transcriptWord";
 import type { ExecuteResult } from "./types";
 import { wordsRestoreAvailability } from "./wordsRestoreAvailability";
 import { wordUnderPlayhead } from "./wordUnderPlayhead";
 
-type VerbArg = string | undefined;
+export { currentEditFacts, editFactsOf, splitPlan };
 
-const disabled = (reason: string): ExecuteResult => ({
-  status: "disabled",
-  reason,
-});
-const SELECT_TO_HEAR_APPLIED = "Select a suggestion to hear it applied.";
-const OK: ExecuteResult = { status: "ok" };
-
-type DawState = ReturnType<typeof useDawStore.getState>;
-
-function editRoleOf(
-  s: Pick<DawState, "projectPath" | "shareCapabilities" | "frozenReview">,
-): EditRole {
-  if (canManageProjects(s.projectPath)) return "host";
-  return rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) ===
-    "none"
-    ? "readOnly"
-    : "editor";
-}
-
-export function editFactsOf(
-  s: Pick<
-    DawState,
-    | "selection"
-    | "project"
-    | "projectPath"
-    | "shareCapabilities"
-    | "frozenReview"
-    | "tappedWord"
-  >,
-): EditFacts | null {
-  if (!s.project) return null;
-  return editFacts(s.selection, s.project, {
-    role: editRoleOf(s),
-    clipboardHasAudio: getClipboard() != null,
-    tappedWord: tappedWordOf(s) !== null,
-    canApply:
-      rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) ===
-      "edit",
-  });
-}
-
-export function currentEditFacts(
-  s: DawState = useDawStore.getState(),
-): EditFacts | null {
-  return editFactsOf(s);
-}
-
-const HEAR_PAD_SEC = 1;
-const MARKER_HEAR_SEC = 3;
-
-function currentSeam(): Seam | null {
-  const { project, selection } = useDawStore.getState();
-  return project && selection?.kind === "seam"
-    ? seamById(project, selection.id)
-    : null;
-}
-
-async function setJoinType(arg: VerbArg): Promise<ExecuteResult> {
-  const mode = JOIN_MODES.find((candidate) => candidate === arg);
-  const seam = currentSeam();
-  if (!mode || !seam) return disabled("Select a seam to change its join type");
-  const result = await setSeamJoin(seam, mode, null);
-  if (result.status === "failed") {
-    return { status: "disabled", reason: result.message, told: true };
-  }
-  if (result.status === "done") replayIfInspected(seam.id);
-  return OK;
-}
+const OPTIONS_ARG: typeof SPLIT_OPTIONS_ARG = "options";
 
 function joinTypeItem(s: DawState): BarItem | null {
   const { project, selection } = s;
@@ -266,208 +182,6 @@ async function hearVerb(facts: EditFacts): Promise<ExecuteResult> {
   }
 }
 
-/**
- * Plays the server-rendered preview of the selected suggestion. `null` is plain Hear (the only
- * hear a read-only guest's bar has): the suggested side, or the current side where the server
- * cannot render a suggested one.
- */
-async function hearSide(
-  facts: EditFacts,
-  side: "current" | "suggested" | null,
-): Promise<ExecuteResult> {
-  if (facts.kind === "bleed") return hearBleed(side === "current");
-  const s = useDawStore.getState();
-  if (facts.kind !== "suggestion" || s.selection?.kind !== "pending")
-    return side === "suggested"
-      ? { status: "disabled", reason: SELECT_TO_HEAR_APPLIED, hint: true }
-      : disabled("Select a suggestion to hear it");
-  const id = s.selection.id;
-  const mode =
-    side ??
-    (s.project?.pending_edits.find((e) => e.id === id)?.suggest_reason
-      ? "current"
-      : "suggested");
-  const outcome = await playPendingPreview(s.projectPath, id, mode);
-  if (outcome.status === "ok" || outcome.status === "superseded") return OK;
-  return disabled(outcome.reason);
-}
-
-/**
- * Before is the source audio as recorded, after is the full mix with the reduction applied.
- */
-async function hearBleed(before: boolean): Promise<ExecuteResult> {
-  const region = selectedBleedRegion();
-  if (!region) return disabled("Select one automatic region below");
-  const mode = await executePointerCommand("transport.audition", {
-    mode: before ? "raw" : "mix",
-  });
-  if (mode.status !== "ok") return mode;
-  const { start, end } = region.timelineSpan;
-  return playSpan(start, end, HEAR_PAD_SEC);
-}
-
-/** Moves the playhead to the start of the selected suggestion. */
-async function seekPending(facts: EditFacts): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (facts.kind !== "suggestion" || s.selection?.kind !== "pending")
-    return disabled("Select a suggestion to seek to it");
-  const id = s.selection.id;
-  const edit = s.project?.pending_edits.find((e) => e.id === id);
-  const at = edit ? (edit.timeline_start ?? edit.source_start) : null;
-  if (at == null)
-    return disabled("This suggestion has no place on the timeline");
-  return seekTransport(at, null);
-}
-
-async function decidePending(
-  action: "approve" | "reject",
-): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  const selection = s.selection;
-  if (selection?.kind !== "pending" || !s.project)
-    return disabled("Select a suggestion first");
-  const edit = s.project.pending_edits.find((e) => e.id === selection.id);
-  if (!edit || edit.applied) return disabled("That suggestion is gone");
-  if (!canReviewPendingEdit(s.projectPath, s.shareCapabilities))
-    return disabled(
-      edit.exact_range
-        ? EXACT_RANGE_REVIEW_REASON
-        : "This link cannot decide suggestions",
-    );
-  if (pendingDecisionBusy(s, edit.id)) return disabled(BUSY_REASON);
-  const { projectPath, projectEpoch } = s;
-  const sameProject = () => {
-    const live = useDawStore.getState();
-    return (
-      live.projectPath === projectPath && live.projectEpoch === projectEpoch
-    );
-  };
-  s.setPendingDecisionInFlight(edit.id);
-  s.setPendingRefineGate(null);
-  try {
-    const sheet = await decideThroughSheet(edit.id, action);
-    if (sheet) return sheet;
-    if (action === "approve") {
-      await acceptPending(projectPath, edit);
-      return OK;
-    }
-    const capture = capturePendingReview(action, projectPath, edit);
-    const outcome = await rejectEdits(projectPath, [edit.id]);
-    if (sameProject()) finishPendingReview(capture, outcome);
-    return OK;
-  } catch (error) {
-    const reason = errorMessage(error);
-    if (sameProject()) {
-      const gated =
-        error instanceof ApiError &&
-        error.code === TRANSCRIPT_REFINE_REQUIRED_CODE;
-      const live = useDawStore.getState();
-      // The sheet's recovery form reads this: the refusal came from the bar, not the sheet.
-      const stillSelected =
-        live.selection?.kind === "pending" && live.selection.id === edit.id;
-      if (gated && stillSelected) live.setPendingRefineGate(edit.id);
-      live.announceStatus(gated ? REFINE_GATE_GUI_MESSAGE : reason, {
-        tone: "error",
-        ...(gated
-          ? {
-              action: {
-                label: "Open Inspect",
-                run: () => {
-                  const now = useDawStore.getState();
-                  if (
-                    now.selection?.kind === "pending" &&
-                    now.selection.id === edit.id
-                  )
-                    now.setInspectorOpen(true);
-                },
-              },
-            }
-          : {}),
-      });
-    }
-    return { status: "disabled", reason, told: true };
-  } finally {
-    const live = useDawStore.getState();
-    if (live.pendingDecisionInFlight === edit.id)
-      live.setPendingDecisionInFlight(null);
-  }
-}
-
-function selectedPendingId(s: Pick<DawState, "selection">): string | null {
-  return s.selection?.kind === "pending" ? s.selection.id : null;
-}
-
-/**
- * Level on a track's More menu: open the track's details and put focus on its
- * Level field, so a touch user reaches the level the compact header leaves out.
- * The field is a scrub (drag it, or use the arrow keys); focusing it opens no
- * keyboard.
- */
-async function openTrackLevel(): Promise<ExecuteResult> {
-  const result = await executePointerCommand("edit.inspect", { open: true });
-  const { selection, projectEpoch } = useDawStore.getState();
-  if (selection?.kind !== "track") return result;
-  const trackId = selection.trackId;
-  const until = performance.now() + LEVEL_FOCUS_BUDGET_MS;
-  const attempt = () =>
-    requestAnimationFrame((now) => {
-      const state = useDawStore.getState();
-      if (
-        state.projectEpoch !== projectEpoch ||
-        state.selection?.kind !== "track" ||
-        state.selection.trackId !== trackId
-      )
-        return;
-      const field = document.querySelector<HTMLElement>(
-        '.edit-inspector-slot [data-row="level"] [role="spinbutton"]',
-      );
-      if (field) {
-        field.scrollIntoView?.({ block: "nearest" });
-        field.focus({ preventScroll: true });
-        if (document.activeElement === field) return;
-      }
-      if (now < until) attempt();
-    });
-  attempt();
-  return result;
-}
-
-const LEVEL_FOCUS_BUDGET_MS = 2000;
-
-async function inspectPending(open = false): Promise<ExecuteResult> {
-  const result = await executePointerCommand(
-    "edit.inspect",
-    open ? { open } : {},
-  );
-  const s = useDawStore.getState();
-  if (
-    s.selection?.kind === "pending" &&
-    inspectorOpenFor(s.selection, s.inspectorKey)
-  )
-    focusPendingTimingField(s.selection.id);
-  return result;
-}
-
-async function keep(facts: EditFacts): Promise<ExecuteResult> {
-  if (facts.kind === "suggestion") return decidePending("reject");
-  if (facts.kind === "bleed")
-    return executePointerCommand("edit.restoreClipBleed");
-  if (facts.kind === "seam") {
-    const seam = currentSeam();
-    if (seam?.kind !== "cut") return disabled("Nothing was cut here");
-    return restoreSeam(seam);
-  }
-  if (facts.kind === "appliedMute") return keepSelectedAppliedMute();
-  if (facts.kind === "words") {
-    const selection = useDawStore.getState().selection;
-    if (facts.keep === null || selection?.kind !== "transcriptRange")
-      return disabled("Nothing was cut here");
-    if (typeof facts.keep === "object") return disabled(facts.keep.disabled);
-    return restoreCutWords(selection);
-  }
-  return disabled("Nothing to keep here");
-}
-
 async function runCutSelection(
   args: Record<string, unknown> = {},
 ): Promise<ExecuteResult> {
@@ -487,7 +201,7 @@ async function runCutSelection(
     case "transcriptRange":
       return runRangeAction("cut");
     case "pending":
-      return decidePending("approve");
+      return decidePending("approve", BUSY_REASON);
     case "chapter":
     case "envelopePoint":
       return removeMarker(selection);
@@ -522,148 +236,6 @@ function selectWordUnderPlayhead(): ExecuteResult {
   return OK;
 }
 
-/** Host only, like the social clip's own Inspector. */
-async function approveSocial(): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (s.selection?.kind !== "social") return disabled("Select a social clip");
-  if (!canManageProjects(s.projectPath))
-    return disabled("Only the host can approve a social clip");
-  const selectedId = s.selection.id;
-  if (s.project?.social_clips.some((c) => c.id === selectedId && c.approved))
-    return disabled("Already approved");
-  try {
-    await updateSocialClipDetails(s.projectPath, s.selection.id, {
-      approved: true,
-    });
-    useDawStore.getState().announceStatus(toastCopy("edit.socialApproved"));
-    return OK;
-  } catch (error) {
-    return disabled(errorMessage(error));
-  }
-}
-
-async function resolveComment(): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (s.selection?.kind !== "comment") return disabled("Select a comment");
-  const by = commitCommentActor(
-    undefined,
-    commentRole(s.projectPath, s.guestMode),
-  );
-  const commentId = s.selection.id;
-  const result = await executePointerCommand("comment.resolve", {
-    commentId,
-    resolved: true,
-    by,
-  });
-  if (result.status === "ok")
-    useDawStore.getState().announceStatus(toastCopy("edit.commentResolved"), {
-      reverse: {
-        run: async () => {
-          if (useDawStore.getState().projectPath !== s.projectPath)
-            return false;
-          const back = await executePointerCommand("comment.resolve", {
-            commentId,
-            resolved: false,
-            by,
-          });
-          return back.status === "ok";
-        },
-        done: toastCopy("edit.commentReopened"),
-      },
-    });
-  return result;
-}
-
-const SMOOTH_ONE_TRACK = "Select one track to smooth its joins";
-const LEVEL_ONE_TRACK = "Select one track to set its level";
-
-async function smoothJoins(): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  const selection = s.selection;
-  if (selection?.kind !== "track") return disabled(SMOOTH_ONE_TRACK);
-  if (selection.trackIds && selection.trackIds.length > 1)
-    return disabled(SMOOTH_ONE_TRACK);
-  if (!canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities))
-    return disabled(EDITING_OFF_REASON);
-  try {
-    const joins = await applyFadeRecommendations(
-      s.projectPath,
-      selection.trackId,
-    );
-    if (joins === 0) s.announceStatus(toastCopy("edit.noJoinsNeedSmoothing"));
-    return OK;
-  } catch (error) {
-    const reason = errorMessage(error);
-    useDawStore.getState().announceStatus(reason, { tone: "error" });
-    return { status: "disabled", reason, told: true };
-  }
-}
-
-async function removeMarker(
-  selection: Extract<Selection, { kind: "chapter" | "envelopePoint" }>,
-): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  try {
-    if (selection.kind === "chapter") {
-      if (!canManageProjects(s.projectPath))
-        return disabled("Only the host can remove a chapter");
-      await deleteChapter(s.projectPath, selection.time, selection.id);
-      if (!inProject(s)) return OK;
-      const store = useDawStore.getState();
-      if (samePick(store.selection, selection)) store.setSelection(null, null);
-      store.announceStatus(toastCopy("edit.recordRemoved", "Chapter"));
-      return OK;
-    }
-    const written = await removeEnvelopePoint(
-      selection.trackId,
-      selection.pointId,
-    );
-    if (written.status === "ok") return OK;
-    if (inProject(s))
-      useDawStore.getState().announceStatus(written.reason, { tone: "error" });
-    return { status: "disabled", reason: written.reason, told: true };
-  } catch (error) {
-    const reason = errorMessage(error);
-    useDawStore.getState().announceStatus(reason, { tone: "error" });
-    return { status: "disabled", reason, told: true };
-  }
-}
-
-export function splitPlan(
-  facts: EditFacts,
-  selection: Selection,
-  project: ProjectView,
-  playheadSec: number,
-): { atTime: number; extraAtTimes: number[]; trackIds?: string[] } | string {
-  if (facts.kind === "words" || facts.kind === "range") {
-    if (!facts.span) return "This selection has no place on the timeline";
-    const trackIds = [...facts.span.trackIds];
-    const edges = [facts.span.start, facts.span.end];
-    return {
-      atTime: edges[0]!,
-      extraAtTimes: edges[1]! > edges[0]! ? [edges[1]!] : [],
-      ...(trackIds.length ? { trackIds } : {}),
-    };
-  }
-  if (facts.kind === "clip") {
-    const ids = new Set(selectedClipIdsOf(selection));
-    const clips = Object.values(project.clips.tracks)
-      .flat()
-      .filter((clip) => ids.has(clip.id));
-    const inside = clips.filter(
-      (clip) =>
-        playheadSec > clip.timeline_start && playheadSec < clip.timeline_end,
-    );
-    if (!inside.length) return "Move the playhead onto the clip to split it";
-    return {
-      atTime: playheadSec,
-      extraAtTimes: [],
-      trackIds: [...new Set(inside.map((clip) => clip.track_id))],
-    };
-  }
-  return { atTime: playheadSec, extraAtTimes: [] };
-}
-
 async function split(facts: EditFacts): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   if (!s.project) return disabled("No project loaded");
@@ -676,17 +248,6 @@ async function split(facts: EditFacts): Promise<ExecuteResult> {
   );
 }
 
-async function comment(facts: EditFacts): Promise<ExecuteResult> {
-  if (facts.kind === "words" || facts.kind === "range")
-    return executePointerCommand("range.comment");
-  if (facts.kind === "seam" && facts.span)
-    return executePointerCommand("comment.draftAt", {
-      atTime: facts.span.start,
-      trackId: facts.span.trackIds[0],
-    });
-  return executePointerCommand("comment.draftAt", {});
-}
-
 export async function recordHere(atSec?: number): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   if (!canManageProjects(s.projectPath))
@@ -696,51 +257,8 @@ export async function recordHere(atSec?: number): Promise<ExecuteResult> {
   return openRecordWith(insertTargetOf(atSec ?? s.playheadSec, s.project));
 }
 
-function singleClipTarget(project: ProjectView, selection: Selection) {
-  const ids = selectedClipIdsOf(selection);
-  if (ids.length !== 1) return null;
-  const clip = Object.values(project.clips.tracks)
-    .flat()
-    .find((entry) => entry.id === ids[0]);
-  return clip
-    ? makeRangeTarget(
-        project,
-        [{ start: clip.timeline_start, end: clip.timeline_end }],
-        [clip.track_id],
-      )
-    : null;
-}
-
 export async function runMute(): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (s.stage !== "edit") return executePointerCommand("track.muteToggle");
-  switch (s.selection?.kind) {
-    case "transcriptRange": {
-      const restore = wordsRestoreAvailability(s);
-      if (restore?.reason) return disabled(restore.reason);
-      return executePointerCommand(
-        canManageProjects(s.projectPath)
-          ? "transcript.ignoreWords"
-          : "range.mute",
-      );
-    }
-    case "range":
-      return executePointerCommand("range.mute");
-    case "clip": {
-      const target = s.project
-        ? singleClipTarget(s.project, s.selection)
-        : null;
-      if (!target)
-        return disabled(
-          selectedClipIdsOf(s.selection).length > 1
-            ? "Select one clip to mute it"
-            : "Nothing audible to mute",
-        );
-      return runRangeAction("mute", target);
-    }
-    default:
-      return executePointerCommand("track.muteToggle");
-  }
+  return runMuteVerb();
 }
 
 export async function runEditVerb(
@@ -773,15 +291,15 @@ async function dispatch(
       return executePointerCommand("edit.delete");
     case "shorten":
     case "lower":
-      return decidePending("approve");
+      return decidePending("approve", BUSY_REASON);
     case "keep":
-      return keep(facts);
+      return keepVerb(facts, BUSY_REASON);
     case "split":
       return split(facts);
     case "addChapter":
       return executePointerCommand("edit.addChapter");
     case "comment":
-      return comment(facts);
+      return commentVerb(facts);
     case "fixText": {
       // A chapter's text is its Title field, the Inspector's first control.
       if (facts.kind === "chapter")
@@ -800,7 +318,7 @@ async function dispatch(
     case "selectWord":
       return executePointerCommand("edit.selectWord");
     case "export":
-      return exportVerb(facts, arg);
+      return exportVerb(facts, arg, OPTIONS_ARG);
     case "remove": {
       const selection = useDawStore.getState().selection;
       if (selection?.kind === "social") return removeSocial(selection.id);
@@ -858,7 +376,7 @@ async function dispatch(
       return smoothJoins();
     case "approve":
       return facts.kind === "suggestion"
-        ? decidePending("approve")
+        ? decidePending("approve", BUSY_REASON)
         : approveSocial();
     case "resolve":
       return resolveComment();
@@ -867,23 +385,6 @@ async function dispatch(
       if ((id as string) === "mute") return executePointerCommand("edit.mute");
       return disabled("That action is not available here yet");
   }
-}
-
-const OPTIONS_ARG: typeof SPLIT_OPTIONS_ARG = "options";
-
-async function exportVerb(
-  facts: EditFacts,
-  arg: VerbArg,
-): Promise<ExecuteResult> {
-  if (arg === OPTIONS_ARG) return { status: "ok" };
-  if (bounceRunning()) return cancelBounce();
-  if (facts.kind === "range") return executePointerCommand("range.bounce");
-  const { project, selection, soloTracks } = useDawStore.getState();
-  if (!project) return disabled("Open a project");
-  const scope = exportScopeOf(project, selection);
-  if (!scope.ok) return disabled(scope.reason);
-  const made = exportRequestNow(project, scope.scope, soloTracks);
-  return made.ok ? startBounce(made.request) : disabled(made.reason);
 }
 
 // The bar draws what resolveBar says minus what is not wired yet, so no button is a dead end.
@@ -957,7 +458,9 @@ export function registerEditVerbCommands(): void {
   registerCommand("edit.hearAfter", () =>
     withFacts((facts) => hearSide(facts, "suggested")),
   );
-  registerCommand("edit.keep", () => withFacts((facts) => keep(facts)));
+  registerCommand("edit.keep", () =>
+    withFacts((facts) => keepVerb(facts, BUSY_REASON)),
+  );
   registerCommand("edit.split", () => withFacts((facts) => split(facts)));
   registerCommand("edit.mute", () => runMute());
   registerCommand("record.here", (args) => {
@@ -1002,42 +505,12 @@ export function registerEditVerbCommands(): void {
   });
 }
 
-async function withFacts(
-  run: (facts: EditFacts) => Promise<ExecuteResult> | ExecuteResult,
-): Promise<ExecuteResult> {
-  const facts = currentEditFacts();
-  if (!facts) return disabled("No project loaded");
-  return run(facts);
-}
-
 type BarModel = {
   readonly leading: "scope" | "count" | null;
   readonly items: readonly BarItem[];
   readonly more: readonly BarItem[];
   readonly primary: (BarItem & { readonly disabledReason?: string }) | null;
 };
-
-function trackRemoveReason(facts: EditFacts): string | null {
-  const def = COMMANDS["track.remove"];
-  if (!def) return null;
-  const gate = evaluateWhen(def.when, buildCommandContext());
-  if (!gate.ok) return gate.reason;
-  return facts.count > 1 ? REMOVE_ONE_TRACK : null;
-}
-
-const SAVING_SHOT = "Saving…";
-const RESTORE_IGNORED_LABEL = "Restore ignored words";
-const SPEAKER_HOST_ONLY =
-  "Only the host can move a reply between speaker tracks";
-const STALE_RANGE = "Selected audio changed. Select the range again.";
-
-function pendingVerbReason(facts: EditFacts, s: DawState): string | undefined {
-  if (!canReviewPendingEdit(s.projectPath, s.shareCapabilities))
-    return facts.exactRange
-      ? EXACT_RANGE_REVIEW_REASON
-      : "This link cannot decide suggestions";
-  return pendingDecisionBusy(s, selectedPendingId(s)) ? BUSY_REASON : undefined;
-}
 
 export function barModelOf(
   facts: EditFacts,
@@ -1107,7 +580,7 @@ export function barModelOf(
         return reason ? { id, disabledReason: reason } : item;
       }
       if (id === "keep" && facts.kind === "suggestion") {
-        const reason = pendingVerbReason(facts, s);
+        const reason = pendingVerbReason(facts, s, BUSY_REASON);
         return {
           id,
           label: pendingWords?.reject ?? "Keep",
@@ -1170,19 +643,7 @@ export function barModelOf(
         ...(reason ? { disabledReason: reason } : {}),
       });
     } else if (id === "moveTrackUp" || id === "moveTrackDown") {
-      const up = id === "moveTrackUp";
-      const commandId = up ? "track.moveUp" : "track.moveDown";
-      const def = COMMANDS[commandId];
-      const gate = def
-        ? evaluateWhen(def.when, buildCommandContext())
-        : { ok: false as const, reason: `Unknown command: ${commandId}` };
-      const reason = gate.ok
-        ? null
-        : gate.reason === "Already at top"
-          ? "This track is already first."
-          : gate.reason === "Already at bottom"
-            ? "This track is already last."
-            : gate.reason;
+      const reason = moveTrackReason(id === "moveTrackUp");
       more.push(reason ? { id, disabledReason: reason } : { id });
     } else if (id === "level") {
       // A view-only link still opens the details, where the Level field says why it is read-only.
@@ -1209,14 +670,7 @@ export function barModelOf(
     } else if (id === "moveToSpeaker") {
       const move = project ? speakerLaneMoveTarget(project, target) : null;
       if (!move || !project) continue;
-      const reason =
-        target && !rangeIsCurrent(project, target)
-          ? STALE_RANGE
-          : !canManageProjects(s.projectPath)
-            ? SPEAKER_HOST_ONLY
-            : s.rangeBusy || s.joinMutationInFlight
-              ? BUSY_REASON
-              : null;
+      const reason = moveToSpeakerReason(project, move, target, s, BUSY_REASON);
       for (const lane of siblingSplitLanes(project.tracks, move.fromLaneId)) {
         more.push({
           id,
@@ -1239,7 +693,7 @@ export function barModelOf(
     const reason =
       cut?.reason ??
       (facts.kind === "suggestion"
-        ? pendingVerbReason(facts, s)
+        ? pendingVerbReason(facts, s, BUSY_REASON)
         : facts.kind === "comment" && !canManageProjects(s.projectPath)
           ? "Only the host can resolve a comment"
           : undefined);
