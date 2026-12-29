@@ -36,6 +36,7 @@ KEYMAP_SOURCES = (
     ("registry.ts", "const KEY_BINDINGS", "] as const"),
     ("registryHistory.ts", "export const HISTORY_KEY_BINDINGS", "\n];"),
     ("registryVideo.ts", "export const VIDEO_KEY_BINDINGS", "\n];"),
+    ("registryView.ts", "export const VIEW_KEY_BINDINGS", "\n];"),
 )
 
 
