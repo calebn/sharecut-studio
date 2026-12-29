@@ -1,6 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { cdp, page } from "vitest/browser";
+import { toRunner } from "../test/cdpPointer";
 import { ProjectCardList } from "./ProjectCard";
 
 afterEach(cleanup);
@@ -31,21 +32,11 @@ it("reveals a 44 px Remove from list on a real left swipe of a phone row", async
   const row = document.querySelector(".sys-project");
   if (!row) throw new Error("no row");
   const box = row.getBoundingClientRect();
-  // CDP takes top-page coordinates; the test page is a (scaled) iframe.
-  const frame = window.frameElement?.getBoundingClientRect();
-  const scale = frame ? frame.width / window.innerWidth : 1;
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number) =>
     cdp().send("Input.dispatchTouchEvent", {
       type,
       touchPoints:
-        type === "touchEnd"
-          ? []
-          : [
-              {
-                x: (frame?.x ?? 0) + x * scale,
-                y: (frame?.y ?? 0) + (box.y + box.height / 2) * scale,
-              },
-            ],
+        type === "touchEnd" ? [] : [toRunner({ x, y: box.y + box.height / 2 })],
     });
   const from = box.right - 40;
   await touch("touchStart", from);

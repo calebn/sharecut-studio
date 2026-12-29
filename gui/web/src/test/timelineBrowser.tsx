@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { cdp, page } from "vitest/browser";
+import { type Point, toRunner } from "./cdpPointer";
 
 let host: HTMLElement | undefined;
 let root: Root | undefined;
@@ -60,21 +61,10 @@ export function systemColor(name: "Highlight" | "CanvasText") {
   return color;
 }
 
-/** CDP input lands on the top page; the test runs in a frame that may be offset and scaled. */
-function onPage(x: number, y: number) {
-  const frameElement = window.frameElement;
-  if (!frameElement) return { x, y };
-  const box = frameElement.getBoundingClientRect();
-  const scale = box.width / window.innerWidth;
-  return { x: box.left + x * scale, y: box.top + y * scale };
-}
-
-type Point = { x: number; y: number };
-
 const touch = (type: string, points: Point[]) =>
   cdp().send("Input.dispatchTouchEvent", {
     type: type as "touchStart",
-    touchPoints: points.map((point) => onPage(point.x, point.y)),
+    touchPoints: points.map(toRunner),
   });
 
 /** One finger down, moved by (dx, dy) with a frame per step, then up. */
@@ -104,7 +94,7 @@ export const mouse = (
 ) =>
   cdp().send("Input.dispatchMouseEvent", {
     type,
-    ...onPage(at.x, at.y),
+    ...toRunner(at),
     button: "left",
     buttons: type === "mouseReleased" ? 0 : 1,
     clickCount: 1,
