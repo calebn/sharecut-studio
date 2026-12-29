@@ -357,6 +357,8 @@ describe("RecordLiveVideoPanel", () => {
           badge: "Reduced recovery",
           status: {
             phase: "recording",
+            takeIndex: 0,
+            load: null,
             tier: "K3",
             rung: "1080p30",
             reducedRecoveryBadge: true,
@@ -427,6 +429,8 @@ describe("RecordLiveVideoPanel", () => {
           storageMode: "memory",
           status: {
             phase: "stopped",
+            takeIndex: 0,
+            load: null,
             tier: "K2",
             rung: "720p30",
             reducedRecoveryBadge: false,
@@ -466,6 +470,8 @@ describe("RecordLiveVideoPanel", () => {
           storageMode: "memory",
           status: {
             phase: "stopped",
+            takeIndex: 0,
+            load: null,
             tier: "K2",
             rung: "1080p30",
             reducedRecoveryBadge: false,
@@ -506,6 +512,8 @@ describe("RecordLiveVideoPanel", () => {
           badge: null,
           status: {
             phase: "recording",
+            takeIndex: 0,
+            load: null,
             tier: "K2",
             rung: "4k30",
             reducedRecoveryBadge: false,
@@ -543,6 +551,8 @@ describe("RecordLiveVideoPanel", () => {
           badge: null,
           status: {
             phase: "stopped",
+            takeIndex: 0,
+            load: null,
             tier: "K2",
             rung: "720p30",
             reducedRecoveryBadge: false,
@@ -580,6 +590,8 @@ describe("RecordLiveVideoPanel", () => {
           badge: null,
           status: {
             phase: "recording",
+            takeIndex: 0,
+            load: null,
             tier: "K4",
             rung: "audio-only",
             reducedRecoveryBadge: false,
@@ -619,6 +631,8 @@ describe("RecordLiveVideoPanel", () => {
           badge: null,
           status: {
             phase: "stopped",
+            takeIndex: 0,
+            load: null,
             tier: "K2",
             rung: "1080p30",
             reducedRecoveryBadge: false,
@@ -890,6 +904,8 @@ describe("RecordLiveVideoPanel", () => {
             badge: null,
             status: {
               phase: "stopped",
+              takeIndex: 0,
+              load: null,
               tier: "K2",
               rung: "720p30",
               reducedRecoveryBadge: false,

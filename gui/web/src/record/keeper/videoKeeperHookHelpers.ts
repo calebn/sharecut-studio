@@ -13,13 +13,20 @@ import {
   type BrowserVideoCaptureFactories,
   type BrowserVideoCaptureSession,
   type MediaStreamLike,
+  type MediaStreamTrackLike,
   startBrowserVideoCapture,
 } from "./browserVideoCapture";
-import type { PressureTelemetry } from "./pressureLadder";
+import {
+  lowerRung,
+  type PressureReason,
+  type VideoLoad,
+} from "./pressureLadder";
+import { openSmallerPicture, pictureLines } from "./smallerPicture";
 import { openSyncSound, type SyncSound } from "./syncSound";
-import type {
-  Measured4kProbe,
-  VideoKeeperCapabilityReport,
+import {
+  type Measured4kProbe,
+  VIDEO_RUNG_SPECS,
+  type VideoKeeperCapabilityReport,
 } from "./videoCapabilities";
 import type { VideoCopiesSource } from "./videoCopies";
 import type { ActiveVideoRungId } from "./videoKeeperJournal";
@@ -120,7 +127,8 @@ export type UseVideoKeeperCaptureResult = {
     readonly startDelaySec?: number;
   }) => Promise<void>;
   readonly setAudioUploadActive: (active: boolean) => void;
-  readonly reportPressure: (signals: PressureTelemetry) => Promise<void>;
+  /** Makes the recorded picture smaller, or ends it below the smallest, until the next take. */
+  readonly stepDown: (reason: PressureReason) => Promise<void>;
   readonly retryFailedUploads: () => void;
   readonly recoverSegments: (
     descriptors: readonly VideoRecoveryDescriptor[],
@@ -180,6 +188,7 @@ export function createConfiguredKeeperRuntime(params: {
   readonly takeIndex: number;
   readonly initialSegmentIndex: number;
   readonly initialTotalDurableBytes: number;
+  readonly load: VideoLoad | null;
   readonly preflightParams: PreflightProbeParams;
   readonly preflightReport: VideoPreflightReport;
   readonly activeAdapter?: VideoPreflightBrowserAdapter;
@@ -213,6 +222,7 @@ export function createConfiguredKeeperRuntime(params: {
     takeIndex: params.takeIndex,
     initialSegmentIndex: params.initialSegmentIndex,
     initialTotalDurableBytes: params.initialTotalDurableBytes,
+    load: params.load,
     rungInput: {
       deviceFormFactor: preflightParams.deviceFormFactor,
       cameraMaxWidth: preflightParams.cameraMaxWidth,
@@ -274,6 +284,7 @@ export function startHookCaptureSession(params: {
   readonly tier: "K2" | "K3";
   readonly stream: MediaStreamLike;
   readonly sound: SyncSound | null;
+  readonly smaller: MediaStreamTrackLike | null;
   readonly onSoundStalled: () => void;
   readonly initialRung: ActiveVideoRungId;
   readonly mimeType: string | null;
@@ -289,6 +300,7 @@ export function startHookCaptureSession(params: {
     tier: params.tier,
     stream: params.stream,
     sound: params.sound,
+    smaller: params.smaller,
     onSoundStalled: params.onSoundStalled,
     initialRung: params.initialRung,
     mimeType: params.mimeType,
@@ -426,6 +438,8 @@ export type TakeProgress = {
   readonly takeKey: string;
   readonly nextSegmentIndex: number;
   readonly totalDurableBytes: number;
+  /** How far the take's video went down: a pause doesn't bring it back up. */
+  readonly load: VideoLoad | null;
 };
 
 export function advanceTakeProgress(
@@ -433,14 +447,14 @@ export function advanceTakeProgress(
   runtimeTakeKey: string,
   nextStatus: VideoKeeperStatus,
 ): TakeProgress {
-  if (
-    currentProgress.takeKey !== runtimeTakeKey ||
-    nextStatus.totalDurableBytes <= currentProgress.totalDurableBytes
-  ) {
-    return currentProgress;
+  if (currentProgress.takeKey !== runtimeTakeKey) return currentProgress;
+  const { load } = nextStatus;
+  if (nextStatus.totalDurableBytes <= currentProgress.totalDurableBytes) {
+    return { ...currentProgress, load };
   }
   return {
     ...currentProgress,
+    load,
     nextSegmentIndex: Math.max(
       currentProgress.nextSegmentIndex,
       nextStatus.segmentIndex,
@@ -452,28 +466,38 @@ export function advanceTakeProgress(
   };
 }
 
-export async function applyHookPressureDecision(params: {
+/**
+ * Records on with a smaller picture, or ends the video below the smallest one. A size that
+ * this browser can't record is passed over, because the audio comes first.
+ */
+export async function stepVideoDown(params: {
   readonly runtime: VideoKeeperRuntime;
   readonly captureRef: { current: BrowserVideoCaptureSession | null };
-  readonly signals: PressureTelemetry;
-}): Promise<boolean> {
-  const { runtime, captureRef, signals } = params;
-  const prevRung = runtime.status().rung;
-  const decision = await runtime.reportSignals(signals);
-  if (captureRef.current) {
-    if (decision.videoStopped) {
-      const cap = captureRef.current;
-      captureRef.current = null;
-      await cap.stop().catch(() => undefined);
-    } else if (
-      decision.rung &&
-      decision.rung !== "audio-only" &&
-      decision.rung !== prevRung
-    ) {
-      await captureRef.current.reconfigure(decision.rung as ActiveVideoRungId);
+  readonly camera: MediaStreamTrackLike | null;
+  readonly reason: PressureReason;
+  /** Not once this stretch of recording is over. */
+  readonly isCurrent: () => boolean;
+}): Promise<void> {
+  const { runtime, captureRef, camera, reason, isCurrent } = params;
+  const capture = captureRef.current;
+  const { tier } = runtime.status();
+  if (!tier) return;
+  const lines = camera && pictureLines(camera);
+  let rung = runtime.nextRung(lines);
+  while (rung !== "audio-only") {
+    const next = rung;
+    const lower = () => runtime.lowerTo(next, reason);
+    try {
+      return await (capture ? capture.reconfigure(next, lower) : lower());
+    } catch {
+      if (!isCurrent()) return;
+      rung = lowerRung(tier, next, lines);
     }
   }
-  return true;
+  // First the pictures that it still holds.
+  await capture?.stop().catch(() => undefined);
+  if (captureRef.current === capture) captureRef.current = null;
+  if (isCurrent()) await runtime.stopVideo(reason);
 }
 
 export async function stopHookCaptureAndRuntime(params: {
@@ -547,12 +571,14 @@ export async function executeHookStartRecording(params: {
       takeKey,
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
+      load: null,
     };
   }
   const startProgress = takeProgressRef.current;
   let runtime: VideoKeeperRuntime | null = null;
   let ownedEntry: OwnedOpfsWriter | null = null;
   let sound: SyncSound | null = null;
+  let smaller: MediaStreamTrackLike | null = null;
 
   try {
     ownedEntry =
@@ -576,6 +602,13 @@ export async function executeHookStartRecording(params: {
       sound = await openSyncSound();
       if (!isCurrentStart()) return null;
     }
+    const { load } = startProgress;
+    const camera = params.mediaStream?.getVideoTracks()[0];
+    if (load && camera) {
+      const { height } = VIDEO_RUNG_SPECS[load.rung];
+      smaller = await openSmallerPicture(camera, height).catch(() => null);
+      if (!isCurrentStart()) return null;
+    }
 
     const records =
       params.keepSegmentRecords && ownedEntry?.records
@@ -591,6 +624,7 @@ export async function executeHookStartRecording(params: {
       takeIndex,
       initialSegmentIndex: startProgress.nextSegmentIndex,
       initialTotalDurableBytes: startProgress.totalDurableBytes,
+      load,
       preflightParams: params.preflightParams,
       preflightReport,
       activeAdapter: params.activeAdapter,
@@ -648,6 +682,7 @@ export async function executeHookStartRecording(params: {
           tier: nextStatus.tier,
           stream: params.mediaStream,
           sound,
+          smaller,
           onSoundStalled: params.onSoundStalled,
           initialRung: nextStatus.rung as ActiveVideoRungId,
           mimeType: preflightReport.mediaRecorderMp4MimeType,
@@ -658,8 +693,9 @@ export async function executeHookStartRecording(params: {
           onStatusUpdate: params.setStatus,
           onErrorMessage: params.setError,
         });
-        // The capture closes it when it stops.
+        // The capture closes both when it stops.
         sound = null;
+        smaller = null;
       } catch (err) {
         params.runtimeRef.current = null;
         throw err;
@@ -688,5 +724,6 @@ export async function executeHookStartRecording(params: {
     return null;
   } finally {
     sound?.close();
+    smaller?.stop?.();
   }
 }

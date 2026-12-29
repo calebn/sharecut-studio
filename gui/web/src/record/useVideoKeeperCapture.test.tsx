@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { fakeCamera } from "../test/fakeCamera";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { sendCounts, testUploader } from "../test/videoSend";
 import {
@@ -8,9 +9,15 @@ import {
   type VideoPreflightBrowserAdapter,
   type VideoSegmentStorageBackend,
 } from "./index";
-import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
+import type {
+  BrowserVideoCaptureFactories,
+  MediaRecorderLike,
+} from "./keeper/browserVideoCapture";
 import { concatBytes } from "./keeper/fmp4";
-import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
+import type {
+  SealedSegmentDescriptor,
+  VideoWriterSink,
+} from "./keeper/videoKeeperRuntime";
 import type { PacerClock } from "./keeper/videoUploadPacer";
 import type {
   UploadSource,
@@ -114,6 +121,48 @@ function stubSyncSound(): { state: string }[] {
     },
   );
   return contexts;
+}
+
+/** Gives a piece every 2 s, and the rest of the last one a moment after it was stopped. */
+function tickingRecorder(): MediaRecorderLike {
+  let state = "inactive";
+  let startMs = 0;
+  let saidSec = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const send = (toSec: number) => {
+    const piece = fmp4Fragment({
+      startSec: saidSec,
+      durationSec: toSec - saidSec,
+    });
+    const data = saidSec === 0 ? concatBytes(fmp4Init(), piece) : piece;
+    saidSec = toSec;
+    recorder.ondataavailable?.({
+      data: { size: data.length, arrayBuffer: async () => data.slice().buffer },
+    });
+  };
+  const recorder: MediaRecorderLike = {
+    get state() {
+      return state;
+    },
+    ondataavailable: null,
+    onerror: null,
+    onstop: null,
+    start: () => {
+      state = "recording";
+      startMs = performance.now();
+      timer = setInterval(() => send(saidSec + 2), 2000);
+    },
+    stop: () => {
+      state = "inactive";
+      clearInterval(timer);
+      const endSec = (performance.now() - startMs) / 1000;
+      setTimeout(() => {
+        if (endSec > saidSec) send(endSec);
+        recorder.onstop?.();
+      }, 100);
+    },
+  };
+  return recorder;
 }
 
 function flushOnStopRecorder(recording: Uint8Array): MediaRecorderLike {
@@ -285,7 +334,7 @@ describe("useVideoKeeperCapture", () => {
     expect(ran).toEqual(["heartbeat", "video"]);
   });
 
-  it("steps down rung cleanly on pressure signals and tears down cleanly when disabled", async () => {
+  it("steps down one size at a time and tears down cleanly when disabled", async () => {
     const wakeRelease = vi.fn(async () => undefined);
     const { result, rerender } = renderHook(
       ({ enabled }: { enabled: boolean }) =>
@@ -313,17 +362,13 @@ describe("useVideoKeeperCapture", () => {
     });
 
     await act(async () => {
-      await result.current.reportPressure({
-        computePressure: "critical",
-      });
+      await result.current.stepDown("busy");
     });
 
     expect(result.current.status?.rung).toBe("720p30");
 
     await act(async () => {
-      await result.current.reportPressure({
-        computePressure: "critical",
-      });
+      await result.current.stepDown("busy");
     });
 
     expect(result.current.status?.rung).toBe("360p30");
@@ -517,6 +562,170 @@ describe("useVideoKeeperCapture", () => {
     });
 
     await waitFor(() => expect(sealedSizes).toEqual([recording.length]));
+  });
+
+  /** A page that records a 1080p camera with its sound, at a clock that the timers move. */
+  async function recordingRoom() {
+    vi.useFakeTimers();
+    const contexts = stubSyncSound();
+    const camera = fakeCamera(1920, 1080);
+    const mediaStream = { getVideoTracks: () => [camera.track] };
+    const recorders: { ids: unknown[]; bitrate?: number; sound?: number }[] =
+      [];
+    const segments: SealedSegmentDescriptor[] = [];
+    const startMs = performance.now();
+    const writer = makeMemoryWriter();
+    const adapter = makeAdapter();
+    const pacerOptions = { clock: makeFakeClock() };
+    const captureFactories: BrowserVideoCaptureFactories = {
+      isMediaRecorderTypeSupported: () => true,
+      joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
+      createMediaRecorder: (stream, options) => {
+        recorders.push({
+          ids: stream.getVideoTracks().map(({ id }) => id),
+          bitrate: options.videoBitsPerSecond,
+          sound: options.audioBitsPerSecond,
+        });
+        return tickingRecorder();
+      },
+    };
+    const { result, rerender, unmount } = renderHook(
+      ({ takeIndex }: { takeIndex: number }) =>
+        useVideoKeeperCapture({
+          enabled: true,
+          cameraGranted: true,
+          takeIndex,
+          adapter,
+          writer,
+          digestSha256: async () => "1".padStart(64, "0"),
+          pacerOptions,
+          mediaStream,
+          takeClockSec: () => (performance.now() - startMs) / 1000,
+          captureFactories,
+          onSegmentSealed: (segment) => segments.push(segment),
+        }),
+      { initialProps: { takeIndex: 0 } },
+    );
+    const run = async (step: () => Promise<unknown>) => {
+      await act(async () => {
+        const done = step();
+        await vi.advanceTimersByTimeAsync(500);
+        await done;
+      });
+    };
+    await run(() => result.current.startRecording());
+    const end = () => {
+      unmount();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    };
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    return {
+      result,
+      rerender,
+      run,
+      pass,
+      end,
+      camera,
+      contexts,
+      recorders,
+      segments,
+    };
+  }
+
+  it("goes on with a smaller picture in the middle of a take, with its sound and no hole", async () => {
+    const room = await recordingRoom();
+    const { result, run, pass, recorders, segments, camera } = room;
+    try {
+      await pass(9500);
+      await run(() => result.current.stepDown("busy"));
+      await pass(9500);
+      expect(result.current.status).toMatchObject({
+        phase: "recording",
+        rung: "720p30",
+        load: { rung: "720p30", reason: "busy" },
+      });
+      await run(() => result.current.stopRecording());
+      expect(recorders.map(({ ids }) => ids[0])).toEqual(["camera", "copy-1"]);
+      expect(recorders.map(({ sound }) => sound)).toEqual([64_000, 64_000]);
+      expect(room.contexts).toHaveLength(1);
+      expect(segments.map((s) => [s.segmentIndex, s.rung])).toEqual([
+        [0, "1080p30"],
+        [1, "720p30"],
+      ]);
+      const [first, second] = segments;
+      expect(first?.segmentStartedSec).toBeCloseTo(0, 0);
+      // No more than the step between two pictures lies between the files.
+      expect(second?.segmentStartedSec).toBeGreaterThanOrEqual(
+        first?.segmentEndedSec ?? Infinity,
+      );
+      expect(second?.segmentStartedSec).toBeCloseTo(
+        first?.segmentEndedSec ?? 0,
+        1,
+      );
+      expect(second?.durationSec).toBeCloseTo(10, 0);
+      expect(camera.copies.every(({ stopped }) => stopped)).toBe(true);
+    } finally {
+      room.end();
+    }
+  });
+
+  it("stays at the smaller picture after a pause, and starts the next take at the full one", async () => {
+    const room = await recordingRoom();
+    const { result, run, pass, recorders } = room;
+    try {
+      await pass(4000);
+      await run(() => result.current.stepDown("busy"));
+      await run(() => result.current.stopRecording());
+      await run(() => result.current.startRecording());
+      expect(result.current.status).toMatchObject({
+        rung: "720p30",
+        load: { rung: "720p30", reason: "busy" },
+      });
+      expect(recorders.at(-1)?.ids[0]).toBe("copy-2");
+      await pass(4000);
+      await run(() => result.current.stopRecording());
+      room.rerender({ takeIndex: 1 });
+      await run(() => result.current.startRecording());
+      expect(result.current.status).toMatchObject({
+        rung: "1080p30",
+        load: null,
+      });
+      expect(recorders.at(-1)?.ids[0]).toBe("camera");
+    } finally {
+      room.end();
+    }
+  });
+
+  it("ends the video below the smallest picture, for the rest of the take", async () => {
+    const room = await recordingRoom();
+    const { result, run, pass, recorders, segments } = room;
+    try {
+      for (let i = 0; i < 3; i += 1) {
+        await pass(4000);
+        await run(() => result.current.stepDown("busy"));
+      }
+      expect(result.current.status).toMatchObject({
+        videoStopped: true,
+        load: { rung: "audio-only", reason: "busy" },
+      });
+      // Also what the recorder still held is there.
+      expect(segments.map((s) => s.rung)).toEqual([
+        "1080p30",
+        "720p30",
+        "360p30",
+      ]);
+      expect(segments.at(-1)?.durationSec).toBeCloseTo(4.5, 0);
+      await run(() => result.current.stopRecording());
+      await run(() => result.current.startRecording());
+      expect(result.current.status?.videoStopped).toBe(true);
+      expect(recorders).toHaveLength(3);
+      room.rerender({ takeIndex: 1 });
+      await run(() => result.current.startRecording());
+      expect(result.current.status).toMatchObject({ rung: "1080p30" });
+    } finally {
+      room.end();
+    }
   });
 
   it("records on with the picture alone, in a segment of its own, when the sound stalls", async () => {

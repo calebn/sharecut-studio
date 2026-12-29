@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeCamera } from "../../test/fakeCamera";
 import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import {
   type BrowserVideoFragment,
@@ -172,33 +173,35 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
 
     const session = startBrowserVideoCapture({
       tier: "K3",
-      stream: makeStream(),
+      stream: { getVideoTracks: () => [fakeCamera(1920, 1080).track] },
       initialRung: "1080p30",
       onFragment: () => undefined,
       onError,
       factories: {
         isMediaRecorderTypeSupported: () => true,
+        joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
         createMediaRecorder: (_stream, opts) => {
-          recorder = {
+          const made = {
             state: "inactive",
             mimeType: opts.mimeType,
             ondataavailable: null,
             onerror: null,
-            onstop: null,
+            onstop: null as (() => void) | null,
             start: () => {
-              (recorder as { state: string }).state = "recording";
+              made.state = "recording";
             },
             stop: () => {
-              (recorder as { state: string }).state = "inactive";
-              recorder.onstop?.();
+              made.state = "inactive";
+              made.onstop?.();
             },
           };
-          return recorder;
+          recorder = made;
+          return made;
         },
       },
     });
 
-    await session.reconfigure("720p30");
+    await session.reconfigure("720p30", async () => undefined);
     expect(session.currentRung()).toBe("720p30");
 
     recorder.onerror?.(new Error("recorder hardware lost"));
@@ -677,6 +680,195 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
   });
 });
 
+describe("startBrowserVideoCapture with a picture that gets smaller", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function start(
+    options: {
+      readonly size?: readonly [number, number];
+      readonly stays?: boolean;
+      readonly failsFrom?: number;
+      readonly neverStops?: boolean;
+    } = {},
+  ) {
+    vi.useFakeTimers();
+    const [width, height] = options.size ?? [1920, 1080];
+    const camera = fakeCamera(width, height, options.stays);
+    const sound = {
+      track: { id: "sound" } as unknown as MediaStreamTrack,
+      close: vi.fn(),
+      isRunning: () => true,
+    };
+    const log: string[] = [];
+    const fragments: BrowserVideoFragment[] = [];
+    const recorders: {
+      readonly ids: unknown[];
+      readonly bitrate: number | undefined;
+      readonly send: (bytes: Uint8Array) => void;
+    }[] = [];
+    const onError = vi.fn();
+    const session = startBrowserVideoCapture({
+      tier: "K3",
+      stream: { getVideoTracks: () => [camera.track] },
+      sound,
+      mimeType: "video/mp4;codecs=avc1.640028",
+      onFragment: (fragment) => {
+        fragments.push(fragment);
+        log.push(`fragment to ${String(fragment.ptsSec)}`);
+      },
+      onError,
+      factories: {
+        isMediaRecorderTypeSupported: () => true,
+        joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
+        createMediaRecorder: (stream, opts) => {
+          const n = recorders.length;
+          let sent = false;
+          const recorder: MediaRecorderLike & { state: string } = {
+            state: "inactive",
+            ondataavailable: null,
+            onerror: null,
+            onstop: null,
+            start: () => {
+              if (n >= (options.failsFrom ?? Infinity)) throw new Error("no");
+              recorder.state = "recording";
+              log.push(`start ${String(n)}`);
+            },
+            stop: () => {
+              recorder.state = "inactive";
+              log.push(`stop ${String(n)}`);
+              // A recorder gives its last piece a while after it was told to stop.
+              setTimeout(() => {
+                if (options.neverStops) return;
+                const tail = fmp4Fragment({ startSec: 2, durationSec: 2 });
+                recorder.ondataavailable?.({
+                  data: makeBlob(sent ? tail : piece),
+                });
+                recorder.onstop?.();
+              }, 300);
+            },
+          };
+          recorders.push({
+            ids: stream.getVideoTracks().map(({ id }) => id),
+            bitrate: opts.videoBitsPerSecond,
+            send: (bytes) => {
+              sent = true;
+              recorder.ondataavailable?.({ data: makeBlob(bytes) });
+            },
+          });
+          return recorder;
+        },
+      },
+    });
+    return { session, camera, sound, log, fragments, recorders, onError };
+  }
+
+  const piece = concatBytes(
+    fmp4Init({ sound: true }),
+    fmp4Fragment({ startSec: 0, durationSec: 2 }),
+  );
+
+  it("changes recorders in one go, with the same sound, and keeps the order", async () => {
+    const { session, camera, sound, log, fragments, recorders } = start();
+    await vi.advanceTimersByTimeAsync(2000);
+    const stepped = session.reconfigure("720p30", async () => {
+      log.push("between");
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(["start 0", "start 1", "stop 0"]);
+    expect(camera.copies).toEqual([{ size: [1280, 720], stopped: false }]);
+    expect(recorders.map(({ ids }) => ids)).toEqual([
+      ["camera", "sound"],
+      ["copy-1", "sound"],
+    ]);
+    expect(recorders[1]?.bitrate).toBe(
+      VIDEO_RUNG_SPECS["720p30"].targetBitrateBps,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    await stepped;
+    await vi.advanceTimersByTimeAsync(1700);
+    recorders[1]?.send(piece);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.slice(3)).toEqual(["fragment to 2", "between", "fragment to 4"]);
+    // The new one's first picture came at once: no hole to place.
+    expect(fragments[1]?.startDelaySec).toBeCloseTo(0, 1);
+    expect(session.currentRung()).toBe("720p30");
+    expect(sound.close).not.toHaveBeenCalled();
+    const stopped = session.stop();
+    await vi.advanceTimersByTimeAsync(300);
+    await stopped;
+    expect(sound.close).toHaveBeenCalledTimes(1);
+    expect(camera.copies[0]?.stopped).toBe(true);
+  });
+
+  it("tells how much later the new recorder's first picture came", async () => {
+    const { session, fragments, recorders } = start();
+    await vi.advanceTimersByTimeAsync(2000);
+    recorders[0]?.send(piece);
+    await vi.advanceTimersByTimeAsync(2000);
+    const stepped = session.reconfigure("720p30", async () => undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    await stepped;
+    await vi.advanceTimersByTimeAsync(2200);
+    recorders[1]?.send(piece);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fragments.map(({ ptsSec }) => ptsSec)).toEqual([2, 4, 6]);
+    expect(fragments[2]?.startDelaySec).toBeCloseTo(0.5, 1);
+  });
+
+  it("keeps an upright picture upright", async () => {
+    const { session, camera } = start({ size: [1080, 1920] });
+    void session.reconfigure("360p30", async () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(camera.copies[0]?.size).toEqual([360, 640]);
+  });
+
+  it.each([
+    ["the browser keeps the size", { stays: true }],
+    ["the new recorder doesn't start", { failsFrom: 1 }],
+  ])("records on as it did when %s", async (_name, options) => {
+    const { session, camera, log, recorders, fragments } = start(options);
+    const between = vi.fn(async () => undefined);
+    await expect(session.reconfigure("720p30", between)).rejects.toThrow();
+    expect(between).not.toHaveBeenCalled();
+    expect(session.currentRung()).toBe("1080p30");
+    expect(camera.copies[0]?.stopped).toBe(true);
+    expect(log).toEqual(["start 0"]);
+    recorders[0]?.send(piece);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fragments).toHaveLength(1);
+  });
+
+  it("drops what a recorder that hung gives after the next one took over", async () => {
+    const { session, recorders, fragments } = start({ neverStops: true });
+    const stepped = session.reconfigure("720p30", async () => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await stepped;
+    recorders[0]?.send(piece);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fragments).toEqual([]);
+  });
+
+  it("makes no other recorder once it was stopped", async () => {
+    const { session, camera, recorders } = start();
+    const stepped = session.reconfigure("720p30", async () => undefined);
+    const stopped = session.stop();
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.all([stepped, stopped]);
+    expect(recorders).toHaveLength(1);
+    expect(camera.copies[0]?.stopped).toBe(true);
+  });
+
+  it("tells when the file between the two can't be saved", async () => {
+    const { session, onError } = start();
+    const stepped = session.reconfigure("720p30", async () => {
+      throw new Error("no disk");
+    });
+    await vi.advanceTimersByTimeAsync(300);
+    await stepped;
+    expect(onError).toHaveBeenCalledWith(new Error("no disk"));
+  });
+});
+
 describe("startBrowserVideoCapture (K2 MediaStreamTrackProcessor + VideoEncoder)", () => {
   it("configures H.264 rung, inserts 2s keyframes, supports live reconfigure, and always closes VideoFrames", async () => {
     const configs: VideoEncoderConfigLike[] = [];
@@ -769,7 +961,9 @@ describe("startBrowserVideoCapture (K2 MediaStreamTrackProcessor + VideoEncoder)
     await pushFrame(2, 1_000_000); // delta
     await pushFrame(3, 2_000_000); // >= 2s -> IDR
 
-    await session.reconfigure("720p30");
+    const between = vi.fn(async () => undefined);
+    await session.reconfigure("720p30", between);
+    expect(between).toHaveBeenCalledTimes(1);
     await pushFrame(4, 3_000_000); // first frame after reconfigure -> IDR
 
     await session.stop();

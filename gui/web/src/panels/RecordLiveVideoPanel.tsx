@@ -15,6 +15,7 @@ import {
   useRecordLiveVideo,
   useRemoteLiveVideo,
   useSfuVideoWants,
+  VIDEO_RUNG_SPECS,
   type VideoKeeperStatus,
   type VideoKeeperStorageMode,
   type VideoPreflightReport,
@@ -52,6 +53,8 @@ export type RecordLiveKeeperViewProps = {
   readonly tier: "K1" | "K2" | "K3" | "K4" | null;
   readonly badge: "Reduced recovery" | null;
   readonly status: VideoKeeperStatus | null;
+  /** What a busy computer or a low battery did to the pictures in this take. */
+  readonly loadLines?: readonly string[];
   readonly storageMode?: VideoKeeperStorageMode;
   readonly pacerSnapshot: UseVideoKeeperCaptureResult["pacerSnapshot"];
   readonly sendSummary?: VideoSendSummary;
@@ -87,7 +90,7 @@ function admissionReasonLabel(
     case "insufficient_uplink_budget":
       return "Bandwidth saved for audio";
     case "pressure_audio_fallback":
-      return "System load";
+      return "Off to protect the audio";
     case "offline":
       return "Connection lost";
     case "capability_disabled":
@@ -405,7 +408,10 @@ export function RecordLiveVideoBody({
             ) : null}
             {browserKeeper.preflight ? (
               <Pill tone="neutral">
-                {browserKeeper.preflight.rungSelection.rung.label}
+                {browserKeeper.status?.phase === "recording" &&
+                browserKeeper.status.rung
+                  ? VIDEO_RUNG_SPECS[browserKeeper.status.rung].label
+                  : browserKeeper.preflight.rungSelection.rung.label}
               </Pill>
             ) : null}
             {browserKeeper.status?.wakeLockHeld ? (
@@ -503,6 +509,14 @@ export function RecordLiveVideoBody({
               ))}
             </ul>
           ) : null}
+
+          <div role="status" className="record-live-video-warnings">
+            {browserKeeper.loadLines?.map((line) => (
+              <p key={line} className="record-live-video-warning">
+                {line}
+              </p>
+            ))}
+          </div>
 
           <InlineError message={browserKeeper.error} origin="state" />
         </div>

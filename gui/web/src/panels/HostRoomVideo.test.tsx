@@ -18,6 +18,7 @@ import {
 import { HostVideoSlot } from "../stage/hosts/HostVideoSlot";
 import type { RoomPerson } from "../system/roomViewModel";
 import { expectNoA11yViolations } from "../test/a11y";
+import { fakeCamera } from "../test/fakeCamera";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
@@ -453,6 +454,76 @@ describe("HostRoomVideo", () => {
     await waitFor(() => expect(server.files.at(-1)?.end).toBeTruthy());
   });
 
+  it("records on smaller on a busy computer, then says why the video stopped", async () => {
+    const { track, recorders } = browser();
+    Object.assign(track, fakeCamera(640, 480).track);
+    vi.stubGlobal("MediaStream", class {});
+    let tell: (records: { state: string }[]) => void = () => undefined;
+    vi.stubGlobal(
+      "PressureObserver",
+      class {
+        observe = async () => undefined;
+        disconnect = () => undefined;
+        constructor(callback: typeof tell) {
+          tell = callback;
+        }
+      },
+    );
+    const server = hostServer();
+    const { rerender, unmount } = render(<App snapshot={roomIn("lobby")} />);
+    await turnOnCamera();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    rerender(<App snapshot={roomIn("recording")} />);
+    await settle();
+    recorders[0]?.give(FIRST);
+    tell([{ state: "critical" }]);
+    const oneStep = async () => {
+      act(() => {
+        vi.advanceTimersByTime(26_000);
+      });
+      await settle();
+    };
+
+    await oneStep();
+    expect(getLocalLiveVideo()?.caps.maxFramerate).toBe(10);
+    await oneStep();
+    const lower =
+      "This device is busy, so your video is now 360p. Your audio isn't affected.";
+    expect(screen.getByText(lower).closest("[role=status]")).toHaveTextContent(
+      RECORDED,
+    );
+    expect(server.files[0]?.bytes).toEqual([...FIRST, ...LAST]);
+    expect(server.files[0]?.end).toBeTruthy();
+
+    await oneStep();
+    await oneStep();
+    expect(server.files.map(({ body }) => body.rung_id)).toEqual([
+      "1080p30",
+      "360p30",
+    ]);
+    const stopped =
+      "Your video stopped recording, because this computer was too busy. Your audio is still recording. Your camera is recorded again in the next take.";
+    expect(screen.getByText(stopped)).toBeTruthy();
+    expect(screen.queryByText(lower)).toBeNull();
+
+    rerender(<App snapshot={roomIn("stopped")} />);
+    await settle();
+    expect(screen.queryByText(stopped)).toBeNull();
+    expect(
+      screen.getByText(
+        "Your video stopped before the end of the take, because this computer was too busy.",
+      ),
+    ).toBeTruthy();
+    rerender(<App snapshot={roomIn("recording", { take_index: 1 })} />);
+    await settle();
+    expect(screen.getByText(RECORDED)).toBeTruthy();
+    expect(recorders).toHaveLength(3);
+    vi.useRealTimers();
+    unmount();
+    await waitFor(() => expect(server.files.at(-1)?.end).toBeTruthy());
+    expect(server.files).toHaveLength(3);
+  });
+
   it("tells that a camera went away", async () => {
     const { track } = browser();
     hostServer();
@@ -466,6 +537,7 @@ describe("HostRoomVideo", () => {
       on: false,
       lost: true,
       faulty: false,
+      overloaded: null,
     });
     act(() => screen.getByRole("radio", { name: "Audio only" }).click());
     expect(useRecordHostStore.getState().hostCamera.lost).toBe(false);

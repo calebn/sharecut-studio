@@ -1,6 +1,7 @@
 import { formatBytes } from "../models";
 import type { HostVideoStatusResponse } from "../types/api.generated";
 import type { HostVideoStop } from "./hostVideoWriter";
+import type { PressureReason } from "./keeper/pressureLadder";
 import type { VideoPreflightReport } from "./videoPreflight";
 
 /**
@@ -9,11 +10,13 @@ import type { VideoPreflightReport } from "./videoPreflight";
  * sending or of a copy in the browser, and no line comes and goes during a take.
  */
 
+type VideoStop = HostVideoStop | PressureReason;
+
 type TakeFacts = {
   readonly declined: boolean;
   readonly takeOpen: boolean;
   /** Why the video of this take stopped. */
-  readonly stopped: HostVideoStop | null;
+  readonly stopped: VideoStop | null;
   /** This page had trouble recording the camera. */
   readonly faulty: boolean;
 };
@@ -31,9 +34,11 @@ type HostVideoFacts = TakeFacts & {
   /** Saving waits for a server or a disk that doesn't answer. */
   readonly stuck: boolean;
   readonly status: HostVideoStatusResponse | null;
+  /** What a busy computer or a low battery did to the pictures in the open take. */
+  readonly load: readonly string[];
 };
 
-const STOPPED: Record<HostVideoStop, { why: string; fix: string }> = {
+const STOPPED: Record<VideoStop, { why: string; fix: string }> = {
   disk_full: {
     why: "this computer is almost out of space",
     fix: "Free up some space, then pause and resume to record your camera again.",
@@ -45,6 +50,14 @@ const STOPPED: Record<HostVideoStop, { why: string; fix: string }> = {
   failed: {
     why: "it couldn't be saved",
     fix: "Pause and resume to record your camera again.",
+  },
+  busy: {
+    why: "this computer was too busy",
+    fix: "Your camera is recorded again in the next take.",
+  },
+  battery: {
+    why: "this computer's battery was almost empty",
+    fix: "Plug it in before the next take to record your camera again.",
   },
 };
 
@@ -162,7 +175,9 @@ export function hostVideoLines(facts: HostVideoFacts): string[] {
   if (facts.declined && takeOpen) return cameraOn ? [DECLINED] : [];
   if (hostVideoAlert(facts) !== null) return [];
   const lines = takeOpen ? [] : afterTakeLines(facts);
-  if (cameraOn) return [...lines, ...cameraLines(facts, lines.length)];
+  if (cameraOn) {
+    return [...lines, ...cameraLines(facts, lines.length), ...facts.load];
+  }
   if (takeOpen && status?.takes.includes(takeIndex)) {
     lines.push(
       "Your camera isn't recorded in this take any more. Turn it on to record it again.",

@@ -18,9 +18,14 @@ import {
   type HostCamera,
   type LiveVideoSendCaps,
   type LocalLiveVideoMode,
+  livePictureOffLine,
   liveTakeOpen,
+  lowerRung,
+  type MediaStreamTrackLike,
   mapRoomToLiveVideo,
+  type PressureParts,
   parkedVideoSend,
+  pictureLines,
   prefersReducedMotionNow,
   type RecordSnapshot,
   recordingClockMs,
@@ -29,12 +34,14 @@ import {
   useAudioReserve,
   useCameraPermission,
   useVideoKeeperCapture,
+  useVideoPressure,
   useVideoReport,
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
   type VideoSegmentStorageBackend,
   type VideoSendSummary,
   type VideoWriterSink,
+  videoLoadLine,
   videoSendSummary,
 } from "../record";
 import type { ViewerWidth } from "../system/roomViewModel";
@@ -66,6 +73,8 @@ export type RecordRoomLiveVideoProps = {
   /** What stands under the camera about its recording, in place of the guest's lines. */
   readonly recordingNote?: (facts: {
     readonly cameraOn: boolean;
+    /** What a busy computer or a low battery did to the pictures in the open take. */
+    readonly load: readonly string[];
     readonly preflight: VideoPreflightReport | null;
   }) => ReactNode;
   readonly bootstrapCapabilities?: readonly string[] | null;
@@ -73,6 +82,7 @@ export type RecordRoomLiveVideoProps = {
   readonly cameraNavigator?: CameraPermissionsNavigator;
   readonly preflightAdapter?: VideoPreflightBrowserAdapter;
   readonly captureFactories?: BrowserVideoCaptureFactories;
+  readonly pressureParts?: (camera: MediaStreamTrackLike) => PressureParts;
   readonly videoWriter?: VideoWriterSink;
   readonly opfsRoot?: FileSystemDirectoryHandle;
   readonly storageBackend?: VideoSegmentStorageBackend;
@@ -104,6 +114,7 @@ function RecordRoomLiveVideoActive({
   cameraNavigator,
   preflightAdapter,
   captureFactories,
+  pressureParts,
   videoWriter,
   opfsRoot,
   storageBackend,
@@ -324,14 +335,18 @@ function RecordRoomLiveVideoActive({
   const cameraLost =
     cameraStatus === "lost" && effectiveVideoMode !== "audio_only";
   const cameraFaulty = (keeper.error ?? lifecycleError) !== null;
+  const { status: kept, stepDown } = keeper;
+  const videoLoad = kept?.takeIndex === snapshot.take_index ? kept.load : null;
+  const overloaded = videoLoad?.rung === "audio-only" ? videoLoad.reason : null;
   useEffect(
     () =>
       onCameraChange?.({
         on: cameraGranted,
         lost: cameraLost,
         faulty: cameraFaulty,
+        overloaded,
       }),
-    [onCameraChange, cameraGranted, cameraLost, cameraFaulty],
+    [onCameraChange, cameraGranted, cameraLost, cameraFaulty, overloaded],
   );
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
@@ -349,6 +364,34 @@ function RecordRoomLiveVideoActive({
     );
   }, [sendTrack, sendCaps]);
   useEffect(() => () => setLocalLiveVideo(null), []);
+
+  const cameraTrack = cameraStream?.getVideoTracks()[0] ?? null;
+  const someoneElse = snapshot.participants.some(
+    ({ participant_id, connected, removed }) =>
+      participant_id !== normalizedLocalId && connected && !removed,
+  );
+  const live = useVideoPressure({
+    takeKey,
+    camera:
+      recordingActive && kept?.phase === "recording" && !kept.videoStopped
+        ? cameraTrack
+        : null,
+    sendsLive: sendTrack !== null && someoneElse,
+    load: videoLoad,
+    smallest:
+      cameraTrack !== null &&
+      kept?.tier != null &&
+      kept.rung !== null &&
+      lowerRung(kept.tier, kept.rung, pictureLines(cameraTrack)) ===
+        "audio-only",
+    stepDown,
+    partsFor: pressureParts,
+  });
+  const livePressure = takeOpen ? live.level : "nominal";
+  const loadLines = [
+    ...(videoLoad && !overloaded && takeOpen ? [videoLoadLine(videoLoad)] : []),
+    ...(livePressure === "critical" ? [livePictureOffLine(live.reason)] : []),
+  ];
 
   useEffect(() => {
     const nextTarget =
@@ -465,6 +508,7 @@ function RecordRoomLiveVideoActive({
       slot={slot}
       recordingNote={recordingNote?.({
         cameraOn: cameraActiveInRoom,
+        load: loadLines,
         preflight: keeper.preflight,
       })}
       {...mapRoomToLiveVideo({
@@ -479,6 +523,7 @@ function RecordRoomLiveVideoActive({
         cameraPermissionState,
         participantOverrides,
         liveMedia,
+        pressureLevel: livePressure,
       })}
       localCamera={{
         status: cameraStatus,
@@ -497,6 +542,11 @@ function RecordRoomLiveVideoActive({
         tier: keeper.tier,
         badge: keeper.badge,
         status: keeper.status,
+        // Why it ended stays until the next take. The host has the Alert slot for it.
+        loadLines:
+          videoLoad && overloaded
+            ? [videoLoadLine(videoLoad), ...loadLines]
+            : loadLines,
         storageMode: keeper.storageMode,
         pacerSnapshot: keeper.pacerSnapshot,
         sendSummary,

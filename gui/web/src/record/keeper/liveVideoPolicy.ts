@@ -71,7 +71,6 @@ export type LiveVideoRoomInput = {
   readonly keeperUploadReserveBps?: number;
   readonly participants: readonly LiveVideoParticipantInput[];
   readonly pressureLevel?: ComputePressureLevel;
-  readonly pressureRung?: VideoRungId;
   readonly online?: boolean;
   readonly videoCapabilityEnabled?: boolean;
   /**
@@ -217,10 +216,6 @@ export function planLiveVideoRoom(p: LiveVideoRoomInput): LiveVideoRoomPlan {
   const online = p.online ?? true;
   const capOn = p.videoCapabilityEnabled ?? true;
   const level = oneOf(p.pressureLevel ?? "nominal", LEVELS, "pressureLevel");
-  const rung =
-    p.pressureRung !== undefined
-      ? oneOf(p.pressureRung, rungOrderForTier("K2"), "pressureRung")
-      : undefined;
   const pCap = resolvePressureCap(level);
   const { slots, videoCount, extraCount } = classifyAdmissions(
     participants,
@@ -241,7 +236,7 @@ export function planLiveVideoRoom(p: LiveVideoRoomInput): LiveVideoRoomPlan {
   let disableReason: ParticipantAdmissionReason | null = null;
   if (!capOn) disableReason = "capability_disabled";
   else if (!online) disableReason = "offline";
-  else if (level === "critical" || rung === "audio-only") {
+  else if (level === "critical") {
     disableReason = "pressure_audio_fallback";
   } else if (videoCount > 0 && rawPerPeer < LIVE_VIDEO_MIN_BPS) {
     disableReason = "insufficient_uplink_budget";

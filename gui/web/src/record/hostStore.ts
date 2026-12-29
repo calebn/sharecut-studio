@@ -13,6 +13,7 @@ import {
   NO_HOST_VIDEO,
 } from "./hostVideoWriter";
 import type { TakeClipping } from "./keeper/clipRegions";
+import type { PressureReason } from "./keeper/pressureLadder";
 import type { ByteSink } from "./keeper/store";
 import type { CantHearReason } from "./monitor/e2eeBus";
 import { startPromptFor } from "./startPrompt";
@@ -41,12 +42,15 @@ export type HostCamera = {
   readonly lost: boolean;
   /** This page had trouble recording it. */
   readonly faulty: boolean;
+  /** Why this computer ended its video in the open take; it goes on in the next one. */
+  readonly overloaded: PressureReason | null;
 };
 
 export const NO_HOST_CAMERA: HostCamera = {
   on: false,
   lost: false,
   faulty: false,
+  overloaded: null,
 };
 
 type RecordHostState = {

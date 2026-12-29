@@ -359,6 +359,16 @@ export function rotateSegment(
   };
 }
 
+/** The open segment at another rung, which only an empty one can take. */
+export function withRung(
+  j: KeeperJournalState,
+  rung: ActiveVideoRungId,
+): KeeperJournalState {
+  if (j.durableLenBytes + j.pendingBytes > 0) fail("segment is not empty");
+  const codec = resolveVideoCodecForRung(j.tier, rung) ?? fail("no codec");
+  return { ...j, rung, codec };
+}
+
 export function planDurableUploadRead(
   journal: KeeperJournalState,
   requestedOffset: number,

@@ -7,16 +7,16 @@ import {
   useState,
 } from "react";
 import type { BrowserVideoCaptureSession } from "./keeper/browserVideoCapture";
-import type { PressureTelemetry } from "./keeper/pressureLadder";
+import type { PressureReason } from "./keeper/pressureLadder";
 import {
   advanceTakeProgress,
-  applyHookPressureDecision,
   enqueueAudioPriorityGate,
   executeHookStartRecording,
   type PreflightProbeParams,
   recoverOpfsDescriptors,
   resolveHookStorageIdentity,
   retireCaptureAndRuntime,
+  stepVideoDown,
   stopHookCaptureAndRuntime,
   type TakeProgress,
   type UseVideoKeeperCaptureOptions,
@@ -192,6 +192,7 @@ export function useVideoKeeperCapture(
     takeKey: "",
     nextSegmentIndex: 0,
     totalDurableBytes: 0,
+    load: null,
   });
   const runtimeTakeKeyRef = useRef("");
 
@@ -333,6 +334,7 @@ export function useVideoKeeperCapture(
       takeKey: "",
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
+      load: null,
     };
 
     const owned = ownedOpfsWriterRef.current;
@@ -514,9 +516,10 @@ export function useVideoKeeperCapture(
       if (!enabled || !mountedRef.current) return null;
       if (runtimeRef.current) {
         const currentStatus = runtimeRef.current.status();
-        // Out of room is for good in a take: audio may need what is freed.
+        // For good in a take: audio may need the space, or the computer's time.
         const over =
-          runtimeRef.current.stoppedForRoom() &&
+          (runtimeRef.current.stoppedForRoom() ||
+            currentStatus.load?.rung === "audio-only") &&
           runtimeTakeKeyRef.current === takeKey;
         if (currentStatus.phase === "recording" || over) {
           setStatus(currentStatus);
@@ -635,26 +638,28 @@ export function useVideoKeeperCapture(
     [enabled],
   );
 
-  const reportPressure = useCallback(
-    async (signals: PressureTelemetry): Promise<void> => {
-      if (!enabled || !runtimeRef.current) return;
-      let reported = false;
+  const stepDown = useCallback(
+    async (reason: PressureReason): Promise<void> => {
+      const runtime = runtimeRef.current;
+      if (!enabled || !runtime) return;
+      const epoch = recordingEpochRef.current;
       try {
-        reported = await applyHookPressureDecision({
-          runtime: runtimeRef.current,
+        await stepVideoDown({
+          runtime,
           captureRef,
-          signals,
+          camera: mediaStream?.getVideoTracks()[0] ?? null,
+          reason,
+          isCurrent: () => recordingEpochRef.current === epoch,
         });
+      } catch (err) {
+        if (mountedRef.current) setError(errorMessage(err));
       } finally {
-        if (mountedRef.current && runtimeRef.current) {
-          setStatus(runtimeRef.current.status());
-          if (reported && pacerRef.current) {
-            setPacerSnapshot(pacerRef.current.snapshot());
-          }
+        if (mountedRef.current && runtimeRef.current === runtime) {
+          setStatus(runtime.status());
         }
       }
     },
-    [enabled],
+    [enabled, mediaStream],
   );
 
   const retryFailedUploads = useCallback(() => {
@@ -732,7 +737,7 @@ export function useVideoKeeperCapture(
     stopRecording,
     pushFragment,
     setAudioUploadActive,
-    reportPressure,
+    stepDown,
     retryFailedUploads,
     recoverSegments,
     enqueueUpload: enabled ? enqueueUploadTask : null,

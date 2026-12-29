@@ -385,11 +385,13 @@ describe("markSharecutE2e", () => {
     );
     const target = window as unknown as Record<string, unknown>;
     delete target.__SHARECUT_E2E;
+    target.PressureObserver = class {};
     await markSharecutE2e({ addInitScript } as never);
     expect(target.__SHARECUT_E2E).toBe(true);
     expect(target.__SHARECUT_E2E_AUDIO_RESERVE_BYTES).toBe(
       E2E_AUDIO_RESERVE_BYTES,
     );
+    expect(target.PressureObserver).toBeUndefined();
     delete target.__SHARECUT_E2E;
     delete target.__SHARECUT_E2E_AUDIO_RESERVE_BYTES;
   });

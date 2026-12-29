@@ -32,6 +32,7 @@ const lines = (over: Partial<Facts> = {}) =>
     takeIndex: 0,
     status: none,
     faulty: false,
+    load: [],
     ...over,
   });
 
@@ -99,6 +100,16 @@ describe("hostVideoLines", () => {
       "Your video stopped recording, because it couldn't be saved. Your audio is still recording. Pause and resume to record your camera again.",
       "Your video stopped before the end of the take, because it couldn't be saved.",
     ],
+    [
+      "busy",
+      "Your video stopped recording, because this computer was too busy. Your audio is still recording. Your camera is recorded again in the next take.",
+      "Your video stopped before the end of the take, because this computer was too busy.",
+    ],
+    [
+      "battery",
+      "Your video stopped recording, because this computer's battery was almost empty. Your audio is still recording. Plug it in before the next take to record your camera again.",
+      "Your video stopped before the end of the take, because this computer's battery was almost empty.",
+    ],
   ] as const)("says why it stopped: %s", (stopped, during, after) => {
     const facts = { declined: false, takeOpen: true, stopped, faulty: true };
     expect(hostVideoAlert(facts)).toBe(during);
@@ -110,6 +121,12 @@ describe("hostVideoLines", () => {
       after,
       "Your video is on the timeline.",
     ]);
+  });
+
+  it("says what a busy computer did, beside what is recorded", () => {
+    const load = ["This device is busy, so your video is now 720p."];
+    expect(lines({ takeOpen: true, load })).toEqual([RECORDED, ...load]);
+    expect(lines({ takeOpen: true, load, cameraOn: false })).toEqual([]);
   });
 
   it("says that the browser had trouble, once", () => {

@@ -18,7 +18,6 @@ import {
 export type { ParticipantAdmissionReason };
 
 import type { ComputePressureLevel } from "./keeper/pressureLadder";
-import type { VideoRungId } from "./keeper/videoCapabilities";
 import {
   computeVideoBacklog,
   type VideoBacklogSummary,
@@ -39,7 +38,6 @@ export type UseRecordLiveVideoOptions = {
   /** `sfu` when the room's live media goes through the host's media server. */
   readonly topology?: LiveVideoTopology;
   readonly pressureLevel?: ComputePressureLevel;
-  readonly pressureRung?: VideoRungId;
   readonly online?: boolean;
   readonly roomWidthPx?: number;
   readonly roomHeightPx?: number;
@@ -227,7 +225,6 @@ function evaluateRoomState(options: {
   readonly receiveOnlyPeers: number;
   readonly topology?: LiveVideoTopology;
   readonly pressureLevel?: ComputePressureLevel;
-  readonly pressureRung?: VideoRungId;
   readonly online: boolean;
   readonly roomWidthPx: number;
   readonly roomHeightPx: number;
@@ -248,7 +245,6 @@ function evaluateRoomState(options: {
       topology: options.topology,
       participants: options.participants,
       pressureLevel: options.pressureLevel,
-      pressureRung: options.pressureRung,
       online: options.online,
       videoCapabilityEnabled: true,
     });
@@ -320,7 +316,6 @@ export function useRecordLiveVideo(
     receiveOnlyPeers = 0,
     topology,
     pressureLevel,
-    pressureRung,
     online = true,
     roomWidthPx = DEFAULT_ROOM_WIDTH_PX,
     roomHeightPx = DEFAULT_ROOM_HEIGHT_PX,
@@ -389,7 +384,6 @@ export function useRecordLiveVideo(
     receiveOnlyPeers,
     topology,
     pressureLevel,
-    pressureRung,
     online,
     roomWidthPx,
     roomHeightPx,
