@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
@@ -58,21 +58,28 @@ def _word_versions(project: EpisodeProject) -> WordVersions:
 
 @dataclass(frozen=True)
 class Predecessor:
-    """What readers held before a command: the view to diff, and the words a history move left."""
+    """What readers held before a command: the views to diff, and the words a history move left.
+
+    The host's delta always diffs the whole view. Every delta moves the page's ``state_token``
+    on, so one that left out a section its command changed would certify a stale page, and no
+    later delta would send what it missed. Guests diff the command's projection (``guest``,
+    None while no guest reads).
+    """
 
     view: DocumentSnapshot | None = None
     words: WordVersions | None = None
+    guest: DocumentSnapshot | None = None
 
-    def to_diff(self, project: EpisodeProject) -> tuple[DocumentSnapshot | None, str]:
-        """The view to diff against, and the projection that replaces it when there is none.
+    def replaced_by(self, project: EpisodeProject) -> str | None:
+        """The projection that replaces the readers' views, or None to diff them.
 
         A history move that changed a word sends ``full``. Shell rows do not show every word
         change (confidence, a hidden word's text, times inside a row), so a reader would keep
         its old words.
         """
         if self.words is not None and self.words != _word_versions(project):
-            return None, ViewProjection.FULL.value
-        return self.view, ViewProjection.SHELL.value
+            return ViewProjection.FULL.value
+        return ViewProjection.SHELL.value if self.view is None else None
 
 
 def hold_predecessor(
@@ -80,7 +87,7 @@ def hold_predecessor(
     project: EpisodeProject,
     need_snapshot: bool,
     read_view: Callable[[str], DocumentSnapshot],
-    projection: str,
+    guest_projection: str | None,
 ) -> Predecessor:
     """Read before *command_type* applies. Undo and redo always send a replacement."""
     if not need_snapshot:
@@ -89,7 +96,10 @@ def hold_predecessor(
     if command_type in _HISTORY_MOVES - {"RestoreHistory"}:
         return Predecessor(words=words)
     try:
-        return Predecessor(read_view(projection), words)
+        view = read_view(ViewProjection.SHELL)
+        if guest_projection in (None, ViewProjection.SHELL):
+            return Predecessor(view, words, None if guest_projection is None else view)
+        return Predecessor(view, words, read_view(guest_projection))
     except Exception:
         log.warning("Document predecessor projection failed; falling back to shell", exc_info=True)
         return Predecessor(words=words)
@@ -102,8 +112,8 @@ def has_guest_listeners(hub: Any, key: str) -> bool:
 
 
 def build_applied_snapshots(
-    before: Mapping[str, Any],
-    api_snap: Mapping[str, Any],
+    predecessor: Predecessor,
+    read_after: Callable[[str], DocumentSnapshot],
     *,
     snap_proj: str,
     server_seq: int,
@@ -111,52 +121,77 @@ def build_applied_snapshots(
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
     project: EpisodeProject,
 ) -> AppliedSnapshots:
-    """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
-    views: dict[bool, tuple[dict[str, Any], dict[str, Any]]] = {}
+    """The host's delta of the whole view and, when needed, the guests' of *snap_proj*."""
+    resync: DocumentResyncSnapshot = {"server_seq": server_seq, "resync": True}
+    before = predecessor.view or resync
+    after: Mapping[str, Any] = read_after(ViewProjection.SHELL)
+    if snap_proj != ViewProjection.SHELL:
+        # A later state read is served this cached view, and has no predecessor of its own.
+        cached, after = cast(dict[str, Any], after), dict(after)
+        cached.pop("file_before", None)
+    guests = AppliedSnapshots(resync)
     if need_guest_snapshot:
-        from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
+        held = predecessor.guest or resync
+        now = after if snap_proj == ViewProjection.SHELL else read_after(snap_proj)
+        guests = _guest_snapshots(held, now, resync, snap_proj, delta_fn, project)
+    return replace(guests, api_snap=_host_snapshot(before, after, resync, delta_fn))
 
-        for cut_words in (False, True):
-            views[cut_words] = tuple(
-                sanitize_guest_document_event(
-                    {"snapshot": unlink_edits(project, snap)}, cut_words=cut_words
-                )["snapshot"]
-                for snap in (before, api_snap)
-            )
-    guest_before, guest_after = views.get(False, (None, None))
-    guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
-    editor_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
-    frozen_snapshot: dict[str, Any] | None = None
+
+def _host_snapshot(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    resync: DocumentResyncSnapshot,
+    delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
+) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
+    if "resync" in before or "resync" in after:
+        return resync
     try:
-        if views:
-            guest_snapshot = delta_fn(*views[False], snap_proj, audience="guest")
-            editor_snapshot = delta_fn(*views[True], snap_proj, audience="guest")
-        host_delta = delta_fn(*with_words(before, api_snap), snap_proj)
+        views = with_words(before), with_words(after)
+        if views[0] is None or views[1] is None:
+            return resync
+        return delta_fn(*views, ViewProjection.SHELL.value)
     except (KeyError, TypeError, ValueError):
         log.warning("Document delta construction failed; requesting recovery", exc_info=True)
-        resync: DocumentResyncSnapshot = {"server_seq": server_seq, "resync": True}
-        return AppliedSnapshots(
-            api_snap=resync,
-            guest_snapshot=resync if need_guest_snapshot else None,
-            editor_snapshot=resync if need_guest_snapshot else None,
-        )
-    if (
-        guest_before is not None
-        and guest_after is not None
-        and (
-            snap_proj == ViewProjection.COMMENTS.value
-            or guest_before.get("comments") != guest_after.get("comments")
-        )
-    ):
+        return resync
+
+
+def _guest_snapshots(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    resync: DocumentResyncSnapshot,
+    snap_proj: str,
+    delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
+    project: EpisodeProject,
+) -> AppliedSnapshots:
+    """Sanitized guest and editor deltas, and the comments a frozen link shows."""
+    from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
+
+    refused = AppliedSnapshots(resync, guest_snapshot=resync, editor_snapshot=resync)
+    if "resync" in before or "resync" in after:
+        return refused
+    views = [
+        [
+            sanitize_guest_document_event(
+                {"snapshot": unlink_edits(project, snap)}, cut_words=cut_words
+            )["snapshot"]
+            for snap in (before, after)
+        ]
+        for cut_words in (False, True)
+    ]
+    try:
+        guest, editor = (delta_fn(*pair, snap_proj, audience="guest") for pair in views)
+    except (KeyError, TypeError, ValueError):
+        log.warning("Document delta construction failed; requesting recovery", exc_info=True)
+        return refused
+    guest_before, guest_after = views[0]
+    frozen_snapshot: dict[str, Any] | None = None
+    if snap_proj == ViewProjection.COMMENTS.value or guest_before.get(
+        "comments"
+    ) != guest_after.get("comments"):
         frozen_snapshot = {
             k: v for k, v in guest_after.items() if k not in ("project", "patch", "delta")
         }
-    return AppliedSnapshots(
-        api_snap=host_delta,
-        guest_snapshot=guest_snapshot,
-        editor_snapshot=editor_snapshot,
-        frozen_snapshot=frozen_snapshot,
-    )
+    return AppliedSnapshots(resync, guest, editor, frozen_snapshot)
 
 
 def _projected_state(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:

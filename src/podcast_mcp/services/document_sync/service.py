@@ -428,7 +428,7 @@ class DocumentSyncService:
         self._store: SyncStore | None = None
         self._project_key = document_hub_key(ws.project)
         self._ownership = OwnershipGuard()
-        self._pending_cache: tuple[SnapshotKey, dict[str, Any]] | None = None
+        self._pending_cache: dict[SnapshotKey, dict[str, Any]] = {}
         self._writing = False
 
     @classmethod
@@ -585,20 +585,30 @@ class DocumentSyncService:
             return
         snapshot["state_token"] = state_token(key)
         if self._writing:
-            self._pending_cache = key, snapshot
+            self._pending_cache[key] = snapshot
         else:
             snapshot_cache.put(key, snapshot)
+
+    def _cache_pending(self) -> None:
+        for key, snapshot in self._pending_cache.items():
+            if key == self._snapshot_key(key.projection):
+                snapshot_cache.put(key, snapshot)
 
     def comments_snapshot(self) -> sr.DocumentSnapshot:
         """Comments + history groups without a ProjectView dump."""
         return self.document_snapshot(projection="comments")
 
-    def _snapshot_or_resync(self, projection: str, server_seq: int) -> sr.DocumentSnapshot:
+    def _snapshot_or_resync(
+        self, projection: str, server_seq: int, file_before: sr.DocumentFileWire | None = None
+    ) -> sr.DocumentSnapshot:
         """``projection`` snapshot, else SHELL, else a ``resync`` marker at ``server_seq``."""
         candidates = (projection, "shell") if projection != "shell" else ("shell",)
         for candidate in candidates:
             try:
-                return self.document_snapshot(projection=candidate)
+                snap = self.document_snapshot(projection=candidate)
+                if file_before is not None and "resync" not in snap:
+                    snap["file_before"] = file_before
+                return snap
             except Exception:
                 note = "; sending resync" if candidate == "shell" else "; falling back to shell"
                 log.warning(
@@ -705,15 +715,13 @@ class DocumentSyncService:
             if not nested:
                 if journal_saved_command(store, self.project) is not None:
                     created_db = False
-                self._pending_cache = None
+                self._pending_cache = {}
                 self._writing = True
             try:
                 with store.write_transaction():
                     yield store
-                if not nested and self._pending_cache:
-                    key, snapshot = self._pending_cache
-                    if key == self._snapshot_key(key.projection):
-                        snapshot_cache.put(key, snapshot)
+                if not nested:
+                    self._cache_pending()
             except BaseException:
                 if (
                     created_db
@@ -729,7 +737,7 @@ class DocumentSyncService:
             finally:
                 if not nested:
                     self._writing = False
-                    self._pending_cache = None
+                    self._pending_cache = {}
 
     def submit(
         self,
@@ -784,6 +792,9 @@ class DocumentSyncService:
             skip_if_unchanged=skip_if_unchanged,
         )
 
+    def _guests_read(self, audience: str) -> bool:
+        return audience == "guest" or has_guest_listeners(get_hub(), self._project_key)
+
     def _append_and_publish(
         self,
         store: SyncStore,
@@ -820,32 +831,23 @@ class DocumentSyncService:
             raise RuntimeError("document journal row was claimed outside the project transaction")
         if audit is not None:
             row["audit"] = audit.to_wire()
+        after = partial(
+            self._snapshot_or_resync, server_seq=int(row["server_seq"]), file_before=file_before
+        )
         if not need_snapshot:
             built = AppliedSnapshots({"server_seq": row["server_seq"], "resync": True})
+        elif (replacement := predecessor.replaced_by(self.ws.project)) is not None:
+            built = AppliedSnapshots(after(replacement))
         else:
-            before, replacement = predecessor.to_diff(self.ws.project)
-            snap = self._snapshot_or_resync(
-                snap_proj if before is not None else replacement, int(row["server_seq"])
+            built = build_applied_snapshots(
+                predecessor,
+                after,
+                snap_proj=snap_proj,
+                server_seq=row["server_seq"],
+                need_guest_snapshot=self._guests_read(audience),
+                delta_fn=_delta_snapshot,
+                project=self.project,
             )
-            if file_before is not None and "resync" not in snap:
-                snap["file_before"] = file_before
-            if before is not None and before.get("resync"):
-                resync = sr.DocumentResyncSnapshot(server_seq=row["server_seq"], resync=True)
-                built = AppliedSnapshots(resync, guest_snapshot=resync, editor_snapshot=resync)
-            elif before is not None and "resync" not in snap:
-                built = build_applied_snapshots(
-                    before,
-                    snap,
-                    snap_proj=snap_proj,
-                    server_seq=row["server_seq"],
-                    need_guest_snapshot=(
-                        audience == "guest" or has_guest_listeners(get_hub(), self._project_key)
-                    ),
-                    delta_fn=_delta_snapshot,
-                    project=self.project,
-                )
-            else:
-                built = AppliedSnapshots(snap)
         history_owners = self._history_owners()
         event = self._publish_applied(
             row, built.api_snap, snapshots=built, history_owners=history_owners
@@ -857,10 +859,7 @@ class DocumentSyncService:
     ) -> sr.DocumentSnapshot:
         if not need_snapshot:
             return {"server_seq": server_seq, "resync": True}
-        snap = self.document_snapshot(projection="shell")
-        if file_before is not None and "resync" not in snap:
-            snap["file_before"] = file_before
-        return snap
+        return self._snapshot_or_resync("shell", server_seq, file_before)
 
     @gate_recheck.reruns_on_review_change
     def _submit(
@@ -967,8 +966,9 @@ class DocumentSyncService:
             if guest_repeat is not None:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
             check_expected_file(command.expected_file, file_before, project_path=self.ws.path)
+            guest_proj = snap_proj if self._guests_read(audience) else None
             predecessor = hold_predecessor(
-                command.type, self.ws.project, need_snapshot, self._before_snapshot, snap_proj
+                command.type, self.ws.project, need_snapshot, self._before_snapshot, guest_proj
             )
             result_payload = approved or self._apply_saving_command(
                 command,

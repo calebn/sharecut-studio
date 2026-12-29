@@ -162,7 +162,8 @@ def test_warm_submit_reuses_only_committed_certified_projection(minimal_project)
         assert hits == [False, True]
         assert second.revision != first.revision
         svc.submit(command("AddChapter", {"time": 0, "title": "Chapter"}, 3), actor=HOST_PERSON)
-        assert get.call_args.args[0].projection != second.projection
+        assert hits == [False, True, True]
+        assert get.call_args.args[0].projection == second.projection == "shell"
 
 
 def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):

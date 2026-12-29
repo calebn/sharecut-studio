@@ -247,6 +247,12 @@ class Route:
         return response.json()
 
     def send(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        reply = self.offer(kind, payload)
+        assert reply is not None
+        return reply
+
+    def offer(self, kind: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """The reply's snapshot, or None when the server refuses the command."""
         self.seq += 1
         body = {
             "command_id": f"{self.seq:032x}",
@@ -267,17 +273,16 @@ class Route:
             response = self.client.post(
                 "/api/document/command", params={"path": str(self.path)}, json=body
             )
+        if response.status_code in (400, 409, 422):
+            return None
         assert response.status_code == 200, response.text
         _same(response.json()["snapshot"], returned[-1]["snapshot"])
         return response.json()["snapshot"]
 
 
 def _same(wire: dict[str, Any], service: Any) -> None:
-    """The response model drops no key. ``history.snapshots`` it never carried."""
-    expected = json.loads(json.dumps(service))
-    if "history" in expected:
-        del expected["history"]["snapshots"]
-    assert wire == expected
+    """The response model drops no key."""
+    assert wire == json.loads(json.dumps(service))
 
 
 def record_http(name: str, workspace: Path) -> dict[str, Any]:
@@ -545,6 +550,63 @@ def test_words_are_held_for_two_states_of_each_of_two_projects(tmp_path):
     second = cuts("second", 1)
 
     assert set(word_views._data) == {first, second}
+
+
+def test_a_host_delta_covers_what_the_command_projection_leaves_out(tmp_path):
+    path = build(tmp_path / "wide")
+    svc = DocumentSyncService.open(path)
+    staged = {"track_id": "host", "start_word_index": 6, "end_word_index": 7}
+    svc.submit(command("StageWordsCut", {**staged, "review_required": True}), actor=HOST_PERSON)
+    phrase = {"track_id": "host", "start_word_index": 1, "end_word_index": 1, "text": "two words"}
+    guests: list[dict[str, Any]] = []
+
+    with (
+        patch.object(get_hub(), "publish", side_effect=lambda _k, e: guests.append(e)),
+        patch.object(get_hub(), "has_guest_listeners", return_value=True),
+    ):
+        reply = svc.submit(command("CorrectTranscriptPhrase", phrase, 2), actor=HOST_PERSON)
+
+    assert "pending_edits" in _ops(reply["snapshot"])
+    assert reply["snapshot"]["delta"]["projection"] == "shell"
+    assert guests[-1]["_editor_snapshot"]["delta"]["projection"] == "transcript_audio"
+    assert "pending_edits" not in _ops(guests[-1]["_editor_snapshot"])
+
+
+def test_a_host_gets_render_tracks_whole(tmp_path):
+    path = build(tmp_path / "tracks")
+    svc = DocumentSyncService.open(path)
+    svc.submit(command("ReorderTrack", {"track_id": "guest", "index": 0}), actor=HOST_PERSON)
+
+    reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 2), actor=HOST_PERSON, intent="apply")
+
+    (tracks,) = _ops(reply["snapshot"])["render_tracks"]
+    assert tracks["type"] == "replace"
+    assert [row["key"] for row in tracks["value"]] == ["guest", "host"]
+
+
+def test_a_host_reloads_when_the_words_of_a_side_are_not_held(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "unheld"))
+    marker = command("AddChapter", {"time": 0, "title": "A"})
+    with patch.object(word_views, "get", return_value=None):
+        reply = svc.submit(marker, actor=HOST_PERSON)
+
+    assert reply["snapshot"] == {"server_seq": 1, "resync": True}
+
+
+def test_a_guest_who_joins_during_a_command_reloads(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "late"))
+    published: list[dict[str, Any]] = []
+    with (
+        patch.object(get_hub(), "publish", side_effect=lambda _k, e: published.append(e)),
+        patch.object(get_hub(), "has_guest_listeners", side_effect=[False, True]),
+    ):
+        reply = svc.submit(
+            command("SetTrackFader", {"track_id": "host", "fader_db": -3.0}), actor=HOST_PERSON
+        )
+
+    assert "delta" in reply["snapshot"]
+    assert published[-1]["_guest_snapshot"] == {"server_seq": 1, "resync": True}
+    assert published[-1]["_editor_snapshot"] == {"server_seq": 1, "resync": True}
 
 
 def test_only_a_host_delta_may_pass_the_guest_cap(tmp_path):

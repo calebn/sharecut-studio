@@ -250,8 +250,7 @@ def test_http_warm_hit_validates_prepopulated_internal_cache_and_stays_byte_exac
             "/api/document/state", params={"path": str(minimal_project), "phase": "full"}
         )
     assert first_http.status_code == 200
-    # History snapshots field dropped by DocumentStateResponse must still be excluded on HTTP.
-    assert "snapshots" not in first_http.json()["history"]
+    assert first_http.json()["history"]["snapshots"] == []
     with patch(
         "podcast_mcp.gui.routes.document._ENCODE_STATE_WIRE",
         side_effect=AssertionError("second HTTP hit must serve stored wire bytes"),

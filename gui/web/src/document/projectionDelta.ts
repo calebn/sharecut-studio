@@ -330,7 +330,9 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
         } else if (section === "project_path") string(op.value);
         else if (section === "timeline_duration_sec") {
           if (typeof op.value !== "number") fail();
-        } else if (
+        } else if (section === "deliver_skip")
+          for (const output of array(op.value)) string(output);
+        else if (
           !(
             (section === "transcript" || section === "video") &&
             op.value === null

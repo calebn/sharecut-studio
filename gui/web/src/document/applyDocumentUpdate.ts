@@ -227,6 +227,19 @@ function shellBasis(project: ProjectView): ProjectView {
   };
 }
 
+/** `hydration` says what this page holds; a host delta's meta says what a full load would. */
+function withHeldHydration(
+  next: ProjectView,
+  previous: ProjectView,
+  wordsSeated: boolean,
+): ProjectView {
+  const held = previous.meta.hydration;
+  const gained = wordsSeated && held?.transcript_words === false;
+  if (next.meta === previous.meta && !gained) return next;
+  const hydration = gained ? { ...held, transcript_words: true } : held;
+  return { ...next, meta: { ...next.meta, hydration } };
+}
+
 const HELD_REVS = 16;
 
 /** The newest facts and the ones they replaced: an Undo goes back to a `rev` without resending it. */
@@ -339,6 +352,8 @@ export function applyDocumentSnapshot(
           ? rowHeaders(previous)
           : previous;
       let project = applyProjectionDelta(basis, delta);
+      if (!wordFree)
+        project = withHeldHydration(project, previous, Boolean(delta.words));
       if (delta.words) {
         const words = applyWordsOp(documentAuthority.wordFacts, delta.words);
         if (!project.transcript) return invalidate(seq, scope);

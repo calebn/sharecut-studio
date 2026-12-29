@@ -306,7 +306,9 @@ def diff_projection(
         if key in old and old[key] == value:
             continue
         section, parent = key
-        if key in old and section in COLLECTIONS:
+        # The page keeps these by track id in an object, which has its own key order.
+        whole = by_field and section == "render_tracks"
+        if key in old and section in COLLECTIONS and not whole:
             ops.append(
                 {
                     "type": "rows",

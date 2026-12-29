@@ -15073,21 +15073,6 @@
             ],
             "title": "Comments"
           },
-          "edit_boundaries": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Edit Boundaries"
-          },
           "effects_by_track": {
             "anyOf": [
               {

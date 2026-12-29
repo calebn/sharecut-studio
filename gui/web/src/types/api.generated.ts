@@ -740,6 +740,7 @@ export interface DocumentHistoryWireResponse {
   can_redo: boolean;
   groups: Array<Record<string, unknown>>;
   entries?: Array<Record<string, unknown>> | null;
+  snapshots?: Array<Record<string, unknown>> | null;
 }
 
 /** Projected patch document state snapshot (e.g., ``detail``). */
@@ -2630,7 +2631,6 @@ export interface ProjectProjectionPatchResponse {
   render_status?: Record<string, unknown> | null;
   transcript?: Record<string, unknown> | null;
   history?: Record<string, unknown> | null;
-  edit_boundaries?: Array<Record<string, unknown>> | null;
   meta?: Record<string, unknown> | null;
   video?: ProgramView | null;
 }

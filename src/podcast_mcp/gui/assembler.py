@@ -349,7 +349,7 @@ def dump_project_projection(
     freshness patch and the clip rows (an ignored word is a mute on them), for a
     transcript-audio mutation (ignore/restore, #633) whose stem the GUI must know to
     re-render. ``transcript_words`` leaves the words on a ``SHELL`` transcript, for a
-    caller that takes them off again (``word_views.take_words``).
+    caller that takes them off again (``word_views.view_with_words``).
     """
     proj = (
         projection
@@ -395,7 +395,6 @@ def dump_project_projection(
             hist = history if history is not None else HistoryService(ws).list_entries()
             base = {
                 "transcript": host_words_transcript(ws),
-                "edit_boundaries": map_edit_boundaries(ws.project),
                 "history": hist.model_dump(),
                 "meta": {
                     "hydration": _hydration(transcript_words=True, history_groups=True),
