@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, align_accept_stands
-from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_reuse import (
     TranscriptOverwriteRefused,
     plan_transcription,
@@ -17,14 +16,13 @@ from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
-from podcast_mcp.services.pipeline.config import (
-    config_store,
-    default_enabled_steps,
-    merge_pipeline_config,
-    reconcile_enabled_steps,
-    run_defaults_for,
+from podcast_mcp.services.pipeline.config import merge_pipeline_config, run_defaults_for
+from podcast_mcp.services.pipeline.staged_limits import (
+    GATES,
+    extra_args,
+    refuse,
+    refuse_agent_extra_args,
 )
-from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.dicts import get_by_path
 
 if TYPE_CHECKING:
@@ -36,14 +34,9 @@ _HOST_SETTING_PATHS = (
     "analysis.speaker_id.expected_speaker_count",
     "analysis.speaker_id.speaker_count_source",
 )
-_GATES = {"require_align_accept": ALIGN_GATE, "require_transcript_refine": REFINE_GATE}
-_GATE_STEPS = frozenset(_GATES)
+_GATE_STEPS = frozenset(GATES)
 _OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
 _PROTECT_EDITED_PATH = "transcribe.protect_edited"
-
-
-def _refuse(message: str) -> CodedPermissionError:
-    return CodedPermissionError(message, code="actor_not_permitted")
 
 
 def _overridden(overrides: Mapping[str, Any], path: str) -> tuple[bool, Any]:
@@ -57,21 +50,6 @@ def _overridden(overrides: Mapping[str, Any], path: str) -> tuple[bool, Any]:
     return True, cur
 
 
-def _extra_args(config: Mapping[str, Any]) -> list[Any]:
-    formats = get_by_path(config, "export.formats")
-    rows = formats if isinstance(formats, list) else []
-    return [r["extra_args"] for r in rows if isinstance(r, Mapping) and r.get("extra_args")]
-
-
-def refuse_agent_extra_args(config: Mapping[str, Any]) -> None:
-    """Refuse an export with raw FFmpeg arguments: they can name, and replace, any file."""
-    if _extra_args(config):
-        raise _refuse(
-            "extra_args in export formats is the host's to use: it can write any file. "
-            "Export with formats that have no extra_args"
-        )
-
-
 def refuse_agent_export_args(ws: ProjectWorkspace, formats: list[dict[str, Any]] | None) -> None:
     """Refuse an agent an export whose formats, passed or staged, carry ``extra_args``."""
     if must_ask(Effect.ANY_FILE):
@@ -80,44 +58,21 @@ def refuse_agent_export_args(ws: ProjectWorkspace, formats: list[dict[str, Any]]
 
 
 def _refuse_new_extra_args(merged: Mapping[str, Any], current: Mapping[str, Any]) -> None:
-    if _extra_args(merged) != _extra_args(current):
+    if extra_args(merged) != extra_args(current):
         refuse_agent_extra_args(merged)
-
-
-def _signs_itself(config: Mapping[str, Any], unattended: bool) -> set[str]:
-    gates = _GATES.items() if unattended else ()
-    return {step for step, gate in gates if gate.mode(dict(config)) == "waive_unattended"}
 
 
 def agent_staged_config(
-    ws: ProjectWorkspace, overrides: Mapping[str, Any] | None, *, unattended: bool | None = None
+    ws: ProjectWorkspace, overrides: Mapping[str, Any] | None
 ) -> Mapping[str, Any] | None:
     """What an assistant's ``config`` leaves staged: the values it names, over those staged now.
 
-    The staged settings have no History, so it loses none it did not name. It cannot change raw
-    FFmpeg arguments, which it could not put back, nor make the host's next run sign a review
-    that would stop now.
+    The staged settings have no History, so it loses none it did not name. The store refuses
+    what it may not change (:mod:`.staged_limits`).
     """
-    staged = config_store().peek(ws.path)
-    current = run_defaults_for(ws.path)
-    merged = None if overrides is None else merge_pipeline_config(overrides, base=dict(current))
-    if merged is not None and _extra_args(merged) != _extra_args(current):
-        refuse_agent_extra_args(merged)
-        raise _refuse(
-            "The staged export formats carry extra_args, which only the host can put back. "
-            "Leave export.formats out"
-        )
-    was = True if staged is None else staged.unattended
-    after = _signs_itself(
-        current if merged is None else merged, was if unattended is None else unattended
-    )
-    signed = sorted(after - _signs_itself(current, was))
-    if signed:
-        raise _refuse(
-            f"this would let the host's next run waive {', '.join(signed)} by itself, which only "
-            "the host can allow"
-        )
-    return merged
+    if overrides is None:
+        return None
+    return merge_pipeline_config(overrides, base=dict(run_defaults_for(ws.path)))
 
 
 def held_agent_config(
@@ -134,7 +89,7 @@ def held_agent_config(
     _refuse_new_extra_args(merged, current)
     given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
-        raise _refuse(
+        raise refuse(
             f"{_OVERWRITE_EDITED_PATH} is the host's to set: it replaces hand-edited transcripts"
         )
     for path in _HOST_SETTING_PATHS:
@@ -146,7 +101,7 @@ def held_agent_config(
                 if "speaker_id" in path
                 else "clear the review with the align or transcript refine tools"
             )
-            raise _refuse(f"{path} is the host's to set; {hint}")
+            raise refuse(f"{path} is the host's to set; {hint}")
         if kept is not None:
             set_by_path(merged, path, kept)
     return merged
@@ -156,23 +111,12 @@ def refuse_held_agent_run_settings(
     *, unattended: bool | None, reset: bool = False, skip_steps: list[str] | None = None
 ) -> None:
     if unattended:
-        raise _refuse("unattended is the host's to set: it waives the review gates")
+        raise refuse("unattended is the host's to set: it waives the review gates")
     if reset:
-        raise _refuse("reset is the host's to run: it discards the host's review gate settings")
+        raise refuse("reset is the host's to run: it discards the host's review gate settings")
     skipped = sorted(_GATE_STEPS.intersection(skip_steps or ()))
     if skipped:
-        raise _refuse(f"{', '.join(skipped)} is a review gate; only the host can skip it")
-
-
-def refuse_held_agent_dropped_gates(
-    enabled_steps: list[str], previous: list[str] | None, current: Mapping[str, Any]
-) -> None:
-    before = set(previous if previous is not None else default_enabled_steps(dict(current)))
-    dropped = sorted(
-        _GATE_STEPS & (before - set(reconcile_enabled_steps(before, set(enabled_steps))))
-    )
-    if dropped:
-        raise _refuse(f"{', '.join(dropped)} is a review gate; only the host can turn it off")
+        raise refuse(f"{', '.join(skipped)} is a review gate; only the host can skip it")
 
 
 def held_agent_skip_steps(
@@ -192,13 +136,13 @@ def held_agent_skip_steps(
         positions = [i for i, name in enumerate(STEP_NAMES) if i >= start and name in selected]
     passed = [
         step
-        for step in _GATES
+        for step in GATES
         if step not in selected and any(i > STEP_NAMES.index(step) for i in positions)
     ]
     for step in passed:
-        if _GATES[step] is ALIGN_GATE and align_accept_stands(project):
+        if GATES[step] is ALIGN_GATE and align_accept_stands(project):
             continue
-        _GATES[step].assert_clear(project, defaults=dict(config))
+        GATES[step].assert_clear(project, defaults=dict(config))
     return None if skip_steps is None else [s for s in skip_steps if s not in passed]
 
 
@@ -267,4 +211,4 @@ def refuse_held_agent_transcript_overwrite(
         skip = {*(skip_steps or ()), TRANSCRIBE_STEP} - _GATE_STEPS
         if select_pipeline_steps(from_step, only_step, skip):
             message += f". Run the other steps with skip_steps={sorted(skip)}"
-        raise _refuse(message) from exc
+        raise refuse(message) from exc

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import logging
 import threading
@@ -18,6 +19,8 @@ from podcast_mcp.edits.speech_energy_guard import validate_speech_energy_on_conf
 from podcast_mcp.effects.presets import resolve_presets
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.export.presets import studio_export_presets
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.pipeline.meta import (
     ALLOWED_CONFIG_TOP_KEYS,
     WorkingSet,
@@ -37,6 +40,7 @@ from podcast_mcp.services.pipeline.config_results import (
     FfmpegStatus,
     PipelineTuning,
 )
+from podcast_mcp.services.pipeline.staged_limits import refuse_agent_staged
 from podcast_mcp.services.pipeline.tuning import (
     ANALYZE_CANCELLED,
     _dialogue_silence_fractions,
@@ -484,14 +488,14 @@ class PipelineConfigStore:
         if merged is not None and isinstance(transcribe := merged.get("transcribe"), dict):
             for name in ("track_ids", "reuse_asr_cache", "retime_words", "protect_edited"):
                 transcribe.pop(name, None)
-        if reset or key not in self._by_path:
-            self._by_path[key] = WorkingSet(
-                config=copy.deepcopy(base),
-                enabled_steps=default_enabled_steps(base),
-                unattended=True,
-            )
-        ws = self._by_path[key]
-        ws.edited = True
+        previous = self._by_path.get(key)
+        fresh = WorkingSet(
+            config=copy.deepcopy(base),
+            enabled_steps=default_enabled_steps(base),
+            unattended=True,
+        )
+        before = previous or fresh
+        ws = dataclasses.replace(fresh if reset else before, edited=True)
         if ws.enabled_steps is None:
             previous_enabled = set(default_enabled_steps(ws.config))
         else:
@@ -514,6 +518,14 @@ class PipelineConfigStore:
             )
         if unattended is not None:
             ws.unattended = unattended
+        if must_ask(Effect.STAGED_SETTINGS):
+            refuse_agent_staged(
+                before.config,
+                ws.config,
+                steps=(_steps_of(before), _steps_of(ws)),
+                unattended=(before.unattended, ws.unattended),
+            )
+        self._by_path[key] = ws
         return ws
 
     def apply_patches(self, project_path: Path | str, patches: dict[str, Any]) -> WorkingSet:
@@ -535,6 +547,12 @@ class PipelineConfigStore:
                 unattended=None,
                 reset=False,
             )
+
+
+def _steps_of(working: WorkingSet) -> list[str]:
+    if working.enabled_steps is not None:
+        return working.enabled_steps
+    return default_enabled_steps(working.config)
 
 
 _STORE = PipelineConfigStore()

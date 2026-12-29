@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from podcast_mcp.export.part import PartRequest
 from podcast_mcp.models import PipelineStepLog
 from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, must_ask, peek_actor
 from podcast_mcp.models.irreversible import Effect
+from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FEED_NOT_WRITTEN
 from podcast_mcp.services.jobs import JobManager, JobOrigin, StepTiming
@@ -28,7 +30,6 @@ from podcast_mcp.services.pipeline.agent_limits import (
     held_agent_run_config,
     held_agent_skip_steps,
     refuse_agent_export_args,
-    refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
 )
@@ -51,6 +52,7 @@ from podcast_mcp.services.pipeline.models import OnnxOverrideUnsupportedError
 from podcast_mcp.services.pipeline.run_result import format_export_qc_lines, format_step_lines
 from podcast_mcp.services.pipeline.service import PipelineService, stale_stream_notices
 from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
+from podcast_mcp.util.dicts import get_by_path
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 
@@ -61,6 +63,8 @@ _HELD_RUN_NOTE = (
     " The run starts when the host approves. To see how it went, call pipeline_get_config_tool "
     "and read `run`."
 )
+
+_CONFIRM_EDITED = "transcribe.overwrite_edited"
 
 
 class PipelineRunError(CodedError, RuntimeError):
@@ -376,10 +380,17 @@ def orchestrate_pipeline_run(
         skip_steps=prepared.skip_steps,
     )
     if request.use_working_set:
+        staged = prepared.staged
+        if split is not None and get_by_path(split.config, _CONFIRM_EDITED):
+            # An assistant's confirmation to replace edits is for its own run, like ``unattended``.
+            kept = copy.deepcopy(dict(staged or {}))
+            was = get_by_path(run_defaults_for(ws.path), _CONFIRM_EDITED)
+            set_by_path(kept, _CONFIRM_EDITED, was)
+            staged = kept
         # An assistant's ``unattended`` is for its own run: the host's next one would waive with it.
         store.put(
             ws.path,
-            config=prepared.staged,
+            config=staged,
             unattended=request.unattended if split is None else None,
         )
     run_unattended = (
@@ -479,14 +490,10 @@ def update_working_pipeline_config(
     if agent_is_held(ws.project):
         refuse_held_agent_run_settings(unattended=unattended)
         current = run_defaults_for(ws.path)
-        if enabled_steps is not None:
-            staged = config_store().peek(ws.path)
-            previous = staged.enabled_steps if staged is not None else None
-            refuse_held_agent_dropped_gates(enabled_steps, previous, current)
         if staged_config is not None:
             staged_config = dict(held_agent_config(staged_config, current, base=current))
     if must_ask(Effect.STAGED_SETTINGS):
-        merged = agent_staged_config(ws, staged_config, unattended=unattended)
+        merged = agent_staged_config(ws, staged_config)
         staged_config = None if merged is None else dict(merged)
     config_store().put(
         ws.path,

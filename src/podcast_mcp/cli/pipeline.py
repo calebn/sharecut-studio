@@ -101,7 +101,7 @@ def pipeline_run(
     skip_steps = [s.strip() for s in skip.split(",") if s.strip()] if skip else None
     split = split_agent_run(ws, config, from_step=from_step, only_step=only, skip_steps=skip_steps)
     ok = True
-    if split is None or split.runs_steps:
+    if split is None or split.runs_steps or not split.exports:
         result = PipelineService(ws).run(
             from_step=from_step,
             only_step=only,

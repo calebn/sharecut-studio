@@ -7,6 +7,7 @@ import copy
 import dataclasses
 import re
 import shutil
+from collections.abc import Callable
 from datetime import datetime, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,9 @@ from fixtures.command_samples import build_fixture_project
 from hold_support import agent_command, host_reply
 from podcast_mcp.cli import agent_policy, handoff
 from podcast_mcp.cli.main import app
+from podcast_mcp.edits.align_accept_status import AlignAcceptRequiredError
+from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
+from podcast_mcp.engines.agent_files import refuse_agent_voiceprint
 from podcast_mcp.engines.speaker_id import MOCK_BACKEND_ENV
 from podcast_mcp.mcp import agent_tools
 from podcast_mcp.mcp import server as mcp_server
@@ -48,7 +52,12 @@ from podcast_mcp.services.jobs import JobOrigin
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.media import BounceService, SpeakerService, TranscriptRefineService
 from podcast_mcp.services.media import bounce as bounce_module
-from podcast_mcp.services.pipeline import config_store, run_defaults_for
+from podcast_mcp.services.pipeline import (
+    PipelineService,
+    config_store,
+    run_defaults_for,
+)
+from podcast_mcp.services.pipeline.config import default_enabled_steps
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 RUN = CliRunner()
@@ -658,3 +667,139 @@ def test_undo_brings_back_the_audio_an_assistants_consolidate_took_over(
 
     assert _state(terminal) == state
     assert {p: p.read_bytes() for p in raw} == raw
+
+
+_REVIEW_SETTINGS = {
+    "align": {"accept": {"mode": "require"}},
+    "analysis": {"transcript_refine": {"mode": "require"}},
+}
+_OFF = {
+    "align": {"accept": {"mode": "off"}},
+    "analysis": {"transcript_refine": {"mode": "off"}},
+}
+_NO_GATE_STEPS = [s for s in default_enabled_steps() if not s.startswith("require_")]
+
+
+def _host_next_run(project: Path) -> None:
+    """The host presses Run with what is staged: each review must still stop it."""
+    staged = config_store().peek(project)
+    assert staged is not None
+    assert {"require_align_accept", "require_transcript_refine"} <= set(staged.enabled_steps or ())
+    with acting_as(HOST_PERSON):
+        for step, error in (
+            ("require_align_accept", AlignAcceptRequiredError),
+            ("require_transcript_refine", TranscriptRefineRequiredError),
+        ):
+            with pytest.raises(error):
+                PipelineService(ProjectWorkspace.open(project)).run(
+                    only_step=step, unattended=staged.unattended
+                )
+
+
+@pytest.mark.refine_gate
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["off", "required"])
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("pipeline_set_config_tool", {"config": _OFF}),
+        ("pipeline_set_config_tool", {"config": {"align": {"accept": {"mode": "off"}}}}),
+        (
+            "pipeline_set_config_tool",
+            {"config": {"analysis": {"transcript_refine": {"mode": "off"}}}},
+        ),
+        (
+            "pipeline_set_config_tool",
+            {"config": {"align": {"accept": {"mode": "waive_unattended"}}}},
+        ),
+        ("pipeline_set_config_tool", {"enabled_steps": _NO_GATE_STEPS}),
+        ("pipeline_set_config_tool", {"config": {"align": {"large_move_sec": 9999}}}),
+        ("pipeline_set_config_tool", {"config": {"transcribe": {"overwrite_edited": True}}}),
+        ("pipeline_run", {"config": _OFF, "only_step": "require_align_accept"}),
+    ],
+)
+async def test_an_assistant_leaves_the_hosts_next_run_stopping_at_each_review(
+    project: Path, review: str, tool: str, args: dict[str, Any]
+) -> None:
+    _review(project, review)
+    config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
+    before = copy.deepcopy(config_store().peek(project))
+
+    reply = await _call(project, tool, **args)
+
+    if tool == "pipeline_run" and review == "required":
+        assert reply.structured_content["error_code"] == "actor_not_permitted"
+    else:
+        assert reply.is_error
+    assert config_store().peek(project) == before
+    _host_next_run(project)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda path: config_store().put(path, config=_OFF),
+        lambda path: config_store().put(path, enabled_steps=_NO_GATE_STEPS),
+        lambda path: config_store().put(path, reset=True),
+        lambda path: config_store().apply_patches(path, _OFF),
+    ],
+    ids=["config", "enabled_steps", "reset", "patches"],
+)
+def test_every_write_of_the_staged_settings_refuses_an_assistant(
+    project: Path, write: Callable[[Path], object]
+) -> None:
+    config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
+    before = copy.deepcopy(config_store().peek(project))
+
+    with acting_as(HOST_AGENT), pytest.raises(CodedPermissionError):
+        write(project)
+
+    assert config_store().peek(project) == before
+    with acting_as(HOST_PERSON):
+        write(project)
+    assert config_store().peek(project) != before
+
+
+@pytest.mark.refine_gate
+@pytest.mark.asyncio
+async def test_an_assistants_own_run_does_not_switch_a_review_off(project: Path) -> None:
+    _review(project, "off")
+    config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
+    before = copy.deepcopy(config_store().peek(project))
+
+    reply = await _call(
+        project,
+        "pipeline_run",
+        config=_OFF,
+        only_step="require_align_accept",
+        use_working_set=False,
+    )
+    argv = ["pipeline", "run", "--project", str(project), "--only", "require_align_accept"]
+    with acting_as(HOST_AGENT):
+        cli = RUN.invoke(app, [*argv, "--set", "align.accept.mode=off"])
+
+    assert reply.is_error
+    assert cli.exit_code != 0
+    assert config_store().peek(project) == before
+
+
+def test_an_assistants_terminal_run_with_no_step_left_says_so(project: Path) -> None:
+    _review(project, "off")
+    argv = ["pipeline", "run", "--project", str(project), "--only", "mix_with_music"]
+
+    with acting_as(HOST_AGENT):
+        result = RUN.invoke(app, [*argv, "--skip", "mix_with_music"])
+
+    assert result.exit_code != 0
+
+
+def test_a_persons_enroll_does_not_read_the_profiles_an_assistant_must_keep(
+    project: Path,
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    damaged = ws.project.artifacts_dir() / "speaker_profiles" / "old.json"
+    damaged.parent.mkdir(parents=True, exist_ok=True)
+    damaged.write_text("{broken", encoding="utf-8")
+
+    with acting_as(HOST_PERSON):
+        refuse_agent_voiceprint(ws.project, [("host", "host")])

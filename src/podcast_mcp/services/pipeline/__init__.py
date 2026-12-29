@@ -18,7 +18,6 @@ if TYPE_CHECKING:
         held_agent_skip_steps,
         refuse_agent_export_args,
         refuse_agent_extra_args,
-        refuse_held_agent_dropped_gates,
         refuse_held_agent_run_settings,
         refuse_held_agent_transcript_overwrite,
     )
@@ -254,7 +253,6 @@ __all__ = [
     "refuse_agent_export_args",
     "refuse_agent_export_job",
     "refuse_agent_extra_args",
-    "refuse_held_agent_dropped_gates",
     "refuse_held_agent_run_settings",
     "refuse_held_agent_transcript_overwrite",
     "render_preview_result",
@@ -349,7 +347,6 @@ _MODULE_BY_NAME = {
     "refuse_agent_export_args": "agent_limits",
     "refuse_agent_extra_args": "agent_limits",
     "agent_staged_config": "agent_limits",
-    "refuse_held_agent_dropped_gates": "agent_limits",
     "refuse_held_agent_run_settings": "agent_limits",
     "held_agent_run_config": "agent_limits",
     "held_agent_skip_steps": "agent_limits",
