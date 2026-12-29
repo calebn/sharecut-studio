@@ -47,6 +47,8 @@ const STALLED_FRAGMENTS_LATE = 8;
 const STALLED_STOP_MS = 3000;
 /** What any other may take, which only has its last fragment to write. */
 const STOP_MS = 10_000;
+export const VIDEO_NOT_SAVED =
+  "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 /** No camera that runs needs longer for its first picture; more is a wrong reading. */
 export const MAX_START_DELAY_SEC = 1;
 
@@ -86,9 +88,10 @@ export type MediaStreamTrackLike = {
     readonly width?: number;
     readonly height?: number;
   };
-  readonly applyConstraints?: (size: {
+  readonly applyConstraints?: (picture: {
     readonly width: number;
     readonly height: number;
+    readonly frameRate: number;
   }) => Promise<void>;
   /** Chromium: what became of the camera's pictures since it was turned on. */
   readonly stats?: {
@@ -207,6 +210,11 @@ export type BrowserVideoCaptureOptions = {
    * caller stops this capture and records on without sound. Told once.
    */
   readonly onSoundStalled?: () => void;
+  /**
+   * The recorder of a smaller picture failed before anything came of it. The one before it
+   * is over, so the caller stops this capture and records on with the whole picture.
+   */
+  readonly onSmallerFailed?: () => void;
   readonly initialRung?: ActiveVideoRungId;
   /** Recorded in the camera's place, and stopped with the capture: `openSmallerPicture`. K3 only. */
   readonly smaller?: MediaStreamTrackLike | null;
@@ -375,10 +383,12 @@ function inputWithSound(
 /** One recorder of a capture. Another size of picture needs another recorder. */
 type Recording = {
   readonly camera: MediaStreamTrackLike;
-  readonly startedMs: number;
+  startedMs: number;
   recorder: MediaRecorderLike | null;
   /** Something of it came. */
   heard: boolean;
+  /** Nothing more of it comes. One whose camera ended stops by itself, and tells so later. */
+  isOver: boolean;
   /** Its pieces go out one after the other, the first after the last of the recorder before it. */
   fifo: Promise<void>;
   waitedSec: number;
@@ -449,14 +459,14 @@ function startK3Capture(
           recording.firstStartSec = fragments[0]?.startSec ?? 0;
           const { waitedSec, firstStartSec } = recording;
           const recordedSec = last.startSec + last.durationSec - firstStartSec;
+          const lateSec =
+            (arrivedMs - recording.startedMs) / 1000 - recordedSec - waitedSec;
+          // A smaller copy is of a camera that already runs, so its first picture came at
+          // once. What is late then is the encoder of a busy computer.
           const pictureSec =
-            waitedSec +
-            firstPictureSec(
-              (arrivedMs - recording.startedMs) / 1000 -
-                recordedSec -
-                waitedSec,
-              last.durationSec,
-            );
+            recording.camera === wholeCamera
+              ? waitedSec + firstPictureSec(lateSec, last.durationSec)
+              : waitedSec;
           beganAtSec = endSec;
           // After another recorder only what lies between the two is new.
           const nextShiftSec = Math.max(
@@ -512,17 +522,24 @@ function startK3Capture(
     };
     made.onerror = (ev) => {
       if (recording.recorder !== made) return;
-      if (onFailedStart && !recording.heard && !stopPromise) {
+      const isEnding = stopPromise !== null || recording.rejectStop !== null;
+      recording.isOver = true;
+      if (onFailedStart && !recording.heard && !isEnding) {
         onFailedStart();
         return;
       }
-      const err = toError(ev);
+      const err = new Error(VIDEO_NOT_SAVED, { cause: ev });
       options.onError?.(err);
       recording.rejectStop?.(err);
     };
     made.onstop = () => {
-      if (recording.recorder === made) recording.settleStop?.();
+      if (recording.recorder !== made) return;
+      recording.isOver = true;
+      recording.settleStop?.();
     };
+    recording.isOver = false;
+    recording.startedMs = performance.now();
+    recording.waitedSec = 0;
     made.start(fragmentMs);
   };
 
@@ -559,6 +576,7 @@ function startK3Capture(
       startedMs: performance.now(),
       recorder: null,
       heard: false,
+      isOver: false,
       fifo: Promise.resolve(),
       waitedSec: 0,
       firstStartSec: null,
@@ -581,11 +599,14 @@ function startK3Capture(
           : (factories.joinTracks ?? defaultJoinTracks)([camera]),
       mimeType,
     });
+    // The sound was recorded beside a larger picture, so it isn't what fails.
+    const smallerFailed =
+      camera === wholeCamera ? undefined : options.onSmallerFailed;
     const withSound = sound
       ? inputWithSound(options, camera, mimeType, isSupported)
       : null;
     if (!withSound || !sound) {
-      begin(recording, rung, plain());
+      begin(recording, rung, plain(), smallerFailed);
       return recording;
     }
     const withoutSound = () => {
@@ -598,10 +619,11 @@ function startK3Capture(
       }
     };
     try {
-      begin(recording, rung, withSound, withoutSound);
+      begin(recording, rung, withSound, smallerFailed ?? withoutSound);
     } catch {
+      begin(recording, rung, plain(), smallerFailed);
+      // Not before that worked: when it throws, the recorder before goes on with its sound.
       sound = null;
-      begin(recording, rung, plain());
       return recording;
     }
     clearInterval(soundWatch);
@@ -613,11 +635,13 @@ function startK3Capture(
   const end = async (recording: Recording): Promise<void> => {
     const { recorder, camera } = recording;
     try {
-      if (recorder && recorder.state !== "inactive") {
+      if (recorder && !recording.isOver) {
+        const endedItself = recorder.state === "inactive";
         const stopped = new Promise<void>((resolve, reject) => {
           recording.settleStop = resolve;
           recording.rejectStop = reject;
           try {
+            // Nothing happens to one that ended itself.
             recorder.stop();
           } catch (err) {
             reject(toError(err));
@@ -627,7 +651,10 @@ function startK3Capture(
           recording.rejectStop = null;
         });
         const mayHang =
-          stalled || camera.muted || options.sound?.isRunning() === false;
+          endedItself ||
+          stalled ||
+          camera.muted ||
+          options.sound?.isRunning() === false;
         await raceTimeout(
           stopped,
           mayHang ? STALLED_STOP_MS : STOP_MS,

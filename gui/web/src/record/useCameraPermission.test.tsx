@@ -223,6 +223,73 @@ describe("useCameraPermission", () => {
     });
   });
 
+  describe("with a camera that is slow at 1080p", () => {
+    /** Gives *fps* pictures a second at 1080p and *fps720* at 720p. */
+    async function open(
+      fps: number,
+      fps720: number,
+      apply: () => Promise<void> = async () => undefined,
+    ) {
+      const { stream, track } = makeFakeStream();
+      let shown = { height: 1080, frameRate: fps };
+      const applyConstraints = vi.fn(async (asked: MediaTrackConstraints) => {
+        await apply();
+        const { ideal } = asked.height as { ideal: number };
+        shown = { height: ideal, frameRate: ideal === 720 ? fps720 : fps };
+      });
+      Object.assign(track, { applyConstraints, getSettings: () => shown });
+      const { result } = renderHook(() =>
+        useCameraPermission({
+          navigator: { mediaDevices: { getUserMedia: async () => stream } },
+        }),
+      );
+      return { applyConstraints, result, shown: () => shown };
+    }
+
+    it.each([
+      ["takes 720p where that is faster", 5, 30, 1, 720],
+      ["goes back to 1080p where 720p is no faster", 15, 15, 2, 1080],
+      ["asks a camera that is fast enough for nothing", 24, 60, 0, 1080],
+    ])("%s", async (_name, fps, fps720, asks, height) => {
+      const camera = await open(fps, fps720);
+      await act(() => camera.result.current.requestCamera());
+      expect(camera.result.current.status).toBe("granted");
+      expect(camera.applyConstraints).toHaveBeenCalledTimes(asks);
+      expect(camera.shown().height).toBe(height);
+      if (asks > 0) {
+        expect(camera.applyConstraints.mock.calls[0]?.[0]).toEqual({
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        });
+      }
+    });
+
+    it("goes on with what it had when the camera refuses", async () => {
+      const camera = await open(5, 30, () => Promise.reject(new Error("no")));
+      await act(() => camera.result.current.requestCamera());
+      expect(camera.result.current.status).toBe("granted");
+      expect(camera.shown().height).toBe(1080);
+    });
+
+    it("doesn't wait long for a camera that never answers", async () => {
+      vi.useFakeTimers();
+      try {
+        const camera = await open(5, 30, () => new Promise(() => undefined));
+        await act(async () => {
+          void camera.result.current.requestCamera();
+          await vi.advanceTimersByTimeAsync(2900);
+        });
+        expect(camera.result.current.status).toBe("prompting");
+        expect(camera.result.current.promptSlow).toBe(false);
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(camera.result.current.status).toBe("granted");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("stops tracks cleanly if enabled flips to false or resolves after unmount", async () => {
     let resolveGum!: (stream: MediaStream) => void;
     const fake = makeFakeStream("cam-async");

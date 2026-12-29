@@ -536,6 +536,14 @@ export function useVideoKeeperCapture(
       const pacer = ensurePacer();
       if (!pacer) return null;
 
+      /** In a new segment, at its own place on the clock. */
+      const startAgain = (sound: boolean) => {
+        void stopRecording().then(() => {
+          const nobodyElse = recordingEpochRef.current === startEpoch + 1;
+          return nobodyElse ? record(stillWanted, sound) : null;
+        });
+      };
+
       return executeHookStartRecording({
         keepSegmentRecords,
         takeIndex,
@@ -551,12 +559,13 @@ export function useVideoKeeperCapture(
         askedForSec,
         digestSha256,
         withSound,
-        onSoundStalled: () => {
-          // A new segment at its own place on the clock, with the picture alone.
-          void stopRecording().then(() => {
-            const nobodyElse = recordingEpochRef.current === startEpoch + 1;
-            return nobodyElse ? record(stillWanted, false) : null;
-          });
+        onSoundStalled: () => startAgain(false),
+        onSmallerFailed: () => {
+          takeProgressRef.current = {
+            ...takeProgressRef.current,
+            smallerFailed: true,
+          };
+          startAgain(withSound);
         },
         mediaStream,
         captureFactories,
@@ -639,20 +648,23 @@ export function useVideoKeeperCapture(
   );
 
   const stepDown = useCallback(
-    async (reason: PressureReason): Promise<void> => {
+    async (reason: PressureReason, mayEnd: boolean): Promise<boolean> => {
       const runtime = runtimeRef.current;
-      if (!enabled || !runtime) return;
+      if (!enabled || !runtime) return false;
       const epoch = recordingEpochRef.current;
       try {
-        await stepVideoDown({
+        return await stepVideoDown({
           runtime,
           captureRef,
           camera: mediaStream?.getVideoTracks()[0] ?? null,
           reason,
+          smallerFailed: takeProgressRef.current.smallerFailed === true,
+          mayEnd,
           isCurrent: () => recordingEpochRef.current === epoch,
         });
       } catch (err) {
         if (mountedRef.current) setError(errorMessage(err));
+        return true;
       } finally {
         if (mountedRef.current && runtimeRef.current === runtime) {
           setStatus(runtime.status());

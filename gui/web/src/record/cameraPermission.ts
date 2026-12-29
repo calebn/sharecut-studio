@@ -1,3 +1,5 @@
+import { raceTimeout } from "../utils/raceTimeout";
+
 export type CameraPermissionStatus =
   | "idle"
   | "prompting"
@@ -141,6 +143,37 @@ export function cameraVideoConstraints(
       ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
     },
   };
+}
+
+/** Fewer pictures a second than this look like a slide show. */
+const SMOOTH_FPS = 24;
+const APPLY_TIMEOUT_MS = 1500;
+
+/**
+ * An old webcam gives 1080p at 5 to 15 pictures a second only. It is asked for 720p then,
+ * and goes back to what it had if that is no faster. Never fails, and never takes long.
+ */
+export async function preferSmoothPicture(stream: MediaStream): Promise<void> {
+  const track = stream.getVideoTracks?.()[0];
+  const readFps = () => track?.getSettings?.().frameRate ?? 0;
+  const firstFps = readFps();
+  if (!track?.applyConstraints || !firstFps || firstFps >= SMOOTH_FPS) return;
+  const ask = (picture: MediaTrackConstraints) =>
+    raceTimeout(
+      track.applyConstraints(picture),
+      APPLY_TIMEOUT_MS,
+      () => undefined,
+    );
+  try {
+    await ask({
+      ...CAMERA_PICTURE,
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    });
+    if (readFps() <= firstFps) await ask(CAMERA_PICTURE);
+  } catch {
+    // A track that refuses keeps what it had.
+  }
 }
 
 export function stopCameraTracks(stream: MediaStream | null | undefined): void {

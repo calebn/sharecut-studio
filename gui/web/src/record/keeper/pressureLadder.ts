@@ -2,7 +2,8 @@
  * What a struggling computer does to a camera's recording (`docs/video-editing.md`,
  * Pressure ladder). Pure rules: `pressureFeed.ts` says when, the recorder does it.
  *
- * - The picture goes down one size at a time, and stops only below the smallest.
+ * - The picture goes down one size at a time. Only a computer that stays hopeless at
+ *   the smallest one loses it.
  * - It never goes up again within a take.
  * - Free space is no signal here: no browser tells it. `audioReserve.ts` keeps
  *   room for audio.
@@ -29,6 +30,8 @@ export type PressureReading = {
 
 export type PressureReason = "busy" | "battery";
 export type PressureSeverity = "serious" | "critical";
+/** "hopeless" is critical for so long that smaller pictures are no help. */
+export type LastingPressure = PressureSeverity | "hopeless";
 
 /** How far a take's video went down, and why it did last. */
 export type VideoLoad = {
@@ -38,7 +41,7 @@ export type VideoLoad = {
 
 export const PRESSURE_THRESHOLDS = {
   lostRatioSerious: 0.08,
-  lostRatioCritical: 0.25,
+  lostRatioCritical: 0.5,
   batteryLowRatio: 0.15,
   batteryCriticalRatio: 0.05,
 } as const;
@@ -115,7 +118,7 @@ export function videoLoadLine({ rung, reason }: VideoLoad): string {
       reason === "battery"
         ? "The battery is almost empty"
         : "This device is too busy to record video";
-    return `${why}, so your video stopped. Your audio is still recording. Video records again in the next take.`;
+    return `${why}, so your video stopped. Your audio isn't affected. Video records again in the next take.`;
   }
   const why =
     reason === "battery" ? "The battery is low" : "This device is busy";

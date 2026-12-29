@@ -87,27 +87,27 @@ describe("hostVideoLines", () => {
   it.each([
     [
       "disk_full",
-      "Your video stopped recording, because this computer is almost out of space. Your audio is still recording. Free up some space, then pause and resume to record your camera again.",
+      "Your video stopped recording, because this computer is almost out of space. Your audio isn't affected. Free up some space, then pause and resume to record your camera again.",
       "Your video stopped before the end of the take, because this computer is almost out of space. Free up some space before the next take.",
     ],
     [
       "behind",
-      "Your video stopped recording, because this computer couldn't save it fast enough. Your audio is still recording. Pause and resume to record your camera again.",
+      "Your video stopped recording, because this computer couldn't save it fast enough. Your audio isn't affected. Pause and resume to record your camera again.",
       "Your video stopped before the end of the take, because this computer couldn't save it fast enough.",
     ],
     [
       "failed",
-      "Your video stopped recording, because it couldn't be saved. Your audio is still recording. Pause and resume to record your camera again.",
+      "Your video stopped recording, because it couldn't be saved. Your audio isn't affected. Pause and resume to record your camera again.",
       "Your video stopped before the end of the take, because it couldn't be saved.",
     ],
     [
       "busy",
-      "Your video stopped recording, because this computer was too busy. Your audio is still recording. Your camera is recorded again in the next take.",
+      "Your video stopped recording, because this computer was too busy. Your audio isn't affected. Your camera is recorded again in the next take.",
       "Your video stopped before the end of the take, because this computer was too busy.",
     ],
     [
       "battery",
-      "Your video stopped recording, because this computer's battery was almost empty. Your audio is still recording. Plug it in before the next take to record your camera again.",
+      "Your video stopped recording, because this computer's battery was almost empty. Your audio isn't affected. Plug it in before the next take to record your camera again.",
       "Your video stopped before the end of the take, because this computer's battery was almost empty.",
     ],
   ] as const)("says why it stopped: %s", (stopped, during, after) => {

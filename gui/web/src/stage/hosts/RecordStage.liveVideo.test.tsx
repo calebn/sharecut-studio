@@ -251,7 +251,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
     );
     expect(
       screen.getAllByText(
-        "Your video stopped recording, because this computer couldn't save it fast enough. Your audio is still recording. Pause and resume to record your camera again.",
+        "Your video stopped recording, because this computer couldn't save it fast enough. Your audio isn't affected. Pause and resume to record your camera again.",
       ),
     ).toHaveLength(1);
   });

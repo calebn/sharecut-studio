@@ -38,10 +38,11 @@ describe("assessPressure", () => {
     ["a serious one", { computePressure: "serious" }, { busy: "serious" }],
     ["a critical one", { computePressure: "critical" }, { busy: "critical" }],
     ["some lost pictures", { lostFrameRatio: 0.08 }, { busy: "serious" }],
-    ["many", { lostFrameRatio: 0.25 }, { busy: "critical" }],
+    ["not yet half of them", { lostFrameRatio: 0.49 }, { busy: "serious" }],
+    ["most", { lostFrameRatio: 0.5 }, { busy: "critical" }],
     [
       "both, by the worse one",
-      { computePressure: "serious", lostFrameRatio: 0.3 },
+      { computePressure: "serious", lostFrameRatio: 0.6 },
       { busy: "critical" },
     ],
     ["a low battery", { batteryLevel: 0.15 }, { battery: "serious" }],
@@ -74,10 +75,10 @@ it("says what happened in plain words", () => {
     "The battery is low, so your video is now 360p. Your audio isn't affected.",
   );
   expect(videoLoadLine({ rung: "audio-only", reason: "busy" })).toBe(
-    "This device is too busy to record video, so your video stopped. Your audio is still recording. Video records again in the next take.",
+    "This device is too busy to record video, so your video stopped. Your audio isn't affected. Video records again in the next take.",
   );
   expect(videoLoadLine({ rung: "audio-only", reason: "battery" })).toBe(
-    "The battery is almost empty, so your video stopped. Your audio is still recording. Video records again in the next take.",
+    "The battery is almost empty, so your video stopped. Your audio isn't affected. Video records again in the next take.",
   );
   expect(livePictureOffLine("busy")).toBe(
     "Live pictures are off until this take ends, because this device is busy. Your recording goes on.",
