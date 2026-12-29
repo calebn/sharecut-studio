@@ -10,6 +10,7 @@ import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import { HISTORY_ROOT_ID } from "../types/project";
 import { ApiError } from "../utils/apiError";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { startBounce } from "./bounceRunnerHandle";
 import { registerEditComposer } from "./editComposerMount";
 import { clearRegisteredCommands, execute } from "./execute";
@@ -155,6 +156,27 @@ describe("shared range action policy and commands", () => {
       "This is a published copy. Ask the host for the latest version to suggest cuts.";
     expect(reasons.get("cut")).toBe(published);
     expect(reasons.get("mute")).toBe(published);
+    expect(reasons.get("comment")).toBeNull();
+  });
+  it("says that the host has paused updates instead of offering an Editor a cut", () => {
+    useDawStore.setState({
+      projectPath: "share:token",
+      guestMode: "edit",
+      shareCapabilities: ["play", "view", "comment", "reply", "edit"],
+    });
+    rememberSharingPaused("token", true);
+    const reasons = new Map(
+      rangeActionDescriptors(useDawStore.getState(), target).map((d) => [
+        d.action,
+        d.reason,
+      ]),
+    );
+    rememberSharingPaused("token", false);
+    const paused =
+      "The host has paused updates. You can still play and comment.";
+    expect(reasons.get("cut")).toBe(paused);
+    expect(reasons.get("mute")).toBe(paused);
+    expect(reasons.get("fillRoomTone")).toBe(paused);
     expect(reasons.get("comment")).toBeNull();
   });
   it("explains why a frozen Commenter cannot play a range without requesting audio", async () => {

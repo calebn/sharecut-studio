@@ -6,10 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { execute } from "../commands/execute";
-import { isSharingPausedKey, onSharingPausedChange } from "../frozenReview";
+import { useSharingPaused } from "../hooks/useSharingPaused";
 import { useTouchCapable } from "../hooks/useTouchCapable";
 import {
   isObservingClient,
@@ -165,11 +164,7 @@ export const TimelinePresence = memo(function TimelinePresence({
   const project = useDawStore((s) => s.project);
   const projectPath = useDawStore((s) => s.projectPath);
   const frozenReview = useDawStore((s) => s.frozenReview);
-  const sharingPaused = useSyncExternalStore(
-    onSharingPausedChange,
-    () => isSharingPausedKey(projectPath),
-    () => false,
-  );
+  const sharingPaused = useSharingPaused(projectPath);
   const { others } = useLivePresenceClients(clients, localClientId);
 
   const { left, width } = useRulerWindow(canvasWidthPx, viewportPx);

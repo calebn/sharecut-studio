@@ -47,6 +47,7 @@ import {
   isRootStep,
   ROOT_LABEL,
 } from "../utils/historyStepLabel";
+import { editOffReason } from "../utils/pausedShares";
 import { toastCopy } from "../utils/toastCatalog";
 import { CorrectionReport } from "./CorrectionReport";
 import { HistoryRow, type HistoryRowModel } from "./history/HistoryRow";
@@ -294,7 +295,7 @@ export function HistoryPanel() {
     preview !== null
       ? HISTORY_PREVIEW_REASON
       : !canEdit
-        ? NEEDS_EDITOR_REASON
+        ? editOffReason(projectPath, NEEDS_EDITOR_REASON)
         : busy
           ? BUSY_REASON
           : !available[action].ok

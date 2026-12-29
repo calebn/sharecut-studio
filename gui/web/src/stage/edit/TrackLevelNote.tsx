@@ -1,3 +1,4 @@
+import { useDaw } from "../../state/useDaw";
 import { SAVED_MUTE_READ_ONLY_NOTE } from "../../tracks/trackMuteCopy";
 import { useVolumeEnvelopeDb } from "../../tracks/useVolumeEnvelopeDb";
 import type { TrackView } from "../../types/project";
@@ -6,6 +7,7 @@ import {
   trackFaderDb,
   trackOutputGainDb,
 } from "../../utils/audio";
+import { editOffReason } from "../../utils/pausedShares";
 
 function withoutCleanedFiles(missing: TrackView["missing_cleaned_files"]) {
   const gaps = missing?.includes("gate_fill");
@@ -25,6 +27,7 @@ export function TrackLevelNote({
   editable: boolean;
   muteNoteId?: string;
 }) {
+  const projectPath = useDaw((s) => s.projectPath);
   const envelopeDb = useVolumeEnvelopeDb(track.id);
   const fader = trackFaderDb(track);
   const cleanedNote = withoutCleanedFiles(track.missing_cleaned_files);
@@ -32,7 +35,9 @@ export function TrackLevelNote({
   return (
     <>
       <p className="sys-inspector-note">
-        {editable ? "" : "Only the host and editors can change the volume. "}
+        {editable
+          ? ""
+          : `${editOffReason(projectPath, "Only the host and editors can change the volume.")} `}
         Staging gain {formatGainDb(track.gain_db)}; plays at{" "}
         {formatGainDb(
           trackOutputGainDb({ gain_db: track.gain_db, fader_db: fader }) +

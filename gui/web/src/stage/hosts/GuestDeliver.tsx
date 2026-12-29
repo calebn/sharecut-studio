@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useEditorCutTotal } from "../../hooks/useEditorCutTotal";
+import { useSharingPaused } from "../../hooks/useSharingPaused";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { ArchiveLink } from "../../stages/deliver/ArchiveLink";
@@ -17,6 +18,7 @@ import type { OptionalOutputId } from "../../stages/deliver/outputLogic";
 import { useFeed } from "../../stages/deliver/useFeed";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf } from "../../state/stageRoutes";
+import { Cover } from "../../system/Cover";
 import { StatusRow } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { iconOf, verbOf } from "../../system/verbDisplay";
@@ -94,7 +96,9 @@ export function GuestDeliver({ loadFailure }: Props) {
   const scrollRef = useStageScroll("deliver", "body", ".dv-page");
   const state = hostStateOf(project, loadFailure);
   const role = stageRoleOf(guestMode);
-  const canDownload = canEditStage(role);
+  const paused = useSharingPaused(projectPath) && canEditStage(role);
+  // A paused link is refused every read and edit of this page.
+  const canDownload = canEditStage(role) && !paused;
   const wordDetail = useTranscriptDetail();
   const breakdown = useStaleRenderBreakdown(project);
   const files = useDeliverFiles(canDownload ? projectPath : null, {
@@ -178,6 +182,27 @@ export function GuestDeliver({ loadFailure }: Props) {
     setExportRequested,
     startGuest,
   ]);
+
+  if (paused) {
+    return (
+      <HostBody
+        stage="deliver"
+        shell={shell}
+        state={state}
+        failure={loadFailure}
+        scrollRef={scrollRef}
+      >
+        <Cover
+          size="region"
+          glyph="eye-off"
+          title="The host has paused updates"
+        >
+          Deliver opens again when they resume. You can listen and comment in
+          Review.
+        </Cover>
+      </HostBody>
+    );
+  }
 
   if (!canDownload) {
     return (

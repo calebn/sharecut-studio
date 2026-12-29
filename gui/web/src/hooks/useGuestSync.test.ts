@@ -4,13 +4,16 @@ import {
   pollSnapshotAlreadyApplied,
   resetDocumentSeqForTests,
 } from "../document/cursor";
-import { isSharingPausedKey, rememberSharingPaused } from "../frozenReview";
 import { currentServerClockOffsetMs } from "../presence/clock";
 import { useDawStore } from "../state/dawStore";
 import { at } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import type { SessionState } from "../types/session";
+import {
+  isSharingPausedKey,
+  rememberSharingPaused,
+} from "../utils/pausedShares";
 import { useGuestSync } from "./useGuestSync";
 
 const loadProject = vi.fn();

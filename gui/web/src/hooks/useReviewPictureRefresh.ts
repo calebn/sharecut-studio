@@ -1,8 +1,8 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { loadReviewVersionStatus } from "../api";
-import { isSharingPausedKey, onSharingPausedChange } from "../frozenReview";
 import { shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { useSharingPaused } from "./useSharingPaused";
 
 /** Edits come in bursts, and each read brings the whole list of the picture. */
 export const PICTURE_SETTLE_MS = 1000;
@@ -23,11 +23,7 @@ export function useReviewPictureRefresh(
   projectPath: string,
   followsEdits: boolean,
 ): void {
-  const paused = useSyncExternalStore(
-    onSharingPausedChange,
-    () => isSharingPausedKey(projectPath),
-    () => false,
-  );
+  const paused = useSharingPaused(projectPath);
   const live = followsEdits && !paused;
   const edit = useDawStore(
     ({ project }) =>

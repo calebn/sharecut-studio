@@ -3,12 +3,17 @@ import { isFrozenReviewKey, onFrozenReviewChange } from "../frozenReview";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { isRangeSelection } from "../state/selection";
+import {
+  isSharingPausedKey,
+  onSharingPausedChange,
+} from "../utils/pausedShares";
 
 /**
  * Keeps the store's `frozenReview` in step with later changes to what the
  * link's bootstrap said; `hydrate` writes the first value. A link that turns
  * frozen mid-session drops any range selection, so no Cut stays offered on
- * words that can no longer be cut.
+ * words that can no longer be cut. So does one whose host pauses updates; what
+ * the link may do then changes, so its capabilities are handed out anew.
  */
 export function useFrozenReviewSync(projectPath: string): void {
   useLayoutEffect(() => {
@@ -27,6 +32,24 @@ export function useFrozenReviewSync(projectPath: string): void {
       return;
     }
     apply(isFrozenReviewKey(projectPath));
-    return onFrozenReviewChange(() => apply(isFrozenReviewKey(projectPath)));
+    const offs = [
+      onFrozenReviewChange(() => apply(isFrozenReviewKey(projectPath))),
+      onSharingPausedChange(() => {
+        const store = useDawStore.getState();
+        useDawStore.setState({
+          shareCapabilities: store.shareCapabilities && [
+            ...store.shareCapabilities,
+          ],
+        });
+        if (
+          isSharingPausedKey(projectPath) &&
+          isRangeSelection(store.selection)
+        )
+          store.setSelection(null, null);
+      }),
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
   }, [projectPath]);
 }

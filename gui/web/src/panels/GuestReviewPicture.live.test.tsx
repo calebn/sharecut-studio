@@ -7,7 +7,6 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { rememberSharingPaused } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
 import {
   normalizeGuestReviewPicture,
@@ -21,6 +20,7 @@ import type {
   GuestReviewPicturePayload,
   HistoryEntryId,
 } from "../types/project";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 
 const LIVE_MANIFEST = {

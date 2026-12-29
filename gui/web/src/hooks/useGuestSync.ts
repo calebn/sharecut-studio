@@ -11,7 +11,6 @@ import {
   pollSnapshotAlreadyApplied,
 } from "../document/cursor";
 import type { DocumentSnapshot } from "../document/projectPatch";
-import { rememberSharingPaused } from "../frozenReview";
 import { applyServerClock } from "../presence/clock";
 import {
   handlePresenceWsFrame,
@@ -53,6 +52,7 @@ import {
   type GuestProgressEvent,
   guestProgressToJob,
 } from "../utils/guestProgress";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { useStableCallback } from "../utils/useStableCallback";
 import { isTerminalWsClose } from "../utils/wsClose";
 

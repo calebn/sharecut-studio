@@ -1,4 +1,5 @@
 import { isShareProjectKey, type rangeEditMode } from "../../../shareMode";
+import { isSharingPausedKey } from "../../../utils/pausedShares";
 
 export type ScriptGuest =
   "viewer" | "commenter" | "suggester" | "publishedCommenter";
@@ -31,5 +32,7 @@ export function scriptGuestOf(
   if (mode === "edit") return undefined;
   if (mode === "suggest") return "suggester";
   if (frozenReview) return "publishedCommenter";
-  return guestMode === "comment" ? "commenter" : "viewer";
+  // An Editor's link may still comment while the host has paused updates.
+  const heldEditor = guestMode === "edit" && isSharingPausedKey(projectPath);
+  return guestMode === "comment" || heldEditor ? "commenter" : "viewer";
 }
