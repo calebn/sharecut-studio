@@ -77,6 +77,8 @@ class FakePC {
   closed = false;
   signalingState: RTCSignalingState = "stable";
   rollbacks = 0;
+  /** What a rollback goes back to: the last negotiated description. */
+  private negotiated: FakePC["localDescription"] = null;
   ontrack: ((ev: unknown) => void) | null = null;
   connectionState: RTCPeerConnectionState = "new";
   onconnectionstatechange: (() => void) | null = null;
@@ -142,6 +144,7 @@ class FakePC {
     if (desc.type === "rollback") {
       this.rollbacks += 1;
       this.signalingState = "stable";
+      this.localDescription = this.negotiated;
       return;
     }
     if (
@@ -156,6 +159,7 @@ class FakePC {
     }
     this.localDescription = { type: desc.type, sdp: desc.sdp ?? "" };
     this.signalingState = desc.type === "offer" ? "have-local-offer" : "stable";
+    if (desc.type === "answer") this.negotiated = this.localDescription;
   }
 
   async setRemoteDescription(desc: { type: string; sdp: string }) {
@@ -169,6 +173,7 @@ class FakePC {
     this.remoteDescriptions.push(desc);
     this.signalingState =
       desc.type === "offer" ? "have-remote-offer" : "stable";
+    if (desc.type === "answer") this.negotiated = this.localDescription;
     if (desc.type === "offer") {
       const arriving = this.incoming;
       this.incoming = [];
@@ -1241,14 +1246,36 @@ describe("the room's media connection recovers (#6557)", () => {
     r.transport.dispose();
   });
 
-  it("doesn't rebuild over a refusal that would only repeat", async () => {
+  it.each(["live_media_refused", "live_media_off"])(
+    "stops and keeps the error when the rebuild is refused: %s",
+    async (code) => {
+      const r = await connected();
+      r.host.refuse = code;
+      r.pc(0).become("failed");
+      await wait(120_000);
+      expect(r.peers).toHaveLength(2);
+      expect(r.pc(1).localDescription).toBeNull();
+      expect(r.onError).toHaveBeenCalled();
+      expect(r.onRecovered).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      r.transport.dispose();
+    },
+  );
+
+  it("still rebuilds once when a refused connection fails later", async () => {
     const r = await connected();
     r.host.refuse = "live_media_refused";
+    emitRecordLive({
+      type: "LiveTracks",
+      participant_id: "p_b",
+      tracks: { mic: 1 },
+    });
+    await wait(0);
+    expect(r.onError).toHaveBeenCalled();
     r.pc(0).become("failed");
-    await wait(8_000);
-    r.pc(1).become("connected");
     await wait(120_000);
     expect(r.peers).toHaveLength(2);
+    expect(r.onRecovered).not.toHaveBeenCalled();
     r.transport.dispose();
   });
 

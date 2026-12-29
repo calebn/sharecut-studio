@@ -198,7 +198,7 @@ function sfuTransport(
   let recovering = false;
   let disposed = false;
   const connect = () => {
-    const state = { settled: false, requestFailed: false };
+    const state = { settled: false, requestFailed: false, refused: false };
     const channel = new LiveChannel({
       send: (payload) => {
         if (sendLive(payload) === false) {
@@ -221,10 +221,9 @@ function sfuTransport(
         const final =
           err instanceof E2eeRefusedError ||
           (err instanceof LiveRequestError && FINAL_LIVE_CODES.has(err.code));
-        if (!final) {
-          state.requestFailed = true;
-          review();
-        }
+        if (final) state.refused = true;
+        else state.requestFailed = true;
+        review();
         // A request that met a closed socket says nothing new: the room reopens
         // the media connection when it reconnects.
         if (
@@ -247,7 +246,12 @@ function sfuTransport(
   const review = (): void => {
     if (disposed) return;
     const { link } = media.sfu;
-    const { settled, requestFailed } = media.state;
+    const { settled, requestFailed, refused } = media.state;
+    // Rolled back, a refused connection reads "idle": keep the error, try no more.
+    if (recovering && refused) {
+      watch.forget(WATCHED);
+      return;
+    }
     const working = link === "connected" || (recovering && link === "idle");
     if (working && !(recovering && (!settled || requestFailed))) {
       watch.forget(WATCHED);
