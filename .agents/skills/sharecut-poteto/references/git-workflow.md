@@ -19,6 +19,9 @@ Do not commit or push directly to `main` unless the user explicitly overrides.
    - Risky changes (shared UI, phone layout, recording, project files): `make ci-full`,
      the whole Python and browser suites on your own machine. CI alone covers Windows,
      the desktop app, Python 3.11, the project compatibility check and the secret scan.
+   - Before merging a PR that touches `pyproject.toml`, `uv.lock` or a `conftest.py`,
+     dependency bumps included: whoever merges first runs `make test` (the full Python
+     suite) on their own machine. No PR check runs it.
    - Do not start GitHub Actions test runs for extra coverage. The runners are shared.
 4. When the user authorizes commits or PR delivery, make focused Conventional
    Commits. Run `make docs-sync`. Read each changed doc beside the code it describes.
