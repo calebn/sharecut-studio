@@ -773,7 +773,7 @@ Built in VID-18: overlays (b-roll, stills and speaker lower thirds in
 `Program.overlays`) change only through document commands, each one undo step.
 `AddOverlay` puts one on a row (`z`) from `start` to `end`. `ref` is a media source for
 b-roll and stills, and a speaker or track for a lower third, whose name comes from the
-track (`_lower_third_name.py`). A lower third can also have its own `name`, a `subtitle` (a
+track (`_lower_third_name.py`), also after the speaker is renamed. A lower third can also have its own `name`, a `subtitle` (a
 smaller line under the name) and an `align` side: left, center or right. An update changes
 only the ones it names, and an empty name or subtitle goes back to none. Text too long for
 the frame is drawn smaller. Titles that are up at the same moment and would cover each other
