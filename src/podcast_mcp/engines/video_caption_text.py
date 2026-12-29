@@ -167,8 +167,23 @@ def escape_srt_text(text: str) -> str:
 
 def escape_vtt_text(text: str) -> str:
     """Escape untrusted single-line text for WebVTT cue bodies."""
-    normalized = _ARROW_RUN_RE.sub(_RIGHT_ARROW, clean_text(text))
-    return normalized.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return vtt_cue_text(_ARROW_RUN_RE.sub(_RIGHT_ARROW, clean_text(text)))
+
+
+_VTT_ESCAPES = (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"))
+
+
+def vtt_cue_text(text: str) -> str:
+    """*text* as a WebVTT cue holds it, where ``<...>`` is a tag that a player leaves out."""
+    for char, escape in _VTT_ESCAPES:
+        text = text.replace(char, escape)
+    return text
+
+
+def from_vtt_cues(text: str) -> str:
+    for char, escape in reversed(_VTT_ESCAPES):
+        text = text.replace(escape, char)
+    return text
 
 
 __all__ = [
@@ -179,10 +194,12 @@ __all__ = [
     "escape_ass_text",
     "escape_srt_text",
     "escape_vtt_text",
+    "from_vtt_cues",
     "marked_line",
     "spaced",
     "spaces_before",
     "text_width",
     "unbreakable_parts",
+    "vtt_cue_text",
     "wrapped",
 ]

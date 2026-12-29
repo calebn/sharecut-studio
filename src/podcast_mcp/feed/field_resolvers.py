@@ -488,6 +488,18 @@ def check_exported_length(res: Resolution, found: Found) -> Iterable[Finding]:
         )
 
 
+def check_exported_chapters(res: Resolution, _: Found) -> Iterable[Finding]:
+    """The feed links to the chapters file, which only an export writes."""
+    if not res.inputs.files.chapters_current:
+        yield Finding(
+            key="item.duration",
+            severity="warn",
+            platform=None,
+            message="Your chapters changed since the last export. Export it again.",
+            fix=EXPORT,
+        )
+
+
 def check_soundbite_lengths(_: Resolution, found: Found) -> Iterable[Finding]:
     for clip in found.value:
         if not 15 <= clip.end - clip.start <= 120:

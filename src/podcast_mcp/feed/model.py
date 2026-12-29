@@ -341,6 +341,8 @@ class ExportFiles:
     wav: ExportFile | None = None
     transcripts: tuple[ExportFile, ...] = ()
     feed_xml: str | None = None
+    chapters_current: bool = True
+    """Whether the chapters file holds the chapters the episode has now, if it has any."""
 
 
 @dataclass(frozen=True)

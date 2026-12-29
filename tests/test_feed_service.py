@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from feed_helpers import StubShow, complete_show
+from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import export_render_path
 from podcast_mcp.feed.inputs import edited_seconds, gather_inputs
@@ -152,6 +153,7 @@ def test_an_unreadable_wav_leaves_the_duration_pending(episode: Path) -> None:
 def test_audio_from_before_an_edit_that_changed_the_length_is_pointed_out(episode: Path) -> None:
     _export(episode, mp3=b"m" * 4096, wav=_wav(42))
     project = load_project(episode)
+    _export(episode, **{"chapters.json": render_chapters_json(project.chapters).encode()})
     clip = {"id": "c", "track_id": "host", "source_start": 0.0, "timeline_start": 0.0}
 
     def lasts(seconds: float) -> list[str]:
@@ -176,6 +178,27 @@ def test_audio_from_before_an_edit_that_changed_the_length_is_pointed_out(episod
         "The exported audio lasts 0:42, and the episode 0:24 since your last edits. "
         "Export it again."
     ]
+
+
+def test_chapters_changed_since_the_export_are_pointed_out(episode: Path) -> None:
+    _export(episode, mp3=b"m" * 4096, wav=_wav(42), srt=b"")
+    project = load_project(episode)
+
+    def said(*chapters: ChapterMarker) -> list[str]:
+        project.chapters = list(chapters)
+        view = resolve(gather_inputs(project, OneShow(complete_show())), project.feed.pins)
+        assert view.sections.transcripts.value == []
+        return [f.message for f in view.findings if f.key == "item.duration"]
+
+    older = ["Your chapters changed since the last export. Export it again."]
+    first, second = ChapterMarker(time=0.0, title="Hello"), ChapterMarker(time=9.0, title="Rivers")
+    assert said() == []
+    assert said(first) == older
+    _export(episode, **{"chapters.json": render_chapters_json([first]).encode()})
+    assert said(first) == []
+    assert said(first, second) == older
+    Path(f"{_export(episode)}.wav").unlink()
+    assert older[0] in said(first, second)
 
 
 def test_a_single_show_on_the_machine_is_the_episodes_show_without_linking(episode: Path) -> None:

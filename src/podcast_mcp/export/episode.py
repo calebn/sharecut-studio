@@ -94,7 +94,8 @@ def _record_export_render(
 
 def _sidecar_formats(project: EpisodeProject, stem: Path) -> tuple[str, ...]:
     """md and srt, and a vtt or txt already there; none without a transcript."""
-    if not (project.transcripts or project.combined_transcript):
+    combined = project.combined_transcript
+    if not project.transcripts and (combined is None or not combined.utterances):
         return ()
     return tuple(
         fmt

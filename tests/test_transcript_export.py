@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.transcript import (
     CaptionLimits,
     combined_transcript_markdown,
@@ -17,6 +18,7 @@ from podcast_mcp.export.transcript import (
 )
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
+    CombinedTranscript,
     EpisodeProject,
     Transcript,
     TranscriptWord,
@@ -646,3 +648,27 @@ def test_transcript_formats_without_merge_ignore_asr_input(ws, formats):
     config = load_defaults()
     config["transcribe"] = ["invalid"]
     assert [(row.format, row.current) for row in service.exported(config)] == [(formats[0], True)]
+
+
+def test_vtt_shows_words_with_angle_brackets(ws):
+    def odd(proj):
+        proj.transcripts[0].words[0].text = "<inaudible>"
+        proj.transcripts[0].words[1].text = "AT&T-->&lt;"
+
+    odd(ws.project)
+    save_project(ws.project, ws.path)
+    ws = ProjectWorkspace.open(ws.path)
+    result = TranscriptService(ws).export(["srt", "vtt"])
+    srt, vtt = ((ws.project.workspace_path() / f.path).read_text() for f in result.files)
+    assert "&lt;inaudible&gt; AT&amp;T--&gt;&amp;lt;" in vtt
+    assert "<inaudible> AT&T-->&lt;" in srt
+    exported = TranscriptService(ProjectWorkspace.open(ws.path)).exported()
+    assert [e.current for e in exported] == [True, True]
+
+
+def test_an_episode_without_words_writes_no_captions(ws):
+    export = {"write_md": True}
+    ws.project.combined_transcript = CombinedTranscript(utterances=[])
+    ws.project.transcripts = []
+    written, _ = episode_destinations(ws.project, export)
+    assert not [path.name for path in written if path.suffix in (".srt", ".md")]

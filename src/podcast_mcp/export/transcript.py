@@ -19,7 +19,13 @@ from podcast_mcp.engines.utterance_runs import (
     require_clip_media,
     transcript_word_runs,
 )
-from podcast_mcp.engines.video_caption_text import columns, spaced, spaces_before
+from podcast_mcp.engines.video_caption_text import (
+    columns,
+    from_vtt_cues,
+    spaced,
+    spaces_before,
+    vtt_cue_text,
+)
 from podcast_mcp.export.caption_neighbours import (
     OtherTracks,
     split_at_pauses,
@@ -161,10 +167,9 @@ def timeline_utterances(
 def combined_transcript_markdown(
     project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
 ) -> str:
-    lines = [f"# {project.name}\n"]
-    for u in timeline_utterances(project, defaults, window):
-        lines.append(f"**{u.speaker}** [{format_clock(u.start)}]: {u.text}\n")
-    return "\n".join(lines)
+    said = timeline_utterances(project, defaults, window)
+    lines = [f"**{u.speaker}** [{format_clock(u.start)}]: {u.text}\n" for u in said]
+    return "\n".join([f"# {project.name}\n", *lines])
 
 
 def format_clock(seconds: float) -> str:
@@ -767,7 +772,7 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     for track_id, words in streams.items():
         for i, word in enumerate(words):
             starts.setdefault(_time_ms(word.start), []).append((track_id, i))
-    cues = _parse_captions(text)
+    cues = _parse_captions(from_vtt_cues(text) if text.startswith("WEBVTT") else text)
     if any(not cue.text for cue in cues):
         return False
     return _claim_slices(cues, starts, streams, used) and all(all(flags) for flags in used.values())
@@ -777,11 +782,10 @@ def utterances_to_srt(
     project: EpisodeProject, limits: CaptionLimits | None = None, window: TimeWindow | None = None
 ) -> str:
     limits = limits or CaptionLimits()
-    blocks: list[str] = []
-    for i, cue in enumerate(_timeline_cues(project, limits, window), 1):
-        blocks.append(
-            f"{i}\n{_format_srt_time(cue.start)} --> {_format_srt_time(cue.end)}\n{cue.text}\n"
-        )
+    blocks = [
+        f"{i}\n{_format_srt_time(cue.start)} --> {_format_srt_time(cue.end)}\n{cue.text}\n"
+        for i, cue in enumerate(_timeline_cues(project, limits, window), 1)
+    ]
     return "\n".join(blocks)
 
 
@@ -791,8 +795,6 @@ def utterances_to_vtt(
     limits = limits or CaptionLimits()
     lines = ["WEBVTT", ""]
     for cue in _timeline_cues(project, limits, window):
-        lines.append(
-            f"{_format_srt_time(cue.start).replace(',', '.')} --> "
-            f"{_format_srt_time(cue.end).replace(',', '.')}\n{cue.text}\n"
-        )
+        start, end = (_format_srt_time(at).replace(",", ".") for at in (cue.start, cue.end))
+        lines.append(f"{start} --> {end}\n{vtt_cue_text(cue.text)}\n")
     return "\n".join(lines)

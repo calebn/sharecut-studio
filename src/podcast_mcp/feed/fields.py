@@ -49,6 +49,7 @@ from podcast_mcp.feed.field_resolvers import (
     Text,
     art_for,
     canonical_role,
+    check_exported_chapters,
     check_exported_length,
     check_long_description,
     check_long_title,
@@ -429,6 +430,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         edit="none",
         derive=derive_audio,
         section="audio",
+        checks=(check_exported_chapters,),
     ),
     FieldSpec(
         key="item.chapters",
