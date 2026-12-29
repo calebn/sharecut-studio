@@ -19,10 +19,10 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 - **Known length:** `FixedLengthStream` sets `Content-Length`, and errors on too few or too many bytes ([streams](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/)). R2 `get` takes a range and returns a stream ([binding](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)).
 - **Memory:** never call `arrayBuffer()` on a 64 MiB part. Streaming keeps memory flat (inferred).
 - **Signing cost:** `UNSIGNED-PAYLOAD` signs headers only. The HMAC chain took about 12 microseconds here (measured, Node 22 in a cloud container, not Workers).
-- **Checksum cost:** hashing is the CPU risk. 64 MiB in 64 KiB chunks took SHA-256 47 ms, SHA-1 50 ms, MD5 82 ms median of 5 (measured, same box, native OpenSSL; Workers will differ). `crypto.DigestStream` can hash while streaming ([web crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)). That is over the Free 10 ms. A pure pass-through with no hash may fit 10 ms (guess).
+- **Checksum cost:** hashing is the CPU risk. 64 MiB in 64 KiB chunks took SHA-256 47 ms, SHA-1 50 ms, MD5 82 ms median of 5 (measured, same box, native OpenSSL; Workers will differ). `crypto.DigestStream` can hash while streaming ([web crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)). That is over the Free 10 ms. A pure pass-through with no hash fits (measured below).
 - **Integrity choice:** the objects are end-to-end ciphertext with per-part AES-GCM, so the host can verify on restore. In the mover, check the length and keep the B2 ETag. B2 does check a signed `Content-MD5` ([b2.md](b2.md)), so the mover need not hash.
 - **Capacity on Paid:** 3 queue operations per part, so 1M included is about 333,000 parts, about 22 TB a month (computed). 2 subrequests per part plus signing. R2 charges one Class B read per part, egress free.
-- **Retries:** resending the same part number replaces it, so messages are idempotent (S3 behaviour, inferred for B2). Call Complete once, after ListParts shows every part. Delete from R2 only after Complete and a size check.
+- **Retries:** resending the same part number replaces it, so messages are idempotent (a probe re-sent a part to B2 and it replaced it). Call Complete once, after ListParts shows every part. Delete from R2 only after Complete and a size check.
 - **Why Queues over Workflows:** one short idempotent job per part needs no durable steps. Workflows fits if Create, parts, Complete should be one tracked run.
 - **Broker, same plan question:** `guest-inbox.md` says the broker computes each object's SHA-256 unless the store enforces it. Up to 16 MiB is about 12 ms at the rate above, over Free.
 
@@ -43,7 +43,7 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 - From one-off probes that are not in the committed scripts: a 1 GiB object
   completed from 16 parts, and sending the same part number again replaced it.
 - Wall time per part was 2 to 11 s (the committed script does not print it).
-  1 GiB took 29 to 66 s end to end. The script's printed total also counts an
+  1 GiB took 29 to 66 s end to end (from the measuring runs). The script's printed total also counts an
   8 s wait for tail events.
 - A queue consumer needs the account to have a workers.dev subdomain.
   `sharecut-dev` was registered for this; the Worker had no public URL.
