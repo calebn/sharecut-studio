@@ -172,9 +172,9 @@ ingest writes them. Pipeline ingest validates every track before updating any
 media metadata or constructing clips.
 An uncertain probe fallback cannot become a numeric source or media duration.
 Consolidation checks source and rendered-track extents before changing project
-state. Packet scans use a bounded process-local revision cache, described in
-[audio-engineering.md](audio-engineering.md#audio-extent-admission), with no new sidecar
-or project schema field.
+state. Packet scans use a bounded process-local revision cache
+([`engines/ffmpeg/probe.py`](../src/podcast_mcp/engines/ffmpeg/probe.py)), with no new
+sidecar or project schema field.
 
 The authoritative combined transcript is stored in `objects/`, referenced by `episode.sharecut`. `transcripts/` holds no copy of it. Pure read projections never save or normalize the stored artifact. See [history.md](history.md) for the combined transcript lifecycle and exact Undo/Redo behavior.
 
