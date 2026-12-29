@@ -75,7 +75,7 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 
 `speaker_enroll_tool`, `speaker_compare_window_tool`, `speaker_compare_pair_tool`, `speaker_gate_track_tool`, `speaker_label_tool`, `speaker_set_count_tool`, `speaker_attribute_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`, `speaker_score_tool`, `speaker_profiles_tool`, `speaker_doctor_tool`
 
-`speaker_enroll_tool` writes only the voiceprint cache and applies at once, for an agent too; a profile it replaces changes later attribution, not existing labels.
+`speaker_enroll_tool` writes only the voiceprint cache and applies at once, for an agent too, except that an agent is refused when it would replace a voiceprint made from a chosen range; a profile it replaces changes later attribution, not existing labels.
 
 `speaker_gate_track_tool` and `speaker_attribute_tool` compute a plan first: the dry run returns the words an apply would change and, when there are any, `plan_token`, and an apply (`dry_run=false`, optionally with that `plan_token`) is held for the host by default (`pending_host_approval`; stop and wait, do not retry) and applies at once at agent review `off`. The host approves the words you saw; if the words, a recording or a voiceprint changed meanwhile the plan is `speaker_plan_stale`: compute it again. A plan that changes nothing is answered without holding. On a project folder that cannot be written, a dry run returns a null `plan_token` and an apply that would change something is refused (`project_write_failed`). `speaker_move_lane_span_tool` is held the same way, and the move is worked out again when the host approves.
 
