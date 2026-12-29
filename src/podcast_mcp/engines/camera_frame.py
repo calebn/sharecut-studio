@@ -740,15 +740,11 @@ class CameraFrameMixin:
         return Picture("no_camera", None, None)
 
     def _angle_order(self, current: Shot | None, shots: Sequence[Shot], t: float) -> list[str]:
-        """The cameras to look for a picture in at *t*, the first one first.
-
-        A shot that someone chose doesn't go by the shots after it: a live switch replaces those
-        as it goes on, and shows the same before it is saved.
-        """
+        """A pinned shot doesn't go by the ones after it, which a live switch replaces as it goes on."""
         cameras = self._project.timeline.cameras
         left = {c.id for c in cameras}
-        chosen = current is not None and current.source == "pinned"
-        after = len(shots) if chosen else bisect_right(shots, t + _EDGE, key=lambda s: s.start)
+        pinned = current is not None and current.source == "pinned"
+        after = len(shots) if pinned else bisect_right(shots, t + _EDGE, key=lambda s: s.start)
         coming = islice(shots, after, None)
         order: list[str] = []
         for cam in chain(
