@@ -687,13 +687,16 @@ export function feedSummary(feed: {
     : of("current", "done", "Feed file is up to date");
 }
 
-const DATE = new Intl.DateTimeFormat("en-US", {
+const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+const UTC_DATE = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
 
+/** The reader's own day; a date set without a time is stored as midnight UTC and is that day everywhere. */
 export function formatDate(iso: string): string {
-  return DATE.format(new Date(iso));
+  const dayOnly = iso.endsWith("T00:00:00Z");
+  return (dayOnly ? UTC_DATE : DATE).format(new Date(iso));
 }
 
 const AUDIO_LABEL: Record<string, string> = {

@@ -3,6 +3,7 @@ import { capabilityOf } from "../../models";
 import { LOOKING_REASON } from "../../stage/frame/invite/inviteLogic";
 import type { StatusRowState } from "../../system/statusText";
 import { OUTPUT_IDS, type OutputId } from "../../types/stage";
+import { whenText } from "../../utils/whenText";
 import type { DeliverFiles } from "./deliverFiles";
 import {
   type ExportRequest,
@@ -161,10 +162,7 @@ export function formatListenExportTime(label: string): string {
   if (/^\d{4}-\d{2}-\d{2}T/.test(label)) {
     const parsed = new Date(label);
     if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      });
+      return whenText(parsed);
     }
   }
   return label;

@@ -21,6 +21,7 @@ import {
   fixBlock,
   fixLabel,
   fixShownInPlace,
+  formatDate,
   markOf,
   needsInput,
   previewEdit,
@@ -657,4 +658,17 @@ describe("feedSummary", () => {
     expect(ready(READY).notes).toBe(true);
     expect(ready({ ...READY, notesHtml: "" }).notes).toBe(false);
   });
+});
+
+it("shows the person's own day for an evening export", () => {
+  expect(formatDate(new Date(2026, 11, 28, 23, 30).toISOString())).toBe(
+    "Dec 28, 2026",
+  );
+  expect(formatDate(new Date(2026, 11, 28, 0, 30).toISOString())).toBe(
+    "Dec 28, 2026",
+  );
+});
+
+it("shows a date set without a time as that day", () => {
+  expect(formatDate("2026-12-28T00:00:00Z")).toBe("Dec 28, 2026");
 });

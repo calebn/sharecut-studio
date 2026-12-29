@@ -4,6 +4,7 @@ import type {
   PendingEditView,
 } from "../types/project";
 import { agentSlugOf } from "../utils/agentDisplayName";
+import { whenText } from "../utils/whenText";
 
 export const AGENT_REVIEW_LABEL =
   "Let AI assistants apply edits without asking";
@@ -40,16 +41,6 @@ export function waitingCountText(count: number): string {
   return count === 1
     ? "1 edit from an assistant is waiting for your review."
     : `${count} edits from assistants are waiting for your review.`;
-}
-
-function whenText(at: Date, now: Date): string {
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return at.toDateString() === now.toDateString()
-    ? time
-    : `${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
 }
 
 export function lastChangedLine(
