@@ -15,10 +15,11 @@ from podcast_mcp.edits.tighten import analyze_fillers_and_pauses, propose_tighte
 from podcast_mcp.edits.transcript_correct import set_words_ignored
 from podcast_mcp.edits.transcript_cuts import append_remove_decision
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.audio import MuteEnvelope
+from podcast_mcp.engines.audio import MuteEnvelope, MuteSampleEnvelope
 from podcast_mcp.engines.audio_audit import measure_window_rms_db
 from podcast_mcp.engines.clips_ops import split_clip_at
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.render_filters import mute_gain_expression
 from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
     add_source_mute,
@@ -1944,3 +1945,23 @@ def test_list_clips_reports_ignored_word_regions_without_storing_them(tmp_path, 
     assert [(r["start_s"], r["end_s"]) for r in ignored[0]] == [(0.4, 0.7)]
     assert all("ignored_word_regions" not in row for row in rows[1:])
     assert all(clip.mute_regions == [] for clip in project.clips if clip.track_id == "host")
+
+
+@pytest.mark.parametrize("gain", [0.0, 0.25])
+def test_a_mute_too_short_for_both_ramps_is_cut_hard(gain):
+    expression = mute_gain_expression((MuteSampleEnvelope(10, 14, 5, 5, gain),))
+    python = expression.replace("if(", "pick(")
+
+    def at(n):
+        return eval(
+            python,
+            {
+                "n": n,
+                "pick": lambda condition, yes, no: yes if condition else no,
+                "gte": lambda a, b: a >= b,
+                "lt": lambda a, b: a < b,
+                "between": lambda x, lo, hi: lo <= x <= hi,
+            },
+        )
+
+    assert [at(n) for n in range(8, 16)] == [1, 1, gain, gain, gain, gain, 1, 1]
