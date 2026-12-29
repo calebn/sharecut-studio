@@ -5,6 +5,7 @@ from __future__ import annotations
 import wave
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import quote
 
 from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.export.chapters import chapters_in_show, render_chapters_json
@@ -49,6 +50,24 @@ def _wav_seconds(path: Path) -> float | None:
 def feed_path(project: EpisodeProject) -> Path:
     """Where this episode's feed file lives: ``<export>/<stem>.feed.xml``."""
     return project.export_dir() / f"{sanitize_export_stem(project.name)}.feed.xml"
+
+
+def cover_copies(project: EpisodeProject) -> tuple[Path, ...]:
+    """The names a cover picture can have beside the feed file."""
+    stem = sanitize_export_stem(project.name)
+    return tuple(project.export_dir() / f"{stem}.cover{ending}" for ending in (".jpg", ".png"))
+
+
+def feed_cover(project: EpisodeProject) -> Path | None:
+    """The cover picture beside the feed file that the feed names, so both are uploaded."""
+    found = [path for path in cover_copies(project) if path.is_file()]
+    if not found:
+        return None
+    try:
+        feed = feed_path(project).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return next((path for path in found if quote(path.name, safe="._-") in feed), None)
 
 
 def export_files(project: EpisodeProject) -> ExportFiles:

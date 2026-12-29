@@ -8,13 +8,20 @@ nothing changed touches no file.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from podcast_mcp.feed.inputs import art_copy, feed_path, gather_inputs, show_art_source
+from podcast_mcp.feed.inputs import (
+    art_copy,
+    cover_copies,
+    feed_path,
+    gather_inputs,
+    show_art_source,
+)
 from podcast_mcp.feed.model import FeedInputs, FeedView, ShowSource
 from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
@@ -179,6 +186,12 @@ def _write_locked(
             f"The feed file could not be written to {destination.parent}: {exc.strerror or exc}",
             code="feed_write_failed",
         ) from exc
+    if art_to is not None:
+        for old in cover_copies(project):
+            # The picture before was of the other type, or the show's own picture is kept here.
+            with contextlib.suppress(OSError):
+                if old != art_to and not (art_from is not None and old.samefile(art_from)):
+                    old.unlink()
     return FeedWrite(destination, tuple(written))
 
 
