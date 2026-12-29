@@ -11,6 +11,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, ExportFilesService
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.host_platform import current
+from podcast_mcp.util.progress import CancelledProgress
 
 
 def _candidate(reference: str | None, *, clip_id: str = "c1") -> SocialClipCandidate:
@@ -243,3 +244,37 @@ def test_retitling_or_retiming_an_exported_clip_marks_its_file_out_of_date(
     ws.reload()
     assert _clip_rows(ws) == {row_id: False, new_id: False}
     assert ExportFilesService(ws).open(new_id).path.is_file()
+
+
+def test_the_clips_written_before_a_cancel_are_current(
+    tmp_path: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, clips, _ = _exported_clip(tmp_path, sample_wav)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        clips.approve(
+            [
+                clips.add_manual(track_id="host", start=0.4, end=1.4, title=title).id
+                for title in ("One", "Two")
+            ]
+        )
+    ws.reload()
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.refresh_master", lambda _ws, take, **_: take(sample_wav)
+    )
+    made: list[Path] = []
+
+    def cancel_after_two(_check: object, message: str) -> None:
+        if len(made) == 2:
+            raise CancelledProgress(message)
+        made.append(sample_wav)
+
+    monkeypatch.setattr("podcast_mcp.clips.social.raise_if_cancel_requested", cancel_after_two)
+    with pytest.raises(CancelledProgress):
+        clips.export()
+    ws.reload()
+    assert list(_clip_rows(ws).values()) == [True, True]
+    assert [clip.exported_path is not None for clip in ws.project.social_clip_candidates] == [
+        True,
+        True,
+        False,
+    ]

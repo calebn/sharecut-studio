@@ -33,13 +33,17 @@ from podcast_mcp.feed.grounded_copy import (
     extract_link_callout_bullets,
     make_proposal_id,
 )
-from podcast_mcp.feed.grounded_copy_check import rechecked
+from podcast_mcp.feed.grounded_copy_check import AcceptedCopy, rechecked
 from podcast_mcp.feed.grounded_copy_places import (
     bullets_where_they_play,
     passage_audio,
     with_new_notes,
 )
-from podcast_mcp.feed.grounded_copy_store import mutate_grounded_copy, read_grounded_copy
+from podcast_mcp.feed.grounded_copy_store import (
+    mutate_grounded_copy,
+    read_accepted_clip_copy_by_clip_id,
+    read_grounded_copy,
+)
 from podcast_mcp.feed.notes import INTRO_KEY, NOTES_KEY
 from podcast_mcp.models import SocialClipCandidate
 from podcast_mcp.project.transcript_context import load_transcript_context
@@ -466,14 +470,46 @@ class GroundedCopyService:
             ids=ids,
         )
 
+    def accepted_clip_copy(self) -> Mapping[str, AcceptedCopy]:
+        """The accepted copy of each clip, held against what the episode says now.
+
+        Without a transcript, or for a clip that is no longer approved, nothing says that the
+        words changed, so the copy stays as it was accepted.
+        """
+        accepted = read_accepted_clip_copy_by_clip_id(self.ws.project.workspace_path())
+        if not accepted:
+            return {}
+        said = self.ws.project.transcripts or self.ws.project.combined_transcript
+        approved = {clip.id for clip in self.ws.project.social_clip_candidates if clip.approved}
+        items = [item for item in accepted.values() if said and item.clip_id in approved]
+        recheck = self._recheck(ids={item.id for item in items})
+        kept = {clip_id: AcceptedCopy(item, outdated=False) for clip_id, item in accepted.items()}
+        return kept | {
+            now.clip_id: AcceptedCopy(
+                now, outdated=accepted[now.clip_id].grounded and not now.grounded
+            )
+            for now in recheck(GroundedCopyDocument(clip_copy=items)).clip_copy
+        }
+
     def check(self, *, ids: Sequence[str] | None = None) -> GroundedCopyCheckResult:
         """Re-check stored proposals against the current audible timeline transcript and clips."""
         with operation(project_ref(self.ws.project)):
             self.ws.reload()
             id_filter = set(ids) if ids else None
-            updated = mutate_grounded_copy(
-                self.ws.project.workspace_path(), self._recheck(id_filter)
-            )
+            recheck = self._recheck(id_filter)
+            updated = GroundedCopyDocument()
+
+            def store(doc: GroundedCopyDocument) -> GroundedCopyDocument:
+                nonlocal updated
+                updated = recheck(doc)
+                # Accepted clip copy keeps whether it held when it was accepted: an export goes by it.
+                clip_copy = [
+                    was if was.status == "accepted" else now
+                    for was, now in zip(doc.clip_copy, updated.clip_copy, strict=True)
+                ]
+                return updated.model_copy(update={"clip_copy": clip_copy})
+
+            mutate_grounded_copy(self.ws.project.workspace_path(), store)
             notes = [n for n in updated.show_notes if id_filter is None or n.id in id_filter]
             clips = [c for c in updated.clip_copy if id_filter is None or c.id in id_filter]
             settled = None if id_filter else "rejected"
