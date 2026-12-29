@@ -46,7 +46,9 @@ This is editorial judgment (content edit + rough cut), not mechanical density
 **Prerequisite:** clear `require_transcript_refine` (`transcript_refine_status_tool` → done/waived) via **podcast-transcript-refine**. Narrative cuts are blocked while status is pending.
 
 **Read:** `artifacts/focus_outline.md` (from `analyze_focus_cuts`), or
-`get_transcript(combined=true, format=timestamps)`.
+`get_transcript(combined=true, format=timestamps)`. A line there starts with when the episode
+plays the turn. `apply_edit_plan_tool` takes the recording's time: the one after `recording`, or
+the first one where the line names no other.
 
 **Write:** `artifacts/focus_brief.md` (agent-produced theme analysis + cut plan).
 

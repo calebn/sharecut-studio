@@ -31,8 +31,8 @@ if TYPE_CHECKING:
         cut_time_range,
         cut_utterance,
         cut_words,
-        format_transcript_timestamps,
     )
+    from podcast_mcp.edits.transcript_lines import format_transcript_timestamps
     from podcast_mcp.edits.transcript_search import search_transcript
 
 __all__ = [
@@ -85,7 +85,7 @@ _MODULE_BY_NAME = {
     "cut_time_range": "transcript_cuts",
     "cut_utterance": "transcript_cuts",
     "cut_words": "transcript_cuts",
-    "format_transcript_timestamps": "transcript_cuts",
+    "format_transcript_timestamps": "transcript_lines",
     "search_transcript": "transcript_search",
 }
 

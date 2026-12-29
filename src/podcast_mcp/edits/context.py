@@ -5,7 +5,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.decisions import edit_impact_report
-from podcast_mcp.edits.transcript_cuts import format_transcript_timestamps
+from podcast_mcp.edits.transcript_lines import format_transcript_timestamps
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import EpisodeProject
 
@@ -63,6 +63,8 @@ def build_edit_context(
         "tools_hint": (
             "Use search_transcript_tool, cut_time_range_tool, cut_text_match_tool, cut_utterance_tool, "
             "cut_words_tool, apply_edit_plan_tool, edit_impact_report_tool, render_preview. "
+            "Times in transcript_excerpt are the recording's own, as cut_time_range_tool takes them; "
+            "transcript_timestamps gives when the episode plays each turn. "
             "By default an agent's edits wait in the host's Review Queue and only the host approves them. "
             "Cuts are boundary-optimized by default (docs/inaudible-cuts.md); "
             "preview_inaudible_cut_tool or podcast edit preview-cut to inspect shifts; "

@@ -15,10 +15,10 @@ from podcast_mcp.edits.transcript_cuts import (
     cut_time_range,
     cut_utterance,
     cut_words,
-    format_transcript_timestamps,
     time_range_from_utterance,
     time_range_from_words,
 )
+from podcast_mcp.edits.transcript_lines import format_transcript_timestamps
 from podcast_mcp.edits.transcript_search import derive_combined_transcript, search_transcript
 from podcast_mcp.models import (
     Clip,
