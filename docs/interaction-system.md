@@ -469,7 +469,7 @@ region's transient UI without adding a gesture listener.
    included. At large text the line wraps rather than overflow the frame.
 7. **Covering no control or handle.** On a phone, arming the range toggle opens the
    docked Range sheet over the corner, so the range tip is not raised there and
-   is not spent. The Undo tip covers no control (`e2e-storybook/coach-tip.spec.ts`).
+   is not spent. The Undo tip covers no control (`e2e/coach-tips-real-app.spec.ts`).
    The trim tip is drawn on the screen, outside the clip, so no lane or the
    ruler hides it. The timeline tips avoid the actual selected trim strips,
    reachable fade corners (including nonzero fades on unselected clips), the

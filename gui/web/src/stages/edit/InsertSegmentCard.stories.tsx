@@ -86,7 +86,6 @@ function Anchored(
 }
 
 export const Open: Story = {
-  tags: ["storybook-only"],
   render: (args) => <Anchored {...args} />,
   play: async ({ args, canvasElement }) => {
     const dialog = await openDialogByLauncher(canvasElement, {

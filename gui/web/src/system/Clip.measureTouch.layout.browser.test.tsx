@@ -52,7 +52,7 @@ function Lane() {
 async function show() {
   onDragStart.mockClear();
   await page.viewport(390, 844);
-  const host = await mountInBrowser(<Lane />, "margin:12px;");
+  const host = await mountInBrowser(<Lane />, "margin:var(--space-4);");
   expect(matchMedia("(pointer: coarse)").matches).toBe(true);
   return host;
 }

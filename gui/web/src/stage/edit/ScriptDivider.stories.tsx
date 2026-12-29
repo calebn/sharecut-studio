@@ -22,10 +22,7 @@ function Harness() {
 const meta: Meta<typeof ScriptDivider> = {
   title: "Stages/Edit/Divider",
   component: ScriptDivider,
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason:
-      "The divider only exists between the timeline and the Script pane side by side; a phone shows one surface.",
     docs: {
       description: {
         component:

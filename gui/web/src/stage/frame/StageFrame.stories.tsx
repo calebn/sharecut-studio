@@ -54,14 +54,6 @@ function HostRoomHarness({ children }: { children: ReactNode }) {
   const room = useHostRoom({}, { hydrate: false });
   return <HostRoomProvider value={room}>{children}</HostRoomProvider>;
 }
-
-const WIDE_ONLY_REASON =
-  "The play needs the desktop frame and a 360 px viewport selects the phone one.";
-const WIDE_ONLY = {
-  tags: ["wide-only"],
-  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
-};
-
 const phone = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
 } as const;
@@ -75,7 +67,6 @@ const stageTabs = (canvasElement: HTMLElement) => {
 };
 
 export const Desktop: Story = {
-  ...WIDE_ONLY,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
@@ -99,7 +90,6 @@ export const Tablet: Story = {
 };
 
 export const SwitchStage: Story = {
-  ...WIDE_ONLY,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -188,7 +178,6 @@ export const RecordNoPlayer: Story = {
 };
 
 export const RecordingLive: Story = {
-  tags: ["wide-only"],
   decorators: [
     (Story) => (
       <HostRoomHarness>
@@ -197,7 +186,6 @@ export const RecordingLive: Story = {
     ),
   ],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: {
       state: { stage: "edit" },
       record: recordSnapshot({ state: "recording", recording_ms: 70_000 }),

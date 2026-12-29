@@ -462,8 +462,6 @@ const landscapeFrame = (Story: () => ReactElement) => (
 
 const landscapeParameters = {
   ...viewportStoryParameters,
-  wideOnlyReason:
-    "The landscape phone layout needs more than 360 px of width for four tiles beside the dock bar.",
 } as const;
 
 export const LookingInOne: Story = {
@@ -631,7 +629,6 @@ export const GuestLandscape: Story = {
     notes: NOTES,
     people: [HOST, JON_YOU, ANNEKE_GUEST, JOSS_GUEST],
   },
-  tags: ["wide-only"],
   parameters: landscapeParameters,
   decorators: [landscapeFrame],
   play: async ({ canvasElement }) => {
@@ -1259,7 +1256,6 @@ export const HostLandscape: Story = {
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     selfId: "p_host",
   },
-  tags: ["wide-only"],
   parameters: landscapeParameters,
   decorators: [landscapeFrame],
   play: async ({ canvasElement }) => {
@@ -1293,8 +1289,6 @@ const hostLandscapeArgs: Partial<RoomViewProps> = {
 
 const hostLandscapeParameters = {
   ...viewportStoryParameters,
-  wideOnlyReason:
-    "The landscape phone layout needs more than 360 px of width for four tiles beside the rail.",
 } as const;
 
 /** The rail's controls by slot. The dock's Comments button ("notes") is in the DOM but hidden by CSS: the peek is the door. */
@@ -1316,7 +1310,6 @@ function hostLandscape(
 ): HostLandscapeKind {
   return {
     args: { ...hostLandscapeArgs, ...args },
-    tags: ["wide-only"],
     decorators: [hostLandscapeFrame(rem)],
     parameters: {
       ...hostLandscapeParameters,

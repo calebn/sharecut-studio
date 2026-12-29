@@ -45,69 +45,6 @@ jobs:
         id: playwright
         uses: ./.github/actions/playwright-image
 
-  sweep:
-    # Per-story axe and fit sweep (Vitest browser mode), sharded.
-    needs: image
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    container:
-      image: ${{ needs.image.outputs.playwright }}
-      options: --init --ipc=host
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    env:
-      VITE_STORY_SHARD: ${{ matrix.shard }}/4
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: gui/web/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: gui/web
-
-      - name: Sweep every story for axe violations and overflow
-        run: >-
-          npm run test:stories -- --reporter=default --reporter=json
-          --outputFile.json=test-results/story-sweep/vitest.json
-          --attachmentsDir=test-results/story-sweep
-        working-directory: gui/web
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: always()
-        continue-on-error: true
-        with:
-          python-version: "3.12"
-
-      - name: Summarize story sweep tests
-        if: always()
-        continue-on-error: true
-        run: >-
-          python3 scripts/test_area_summary.py vitest --area stories
-          --label "shard $VITE_STORY_SHARD"
-          --report gui/web/test-results/story-sweep/vitest.json
-
-      - name: Upload story sweep report and failure screenshots
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: storybook-sweep-shard-${{ matrix.shard }}
-          path: |
-            gui/web/test-results/story-sweep/vitest.json
-            gui/web/test-results/story-sweep/failure-screenshots/**/*.png
-          retention-days: 7
-          if-no-files-found: ignore
-
   build:
     needs: image
     if: github.event.pull_request.draft != true
@@ -134,17 +71,11 @@ jobs:
         run: npm ci
         working-directory: gui/web
 
-      - name: Build Storybook and run the render smoke
-        if: github.event_name == 'pull_request'
-        run: npm run test:e2e:storybook -- coverage.spec.ts docs-theme.spec.ts
-        working-directory: gui/web
-
       - name: Run the layout tests (Vitest browser)
         run: npm run test:layout
         working-directory: gui/web
 
-      - name: Build Storybook and verify browser geometry
-        if: github.event_name != 'pull_request'
+      - name: Build Storybook and run its smoke
         run: npm run test:e2e:storybook
         working-directory: gui/web
 
@@ -179,7 +110,7 @@ jobs:
           path: gui/web/storybook-static
 
   deploy:
-    needs: [build, sweep]
+    needs: [build]
     if: github.ref == 'refs/heads/main' && contains(fromJSON('["push","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-24.04
     permissions:

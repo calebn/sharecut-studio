@@ -66,16 +66,11 @@ const meta: Meta<Args> = {
 export default meta;
 type Story = StoryObj<Args>;
 
-const WIDE_ONLY_REASON =
-  "The play needs the side-by-side desktop workspace and a 360 px viewport selects the phone one.";
-
 const phone = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
 } as const;
 
 export const Desktop: Story = {
-  tags: ["wide-only"],
-  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
@@ -92,14 +87,10 @@ export const Desktop: Story = {
 };
 
 export const LargeTextCornerBelowLanes: Story = {
-  tags: ["wide-only"],
-  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
   beforeEach: largeText,
 };
 
 export const SwitchAndReturn: Story = {
-  tags: ["wide-only"],
-  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -122,8 +113,6 @@ export const SwitchAndReturn: Story = {
 };
 
 export const EyePopover: Story = {
-  tags: ["wide-only"],
-  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -147,9 +136,7 @@ export const EyePopover: Story = {
 };
 
 export const InspectorClosed: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: { selection: selections.clip },
   },
   play: async ({ canvasElement }) => {
@@ -162,9 +149,7 @@ export const InspectorClosed: Story = {
 };
 
 export const InspectorOnClip: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: {
       selection: selections.clip,
       state: { inspectorKey: inspectKeyOf(selections.clip) },
@@ -215,9 +200,7 @@ export const InspectorPhone: Story = {
 };
 
 export const WithActionBar: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: { selection: selections.exactRange },
   },
   play: async ({ canvasElement }) => {
@@ -253,9 +236,7 @@ function blockedKeepProject() {
 }
 
 export const SeamKeepBlocked: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: { project: blockedKeepProject(), selection: selections.seam },
   },
   play: async ({ canvasElement }) => {
@@ -273,9 +254,7 @@ export const SeamKeepBlocked: Story = {
 };
 
 export const ScriptCollapsed: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: { state: { scriptCollapsed: true } },
   },
   play: async ({ canvasElement }) => {
@@ -291,9 +270,7 @@ export const ScriptCollapsed: Story = {
 };
 
 export const ScriptFocus: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason: WIDE_ONLY_REASON,
     episode: { state: { scriptFocus: true } },
   },
   play: async ({ canvasElement }) => {
@@ -340,7 +317,6 @@ export const Empty: Story = {
 };
 
 export const Loading: Story = {
-  tags: ["storybook-only"],
   parameters: { episode: { state: { project: null, editSurface: "lanes" } } },
   play: async ({ canvasElement }) => {
     await expect(
@@ -475,7 +451,7 @@ export const PhoneRangeHint: Story = {
   },
 };
 
-/** The range tip on a tablet, where arming opens no sheet over the corner. e2e-storybook/coach-tip.spec.ts checks the tip at a tablet width; the sweep's own viewport may be a phone. */
+/** The range tip on a tablet, where arming opens no sheet over the corner. e2e/coach-tips-real-app.spec.ts checks the tip at a tablet width. */
 export const TabletRangeHint: Story = {
   globals: { viewport: { value: "tablet", isRotated: false } },
   parameters: { episode: { state: phoneCoachState } },

@@ -94,13 +94,11 @@ const queuePlay: Story["play"] = async ({ canvasElement }) => {
 };
 
 export const Queue: Story = {
-  tags: ["storybook-only"],
   play: queuePlay,
 };
 
 export const QueuePhone: Story = {
   ...phone,
-  tags: ["storybook-only"],
   play: queuePlay,
 };
 
@@ -144,7 +142,6 @@ export const CommentThreadPhone: Story = {
 };
 
 export const FindMore: Story = {
-  tags: ["storybook-only"],
   parameters: running({
     pipelineJob: pipelineJobSnapshot({ id: "find", current: 2, total: 5 }),
   }),
@@ -156,7 +153,6 @@ export const FindMore: Story = {
 };
 
 export const FindMoreBusy: Story = {
-  tags: ["storybook-only"],
   parameters: running({
     pipelineJob: pipelineJobSnapshot({ id: "bounce", kind: "export" }),
   }),
@@ -180,13 +176,11 @@ const unsureWordsPlay: Story["play"] = async ({ canvasElement }) => {
 };
 
 export const UnsureWords: Story = {
-  tags: ["storybook-only"],
   play: unsureWordsPlay,
 };
 
 export const UnsureWordsPhone: Story = {
   ...phone,
-  tags: ["storybook-only"],
   play: unsureWordsPlay,
 };
 
@@ -360,14 +354,11 @@ const noDecisions = async (canvas: ReturnType<typeof within>) => {
     await expect(canvas.queryByRole("button", { name })).toBeNull();
 };
 
-const WIDE_ONLY_REASON =
-  "The guest Queue column and the always-open comment field exist on a tablet or desktop; a 360 px viewport selects the phone Listen layout (Stages/Review/Guest).";
-
 const wideGuest = (role: "commenter" | "viewer", episodeState: object = {}) => {
   const base = asGuest(role, episodeState);
   return {
     ...base,
-    parameters: { ...base.parameters, wideOnlyReason: WIDE_ONLY_REASON },
+    parameters: { ...base.parameters },
   };
 };
 
@@ -384,7 +375,6 @@ const commenterPlay: Story["play"] = async ({ canvasElement }) => {
 
 export const GuestCommenter: Story = {
   ...wideGuest("commenter"),
-  tags: ["wide-only"],
   play: commenterPlay,
 };
 
@@ -508,7 +498,6 @@ const viewerPlay: Story["play"] = async ({ canvasElement }) => {
 
 export const GuestViewer: Story = {
   ...wideGuest("viewer"),
-  tags: ["wide-only"],
   play: viewerPlay,
 };
 
@@ -555,13 +544,11 @@ const cardPlay =
 /** Wide guest Review: the one expanded Player first in the center column, then the composer, then the transcript. */
 export const GuestCommenterPlayerCard: Story = {
   ...wideGuest("commenter"),
-  tags: ["wide-only"],
   play: cardPlay(true),
 };
 
 export const GuestViewerPlayerCard: Story = {
   ...wideGuest("viewer"),
-  tags: ["wide-only"],
   play: cardPlay(false),
 };
 
@@ -616,14 +603,12 @@ const selectionBarPlay: Story["play"] = async ({ canvasElement }) => {
 /** A word selection in the guest transcript floats Comment and Suggest a cut. */
 export const GuestCommenterSelection: Story = {
   ...wideGuest("commenter", { selection: selections.range }),
-  tags: ["wide-only"],
   play: selectionBarPlay,
 };
 
 /** The transcript failed to load: its region says so; the queue, composer and Player stay usable. */
 export const GuestRegionFailure: Story = {
   ...wideGuest("commenter"),
-  tags: ["wide-only"],
   args: {
     guestShare: true,
     loadFailure: {

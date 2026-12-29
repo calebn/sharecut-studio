@@ -60,7 +60,6 @@ async function addSegments(...names: string[]) {
 }
 
 export const Empty: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await expect(await sheet().findByLabelText("Name")).toBeVisible();
     await expect(
@@ -74,7 +73,6 @@ export const Empty: Story = {
 };
 
 export const Filled: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await addSegments("Cold open", "Acme sponsor read", "Sign off");
     await userEvent.type(await sheet().findByLabelText("Name"), "Weekly");
@@ -89,7 +87,6 @@ export const Filled: Story = {
 };
 
 export const StartOrderWarning: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await addSegments("Cold open", "Cold open");
     await expect(
@@ -99,7 +96,6 @@ export const StartOrderWarning: Story = {
 };
 
 export const NewVersion: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "Show Kit");
@@ -112,7 +108,6 @@ export const NewVersion: Story = {
 };
 
 export const NameError: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "!!!");
@@ -124,7 +119,6 @@ export const NameError: Story = {
 };
 
 export const Saving: Story = {
-  tags: ["storybook-only"],
   args: { send: fn(() => new Promise<never>(() => {})) },
   play: async ({ args }) => {
     await addSegments("Cold open");
@@ -137,7 +131,6 @@ export const Saving: Story = {
 };
 
 export const ServerError: Story = {
-  tags: ["storybook-only"],
   args: {
     send: fn(async () => {
       throw new ApiError("busy", "kit_busy", 409);
@@ -159,7 +152,6 @@ export const ServerError: Story = {
 };
 
 export const NoSegments: Story = {
-  tags: ["storybook-only"],
   args: { segments: [] },
   play: async () => {
     await expect(
@@ -169,7 +161,6 @@ export const NoSegments: Story = {
 };
 
 export const Phone: Story = {
-  tags: ["storybook-only"],
   globals: { viewport: { value: "mobile360", isRotated: false } },
   play: async () => {
     await addSegments("Cold open", "Cold open", "Sign off");

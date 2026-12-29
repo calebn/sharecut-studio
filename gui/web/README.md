@@ -12,7 +12,7 @@ npm run storybook  # component catalog on :6006
 npm run build-storybook  # static catalog under storybook-static/
 npm run test:e2e:storybook  # build and smoke-check Storybook (default port 6010)
 STORYBOOK_E2E_PORT=6011 npm run test:e2e:storybook  # use a different loopback port
-npm run test:stories        # Vitest browser mode: axe + fit sweep of every story
+npm run test:layout         # component browser tests (real Chromium)
 npm run typecheck   # tsc -b (strict; includes e2e/, e2e-compat/, and e2e-storybook/)
 npm test            # vitest run (unit + component a11y)
 npm run test:watch  # vitest watch mode
@@ -56,17 +56,11 @@ It reads component types through the TypeScript 6 compiler API. App builds and
 type checks use the TypeScript 7 CLI from `@typescript/native`. See
 [`docs/design-system.md`](../../docs/design-system.md) for story conventions and
 the GitHub Pages publishing setup. Pull requests build the catalog without
-deploying it. The workflow runs `test:e2e:storybook` against the built catalog,
-including production boundary stories with restored-word fixtures. Real mouse
-trajectories cover
-1440px and 360px widths in both themes, stable neighboring text and row geometry,
-bounded previews, and Escape cleanup. Install Chromium with
-`npx playwright install chromium` before running this focused suite locally.
-The suite also checks opened menu and avatar panels in Canvas and Docs,
-fixed popovers, and modal and shell isolation at desktop and phone widths.
-The Playwright Player bar sweep records native ResizeObserver errors from the
-page before loading each story. A test creates a real browser loop to verify
-that the sweep can detect it.
+deploying it. The workflow runs
+`test:e2e:storybook`, a short smoke of the built catalog. Install Chromium with
+`npx playwright install chromium` before running it locally. Behaviour and layout
+tests live beside their components, not in Storybook; see
+[CI § Storybook smoke](../../docs/testing-ci.md#storybook-smoke).
 
 Use `src/storybook/storyLayout.tsx` for menu spacing and isolated Docs
 viewports. Fixed overlays, body portals, and viewport shells render in
@@ -185,10 +179,7 @@ for how store-bound components get hydrated stories.
 
 `Stages/Edit/Frame` composes the app-wired `StageFrame`: header, banners,
 the stage body slot, the Player and, on a phone, the tab bar. Its stories
-cover desktop, tablet, phone, guest, loading, empty and error states, and
-the Vitest browser sweep (`npm run test:stories`) checks fit at 360 and 1280
-in both themes. A `wide-only` tag takes precedence over the Frame title and
-requires a `wideOnlyReason`.
+cover desktop, tablet, phone, guest, loading, empty and error states.
 
 Full-viewport loading, error, and record entry screens share `ui/CoverScreen`.
 It supplies the `main.cover` shell and centered content; callers provide an

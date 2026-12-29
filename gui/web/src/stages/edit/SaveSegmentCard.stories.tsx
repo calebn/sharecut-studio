@@ -72,7 +72,6 @@ function Anchored(
 }
 
 export const Open: Story = {
-  tags: ["storybook-only"],
   render: (args) => <Anchored {...args} />,
   play: async ({ args }) => {
     const card = within(document.body);

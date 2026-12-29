@@ -743,10 +743,7 @@ const exerciseRangeSplitDock = async (
 };
 
 export const RangeSplit: Story = {
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason:
-      "This story verifies the inline floating Export options chevron and anchored popover interaction. At narrow widths the floating bar folds Export into More, which has its own RangeSplitNarrow coverage.",
     docs: {
       description: {
         story:

@@ -259,9 +259,8 @@ enforced-by:
 - gui/web/src/system/ScriptPane.gestures.test.tsx::a finger that moves before the hold scrolls and selects nothing
 - gui/web/src/system/ScriptPane.gestures.test.tsx::a second finger cancels the drag and leaves the earlier selection
 - gui/web/src/system/ScriptPane.gestures.test.tsx::typing never edits: letters on a selected word reach the keymap untouched
-- gui/web/e2e-storybook/script-gestures.spec.ts::on a phone a swipe scrolls the pane and selects nothing
-- gui/web/e2e-storybook/script-gestures.spec.ts::on a phone a long press selects the word and a drag extends it without scrolling, then the grips show
-- gui/web/e2e-storybook/script-gestures.spec.ts::on a phone a finger that drifts 8 px before the hold still drags the selection out, and the pane does not scroll
+- gui/web/src/system/ScriptPane.gestures.measureTouch.layout.browser.test.tsx::scrolls on a swipe and selects nothing
+- gui/web/src/system/ScriptPane.gestures.measureTouch.layout.browser.test.tsx::selects on a long press that drifted, extends by dragging without scrolling, then shows the grips
 - gui/web/src/system/ScriptPane.gestures.test.tsx::a finger that drifts before the hold keeps the drag when Chrome moves its capture from the word to the body
 - docs-sync: decision-touch-input
 -->
@@ -1490,13 +1489,10 @@ date: 2026-11-26
 decided-by: issue #2919 implementation; the pill, the +N menu and the fade were approved by calebn, the phone press area is the open point
 evidence:
 - #2919 design proof (trails 2919c) and architect review (trails 2919d): the 44 px box reaches into the marker row, not the first lane
-- Chromium at 900 and 390 px, Pixel 5 touch emulation, e2e-storybook/presence-flag.spec.ts and e2e/touch-floor.spec.ts
+- Chromium at 900 and 390 px, Pixel 5 touch emulation, system/Presence.measureTouch.layout.browser.test.tsx and e2e/touch-floor.spec.ts
 enforced-by:
-- gui/web/e2e-storybook/presence-flag.spec.ts::the flag is a real button whose own box is the press area, and no two press areas overlap
-- gui/web/e2e-storybook/presence-flag.spec.ts::a marker away from every flag keeps its press, and the press area ends above the first lane
-- gui/web/e2e-storybook/presence-flag.spec.ts::a clip tap beside a person's line, below the ruler and the marker row, still selects the clip
-- gui/web/e2e-storybook/presence-flag.spec.ts::a pan that starts on a flag does not jump
-- gui/web/e2e-storybook/presence-flag.spec.ts::the press area stops above the first lane at twice the text size
+- gui/web/src/system/Presence.measureTouch.layout.browser.test.tsx::gives each flag a 44 px press area that takes the press from the ruler, and only there
+- gui/web/src/system/Presence.measureTouch.layout.browser.test.tsx::jumps on a tap but not on a pan that starts on the flag
 - gui/web/src/system/presenceMath.test.ts::stops at the ruler plus the marker row, so it never reaches lane 1 at larger text
 - gui/web/src/timeline/TimelinePresence.test.tsx::sizes the press area from the pointer in use: 24 px for a mouse, 44 px for a finger
 -->
