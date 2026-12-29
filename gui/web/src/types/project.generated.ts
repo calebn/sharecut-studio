@@ -311,6 +311,7 @@ export interface ProgramCameraView {
   synced: boolean;
   media_ids: Array<string>;
   synced_media_ids: Array<string>;
+  proposed_starts: Record<string, number>;
   framing: Array<ProgramFramingView>;
 }
 

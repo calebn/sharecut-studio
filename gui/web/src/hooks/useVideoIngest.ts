@@ -6,8 +6,8 @@ import {
   planVideoImport,
   removeVideoCamera,
   type StartVideoSyncOptions,
-  type SyncVideoCamerasOptions,
   syncVideoCameras,
+  takeProposedPlace,
   type VideoCameraMediaResponse,
   type VideoCameraPreflightResponse,
   type VideoCameraResponse,
@@ -677,76 +677,74 @@ export function useVideoIngest(
     [cameras, patchSnapshot, runAction],
   );
 
-  /** Starts one file at a second of its recording. *said* tells what came of it, by its name. */
-  const placeFile = useCallback(
-    (
-      cameraId: string,
-      mediaId: string | null,
-      place: () => Pick<
-        SyncVideoCamerasOptions,
-        "manualOffsetSec" | "lipOffsetMs"
-      >,
-      said: (name: string) => string,
-      onPlaced?: () => void,
-    ) =>
-      runAction(
-        async (projectPath, signal) =>
-          syncVideoCameras({
-            projectPath,
-            cameraId,
-            mediaId,
-            ...place(),
-            signal,
-          }),
-        (targetPath, _synced, refreshed) => {
-          onPlaced?.();
-          if (!refreshed) return;
-          const name = nameOf(refreshed.cameras, cameraId, mediaId);
-          patchSnapshot(targetPath, {
-            ...listed(refreshed),
-            result: [said(name)],
-          });
-        },
-      ),
-    [patchSnapshot, runAction],
-  );
-
   const syncCameras = useCallback(
     async (cameraId?: string | null, mediaId?: string | null) => {
-      const { manualOffsetText, lipOffsetText } = importDraft;
       // An offset is of one file, so it never moves every camera.
-      if (!cameraId || manualOffsetText.trim() === "") {
+      if (!cameraId || importDraft.manualOffsetText.trim() === "") {
         await syncBySound({ cameraId, mediaId, remeasure: Boolean(cameraId) });
         return;
       }
-      await placeFile(
-        cameraId,
-        mediaId ?? null,
-        () => ({
-          manualOffsetSec: parseManualOffset(manualOffsetText),
-          lipOffsetMs: parseLipOffset(lipOffsetText),
-        }),
-        (name) => `Moved ${name} to the offset you typed.`,
-        () => setManualOffsetText(""),
+      await runAction(
+        async (targetPath, signal) => {
+          const manualOffsetSec = parseManualOffset(
+            importDraft.manualOffsetText,
+          );
+          const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
+          return syncVideoCameras({
+            projectPath: targetPath,
+            cameraId,
+            mediaId: mediaId ?? null,
+            manualOffsetSec,
+            lipOffsetMs,
+            signal,
+          });
+        },
+        (targetPath, _synced, refreshed) => {
+          setManualOffsetText("");
+          if (!refreshed) return;
+          patchSnapshot(targetPath, {
+            ...listed(refreshed),
+            result: [
+              `Moved ${nameOf(refreshed.cameras, cameraId, mediaId)} to the offset you typed.`,
+            ],
+          });
+        },
       );
     },
-    [importDraft, placeFile, setManualOffsetText, syncBySound],
+    [
+      patchSnapshot,
+      importDraft.lipOffsetText,
+      importDraft.manualOffsetText,
+      runAction,
+      setManualOffsetText,
+      syncBySound,
+    ],
   );
 
   const acceptPlace = useCallback(
     async (cameraId: string, media: VideoCameraMediaResponse) => {
-      const manualOffsetSec = media.start_to_check_sec;
-      if (manualOffsetSec == null) return;
-      const row = media.sync.find(({ method }) => method === "timecode");
-      await placeFile(
-        cameraId,
-        media.media_id,
-        () => ({ manualOffsetSec, lipOffsetMs: row?.lip_offset_ms }),
-        (name) =>
-          `${name} is where its timecode says now. Check the picture in Monitor, and press Undo if it's off.`,
+      const { media_id: mediaId, proposed: place } = media;
+      if (!place) return;
+      let taken = false;
+      await runAction(
+        (projectPath, signal) =>
+          takeProposedPlace({ projectPath, cameraId, mediaId, place, signal }),
+        (targetPath, _synced, refreshed) => {
+          taken = true;
+          if (!refreshed) return;
+          const name = nameOf(refreshed.cameras, cameraId, mediaId);
+          patchSnapshot(targetPath, {
+            ...listed(refreshed),
+            result: [
+              `${name} is where the camera's clock puts it now. Check the lips or a clap in Monitor, and press Undo if it's off.`,
+            ],
+          });
+        },
       );
+      // The row was out of date, and the host has worked the place out anew.
+      if (!taken) await reload();
     },
-    [placeFile],
+    [patchSnapshot, reload, runAction],
   );
 
   useCameraListRefresh(projectPath, scoped?.cameras ?? null, reload);

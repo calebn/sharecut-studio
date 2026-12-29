@@ -30,6 +30,7 @@ async function stubDesktopLongCameras(
             label: "Close Up Side Angle Presenter Lens",
             media_ids: ["media-3"],
             synced_media_ids: ["media-3"],
+            proposed_starts: {},
           },
           {
             ...baseCams[1],
@@ -37,6 +38,7 @@ async function stubDesktopLongCameras(
             label: "Cam_Tight_Reverse_Channel_04_UnbrokenTokenLabel",
             media_ids: ["media-4"],
             synced_media_ids: ["media-4"],
+            proposed_starts: {},
           },
         ]
       : []),

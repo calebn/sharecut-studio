@@ -88,6 +88,12 @@ def _relink(client: TestClient, camera_id: str, roots: list[str] | None = None) 
     return dict(jobs.wait(job, timeout=20).snapshot())
 
 
+SEEN_PLACE = {
+    "camera_id": "cam1",
+    "media_id": "cam1_m1",
+    "lead_source_id": "host_src1",
+    "starts_at_sec": 0.5,
+}
 RUN_IMPORT = "/api/video/cameras/import/run"
 CLIP = {"source_paths": ["raw/a.mov"], "follows_track_id": "host"}
 
@@ -217,6 +223,7 @@ def test_video_gate_disabled_hides_cameras_and_refuses_mutations(
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/timecode", SEEN_PLACE),
         ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
@@ -248,6 +255,7 @@ def test_no_open_project_hides_cameras_and_refuses_mutations(
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/timecode", SEEN_PLACE),
         ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
@@ -270,6 +278,7 @@ def test_audio_only_project_hides_cameras_and_refuses_relink_and_sync(
     for url, payload in (
         ("/api/video/cameras/cam1/relink/run", {"media_id": "cam1_m1", "search_roots": ["raw"]}),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
+        ("/api/video/cameras/sync/timecode", SEEN_PLACE),
         ("/api/video/cameras/sync/run", {}),
     ):
         res = client.post(url, json=payload)
@@ -310,8 +319,7 @@ def test_full_import_list_relink_and_sync_lifecycle(
             "not_heard": [],
             "missing": ["Host A"],
             "changed": [],
-            "by_timecode": [],
-            "to_check": [],
+            "proposed": [],
         },
         "sync_failed": False,
         "sync_cancelled": False,
@@ -718,6 +726,9 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
         ("/api/video/cameras/sync", json.dumps({"manual_offset_sec": True})),
         ("/api/video/cameras/sync", '{"manual_offset_sec": NaN}'),
         ("/api/video/cameras/sync", json.dumps({"lip_offset_ms": False, "manual_offset_sec": 1})),
+        ("/api/video/cameras/sync/timecode", json.dumps({**SEEN_PLACE, "media_id": ""})),
+        ("/api/video/cameras/sync/timecode", json.dumps({**SEEN_PLACE, "starts_at_sec": True})),
+        ("/api/video/cameras/sync/timecode", json.dumps({**SEEN_PLACE, "lip_offset_ms": 0})),
         ("/api/video/cameras/sync/run", json.dumps({"camera_id": ""})),
         ("/api/video/cameras/sync/run", json.dumps({"lip_offset_ms": True})),
         ("/api/video/cameras/sync/run", json.dumps({"manual_offset_sec": 1.0})),
@@ -772,6 +783,7 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("POST", "/api/video/cameras/sync", {}),
+        ("POST", "/api/video/cameras/sync/timecode", SEEN_PLACE),
         ("POST", "/api/video/cameras/sync/run", {}),
     ):
         evil_origin = client.request(

@@ -81,8 +81,7 @@ class CamerasImportResult:
     not_heard: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
-    by_timecode: tuple[str, ...] = ()
-    to_check: tuple[str, ...] = ()
+    proposed: tuple[str, ...] = ()
     #: The cameras are in, and lining them up broke off.
     sync_failed: bool = False
     #: Those of ``imported`` who came with a track of their own, made from the files' sound.
@@ -396,6 +395,5 @@ def import_cameras(
         not_heard=heard.not_heard,
         missing=heard.missing,
         changed=heard.changed,
-        by_timecode=heard.by_timecode,
-        to_check=heard.to_check,
+        proposed=heard.proposed,
     )

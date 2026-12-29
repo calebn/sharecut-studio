@@ -1221,7 +1221,7 @@ def test_a_camera_that_comes_in_or_moves_is_seen_while_the_director_is_on(
         ),
         (
             SyncEvidence(
-                timecode=timecode_measurement("cam1_m1", "lead", 0.0, 2.0, 0.0, sure=True)
+                timecode=timecode_measurement("cam1_m1", "lead", 0.0, 2.0, 0.0, confirmed=True)
             ),
             "timecode",
             2.5,

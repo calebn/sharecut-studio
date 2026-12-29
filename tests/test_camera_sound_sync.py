@@ -38,7 +38,7 @@ from podcast_mcp.util.progress import CancelledProgress
 FFMPEG = "ffmpeg"
 #: The rest of a result in which every camera was found by its sound.
 NOTHING_ELSE: dict[str, list[str]] = {
-    name: [] for name in ("not_heard", "missing", "changed", "by_timecode", "to_check")
+    name: [] for name in ("not_heard", "missing", "changed", "proposed")
 }
 
 

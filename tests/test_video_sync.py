@@ -308,11 +308,11 @@ def test_smpte_timecode_ndf_df_and_sync_sign() -> None:
     )
     assert parse_smpte_timecode("01:00:00;00", fps_2997, drop_frame=False) == pytest.approx(3603.6)
 
-    late = timecode_measurement("cam_tc", "lead_1", 5.0, 2.0, 0.0, sure=True)
+    late = timecode_measurement("cam_tc", "lead_1", 5.0, 2.0, 0.0, confirmed=True)
     assert (late.method, late.offset_sec, late.status) == ("timecode", 2.0, "synced")
     assert map_media_to_lead_sec(0.0, late) == pytest.approx(2.0)
-    # Without a proof that the clocks are one, it is kept for a look.
-    alone = timecode_measurement("cam_tc", "lead_1", 0.0, 2.0, 0.0, sure=False)
+    # Before a person takes it, it is a proposal.
+    alone = timecode_measurement("cam_tc", "lead_1", 0.0, 2.0, 0.0)
     assert (alone.offset_sec, alone.status) == (2.0, "unsynced")
 
     # Invalid SMPTE inputs raise CodedValueError(code="invalid_arguments")
@@ -363,8 +363,8 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
     good_ledger = [LedgerAnchor(0.0, 3.0)]
     bad_clap = ClapFlashEvidence(lead_audio_peaks_sec=(5.0,), cam_audio_peaks_sec=(1.0, 3.0))
     good_clap = ClapFlashEvidence(lead_audio_peaks_sec=(5.0,), cam_flash_peaks_sec=(3.5,))
-    good_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0, sure=True)
-    lone_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0, sure=False)
+    good_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0, confirmed=True)
+    lone_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0)
 
     # 1. Ledger wins when synced
     r1 = measure_camera_sync(
@@ -464,7 +464,7 @@ def test_waterfall_skips_methods_without_evidence_and_falls_to_timecode() -> Non
         media_id="cam",
         lead_source_id="lead",
         ledger_anchors=[],
-        timecode=timecode_measurement("cam", "lead", 0.0, 2.5, 0.0, sure=True),
+        timecode=timecode_measurement("cam", "lead", 0.0, 2.5, 0.0, confirmed=True),
     )
     assert res.method == "timecode"
     assert res.offset_sec == pytest.approx(2.5)

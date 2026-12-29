@@ -2515,6 +2515,7 @@ export interface ProgramCameraView {
   synced: boolean;
   media_ids: Array<string>;
   synced_media_ids: Array<string>;
+  proposed_starts: Record<string, number>;
   framing: Array<ProgramFramingView>;
 }
 
@@ -4546,7 +4547,7 @@ export interface VideoCameraMediaResponse {
   file_state?: "present" | "changed" | "missing" | "released";
   outside_project?: boolean;
   synced: boolean;
-  start_to_check_sec?: number | null;
+  proposed?: VideoCameraProposedPlaceResponse | null;
   sync: Array<VideoCameraSyncSummaryResponse>;
 }
 
@@ -4573,6 +4574,12 @@ export interface VideoCameraPrepareResponse {
   error_code?: string | null;
   dropped?: number;
   missing_file?: string | null;
+}
+
+/** Where only its timecode puts a file. The show doesn't use it before someone takes it. */
+export interface VideoCameraProposedPlaceResponse {
+  lead_source_id: string;
+  starts_at_sec: number;
 }
 
 export interface VideoCameraRemoveResponse {
@@ -5228,6 +5235,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/relink/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
+  readonly "POST /api/video/cameras/sync/timecode": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;

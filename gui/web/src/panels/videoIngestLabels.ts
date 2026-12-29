@@ -7,6 +7,7 @@ import type {
 import type { FolderCamera } from "../hooks/videoIngestModel";
 import type { ProgramFramingView } from "../types/project.generated";
 import { plural } from "../utils/format";
+import { formatTimeShort } from "../utils/time";
 import type { VideoIngestTrackOption } from "../video/videoIngestTracks";
 
 /** The words of the Cameras panel for a camera, its files and a scanned folder. */
@@ -44,10 +45,22 @@ const SYNC_METHOD_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function syncSummaryLabel(media: VideoCameraMediaResponse): string {
-  if (media.start_to_check_sec != null) return "By timecode, worth a look";
   const used = media.sync.find((row) => row.synced);
   if (!media.synced || !used) return "Needs sync";
   return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");
+}
+
+/** Where the camera's clock puts a file that waits for someone to take that place, or null. */
+export function proposedPlaceLine(
+  media: VideoCameraMediaResponse,
+): string | null {
+  if (!media.proposed) return null;
+  const start = media.proposed.starts_at_sec;
+  const at =
+    start <= -0.5
+      ? `${formatTimeShort(-start)} before the recording`
+      : `at ${formatTimeShort(start)} of the recording`;
+  return `The camera's clock suggests that this file starts ${at}. After you use this place, check the lips or a clap in Monitor.`;
 }
 
 /** A camera's crops, such as "16:9 whole, 9:16 1.40x". */

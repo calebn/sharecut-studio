@@ -1,14 +1,14 @@
 """Line cameras up with the sound they follow, from the sound in their own files (#6033).
 
 The files are read before anything is saved, so the project is not held meanwhile. A camera whose
-sound is not found is put where its timecode says (``camera_timecode_sync``), or keeps the sync it
-had. All that were found are saved in one undo step.
+sound is not found keeps the sync it had, and may get a place proposed by its timecode
+(``camera_timecode_sync``). All that was found is saved in one undo step.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -20,24 +20,25 @@ from podcast_mcp.engines.ffmpeg.probe import AudioTrack
 from podcast_mcp.engines.video_sound_sync import sync_from_sound
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.video import MAX_SYNC_STEPS, CameraSync, camera_name
+from podcast_mcp.models.video import MAX_SYNC_STEPS, CameraSync
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media.camera_sync import (
     HeardFile,
     ListenedFile,
     SavedSyncs,
-    camera_file_name,
+    camera_file_title,
     dialogue_track,
     followed_recording,
     lead_source,
     locate_camera_media,
+    proposed_sync,
     save_sound_syncs,
     state_since,
 )
 from podcast_mcp.services.media.camera_timecode_sync import (
-    TimecodeRates,
-    place_by_timecode,
+    renew_proposals,
+    save_proposals,
     timecode_rates,
 )
 from podcast_mcp.services.media.restore_on_demand import restore_freed
@@ -84,16 +85,14 @@ class CameraSoundSyncResult:
     """What came of each camera, by name, or of each file of a camera with several."""
 
     synced: tuple[str, ...]
-    #: Neither their sound nor their timecode tells where they belong.
+    #: Their sound doesn't tell where they belong, and their timecode proposes nothing.
     not_heard: tuple[str, ...]
     #: The file, or the recording it follows, is not on this computer.
     missing: tuple[str, ...]
     #: Someone changed them while they were listened to, so they stay as they are now.
     changed: tuple[str, ...] = ()
-    #: Their timecode put them in place, and other files prove that it can be relied on.
-    by_timecode: tuple[str, ...] = ()
-    #: Their timecode has a place for them that nothing confirms. The show doesn't use it yet.
-    to_check: tuple[str, ...] = ()
+    #: All files of the show whose timecode proposes a place, which waits for a person to take it.
+    proposed: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {name: list(labels) for name, labels in asdict(self).items()}
@@ -137,9 +136,7 @@ def _files(
                 continue
             lead = followed_recording(project, camera, media)
             if remeasure or lead is None or media.unsynced_for(lead.id):
-                name = camera_name(camera, project.timeline.cameras)
-                if len(camera.media) > 1:
-                    name = f"{camera_file_name(camera, media)} of {name}"
+                name = camera_file_title(project, camera, media)
                 row = media.sync_for(lead.id) if lead else None
                 files.append(_File(camera.id, name, media.id, source, lead, row))
     return files
@@ -224,13 +221,6 @@ def _listen(
         return None
 
 
-def _timecode_rates(ws: ProjectWorkspace, unheard: list[ListenedFile]) -> TimecodeRates:
-    """Reads headers, so it is asked only where a file without a place has a timecode."""
-    if not any(file.source.video and file.source.video.timecode for file in unheard):
-        return {}
-    return timecode_rates(ws.project, ws.path.parent)
-
-
 def _is_freed(source: SourceRecording) -> bool:
     remote = source.storage.remote if source.storage is not None else None
     return remote is not None and remote.released
@@ -247,7 +237,8 @@ def sync_cameras_from_sound(
 ) -> CameraSoundSyncResult:
     """Measure the camera files that need a sync, and save what was found in one undo step.
 
-    One whose sound doesn't tell goes where its timecode says.
+    One whose sound doesn't tell may get a place proposed by its timecode, and the proposals that
+    are there are worked out anew.
 
     *camera_id* and *media_id* pick a camera or one of its files, *remeasure* also takes those
     that are in sync.
@@ -286,28 +277,52 @@ def sync_cameras_from_sound(
             else:
                 unheard.append(file.listened)
         raise_if_cancel_requested(cancel_check, _CANCELLED)
-        rates = _timecode_rates(ws, unheard)
-
-        def by_timecode(
-            project: EpisodeProject, file: ListenedFile
-        ) -> CameraSyncMeasurement | None:
-            return place_by_timecode(project, file, rates, lip_offset_ms) if rates else None
-
-        now = ProjectWorkspace.open(ws.path).project if rates else ws.project
-        if found or any(by_timecode(now, file) is not None for file in unheard):
-            kept = save_sound_syncs(ws, found, unheard, by_timecode)
-        else:
-            kept = SavedSyncs(*[frozenset[str]()] * 4)
+        kept = _save(ProjectWorkspace.open(ws.path), found, unheard, lip_offset_ms)
     # What someone lined up meanwhile needs no offset, whether its sound was found or not.
     now = ProjectWorkspace.open(ws.path).project
-    told = kept.by_timecode | kept.to_check
-    since = {f.media_id: state_since(now, f) for f in unheard if f.media_id not in told}
+    since = {file.media_id: state_since(now, file) for file in unheard}
     changed = kept.changed | {media_id for media_id, state in since.items() if state == "changed"}
+    names, proposed = {}, set()
+    for camera in now.timeline.cameras:
+        for media in camera.media:
+            names[media.id] = camera_file_title(now, camera, media)
+            if proposed_sync(now, camera, media) is not None:
+                proposed.add(media.id)
+    names.update((file.media_id, file.name) for file in files)
+    not_heard = {media_id for media_id, state in since.items() if state == "same"} | kept.dropped
+
+    def named(media_ids: Collection[str]) -> tuple[str, ...]:
+        return tuple(name for media_id, name in names.items() if media_id in media_ids)
+
     return CameraSoundSyncResult(
-        synced=tuple(file.name for file in files if file.media_id in kept.saved),
-        not_heard=tuple(file.name for file in files if since.get(file.media_id) == "same"),
-        missing=tuple(file.name for file in files if file.media_id in missing),
-        changed=tuple(file.name for file in files if file.media_id in changed),
-        by_timecode=tuple(file.name for file in files if file.media_id in kept.by_timecode),
-        to_check=tuple(file.name for file in files if file.media_id in kept.to_check),
+        synced=named(kept.saved),
+        not_heard=named(not_heard - proposed),
+        missing=named(missing),
+        changed=named(changed),
+        proposed=named(proposed),
     )
+
+
+def _save(
+    ws: ProjectWorkspace,
+    found: Sequence[HeardFile],
+    unheard: Sequence[ListenedFile],
+    lip_offset_ms: float,
+) -> SavedSyncs:
+    """Save what the sounds said, and what the timecodes propose for the files *unheard*."""
+    # That reads headers, so it is asked only where there is something to work out.
+    clocked = any(file.source.video and file.source.video.timecode for file in unheard)
+    standing = clocked or any(
+        proposed_sync(ws.project, camera, media) is not None
+        for camera in ws.project.timeline.cameras
+        for media in camera.media
+    )
+    rates = timecode_rates(ws.project, ws.path.parent) if standing else {}
+
+    def propose(project: EpisodeProject) -> frozenset[str]:
+        same = [file.media_id for file in unheard if state_since(project, file) == "same"]
+        return renew_proposals(project, rates, dict.fromkeys(same, lip_offset_ms))
+
+    if found:
+        return save_sound_syncs(ws, found, propose)
+    return save_proposals(ws, propose)

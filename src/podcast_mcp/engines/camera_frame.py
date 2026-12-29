@@ -8,7 +8,14 @@ from fractions import Fraction
 from itertools import accumulate, chain, islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
-from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, Shot
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    CameraSync,
+    EpisodeProject,
+    Shot,
+    SourceRecording,
+)
 from podcast_mcp.models.video import SyncStep
 from podcast_mcp.util.coded_error import CodedKeyError
 
@@ -460,6 +467,12 @@ def row_lead_sec(row: CameraSync, pts_sec: float) -> float:
         if lead - step.delta_sec >= step.at_sec:
             lead -= step.delta_sec
     return lead
+
+
+def file_start_sec(row: CameraSync, source: SourceRecording | None) -> float:
+    """The second of its recording at which *row* has the file start, as a typed offset."""
+    video = source.video if source is not None else None
+    return (video.start_pts_sec if video is not None else 0.0) - row.offset_sec
 
 
 def on_moved_clock(row: CameraSync, moved_sec: float) -> CameraSync:

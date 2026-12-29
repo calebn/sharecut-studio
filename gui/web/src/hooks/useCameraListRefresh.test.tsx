@@ -30,6 +30,11 @@ function projectLists(...cameras: VideoCameraResponse[]) {
     synced_media_ids: media
       .filter((file) => file.synced)
       .map((file) => file.media_id),
+    proposed_starts: Object.fromEntries(
+      media.flatMap(({ media_id, proposed }) =>
+        proposed ? [[media_id, proposed.starts_at_sec]] : [],
+      ),
+    ),
   }));
   act(() =>
     useDawStore.setState({
@@ -104,6 +109,29 @@ describe("useCameraListRefresh", () => {
     projectLists(one);
     settle();
     expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads again when a place by timecode is suggested, changes or goes", () => {
+    const silent = (starts_at_sec?: number): VideoCameraResponse => ({
+      ...camera("a"),
+      media: [
+        videoCameraMedia({
+          synced: false,
+          proposed: starts_at_sec
+            ? { lead_source_id: "host-mic", starts_at_sec }
+            : null,
+        }),
+      ],
+    });
+    const { rerender } = show([silent()]);
+    [silent(68.24), silent(63.24), silent()].forEach((now, before) => {
+      projectLists(now);
+      settle();
+      expect(refresh).toHaveBeenCalledTimes(before + 1);
+      rerender({ rows: [now] });
+      settle();
+      expect(refresh).toHaveBeenCalledTimes(before + 1);
+    });
   });
 
   it("leaves it to this tab's own answer, and asks once where the host disagrees", () => {

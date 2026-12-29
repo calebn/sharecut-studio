@@ -8,6 +8,7 @@ import {
   planVideoImport,
   removeVideoCamera,
   syncVideoCameras,
+  takeProposedPlace,
   type VideoCameraPreflightResponse,
   type VideoCamerasSnapshot,
 } from "../api";
@@ -35,6 +36,7 @@ vi.mock("../api", async (importOriginal) => {
     planVideoImport: vi.fn(),
     removeVideoCamera: vi.fn(),
     syncVideoCameras: vi.fn(),
+    takeProposedPlace: vi.fn(),
   };
 });
 
@@ -297,49 +299,53 @@ describe("useVideoIngest", () => {
     expect(result.current.importDraft.manualOffsetText).toBe("");
   });
 
-  it("puts a file where its timecode says, whatever offset is typed", async () => {
-    const media = videoCameraMedia({
-      media_id: "m2",
-      label: "wide.mov",
-      synced: false,
-      start_to_check_sec: 63.24,
-      sync: [
-        {
-          id: "s1",
-          lead_source_id: "mic-1",
-          offset_sec: -63.24,
-          drift_ppm: 0,
-          lip_offset_ms: 20,
-          method: "timecode",
-          confidence: 1,
-          confirmed: false,
-          synced: false,
-        },
-      ],
-    });
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
+  it("takes the place that a row showed, whatever offset is typed", async () => {
+    const place = { lead_source_id: "mic-1", starts_at_sec: 63.24 };
+    const listing = (now: typeof place | null) => ({
       visible: true,
       cameras: [
-        videoCamera({ camera_id: "cam-a", label: "Ann", media: [media] }),
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Wide",
+          media: [
+            videoCameraMedia({ media_id: "m2", synced: !now, proposed: now }),
+          ],
+        }),
       ],
     });
-    vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
+    vi.mocked(fetchVideoCameras).mockResolvedValue(listing(place));
     const { result } = renderHook(() =>
       useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
     act(() => result.current.setManualOffsetText("12"));
-    await act(() => result.current.acceptPlace("cam-a", media));
-    expect(syncVideoCameras).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        cameraId: "cam-a",
-        mediaId: "m2",
-        manualOffsetSec: 63.24,
-        lipOffsetMs: 20,
-      }),
-    );
+    const press = () =>
+      act(async () => {
+        const media = result.current.cameras[0]?.media[0];
+        if (media) await result.current.acceptPlace("cam-a", media);
+      });
+
+    // The host works it out anew, and the row shows what it says now.
+    const refusal = "The camera's clock gives Wide another place now.";
+    vi.mocked(takeProposedPlace).mockRejectedValueOnce(new Error(refusal));
+    const moved = { ...place, starts_at_sec: 58.24 };
+    vi.mocked(fetchVideoCameras).mockResolvedValue(listing(moved));
+    await press();
+    expect(result.current.error).toBe(refusal);
+    expect(result.current.cameras[0]?.media[0]?.proposed).toEqual(moved);
+
+    vi.mocked(takeProposedPlace).mockResolvedValue(videoCameraSyncResult());
+    vi.mocked(fetchVideoCameras).mockResolvedValue(listing(null));
+    await press();
+    expect(
+      vi.mocked(takeProposedPlace).mock.calls.map(([options]) => options),
+    ).toEqual([
+      expect.objectContaining({ cameraId: "cam-a", mediaId: "m2", place }),
+      expect.objectContaining({ place: moved }),
+    ]);
+    expect(result.current.error).toBeNull();
     expect(result.current.result).toEqual([
-      "wide.mov of Ann is where its timecode says now. Check the picture in Monitor, and press Undo if it's off.",
+      "Camera A of Wide is where the camera's clock puts it now. Check the lips or a clap in Monitor, and press Undo if it's off.",
     ]);
     expect(result.current.importDraft.manualOffsetText).toBe("12");
   });
@@ -386,8 +392,7 @@ describe("useVideoIngest", () => {
           not_heard: ["Wide"],
           missing: [],
           changed: [],
-          by_timecode: [],
-          to_check: [],
+          proposed: [],
         },
       }),
     );
@@ -553,8 +558,7 @@ describe("useVideoIngest", () => {
         not_heard: [],
         missing: [],
         changed: [],
-        by_timecode: [],
-        to_check: [],
+        proposed: [],
       });
       await syncing;
     });
@@ -599,8 +603,7 @@ describe("useVideoIngest", () => {
       not_heard: [],
       missing: [],
       changed: [],
-      by_timecode: [],
-      to_check: [],
+      proposed: [],
     });
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
     const { result } = renderHook(() =>

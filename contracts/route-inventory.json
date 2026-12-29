@@ -1777,6 +1777,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_sync_timecode",
+      "method": "POST",
+      "path": "/api/video/cameras/sync/timecode"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_camera_auto_reframe",
       "method": "POST",
       "path": "/api/video/cameras/{camera_id}/auto-reframe"
