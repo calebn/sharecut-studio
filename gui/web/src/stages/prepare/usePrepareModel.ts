@@ -64,6 +64,7 @@ import {
 import { splittableTracksOf } from "./splitSpeakersModel";
 import { useCleanup } from "./useCleanup";
 import { useJobCoverage } from "./useJobCoverage";
+import { useKeptWords } from "./useKeptWords";
 import { useLanguageStatus } from "./useLanguageStatus";
 import { usePrepareDrop } from "./usePrepareDrop";
 import { usePrepareRun } from "./usePrepareRun";
@@ -142,9 +143,10 @@ export function usePrepareModel(): PrepareModel {
   const running = isPipelineRunning(job ?? undefined);
   const waitingForSetup = setupWaiting && !running;
 
+  const { isKept, keepWords } = useKeptWords(projectPath);
   const { transcribed } = useMemo(
-    () => transcriptIndex(project?.transcript?.utterances, allTracks),
-    [project?.transcript, allTracks],
+    () => transcriptIndex(project?.transcript?.utterances, allTracks, isKept),
+    [project?.transcript, allTracks, isKept],
   );
   const workingSet = usePipelineWorkingSet(projectPath, true);
   const languageStatus = useLanguageStatus(
@@ -175,6 +177,12 @@ export function usePrepareModel(): PrepareModel {
       const track = allTracks?.find((t) => t.id === id);
       return track ? track.speaker?.trim() || trackLabel(track) : id;
     },
+    onKeepFixes: (ids) =>
+      keepWords(
+        (allTracks ?? []).filter(
+          (track) => track.transcript_stale && ids.includes(track.id),
+        ),
+      ),
   });
   const sourceState = usePrepareSources({
     projectPath,
@@ -284,6 +292,7 @@ export function usePrepareModel(): PrepareModel {
     ? {
         newNames: newTracks.map((t) => nameOfTrack(t.id)),
         newFileCount: countSourceFiles(newTracks),
+        replaced: newTracks.filter((t) => t.transcript_stale).length,
         kept:
           sourcesNow.length - newTracks.length - (languagePlan?.restale ?? 0),
         ...(languagePlan?.restale

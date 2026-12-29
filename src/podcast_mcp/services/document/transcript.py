@@ -42,6 +42,7 @@ from podcast_mcp.edits.transcript_reuse import (
     requested_jobs,
     run_transcribe_plan,
     track_is_transcribed,
+    track_words_are_stale,
 )
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.edits.transcript_timing import (
@@ -228,6 +229,9 @@ class TranscriptService(WorkspaceService):
 
     def is_track_transcribed(self, track_id: str) -> bool:
         return track_is_transcribed(self.ws.project, track_id)
+
+    def are_words_stale(self, track_id: str) -> bool:
+        return track_words_are_stale(self.ws.project, track_id)
 
     def transcribe(self, track_id: str | None = None) -> list[str]:
         from podcast_mcp.edits.word_spans import settle_new_words

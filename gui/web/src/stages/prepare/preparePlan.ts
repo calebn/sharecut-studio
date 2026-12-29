@@ -53,6 +53,8 @@ export type RerunPlan = {
   /** Who is new: speaker names, else track labels. */
   newNames: readonly string[];
   newFileCount: number;
+  /** How many of them had words already, and got another file. */
+  replaced?: number;
   kept: number;
   restale?: { count: number; language: string };
   handFixes?: { language: string };
@@ -122,6 +124,29 @@ function restOfPlan(kept: number, restale: RerunPlan["restale"]): string {
   return `${count} of the other ${count + kept} tracks will be re-transcribed in ${language}; the rest keep their transcripts.`;
 }
 
+function whoHasNewAudio(names: readonly string[]): string {
+  return names.length <= 2 ? joined(names) : `${names.length} tracks`;
+}
+
+function whatIsNew({ newNames, newFileCount, replaced }: RerunPlan): string {
+  const who = whoIsNew(newNames);
+  if (!replaced)
+    return `${who} added, ${plural(newFileCount, "file", "files")}`;
+  return newNames.length === 1
+    ? `${who}’s audio was replaced`
+    : `${whoHasNewAudio(newNames)} have new audio`;
+}
+
+function withoutTranscribing({ newNames, replaced }: RerunPlan): string {
+  if (!replaced) {
+    return `${whoIsNew(newNames)} will have no transcript or suggestions.`;
+  }
+  const who = whoHasNewAudio(newNames);
+  return replaced === newNames.length
+    ? `${who} ${newNames.length === 1 ? "keeps" : "keep"} the words from the audio before.`
+    : `${who} will have no transcript of the new audio.`;
+}
+
 function transcribeScope(plan: RerunPlan, who: string): string {
   const { kept, restale } = plan;
   const redone = restale?.count ?? 0;
@@ -143,16 +168,20 @@ function transcribeScope(plan: RerunPlan, who: string): string {
 }
 
 export function planRows(plan: RerunPlan): ReadyRowData[] {
-  const who = whoIsNew(plan.newNames);
+  const who = plan.replaced
+    ? whoHasNewAudio(plan.newNames)
+    : whoIsNew(plan.newNames);
   const scope = transcribeScope(plan, who);
   const total = plan.kept + (plan.restale?.count ?? 0) + plan.newNames.length;
-  const joins = `All ${total} tracks, ${who} ${plan.newNames.length === 1 ? "joins" : "join"}`;
+  const joins = plan.replaced
+    ? `All ${total} tracks`
+    : `All ${total} tracks, ${who} ${plan.newNames.length === 1 ? "joins" : "join"}`;
   // Only Transcribe skips tracks that already have results (#2890 covers the
   // rest), so only it says "kept"; the other rows say what runs on all.
   const everyone = `All ${total} tracks`;
   const are = plan.newNames.length === 1 ? "is" : "are";
   const consequence: Partial<Record<ReadyRowId, string>> = {
-    transcribe: `Skipped this time. ${who} will have no transcript or suggestions.`,
+    transcribe: `Skipped this time. ${withoutTranscribing(plan)}`,
     align: `Skipped this time. ${who} ${are} not lined up with the others.`,
     clean: `Skipped this time. ${who} ${are} not cleaned or levelled.`,
     suggest: plan.soundScanTime
@@ -226,7 +255,7 @@ export function planRows(plan: RerunPlan): ReadyRowData[] {
       id: "add",
       state: "done",
       title: ROW_TITLE.add,
-      detail: `${who} added, ${plural(plan.newFileCount, "file", "files")}`,
+      detail: whatIsNew(plan),
     },
     row("transcribe", scope),
     row("align", joins),
