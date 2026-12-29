@@ -53,7 +53,7 @@ function normalizeUrls(urls: string | string[] | undefined): string[] {
   return [];
 }
 
-function isTurnUrl(url: string): boolean {
+export function isTurnUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return lower.startsWith("turn:") || lower.startsWith("turns:");
 }

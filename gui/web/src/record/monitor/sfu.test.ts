@@ -1108,7 +1108,11 @@ describe("the room's media connection recovers (#6557)", () => {
     const peers: FakePC[] = [];
     const asked: Array<Record<string, unknown>> = [];
     /** Refuses every request, or only the `only` ones. */
-    const host = { refuse: null as string | null, only: null as string | null };
+    const host = {
+      refuse: null as string | null,
+      only: null as string | null,
+      silent: null as string | null,
+    };
     vi.stubGlobal(
       "RTCPeerConnection",
       class extends FakePC {
@@ -1128,6 +1132,7 @@ describe("the room's media connection recovers (#6557)", () => {
       send: vi.fn(),
       sendLive: (payload) => {
         asked.push(payload);
+        if (payload.op === host.silent) return true;
         const reply = {
           type: "Echo",
           command_type: "Live",
@@ -1297,6 +1302,23 @@ describe("the room's media connection recovers (#6557)", () => {
       [{ participant_id: "p_b", name: "mic" }],
       [{ participant_id: "p_c", name: "mic" }],
     ]);
+    r.transport.dispose();
+  });
+
+  it("leaves a rebuild that is still pulling after a refused request", async () => {
+    const r = room({ p_b: { mic: 1 }, p_c: { mic: 1 } });
+    await wait(0);
+    r.pc(0).become("connected");
+    // The new connection's publish is refused, and each pull goes unanswered
+    // until it times out.
+    r.host.refuse = "live_media_refused";
+    r.host.only = "publish";
+    r.host.silent = "pull";
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.pc(1).become("connecting");
+    await wait(16_000);
+    expect(r.peers).toHaveLength(2);
     r.transport.dispose();
   });
 
