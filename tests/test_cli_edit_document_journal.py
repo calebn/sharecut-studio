@@ -255,7 +255,7 @@ def test_no_text_matches_preserves_saved_lookup_state(edit_project, stale_combin
         reset_write_counts_for_tests()
         result = _invoke(edit_project, args)
         assert result.exit_code == 0, result.output
-        assert result.stdout == "Created 0 cut(s)\n"
+        assert result.stdout == "Nothing to cut\n"
         assert project_merge_data(ProjectWorkspace.open(edit_project).project) == saved
         assert edit_project.read_bytes() == before_bytes
         assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"] * count
@@ -649,8 +649,9 @@ def test_text_cut_all_reports_every_created_decision(edit_project):
     ws.save()
     result = _invoke(edit_project, ["cut-text", "--query", "filler", "--all", "--no-inaudible-opt"])
     assert result.exit_code == 0, result.output
-    assert result.stdout == "Created 7 cut(s)\n"
+    assert result.stdout.startswith("Suggested cutting 7 match(es). Approve with: ")
     saved = ProjectWorkspace.open(edit_project).project
+    assert not any(e.applied for e in saved.edit_decisions[1:])
     assert len(saved.edit_decisions) == 8
     assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"]
 

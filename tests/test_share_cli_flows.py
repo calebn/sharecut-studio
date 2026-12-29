@@ -26,6 +26,7 @@ from podcast_mcp.services.collaboration import (
     revoke_share_acl,
 )
 from podcast_mcp.services.share_auth.store import reset_identity_store_for_tests
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 
 def _seed_premix(minimal_project: Path, sample_wav: Path) -> ProjectWorkspace:
@@ -140,6 +141,10 @@ def test_create_cli_share_review_and_acl_flows(
     added = invite_share_acl(token, email="bob@example.com", role="viewer")
     assert added["email"] == "bob@example.com"
     assert added["role"] == "viewer"
+    with pytest.raises(CodedKeyError, match="share not found"):
+        invite_share_acl("no-such-link", email="bob@example.com", role="viewer")
+    with pytest.raises(CodedValueError, match="unknown share role"):
+        invite_share_acl(token, email="bob@example.com", role="edtor")
 
     revoked = revoke_share_acl(token, email="bob@example.com")
     assert revoked == {"revoked": True, "token": token, "email": "bob@example.com"}

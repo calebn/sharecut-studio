@@ -64,18 +64,25 @@ def clips_report_cmd(
     typer.echo(ClipService(ws).report())
 
 
+def _known_clips(project: Path, ids: str) -> list[str]:
+    """The clip ids in ``ids``; exits when one of them, or every one, is missing."""
+    asked = list(dict.fromkeys(x.strip() for x in ids.split(",") if x.strip()))
+    known = {clip.id for clip in ClipService(ProjectWorkspace.open(project)).list()}
+    missing = [clip_id for clip_id in asked if clip_id not in known]
+    if missing or not asked:
+        typer.echo(f"No clip has the id {', '.join(missing) or repr(ids)}.", err=True)
+        raise typer.Exit(1)
+    return asked
+
+
 @clips_app.command("approve")
 def clips_approve_cmd(
     project: Path = typer.Option(..., "--project"),
     ids: str = typer.Option(..., "--ids"),
 ) -> None:
-    submit_host_command_result(
-        project,
-        "ApproveSocialClips",
-        {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
-        client_id=cli_actor(),
-    )
-    typer.echo("Approved clips.")
+    asked = _known_clips(project, ids)
+    submit_host_command_result(project, "ApproveSocialClips", {"ids": asked}, client_id=cli_actor())
+    typer.echo(f"Approved {len(asked)} clip(s).")
 
 
 @clips_app.command("export")
@@ -84,7 +91,7 @@ def clips_export_cmd(
     ids: str | None = typer.Option(None, "--ids"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
+    id_list = None if ids is None else _known_clips(project, ids)
     with sigint_cancel() as cancel_requested:
         try:
             with new_files_only(ws.project, "clips.export") as replaceable:

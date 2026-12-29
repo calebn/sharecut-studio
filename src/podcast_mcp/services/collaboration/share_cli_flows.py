@@ -11,6 +11,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.listen_link import validate_listen_create_options
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.collaboration.share_results import (
     PresentedShare,
     PresentedShareWithInvites,
@@ -19,7 +20,7 @@ from podcast_mcp.services.collaboration.share_results import (
     RevokedShare,
     ShareInviteRevoked,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.share_auth import ShareInviteRecord
@@ -185,6 +186,9 @@ def invite_share_acl(token: str, *, email: str, role: str) -> ShareInviteRecord:
     """Add an email to a Restricted share ACL without rotating the token."""
     from podcast_mcp.services.share_auth import get_identity_store
 
+    if get_share_registry().get_active(token) is None:
+        raise CodedKeyError("share not found", code="share_not_found")
+    capabilities_for_role(role)  # refuses a role that no link has
     return get_identity_store().invite_to_share(token, email=email, role=role)
 
 
