@@ -604,6 +604,20 @@ test.describe("A word selected low in the Script, scrolled out below, at 1180x60
   }
 });
 
+// ux/pages/mobile.md: where two tracks fit only without the Script, as on a
+// sideways phone at 200% text, the pane is not drawn and Script focus opens it.
+async function openScriptFocus(page: Page) {
+  await page.keyboard.press("Shift+T");
+  await expect(page.locator(".edit-workspace--script-focus")).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).tap();
+}
+
+async function leaveScriptFocus(page: Page) {
+  await page.keyboard.press("Shift+T");
+  await expect(page.locator(".edit-workspace--script-focus")).toHaveCount(0);
+  await expect(page.locator(".sys-script-body")).toBeHidden();
+}
+
 const BAND_SCROLLS = [0, 40, 120, 240, 600] as const;
 const EDIT_DOCK = '[role="toolbar"][aria-label="Edit actions"]';
 const FLOATING_BAR = '[role="toolbar"][aria-label="Selection actions"]';
@@ -624,11 +638,17 @@ for (const cell of SIDEWAYS_PHONES) {
         await openProject(page, projectPath);
         await openScript(page);
         await setRootFontSize(page, 32);
+        await expect(page.locator(".sys-script-body")).toBeHidden();
+        await openScriptFocus(page);
         const word = page
           .locator(".sys-script-body .sys-script-word")
           .nth(SIDEWAYS_WORDS);
-        await selectWord(page, word);
-        await expect(word).toHaveAttribute("data-selected", "");
+        // The dock mounts where a low word is held; lifting must not press it.
+        await withDocumentCommandTypes(page, async (commands) => {
+          await selectWord(page, word);
+          await expect(word).toHaveAttribute("data-selected", "");
+          expect(commands).toEqual([]);
+        });
         await expect(page.locator(FLOATING_BAR)).toHaveCount(0);
         const dock = page.locator(EDIT_DOCK);
         await expect(dock).toBeVisible();
@@ -698,9 +718,9 @@ for (const cell of SIDEWAYS_PHONES) {
 }
 
 const DOCK_CELLS = [
-  { name: "844x390", width: 844, height: 390 },
-  { name: "932x430", width: 932, height: 430 },
-  { name: "1024x450", width: 1024, height: 450 },
+  { name: "844x390", width: 844, height: 390, scriptYields: true },
+  { name: "932x430", width: 932, height: 430, scriptYields: true },
+  { name: "1024x450", width: 1024, height: 450, scriptYields: false },
 ] as const;
 
 async function longPressWord(
@@ -774,6 +794,18 @@ for (const cell of DOCK_CELLS) {
       await openProject(page, projectPath);
       await openScript(page);
       await setRootFontSize(page, 32);
+      await showScript(page);
+    }
+
+    async function showScript(page: Page) {
+      const body = page.locator(".sys-script-body");
+      if (!cell.scriptYields) return expect(body).toBeVisible();
+      await expect(body).toBeHidden();
+      await openScriptFocus(page);
+    }
+
+    async function showTimeline(page: Page) {
+      if (cell.scriptYields) await leaveScriptFocus(page);
     }
 
     test("with nothing selected there is no dock, and a long press selects a word, a tap selects a clip, and shift-drag selects words", async ({
@@ -796,6 +828,7 @@ for (const cell of DOCK_CELLS) {
         ).toHaveAttribute("data-selected", "");
         await page.keyboard.press("Escape");
         await expect(page.locator(EDIT_DOCK)).toHaveCount(0);
+        await showTimeline(page);
         const clip = await reachable(page, ".clip-hit");
         expect(clip, "a clip is hit-testable at rest").not.toBeNull();
         await page.touchscreen.tap(clip!.x, clip!.y);
@@ -803,6 +836,7 @@ for (const cell of DOCK_CELLS) {
         await expect(page.locator(EDIT_DOCK)).toHaveCount(0);
         expect(await padding()).toBe(base);
         await page.keyboard.press("Escape");
+        await showScript(page);
         const first = await reachable(page, ".sys-script-word");
         const second = await reachable(
           page,
@@ -865,12 +899,14 @@ for (const cell of DOCK_CELLS) {
         await expect(
           page.locator(`.sys-script-word[data-word-key="${other!.key}"]`),
         ).toHaveAttribute("data-selected", "");
+        await showTimeline(page);
         const clip = await reachable(page, ".clip-hit");
         expect(clip, "a clip stays tappable").not.toBeNull();
         await page.touchscreen.tap(clip!.x, clip!.y);
         await expect(page.locator(".clip-block.selected")).toHaveCount(1);
         await expect(dock).toHaveCount(0);
         await page.keyboard.press("Escape");
+        await showScript(page);
         const again = await reachable(page, ".sys-script-word");
         await longPressWord(page, again!);
         await expect(dock).toBeVisible();
@@ -889,13 +925,13 @@ for (const cell of DOCK_CELLS) {
 const CONTROL_INSETS = [2, 4, 8, 16] as const;
 
 const SHORT_CELLS = [
-  { name: "800x300", width: 800, height: 300 },
-  { name: "800x320", width: 800, height: 320 },
-  { name: "800x330", width: 800, height: 330 },
-  { name: "800x360", width: 800, height: 360 },
-  { name: "780x360", width: 780, height: 360 },
-  { name: "915x340", width: 915, height: 340 },
-  { name: "768x340", width: 768, height: 340 },
+  { name: "800x300", width: 800, height: 300, scriptYields: false },
+  { name: "800x320", width: 800, height: 320, scriptYields: false },
+  { name: "800x330", width: 800, height: 330, scriptYields: false },
+  { name: "800x360", width: 800, height: 360, scriptYields: false },
+  { name: "780x360", width: 780, height: 360, scriptYields: false },
+  { name: "915x340", width: 915, height: 340, scriptYields: false },
+  { name: "768x340", width: 768, height: 340, scriptYields: false },
 ] as const;
 
 for (const cell of [...DOCK_CELLS, ...SHORT_CELLS]) {
@@ -917,6 +953,10 @@ for (const cell of [...DOCK_CELLS, ...SHORT_CELLS]) {
         await openProject(page, projectPath);
         await openScript(page);
         await setRootFontSize(page, 32);
+        if (cell.scriptYields) {
+          await expect(page.locator(".sys-script-body")).toBeHidden();
+          await openScriptFocus(page);
+        }
         const marginOf = () =>
           page
             .locator(".stage-frame-body")
@@ -1088,6 +1128,7 @@ test.describe("Short-frame band sweep at 800px and 200% text", () => {
       await openProject(page, projectPath);
       await openScript(page);
       await setRootFontSize(page, 32);
+      const yielded: number[] = [];
       for (const height of [300, 320, 330, 340, 360, 390, 420, 450, 460]) {
         await page.setViewportSize({ width: 800, height });
         await expect(page.locator("html")).toHaveAttribute(
@@ -1100,6 +1141,11 @@ test.describe("Short-frame band sweep at 800px and 200% text", () => {
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
+        const yields = await page.locator(".sys-script-body").isHidden();
+        if (yields) {
+          yielded.push(height);
+          await openScriptFocus(page);
+        }
         const word = await reachable(page, ".sys-script-word");
         expect(word, `word reachable at height ${height}`).not.toBeNull();
         await longPressWord(page, word!);
@@ -1164,11 +1210,15 @@ test.describe("Short-frame band sweep at 800px and 200% text", () => {
           "[data-selected]",
         );
         expect(other, `another word reachable at ${height}`).not.toBeNull();
+        if (yields) await leaveScriptFocus(page);
         const clip = await reachable(page, ".clip-hit");
         expect(clip, `clip reachable at ${height}`).not.toBeNull();
         await page.keyboard.press("Escape");
         await expect(dock).toHaveCount(0);
       }
+      expect(yielded, "heights where the Script gives up its pane").toEqual([
+        390, 420, 450, 460,
+      ]);
     });
   });
 });
