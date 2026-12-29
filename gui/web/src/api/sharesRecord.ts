@@ -605,7 +605,9 @@ export function hostRecordUploadTransport(
       const res = await apiFetch(
         HOST_KEY,
         { host: `/api/record/upload?path=${encodeURIComponent(projectPath)}` },
-        { signal },
+        // Chromium's HTTP cache sends identical GETs one at a time, so this
+        // page's other status reader would wait behind this one.
+        { signal, cache: "no-store" },
       );
       return res.json();
     },

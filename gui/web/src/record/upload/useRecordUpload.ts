@@ -733,11 +733,14 @@ export function useHostUploadPoll(
       return;
     }
     let cancelled = false;
+    let unanswered = 0;
+    const abort = new AbortController();
     const tick = (): number => {
       const seq = ++issued.current;
+      unanswered += 1;
       void (async () => {
         try {
-          const remote = await transport.status();
+          const remote = await readStatus(transport, abort.signal);
           if (!cancelled) {
             setView((current) =>
               current.owner === owner && seq > current.answeredSeq
@@ -747,15 +750,20 @@ export function useHostUploadPoll(
           }
         } catch {
           // A failed poll keeps the last good snapshot; the next tick retries.
+        } finally {
+          unanswered -= 1;
         }
       })();
       return seq;
     };
     pollNow.current = tick;
     tick();
-    const timer = window.setInterval(tick, 2000);
+    const timer = window.setInterval(() => {
+      if (unanswered === 0) tick();
+    }, 2000);
     return () => {
       cancelled = true;
+      abort.abort();
       pollNow.current = null;
       window.clearInterval(timer);
     };

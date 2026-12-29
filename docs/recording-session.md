@@ -2795,6 +2795,9 @@ use the same gate, `uploadOutageGate` in `record/alertGates.ts`), while the devi
   poller also asks for status, so a silent host is noticed and a slow, moving upload is not
   called an outage. When a direct-to-storage PUT runs out of the part's time, later parts from this
   page go through the relay.
+- The host page also reads status for its list of who has saved, every 2 s once the last read has
+  ended, with the same 10 s limit. Its status reads skip the browser's HTTP cache, which would
+  otherwise send identical requests one at a time and leave the upload pass waiting behind them.
 - The recovery link page retries the same transient failures every 4 s and reads **Waiting for host
   to come online** meanwhile.
 - A successful pass or a newly acknowledged part clears the outage. So does a status answer, if
