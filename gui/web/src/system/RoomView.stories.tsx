@@ -530,6 +530,11 @@ export const HostEmbedded: Story = {
       },
     },
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("tab", { name: "Takes" }));
+  },
 };
 
 const hostEndRoom: Partial<RoomViewProps> = {

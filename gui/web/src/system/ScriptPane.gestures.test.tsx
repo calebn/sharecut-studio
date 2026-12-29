@@ -327,8 +327,10 @@ describe("ScriptPane drag ends without a commit", () => {
     fn.mock.calls.map(([anchor, head, g]) => [anchor, head, g.committed]);
 
   it("Escape cancels and does not reach the window keymap", () => {
+    const onClearSelection = vi.fn();
     const { onSelect, onSelectionEnd, body } = setup({
       selection: words(0, 1),
+      onClearSelection,
     });
     const window_ = vi.fn();
     window.addEventListener("keydown", window_);
@@ -337,6 +339,7 @@ describe("ScriptPane drag ends without a commit", () => {
     window.removeEventListener("keydown", window_);
     expect(prevented).toBe(true);
     expect(window_).not.toHaveBeenCalled();
+    expect(onClearSelection).not.toHaveBeenCalled();
     expect(ended(onSelectionEnd)).toEqual([[12, 14, false]]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(body).not.toHaveAttribute("data-selecting");

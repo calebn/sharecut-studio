@@ -109,7 +109,13 @@ export const Mixed: Story = {
   },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    await openSheet(canvasElement);
+    const sheet = await openSheet(canvasElement);
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "More for Noise reduction" }),
+    );
+
+    await userEvent.keyboard("{Escape}");
   },
 };
 

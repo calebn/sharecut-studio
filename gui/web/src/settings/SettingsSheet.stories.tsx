@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { DialogLauncher } from "../test/DialogLauncher";
-import { useArgState } from "../test/storyDialog";
+import { openDialogByLauncher, useArgState } from "../test/storyDialog";
 import { SettingsSheet } from "./SettingsSheet";
 
 const FOLDER = "/Users/mira/Podcasts/The Long Way Round/ep-12";
@@ -82,7 +82,36 @@ const meta: Meta<typeof SettingsSheet> = {
 export default meta;
 type Story = StoryObj<typeof SettingsSheet>;
 
-export const InProject: Story = {};
+const openSheet = (canvasElement: HTMLElement) =>
+  openDialogByLauncher(canvasElement, {
+    launcherName: "Open settings",
+    dialogName: "Settings",
+  });
+
+export const InProject: Story = {
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+
+    await userEvent.click(within(sheet).getByRole("radio", { name: "Dark" }));
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Reveal in folder" }),
+    );
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Models" }),
+    );
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Segment library" }),
+    );
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
+    );
+  },
+};
 
 export const Browser: Story = {
   args: {
@@ -111,6 +140,16 @@ export const JoinFadeLimit: Story = {
       saving: false,
       error: null,
     },
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+
+    await userEvent.click(
+      within(sheet).getByRole("button", {
+        name: "Reset Longest automatic join fade to 40 ms",
+      }),
+    );
   },
 };
 
@@ -231,6 +270,15 @@ const waitingAssistants = (waiting: number) => ({
 
 export const AssistantsWaiting: Story = {
   args: { agentReview: waitingAssistants(0) },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    const toggle = within(sheet).getByRole("switch", {
+      name: "Let AI assistants apply edits without asking",
+    });
+
+    await userEvent.click(toggle);
+  },
 };
 
 export const AssistantsApplyWithWaiting: Story = {
@@ -240,6 +288,14 @@ export const AssistantsApplyWithWaiting: Story = {
       applying: true,
       lastChanged: "Last changed from the command line, 2:02 PM.",
     },
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Open Review Queue" }),
+    );
   },
 };
 

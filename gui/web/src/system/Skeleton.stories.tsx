@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Skeleton } from "./Skeleton";
 
@@ -34,6 +34,11 @@ export const Cards: Story = {
 };
 export const StillLoading: Story = {
   args: { elapsedMs: 5000 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+  },
 };
 
 export const StillLoadingWithoutRetry: Story = {
@@ -55,4 +60,9 @@ export const GuestFrame: Story = {
 
 export const GuestFrameStillLoading: Story = {
   args: { elapsedMs: 5000, layout: "guest" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+  },
 };

@@ -190,6 +190,9 @@ export const Guest: Story = {
 
 export const EditorGuest: Story = {
   args: { guest: true, canDecide: true },
+  play: playInCanvas(async ({ canvasElement }) => {
+    await press(canvasElement, "{Enter}");
+  }),
 };
 
 export const Phone: Story = {

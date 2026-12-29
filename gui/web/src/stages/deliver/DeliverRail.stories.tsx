@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { largeText } from "../../storybook/largeText";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import type { OutputId } from "../../types/stage";
@@ -95,6 +95,17 @@ export const Selected: Story = {
 
 export const Keyboard: Story = {
   args: { initial: "episode" },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    view.getByRole("button", { name: /^Episode file ?,/ }).focus();
+    await userEvent.keyboard("{End}");
+
+    await userEvent.keyboard("{ArrowUp}");
+
+    await userEvent.keyboard("{Enter}");
+
+    await userEvent.keyboard("{Home}");
+  },
 };
 
 export const Large: Story = {

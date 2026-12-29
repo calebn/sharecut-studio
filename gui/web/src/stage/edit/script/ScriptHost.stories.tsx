@@ -63,6 +63,21 @@ const phone = {
 const word = (canvas: ReturnType<typeof within>, name: RegExp | string) =>
   canvas.findByRole("button", { name });
 
+const guestPlay = async (
+  { canvasElement }: { canvasElement: HTMLElement },
+  fixes = false,
+) => {
+  const canvas = within(canvasElement);
+  await word(canvas, /^Welcome/);
+
+  await userEvent.dblClick(await word(canvas, /^Welcome/));
+  if (fixes) {
+    await userEvent.keyboard("{F2}");
+    await canvas.findByRole("textbox");
+    await userEvent.keyboard("{Escape}");
+  }
+};
+
 export const Reading: Story = {};
 
 const AfterCutFrame = (props: ScriptHostProps) => {
@@ -169,6 +184,9 @@ export const Speaker: Story = {
 
 export const GuestViewer: Story = {
   parameters: { episode: { project: episode(), role: "viewer" } },
+  play: async (context) => {
+    await guestPlay(context);
+  },
 };
 
 export const GuestCommenter: Story = {
@@ -180,12 +198,14 @@ export const GuestCommenter: Story = {
 
 export const EditShareGuest: Story = {
   parameters: { episode: { project: episode(), role: "editor" } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async (context) => {
+    await guestPlay(context, true);
+    const canvas = within(context.canvasElement);
     await userEvent.click(
       await canvas.findByRole("button", { name: "Find in transcript" }),
     );
     await canvas.findByRole("searchbox", { name: "Find" });
+    await canvas.findByRole("button", { name: "Show replace" });
   },
 };
 
@@ -211,6 +231,12 @@ export const Transcribing: Story = {
 
 export const TranscribingOverWords: Story = {
   beforeEach: liveRun({ only_step: "transcribe_tracks" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(await word(canvas, /^Welcome/));
+    await userEvent.keyboard("{Enter}");
+  },
 };
 
 export const NoTranscriptBusy: Story = {

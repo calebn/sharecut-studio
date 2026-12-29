@@ -135,6 +135,12 @@ const live: Pick<Story, "render"> = { render: (args) => <Live {...args} /> };
 
 export const Reading: Story = {
   ...live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "small" }));
+
+    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
+  },
 };
 
 export const Playing: Story = {
@@ -161,6 +167,12 @@ export const WithCuts: Story = {
       ...spanPatch(29, 29, { mark: cutMark("cut-3", 0.4) }),
     }),
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
+    );
+  },
 };
 
 export const ShowCutText: Story = {
@@ -179,6 +191,13 @@ export const WithSuggestions: Story = {
       ...spanPatch(31, 31, { mark: suggestedMark("sugg-2") }),
       ...spanPatch(32, 32, { mark: suggestedMark("sugg-3") }),
     }),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Suggested cut: um, you know,",
+      }),
+    );
   },
 };
 
@@ -366,11 +385,29 @@ export const ScriptFocus: Story = {
 
 export const MarginKeys: Story = {
   ...live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Thanks" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+
+    await userEvent.keyboard("{Enter}");
+
+    await userEvent.keyboard("{ArrowDown}");
+
+    await userEvent.keyboard("{ArrowRight}");
+  },
 };
 
 export const EscClears: Story = {
   ...live,
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "small (selected)" }).focus();
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}");
+
+    await userEvent.keyboard("{Escape}");
+  },
 };
 
 /** The host the gesture stories share: local selection, a Fix text field and a log of what the pane told it. */
@@ -547,10 +584,24 @@ export const EscapeCancelsDrag: Story = {
 
 export const ShiftClickExtends: Story = {
   ...gest,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = userEvent.setup();
+    await user.click(canvas.getByRole("button", { name: "small" }));
+
+    await user.keyboard("{Shift>}");
+    await user.click(canvas.getByRole("button", { name: "sound" }));
+    await user.keyboard("{/Shift}");
+  },
 };
 
 export const ClickPlacesACaret: Story = {
   ...gest,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "small" }),
+    );
+  },
 };
 
 export const DoubleClickSelectsAWord: Story = {
@@ -585,6 +636,11 @@ export const EnterAndF2FixText: Story = {
 export const TypingNeverEdits: Story = {
   ...gest,
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "room (selected)" }).focus();
+    await userEvent.keyboard("cxim.a");
+  },
 };
 
 export const TouchLongPressThenDrag: Story = {

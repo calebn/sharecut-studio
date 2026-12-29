@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { type InspectorSection, InspectorSheet } from "./InspectorSheet";
 import type { SystemIconName } from "./icons";
@@ -90,6 +90,14 @@ const nearBottom = (width: number, height: number): InspectorRect => ({
   width: 160,
   height: 40,
 });
+
+const draftPlay: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const field = (name: string) => canvas.getByRole("spinbutton", { name });
+
+  field("Out").focus();
+  await userEvent.keyboard("{Enter}{Enter}");
+};
 
 export const DesktopCard: Story = {
   render: () => (
@@ -257,6 +265,7 @@ export const RangeDraftCard: Story = {
       anchorAt={nearTop}
     />
   ),
+  play: draftPlay,
 };
 
 function PhoneDemo({
@@ -319,4 +328,5 @@ export const RangeDraftPhone: Story = {
   render: () => (
     <PhoneDemo initial="half" sections={RANGE_DRAFT_SECTIONS} name="Range" />
   ),
+  play: draftPlay,
 };

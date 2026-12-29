@@ -122,6 +122,13 @@ export const Typing: Story = {
 
 export const WithResetDot: Story = {
   args: { defaultValue: 0 },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Reset Offset to 0 ms",
+      }),
+    );
+  },
 };
 
 export const Empty: Story = {

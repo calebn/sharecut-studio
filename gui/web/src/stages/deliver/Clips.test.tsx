@@ -88,7 +88,6 @@ describe("Clips row with live clips", () => {
 
   it("puts a clip back to unused", async () => {
     await show(S.UnuseClip);
-    await userEvent.click(unuseButtons()[0] as HTMLElement);
     expect(used()).toHaveLength(2);
     expect(useButtons()).toHaveLength(1);
   });

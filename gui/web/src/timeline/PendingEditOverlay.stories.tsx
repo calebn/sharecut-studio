@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fireEvent, fn, waitFor } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
+import { useDawStore } from "../state/dawStore";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
-import { clipRow, pendingEditView } from "../test/fixtures";
+import { clipRow, minimalProject, pendingEditView } from "../test/fixtures";
 import { PendingEditOverlayView } from "./PendingEditOverlayView";
 import { timelineLaneStoryDecorator } from "./timelineLaneStoryDecorator";
 
@@ -66,6 +67,8 @@ const meta: Meta<typeof PendingEditOverlayView> = {
 export default meta;
 type Story = StoryObj<typeof PendingEditOverlayView>;
 
+const snapFetch = fn();
+
 export const Kinds: Story = {};
 
 export const Selected: Story = {
@@ -77,6 +80,73 @@ export const DragEndHandle: Story = {
     edits: [remove],
     clipsByTrack: { "mira-voice": [clipRow()] },
     selectedId: "pending-remove",
+  },
+  beforeEach: () => {
+    const previousFetch = globalThis.fetch;
+    const previousState = useDawStore.getState();
+    snapFetch.mockClear();
+    globalThis.fetch = async (input, init) => {
+      const requestUrl =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      if (requestUrl.includes("/api/waveform-snap")) {
+        snapFetch(requestUrl);
+        return new Response(JSON.stringify({ ticks: [] }), { status: 200 });
+      }
+      return previousFetch(input, init);
+    };
+    useDawStore.getState().hydrate(
+      projectPath,
+      minimalProject({
+        pending_edits: [remove],
+        clips: {
+          tracks: { "mira-voice": [clipRow()] },
+          clip_count: 1,
+        },
+      }),
+    );
+    return () => {
+      globalThis.fetch = previousFetch;
+      useDawStore.setState(previousState);
+    };
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      if (canvasElement.querySelector(".pending-handle.end") === null) {
+        throw new Error("Story is still settling");
+      }
+    });
+    let handle: HTMLElement | null = null;
+    let originalCapture: PropertyDescriptor | undefined;
+    try {
+      handle = canvasElement.querySelector(
+        ".pending-handle.end",
+      ) as HTMLElement;
+      originalCapture = Object.getOwnPropertyDescriptor(
+        handle,
+        "setPointerCapture",
+      );
+      const capture = fn();
+      Object.defineProperty(handle, "setPointerCapture", {
+        configurable: true,
+        value: capture,
+      });
+      await fireEvent.pointerDown(handle, { clientX: 120, pointerId: 1 });
+
+      await fireEvent.pointerMove(handle, { clientX: 160, pointerId: 1 });
+      await fireEvent.pointerUp(handle, { clientX: 160, pointerId: 1 });
+    } finally {
+      if (handle) {
+        if (originalCapture) {
+          Object.defineProperty(handle, "setPointerCapture", originalCapture);
+        } else {
+          Reflect.deleteProperty(handle, "setPointerCapture");
+        }
+      }
+    }
   },
 };
 

@@ -330,6 +330,13 @@ function ButtedLane({ args }: { args: ClipProps }) {
 export const Butted: Story = {
   args: { touch: true },
   render: (args) => <ButtedLane args={args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Maya, intro" }));
+
+    await userEvent.click(canvas.getByRole("button", { name: "Maya, take 2" }));
+  },
 };
 
 export const ReadOnly: Story = {

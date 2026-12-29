@@ -432,6 +432,9 @@ describe("FeedSection", () => {
     await user.click(screen.getByRole("button", { name: "Use new" }));
     expect(onAction).toHaveBeenCalledWith(edit("unset", "item.notes"));
     expect(screen.getByText("What the river wanted")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your notes are back to auto."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(onAction).toHaveBeenLastCalledWith(
       expect.objectContaining({

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { largeText } from "../storybook/largeText";
 import { reviewContent } from "../storybook/reviewContent";
 import { QUEUE_ITEMS } from "../storybook/reviewFixtures";
@@ -417,5 +417,13 @@ export const HostRefineWaiver: Story = {
         false,
       ),
     }),
+  },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+
+    await userEvent.click(view.getByRole("button", { name: "Cut anyway" }));
+    await view.findByText(
+      "Waiver recorded. Retry approval to apply pending edits.",
+    );
   },
 };

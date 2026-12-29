@@ -120,6 +120,11 @@ export const Soloed: Story = {
     },
     playing: true,
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Clear solo" }));
+  },
 };
 export const Following: Story = {
   args: {
@@ -172,12 +177,31 @@ function Toggling({
 
 export const Phone: Story = {
   render: (args) => <Toggling {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Play" }));
+  },
 };
 
 /** Starts expanded, collapses to the bar, and expands again: it ends expanded on purpose, for the screenshot. */
 export const Expanded: Story = {
   render: (args) => <Toggling {...args} initialExpanded />,
   args: { cuts: "−4 min 10 s" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /The long way round/ }),
+    );
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Collapse player" }),
+    );
+
+    const expand = canvas.getByRole("button", { name: /Expand player/ });
+
+    await userEvent.click(expand);
+  },
 };
 
 export const TimeInputOpen: Story = {
@@ -211,6 +235,16 @@ export const ExpandedSpeed: Story = {
     );
   },
   args: { form: "expanded" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Playback speed, 1.5×" });
+
+    await userEvent.click(button);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Playback speed/ }),
+    );
+  },
 };
 
 export const BarSpeed: Story = {

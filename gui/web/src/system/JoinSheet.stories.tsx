@@ -113,6 +113,15 @@ const meta: Meta<StoryArgs> = {
 export default meta;
 type Story = StoryObj<StoryArgs>;
 
+const sheet = async () => {
+  const dialog = await within(document.body).findByRole("dialog", {
+    name: "Maya, Anneke and Rosa are here",
+  });
+  // The fade is on the panel inside the dialog root, so check from there up.
+
+  return within(dialog);
+};
+
 export const GuestPreMic: Story = {};
 
 export const GuestPrompting: Story = {
@@ -231,6 +240,15 @@ export const GuestJoining: Story = {
 export const GuestPhone: Story = {
   args: { roomWidth: "phone", name: "" },
   globals: PHONE,
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.type(
+      dialog.getByRole("textbox", { name: "Your name" }),
+      "Jon",
+    );
+  },
 };
 
 export const GuestPhoneDenied: Story = {

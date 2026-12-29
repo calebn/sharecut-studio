@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useId, useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { VOICE_PEAKS } from "../../system/prepareFixtures";
 import { TOAST_UNDO_MS, Toast, type ToastState } from "../../ui";
@@ -259,6 +259,13 @@ export const NameVoices: Story = {
     toast: { id: 1, message: "Split into 3 voices." },
   },
   render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const secondName = canvas.getAllByLabelText(/^Speaker name/)[1];
+    if (!secondName) throw new Error("Expected second speaker name input");
+    await userEvent.type(secondName, "Anneke");
+  },
 };
 
 export const Failed: Story = {

@@ -71,9 +71,37 @@ const meta: Meta<typeof ChaptersList> = {
 export default meta;
 type Story = StoryObj<typeof ChaptersList>;
 
-export const List: Story = {};
+export const List: Story = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getByRole("button", { name: "Play from The old mill" }),
+    );
 
-export const Editing: Story = {};
+    await userEvent.click(
+      view.getByRole("button", { name: "Add at playhead" }),
+    );
+
+    await userEvent.click(
+      view.getByRole("button", { name: "Remove Listener mail" }),
+    );
+  },
+};
+
+export const Editing: Story = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const title = view.getByRole("textbox", { name: "Title of Cold open" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Welcome");
+
+    const time = view.getByRole("spinbutton", {
+      name: /^Time of The old mill/,
+    });
+    await userEvent.click(time);
+    await userEvent.keyboard("6:00{Enter}");
+  },
+};
 
 export const SnapsToSentences: Story = {
   args: { sentenceStarts: [60, 312.4, 640, 1200] },

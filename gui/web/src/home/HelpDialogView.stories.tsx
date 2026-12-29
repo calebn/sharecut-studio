@@ -187,7 +187,16 @@ export const Menu: Story = {
   args: { step: "menu" },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    await openDialog(canvasElement, "Help");
+    const dialog = await openDialog(canvasElement, "Help");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /Report a problem/ }),
+    );
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /Guides/ }),
+    );
   },
 };
 

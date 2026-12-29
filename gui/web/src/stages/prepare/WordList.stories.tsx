@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { LearnedWords, type LearnedWordsProps } from "./LearnedWords";
 import { wordRow, wordRows } from "./prepareFixture";
@@ -75,6 +75,15 @@ export const Empty: Story = {
 
 export const WithWords: Story = {
   render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Remove “wazoo → Wazzu” from the word list",
+      }),
+    );
+  },
 };
 
 export const ManyWords: Story = {
@@ -151,7 +160,14 @@ export const Filtered: Story = {
   args: ready(wordRows(12)),
   render: live,
   play: async ({ canvasElement }) => {
-    await userEvent.type(searchbox(within(canvasElement)), "nine");
+    const canvas = within(canvasElement);
+    await userEvent.type(searchbox(canvas), "nine");
+
+    await waitFor(() => {
+      if (!canvas.getByRole("status").textContent?.includes("2 of 12 words")) {
+        throw new Error("Story is still settling");
+      }
+    });
   },
 };
 

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { fireEvent } from "storybook/test";
+import { fireEvent, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Clip } from "./Clip";
 import {
@@ -234,4 +234,13 @@ export const Fade: Story = {
 /** The state a host keeps: nudges fed back into `points` add up, and `hitProps` is set. */
 export const Wired: Story = {
   args: { selected: "env-2", hits: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const dot = canvas.getByRole("slider", { name: "Envelope point 2" });
+
+    dot.focus();
+    await userEvent.keyboard(
+      "{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}",
+    );
+  },
 };

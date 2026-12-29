@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { TranscriptFormat } from "../../api";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { TranscriptSection } from "./TranscriptSection";
@@ -59,7 +59,14 @@ const meta: Meta<typeof TranscriptSection> = {
 export default meta;
 type Story = StoryObj<typeof TranscriptSection>;
 
-export const Ready: Story = {};
+export const Ready: Story = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(view.getByRole("button", { name: "Text" }));
+
+    await userEvent.click(view.getByRole("button", { name: "Export 3 files" }));
+  },
+};
 
 export const Compact: Story = { args: { compact: true } };
 
@@ -68,11 +75,9 @@ export const Loading: Story = {
     options: transcriptOptions({ preview: { kind: "loading" }, onRetry: fn() }),
   },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText(
-      "Still loading…",
-      {},
-      { timeout: 5000 },
-    );
+    const view = within(canvasElement);
+    await view.findByText("Still loading…", {}, { timeout: 5000 });
+    await userEvent.click(view.getByRole("button", { name: "Retry" }));
   },
 };
 

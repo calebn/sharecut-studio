@@ -224,6 +224,12 @@ export const NoMatches: Story = {
 export const NoMatchesToReplace: Story = {
   render,
   args: { query: "zzz", replaceOpen: true, replaceText: "space" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const all = canvas.getByRole("button", { name: "Replace all" });
+
+    all.focus();
+  },
 };
 
 export const CutAll: Story = {

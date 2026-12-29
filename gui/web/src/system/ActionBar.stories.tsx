@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { EditRole } from "../edit/editSelection";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import {
@@ -198,6 +198,15 @@ const dock = (
 
 export const Words: Story = {
   ...floating(EDIT_SELECTIONS.liveWords),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Hear" }),
+    );
+
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Cut" }),
+    );
+  },
 };
 
 const rulerStory = (gap: string): Story => ({
@@ -269,6 +278,11 @@ export const Seam: Story = {
 
 export const Suggestion: Story = {
   ...floating(EDIT_SELECTIONS.suggestion),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Hear after" }));
+  },
 };
 
 export const Comment: Story = {
@@ -326,12 +340,22 @@ export const PhoneDockClip: Story = {
       onInspect: fn(),
     },
   }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Hear" }),
+    );
+  },
 };
 
 export const PhoneDockSuggestion: Story = {
   ...dock(EDIT_SELECTIONS.suggestion, "24.375rem", {
     object: { icon: "wand-sparkles", name: "Suggestion" },
   }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
+  },
 };
 
 export const PhoneDockEnvelopePoint: Story = {

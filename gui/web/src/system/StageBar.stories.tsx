@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import type { StageId } from "../types/stage";
 import { StageBar, type StageBarProps } from "./StageBar";
@@ -34,6 +35,14 @@ function Bar(props: Partial<StageBarProps>) {
 
 export const Desktop: Story = {
   render: () => <Bar />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const edit = canvas.getByRole("tab", { name: /Edit/ });
+    edit.focus();
+    await userEvent.keyboard("{ArrowRight}");
+
+    await userEvent.keyboard("{Home}");
+  },
 };
 
 export const Narrow: Story = {

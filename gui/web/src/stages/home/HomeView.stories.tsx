@@ -118,10 +118,22 @@ export const AppMenu: Story = {
 };
 export const FolderMoved: Story = {
   args: { projects: RECENTS_MOVED },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+  },
 };
 export const PhoneFolderMoved: Story = {
   args: { projects: RECENTS_MOVED },
   globals: { viewport: { value: "mobile390", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+  },
 };
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {

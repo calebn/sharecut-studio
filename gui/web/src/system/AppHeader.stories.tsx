@@ -220,11 +220,21 @@ function GuestRoleHintHeader() {
 export const GuestRoleHint: Story = {
   render: () => <GuestRoleHintHeader />,
   play: async ({ canvasElement }) => {
-    const trigger = within(canvasElement).getByRole("button", {
+    const canvas = within(canvasElement);
+
+    const trigger = canvas.getByRole("button", {
       name: "Explain Commenter role",
     });
     await userEvent.click(trigger);
+
     await userEvent.click(trigger);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      if (document.activeElement !== trigger) {
+        throw new Error("Story is still settling");
+      }
+    });
   },
 };
 
@@ -364,6 +374,13 @@ export const GuestViewer: Story = {
 
 export const Loading: Story = {
   render: () => <Header loading people={[]} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const undo = canvas.getByRole("button", { name: "Undo" });
+
+    undo.focus();
+  },
 };
 
 export const Offline: Story = {
