@@ -40,6 +40,7 @@ from podcast_mcp.services.pipeline.config_results import (
     FfmpegStatus,
     PipelineTuning,
 )
+from podcast_mcp.services.pipeline.loudness_limits import require_possible_loudness
 from podcast_mcp.services.pipeline.staged_limits import (
     refuse_agent_staged,
     validate_review_settings,
@@ -89,6 +90,7 @@ def merge_pipeline_config(
     filler_pad_mode(merged)
     validate_speech_energy_on_conflict(merged)
     validate_review_settings(merged)
+    require_possible_loudness(merged)
     return merged
 
 
