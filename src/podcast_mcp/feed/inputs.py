@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.timeline_render import heard_duration_sec
+from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
 from podcast_mcp.feed.grounded_copy_store import read_accepted_show_note_entries
@@ -72,10 +73,19 @@ def export_files(project: EpisodeProject) -> ExportFiles:
         transcripts=tuple(
             file
             for extension in TRANSCRIPT_FORMAT_BY_EXTENSION
-            if (file := named(extension)) is not None and (extension != "txt" or file.bytes > 0)
+            if (file := named(extension)) is not None and file.bytes > 0
         ),
         feed_xml=feed_xml,
+        chapters_current=not project.chapters
+        or _holds(directory / f"{stem}.chapters.json", render_chapters_json(project.chapters)),
     )
+
+
+def _holds(path: Path, text: str) -> bool:
+    try:
+        return path.read_text(encoding="utf-8") == text
+    except (OSError, ValueError):
+        return False
 
 
 def edited_seconds(project: EpisodeProject) -> float | None:

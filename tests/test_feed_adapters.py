@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from actors import HOST_PERSON
 from feed_helpers import complete_show
 from podcast_mcp.cli.main import app
+from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.feed.model import NoShows, Person
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.gui.server import create_app
@@ -167,9 +168,12 @@ def test_cli_check_exits_one_on_a_blocker_and_strict_also_on_a_warning(episode: 
 
 
 def test_cli_check_passes_when_nothing_blocks(episode: Path) -> None:
-    export = load_project(episode).export_dir()
+    project = load_project(episode)
+    export = project.export_dir()
     export.mkdir(parents=True, exist_ok=True)
     (export / "test_episode.mp3").write_bytes(b"x" * 10)
+    chapters = render_chapters_json(project.chapters)
+    (export / "test_episode.chapters.json").write_text(chapters, encoding="utf-8")
 
     _cli("show", "-p", str(episode), "--check")
     _cli("show", "-p", str(episode), "--check", "--strict", code=1)  # the intro warning

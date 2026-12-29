@@ -17,6 +17,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from feed_helpers import StubShow, complete_show, mp3, pin
+from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed.model import (
     ExportFiles,
@@ -189,6 +190,10 @@ def _run_on_disk(case: dict[str, Any], fix: dict[str, Any], tmp_path: Path) -> F
     exported.mkdir(parents=True, exist_ok=True)
     stem = sanitize_export_stem(project.name)
     (exported / f"{stem}.mp3").write_bytes(b"x" * audio["value"]["bytes"])
+    if project.chapters:
+        (exported / f"{stem}.chapters.json").write_text(
+            render_chapters_json(project.chapters), encoding="utf-8"
+        )
     if view["file"] == "stale":
         (exported / f"{stem}.feed.xml").write_text("<rss/>", encoding="utf-8")
     store = ShowStore(default_directory())
