@@ -293,3 +293,19 @@ def test_a_bed_shorter_than_the_episode_ducked_first_asks_for_a_rerun(
     project = load_project(minimal_project)
     assert "re-run ducking" not in steps.mix_with_music(project, defaults)
     assert abs((_rms_db(_stem(project), 5.0, 5.5) - outside) - DEPTH_DB) <= 3.0
+
+
+def test_a_moved_episode_mixes_its_own_stems(
+    minimal_project, bed_wav, tmp_workspace, engine_ready
+) -> None:
+    defaults = load_defaults()
+    project = _mixed_project(minimal_project, bed_wav, tmp_workspace, defaults)
+    steps.mix_with_music(project, defaults)
+    here = _sha(premix_path(project))
+    listed = project.artifacts_dir() / "track_outputs.json"
+    old = {tid: f"/old/folder/{tid}.wav" for tid in json.loads(listed.read_text())}
+    listed.write_text(json.dumps(old))
+    premix_path(project).unlink()
+
+    steps.mix_with_music(project, defaults)
+    assert _sha(premix_path(project)) == here

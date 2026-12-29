@@ -999,6 +999,14 @@ def _reusable_premix_summary(
     return "reused premix.wav"
 
 
+def _rendered_stems(project: EpisodeProject) -> dict[str, str]:
+    """The stems of the last assemble, in the folder that the episode is in now."""
+    from podcast_mcp.util.tracks import stem_path
+
+    names = json.loads(artifact(project, "track_outputs.json").read_text(encoding="utf-8"))
+    return {track_id: str(stem_path(project, track_id)) for track_id in names}
+
+
 @with_render_lock
 def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
     from podcast_mcp.engines.music_mix import prepare_music_tracks
@@ -1013,10 +1021,10 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     if not meta_path.is_file():
         # No reconciliation stale mark: see ensure_current_premix (#621).
         assemble_timeline(project, defaults)
-    rendered = json.loads(meta_path.read_text(encoding="utf-8"))
+    rendered = _rendered_stems(project)
     if any(tid not in rendered for tid in mix_gains(project)):
         assemble_timeline(project, defaults)
-        rendered = json.loads(meta_path.read_text(encoding="utf-8"))
+        rendered = _rendered_stems(project)
         missing = sorted(tid for tid in mix_gains(project) if tid not in rendered)
         if missing:
             raise CodedValueError(
