@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
-import type { BrowserVideoCaptureSession } from "./keeper/browserVideoCapture";
 import type { PressureReason } from "./keeper/pressureLadder";
+import type { BrowserVideoCaptureSession } from "./keeper/videoCaptureTypes";
 import {
   advanceTakeProgress,
   enqueueAudioPriorityGate,

@@ -7,7 +7,7 @@ import { createFakeSyncOpfs, type FakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { stubSyncWorkers } from "../test/fakeSyncWorker";
 import { GuestRoomApp } from "./GuestRoomApp";
 import type { RecordSnapshot, VideoPreflightBrowserAdapter } from "./index";
-import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
+import type { MediaRecorderLike } from "./keeper/videoCaptureTypes";
 import { createMemoryWriterSink } from "./keeper/videoKeeperWriterHelpers";
 
 const GIB = 1024 * 1024 * 1024;

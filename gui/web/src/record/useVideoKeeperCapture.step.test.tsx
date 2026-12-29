@@ -1,12 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
+import { concatBytes } from "./keeper/fmp4";
+import { VIDEO_RUNG_SPECS } from "./keeper/videoCapabilities";
 import type {
   MediaRecorderLike,
   MediaStreamTrackLike,
-} from "./keeper/browserVideoCapture";
-import { concatBytes } from "./keeper/fmp4";
-import { VIDEO_RUNG_SPECS } from "./keeper/videoCapabilities";
+} from "./keeper/videoCaptureTypes";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
 import { useVideoKeeperCapture } from "./useVideoKeeperCapture";
 import type { VideoPreflightBrowserAdapter } from "./videoPreflight";

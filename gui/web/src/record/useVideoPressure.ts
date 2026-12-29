@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MediaStreamTrackLike } from "./keeper/browserVideoCapture";
 import {
   browserPressureParts,
   type PressureParts,
@@ -10,6 +9,7 @@ import type {
   PressureReason,
   VideoLoad,
 } from "./keeper/pressureLadder";
+import type { MediaStreamTrackLike } from "./keeper/videoCaptureTypes";
 
 export type LivePictureLoad = {
   /** What the room's plan is made at: a smaller live picture, then none. */

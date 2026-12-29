@@ -9,13 +9,7 @@ import {
   type VideoPreflightReport,
 } from "../videoPreflight";
 import type { VideoSendView } from "../videoSendStatus";
-import {
-  type BrowserVideoCaptureFactories,
-  type BrowserVideoCaptureSession,
-  type MediaStreamLike,
-  type MediaStreamTrackLike,
-  startBrowserVideoCapture,
-} from "./browserVideoCapture";
+import { startBrowserVideoCapture } from "./browserVideoCapture";
 import {
   lowerRung,
   type PressureReason,
@@ -28,6 +22,12 @@ import {
   VIDEO_RUNG_SPECS,
   type VideoKeeperCapabilityReport,
 } from "./videoCapabilities";
+import {
+  type BrowserVideoCaptureFactories,
+  type BrowserVideoCaptureSession,
+  type MediaStreamLike,
+  type MediaStreamTrackLike,
+} from "./videoCaptureTypes";
 import type { VideoCopiesSource } from "./videoCopies";
 import type { ActiveVideoRungId } from "./videoKeeperJournal";
 import {

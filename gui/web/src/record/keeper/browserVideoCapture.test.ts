@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCamera } from "../../test/fakeCamera";
 import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
+import { startBrowserVideoCapture } from "./browserVideoCapture";
+import { concatBytes } from "./fmp4";
+import { VIDEO_RUNG_SPECS } from "./videoCapabilities";
 import {
   type BrowserVideoFragment,
   DEFAULT_FRAGMENT_DURATION_MS,
@@ -9,15 +12,12 @@ import {
   type MediaStreamLike,
   type MediaStreamTrackLike,
   type ReadableStreamReaderLike,
-  startBrowserVideoCapture,
   type VideoEncoderChunkLike,
   type VideoEncoderConfigLike,
   type VideoEncoderInitLike,
   type VideoEncoderLike,
   type VideoFrameLike,
-} from "./browserVideoCapture";
-import { concatBytes } from "./fmp4";
-import { VIDEO_RUNG_SPECS } from "./videoCapabilities";
+} from "./videoCaptureTypes";
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

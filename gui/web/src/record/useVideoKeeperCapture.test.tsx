@@ -9,11 +9,11 @@ import {
   type VideoPreflightBrowserAdapter,
   type VideoSegmentStorageBackend,
 } from "./index";
+import { concatBytes } from "./keeper/fmp4";
 import type {
   BrowserVideoCaptureFactories,
   MediaRecorderLike,
-} from "./keeper/browserVideoCapture";
-import { concatBytes } from "./keeper/fmp4";
+} from "./keeper/videoCaptureTypes";
 import type {
   SealedSegmentDescriptor,
   VideoWriterSink,
