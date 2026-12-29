@@ -52,6 +52,8 @@ from podcast_mcp.gui.routes.record_ws_guest import (
 )
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
+    rate_limit_record_link,
+    rate_limit_record_person,
     rate_limit_share,
     share_features_manifest,
 )
@@ -249,7 +251,7 @@ def get_record_upload_status(
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any]:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "read")
+    rate_limit_record_link(token, "read")
     with guest_boundary(log, "record upload"):
         uploader, session, session_id, share_id, ws = _guest_upload_ctx(token)
         caps = row.get("capabilities") if isinstance(row, dict) else None
@@ -268,6 +270,7 @@ def get_record_upload_status(
             pid, send = _require_guest_or_removed_sender(
                 session, share_id, x_record_participant, x_record_lease
             )
+        rate_limit_record_person(token, pid, "read")
         status = dict(uploader.status(session_id=session_id, participant_id=pid))
         if send is not None:
             status["removed_send"] = {
@@ -310,7 +313,7 @@ async def post_record_upload(
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any] | JSONResponse:
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "mutate")
+    rate_limit_record_link(token, "mutate")
     with guest_boundary(log, "record upload"):
         ws, session_id, pid, before_ingest = authorize_guest_record_upload(
             token=token,
@@ -319,6 +322,7 @@ async def post_record_upload(
             kind=kind,
             take_index=take_index,
         )
+        rate_limit_record_person(token, pid, "mutate")
         return await ingest_record_upload_request(
             request,
             RecordUploadService(ws.project),
@@ -351,12 +355,13 @@ def delete_record_upload(
     x_record_lease: str = Header(..., alias="X-Record-Lease"),
 ) -> dict[str, Any]:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "mutate")
+    rate_limit_record_link(token, "mutate")
     with guest_boundary(log, "record upload"):
         if isinstance(row, dict) and not has_capability(row.get("capabilities"), CAP_JOIN):
             raise CodedPermissionError("join capability required", code="record_join_required")
         uploader, session, session_id, share_id, _ws = _guest_upload_ctx(token)
         pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
+        rate_limit_record_person(token, pid, "mutate")
         parsed = parse_upload_kind(kind)
         if parsed != UPLOAD_KIND_ROOM_TONE:
             raise CodedValueError("only room_tone can be revoked", code="record_upload_refused")

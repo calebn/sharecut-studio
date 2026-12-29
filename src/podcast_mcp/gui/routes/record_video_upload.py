@@ -32,7 +32,8 @@ from podcast_mcp.gui.routes.record_upload_http import require_guest_or_removed_s
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
     is_direct_loopback,
-    rate_limit_share,
+    rate_limit_record_link,
+    rate_limit_record_person,
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
@@ -230,7 +231,7 @@ async def post_record_video_presign(
 ) -> VideoPresignResponse | VideoPeerPresignResponse:
     response.headers.update(NO_STORE)
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "guest_video_upload")
+    rate_limit_record_link(token, "video_upload")
     loopback = is_direct_loopback(request)
     origin = share_public_origin(str(request.base_url))
 
@@ -239,6 +240,7 @@ async def post_record_video_presign(
             body.take_index, body.segment_index, (body.start_session_sec, body.duration_sec)
         )
         access = authorize_guest_video_person(token, x_record_participant, x_record_lease)
+        rate_limit_record_person(token, access.participant_id, "video_upload")
         with noting_refusal(access.ws, access.session_id, access.participant_id, body) as noted:
             check_guest_video_segment(access, segment)
             target = noted(
@@ -287,7 +289,7 @@ async def post_record_video_complete(
 ) -> VideoCompleteResponse:
     response.headers.update(NO_STORE)
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "guest_video_upload")
+    rate_limit_record_link(token, "video_upload")
     authorize = partial(
         authorize_guest_video_upload,
         token,
@@ -298,6 +300,7 @@ async def post_record_video_complete(
 
     def run() -> tuple[str, bool]:
         access = authorize()
+        rate_limit_record_person(token, access.participant_id, "video_upload")
 
         def recheck() -> None:
             authorize()
@@ -330,10 +333,11 @@ async def get_record_video_status(
 ) -> VideoStatusResponse:
     response.headers.update(NO_STORE)
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "read")
+    rate_limit_record_link(token, "read")
 
     def run() -> VideoStatusResponse:
         access = authorize_guest_video_upload(token, x_record_participant, x_record_lease, None)
+        rate_limit_record_person(token, access.participant_id, "read")
         rows = guest_video_status(
             access.ws, session_id=access.session_id, participant_id=access.participant_id
         )

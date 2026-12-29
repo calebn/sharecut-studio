@@ -1357,6 +1357,9 @@ Generous defaults (tighten via env if you see abuse). Philosophy: false 429s hur
 | Host | Read RPM | 300/min, burst 60 | share token |
 | Host | Mutate RPM | 60/min, burst 20 | share token |
 | Host | Audio concurrent | 8 | share token |
+| Host | Record upload status RPM | 300/min, burst 60; link 2700/min, burst 540 | verified person; record share token |
+| Host | Record audio upload RPM | 60/min, burst 20; link 540/min, burst 180 | verified person; record share token |
+| Host | Record video upload RPM | 120/min, burst 40; link 1080/min, burst 360 | verified person; record share token |
 | Host | Review guest WS concurrent | 8 | share token |
 | Host | Record guest WS concurrent | 18 | record share token |
 | Host | Magic-link request | 30/min, burst 10 | client address |
@@ -1367,6 +1370,8 @@ Generous defaults (tighten via env if you see abuse). Philosophy: false 429s hur
 | Host | Passkey sign-in start | 30/min, burst 10 | client address |
 | Host | Passkey sign-in completion | 30/min, burst 10 | client address |
 | Host | Agent credential request | 30/min, burst 10 | client address |
+
+A record link is one token for every guest, so its upload routes spend two buckets. The link's is sized for the nine guest seats (`RECORD_LINK_GUEST_SEATS`) and is spent before anyone is checked. The person's is spent once the host has verified their lease or recovery link, so a made-up participant id creates no bucket. A request the person's bucket refuses gives the link's token back. The relay's per-token bucket still applies to relayed requests.
 
 The client address is the peer uvicorn reports. Uvicorn uses the socket address and accepts `X-Forwarded-For` from peers on its trusted proxy list. The default list contains `127.0.0.1`. Configure it with `FORWARDED_ALLOW_IPS`. A proxy outside the list shares one client bucket for its callers. The tunnel client strips `X-Forwarded-*`, and the relay keeps `/auth` on the host.
 
@@ -1392,7 +1397,7 @@ or a `GateSpec` (attribute, bucket name, env name, default in-flight limit). The
 class builds one `KeyedLimiter` or `ConcurrencyGate` per row and `reset()` walks the
 rows, so a new limiter is one row plus one annotated attribute.
 `tests/test_limiter_table.py` pins every env name and default and fails when an
-attribute and its row disagree. The host table holds 46 env names, the relay table 29.
+attribute and its row disagree. The host table holds 56 env names, the relay table 29.
 `podcast_relay` is a separate deployable but already imports `podcast_mcp.util`, so
 both composites share the one `LimiterSet`.
 
@@ -1426,7 +1431,12 @@ HTTP **429** + `Retry-After`; WS close **4429**; MCP JSON-RPC error **`-32029`**
 | `PODCAST_RATE_LIMIT` | `0` disables host limits (default on) |
 | `PODCAST_RATE_LIMIT_READ_RPM` / `_BURST` | Host JSON reads + MCP reads |
 | `PODCAST_RATE_LIMIT_MUTATE_RPM` / `_BURST` | Host POSTs + MCP mutations |
-| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` / `_BURST` | Guest video upload posts |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` / `_BURST` | One recording person's video upload posts |
+| `PODCAST_RATE_LIMIT_RECORD_READ_RPM` / `_BURST` | One recording person's upload status reads |
+| `PODCAST_RATE_LIMIT_RECORD_MUTATE_RPM` / `_BURST` | One recording person's audio upload, presign, commit and delete |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_READ_RPM` / `_BURST` | Upload status reads on one record link |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE_RPM` / `_BURST` | Audio upload posts and deletes on one record link |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD_RPM` / `_BURST` | Video upload posts on one record link |
 | `PODCAST_RATE_LIMIT_AUDIO_CONCURRENT` | Host audio streams |
 | `PODCAST_AUTH_MAGIC_REQUEST_RPM` / `_BURST` | Magic-link requests per client address |
 | `PODCAST_AUTH_MAGIC_EMAIL_RPM` / `_BURST` | Magic-link requests per email address |

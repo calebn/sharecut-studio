@@ -232,7 +232,7 @@ def test_nothing_is_noted_for_refusals_the_host_is_not_told(
     elif why == "schema":
         over["duration_sec"] = 901.0
     elif why == "limited":
-        monkeypatch.setattr(route, "rate_limit_share", _limited)
+        monkeypatch.setattr(route, "rate_limit_record_link", _limited)
     elif why == "discarded":
         monkeypatch.setattr(
             RecordUploadService, "tombstoned_takes", lambda *_a, **_k: frozenset({0})

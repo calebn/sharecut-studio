@@ -23,7 +23,10 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.remote_mcp.executor import run_guest_mcp_call
     from podcast_mcp.services.remote_mcp.limits import (
+        RecordBucket,
         check_host_bucket,
+        check_record_link_bucket,
+        check_record_person_bucket,
         classify_mcp_rpc,
         get_host_limiters,
         host_rate_limit_enabled,
@@ -70,9 +73,12 @@ __all__ = [
     "JsonRpcErrorResponse",
     "JsonRpcResponse",
     "JsonRpcResultResponse",
+    "RecordBucket",
     "RemoteMcpContext",
     "call_tool",
     "check_host_bucket",
+    "check_record_link_bucket",
+    "check_record_person_bucket",
     "classify_mcp_rpc",
     "get_host_limiters",
     "handle_mcp_jsonrpc",
@@ -110,6 +116,9 @@ _MODULE_BY_NAME = {
     "VIEW_TOOLS": "allowlist",
     "call_tool": "tools",
     "check_host_bucket": "limits",
+    "RecordBucket": "limits",
+    "check_record_link_bucket": "limits",
+    "check_record_person_bucket": "limits",
     "classify_mcp_rpc": "limits",
     "get_host_limiters": "limits",
     "handle_mcp_jsonrpc": "protocol",

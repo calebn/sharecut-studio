@@ -19,7 +19,10 @@ from podcast_mcp.services.document import (
     pin_row,
 )
 from podcast_mcp.services.remote_mcp import (
+    RecordBucket,
     check_host_bucket,
+    check_record_link_bucket,
+    check_record_person_bucket,
     get_host_limiters,
     host_rate_limit_enabled,
 )
@@ -66,6 +69,18 @@ def check_share_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> Mapping[s
 
 def rate_limit_share(token: str, kind: str) -> None:
     decision = check_host_bucket(token, kind)
+    if not decision.allowed:
+        raise rate_limited_error(decision)
+
+
+def rate_limit_record_link(token: str, kind: RecordBucket) -> None:
+    decision = check_record_link_bucket(token, kind)
+    if not decision.allowed:
+        raise rate_limited_error(decision)
+
+
+def rate_limit_record_person(token: str, participant_id: str, kind: RecordBucket) -> None:
+    decision = check_record_person_bucket(token, participant_id, kind)
     if not decision.allowed:
         raise rate_limited_error(decision)
 

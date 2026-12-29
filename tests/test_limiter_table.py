@@ -62,6 +62,46 @@ HOST_RATE_ROWS = [
         40.0,
     ),
     (
+        "record_read",
+        "host_record_read",
+        "PODCAST_RATE_LIMIT_RECORD_READ_RPM",
+        300.0,
+        "PODCAST_RATE_LIMIT_RECORD_READ_BURST",
+        60.0,
+    ),
+    (
+        "record_mutate",
+        "host_record_mutate",
+        "PODCAST_RATE_LIMIT_RECORD_MUTATE_RPM",
+        60.0,
+        "PODCAST_RATE_LIMIT_RECORD_MUTATE_BURST",
+        20.0,
+    ),
+    (
+        "record_link_read",
+        "host_record_link_read",
+        "PODCAST_RATE_LIMIT_RECORD_LINK_READ_RPM",
+        2700.0,
+        "PODCAST_RATE_LIMIT_RECORD_LINK_READ_BURST",
+        540.0,
+    ),
+    (
+        "record_link_mutate",
+        "host_record_link_mutate",
+        "PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE_RPM",
+        540.0,
+        "PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE_BURST",
+        180.0,
+    ),
+    (
+        "record_link_video_upload",
+        "host_record_link_video_upload",
+        "PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD_RPM",
+        1080.0,
+        "PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD_BURST",
+        360.0,
+    ),
+    (
         "guest_ws_presence",
         "host_guest_ws_presence",
         "PODCAST_GUEST_WS_PRESENCE_RPM",
@@ -344,7 +384,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (46, 29)
+    assert (len(host), len(relay)) == (56, 29)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)
