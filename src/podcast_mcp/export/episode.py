@@ -4,6 +4,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,105 @@ def refuse_when_all_is_cut(project: EpisodeProject) -> None:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _DeliverablePlan:
+    current_digests: list[str | None]
+    dest_counts: Counter[Path]
+    pending_specs: list[tuple[ExportFormatSpec, Path]]
+    pending_sidecars: list[tuple[Path, str]]
+    reused_dests: list[Path]
+
+
+def _plan_deliverable_reuse(
+    project: EpisodeProject,
+    eng: FFmpegEngine,
+    source_wav: Path,
+    specs: tuple[ExportFormatSpec, ...],
+    audio_dests: list[Path],
+    sidecars: Mapping[Path, str],
+    metadata: dict[str, str],
+) -> _DeliverablePlan:
+    """Partition deliverables into files to re-render vs unchanged outputs to keep."""
+    previous = read_export_render(project)
+    previous_files = previous["files"] if previous is not None else {}
+    previous_inputs = previous.get("audio_inputs") if previous is not None else None
+    previous_ctimes = previous.get("audio_ctimes") if previous is not None else None
+
+    current_digests = [
+        audio_export_input_digest(project, eng, source_wav, spec, metadata=metadata)
+        for spec in specs
+    ]
+    dest_counts = Counter(audio_dests)
+
+    pending_specs: list[tuple[ExportFormatSpec, Path]] = []
+    reused_dests: list[Path] = []
+    for spec, dest, digest in zip(specs, audio_dests, current_digests, strict=True):
+        if dest_counts[dest] == 1 and can_reuse_audio(
+            dest, digest, previous_files, previous_inputs, previous_ctimes
+        ):
+            reused_dests.append(dest)
+        else:
+            pending_specs.append((spec, dest))
+
+    pending_sidecars: list[tuple[Path, str]] = []
+    for dest, content in sidecars.items():
+        if _can_reuse_sidecar(dest, content):
+            reused_dests.append(dest)
+        else:
+            pending_sidecars.append((dest, content))
+
+    return _DeliverablePlan(
+        current_digests=current_digests,
+        dest_counts=dest_counts,
+        pending_specs=pending_specs,
+        pending_sidecars=pending_sidecars,
+        reused_dests=reused_dests,
+    )
+
+
+def _publish_pending_deliverables(
+    eng: FFmpegEngine,
+    source_wav: Path,
+    defaults: EffectiveConfig,
+    metadata: dict[str, str],
+    plan: _DeliverablePlan,
+    cancel_check: Callable[[], bool] | None,
+) -> None:
+    """Render dirty audio formats and sidecars atomically and prune reused partials."""
+    pending_dests = [dest for _, dest in plan.pending_specs] + [
+        dest for dest, _ in plan.pending_sidecars
+    ]
+
+    def render(temps: list[Path]) -> None:
+        audio_count = len(plan.pending_specs)
+        if audio_count:
+            render_audio_formats(
+                eng,
+                source_wav,
+                [
+                    (spec, temp)
+                    for (spec, _), temp in zip(plan.pending_specs, temps[:audio_count], strict=True)
+                ],
+                metadata=metadata,
+                max_workers=defaults.get("performance", {}).get("max_workers"),
+                cancel_check=cancel_check,
+            )
+        for output, (_, content) in zip(temps[audio_count:], plan.pending_sidecars, strict=True):
+            write_text_atomic(output, content)
+
+    if pending_dests:
+        render_atomic_all(
+            pending_dests,
+            render,
+            before_publish=lambda: raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED),
+            reap_partials=True,
+        )
+    else:
+        raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED)
+    for dest in plan.reused_dests:
+        remove_partials(dest)
+
+
 @with_export_marker
 def export_episode_deliverables(
     project: EpisodeProject,
@@ -198,72 +298,16 @@ def export_episode_deliverables(
     from podcast_mcp.feed.audio_tags import audio_tags  # The feed imports the export names.
 
     metadata = audio_tags(project)
-    previous = read_export_render(project)
-    previous_files = previous["files"] if previous is not None else {}
-    previous_inputs = previous.get("audio_inputs") if previous is not None else None
-    previous_ctimes = previous.get("audio_ctimes") if previous is not None else None
-
-    current_digests = [
-        audio_export_input_digest(project, eng, source_wav, spec, metadata=metadata)
-        for spec in specs
-    ]
-    dest_counts = Counter(audio_dests)
-
-    pending_specs: list[tuple[ExportFormatSpec, Path]] = []
-    reused_dests: list[Path] = []
-    for spec, dest, digest in zip(specs, audio_dests, current_digests, strict=True):
-        if dest_counts[dest] == 1 and can_reuse_audio(
-            dest, digest, previous_files, previous_inputs, previous_ctimes
-        ):
-            reused_dests.append(dest)
-        else:
-            pending_specs.append((spec, dest))
-
-    pending_sidecars: list[tuple[Path, str]] = []
-    for dest, content in sidecars.items():
-        if _can_reuse_sidecar(dest, content):
-            reused_dests.append(dest)
-        else:
-            pending_sidecars.append((dest, content))
-
-    pending_dests = [dest for _, dest in pending_specs] + [dest for dest, _ in pending_sidecars]
-
-    def render(temps: list[Path]) -> None:
-        audio_count = len(pending_specs)
-        if audio_count:
-            render_audio_formats(
-                eng,
-                source_wav,
-                [
-                    (spec, temp)
-                    for (spec, _), temp in zip(pending_specs, temps[:audio_count], strict=True)
-                ],
-                metadata=metadata,
-                max_workers=defaults.get("performance", {}).get("max_workers"),
-                cancel_check=cancel_check,
-            )
-        for output, (_, content) in zip(temps[audio_count:], pending_sidecars, strict=True):
-            write_text_atomic(output, content)
-
-    if pending_dests:
-        render_atomic_all(
-            pending_dests,
-            render,
-            before_publish=lambda: raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED),
-            reap_partials=True,
-        )
-    else:
-        raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED)
-    for dest in reused_dests:
-        remove_partials(dest)
+    plan = _plan_deliverable_reuse(project, eng, source_wav, specs, audio_dests, sidecars, metadata)
+    _publish_pending_deliverables(eng, source_wav, defaults, metadata, plan, cancel_check)
 
     if chapters_path not in sidecars:
         with suppress(OSError):
             chapters_path.unlink(missing_ok=True)
     recorded_inputs = {
         dest.name: digest
-        for dest, digest in zip(audio_dests, current_digests, strict=True)
-        if digest is not None and dest_counts[dest] == 1
+        for dest, digest in zip(audio_dests, plan.current_digests, strict=True)
+        if digest is not None and plan.dest_counts[dest] == 1
     }
     _record_export_render(
         project,
