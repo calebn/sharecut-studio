@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -70,6 +71,29 @@ class SourceRemoved(NamedTuple):
 _Decided = tuple[EpisodeProject, SourceRemoved] | CutSpeechConfirmation | CutScopeHold
 
 
+@dataclass(frozen=True, slots=True)
+class _CheckOptions:
+    defaults: EffectiveConfig
+    manual: bool
+    batch: Sequence[SourceExtent]
+    record_log: bool
+    override_peer_holds: set[str] | None
+    measured: cut_safety.MeasuredSources | None
+    timeline: TimelineRms | None
+    placed: tuple[CutScopeHold | None, tuple[TimelineSec, TimelineSec]]
+    key: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _WritePlan:
+    actual: EditDecision
+    span: tuple[TimelineSec, TimelineSec]
+    prepared_pause: cut_safety.HeldPause | None
+    removal: RippleRemoval | None
+    speech: CutSpeech | None
+    jumps: Mapping[str, TrackRmsCache]
+
+
 def _apply_source_remove(
     project: EpisodeProject,
     edit: EditDecision,
@@ -108,29 +132,7 @@ def _apply_source_remove(
             base_profile=stamp,
         )
         entry = verdict_cache.lookup(key)
-        if entry is not None and not verdict_cache.verifying():
-            if entry.outcome is not None:
-                return entry.outcome
-            reused = _check_source_remove(
-                project,
-                edit,
-                defaults=defaults,
-                manual=manual,
-                batch=batch,
-                record_log=record_log,
-                override_peer_holds=override_peer_holds,
-                measured=measured,
-                timeline=timeline,
-                placed=placed,
-                key=key,
-                cached=entry,
-            )
-            if reused is not None:
-                return reused
-            entry = None
-    decided = _check_source_remove(
-        project,
-        edit,
+    check_opts = _CheckOptions(
         defaults=defaults,
         manual=manual,
         batch=batch,
@@ -140,6 +142,23 @@ def _apply_source_remove(
         timeline=timeline,
         placed=placed,
         key=key,
+    )
+    if entry is not None and not verdict_cache.verifying():
+        if entry.outcome is not None:
+            return entry.outcome
+        reused = _check_source_remove(
+            project,
+            edit,
+            opts=check_opts,
+            cached=entry,
+        )
+        if reused is not None:
+            return reused
+        entry = None
+    decided = _check_source_remove(
+        project,
+        edit,
+        opts=check_opts,
         cached=None,
         verify=entry,
     )
@@ -249,15 +268,7 @@ def _check_source_remove(
     project: EpisodeProject,
     edit: EditDecision,
     *,
-    defaults: EffectiveConfig,
-    manual: bool,
-    batch: Sequence[SourceExtent],
-    record_log: bool,
-    override_peer_holds: set[str] | None,
-    measured: cut_safety.MeasuredSources | None,
-    timeline: TimelineRms | None,
-    placed: tuple[CutScopeHold | None, tuple[TimelineSec, TimelineSec]],
-    key: str | None,
+    opts: _CheckOptions,
     cached: verdict_cache.CachedVerdict | None,
     verify: verdict_cache.CachedVerdict | None = None,
 ) -> tuple[EpisodeProject, SourceRemoved] | CutSpeechConfirmation | CutScopeHold | None:
@@ -270,25 +281,25 @@ def _check_source_remove(
     pads: list[cut_effects.PadEffect] = []
     with verdict_cache.recording() as marks, ExitStack() as proof:
         proof.enter_context(frozen_state())
-        caches = shared_source_audio_caches(project) if cached is None and not manual else {}
+        caches = shared_source_audio_caches(project) if cached is None and not opts.manual else {}
         observation = (
             cached.observation
             if cached is not None
             else _observe(
                 project,
                 edit,
-                defaults=defaults,
-                manual=manual,
-                batch=batch,
+                defaults=opts.defaults,
+                manual=opts.manual,
+                batch=opts.batch,
                 audio_caches=caches,
-                timeline=timeline,
-                placed=placed,
+                timeline=opts.timeline,
+                placed=opts.placed,
             )
         )
         pause = observation.pause if isinstance(observation.pause, cut_safety.HeldPause) else None
         actual = (
             edit.model_copy(update={"replace_gap_sec": None})
-            if is_pause_reason(edit.reason) and not manual
+            if is_pause_reason(edit.reason) and not opts.manual
             else edit
         )
         pad_ids = dialogue_track_ids(project) if writes_pad(actual) else []
@@ -297,15 +308,17 @@ def _check_source_remove(
             candidate,
             edit,
             proof=proof,
-            actual=actual,
-            span=observation.span,
-            prepared_pause=pause,
-            removal=observation.removal,
-            speech=observation.peers.removed,
-            jumps=jumps,
-            record_log=record_log,
+            plan=_WritePlan(
+                actual=actual,
+                span=observation.span,
+                prepared_pause=pause,
+                removal=observation.removal,
+                speech=observation.peers.removed,
+                jumps=jumps,
+            ),
+            record_log=opts.record_log,
             pads=pads,
-            defaults=defaults,
+            defaults=opts.defaults,
         )
         written = verdict_cache.written_digest(result.cut)
         padded = verdict_cache.pads_digest(pads)
@@ -319,8 +332,8 @@ def _check_source_remove(
                     project,
                     candidate,
                     ids,
-                    defaults=defaults,
-                    manual_ids=ids if manual else frozenset(),
+                    defaults=opts.defaults,
+                    manual_ids=ids if opts.manual else frozenset(),
                     pauses={edit.id: observation.pause},
                     join=cut_policy.CutJoin.PADDED
                     if actual.replace_gap_sec
@@ -329,7 +342,7 @@ def _check_source_remove(
                     pads=pads,
                     peers=observation.peers,
                     owned=observation.removal is not None and bool(observation.removal.selected),
-                    measured=measured,
+                    measured=opts.measured,
                 )
             except UnconfirmedCutSpeech as asked:
                 outcome = asked.confirmation
@@ -342,90 +355,26 @@ def _check_source_remove(
             if (fresh, written, padded) != (known, verify.written, verify.pads):
                 raise AssertionError(f"verdict cache entry differs from a full check ({edit.id})")
         verdict_cache.store(
-            key, verdict_cache.CachedVerdict(observation, outcome, written, padded), marks
+            opts.key, verdict_cache.CachedVerdict(observation, outcome, written, padded), marks
         )
     if outcome is not None:
         return outcome
     if (
-        manual
-        and override_peer_holds is not None
+        opts.manual
+        and opts.override_peer_holds is not None
         and isinstance(observation.peers.mapped, cut_safety.ResolvedCutScope)
         and observation.peers.mapped.cause in {"peer_speech", "speaker_bleed"}
     ):
-        override_peer_holds.add(edit.id)
+        opts.override_peer_holds.add(edit.id)
     return candidate, result
 
 
-def _write_source_remove(
+def _apply_pause_edge_fades(
     project: EpisodeProject,
     edit: EditDecision,
-    *,
-    proof: ExitStack,
-    actual: EditDecision,
-    span: tuple[TimelineSec, TimelineSec],
     prepared_pause: cut_safety.HeldPause | None,
-    removal: RippleRemoval | None,
-    speech: CutSpeech | None,
-    jumps: Mapping[str, TrackRmsCache],
-    record_log: bool,
-    pads: list[cut_effects.PadEffect],
     defaults: EffectiveConfig,
-) -> SourceRemoved:
-    scope = edit.scope or "session"
-    tl_start, tl_end = map(float, span)
-    pause = prepared_pause is not None
-    tid = _pending_ops.require_track_id(edit)
-    talk = ripple_track_ids(project)  # the gap moves what the cut moved, except an edited track
-    tracks = [tid] if removal is None else ripple_track_ids(project, removal.edited_track_ids)
-    consumed_inaudible_opt = False
-    implicit = implicit_full_span_clips(project, tracks)
-    proof.close()
-    project.clips.extend(implicit)
-    if scope == "track":
-        report = _write_punch_delete(
-            project, tid, tl_start, tl_end, record_log=record_log, defaults=defaults
-        )
-        return SourceRemoved(
-            tl_start,
-            tl_end,
-            [tid],
-            {
-                "per_track_source": report["per_track_source"],
-                "replace_gap_sec": None,
-                "scope": scope,
-                "use_inaudible_opt": consumed_inaudible_opt,
-                "source_start": actual.start,
-                "source_end": actual.end,
-                **({"source_id": edit.source_id} if edit.source_timeline_span is not None else {}),
-            },
-            [RippledSpan(tl_start, tl_end, report["per_track_source"], None)],
-        )
-    assert removal is not None
-    spans: list[RippledSpan] = []
-    report = _write_ripple_delete(
-        project,
-        removal,
-        cut_speech=speech,
-        record_log=record_log,
-        params={"use_inaudible_opt": consumed_inaudible_opt},
-        defaults=defaults,
-        spans_out=spans,
-        pad_follows=(actual.replace_gap_sec or 0) > 0,
-    )
-    tl_start, tl_end = report["timeline_start"], report["timeline_end"]
-    per_track = report["per_track_source"]
-    track_ids = list(per_track.keys()) or dialogue_track_ids(project) or [edit.track_id]
-    samples, pad = _apply_replace_gap_pad(
-        project,
-        actual,
-        tl_start,
-        exact_seam=pause,
-        jumps=jumps,
-        effects=pads,
-        defaults=defaults,
-        removed_ripple=(tl_start, tl_end, tracks),
-        talk=talk,
-    )
+) -> tuple[cut_effects.PauseEdgeFade, ...]:
     effects = prepared_pause.effects if prepared_pause is not None else ()
     matches = [
         (edge, clips[0])
@@ -445,6 +394,78 @@ def _write_source_remove(
             clip.fade_out_ms = fade_ms
         else:
             clip.fade_in_ms, clip.join_in_mode = fade_ms, ClipJoinMode.FADE
+    return effects
+
+
+def _write_track_source_remove(
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    tid: str,
+    plan: _WritePlan,
+    record_log: bool,
+    defaults: EffectiveConfig,
+) -> SourceRemoved:
+    tl_start, tl_end = map(float, plan.span)
+    report = _write_punch_delete(
+        project, tid, tl_start, tl_end, record_log=record_log, defaults=defaults
+    )
+    return SourceRemoved(
+        tl_start,
+        tl_end,
+        [tid],
+        {
+            "per_track_source": report["per_track_source"],
+            "replace_gap_sec": None,
+            "scope": "track",
+            "use_inaudible_opt": False,
+            "source_start": plan.actual.start,
+            "source_end": plan.actual.end,
+            **({"source_id": edit.source_id} if edit.source_timeline_span is not None else {}),
+        },
+        [RippledSpan(tl_start, tl_end, report["per_track_source"], None)],
+    )
+
+
+def _write_session_source_remove(
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    plan: _WritePlan,
+    tracks: list[str],
+    record_log: bool,
+    pads: list[cut_effects.PadEffect],
+    defaults: EffectiveConfig,
+) -> SourceRemoved:
+    assert plan.removal is not None
+    pause = plan.prepared_pause is not None
+    talk = ripple_track_ids(project)  # the gap moves what the cut moved, except an edited track
+    spans: list[RippledSpan] = []
+    report = _write_ripple_delete(
+        project,
+        plan.removal,
+        cut_speech=plan.speech,
+        record_log=record_log,
+        params={"use_inaudible_opt": False},
+        defaults=defaults,
+        spans_out=spans,
+        pad_follows=(plan.actual.replace_gap_sec or 0) > 0,
+    )
+    tl_start, tl_end = report["timeline_start"], report["timeline_end"]
+    per_track = report["per_track_source"]
+    track_ids = list(per_track.keys()) or dialogue_track_ids(project) or [edit.track_id]
+    samples, pad = _apply_replace_gap_pad(
+        project,
+        plan.actual,
+        tl_start,
+        exact_seam=pause,
+        jumps=plan.jumps,
+        effects=pads,
+        defaults=defaults,
+        removed_ripple=(tl_start, tl_end, tracks),
+        talk=talk,
+    )
+    effects = _apply_pause_edge_fades(project, edit, plan.prepared_pause, defaults)
     cuts = settle_padded_cut(project, spans, pad) if pad is not None else spans
     return SourceRemoved(
         tl_start,
@@ -452,18 +473,18 @@ def _write_source_remove(
         track_ids,
         {
             "per_track_source": per_track,
-            "replace_gap_sec": actual.replace_gap_sec,
-            "scope": scope,
-            "use_inaudible_opt": consumed_inaudible_opt,
-            "source_start": actual.start,
-            "source_end": actual.end,
+            "replace_gap_sec": plan.actual.replace_gap_sec,
+            "scope": edit.scope or "session",
+            "use_inaudible_opt": False,
+            "source_start": plan.actual.start,
+            "source_end": plan.actual.end,
             **({"source_id": edit.source_id} if edit.source_timeline_span is not None else {}),
-            "crossfade_ms": actual.crossfade_ms,
-            "next_burst_sec": actual.next_burst_sec,
+            "crossfade_ms": plan.actual.crossfade_ms,
+            "next_burst_sec": plan.actual.next_burst_sec,
             "pad_samples": samples,
             **(
                 {
-                    "loss_sec": tl_end - tl_start - (actual.replace_gap_sec or 0.0),
+                    "loss_sec": tl_end - tl_start - (plan.actual.replace_gap_sec or 0.0),
                     "edge_fades": [
                         {
                             "track_id": edge.track_id,
@@ -482,9 +503,42 @@ def _write_source_remove(
                 if pause
                 else {}
             ),
-            **cut_speech_params(speech),
+            **cut_speech_params(plan.speech),
         },
         cuts,
+    )
+
+
+def _write_source_remove(
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    proof: ExitStack,
+    plan: _WritePlan,
+    record_log: bool,
+    pads: list[cut_effects.PadEffect],
+    defaults: EffectiveConfig,
+) -> SourceRemoved:
+    scope = edit.scope or "session"
+    tid = _pending_ops.require_track_id(edit)
+    tracks = (
+        [tid] if plan.removal is None else ripple_track_ids(project, plan.removal.edited_track_ids)
+    )
+    implicit = implicit_full_span_clips(project, tracks)
+    proof.close()
+    project.clips.extend(implicit)
+    if scope == "track":
+        return _write_track_source_remove(
+            project, edit, tid=tid, plan=plan, record_log=record_log, defaults=defaults
+        )
+    return _write_session_source_remove(
+        project,
+        edit,
+        plan=plan,
+        tracks=tracks,
+        record_log=record_log,
+        pads=pads,
+        defaults=defaults,
     )
 
 
