@@ -226,6 +226,7 @@ test.describe("Split", () => {
           extra_at_times: [3.56],
           track_ids: ["reference"],
           reason: null,
+          times_head_id: "root",
         },
       },
     ]);
