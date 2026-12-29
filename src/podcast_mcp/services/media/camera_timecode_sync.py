@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -46,7 +46,6 @@ from podcast_mcp.services.media.camera_sync import (
     locate_camera_media,
     proposed_sync,
     put_sync_row,
-    save_sound_syncs,
     submit_camera_mutation,
     sync_row,
 )
@@ -57,8 +56,8 @@ log = logging.getLogger(__name__)
 
 #: A file that plays for less than this in the show is not put in it.
 _PLAYS_SEC = 1.0
-#: A place that moved less than a frame is the one that was seen.
-_SAME_PLACE_SEC = 0.015
+#: A place that moved by a frame at most is the one that was seen.
+_SAME_PLACE_SEC = 0.045
 #: Two tracks are lined up where most of the show has them this close to one distance.
 _STEADY_SEC = 0.02
 
@@ -229,7 +228,13 @@ def save_proposals(
     propose(tried)
     if tried.timeline.cameras == ws.project.timeline.cameras:
         return SavedSyncs()
-    return save_sound_syncs(ws, (), propose)
+    return submit_camera_mutation(
+        ws,
+        "suggest camera places",
+        "updated suggested camera places",
+        lambda project: SavedSyncs(dropped=propose(project)),
+        operation="suggest_camera_places",
+    )
 
 
 class _ProposalMoved(CodedValueError):
@@ -248,7 +253,8 @@ def use_timecode_place(
     *starts_at_sec* into the recording *lead_source_id*. It counts as in sync from then on.
 
     The place is worked out anew. Refused if the file is in place by now, or if the clock says
-    something else, and then the list shows what it says.
+    something else, and then the list shows what it says. What the clock proposes for the other
+    files goes by this place from then on, so it is worked out anew in the same step.
     """
     rates = timecode_rates(ws.project, ws.path.parent)
 
@@ -276,9 +282,12 @@ def use_timecode_place(
                 code="invalid_arguments",
             )
         before = camera_media_spans(project, {media_id})
-        taken = replace(found, confirmed=True, status="synced")
+        taken = timecode_measurement(
+            media.id, lead_source_id, lip, found.offset_sec, found.drift_ppm, confirmed=True
+        )
         row, _ = put_sync_row(project, SyncEvidence(timecode=taken), camera_id, media_id)
         redirect_after_media(project, {media_id}, before)
+        renew_proposals(project, rates, {})
         return row
 
     try:

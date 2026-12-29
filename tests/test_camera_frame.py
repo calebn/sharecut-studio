@@ -25,9 +25,8 @@ from podcast_mcp.engines.camera_frame import (
     HoleSpan,
     Picture,
     PictureSpan,
-    hold_short_pieces,
-    output_frame_time,
 )
+from podcast_mcp.engines.camera_short_pieces import hold_short_pieces, output_frame_time
 from podcast_mcp.engines.clips_ops import move_clips
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (

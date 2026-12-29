@@ -296,10 +296,10 @@ def sync_cameras_from_sound(
 
     return CameraSoundSyncResult(
         synced=named(kept.saved),
-        not_heard=named(not_heard - proposed),
+        not_heard=named(not_heard - proposed - missing),
         missing=named(missing),
         changed=named(changed),
-        proposed=named(proposed),
+        proposed=named(proposed - missing),
     )
 
 

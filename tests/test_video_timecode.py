@@ -138,6 +138,15 @@ def test_two_files_of_a_camera_are_never_at_once() -> None:
     assert _place(_file("c", NOON + 130.0), _file("d", NOON + 130.0), sound) is not None
 
 
+def test_each_file_of_a_camera_goes_by_the_clock_nearest_to_it() -> None:
+    """Two clocks 15 s apart would put them over each other, so neither gets a place."""
+    others = [_file("a", NOON, 0.0, 20.0), _file("b", NOON + 85.0, 70.0, 20.0)]
+    one, two = (_file("c", NOON + sec, length=20.0) for sec in (30.0, 51.0))
+    assert _place(one, two, *others) is None
+    assert _place(two, one, *others) is None
+    assert _place(one, *others) is not None
+
+
 def test_a_clock_set_to_a_full_hour_tells_nothing() -> None:
     others = [_file("a", 3610.0, 10.0), _file("b", 3625.0, 25.0)]
     first = _file("c", 3600.0)
