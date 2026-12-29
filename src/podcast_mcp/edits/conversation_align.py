@@ -682,11 +682,11 @@ def run_conversation_align(
     try:
         with words_come_back(project, {track.id for track in project.tracks}):
             apply_alignment_plans(folded.view, result, defaults=defaults)
+            settle_split_lanes(folded, result)
             unsure = align_lane_clock.unverified_note(
                 before, folded.view, result, result.lane_clock, _latency_settings(defaults)
             )
             result.steps_note = "; ".join(filter(None, (result.steps_note, unsure))) or None
-            settle_split_lanes(folded, result)
             write_alignment_artifact(project, result)
     except Exception:
         project.clips = clips

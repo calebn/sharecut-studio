@@ -329,7 +329,40 @@ def _off_advice(lanes: list[str], moved: bool, confirmed: bool) -> str:
     )
 
 
-def _unchecked_notes(result: AlignResult, groups: list[set[str]]) -> list[str]:
+def _shift_changes(before: EpisodeProject, after: EpisodeProject) -> dict[str, list[float]]:
+    was = {(c.track_id, c.id): _base_shift(c) for c in before.clips}
+    changes: dict[str, list[float]] = {}
+    for clip in after.clips:
+        if (key := (clip.track_id, clip.id)) in was:
+            changes.setdefault(clip.track_id, []).append(_base_shift(clip) - was[key])
+    return changes
+
+
+def _together_advice(
+    group: set[str], changes: dict[str, list[float]], settings: bleed_latency.LatencySettings
+) -> str:
+    names = ", ".join(sorted(group))
+    together = (
+        f"listen where those voices answer each other, and move the clips of {names} together"
+    )
+    moves = [change for lane in group for change in changes.get(lane, ())]
+    apart = max(moves, default=0.0) - min(moves, default=0.0)
+    if apart <= settings.tolerance_sec:
+        return together
+    return (
+        f"this run changed the timing between {' and '.join(sorted(group))} by "
+        f"{apart * 1000:.0f} ms: first get them in time with each other, and undo the move "
+        f"if they were in time before; then {together}"
+    )
+
+
+def _unchecked_notes(
+    before: EpisodeProject,
+    after: EpisodeProject,
+    result: AlignResult,
+    groups: list[set[str]],
+    settings: bleed_latency.LatencySettings,
+) -> list[str]:
     if not groups:
         return []
     main = next(
@@ -340,10 +373,14 @@ def _unchecked_notes(result: AlignResult, groups: list[set[str]]) -> list[str]:
         for t in (result.latency.tracks if result.latency else ())
         if t.decision != "keep"
     }
+    own = {(c.track_id, c.id) for c in after.clips}
     plans = [
         p
         for p in result.plans
-        if p.track_id not in main | flagged and p.method != "manual" and p.room_offset_sec is None
+        if (p.track_id, p.clip_id) in own
+        and p.track_id not in main | flagged
+        and p.method != "manual"
+        and p.room_offset_sec is None
     ]
     unchecked = {p.track_id for p in plans}
     placed = {
@@ -355,6 +392,7 @@ def _unchecked_notes(result: AlignResult, groups: list[set[str]]) -> list[str]:
         and (p.track_id, p.clip_id) not in result._retained_timed_clips
         and abs(p.move_sec) > 1e-3
     }
+    changes = _shift_changes(before, after)
     notes = []
     for group in sorted((g for g in groups if g is not main), key=min):
         lanes = sorted(group & unchecked)
@@ -369,8 +407,7 @@ def _unchecked_notes(result: AlignResult, groups: list[set[str]]) -> list[str]:
         )
         notes.append(
             f"{', '.join(lanes)}: compared with {others} but not with "
-            f"{', '.join(sorted(main))}{moves} (listen where those voices answer each other, "
-            f"and move the clips of {', '.join(sorted(group))} together)"
+            f"{', '.join(sorted(main))}{moves} ({_together_advice(group, changes, settings)})"
         )
     notes += [
         f"{lane}: placed {placed[lane]:+.2f}s by words and pauses alone and not checked against "
@@ -394,7 +431,7 @@ def unverified_note(
     clock: bleed_lag_session.SessionClock | None,
     settings: bleed_latency.LatencySettings,
 ) -> str | None:
-    notes = _unchecked_notes(result, _linked_groups(result, clock))
+    notes = _unchecked_notes(before, after, result, _linked_groups(result, clock), settings)
     if clock and clock.steady:
         found: dict[tuple[bool, bool], dict[str, float]] = {}
         for lane, off in sorted(_off_lanes(before, after, result, clock, settings).items()):
