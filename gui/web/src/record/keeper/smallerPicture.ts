@@ -1,6 +1,6 @@
 import { raceTimeout } from "../../utils/raceTimeout";
 import { CAMERA_PICTURE } from "../cameraPermission";
-import type { MediaStreamTrackLike } from "./browserVideoCapture";
+import type { MediaStreamTrackLike } from "./videoCaptureTypes";
 
 const APPLY_TIMEOUT_MS = 3000;
 

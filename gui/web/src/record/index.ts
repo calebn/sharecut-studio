@@ -99,20 +99,7 @@ export {
   REMOVED_GUESTS_HEADING,
   removedInboxLines,
 } from "./inboxModel";
-export {
-  type BrowserVideoCaptureFactories,
-  type BrowserVideoCaptureOptions,
-  type BrowserVideoCaptureSession,
-  type BrowserVideoFragment,
-  DEFAULT_FRAGMENT_DURATION_MS,
-  type MediaRecorderEventLike,
-  type MediaRecorderLike,
-  type MediaStreamLike,
-  type MediaStreamTrackLike,
-  type MediaStreamTrackProcessorLike,
-  startBrowserVideoCapture,
-  type VideoEncoderLike,
-} from "./keeper/browserVideoCapture";
+export { startBrowserVideoCapture } from "./keeper/browserVideoCapture";
 export {
   liveVideoTileColumns,
   localLiveVideoSendCaps,
@@ -126,6 +113,19 @@ export {
 } from "./keeper/pressureLadder";
 export { pictureLines } from "./keeper/smallerPicture";
 export { VIDEO_RUNG_SPECS } from "./keeper/videoCapabilities";
+export {
+  type BrowserVideoCaptureFactories,
+  type BrowserVideoCaptureOptions,
+  type BrowserVideoCaptureSession,
+  type BrowserVideoFragment,
+  DEFAULT_FRAGMENT_DURATION_MS,
+  type MediaRecorderEventLike,
+  type MediaRecorderLike,
+  type MediaStreamLike,
+  type MediaStreamTrackLike,
+  type MediaStreamTrackProcessorLike,
+  type VideoEncoderLike,
+} from "./keeper/videoCaptureTypes";
 export {
   type OpenedCopy,
   type VideoCopy,

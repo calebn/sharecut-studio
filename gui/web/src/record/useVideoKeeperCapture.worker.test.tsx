@@ -22,9 +22,9 @@ import {
   setAudioReserveTake,
   wantAudioReserve,
 } from "./keeper/audioReserve";
-import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
 import { concatBytes } from "./keeper/fmp4";
 import { sharedKeeperSyncWriter } from "./keeper/syncWriterClient";
+import type { MediaRecorderLike } from "./keeper/videoCaptureTypes";
 
 const DIR = "Sharecut Recordings/s1/0/p1";
 const NOT_SAVED =

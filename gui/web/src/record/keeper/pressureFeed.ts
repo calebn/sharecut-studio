@@ -9,13 +9,13 @@
  */
 
 import type { BatteryManagerLike } from "../videoPreflight";
-import type { MediaStreamTrackLike } from "./browserVideoCapture";
 import {
   assessPressure,
   type ComputePressureLevel,
   type LastingPressure,
   type PressureReason,
 } from "./pressureLadder";
+import type { MediaStreamTrackLike } from "./videoCaptureTypes";
 
 const LOOK_MS = 1000;
 /**

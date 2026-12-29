@@ -1,4 +1,4 @@
-import type { MediaStreamTrackLike } from "../record/keeper/browserVideoCapture";
+import type { MediaStreamTrackLike } from "../record/keeper/videoCaptureTypes";
 
 /**
  * A camera whose copies can be made smaller, unless it *stays* as it is or *hangs*.
