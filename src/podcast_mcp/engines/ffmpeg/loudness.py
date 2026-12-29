@@ -109,6 +109,9 @@ class LoudnessMixin:
         stats["target_offset"] = 0.0
         return stats
 
+    # No ``-map``: FFmpeg's automatic stream selection picks the audio measured here.
+    # Selecting the first audio stream in both this measurement and the mastering render is a
+    # separate follow-up, which needs listening proof if rendered audio changes.
     def measure_loudness_full(
         self: FFmpegSelf,
         path: Path,

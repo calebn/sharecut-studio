@@ -181,6 +181,8 @@ Reconcile updates **transcript metadata only** by default. For acoustic follow-u
 
 ## Acoustic follow-up: pre-compression hybrid de-bleed
 
+What reconcile reads depends on the track. With an active (not bypassed) effects chain it reads the track with the chain left out, built from the clips' sources, de-bled where de-bleed is active; when that read needs an FFmpeg render instead of the in-memory tree, the render leaves de-bleed out. A track with no active chain, or whose chain-free read fails, is read from its fresh stem, which is rendered from the active de-bleed source (raw media when the track has none or `debleed_disabled` is true). With no fresh stem, reconcile reads each clip's raw media, not the de-bleed file.
+
 Acoustic bleed reduction runs independently of transcript reconciliation in the `debleed_tracks` pipeline step immediately after `require_align_accept` and before `extract_room_tone_beds` / `clean_audio` / `compress_tracks` ([audio-engineering.md § Pre-compression hybrid acoustic de-bleed](audio-engineering.md#decision-pre-compression-hybrid-de-bleed-replaces-transcript-coupled-acoustic-bleed-gates)):
 
 1. `podcast edit debleed <project>` (or MCP `debleed_tracks_tool`; an agent's call is held for the host by default) runs the phase-invariant two-stage hybrid engine on aligned raw dialogue tracks and writes `artifacts/debleed/<track_id>_<hash>.wav`.
