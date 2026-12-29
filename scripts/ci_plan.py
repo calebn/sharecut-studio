@@ -735,6 +735,20 @@ class CiPlan:
         }
 
 
+def pr_scope(changed: Sequence[str]) -> Literal["web", "docs", "web-docs", "changed"]:
+    """The pytest scope of an ordinary pull request."""
+    return next(
+        (name for name, subset in SUBSETS.items() if subset.covers(changed)),
+        "web-docs" if union_covers(changed) else "changed",
+    )
+
+
+def pr_tests(changed: Sequence[str]) -> list[str]:
+    """The pytest files CI runs on an ordinary pull request with this diff."""
+    scope = pr_scope(changed)
+    return changed_tests(changed) if scope == "changed" else subset_tests(scope)
+
+
 def plan(
     event: str,
     changed: Sequence[str],
@@ -765,10 +779,7 @@ def plan(
     if isinstance(release, FullRelease) or (head_ref or "").startswith("release-please"):
         return CiPlan(gui=True, pytest="full", e2e=(*main_shards(), *pr_compat()))
     gui = not changed or any(scope_of(path) is Scope.GUI for path in changed)
-    scope: Literal["full", "web", "docs", "web-docs", "changed", "quick"] = next(
-        (name for name, subset in SUBSETS.items() if subset.covers(changed)),
-        "web-docs" if union_covers(changed) else "changed",
-    )
+    scope = pr_scope(changed)
     ui_jobs = (ui_compat_job(),) if any(path.startswith(UI_PATHS) for path in changed) else ()
     return CiPlan(
         gui=gui,
@@ -964,7 +975,7 @@ def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
 
 
 def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
-    """The pytest files an ordinary pull request runs, sorted.
+    """The pytest files the `changed` scope runs, sorted.
 
     `SMOKE_TESTS` and every changed test file always run. The files the diff reaches
     (naming a changed path, its dotted module or a script that imports a changed script,
@@ -1048,7 +1059,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "changed-tests":
         diff = changed_files(args.base, args.head)
-        _print_lines(changed_tests(diff))
+        _print_lines(pr_tests(diff))
         if areas := risky_areas(diff):
             # stderr: stdout is the file list the workflow and `make test-related` run.
             print(

@@ -17,8 +17,8 @@ Do not commit or push directly to `main` unless the user explicitly overrides.
    before opening it:
    - Always: `make test-related` after committing, plus focused checks for web changes.
    - Risky changes (shared UI, phone layout, recording, project files): `make ci-full`,
-     the whole suite on your own machine. It does not cover Windows, the desktop app
-     or the secret scan.
+     the whole Python and browser suites on your own machine. CI alone covers Windows,
+     the desktop app, Python 3.11, the project compatibility check and the secret scan.
    - Do not start GitHub Actions test runs for extra coverage. The runners are shared.
 4. When the user authorizes commits or PR delivery, make focused Conventional
    Commits. Run `make docs-sync`. Read each changed doc beside the code it describes.
