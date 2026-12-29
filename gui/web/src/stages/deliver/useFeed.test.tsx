@@ -532,3 +532,72 @@ describe("useFeed as a guest", () => {
     });
   });
 });
+
+it("a show change saved in another window is shown when this one comes back", async () => {
+  fetchMock.mockImplementation(async () => reply(served(READY)));
+  const { result } = renderHook(() =>
+    useFeed(HOST, { access: "host", refreshKey: "1|h1|0" }),
+  );
+  await waitFor(() => expect(result.current.load).toBe("ready"));
+  fetchMock.mockImplementation(async () =>
+    reply(served(titled(READY, "Changed elsewhere"))),
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  expect(JSON.stringify(result.current.served)).toContain("Changed elsewhere");
+});
+
+it("a read that failed on coming back is forgotten once the next one works", async () => {
+  const comeBack = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  fetchMock.mockImplementation(async () => reply(served(READY)));
+  const { result } = renderHook(() =>
+    useFeed(HOST, { access: "host", refreshKey: "1|h1|0" }),
+  );
+  await waitFor(() => expect(result.current.load).toBe("ready"));
+  fetchMock.mockImplementation(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await comeBack();
+  expect(result.current.problem).not.toBeNull();
+  fetchMock.mockImplementation(async () => reply(served(READY)));
+  await comeBack();
+  expect(result.current.problem).toBeNull();
+});
+
+it("a failed write stays shown after a good read, though a read failed the same way before", async () => {
+  const comeBack = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  const good = async () => reply(served(READY));
+  const bad = async () => {
+    throw new TypeError("offline");
+  };
+  fetchMock.mockImplementation(good);
+  const { result } = renderHook(() =>
+    useFeed(HOST, { access: "host", refreshKey: "1" }),
+  );
+  await waitFor(() => expect(result.current.load).toBe("ready"));
+  fetchMock.mockImplementation(bad);
+  await comeBack();
+  fetchMock.mockImplementation(good);
+  await comeBack();
+  expect(result.current.problem).toBeNull();
+  fetchMock.mockImplementation(bad);
+  await act(async () => {
+    result.current.act({ kind: "command", command: "write_feed" } as never);
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  expect(result.current.problem).not.toBeNull();
+  fetchMock.mockImplementation(good);
+  await comeBack();
+  expect(result.current.problem).not.toBeNull();
+});

@@ -4248,3 +4248,33 @@ describe("a link finishing after the Invite sheet closed", () => {
     });
   });
 });
+
+it("a link stopped in another window is not copied as if it worked", async () => {
+  listHostShares.mockResolvedValue(listed([liveRow]));
+  render(
+    <FeaturesContext.Provider
+      value={{
+        ready: true,
+        manifest: { api_version: 1, features: [FEATURE_SHARE_UI_MENU] },
+      }}
+    >
+      <ShareFlowProvider>
+        <Probe />
+      </ShareFlowProvider>
+    </FeaturesContext.Provider>,
+  );
+  await waitFor(() => expect(flow.rows).toHaveLength(1));
+  // The other window stops the link and makes a new one.
+  const fresh = {
+    ...liveRow,
+    token: "new-one",
+    url: "http://127.0.0.1:8765/r/new-one",
+  };
+  listHostShares.mockResolvedValue(listed([fresh]));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() =>
+    expect(flow.rows.map((r) => r.token)).toEqual(["new-one"]),
+  );
+});

@@ -73,6 +73,8 @@ export function useFeed(
   const latestRead = useRef(0);
   /** The history head moved since the last read, so queued edits have had their chance to land. */
   const moved = useRef(false);
+  /** What the last failed read said, so a good one takes back that and not a failed edit's. */
+  const readProblem = useRef<string | null>(null);
   const path = useRef(projectPath);
   const by = access === "host" ? "person" : "guest";
 
@@ -102,9 +104,13 @@ export function useFeed(
         }
         show(next);
         setLoad("ready");
+        const past = readProblem.current;
+        readProblem.current = null;
+        setProblem((shown) => (shown === past ? null : shown));
       } catch (error) {
         if (mine !== latestRead.current || path.current !== projectPath) return;
-        setProblem(feedErrorText(error, access));
+        readProblem.current = feedErrorText(error, access);
+        setProblem(readProblem.current);
         if (!quiet || !truth.current) setLoad("error");
       }
     },
@@ -119,6 +125,15 @@ export function useFeed(
       latestRead.current += 1;
     };
   }, [projectPath, read]);
+
+  // Show details are saved with the show, so a change to them moves no history here.
+  useEffect(() => {
+    const again = () => {
+      if (truth.current) void read(true);
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [read]);
 
   const first = useRef(refreshKey);
   useEffect(() => {
@@ -156,6 +171,7 @@ export function useFeed(
           if (edit) waiting.current = waiting.current.slice(1);
           if (path.current !== projectPath) return;
           show(truth.current);
+          readProblem.current = null;
           setProblem(feedErrorText(error, access));
           if (writing) setRequest("failed");
         }

@@ -216,13 +216,15 @@ export function HomeScreen() {
     setRead({ ...read, reload, loadFailed: false });
   }
   const { recents, loadFailed } = read;
+  const listReads = useRef(0);
+  const readsBeforeRemoval = useRef(0);
   const removalRefresh = useRef<{
     reload: number;
     id: string;
     resolve: (result: "restored" | "done") => void;
   } | null>(null);
 
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<string | undefined>();
   const [working, setWorking] = useState<string | undefined>();
   const [cancelWorking, setCancelWorking] = useState<
@@ -286,14 +288,21 @@ export function HomeScreen() {
       );
     };
     const refresh = () => {
+      window.clearTimeout(timer);
+      listReads.current += 1;
+      const mine = listReads.current;
       void listRecentProjects(controller.signal)
         .then((recents) => {
-          if (!controller.signal.aborted) {
-            setRead((current) =>
-              current.reload === reload ? { ...current, recents } : current,
-            );
-            finishRemovalRefresh(recents);
+          if (controller.signal.aborted) return;
+          if (mine <= readsBeforeRemoval.current) {
+            refresh();
+            return;
           }
+          setRead((current) =>
+            current.reload === reload ? { ...current, recents } : current,
+          );
+          setNow(new Date());
+          finishRemovalRefresh(recents);
         })
         .catch(() => {
           if (!controller.signal.aborted) {
@@ -311,7 +320,9 @@ export function HomeScreen() {
         });
     };
     refresh();
+    window.addEventListener("focus", refresh);
     return () => {
+      window.removeEventListener("focus", refresh);
       controller.abort();
       window.clearTimeout(timer);
     };
@@ -549,16 +560,22 @@ export function HomeScreen() {
     const name = recentsRef.current?.find((entry) => entry.path === id)?.name;
     setNotice(undefined);
     setRemoved(undefined);
-    setRead((current) =>
-      current.recents
-        ? {
-            ...current,
-            recents: current.recents.filter((entry) => entry.path !== id),
-          }
-        : current,
-    );
+    const dropCard = () =>
+      setRead((current) =>
+        current.recents
+          ? {
+              ...current,
+              recents: current.recents.filter((entry) => entry.path !== id),
+            }
+          : current,
+      );
+    dropCard();
+    // A list that was asked for before the card went still has it.
+    readsBeforeRemoval.current = listReads.current;
     try {
       await forgetRecentProject(id);
+      readsBeforeRemoval.current = listReads.current;
+      dropCard();
       removeStagePrefs(id);
       if (name)
         setRemoved({

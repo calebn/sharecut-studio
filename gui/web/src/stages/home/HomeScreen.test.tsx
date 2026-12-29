@@ -3254,4 +3254,97 @@ describe("HomeScreen", () => {
       await expectNoA11yViolations(container);
     });
   });
+
+  it("Home left open overnight tells the age and the name a card has now", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-28T20:00:00Z"));
+    list.mockResolvedValue([recent({ edited_at: "2026-12-28T19:59:50Z" })]);
+    rtlRender(
+      <ModelsProvider>
+        <HomeScreen />
+      </ModelsProvider>,
+    );
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("edited just now"),
+    );
+    // The next day, in another window, the episode was renamed; then this window comes to the front.
+    vi.setSystemTime(new Date("2026-12-30T20:00:00Z"));
+    list.mockResolvedValue([
+      recent({ name: "New name", edited_at: "2026-12-28T19:59:50Z" }),
+    ]);
+    const reads = list.mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const text = document.body.textContent ?? "";
+    const reread = list.mock.calls.length > reads;
+    vi.useRealTimers();
+    expect({
+      stillSaysJustNow: text.includes("edited just now"),
+      renamed: text.includes("New name"),
+      reread,
+    }).toEqual({ stillSaysJustNow: false, renamed: true, reread: true });
+  });
+
+  it("keeps a removed card away when a list asked for earlier still has it", async () => {
+    const user = userEvent.setup();
+    const card = recent({ folder_missing: true });
+    list.mockResolvedValue([card]);
+    render(<HomeScreen />);
+    const button = await screen.findByRole("button", {
+      name: "Remove from list, Rosa and Maya",
+    });
+    const early = deferred<(typeof card)[]>();
+    list.mockReturnValueOnce(early.promise);
+    list.mockResolvedValue([]);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await user.click(button);
+    await screen.findByText("Your episodes will appear here.");
+    await act(async () => early.resolve([card]));
+    expect(
+      screen.queryByRole("button", { name: "Remove from list, Rosa and Maya" }),
+    ).toBeNull();
+  });
+
+  it("brings a card back when its removal failed, though another was removed meanwhile", async () => {
+    const user = userEvent.setup();
+    const a = recent({ folder_missing: true });
+    const b = recent({
+      folder_missing: true,
+      path: "/ws/b/episode.sharecut",
+      name: "Bee",
+    });
+    const c = recent({
+      folder_missing: true,
+      path: "/ws/c/episode.sharecut",
+      name: "Cee",
+    });
+    list.mockResolvedValue([a, b, c]);
+    render(<HomeScreen />);
+    const btn = (n: string) =>
+      screen.findByRole("button", { name: `Remove from list, ${n}` });
+    await btn("Rosa and Maya");
+    forget.mockRejectedValueOnce(new Error("busy"));
+    const restore = deferred<(typeof a)[]>();
+    list.mockReturnValueOnce(restore.promise);
+    await user.click(await btn("Rosa and Maya"));
+    await screen.findByText("That episode is still listed. Try again.");
+    forget.mockResolvedValueOnce(undefined as never);
+    list.mockResolvedValue([a, c]);
+    await user.click(await btn("Bee"));
+    await act(async () => {
+      restore.resolve([a, b, c]);
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(
+      screen.queryByRole("button", { name: "Remove from list, Rosa and Maya" }),
+    ).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove from list, Bee" }),
+    ).toBeNull();
+  });
 });
