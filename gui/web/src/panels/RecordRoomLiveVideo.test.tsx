@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type BrowserVideoCaptureFactories,
   type CameraPermissionsNavigator,
+  cameraVideoConstraints,
   createCrashableVideoStorage,
   createVideoOpfsWriter,
   type MediaRecorderEventLike,
@@ -229,7 +230,7 @@ describe("RecordRoomLiveVideo", () => {
       "Local camera preview",
     )) as HTMLVideoElement;
     expect(preview.srcObject).toBe(front.stream);
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: false, video: true });
+    expect(getUserMedia).toHaveBeenCalledWith(cameraVideoConstraints());
     expect(await screen.findByText("Screen awake")).toBeTruthy();
 
     await expectNoA11yViolations(container);
@@ -241,10 +242,10 @@ describe("RecordRoomLiveVideo", () => {
       expect(preview.srcObject).toBe(back.stream);
     });
     expect(front.track.stop).toHaveBeenCalledTimes(1);
-    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
-      audio: false,
-      video: { deviceId: { exact: "cam-back" } },
-    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(
+      2,
+      cameraVideoConstraints("cam-back"),
+    );
 
     await user.click(screen.getByRole("button", { name: "Turn off camera" }));
     expect(back.track.stop).toHaveBeenCalledTimes(1);

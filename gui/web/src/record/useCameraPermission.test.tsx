@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { CAMERA_BUSY_COPY, CAMERA_LOST_COPY } from "./cameraPermission";
+import {
+  CAMERA_BUSY_COPY,
+  CAMERA_LOST_COPY,
+  cameraVideoConstraints,
+} from "./cameraPermission";
 import { useCameraPermission } from "./useCameraPermission";
 
 function makeFakeStream(deviceId = "cam-1") {
@@ -98,7 +102,7 @@ describe("useCameraPermission", () => {
       await result.current.requestCamera();
     });
 
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: false, video: true });
+    expect(getUserMedia).toHaveBeenCalledWith(cameraVideoConstraints());
     expect(result.current.status).toBe("granted");
     expect(result.current.selectedDeviceId).toBe("cam-front");
     expect(result.current.devices).toEqual([
@@ -147,14 +151,11 @@ describe("useCameraPermission", () => {
       await result.current.requestCamera();
     });
 
-    expect(getUserMedia).toHaveBeenNthCalledWith(1, {
-      audio: false,
-      video: { deviceId: { exact: "cam-stale" } },
-    });
-    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
-      audio: false,
-      video: true,
-    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(
+      1,
+      cameraVideoConstraints("cam-stale"),
+    );
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, cameraVideoConstraints());
     expect(result.current.status).toBe("granted");
     expect(result.current.staleDeviceId).toBe("cam-stale");
     expect(result.current.selectedDeviceId).toBe("cam-default");
@@ -306,10 +307,10 @@ describe("useCameraPermission", () => {
     await act(async () => {
       await result.current.requestCamera();
     });
-    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
-      audio: false,
-      video: { deviceId: { exact: "cam-2" } },
-    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(
+      2,
+      cameraVideoConstraints("cam-2"),
+    );
   });
 
   it("stops live stream when PermissionStatus changes to denied and clears denied when unblocked", async () => {

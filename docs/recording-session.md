@@ -700,6 +700,8 @@ peer to peer, with no SFU. The camera never touches the audio path:
   larger media server rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
+- **What the camera is asked for.** 1920x1080 at 30 frames a second, as a wish: a camera that has
+  less gives what it has. A page that asks for nothing gets 640x480 of any camera.
 - **The host's camera.** It is live like a guest's, and recorded straight into
   the project ([The host's own camera](#the-hosts-own-camera-6042)). It lives above
   the stages with the microphone (`panels/HostRoomVideo.tsx`, mounted by
