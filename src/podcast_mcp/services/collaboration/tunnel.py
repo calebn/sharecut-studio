@@ -65,7 +65,6 @@ from podcast_mcp.util.ws_delivery import (
 
 log = logging.getLogger(__name__)
 
-# Small frames let parallel responses interleave on a slow uplink.
 _PROXY_TIMEOUT = 300.0
 _RESPONSE_CHUNK = 64 * 1024
 

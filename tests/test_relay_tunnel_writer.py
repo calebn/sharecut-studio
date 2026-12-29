@@ -114,7 +114,7 @@ async def test_a_host_that_stops_reading_ends_the_tunnel_quietly_when_replies_ba
 def test_the_relay_judges_the_tunnel_by_what_it_still_has_to_send() -> None:
     socket = _HostSocket()
     unsent, abort = (lambda: 0), (lambda: None)
-    socket.scope = {"extensions": {TRANSPORT_EXTENSION: (unsent, abort)}}  # type: ignore[attr-defined]
+    vars(socket)["scope"] = {"extensions": {TRANSPORT_EXTENSION: (unsent, abort)}}
     with patch("podcast_relay.state.SerializedWsWriter", wraps=SerializedWsWriter) as built:
         TunnelSession(host_id="h", websocket=socket)
 

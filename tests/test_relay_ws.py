@@ -817,8 +817,6 @@ def _held_tunnel(monkeypatch):
 
 
 def test_one_links_frames_cannot_fill_the_hosts_tunnel_that_is_not_draining(monkeypatch):
-    """One record link floods small frames while the host reads nothing. The review link on the
-    same host still gets in without waiting out the flood, and every flooded frame arrives."""
     monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
     reset_relay_limiters_for_tests()
     with live_relay(monkeypatch) as base:

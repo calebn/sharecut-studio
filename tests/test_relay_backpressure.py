@@ -159,3 +159,15 @@ async def test_a_cancelled_wait_leaves_no_frame_and_frees_its_turn() -> None:
     big.cancel()
     assert await asyncio.wait_for(small, 1)
     assert [queue.get_nowait()["id"] for _ in range(queue.qsize())] == ["a1", "a3"]
+
+
+@pytest.mark.asyncio
+async def test_a_wait_cancelled_after_its_frame_was_queued_reports_it_queued() -> None:
+    queue = _backlog(reserved_bytes=0, reserved_frames=0)
+    assert queue.try_put(_frame("a1", "a" * 150), link="a")
+    waiting = asyncio.create_task(queue.put_when_room(_frame("a2", "a" * 100), link="a"))
+    await _start()
+    queue.get_nowait()
+    waiting.cancel()
+    assert await waiting is True
+    assert queue.get_nowait()["id"] == "a2"
