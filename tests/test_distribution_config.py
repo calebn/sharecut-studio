@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 from urllib.parse import urlparse
 
@@ -30,6 +31,9 @@ from podcast_mcp.config.distribution import (
 from podcast_mcp.config.runtime import load_host_runtime_config
 from podcast_mcp.services.support.config_check import ConfigMode, run_config_checks
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
+from script_loader import load_script
+
+gen: ModuleType = load_script("export_entitlement_lease_vectors", register=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -921,8 +925,8 @@ def test_rust_host_and_web_app_agree_on_the_open_project_hand_off() -> None:
         assert rust_match.group(1) == web_match.group(1), rust_name
 
 
-def _lease_point(fill: int) -> str:
-    return base64.urlsafe_b64encode(b"\x04" + bytes([fill]) * 64).rstrip(b"=").decode()
+def _lease_point(number: int) -> str:
+    return gen.b64(gen.public_point(f"sharecut test profile key {number}"))
 
 
 def _lease_keys(*kids: str) -> dict[str, str]:
@@ -995,10 +999,44 @@ def test_the_production_profile_refuses_a_dev_key() -> None:
         distribution_profile_from_mapping(raw | {"entitlement_keys": _lease_keys("dev-lease-1")})
 
 
+_P256_PRIME = 2**256 - 2**224 + 2**192 + 2**96 - 1
+
+
+def _negated(point: bytes) -> bytes:
+    y = int.from_bytes(point[33:])
+    return point[:33] + (_P256_PRIME - y).to_bytes(32)
+
+
+def _unusable_points() -> dict[str, bytes]:
+    point = gen.public_point("sharecut test profile key 1")
+    signers = [gen.public_point(seed) for seed in (gen.PINNED_SEED, gen.OTHER_SEED)]
+    return {
+        "off the curve": b"\x04" + b"\x01" * 64,
+        "one bit off": point[:-1] + bytes([point[-1] ^ 1]),
+        "x not below the prime": b"\x04" + _P256_PRIME.to_bytes(32) + point[33:],
+        "first test signer": signers[0],
+        "second test signer": signers[1],
+        "negated test signer": _negated(signers[0]),
+    }
+
+
+@pytest.mark.parametrize("bundle", ["test.example.studio", "test.example.studio.dev"])
+@pytest.mark.parametrize("flaw", sorted(_unusable_points()))
+def test_a_point_that_must_not_be_pinned_is_refused(bundle: str, flaw: str) -> None:
+    keys = {"prod-lease-1": gen.b64(_unusable_points()[flaw])}
+    raw = _valid_profile() | {"bundle_identifier": bundle, "entitlement_keys": keys}
+
+    with pytest.raises(DistributionProfileError, match="entitlement_keys"):
+        distribution_profile_from_mapping(raw)
+    assert pinned_lease_keys({"PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS": json.dumps(keys)}) == {}
+
+
 def test_pinned_lease_keys_come_from_the_desktop_host() -> None:
     environ = {"PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS": json.dumps(_lease_keys("prod-lease-1"))}
 
-    assert pinned_lease_keys(environ) == {"prod-lease-1": b"\x04" + b"\x01" * 64}
+    assert pinned_lease_keys(environ) == {
+        "prod-lease-1": gen.public_point("sharecut test profile key 1")
+    }
 
 
 @pytest.mark.parametrize(

@@ -32,7 +32,12 @@ from podcast_mcp.services.media.bucket_setup import BucketSetupError
 from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
 from podcast_mcp.services.media.storage_record import freed_remotes, held_project
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.entitlement_lease import CurrentLease, LeaseState, check_lease
+from podcast_mcp.util.entitlement_lease import (
+    UNSUPPORTED_WHY,
+    CurrentLease,
+    LeaseState,
+    check_lease,
+)
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +116,7 @@ _UNUSABLE_LEASE: dict[LeaseState, tuple[str, str]] = {
     ),
     LeaseState.NO_VERIFIER: (
         "storage_lease_no_verifier",
-        "This device can't verify your account yet, so this project works as Local here.",
+        "This copy of ShareCut can't verify accounts yet, so this project works as Local here.",
     ),
 }
 
@@ -122,7 +127,13 @@ def _hosted_refusal(lease_source: LeaseSource, workspace_id: str | None) -> tupl
     except Exception:
         log.warning("the lease source failed; reading it as signed out", exc_info=True)
         token = None
-    lease = check_lease(token, pinned_lease_keys(), now=time.time())
+    if token is not None and not isinstance(token, str):
+        log.warning("the lease source returned no string; reading it as signed out")
+        token = None
+    keys = pinned_lease_keys()
+    if token and not keys:
+        return _UNUSABLE_LEASE[LeaseState.NO_VERIFIER]
+    lease = check_lease(token, keys, now=time.time())
     if not isinstance(lease, CurrentLease):
         return _UNUSABLE_LEASE[lease.state]
     workspace = next((w for w in lease.claims.workspaces if w.id == workspace_id), None)
@@ -130,6 +141,12 @@ def _hosted_refusal(lease_source: LeaseSource, workspace_id: str | None) -> tupl
         return (
             "storage_workspace_not_member",
             "Your account is not a member of this project's workspace, so it works as Local here.",
+        )
+    if workspace.access == "none" and workspace.why == UNSUPPORTED_WHY:
+        return (
+            "storage_access_unsupported",
+            "This version of ShareCut doesn't know the plan on this project's workspace, so it "
+            "works as Local here. Update ShareCut.",
         )
     if workspace.access == "none":
         return (

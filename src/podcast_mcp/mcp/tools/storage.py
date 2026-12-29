@@ -37,7 +37,7 @@ def storage_status_tool(project_path: str) -> str:
     With an account provider installed, a hosted project can instead give
     ``storage_sign_in_required``, ``storage_lease_expired``, ``storage_lease_unknown_key``,
     ``storage_lease_invalid``, ``storage_lease_no_verifier``, ``storage_workspace_not_member``,
-    ``storage_no_access`` or ``storage_read_only``.
+    ``storage_no_access``, ``storage_access_unsupported`` or ``storage_read_only``.
     ``files`` puts each original, camera video too, in exactly one of ``here``, ``copied``, ``changed``,
     ``failed``, ``cloud_only``, ``missing`` and ``outside`` (each ``{count, bytes}``).
     ``kept_for_picture`` counts the copied ones that can't be freed yet, because the app makes the
