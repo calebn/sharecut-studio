@@ -16,11 +16,7 @@ import {
   TRANSCRIPT_REFRESHING,
 } from "../edit/rangeSelection";
 import { roomToneGaps } from "../edit/roomToneGaps";
-import {
-  CUT_EDGE_FADE,
-  extractClipsInRange,
-  levelsOf,
-} from "../edit/selectionClipboard";
+import { clipboardOf } from "../edit/selectionClipboard";
 import {
   hasShareCapability,
   isShareProjectKey,
@@ -275,29 +271,11 @@ export async function runRangeAction(
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };
       if (action === "cut" && applies && result.type === "Applied") {
-        const start = target.intervals[0]!.start,
-          end = target.intervals.at(-1)!.end;
-        const extracts = target.intervals.flatMap((r) =>
-          extractClipsInRange(
-            state.project!,
-            r.start,
-            r.end,
-            CUT_EDGE_FADE,
-            target.track_ids,
-          ).map((c) => ({
-            ...c,
-            relative_timeline_start:
-              c.relative_timeline_start + r.start - start,
-          })),
-        );
-        setClipboard({
+        const cut = clipboardOf(state.project, target.intervals, {
           mode: "cut",
-          timelineStart: start,
-          timelineEnd: end,
           trackIds: target.track_ids,
-          extracts,
-          levels: levelsOf(state.project, extracts, start),
         });
+        if (cut) setClipboard(cut);
       }
       if (result.queued === true) {
         const suggestion =
