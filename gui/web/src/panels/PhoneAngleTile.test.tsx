@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchCameraTimelines,
@@ -16,8 +17,10 @@ import {
 } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
+import { useShotLanePictures } from "../hooks/useShotLanePictures";
 import { ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
+import type { ProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
 import { programCamera, programShot } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
@@ -31,6 +34,7 @@ import {
 import { showEpisode } from "../test/videoReframeFixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import type { ProgramView } from "../types/project.generated";
+import { CameraFace } from "./PhoneAngleTile";
 import { VideoStudio } from "./VideoStudio";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -73,6 +77,24 @@ async function openStudio(program: Partial<ProgramView> = {}) {
   await user.click(screen.getByRole("button", { name: "Video" }));
   await screen.findByRole("region", { name: "Phone video controls" });
   return user;
+}
+
+/** Another surface that draws the filmstrips of the same show. */
+function PhoneCameraFace({
+  projectPath,
+  session,
+}: {
+  readonly projectPath: string;
+  readonly session: ProgramSession | null;
+}) {
+  useState(() => useDawStore.setState({ programSession: session }));
+  return (
+    <CameraFace
+      cameraId="cam-b"
+      cameras={[]}
+      pictures={useShotLanePictures(projectPath)}
+    />
+  );
 }
 
 const seek = (playheadSec: number) =>
@@ -225,6 +247,32 @@ describe("the pictures on the phone's camera buttons", () => {
     expect(tile("Guest").querySelector(".phone-video-face svg")).not.toBeNull();
   });
 
+  it("reads a file once, also when the sheet opens again", async () => {
+    await openStudio();
+    await waitFor(() => expect(pictureOf("Guest")).not.toBeNull());
+    const toFaces = vi.mocked(fetchVideoManifest).mock.calls.length;
+    const { programSession } = useDawStore.getState();
+    cleanup();
+    vi.mocked(fetchVideoManifest).mockClear();
+    render(<PhoneCameraFace projectPath={PATH} session={programSession} />);
+    await waitFor(() =>
+      expect(
+        document.querySelector(".phone-video-face-picture"),
+      ).not.toBeNull(),
+    );
+    expect(toFaces).toBeGreaterThan(0);
+    expect(fetchVideoManifest).not.toHaveBeenCalled();
+  });
+
+  it("holds the last picture where a file ends with the show", async () => {
+    await openStudio();
+    await waitFor(() => expect(pictureOf("Guest")).not.toBeNull());
+    seek(29);
+    const last = shown("Guest");
+    seek(30);
+    expect(shown("Guest")).toEqual(last);
+  });
+
   it("draws a grid's tiles", async () => {
     await openStudio();
     expect(tile("Grid (2-up)").querySelectorAll("rect")).toHaveLength(2);
@@ -263,6 +311,16 @@ describe("the pictures on the phone's camera buttons", () => {
     expect(size("Mini")).toBeChecked();
     await user.click(size("Full"));
     expect(size("Full")).toBeChecked();
+    // Full pressed on a lower sheet stays when it goes up, and going up gives Full back.
+    sheetTo("2");
+    expect(size("Full")).toBeChecked();
+    sheetTo("1");
+    expect(size("Mini")).toBeChecked();
+    sheetTo("2");
+    expect(size("Full")).toBeChecked();
+    sheetTo("0");
+    sheetTo("1");
+    expect(size("Mini")).toBeChecked();
     // Off stays off.
     await user.click(size("Off"));
     sheetTo("2");

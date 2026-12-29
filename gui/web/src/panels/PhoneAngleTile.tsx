@@ -45,7 +45,7 @@ export function GridDrawing({
 
 /**
  * A camera at the moment of the picture, from the filmstrips that are ready, or a
- * camera symbol. A filmstrip has a frame every two seconds, and only a new frame
+ * camera symbol, which is also there while a filmstrip loads. A filmstrip has a frame every two seconds, and only a new frame
  * renders.
  */
 export function CameraFace({
@@ -60,13 +60,20 @@ export function CameraFace({
   const timeline = cameraId ? timelines?.[cameraId] : undefined;
   const frame = useDaw(() => sheetFrameAt(timeline, pictureSec(), sheetUrlOf));
   const program = useDawStore((s) => s.project?.video);
-  if (!frame) return <SystemIcon name="camera" size={20} />;
   const camera = cameras.find(({ camera_id }) => camera_id === cameraId);
   return (
-    <span
-      className="phone-video-face-picture"
-      style={faceBackground(frame, faceCrop(program, camera, frame.quickFp))}
-    />
+    <>
+      <SystemIcon name="camera" size={20} />
+      {frame ? (
+        <span
+          className="phone-video-face-picture"
+          style={faceBackground(
+            frame,
+            faceCrop(program, camera, frame.quickFp),
+          )}
+        />
+      ) : null}
+    </>
   );
 }
 

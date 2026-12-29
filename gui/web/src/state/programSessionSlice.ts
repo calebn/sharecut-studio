@@ -1,5 +1,8 @@
 import type { StateCreator } from "zustand";
-import type { VideoCameraPrepareResponse } from "../types/api.generated";
+import type {
+  VideoCameraPrepareResponse,
+  VideoManifestResponse,
+} from "../types/api.generated";
 import type { ProgramGridLayout, ProgramLivePin } from "../types/programSwitch";
 import type { DawStore } from "./types";
 
@@ -11,6 +14,12 @@ export type StudioIntent = Readonly<{
   /** The shot to work on, or null to leave it as it was. */
   shotId: string | null;
   cameraId: string | null;
+}>;
+
+/** What there is of a camera file, and how far its previews were when that was read. */
+export type FileManifestRead = Readonly<{
+  manifest: VideoManifestResponse;
+  built: number | null;
 }>;
 
 export type ProgramSession = Readonly<{
@@ -32,6 +41,8 @@ export type ProgramSession = Readonly<{
   previewBuild: readonly VideoCameraPrepareResponse[];
   /** Goes up when someone asks where the show uses each camera again. */
   timelineReloads: number;
+  /** The camera files whose filmstrips someone drew, by their fingerprint. */
+  fileManifests: Readonly<Record<string, FileManifestRead>>;
 }>;
 
 export interface ProgramSessionSliceState {
@@ -57,6 +68,7 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     studioIntent: null,
     previewBuild: [],
     timelineReloads: 0,
+    fileManifests: {},
   };
 }
 

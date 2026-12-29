@@ -139,7 +139,11 @@ export function sheetFrameAt(
 ): SheetFrame | null {
   const file = timeline ? fileTimeAt(timeline, showSec) : null;
   if (!file?.quickFp) return null;
-  const frame = Math.floor(Math.max(0, file.sec) / DEFAULT_SPRITE_INTERVAL_SEC);
+  // A file that ends with the show has no frame that starts there.
+  const atEnd =
+    timeline?.synced && showSec >= (timeline.spans.at(-1)?.[1] ?? Infinity);
+  const sec = Math.max(0, atEnd ? file.sec - 1e-3 : file.sec);
+  const frame = Math.floor(sec / DEFAULT_SPRITE_INTERVAL_SEC);
   const sheetUrl = sheetUrlOf(
     file.quickFp,
     Math.floor(frame / FRAMES_PER_SHEET),
