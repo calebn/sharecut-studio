@@ -205,6 +205,7 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
     expect(session.currentRung()).toBe("720p30");
 
     recorder.onerror?.(new Error("recorder hardware lost"));
+    recorder.onstop?.();
     expect(onError).toHaveBeenCalledTimes(1);
     await session.stop();
   });
@@ -400,10 +401,11 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     const { made, session, send, fragments, onError } = start({
       supports: () => true,
     });
-    made[0]?.onerror?.(new Error("EncodingError"));
+    const [first] = made;
+    first?.onerror?.(new Error("EncodingError"));
+    first?.onstop?.();
     expect(made[1]).toMatchObject({ state: "recording", tracks: [camera] });
-    send(new Uint8Array([1, 2, 3]), made[0]);
-    made[0]?.onstop?.();
+    send(new Uint8Array([1, 2, 3]), first);
     send(
       concatBytes(fmp4Init(), fmp4Fragment({ startSec: 0, durationSec: 2 })),
     );
@@ -416,6 +418,7 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     const { made, send, onError } = start({ supports: () => true });
     send(fmp4Init({ sound: true }));
     made[0]?.onerror?.(new Error("lost"));
+    made[0]?.onstop?.();
     expect(made).toHaveLength(1);
     expect(onError).toHaveBeenCalledTimes(1);
   });
@@ -691,11 +694,12 @@ describe("startBrowserVideoCapture with a picture that gets smaller", () => {
       readonly silent?: boolean;
       readonly failsFrom?: number;
       readonly neverStops?: boolean;
+      readonly camera?: ReturnType<typeof fakeCamera>;
     } = {},
   ) {
     vi.useFakeTimers();
     const [width, height] = options.size ?? [1920, 1080];
-    const camera = fakeCamera(width, height, options.flaws);
+    const camera = options.camera ?? fakeCamera(width, height, options.flaws);
     const sound = {
       track: { id: "sound" } as unknown as MediaStreamTrack,
       close: vi.fn(),
@@ -707,7 +711,7 @@ describe("startBrowserVideoCapture with a picture that gets smaller", () => {
       readonly ids: unknown[];
       readonly bitrate: number | undefined;
       readonly send: (bytes: Uint8Array) => void;
-      readonly fail: () => void;
+      readonly fail: (last?: Uint8Array) => void;
     }[] = [];
     const onError = vi.fn();
     const onSmallerFailed = vi.fn();
@@ -759,9 +763,11 @@ describe("startBrowserVideoCapture with a picture that gets smaller", () => {
               sent = true;
               recorder.ondataavailable?.({ data: makeBlob(bytes) });
             },
-            fail: () => {
+            fail: (last) => {
               recorder.state = "inactive";
               recorder.onerror?.(new Event("error"));
+              if (last) recorder.ondataavailable?.({ data: makeBlob(last) });
+              recorder.onstop?.();
             },
           });
           return recorder;
@@ -873,6 +879,49 @@ describe("startBrowserVideoCapture with a picture that gets smaller", () => {
     expect(recorders).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(300);
     await stepped;
+  });
+
+  it("asks for it too when the smaller one fails later, and keeps its last piece", async () => {
+    const { session, recorders, fragments, onError, onSmallerFailed } = start();
+    await vi.advanceTimersByTimeAsync(2000);
+    const stepped = session.reconfigure("720p30", async () => undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    await stepped;
+    recorders[1]?.send(piece);
+    recorders[1]?.fail(fmp4Fragment({ startSec: 2, durationSec: 1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fragments.map(({ ptsSec }) => ptsSec)).toEqual([2, 4, 5]);
+    expect(onSmallerFailed).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a recorder that fails as the next one takes over", async () => {
+    const { session, recorders, onError, onSmallerFailed } = start();
+    await vi.advanceTimersByTimeAsync(2000);
+    const stepped = session.reconfigure("720p30", async () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    recorders[0]?.fail(piece);
+    await stepped;
+    expect(onError).not.toHaveBeenCalled();
+    expect(onSmallerFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["of a camera that ran before has none", true, 0],
+    ["of a camera that was just turned on has one", false, 0.6],
+  ])("a start %s", async (_name, ranBefore, delaySec) => {
+    const camera = fakeCamera(1920, 1080);
+    const first = start({ camera });
+    await vi.advanceTimersByTimeAsync(2000);
+    first.recorders[0]?.send(piece);
+    const stopped = first.session.stop();
+    await vi.advanceTimersByTimeAsync(300);
+    await stopped;
+    const again = start(ranBefore ? { camera } : {});
+    await vi.advanceTimersByTimeAsync(2600);
+    again.recorders[0]?.send(piece);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again.fragments[0]?.startDelaySec).toBeCloseTo(delaySec, 3);
   });
 
   it("keeps the sound for the next step when one doesn't start", async () => {
