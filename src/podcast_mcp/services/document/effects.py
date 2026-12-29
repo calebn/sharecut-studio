@@ -5,9 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.effects.presets import (
+    PresetSpec,
     add_effect,
     apply_specs_to_chain,
+    fit_preset_to_recording,
+    fits_any_track,
     get_preset,
     list_presets,
     list_track_effects,
@@ -27,6 +31,7 @@ from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document.service_base import WorkspaceService
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import SubprocessError
 
 
 def _needs_rnnoise(effect: str | None, params: dict[str, Any] | None) -> bool:
@@ -44,7 +49,7 @@ class EffectsService(WorkspaceService):
         params: dict[str, Any] | None = None,
     ) -> AddEffectResult:
         tid = self._resolve(track_id, speaker)
-        specs = get_preset(preset, defaults=self.ws.effective_config()) if preset else None
+        specs = self._preset_for_track(preset, tid) if preset else None
         requested = (
             [spec["effect"] for spec in specs]
             if specs is not None
@@ -76,6 +81,36 @@ class EffectsService(WorkspaceService):
             return AddEffectResult(track_id=tid, effects=[e.model_dump() for e in chain.effects])
 
         return self.ws.mutate("before add effect", "after add effect", mutate)
+
+    def _preset_for_track(self, preset: str, track_id: str) -> PresetSpec:
+        """The preset with its levels set for this recording, or refused when it would harm it.
+
+        A gate at a fixed level cuts the words of a quiet recording.
+        """
+        specs = get_preset(preset, defaults=self.ws.effective_config())
+        project = self.ws.project
+        chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
+        at_one_loudness = chain is not None and any(
+            fx.effect == "loudnorm" and not fx.bypass for fx in chain.effects
+        )
+        if at_one_loudness or not any(map(fits_any_track, specs)):
+            return specs
+        try:
+            profile = track_level_profile(project, track_id)
+        except (OSError, ValueError, RuntimeError, SubprocessError):
+            return specs  # no sound to set it by
+        fitted = fit_preset_to_recording(specs, profile) if profile.live else specs
+        if fitted:
+            return fitted
+        gate = any(spec["effect"] == "agate" for spec in specs)
+        raise CodedValueError(
+            "A gate would cut words on this track: its sound is too quiet, or too close to the "
+            "noise around it."
+            if gate
+            else "This track has almost no noise to reduce, so noise reduction would only dull "
+            "the sound.",
+            code="effect_would_harm",
+        )
 
     def remove_effect(
         self,

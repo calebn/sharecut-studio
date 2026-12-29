@@ -52,6 +52,7 @@ _GUEST_MESSAGES = {
     "empty_text": "Enter some text and try again.",
     "enrollment_past_end": "A voice sample is past the end of this recording. Choose a sample inside the audio.",
     "export_busy": "This project is busy with an export or render. Try again when it finishes.",
+    "effect_would_harm": "This effect would harm the voice on this track, so it was not added.",
     "export_file_changed": "That file changed after the list loaded. Refresh and download again.",
     "export_file_gone": "That file is no longer there. Refresh to see what is available.",
     "export_out_of_date": "This file is older than the current edit. Export again to download it.",

@@ -25,6 +25,7 @@ from podcast_mcp.engines.dynamics_calibration import (
     calibrated_highpass_hz,
 )
 from podcast_mcp.engines.effect_filters import (
+    effect_param_bounds,
     is_supported_effect,
     supported_effect_names,
     validate_effect_params,
@@ -32,6 +33,7 @@ from podcast_mcp.engines.effect_filters import (
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 
 PresetSpec = list[dict[str, Any]]
 
@@ -148,6 +150,40 @@ def calibrate_preset_specs(
         spec["params"] = params
         calibrated.append(spec)
     return calibrated
+
+
+#: The levels of the built-in presets. Another one is somebody's choice, so it stays.
+_MADE_FOR_ANY_TRACK = {"agate": ("threshold_db", -30), "afftdn": ("nf", -25)} | {
+    "acompressor": ("threshold_db", -18)
+}
+_DENOISE_UNDER_VOICE_DB = 12.0
+
+
+def fits_any_track(spec: Mapping[str, Any]) -> bool:
+    key, level = _MADE_FOR_ANY_TRACK.get(spec["effect"], ("", None))
+    return level is not None and (spec.get("params") or {}).get(key) == level
+
+
+def fit_preset_to_recording(specs: PresetSpec, profile: LevelProfile) -> PresetSpec:
+    """``specs`` with the levels made for any track set for this one, as Prepare sets them.
+
+    Leaves out what would only harm. Where the noise can't be measured, because the recorder
+    muted the pauses or there are none, the noise reducer stays well under the sound.
+    """
+    fitted: PresetSpec = []
+    for spec in specs:
+        if not fits_any_track(spec):
+            fitted.append(spec)
+            continue
+        found = calibrate_preset_specs([spec], profile=profile)
+        measured = profile.has_contrast and profile.room_db > DIGITAL_SILENCE_DB
+        if not found and spec["effect"] == "afftdn" and not measured:
+            low, high = effect_param_bounds("afftdn", "nf")
+            under = min(spec["params"]["nf"], profile.voice_db - _DENOISE_UNDER_VOICE_DB)
+            params = {**spec["params"], "nf": round(min(high, max(low, under)), 1)}
+            found = [{**spec, "params": params}]
+        fitted += found
+    return fitted
 
 
 def apply_preset_to_chain(

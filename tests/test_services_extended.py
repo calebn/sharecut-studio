@@ -1503,7 +1503,7 @@ def test_edit_transcript_timestamps(minimal_project, sample_wav) -> None:
 
 def test_edit_remove_effect(minimal_project, sample_wav) -> None:
     ws = _dialogue_workspace(minimal_project, sample_wav)
-    AnalysisService(ws).add_effect(speaker="Host", preset="gate")
+    AnalysisService(ws).add_effect(speaker="Host", effect="agate")
     out = AnalysisService(ws).remove_effect(speaker="Host", effect="agate")
     assert out.track_id == "host"
     assert out.removed >= 0

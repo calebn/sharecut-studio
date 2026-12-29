@@ -840,7 +840,11 @@ def add_effect_tool(
     effect: str | None = None,
     params: JsonObject | None = None,
 ) -> str:
-    """Add an effect (or preset) to a track or speaker's effect chain."""
+    """Add an effect (or preset) to a track or speaker's effect chain.
+
+    A preset's gate, noise reduction and compressor levels are set for the recording. One that
+    would only harm it is refused (``effect_would_harm``); ``effect`` with ``params`` is not.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(
         submit_host_command_result(
