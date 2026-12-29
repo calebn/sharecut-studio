@@ -1047,9 +1047,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1 if stale and args.check else 0
 
     if args.command == "changed-tests":
-        changed = changed_files(args.base, args.head)
-        _print_lines(changed_tests(changed))
-        if areas := risky_areas(changed):
+        diff = changed_files(args.base, args.head)
+        _print_lines(changed_tests(diff))
+        if areas := risky_areas(diff):
             # stderr: stdout is the file list the workflow and `make test-related` run.
             print(
                 f"this diff touches {', '.join(areas)}: also run `make ci-full` locally",
