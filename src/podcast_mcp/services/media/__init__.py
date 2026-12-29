@@ -207,7 +207,7 @@ if TYPE_CHECKING:
         preview_report,
     )
     from podcast_mcp.services.media.storage_cli import StorageCliService, StorageCliView
-    from podcast_mcp.services.media.storage_collect import CollectResult, collect_media
+    from podcast_mcp.services.media.storage_collect import collect_media
     from podcast_mcp.services.media.storage_connect import connect_profile
     from podcast_mcp.services.media.storage_modes import (
         check_profile,
@@ -285,7 +285,7 @@ if TYPE_CHECKING:
         TranscriptGateMovedError,
         TranscriptRefineService,
     )
-    from podcast_mcp.services.media.video_caption_file import CaptionFileResult, export_caption_file
+    from podcast_mcp.services.media.video_caption_file import export_caption_file
     from podcast_mcp.services.media.video_caption_pictures import (
         draw_caption_picture,
         program_caption_timing,
@@ -427,7 +427,6 @@ __all__ = [
     "TALK_LUFS",
     "AdminCredentials",
     "AlignMode",
-    "AllShotsFramed",
     "BounceRequest",
     "BounceService",
     "BucketCorsResult",

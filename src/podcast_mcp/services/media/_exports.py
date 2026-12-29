@@ -187,7 +187,7 @@ for _mod, _syms in (
     ),
     (
         "video_export",
-        "check_video_export_readiness export_video_handoff ",
+        "check_video_export_readiness export_video_handoff",
     ),
     (
         "video_ingest",
@@ -206,7 +206,7 @@ for _mod, _syms in (
     ),
     (
         "camera_sync",
-        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera ",
+        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera",
     ),
     ("camera_remove", "remove_camera"),
     ("video_sound_file", "add_video_sound prepare_new_track"),
@@ -268,7 +268,7 @@ for _mod, _syms in (
     (
         "video_render",
         "SocialClipRenderOptions SocialClipRenderResult VideoRenderOptions "
-        "VideoRenderResult render_project_social_clip ",
+        "VideoRenderResult render_project_social_clip",
     ),
     (
         "video_export_job",
