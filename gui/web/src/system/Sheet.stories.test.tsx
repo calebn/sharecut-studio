@@ -23,7 +23,12 @@ async function show(story: {
   return canvasElement;
 }
 
-const sheetStories = composeStories(stories);
+const sheetStories = composeStories({
+  ...stories,
+  CenteredPushedStep: { ...stories.CenteredPushedStep, play: undefined },
+  PhonePushedStep: { ...stories.PhonePushedStep, play: undefined },
+  PushedStep: { ...stories.PushedStep, play: undefined },
+});
 const nextFrames = () =>
   new Promise<void>((done) =>
     requestAnimationFrame(() => requestAnimationFrame(() => done())),
@@ -32,6 +37,9 @@ const nextFrames = () =>
 describe("Sheet pushed step and phone footer", () => {
   it("moves focus to the step's heading and back to the parent's", async () => {
     await show(sheetStories.PushedStep);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Noise reduction" }),
+    );
     const step = screen.getByRole("heading", { name: "Noise reduction" });
     expect(step).toBeVisible();
     expect(step).toHaveFocus();
@@ -48,6 +56,11 @@ describe("Sheet pushed step and phone footer", () => {
     "%s keeps focus on Back after the push and on the first control after Back",
     async (name) => {
       await show(sheetStories[name]);
+      await userEvent.click(screen.getByRole("button", { name: "Open sheet" }));
+      const opened = await screen.findByRole("dialog", { name: "Clip" });
+      await userEvent.click(
+        within(opened).getByRole("button", { name: "Noise reduction" }),
+      );
       const inside = within(
         screen.getByRole("dialog", { name: "Noise reduction" }),
       );

@@ -352,7 +352,10 @@ describe("SaveIndicator quiet while saved", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  PopoverOpen: { ...storyModule.PopoverOpen, play: undefined },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;
@@ -392,6 +395,7 @@ describe("SaveIndicator stories", () => {
   it("downloads and retries from the failed popover", async () => {
     const { PopoverOpen } = composed;
     await runStory(PopoverOpen);
+    await userEvent.click(screen.getByRole("button", { name: "Save failed" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAccessibleName("Save failed");
     await userEvent.click(

@@ -189,11 +189,24 @@ const render: Story["render"] = (args) => <Surface {...args} />;
 export const Find: Story = {
   render,
   args: { query: "room" },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("searchbox", { name: "Find" });
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await userEvent.keyboard("{Escape}");
+  },
 };
 
 export const FindReplace: Story = {
   render,
   args: { query: "room", replaceOpen: true, replaceText: "space" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Replace" }));
+    await canvas.findByRole("button", { name: "space" });
+    await userEvent.click(canvas.getByRole("button", { name: "Replace all" }));
+  },
 };
 
 export const FindReplaceAllOnly: Story = {
@@ -257,11 +270,17 @@ export const CutAllThenType: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /^Cut all/ }));
-    await waitFor(() =>
-      canvas.getByRole("button", { name: "Find in transcript" }),
-    );
+    await waitFor(() => {
+      if (
+        document.activeElement !==
+        canvas.getByRole("button", { name: "Find in transcript" })
+      ) {
+        throw new Error("Focus has not landed");
+      }
+    });
     await userEvent.click(canvas.getByRole("searchbox", { name: "Find" }));
     await userEvent.keyboard("room");
+    await userEvent.keyboard("{Escape}");
   },
 };
 
@@ -289,4 +308,10 @@ export const CutAllByKeyboard: Story = {
 export const NeedsAReplacement: Story = {
   render,
   args: { query: "room", replaceOpen: true, replaceText: "" },
+  play: async ({ canvasElement }) => {
+    await userEvent.type(
+      within(canvasElement).getByRole("textbox", { name: "Replace with" }),
+      "space",
+    );
+  },
 };

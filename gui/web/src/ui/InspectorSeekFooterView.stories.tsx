@@ -79,6 +79,18 @@ export const SkipUnavailable: Story = {
     onPreviewModeChange: fn(),
     suggestDisabledReason: splitPreviewReason,
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const current = canvas.getByRole("button", { name: "Current" });
+    current.focus();
+    for (const name of ["Suggested", "A/B"]) {
+      await userEvent.tab();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("[Space]");
+      await userEvent.click(canvas.getByRole("button", { name }));
+    }
+    await userEvent.click(current);
+  },
 };
 
 export const PlayUnavailable: Story = {

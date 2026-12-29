@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { CLEAR_FACTS, MEASURED_FACTS, OPEN_FACTS } from "./deliverFixture";
 import { type ReadinessRow, readinessRows } from "./deliverLogic";
@@ -80,6 +80,13 @@ export const RailItemsOpen: Story = {
           "The Deliver rail header: the h2 holds a toggle. It opens by itself while a row needs you; once the person toggles it, their choice wins for the session. Closed, its rows and Fix buttons are not rendered.",
       },
     },
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(
+        within(canvasElement).getByRole("heading", { level: 2 }),
+      ).getByRole("button"),
+    );
   },
 };
 

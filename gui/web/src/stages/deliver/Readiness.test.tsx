@@ -167,7 +167,10 @@ describe("Readiness as a section", () => {
 setProjectAnnotations(preview);
 
 const { AllClear, ItemsOpen, AfterExport, RailItemsOpen, RailAllClear } =
-  composeStories(stories);
+  composeStories({
+    ...stories,
+    RailItemsOpen: { ...stories.RailItemsOpen, play: undefined },
+  });
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {

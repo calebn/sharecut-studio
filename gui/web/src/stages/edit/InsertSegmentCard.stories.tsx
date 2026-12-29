@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   insertPreview,
   LIBRARY,
@@ -94,10 +94,15 @@ export const Open: Story = {
         dialogName: "Insert segment",
       }),
     );
-    await userEvent.click(
-      await card.findByRole("radio", { name: /Cold open/ }),
-    );
+    const first = await card.findByRole("radio", { name: /Cold open/ });
+    await waitFor(() => {
+      if (document.activeElement !== first) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await userEvent.click(first);
     await card.findByText("Adds 0:22 at 0:00.");
+    await userEvent.click(card.getByRole("button", { name: "Insert" }));
   },
 };
 
@@ -136,6 +141,7 @@ export const OwnLane: Story = {
     );
     await userEvent.click(await card.findByRole("radio", { name: /Warm bed/ }));
     await card.findByText("Adds 0:22 at 0:42 on a new track.");
+    await userEvent.click(card.getByRole("button", { name: "Insert" }));
   },
 };
 

@@ -1192,7 +1192,10 @@ const {
   StorageDifferentAudio,
   ReviewPickupInsert,
   ReviewPickupReplace,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  MenuOpen: { ...stories.MenuOpen, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {
@@ -1209,6 +1212,11 @@ async function runStory(story: object) {
 describe("EndedSessionCard stories", () => {
   it("checks the current track and remaps to another", async () => {
     const canvasElement = await runStory(MenuOpen);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Track for Ava Lindgren: Ava",
+      }),
+    );
     const menu = within(
       await within(canvasElement.ownerDocument.body).findByRole("menu"),
     );

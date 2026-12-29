@@ -598,7 +598,10 @@ describe("DeviceSheet", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  Phone: { ...storyModule.Phone, play: undefined },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -147,6 +147,12 @@ const edit =
 export const WithActionBar: Story = {
   render: edit("25rem"),
   args: { selection: { kind: "words", anchor: 12, head: 14 }, playing: 3 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Cut" });
+    canvas.getByRole("button", { name: "can (selected)" }).focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  },
 };
 
 export const CutsAndSuggestions: Story = {
@@ -161,6 +167,11 @@ export const CutsAndSuggestions: Story = {
       26: { lowConfidence: true },
       37: { lowConfidence: true },
     }),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /^Suggested cut: / }),
+    );
   },
 };
 
@@ -189,6 +200,21 @@ export const SelectionHandles: Story = {
 export const SelectionByKeyboard: Story = {
   render: edit("25rem"),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "can (selected)" }).focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
+    canvas.getByRole("button", { name: "small (selected)" }).focus();
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}");
+    canvas.getByRole("button", { name: "like (selected)" }).focus();
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowLeft}{/Shift}{/Alt}");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      if (canvasElement.querySelector(".sys-handle") !== null) {
+        throw new Error("Selection still shown");
+      }
+    });
+  },
 };
 
 export const PhoneSelectionHandles: Story = {
@@ -199,28 +225,46 @@ export const PhoneSelectionHandles: Story = {
 export const FixTextOpen: Story = {
   render: edit("25rem", { editing: { start: 12, end: 12 } }),
   args: { selection: { kind: "words", anchor: 12, head: 12 } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("textbox", { name: "Fix text" });
+    await userEvent.keyboard("tiny{Escape}");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Fix text" }),
+    );
+    await userEvent.keyboard("smaller{Enter}");
+  },
 };
 
 export const FixTextMultiWord: Story = {
   render: edit("25rem", { editing: { start: 12, end: 14 } }),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("textbox", { name: "Fix text, 3 words" });
+    await userEvent.keyboard("tiny studio{Enter}");
+  },
 };
 
 export const FixTextAcrossTurns: Story = {
   render: edit("25rem", { editing: { start: 18, end: 22 } }),
   args: { selection: { kind: "words", anchor: 18, head: 22 } },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("textbox", { name: "Fix text, 5 words" });
+    await userEvent.keyboard("{Escape}");
+  },
 };
 
 export const FixTextRefused: Story = {
   render: edit("25rem", { editing: { start: 12, end: 12 }, refuse: "stale" }),
   args: { selection: { kind: "words", anchor: 12, head: 12 } },
   play: async ({ canvasElement }) => {
-    const field = await within(canvasElement).findByRole("textbox", {
-      name: "Fix text",
-    });
-    await userEvent.clear(field);
-    await userEvent.type(field, "stale{Enter}");
-    await within(canvasElement).findByRole("alert");
+    const canvas = within(canvasElement);
+    canvas.getByRole("textbox", { name: "Fix text" });
+    await userEvent.keyboard("stale{Enter}");
+    await canvas.findByRole("alert");
+    await userEvent.keyboard(
+      "{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}fresh{Enter}",
+    );
   },
 };
 
@@ -270,4 +314,22 @@ function SpeakerChange({ args }: { args: ScriptPaneProps }) {
 
 export const SpeakerChangeByKeyboard: Story = {
   render: (args) => <SpeakerChange args={args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Thanks" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await userEvent.keyboard("{Enter}");
+    const picker = within(document.body);
+    await waitFor(async () => {
+      const anneke = await picker.findByRole("radio", { name: /^Anneke/ });
+      if (document.activeElement !== anneke) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => {
+      if (picker.queryByRole("dialog") !== null) throw new Error("Still open");
+    });
+  },
 };

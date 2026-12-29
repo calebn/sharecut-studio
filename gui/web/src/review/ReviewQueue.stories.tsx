@@ -167,6 +167,10 @@ export const LongListReviewStagePhone: ReviewStageStory = {
 export const FilteredComments: Story = {
   name: "Filtered",
   args: { filter: "comments" },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(view.getByRole("button", { name: /^Suggestions/ }));
+  },
 };
 
 export const Empty: Story = {

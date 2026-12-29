@@ -148,7 +148,14 @@ describe("InviteSheet S2 polish", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  Fresh: { ...storyModule.Fresh, play: undefined },
+  RecordRoomOpenRecord: {
+    ...storyModule.RecordRoomOpenRecord,
+    play: undefined,
+  },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;
@@ -163,6 +170,12 @@ async function runStory(Story: {
 describe("InviteSheet stories", () => {
   async function open(Story: Parameters<typeof runStory>[0]) {
     await runStory(Story);
+    // A story composed without its play starts closed.
+    if (!screen.queryByRole("dialog", { name: "Invite" })) {
+      await userEvent.click(
+        screen.getByRole("button", { name: "Open invite" }),
+      );
+    }
     return within(await screen.findByRole("dialog", { name: "Invite" }));
   }
 

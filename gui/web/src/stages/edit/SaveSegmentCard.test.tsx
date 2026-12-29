@@ -431,7 +431,10 @@ describe("SaveSegmentCard across the phone and desktop forms", () => {
 
 setProjectAnnotations(preview);
 
-const { Open, Refused, Phone } = composeStories(stories);
+const { Open, Refused, Phone } = composeStories({
+  ...stories,
+  Open: { ...stories.Open, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {

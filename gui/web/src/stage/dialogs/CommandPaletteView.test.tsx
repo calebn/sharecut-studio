@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
 import preview from "../../../.storybook/preview";
+import { openDialogViaLauncher } from "../../storybook/openDialog";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
 import { waitForDialogFocus } from "../../test/dialogFocus";
@@ -1041,7 +1042,12 @@ const {
   NoMatch,
   Phone,
   GesturesHome,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  Phone: { ...stories.Phone, play: undefined },
+  Recent: { ...stories.Recent, play: undefined },
+  Remap: { ...stories.Remap, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {
@@ -1142,6 +1148,11 @@ describe("CommandPaletteView stories", () => {
 
   it("shows Recent until Search has text", async () => {
     await runStory(Recent);
+    await openDialogViaLauncher(
+      document.body,
+      "Open commands and shortcuts",
+      "Commands and shortcuts",
+    );
 
     const dialog = document.querySelector<HTMLElement>(
       '[role="dialog"]',
@@ -1184,6 +1195,11 @@ describe("CommandPaletteView stories", () => {
 
   it("starts on Close on a phone and focuses Search on a click", async () => {
     await runStory(Phone);
+    await openDialogViaLauncher(
+      document.body,
+      "Open commands and shortcuts",
+      "Commands and shortcuts",
+    );
 
     const dialog = document.querySelector<HTMLElement>(
       '[role="dialog"]',

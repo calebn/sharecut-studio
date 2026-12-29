@@ -5,7 +5,10 @@ import { afterEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import * as stories from "./ActionBar.stories";
 
-const S = composeStories(stories);
+const S = composeStories({
+  ...stories,
+  RangeSplitNarrow: { ...stories.RangeSplitNarrow, play: undefined },
+});
 
 async function show(story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;

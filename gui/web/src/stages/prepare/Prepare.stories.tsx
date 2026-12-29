@@ -200,6 +200,12 @@ export const NeedsSpeakerNames: Story = {
     ],
   },
   render: live,
+  play: async ({ canvasElement }) => {
+    const firstName =
+      within(canvasElement).getAllByLabelText(/^Speaker name/)[0];
+    if (!firstName) throw new Error("Expected speaker name input");
+    await userEvent.type(firstName, "Maya");
+  },
 };
 
 export const NeedsModel: Story = {
@@ -275,6 +281,11 @@ export const NewAudioRowSkipped: Story = {
   render: live,
   play: async ({ canvasElement }) => {
     await openReady(canvasElement);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Include, Line up tracks",
+      }),
+    );
   },
 };
 

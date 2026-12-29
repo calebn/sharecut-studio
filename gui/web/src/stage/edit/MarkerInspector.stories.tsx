@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
   type InspectorSection,
@@ -107,7 +107,16 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Chapter: Story = {};
+export const Chapter: Story = {
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole("textbox", {
+      name: "Title",
+    });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Interview");
+    await userEvent.keyboard("{Escape}");
+  },
+};
 
 export const ChapterPhone: Story = {
   render: () => chapterCard(true),

@@ -270,4 +270,9 @@ export const UnavailableFormat: Story = {
     settings: { ...SETTINGS, formats: ["opus", "mp3"] },
     options: HOST_OPTIONS,
   },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "OPUS · unavailable" }),
+    );
+  },
 };

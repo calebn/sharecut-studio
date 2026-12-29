@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
+import { useDawStore } from "../../state/dawStore";
 import {
   portaledOverlayParameters,
   studioViewports,
@@ -98,6 +99,16 @@ export const Loading: Story = {
 export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "prepare", project: null } } },
+  play: async ({ canvasElement }) => {
+    const host = canvasElement.querySelector<HTMLElement>(
+      "[data-stage-host='prepare']",
+    );
+    await userEvent.click(
+      await within(host as HTMLElement).findByRole("button", {
+        name: "Try again",
+      }),
+    );
+  },
 };
 
 export const Phone: Story = {
@@ -112,4 +123,14 @@ export const PhoneEmpty: Story = {
 export const GuestEditor: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "editor", state: { stage: "prepare" } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("This link can't open that");
+    await userEvent.click(canvas.getByRole("button", { name: /^Go to Edit/ }));
+    await waitFor(() => {
+      if (useDawStore.getState().stage !== "edit") {
+        throw new Error("Still on Prepare");
+      }
+    });
+  },
 };

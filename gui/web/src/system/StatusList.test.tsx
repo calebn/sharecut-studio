@@ -328,7 +328,10 @@ describe("StatusList as a roving nav", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  Rail: { ...storyModule.Rail, play: undefined },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;

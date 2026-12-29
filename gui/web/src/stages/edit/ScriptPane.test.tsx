@@ -20,7 +20,20 @@ const {
   FixTextAcrossTurns,
   FixTextRefused,
   SpeakerChangeByKeyboard,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  CutsAndSuggestions: { ...stories.CutsAndSuggestions, play: undefined },
+  FixTextAcrossTurns: { ...stories.FixTextAcrossTurns, play: undefined },
+  FixTextMultiWord: { ...stories.FixTextMultiWord, play: undefined },
+  FixTextOpen: { ...stories.FixTextOpen, play: undefined },
+  FixTextRefused: { ...stories.FixTextRefused, play: undefined },
+  SelectionByKeyboard: { ...stories.SelectionByKeyboard, play: undefined },
+  SpeakerChangeByKeyboard: {
+    ...stories.SpeakerChangeByKeyboard,
+    play: undefined,
+  },
+  WithActionBar: { ...stories.WithActionBar, play: undefined },
+});
 
 async function play(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;

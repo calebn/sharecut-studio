@@ -1584,7 +1584,12 @@ async function show(story: {
   return canvasElement;
 }
 
-const barStories = composeStories(stories);
+const barStories = composeStories({
+  ...stories,
+  RangeSplit: { ...stories.RangeSplit, play: undefined },
+  RangeSplitNarrow: { ...stories.RangeSplitNarrow, play: undefined },
+  RangeWithGap: { ...stories.RangeWithGap, play: undefined },
+});
 
 describe("ActionBar over resolved selections", () => {
   const barNames = () =>

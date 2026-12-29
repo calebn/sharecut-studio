@@ -175,7 +175,15 @@ export const FilteredNone: Story = {
   args: ready(wordRows(12)),
   render: live,
   play: async ({ canvasElement }) => {
-    await userEvent.type(searchbox(within(canvasElement)), "zor");
+    const canvas = within(canvasElement);
+    await userEvent.type(searchbox(canvas), "zor");
+    await waitFor(() => {
+      const status = canvas.getByRole("status");
+      if (!status.textContent?.includes("No words match “zor”.")) {
+        throw new Error("Still filtering");
+      }
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Clear search" }));
   },
 };
 

@@ -142,6 +142,16 @@ export const Loading: Story = {
 export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "deliver", project: null } } },
+  play: async ({ canvasElement }) => {
+    const host = canvasElement.querySelector<HTMLElement>(
+      "[data-stage-host='deliver']",
+    );
+    await userEvent.click(
+      await within(host as HTMLElement).findByRole("button", {
+        name: "Try again",
+      }),
+    );
+  },
 };
 
 export const Phone: Story = {

@@ -178,7 +178,19 @@ export const UnsureWordsPhone: Story = {
 };
 
 const composingPlay: Story["play"] = async ({ canvasElement }) => {
-  await within(canvasElement).findByRole("textbox", { name: "Comment" });
+  const canvas = within(canvasElement);
+  const field = await canvas.findByRole("textbox", { name: "Comment" });
+  await waitFor(() => {
+    if (document.activeElement !== field) {
+      throw new Error("Comment field not focused");
+    }
+  });
+  await userEvent.type(field, "Trim this{Escape}");
+  await waitFor(() => {
+    if (canvas.queryByRole("textbox", { name: "Comment" }) !== null) {
+      throw new Error("Composer still open");
+    }
+  });
 };
 
 const composing = running({ ...composerAt({ startSec: 40.2, endSec: null }) });
@@ -223,7 +235,14 @@ export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "review", project: null } } },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("button", { name: "Try again" });
+    const host = canvasElement.querySelector<HTMLElement>(
+      "[data-stage-host='review']",
+    );
+    await userEvent.click(
+      await within(host as HTMLElement).findByRole("button", {
+        name: "Try again",
+      }),
+    );
   },
 };
 
@@ -440,8 +459,8 @@ export const GuestRegionFailure: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("heading", {
-      name: "The transcript didn't load",
-    });
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "The transcript didn't load" });
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
   },
 };

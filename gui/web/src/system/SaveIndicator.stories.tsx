@@ -96,5 +96,12 @@ export const PopoverOpen: Story = {
   },
   play: async ({ canvasElement }) => {
     await userEvent.click(light(canvasElement));
+    const dialog = within(document.body).getByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Retry" }),
+    );
   },
 };

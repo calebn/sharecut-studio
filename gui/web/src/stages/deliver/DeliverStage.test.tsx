@@ -5904,7 +5904,14 @@ describe("chapter guards", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  ExportedWithUnconfirmedSettings: {
+    ...storyModule.ExportedWithUnconfirmedSettings,
+    play: undefined,
+  },
+  Ready: { ...storyModule.Ready, play: undefined },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;

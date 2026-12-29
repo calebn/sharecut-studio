@@ -90,11 +90,14 @@ export const Default: Story = {};
 
 export const MenuOpen: Story = {
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Track for Ava Lindgren: Ava",
-      }),
+      canvas.getByRole("button", { name: "Track for Ava Lindgren: Ava" }),
     );
+    const menu = within(
+      await within(canvasElement.ownerDocument.body).findByRole("menu"),
+    );
+    await userEvent.click(menu.getByRole("menuitemradio", { name: "Host" }));
   },
 };
 
@@ -105,9 +108,13 @@ export const Renamed: Story = {
 export const Renaming: Story = {
   args: { session: { ...session, name: "Cold open" } },
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Rename session" }),
+      canvas.getByRole("button", { name: "Rename session" }),
     );
+    const field = canvas.getByRole("textbox", { name: "Session name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Interview{Enter}");
   },
 };
 

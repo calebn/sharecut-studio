@@ -305,6 +305,10 @@ export const AddingChapter: Story = {
       window={{ start: 0, pxPerSecond: 6 }}
     />
   ),
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("textbox", { name: "Chapter name" });
+    await userEvent.keyboard("Q and A{Enter}");
+  },
 };
 
 export const DoubleClickToAdd: Story = {

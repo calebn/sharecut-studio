@@ -97,6 +97,9 @@ export const HearMenu: Story = {
     await within(document.body).findByRole("menuitemradio", {
       name: "Full mix",
     });
+    await userEvent.click(
+      within(document.body).getByRole("menuitemradio", { name: "Original" }),
+    );
   },
 };
 export const Loading: Story = { args: { state: "loading" } };
@@ -207,9 +210,9 @@ export const Expanded: Story = {
 export const TimeInputOpen: Story = {
   args: { onExpand: undefined, onSeekTo: fn() },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /Go to time/ }),
-    );
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Go to time/ }));
+    await userEvent.keyboard("12m4s{Enter}");
   },
 };
 

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   viewportStoryParameters,
@@ -118,9 +118,11 @@ function Pushed(args: React.ComponentProps<typeof Sheet>) {
 export const PushedStep: Story = {
   render: (args) => <Pushed {...args} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Noise reduction" }),
+      canvas.getByRole("button", { name: "Noise reduction" }),
     );
+    await userEvent.click(canvas.getByRole("button", { name: "Back" }));
   },
 };
 
@@ -156,6 +158,15 @@ function PushedOverlay({
   );
 }
 
+/** The bottom sheet's overlay hook can take focus back to Close a frame after a title change, so a check made at once misses it. */
+function nextFrames(count: number) {
+  return new Promise<void>((resolve) => {
+    const step = (left: number) =>
+      requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
+    step(count);
+  });
+}
+
 function pushedOverlayStory(form: "centered" | "bottom"): Story {
   return {
     parameters: isolatedStoryParameters,
@@ -166,9 +177,26 @@ function pushedOverlayStory(form: "centered" | "bottom"): Story {
         launcherName: "Open sheet",
         dialogName: "Clip",
       });
+      const inside = within(dialog);
       await userEvent.click(
-        within(dialog).getByRole("button", { name: "Noise reduction" }),
+        inside.getByRole("button", { name: "Noise reduction" }),
       );
+      // The body is replaced, so focus goes to the step's first control: Back.
+      await waitFor(() => {
+        const back = inside.getByRole("button", { name: "Back" });
+        if (document.activeElement !== back) {
+          throw new Error("Back not focused");
+        }
+      });
+      await nextFrames(2);
+      await userEvent.click(inside.getByRole("button", { name: "Back" }));
+      await waitFor(() => {
+        const opener = inside.getByRole("button", { name: "Lower gain" });
+        if (document.activeElement !== opener) {
+          throw new Error("Focus has not returned");
+        }
+      });
+      await nextFrames(2);
     },
   };
 }

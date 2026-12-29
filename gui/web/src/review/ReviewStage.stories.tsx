@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fireEvent, fn, userEvent } from "storybook/test";
+import { fireEvent, fn, userEvent, within } from "storybook/test";
 import { reviewContent } from "../storybook/reviewContent";
 import {
   EXTRA_KIND_ITEMS,
@@ -118,7 +118,12 @@ export const RefineCheck: Story = {
 export const CutAnywayPrompt: Story = {
   args: { initialItems: QUEUE_ITEMS },
   play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
     await press(canvasElement, "{Enter}");
+    await userEvent.click(
+      await view.findByRole("button", { name: "Cut anyway" }),
+    );
+    await view.findByRole("button", { name: "Undo" });
   }),
 };
 
@@ -148,6 +153,12 @@ const pickup = (id: string) => PICKUP_ITEMS.filter((item) => item.id === id);
 
 export const PickupInsert: Story = {
   args: { initialItems: pickup("pk1"), initialSelectedId: "pk1" },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const card = within(await view.findByRole("article"));
+    await userEvent.click(card.getByRole("button", { name: "Insert" }));
+    await view.findByText("Added Session 2");
+  }),
 };
 
 export const PickupReplace: Story = {
@@ -160,6 +171,10 @@ export const PickupTakeSwitcher: Story = {
     initialSelectedId: "pk2",
     onSelectTake: fn(),
   },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const card = within(await within(canvasElement).findByRole("article"));
+    await userEvent.click(card.getByRole("button", { name: "Previous take" }));
+  }),
 };
 
 export const PickupTakeSwitcherPhone: Story = {
@@ -169,10 +184,21 @@ export const PickupTakeSwitcherPhone: Story = {
     initialSelectedId: "pk2",
   },
   parameters: isolatedStoryParameters,
+  play: playInCanvas(async ({ canvasElement }) => {
+    const card = within(await within(canvasElement).findByRole("article"));
+    await userEvent.click(card.getByRole("button", { name: "Previous take" }));
+  }),
 };
 
 export const PickupNeedsConfirmation: Story = {
   args: { initialItems: pickup("pk3"), initialSelectedId: "pk3" },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await view.findByText(
+      "This also removes speech from Rosa. Replace anyway?",
+    );
+    await userEvent.click(view.getByRole("button", { name: "Replace anyway" }));
+  }),
 };
 
 export const PickupPhone: Story = {

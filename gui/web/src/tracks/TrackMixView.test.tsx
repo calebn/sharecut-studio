@@ -16,7 +16,11 @@ const {
   ManyTracks,
   Empty,
   Loading,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  Phone360: { ...stories.Phone360, play: undefined },
+  ReadOnly: { ...stories.ReadOnly, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {

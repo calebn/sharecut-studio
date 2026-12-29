@@ -218,6 +218,11 @@ export const Hover: Story = {
 export const Selected: Story = {
   args: { selected: true },
   render: Idle.render,
+  play: async () => {
+    await userEvent.tab();
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    await userEvent.keyboard("{ArrowRight}");
+  },
 };
 
 /** In a lane too low for sound, as the overlays have: a bar with a name and two trim edges. */

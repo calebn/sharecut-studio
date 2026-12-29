@@ -182,4 +182,15 @@ export const Rail: Story = {
       },
     },
   },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole("navigation", {
+      name: "Deliver outputs",
+    });
+    within(nav)
+      .getByRole("button", { name: /^Episode file\s*,\s+Exported 2 h ago$/ })
+      .focus();
+    await userEvent.keyboard("{End}");
+    await userEvent.keyboard("{ArrowUp}");
+    await userEvent.keyboard("{Enter}");
+  },
 };

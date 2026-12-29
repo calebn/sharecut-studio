@@ -503,7 +503,14 @@ export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "record", project: null } } },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("button", { name: "Try again" });
+    const host = canvasElement.querySelector<HTMLElement>(
+      "[data-stage-host='record']",
+    );
+    await userEvent.click(
+      await within(host as HTMLElement).findByRole("button", {
+        name: "Try again",
+      }),
+    );
   },
 };
 

@@ -66,18 +66,51 @@ const meta: Meta<typeof ClipsRow> = {
 export default meta;
 type Story = StoryObj<typeof ClipsRow>;
 
-export const Suggested: Story = {};
+export const Suggested: Story = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getAllByRole("button", { name: /^Use clip / })[0] as HTMLElement,
+    );
+    await userEvent.click(
+      view.getByRole("button", { name: "More for The boat was still there" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Remove" }),
+    );
+  },
+};
 
 export const Trimming: Story = {
   args: { trimming: "k1" },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("spinbutton", {
+        name: "Out of Nobody asked the river",
+      }),
+    );
+    await userEvent.keyboard("{Control>}a{/Control}650{Enter}");
+  },
 };
 
 export const TrimmingWithWords: Story = {
   args: { trimming: "k1", words: WORDS, peaks: PEAKS },
+  play: async ({ canvasElement }) => {
+    within(canvasElement)
+      .getByRole("slider", { name: "In handle of Nobody asked the river" })
+      .focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  },
 };
 
 export const TrimmingNoWords: Story = {
   args: { trimming: "k1", peaks: PEAKS },
+  play: async ({ canvasElement }) => {
+    within(canvasElement)
+      .getByRole("slider", { name: "Out handle of Nobody asked the river" })
+      .focus();
+    await userEvent.keyboard("{ArrowLeft}");
+  },
 };
 
 export const TrimmingNoData: Story = {

@@ -861,7 +861,10 @@ describe("Composer", () => {
 
 setProjectAnnotations(preview);
 
-const { Anchored, HeldEnterAfterName } = composeStories(stories);
+const { Anchored, HeldEnterAfterName } = composeStories({
+  ...stories,
+  HeldEnterAfterName: { ...stories.HeldEnterAfterName, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {

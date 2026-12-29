@@ -462,7 +462,10 @@ describe("StatusRow row control", () => {
 });
 
 setProjectAnnotations(preview);
-const composed = composeStories(storyModule);
+const composed = composeStories({
+  ...storyModule,
+  Expandable: { ...storyModule.Expandable, play: undefined },
+});
 
 async function runStory(Story: {
   run: (options: { canvasElement: HTMLElement }) => Promise<void>;
@@ -488,6 +491,7 @@ describe("StatusRow stories", () => {
     const canvas = within(await runStory(composed.Expandable));
     const toggle = () =>
       canvas.getByRole("button", { name: /Uploading takes/ });
+    await userEvent.click(toggle());
     expect(canvas.getByText("Rosa")).toBeVisible();
     await userEvent.click(toggle());
     expect(canvas.queryByText("Rosa")).toBeNull();

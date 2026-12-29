@@ -128,8 +128,13 @@ export const Expandable: Story = {
   },
   render: (args) => <ExpandableDemo {...args} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /Uploading takes/ }),
+      canvas.getByRole("button", { name: /Uploading takes/ }),
+    );
+    await canvas.findByText("Rosa");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Uploading takes/ }),
     );
   },
 };
