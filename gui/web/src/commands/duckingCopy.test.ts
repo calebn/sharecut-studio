@@ -20,7 +20,10 @@ import {
   duckingTrackCount,
 } from "./duckingCopy";
 
-const row = (changed: boolean, replacedEarlierDips = 0) => ({
+const row = (
+  changed: boolean,
+  replacedEarlierDips = 0,
+): DuckingPlan["tracks"][number] => ({
   trackId: `t${changed}${replacedEarlierDips}`,
   changed,
   replacedEarlierDips,
@@ -70,6 +73,14 @@ describe("copy", () => {
       "Music now lowers under speech on 2 music tracks. Hear it once the mix refreshes, in play or export.",
     );
     expect(line).not.toMatch(/render/i);
+  });
+
+  it("says the music no longer lowers when the plan only takes the dips out", () => {
+    const gone = plan(-18, { ...row(true), removesDips: true }, row(false));
+    expect(duckingKind(gone)).toBe("stale");
+    expect(duckingAppliedLine(gone)).toBe(
+      "No speech plays now, so 1 music track is back at its own level. Hear it once the mix refreshes, in play or export.",
+    );
   });
 
   it("says user points are lowered during speech and never raised, not that they stay", () => {

@@ -15,12 +15,18 @@ export type DuckingKind = "ready" | "stale" | "current";
 export function duckingKind(plan: DuckingPlan): DuckingKind {
   const changed = plan.tracks.filter((t) => t.changed);
   if (changed.length === 0) return "current";
-  return changed.some((t) => t.replacedEarlierDips > 0) ? "stale" : "ready";
+  return changed.some((t) => t.replacedEarlierDips > 0 || t.removesDips)
+    ? "stale"
+    : "ready";
 }
 
 export function duckingTrackCount(plan: DuckingPlan): number {
   return plan.tracks.filter((t) => t.changed).length;
 }
+
+/** Whether the plan only takes earlier dips out, because nobody is heard speaking. */
+const onlyRemoves = (plan: DuckingPlan) =>
+  plan.tracks.every((t) => !t.changed || t.removesDips);
 
 const tracksOf = (count: number) =>
   count === 1 ? "1 music track" : `${count} music tracks`;
@@ -31,7 +37,7 @@ const dbOf = (depthDb: number) =>
 export const DUCKING_NO_MUSIC =
   "There is no music to lower: none is added, or every music track is muted or silent. Add or unmute one.";
 export const DUCKING_NO_SPEECH =
-  "There is no transcribed speech to lower music under yet. Transcribe the episode first.";
+  "There is no transcribed speech to lower music under. Transcribe the episode, or unmute a speaker.";
 export const DUCKING_CURRENT = "Music already follows the speech.";
 export const DUCKING_STALE = "Ducking may be out of date. Duck again.";
 export const DUCKING_CHECKING = "Checking your music tracks...";
@@ -48,6 +54,8 @@ export function duckingReadyLine(plan: DuckingPlan): string {
 
 /** The toast after dips were saved. Stems are not re-rendered by this edit. */
 export function duckingAppliedLine(plan: DuckingPlan): string {
+  if (onlyRemoves(plan))
+    return `No speech plays now, so ${tracksOf(duckingTrackCount(plan))} ${duckingTrackCount(plan) === 1 ? "is back at its" : "are back at their"} own level. Hear it once the mix refreshes, in play or export.`;
   return `Music now lowers under speech on ${tracksOf(duckingTrackCount(plan))}. Hear it once the mix refreshes, in play or export.`;
 }
 
