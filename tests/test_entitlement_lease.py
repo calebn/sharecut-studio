@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import sys
 from types import ModuleType
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from podcast_mcp.util.entitlement_lease import (
     MAX_LEASE_CHARS,
@@ -31,7 +33,11 @@ def _token(protected: str, payload: str) -> str:
 
 @pytest.mark.parametrize("vector", VECTORS.cases, ids=lambda v: v.name)
 def test_vector(vector) -> None:
-    assert _state(vector.token, vector.now) == vector.state
+    lease = check_lease(vector.token, KEYS, now=vector.now)
+
+    assert lease.state == vector.state
+    workspaces = lease.claims.workspaces if isinstance(lease, CurrentLease) else ()
+    assert tuple(w.access for w in workspaces) == vector.access
 
 
 def test_committed_vectors_match_the_generator() -> None:
@@ -49,6 +55,13 @@ def test_generator_writes_then_reports_a_stale_file(tmp_path, monkeypatch) -> No
 
 def test_published_public_points_are_the_pinned_test_key() -> None:
     assert VECTORS.public_points == {gen.PINNED_KID: gen.b64(KEYS[gen.PINNED_KID])}
+
+
+def test_high_s_vector_really_is_high_s() -> None:
+    signature = next(v.signature for v in VECTORS.cases if v.name == "high-S signature")
+    s = int.from_bytes(base64.urlsafe_b64decode(signature + "==")[32:])
+
+    assert s > ec.SECP256R1.group_order // 2
 
 
 def test_current_lease_carries_typed_claims() -> None:
@@ -135,9 +148,39 @@ def test_non_canonical_signature_spelling_is_invalid() -> None:
     )
 
 
-def test_a_pinned_key_that_is_not_a_point_is_a_configuration_error() -> None:
-    with pytest.raises(ValueError):
-        check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: b"\x04" * 65}, now=gen.IAT)
+@pytest.mark.parametrize("signer", ["first", "second"])
+def test_either_pinned_key_verifies_its_own_lease(signer: str) -> None:
+    kid, seed = {
+        "first": (gen.PINNED_KID, gen.PINNED_SEED),
+        "second": (gen.OTHER_KID, gen.OTHER_SEED),
+    }[signer]
+    keys = KEYS | {gen.OTHER_KID: gen.public_point(gen.OTHER_SEED)}
+    protected, payload = gen.encode_json(gen.header(kid=kid)), gen.encode_json(gen.claims())
+    token = f"{protected}.{payload}.{gen.sign(f'{protected}.{payload}', seed)}"
+
+    assert check_lease(token, keys, now=gen.IAT).state == LeaseState.VALID
+
+
+def _compressed(point: bytes) -> bytes:
+    return bytes([2 + (point[-1] & 1)]) + point[1:33]
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        b"",
+        b"junk",
+        b"\x04" * 65,
+        _compressed(KEYS[gen.PINNED_KID]),
+        KEYS[gen.PINNED_KID] + b"\x00",
+        gen.b64(KEYS[gen.PINNED_KID]),
+    ],
+    ids=["empty", "junk", "off curve", "compressed", "too long", "text"],
+)
+def test_a_pinned_key_that_is_not_an_uncompressed_point_is_not_usable(point) -> None:
+    lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: point}, now=gen.IAT)
+
+    assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
 
 
 def test_without_cryptography_a_lease_reports_no_verifier(monkeypatch) -> None:

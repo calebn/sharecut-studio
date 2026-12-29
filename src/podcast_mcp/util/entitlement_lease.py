@@ -1,8 +1,10 @@
 """Verify the ShareCut account service's entitlement lease, offline.
 
-A lease is a compact JWS (RFC 7515) signed with ES256. Its header is exactly ``alg``, ``typ``
-and ``kid``; the caller supplies the public keys it pins, by ``kid``, as 65-byte uncompressed
-P-256 points. A lease is a label that tells an offline host what to show. It is never a
+A lease is a compact JWS (RFC 7515) signed with ES256. Its header is UTF-8 JSON with exactly
+``alg``, ``typ`` and ``kid``; the caller supplies the public keys it pins, by ``kid``, as 65-byte
+uncompressed P-256 points. So that an older build keeps working as the service grows, unknown
+claims and workspace members are ignored, and a workspace whose ``access`` or ``ceiling`` this
+build does not know reads as no access. A lease is a label that tells an offline host what to show. It is never a
 credential: hosted services ask the account service on every request.
 
 ``cryptography`` is not available on iOS, so it is imported only when a lease is verified, and
@@ -18,13 +20,23 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 LEASE_ALG = "ES256"
 LEASE_TYP = "sharecut-lease+jwt"
 MAX_LEASE_CHARS = 16 * 1024
+MAX_LIFETIME_SECONDS = 30 * 86_400
+"""Longest ``exp - iat``."""
+MAX_GRACE_SECONDS = 14 * 86_400
+"""Longest ``grace_until - exp``."""
+_EPOCH_SECONDS_LIMIT = 10**10
+"""Year 2286. A time at or past it is not in seconds."""
+_ACCESS = frozenset({"read_write", "read_only", "none"})
+_CEILINGS = frozenset({"hybrid", "vault"})
 _HEADER_KEYS = frozenset({"alg", "typ", "kid"})
 _SIGNATURE_BYTES = 64
+_POINT_BYTES = 65
+_UNCOMPRESSED = 4
 
 
 class LeaseState(StrEnum):
@@ -38,53 +50,72 @@ class LeaseState(StrEnum):
 
 
 class _Claim(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=True)
 
 
-WorkspaceId = Annotated[str, Field(pattern=r"^ws_[A-Za-z0-9]{26}$")]
-# Not a closed set: a plan the service adds must not invalidate the lease on an older build.
-PlanName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+WorkspaceId = Annotated[str, Field(pattern=r"^ws_[a-z2-7]{26}$")]
+# Not a closed set: a new plan or reason must not invalidate the lease on an older build.
+Label = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 
 
 class ReadWriteWorkspace(_Claim):
     id: WorkspaceId
     access: Literal["read_write"]
-    plan: PlanName
+    plan: Label
     ceiling: Literal["hybrid", "vault"]
 
 
 class ReadOnlyWorkspace(_Claim):
     id: WorkspaceId
     access: Literal["read_only"]
-    plan: PlanName
-    why: Literal["lapsed", "closing"]
+    plan: Label
+    why: Label
 
 
 class NoAccessWorkspace(_Claim):
     id: WorkspaceId
     access: Literal["none"]
-    why: Literal["no_plan", "email_unverified", "purging"]
+    why: Label
+
+
+def _readable(workspace: object) -> object:
+    """Read a workspace with an ``access`` or ``ceiling`` newer than this build as no access."""
+    if not isinstance(workspace, dict):
+        return workspace
+    access, ceiling = workspace.get("access"), workspace.get("ceiling")
+    unknown = isinstance(access, str) and (
+        access not in _ACCESS
+        or (access == "read_write" and isinstance(ceiling, str) and ceiling not in _CEILINGS)
+    )
+    if not unknown:
+        return workspace
+    return {"id": workspace.get("id"), "access": "none", "why": "unsupported"}
 
 
 WorkspaceClaim = Annotated[
     ReadWriteWorkspace | ReadOnlyWorkspace | NoAccessWorkspace,
     Field(discriminator="access"),
+    BeforeValidator(_readable),
 ]
 
 
 class LeaseClaims(_Claim):
     """Times are Unix seconds. ``exp`` and ``grace_until`` are the first second past each."""
 
-    sub: Annotated[str, Field(pattern=r"^acct_[A-Za-z0-9]{26}$")]
+    sub: Annotated[str, Field(pattern=r"^acct_[a-z2-7]{26}$")]
     iat: Annotated[int, Field(ge=0)]
     exp: int
-    grace_until: int
+    grace_until: Annotated[int, Field(lt=_EPOCH_SECONDS_LIMIT)]
     workspaces: tuple[WorkspaceClaim, ...]
 
     @model_validator(mode="after")
     def _consistent(self) -> LeaseClaims:
         if not self.iat <= self.exp <= self.grace_until:
             raise ValueError("lease times must satisfy iat <= exp <= grace_until")
+        if self.exp - self.iat > MAX_LIFETIME_SECONDS:
+            raise ValueError("lease lives too long")
+        if self.grace_until - self.exp > MAX_GRACE_SECONDS:
+            raise ValueError("lease grace is too long")
         if len({workspace.id for workspace in self.workspaces}) != len(self.workspaces):
             raise ValueError("lease names a workspace twice")
         return self
@@ -130,7 +161,8 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _json_object(raw: bytes) -> dict[str, object]:
-    value = json.loads(raw, object_pairs_hook=_unique_keys)
+    # Decoded here because json.loads would also guess UTF-16, UTF-32 or a BOM from bytes.
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
     if not isinstance(value, dict):
         raise ValueError("not a JSON object")
     return value
@@ -152,8 +184,8 @@ def _header_kid(segment: str) -> str:
 def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: float) -> LeaseCheck:
     """Say what *token* is worth at *now* against the pinned *public_keys*.
 
-    Never raises for a bad token. A pinned key that is not a P-256 point is a configuration
-    error and raises ``ValueError``.
+    Never raises for a bad token or a bad pinned key. A pinned key that is not an uncompressed
+    P-256 point is not usable, so its ``kid`` reads as unknown.
     """
     if not token:
         return UnusableLease(LeaseState.ABSENT)
@@ -175,10 +207,14 @@ def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: flo
     except (ValueError, RecursionError):
         return invalid
 
+    unknown_key = UnusableLease(LeaseState.UNKNOWN_KEY)
     point = public_keys.get(kid)
-    if point is None:
-        return UnusableLease(LeaseState.UNKNOWN_KEY)
-    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    if point is None or len(point) != _POINT_BYTES or point[0] != _UNCOMPRESSED:
+        return unknown_key
+    try:
+        key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    except ValueError:
+        return unknown_key
 
     if len(signature) != _SIGNATURE_BYTES:
         return invalid
