@@ -84,6 +84,7 @@ class KitApplyReport(BaseModel):
         return data
 
 
+# One InsertSegment per entry, no compound command: docs/segments.md#decisions
 def submit_kit_apply(
     project_path: str | Path,
     kit_id: str,
@@ -153,7 +154,6 @@ def submit_kit_apply(
             entries=previews,
             plan_token=plan_token,
         )
-    # One InsertSegment per entry, no compound command: docs/segments.md#decisions
     applied: list[dict[str, Any]] = []
     for position, item in enumerate(resolved, start=1):
         try:
