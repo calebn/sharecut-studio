@@ -29,7 +29,6 @@ import {
   roomCreatedAt,
   SHARE_DEFAULTS,
   type ShareChoices,
-  type ShareCopiedKey,
   type ShareCopyKind,
   type ShareCreateOptions,
   type ShareCreateRecovery,
@@ -95,11 +94,9 @@ import {
   visitLines,
   visitReporter,
 } from "./shareVisit";
+import { useShareCopyState } from "./useShareCopyState";
 import { useTunnelStatus } from "./useTunnelStatus";
 import { useVideoBudgetNotice } from "./useVideoBudgetNotice";
-
-const COPIED_MS = 2000;
-const BLOCKED_MS = 30_000;
 
 /**
  * The host's review links and record rooms, outside any stage so a result
@@ -124,8 +121,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [linkWarning, setLinkWarning] = useState<ShareLinkWarning | null>(null);
-  const [copiedKey, setCopiedKey] = useState<ShareCopiedKey | null>(null);
-  const [blockedKey, setBlockedKey] = useState<ShareCopiedKey | null>(null);
   const [recovery, setRecovery] = useState<ShareCreateRecovery>({
     kind: "idle",
   });
@@ -140,54 +135,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const busyOwner = useRef<Owner | null>(null);
   const staleRequest = useRef<CreateRequest | null>(null);
   const endFocus = useRef<EndFocus | null>(null);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentRows = useStableCallback(() => rows);
   const readHostRoom = useHostRoomReader();
   const seen = useRef({ projectPath, projectEpoch, onDeliver });
-
-  const clearCopiedTimer = useCallback(() => {
-    if (copiedTimer.current) {
-      clearTimeout(copiedTimer.current);
-      copiedTimer.current = null;
-    }
-  }, []);
-
-  const blockedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const blockedLabel = useRef("Link");
-
-  const clearBlocked = useCallback(() => {
-    if (blockedTimer.current) {
-      clearTimeout(blockedTimer.current);
-      blockedTimer.current = null;
-    }
-    setBlockedKey(null);
-  }, []);
-
-  const copyTurn = useRef(0);
-  const latestCopyStart = useRef(0);
-
-  const beginCopy = useCallback(() => {
-    copyTurn.current += 1;
-    latestCopyStart.current = copyTurn.current;
-    return copyTurn.current;
-  }, []);
-
-  const markCopied = useCallback(
-    (key: ShareCopiedKey) => {
-      copyTurn.current += 1;
-      clearCopiedTimer();
-      clearBlocked();
-      setCopiedKey(key);
-      copiedTimer.current = setTimeout(() => setCopiedKey(null), COPIED_MS);
-    },
-    [clearBlocked, clearCopiedTimer],
-  );
-
-  const refuseCopy = useCallback((turn: number) => {
-    if (turn !== copyTurn.current) return false;
-    setCopiedKey(null);
-    return true;
-  }, []);
 
   const announce = useCallback(
     (message: string) => {
@@ -198,22 +148,21 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     [announceStatus],
   );
 
-  const markBlocked = useCallback(
-    (key: ShareCopiedKey, label: string, message: string) => {
-      clearBlocked();
-      blockedLabel.current = label;
-      setBlockedKey(key);
-      announce(message);
-      blockedTimer.current = setTimeout(() => {
-        blockedTimer.current = null;
-        setBlockedKey(null);
-        setStatus((now) => (now === message ? null : now));
-        if (useDawStore.getState().statusAnnouncement === message)
-          announceStatus("");
-      }, BLOCKED_MS);
-    },
-    [announce, announceStatus, clearBlocked],
-  );
+  const {
+    copiedKey,
+    blockedKey,
+    blockedLabel,
+    latestCopyStart,
+    clearCopiedTimer,
+    clearBlocked,
+    resetCopyState,
+    beginCopy,
+    markCopied,
+    refuseCopy,
+    isCurrentTurn,
+    clearTurnCopied,
+    markBlocked,
+  } = useShareCopyState({ announce, announceStatus, setStatus });
 
   const scopeNow = useCallback((): Scope => {
     const s = useDawStore.getState();
@@ -245,12 +194,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const deliveryCallbacks = useCallback(
     (): LinkDeliveryCallbacks => ({
       isCurrent,
-      isCurrentTurn: (turn) => turn === copyTurn.current,
-      clearTurnCopied: (turn) => {
-        if (turn !== copyTurn.current) return;
-        clearCopiedTimer();
-        setCopiedKey(null);
-      },
+      isCurrentTurn,
+      clearTurnCopied,
       markCopied,
       markBlocked,
       refuseCopy,
@@ -260,9 +205,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     }),
     [
       announce,
-      clearCopiedTimer,
+      clearTurnCopied,
       currentRows,
       isCurrent,
+      isCurrentTurn,
       markBlocked,
       markCopied,
       refuseCopy,
@@ -387,15 +333,13 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       busyOwner.current = null;
     endFocus.current = null;
     staleRequest.current = null;
-    clearCopiedTimer();
     setBusy(busyOwner.current !== null);
     setCreatingReview(false);
     setListenAction(null);
     setError(null);
     setStatus(null);
     setLinkWarning(null);
-    setCopiedKey(null);
-    clearBlocked();
+    resetCopyState();
     setRecovery({ kind: "idle" });
     setRefreshFor(null);
     setChoices(SHARE_DEFAULTS);
@@ -411,8 +355,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     projectPath,
     projectEpoch,
     onDeliver,
-    clearCopiedTimer,
-    clearBlocked,
+    resetCopyState,
     takeCarry,
     applyCarry,
   ]);
