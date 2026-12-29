@@ -369,7 +369,8 @@ rebuild. Per-track stems remain reusable. Revision 5 mixes tracks of different f
 highest sample rate among them, 48 kHz at most, in stereo when one of them is
 (`_shared_format`). FFmpeg takes
 the first input's format instead, so a mono voice first in the list made a show with stereo
-music mono. A mono track plays at its own level on both sides, as in the preview.
+music mono. A mono track plays at its own level on both sides, as in the preview. Revision 6
+mixes at 48 kHz too when every track comes above 96 kHz, the rate that `loudnorm` puts out.
 
 A bounce of some tracks uses the trim that the episode's mix gets (`PlayService.mix_trim_db`;
 lower only where it would clip), so tracks bounced one at a time add up to the mix.
@@ -1105,9 +1106,12 @@ from `engines/effect_filters.py`:
   least 12 dB under `voice_db` (omitted when contrast is insufficient so quiet
   words are never chopped). `afftdn` sets `nf` to `room_db` clamped to `[-80, -20]`
   and is skipped completely when `voice_db - room_db > 35 dB` (`NOISE_FLOOR_UNDER_VOICE_DB`)
-  to avoid spectral artifacts on clean rooms. `effects.presets.calibrate_preset_specs`
-  and `apply_preset_to_chain(..., profile=..., f0_p10_hz=...)` expose the same
-  calibration to preset callers.
+  to avoid spectral artifacts on clean rooms. A built-in preset that is added to a track
+  (`EffectsService.add_effect`) gets the same levels through
+  `effects.presets.calibrate_preset_specs`, and is refused with the reason when it would
+  only harm (`effect_would_harm`). As in Prepare, a level that somebody changed stays, in a
+  preset from the `effects:` config too. After a `loudnorm` the preset keeps its own levels,
+  which are made for that loudness.
 
 ## Cleanup quality scorecard (opt-in)
 

@@ -14,7 +14,12 @@ import pytest
 from ffmpeg_in_process_support import desktop_ffmpeg
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import prosody_profile as pp
-from podcast_mcp.effects.presets import apply_preset_to_chain, calibrate_preset_specs
+from podcast_mcp.effects.presets import (
+    apply_preset_to_chain,
+    calibrate_preset_specs,
+    fit_preset_to_recording,
+    get_preset,
+)
 from podcast_mcp.engines.dynamics_calibration import (
     calibrated_compressor_params,
     calibrated_denoise_params,
@@ -37,7 +42,11 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.pipeline import steps
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.effects import EffectsService
 from podcast_mcp.util.binaries import resolve_ffmpeg
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 
 _SR = 48_000
@@ -501,3 +510,84 @@ def test_track_f0_p10_hz_prefers_fresh_cached_prosody_profile(tmp_path: Path) ->
 
     # Audio is 200 Hz, cached prosody says 78 Hz — cached profile must win.
     assert pp.track_f0_p10_hz(proj, "host") == pytest.approx(78.0)
+
+
+@desktop_ffmpeg("measures a quiet recording and gates it")
+@pytest.mark.parametrize(("preset", "loss_db"), [("gate", 0.5), ("noise_reduction", 1.5)])
+def test_a_preset_leaves_the_voice_of_a_quiet_recording(
+    tmp_path: Path, preset: str, loss_db: float
+) -> None:
+    quiet, spans = _synthesize_dynamic_speech(room_ratio=0.1)
+    wav = _write_f32_wav(tmp_path / "quiet.wav", quiet * 0.01)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    workspace = ProjectWorkspace.open(_single_track_project(ws, wav, 6.0).workspace_path())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        EffectsService(workspace).add_effect(track_id="host", preset=preset)
+    [chain] = workspace.project.processing_chains
+    af = FFmpegEngine().build_track_filter(chain, None)
+    _apply_af(wav, tmp_path / "out.wav", af)
+    _, before = _decode_f32(wav)
+    _, after = _decode_f32(tmp_path / "out.wav")
+    start, end = (int(at * _SR) for at in spans[0][:2])
+    assert _rms_db(after[start:end]) > _rms_db(before[start:end]) - loss_db
+
+
+def _service(tmp_path: Path) -> EffectsService:
+    wav = _write_f32_wav(tmp_path / "a.wav", np.zeros(_SR))
+    (tmp_path / "ws").mkdir()
+    project = _single_track_project(tmp_path / "ws", wav, 1.0)
+    return EffectsService(ProjectWorkspace.open(project.workspace_path()))
+
+
+def _measured(monkeypatch: pytest.MonkeyPatch, room: float, speech: float, loud: float) -> None:
+    profile = LevelProfile(room_db=room, speech_db=speech, loud_db=loud)
+    where = "podcast_mcp.services.document.effects.track_level_profile"
+    monkeypatch.setattr(where, lambda *_args: profile)
+
+
+@pytest.mark.parametrize(
+    ("levels", "preset", "why"),
+    [
+        ((-80.0, -20.0, -15.0), "noise_reduction", "almost no noise"),
+        ((-22.0, -20.0, -15.0), "gate", "too close to the noise"),
+        ((-80.0, -60.0, -55.0), "gate", "too quiet"),
+    ],
+)
+def test_a_preset_that_would_only_harm_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, levels, preset: str, why: str
+) -> None:
+    _measured(monkeypatch, *levels)
+    with pytest.raises(CodedValueError, match=why) as refused:
+        _service(tmp_path).add_effect(track_id="host", preset=preset)
+    assert refused.value.code == "effect_would_harm"
+
+
+@pytest.mark.parametrize(
+    ("levels", "floor"),
+    [((-200.0, -20.0, -15.0), -32.0), ((-50.0, -47.0, -46.0), -59.0), ((-9.0, -8.0, -7.0), -25)],
+)
+def test_noise_that_cannot_be_measured_is_reduced_under_the_voice(levels, floor) -> None:
+    room, speech, loud = levels
+    profile = LevelProfile(room_db=room, speech_db=speech, loud_db=loud)
+    specs = get_preset("noise_reduction", defaults=load_defaults())
+    [fitted] = fit_preset_to_recording(specs, profile)
+    assert fitted["params"] == {"nr": 12, "nf": floor}
+
+
+def test_a_level_that_somebody_chose_or_a_levelled_track_keeps_the_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _measured(monkeypatch, -22.0, -20.0, -15.0)
+    service = _service(tmp_path)
+    own = {"effects": {"gate": [{"effect": "agate", "params": {"threshold_db": -36}}]}}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        monkeypatch.setattr(service.ws, "effective_config", lambda: {**load_defaults(), **own})
+        [mine] = service.add_effect(track_id="host", preset="gate").effects
+        monkeypatch.undo()
+        _measured(monkeypatch, -22.0, -20.0, -15.0)
+        service.add_effect(track_id="host", preset="podcast_standard")
+        assert service.ws.project.processing_chains[0].effects[-1].effect == "loudnorm"
+        last = service.add_effect(track_id="host", preset="gate").effects[-1]
+    assert mine["params"]["threshold_db"] == -36
+    assert last["params"]["threshold_db"] == -30
