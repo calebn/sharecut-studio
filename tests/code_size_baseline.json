@@ -41,7 +41,6 @@
     "util/process.py": 885
   },
   "web_files": {
-    "api/documentEdits.ts": 1254,
     "commands/catalog.ts": 1103,
     "home/HelpDialogView.tsx": 896,
     "keymap/registry.ts": 1230,

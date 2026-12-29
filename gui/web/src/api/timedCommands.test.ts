@@ -9,15 +9,14 @@ import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
 import { parseHistoryEntryId } from "../types/project";
 import { addChapter, deleteChapter, updateChapter } from "./chapterEdits";
+import { setEnvelope, splitAtTime } from "./documentEdits";
 import {
   addSocialClip,
   duplicateSegment,
   moveSegment,
   pasteSegment,
-  setEnvelope,
-  splitAtTime,
   updateSocialClip,
-} from "./documentEdits";
+} from "./documentSegmentEdits";
 
 const EP = "/tmp/ep";
 
