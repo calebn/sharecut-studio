@@ -9,7 +9,7 @@ from typing import Any
 from podcast_mcp.edits.glossary_match import (
     TokenIndex,
     build_token_index,
-    carry_edges,
+    corrected_text,
     find_glossary_phrase_matches,
     find_glossary_word_matches,
     normalised_preserve,
@@ -250,7 +250,6 @@ def _plan_bleed_twins(
         source = fixes.transcript
         for hit, rule in fixes.hits:
             old_tokens = indexes[id(source)].tokens[hit.start : hit.end + 1]
-            match_tokens = rule.match.split() if rule.match_type == "phrase" else [rule.match]
             for other in transcripts:
                 if other.track_id == source.track_id:
                     continue
@@ -262,9 +261,7 @@ def _plan_bleed_twins(
                     continue
                 end = at + len(old_tokens) - 1
                 old = other.words[at : end + 1]
-                text = carry_edges(
-                    old[0].text, old[-1].text, rule.replace, match_tokens[0], match_tokens[-1]
-                )
+                text = corrected_text(other.words, at, end, rule)
                 taken.update(range(at, end + 1))
                 if text == " ".join(w.text for w in old):
                     continue

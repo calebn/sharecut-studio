@@ -39,11 +39,11 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _ends_clean_sentence,
     _ends_question,
     _ends_restart_marker,
-    _ends_sentence,
 )
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, TranscriptWord
+from podcast_mcp.util.sentences import ends_sentence
 from podcast_mcp.util.text import lexicon_form, normalize_text
 from podcast_mcp.util.timebase import SourceSec
 
@@ -112,7 +112,7 @@ def _segment_units(words: list[TranscriptWord]) -> list[_Unit]:
     current: list[int] = []
     for pos, idx in enumerate(usable):
         current.append(idx)
-        split = _ends_sentence(words[idx].text)
+        split = ends_sentence(words[idx].text)
         if not split and pos + 1 < len(usable):
             nxt_idx = usable[pos + 1]
             if words[nxt_idx].start - words[idx].end >= _RETAKE_PAUSE_SPLIT_SEC:
