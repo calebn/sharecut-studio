@@ -394,6 +394,42 @@ describe("GroundedCopyTray", () => {
     expect(screen.getAllByText("Passage cut")).toHaveLength(1);
   });
 
+  it("shows an accepted note whose words were cut since, and takes it out on request", async () => {
+    const [note] = SAMPLE_LIST.show_notes;
+    if (!note) throw new Error("Expected a note");
+    const issue = {
+      kind: "unsupported_claim" as const,
+      token: "microphones",
+      message: "Claim terms (microphones) are not supported.",
+    };
+    const copy = makeCopy({
+      data: {
+        ...SAMPLE_LIST,
+        show_notes: [
+          {
+            ...note,
+            status: "accepted",
+            grounded: false,
+            grounding_issues: [issue],
+          },
+          { ...note, id: "sn_kept", text: "Kept.", status: "accepted" },
+        ],
+        clip_copy: [],
+      },
+    });
+    render(<GroundedCopyTray copy={copy} onCopyText={vi.fn()} />);
+    expect(
+      screen.getByText("Accepted, but not in the transcript"),
+    ).toBeVisible();
+    expect(screen.getByText(issue.message)).toBeVisible();
+    expect(screen.getByText("Reviewed show notes (1)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove from notes" }),
+    );
+    expect(copy.reject).toHaveBeenCalledWith([note.id]);
+  });
+
   it("excludes ambiguous duplicate clip_id proposals from Accept all grounded", async () => {
     const user = userEvent.setup();
     const copy = makeCopy({

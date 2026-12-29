@@ -139,6 +139,49 @@ def test_a_note_leaves_the_show_notes_with_its_whole_passage(ws: ProjectWorkspac
 
 
 @pytest.mark.unscoped_ok
+def test_an_accepted_note_whose_words_were_cut_is_listed_as_unsupported(
+    ws: ProjectWorkspace,
+) -> None:
+    """The talk goes on after the sentence, so its passage still plays."""
+
+    def talk_on(project: EpisodeProject) -> None:
+        words = project.transcripts[0].words
+        words[:] = [*words[:-11], *_words("Now the weather in Lisbon.", 104.0), *words[-11:]]
+
+    ws.mutate("talk", "talk", talk_on)
+    _accepted(ws)
+    _cut(ws, 99.5, 103.0)
+    [row] = _listed(ws)
+    assert (row["status"], row["removed"], row["grounded"]) == ("accepted", False, False)
+    assert "microphones" in str(row["grounding_issues"])
+    HistoryService(ws).undo()
+    assert _listed(ws)[0]["grounded"]
+
+
+@pytest.mark.unscoped_ok
+def test_a_listing_without_a_transcript_or_a_readable_glossary_keeps_the_notes(
+    ws: ProjectWorkspace,
+) -> None:
+    _accepted(ws)
+    context = ws.project.workspace_path() / "transcript_context.yaml"
+    context.write_text("a: [1\nb: :", encoding="utf-8")
+    assert _listed(ws)[0]["grounded"]
+
+    ws.mutate("clear", "clear", lambda project: project.transcripts.clear())
+    assert _listed(ws)[0]["grounded"]
+
+
+@pytest.mark.unscoped_ok
+def test_a_rejected_note_is_nothing_left_to_check(ws: ProjectWorkspace) -> None:
+    note = _accepted(ws)
+    service = GroundedCopyService(ws)
+    ws.mutate("clear", "clear", lambda project: project.transcripts[0].words.clear())
+    assert service.check(ids=[note])["ungrounded_count"] == 1
+    service.decide(reject_ids=[note])
+    assert service.check()["ungrounded_count"] == 0
+
+
+@pytest.mark.unscoped_ok
 def test_a_note_about_a_cut_passage_needs_an_override_to_be_accepted(
     ws: ProjectWorkspace,
 ) -> None:
