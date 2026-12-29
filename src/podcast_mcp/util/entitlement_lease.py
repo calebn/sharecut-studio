@@ -12,7 +12,6 @@ a host without it gets ``LeaseState.NO_VERIFIER``.
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -173,7 +172,7 @@ def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: flo
         header_b64, payload_b64, signature_b64 = token.split(".")
         kid = _header_kid(header_b64)
         signature = _b64d(signature_b64)
-    except (ValueError, binascii.Error, RecursionError):
+    except (ValueError, RecursionError):
         return invalid
 
     point = public_keys.get(kid)
@@ -193,7 +192,7 @@ def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: flo
         payload = _b64d(payload_b64)
         _json_object(payload)
         claims = LeaseClaims.model_validate_json(payload)
-    except (InvalidSignature, ValueError, binascii.Error, RecursionError):
+    except (InvalidSignature, ValueError, RecursionError):
         return invalid
 
     if now < claims.exp:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from types import ModuleType
@@ -100,7 +101,15 @@ def test_malformed_header_is_invalid(header_json: bytes) -> None:
     assert _state(token) == LeaseState.INVALID
 
 
-@pytest.mark.parametrize("payload_json", [b"[]", b"not json", b'{"exp":1,"exp":2}', b"\xff"])
+@pytest.mark.parametrize(
+    "payload_json",
+    [
+        b"[]",
+        b"not json",
+        b'{"exp":0,' + json.dumps(gen.claims()).encode()[1:],
+        b"\xff",
+    ],
+)
 def test_signed_payload_that_is_not_a_claims_object_is_invalid(payload_json: bytes) -> None:
     token = _token(gen.encode_json(gen.header()), gen.b64(payload_json))
 
@@ -121,7 +130,9 @@ def test_non_canonical_signature_spelling_is_invalid() -> None:
     # The last character of 64 bytes carries four unused bits.
     last = alphabet[alphabet.index(good.signature[-1]) ^ 1]
 
-    assert _state(f"{good.protected}.{good.payload}.{good.signature[:-1]}{last}") == "invalid"
+    assert (
+        _state(f"{good.protected}.{good.payload}.{good.signature[:-1]}{last}") == LeaseState.INVALID
+    )
 
 
 def test_a_pinned_key_that_is_not_a_point_is_a_configuration_error() -> None:
