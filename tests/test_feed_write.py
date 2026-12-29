@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import wave
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,8 +15,9 @@ from feed_helpers import complete_show
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.export.render_record import inspect_export_currency
-from podcast_mcp.feed.model import Person
+from podcast_mcp.export.render_record import inspect_export_currency, write_export_render
+from podcast_mcp.feed.inputs import export_files
+from podcast_mcp.feed.model import ExportFile, Person
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.feed.writer import write_after_export, write_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
@@ -1124,3 +1126,30 @@ def test_a_refused_value_on_a_roster_entry_the_tool_cannot_reach_does_not_block_
 
     assert (directory / "test_episode.feed.xml").exists()
     assert "ftp://" not in (directory / "test_episode.feed.xml").read_text()
+
+
+def test_the_feed_names_the_audio_of_the_last_export(episode: Path, store: ShowStore) -> None:
+    _complete(store)
+    directory = _export(episode, mp3=b"the uncut show", m4a=b"the cut show")
+    project = load_project(episode)
+    stem = sanitize_export_stem(project.name)
+    with wave.open(str(directory / f"{stem}.wav"), "wb") as uncut:
+        uncut.setparams((1, 2, 8000, 0, "NONE", ""))
+        uncut.writeframes(bytes(2 * 8000 * 60))
+
+    def named() -> str:
+        audio = export_files(load_project(episode)).audio
+        assert audio is not None
+        return audio.name
+
+    assert named() == f"{stem}.mp3"  # nothing says which one is newer
+    assert export_files(project).wav == ExportFile(f"{stem}.wav", 960044, 60.0)
+    write_export_render(project, "after the cut", [directory / f"{stem}.m4a"])
+    assert named() == f"{stem}.m4a"
+    wav = export_files(load_project(episode)).wav
+    assert wav is not None and wav.seconds is None  # the WAV is of the uncut show
+    write_feed(project, store, persist=lambda: save_project(project, episode))
+    enclosure = _feed(episode).find("channel/item/enclosure")
+    assert enclosure is not None and enclosure.attrib["url"].endswith(".m4a")
+    write_export_render(project, "after the cut", [directory / f"{stem}.mp3"])
+    assert named() == f"{stem}.mp3"
