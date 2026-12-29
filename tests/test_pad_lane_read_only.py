@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import timeline_ops
+from podcast_mcp.edits import timeline_room_tone
 from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.session_air import GeometricPause
 from podcast_mcp.edits.timeline_ops import (
@@ -164,7 +164,7 @@ def test_the_lane_is_what_the_deep_copying_version_returned(
 ) -> None:
     project, removal, at_time = _scenario(tmp_path, seed, 1000)
     new = {t: _project_pad_lane(project, t, at_time, removal, defaults=DEFAULTS) for t in TRACKS}
-    monkeypatch.setattr(timeline_ops, "clips_for_track", _old_lane_clips)
+    monkeypatch.setattr(timeline_room_tone, "clips_for_track", _old_lane_clips)
     old = {t: _project_pad_lane(project, t, at_time, removal, defaults=DEFAULTS) for t in TRACKS}
     for tid in TRACKS:
         assert _dump(new[tid]) == _dump(old[tid])
@@ -226,7 +226,7 @@ def test_the_callers_leave_the_project_as_it_was_and_answer_as_before(
 
     new = call()
     assert _clip_json(project) == before
-    monkeypatch.setattr(timeline_ops, "clips_for_track", _old_lane_clips)
+    monkeypatch.setattr(timeline_room_tone, "clips_for_track", _old_lane_clips)
     old = call()
     assert _clip_json(project) == before
     assert new == old
@@ -258,7 +258,7 @@ def test_binding_effects_at_a_clip_edge_leaves_the_shared_clip_as_it_was(
     assert not isinstance(bound, LaneUnavailable)
     assert bound
     assert _project_json(project) == before
-    monkeypatch.setattr(timeline_ops, "clips_for_track", _old_lane_clips)
+    monkeypatch.setattr(timeline_room_tone, "clips_for_track", _old_lane_clips)
     assert bind() == bound
 
 
