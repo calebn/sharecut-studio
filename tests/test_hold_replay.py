@@ -445,7 +445,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "UndeleteSnapshot": "changes nothing on the fixture",
     "UnpinShots": "the fixture has no video",
     "UpdateOverlay": "the fixture has no video",
-    "UpdateSegment": "no segment library",
+    "UpdateSegment": "no segment library; tests/test_segments_update.py",
     "RunPipeline": "only its own Studio job approves it (test_held_pipeline_run)",
 }
 

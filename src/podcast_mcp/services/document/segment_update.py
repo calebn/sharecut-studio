@@ -77,6 +77,10 @@ def _span_touches(clip: Clip, start: float, end: float | None) -> bool:
 
 
 def _suggestion_touches(clip: Clip, decision: EditDecision) -> bool:
+    held = decision.command_proposal
+    if held is not None and held.command_type == "UpdateSegment":
+        # An update changes only its own clip, which is alone on its track.
+        return False
     if decision.type is EditDecisionType.ADD_CHAPTER:
         return clip.timeline_start < decision.start < clip.timeline_end
     tracks = [*(decision.track_ids or []), *([decision.track_id] if decision.track_id else [])]
