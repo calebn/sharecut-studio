@@ -197,16 +197,23 @@ def _cut_reply(result: Mapping[str, Any], what: str) -> str:
     return f"Suggested cutting {what}. Approve with: podcast edit approve --ids {ids}"
 
 
+_RECORDING_SECONDS = (
+    "Seconds in the track's own recording, not in the episode. "
+    "For episode times use propose-range-cut or ripple-delete."
+)
+
+
 @edit_app.command("cut-range")
 def edit_cut_range_cmd(
     project: Path = typer.Option(..., "--project"),
     track: str = typer.Option(..., "--track"),
-    start: float = typer.Option(..., "--start"),
-    end: float = typer.Option(..., "--end"),
+    start: float = typer.Option(..., "--start", help=_RECORDING_SECONDS),
+    end: float = typer.Option(..., "--end", help=_RECORDING_SECONDS),
     reason: str = typer.Option(NL_RANGE_REASON, "--reason"),
     review: bool = typer.Option(True, "--review/--no-review"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
+    """Suggest cutting a stretch of one track's recording."""
     result = cli_submit(
         project,
         "StageTimeRangeCut",
@@ -219,7 +226,7 @@ def edit_cut_range_cmd(
             "use_inaudible_opt": inaudible_opt,
         },
     )
-    typer.echo(_cut_reply(result, f"{track} {start}-{end}s"))
+    typer.echo(_cut_reply(result, f"{start}-{end}s of the {track} recording"))
 
 
 @edit_app.command("cut-text")

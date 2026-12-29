@@ -194,7 +194,7 @@ podcast edit suggest-handoff-cut --project ... --keep-left-end 2154.0 --keep-rig
 podcast edit suggest-handoff-cut --project ... --keep-left-end 2154.0 --keep-right-start 2167.0 --retain-sec 0.4  # tighter conversational join
 podcast edit join-quality --project ... --track host --join 12.5 --timebase timeline
 podcast edit join-sweep --project ...
-podcast edit cut-range --project ... --track host --start 32.4 --end 34.8   # optimized by default
+podcast edit cut-range --project ... --track host --start 32.4 --end 34.8   # seconds of the recording; optimized by default
 podcast edit cut-range --project ... --no-inaudible-opt                    # exact requested boundaries
 ```
 

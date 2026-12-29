@@ -64,7 +64,9 @@ def edit_ripple_delete_cmd(
     query: str | None = typer.Option(None, "--query"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
     track: list[str] = typer.Option(
-        [], "--track", help="Track whose speech this cut removes (repeatable)"
+        [],
+        "--track",
+        help="Track whose speech this cut removes (repeatable, with --start and --end)",
     ),
     as_json: bool = typer.Option(False, "--json", help="Emit the full per-detector result as JSON"),
     override_checks: bool = override_audio_checks_option(),
@@ -72,6 +74,11 @@ def edit_ripple_delete_cmd(
     """Ripple-delete a range on every dialogue track; the audio checks hold a harsh cut."""
     command_type: Literal["RippleDeleteText", "CutRange"]
     if query:
+        if track:
+            raise typer.BadParameter(
+                "--query cuts the phrase wherever it is said first. Leave out --track, or cut "
+                "one speaker's words with cut-text --query --track."
+            )
         command_type = "RippleDeleteText"
         payload: dict[str, Any] = {
             "query": query,
