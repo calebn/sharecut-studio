@@ -408,6 +408,7 @@ def solve_session(
     full_band: Callable[[str], Blocks],
     check: Callable[[], None] = lambda: None,
     report: Callable[[str, str], None] = lambda lane, other: None,
+    expect: Callable[[str], None] = lambda track: None,
 ) -> SessionClock:
     """Every lane's latency behind one reference; a lane no copy reaches is left out.
 
@@ -448,6 +449,8 @@ def solve_session(
             links[second, first] = found
         else:
             moving.add(frozenset((first, second)))
+            if first == preferred[0]:
+                expect(second)
         if found.path.steps:
             steps |= {first, second}
         else:

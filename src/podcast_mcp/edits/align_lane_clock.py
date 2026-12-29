@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
@@ -48,6 +49,7 @@ from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.models.clip_timing import ClipTiming
+from podcast_mcp.util.parallel import Ahead
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import resolve_progress_task
@@ -146,18 +148,20 @@ def session_clock(
     def check() -> None:
         raise_if_cancelled(cancel_check)
 
-    def checked(chunks: Iterable[np.ndarray]) -> Iterator[np.ndarray]:
+    def checked(chunks: Iterable[np.ndarray], check: Callable[[], None]) -> Iterator[np.ndarray]:
         for chunk in chunks:
             check()
             yield chunk
 
-    def full_band(track_id: str) -> bleed_lag_path.Blocks:
+    def full_band(track_id: str, check: Callable[[], None]) -> bleed_lag_path.Blocks:
         path, profile = files[track_id]
         gain = np.float32(profile.voice_gain)
-        stream = FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)
-        heard, peak = stream_level_and_peak_db(
-            (chunk * gain for chunk in checked(stream)), sample_rate=SILENCE_RATE, **_GRID
-        )
+        with closing(FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)) as stream:
+            heard, peak = stream_level_and_peak_db(
+                (chunk * gain for chunk in checked(stream, check)),
+                sample_rate=SILENCE_RATE,
+                **_GRID,
+            )
         size = recordings[track_id].level.size
         spurts = bleed_lag_segments.talk_spurts(heard[:size], peak, _open_db(profile))
         found = bleed_lag_path.Blocks.of(*spurts, size)
@@ -165,7 +169,10 @@ def session_clock(
         return found if found.count else recordings[track_id].blocks
 
     usual = pick_reference_track(tracks)
-    with resolve_progress_task("align_tracks", "Aligning conversation", prefer_parent=True) as prog:
+    with (
+        resolve_progress_task("align_tracks", "Aligning conversation", prefer_parent=True) as prog,
+        Ahead(full_band, check) as ahead,
+    ):
         prog.set_phase("lane_clocks", "Reading each lane's clock and latency steps…")
         try:
             for track in tracks:
@@ -185,7 +192,8 @@ def session_clock(
                 sorted(recordings, key=lambda t: (t != usual.id, -recordings[t].level.size, t)),
                 settings,
                 pinned=fixed_reference(project, usual, realign=realign),
-                full_band=full_band,
+                full_band=ahead.get,
+                expect=ahead.start,
                 check=check,
                 report=lambda lane, other: prog.message(f"Comparing {lane} with {other}…"),
             )

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import threading
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from functools import partial
-from typing import TypeVar
+from typing import Generic, TypeVar
 
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
 from podcast_mcp.util.hardware import available_ram_bytes, cpu_budget
@@ -15,6 +16,8 @@ from podcast_mcp.util.workspace_admission import borrow_workspace_operations
 
 T = TypeVar("T")
 R = TypeVar("R")
+K = TypeVar("K", bound=Hashable)
+_WAIT_SLICE_SEC = 0.1
 
 
 def resolve_worker_count(configured: int | None, item_count: int) -> int:
@@ -214,3 +217,56 @@ def _collect(future: Future[R], results: list[R], on_result: Callable[[R], None]
 def _at_niceness(niceness: int, shared: BatchState, fn: Callable[[T], R], item: T) -> R:
     with carried(shared), low_priority(niceness) if niceness else nullcontext():
         return fn(item)
+
+
+class _Stopped(RuntimeError):
+    pass
+
+
+class Ahead(Generic[K, R]):
+    def __init__(self, fn: Callable[[K, Callable[[], None]], R], check: Callable[[], None]) -> None:
+        self._fn = fn
+        self._check = check
+        self._stop = threading.Event()
+        self._pool: ThreadPoolExecutor | None = None
+        self._jobs: dict[K, Future[R]] = {}
+
+    def __enter__(self) -> Ahead[K, R]:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        if self._pool is not None:
+            self._pool.shutdown(cancel_futures=True)
+        self._jobs.clear()
+
+    def _stopped(self) -> None:
+        if self._stop.is_set():
+            raise _Stopped
+
+    def start(self, item: K) -> None:
+        if item in self._jobs or cpu_budget() <= 1:
+            return
+        self._pool = self._pool or ThreadPoolExecutor(max_workers=1)
+        future: Future[R] = Future()
+        call = partial(
+            _at_niceness,
+            current_niceness(),
+            snapshot(),
+            borrow_workspace_operations(lambda key: self._fn(key, self._stopped)),
+            item,
+        )
+        try:
+            self._pool.submit(_settle, future, call)
+        except RuntimeError:
+            if future.cancel():
+                return
+        self._jobs[item] = future
+
+    def get(self, item: K) -> R:
+        job = self._jobs.get(item)
+        if job is None:
+            return self._fn(item, self._check)
+        while not wait([job], timeout=_WAIT_SLICE_SEC).done:
+            self._check()
+        return job.result()
