@@ -477,6 +477,7 @@ export function usePrepareModel(): PrepareModel {
     // No field until the saved list is in: a term typed before it would be dropped.
     terms: vocabulary.ready ? vocabulary.terms : undefined,
     onTermsChange: vocabulary.onTermsChange,
+    reservedChars: vocabulary.reservedChars,
     needsRetranscribe: !waitingForSetup && vocabulary.needsRetranscribe,
     onRetranscribe: run.retranscribe,
     cleanup,

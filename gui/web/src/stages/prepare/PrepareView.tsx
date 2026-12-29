@@ -57,6 +57,8 @@ export type PrepareViewProps = {
   /** Names and terms. The speakers come from the named Source cards. */
   terms?: readonly string[];
   onTermsChange?: (terms: string[]) => void;
+  /** Characters of the transcriber's hint that names and terms can't have. */
+  reservedChars?: number;
   /** Transcription has run, so a new term needs another pass. */
   needsRetranscribe?: boolean;
   onRetranscribe?: () => void;
@@ -158,6 +160,7 @@ export function PrepareView({
   readyNote,
   terms,
   onTermsChange,
+  reservedChars,
   needsRetranscribe,
   onRetranscribe,
   vocabulary,
@@ -461,6 +464,7 @@ export function PrepareView({
                 speakers={speakers}
                 terms={terms}
                 onTermsChange={onTermsChange}
+                reservedChars={reservedChars}
                 needsRetranscribe={needsRetranscribe}
                 onRetranscribe={onRetranscribe}
               />

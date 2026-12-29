@@ -6,16 +6,11 @@ import {
   useState,
 } from "react";
 import { Button, Field, StatusLiveRegion } from "../ui";
+import { CHIP_INPUT_CHARS } from "./chipInputBudget";
 import { isImeKey } from "./imeKey";
 import { SystemIcon } from "./SystemIcon";
 
-/**
- * Limits mirror the transcript context the backend builds
- * (transcript_context.py): 400 characters in all, less the 28 of
- * "Podcast episode transcript. ", so 372 for the ", "-joined speakers and
- * terms; at most 100 entries of at most 100 characters.
- */
-const BUDGET = 372;
+/** At most 100 entries of at most 100 characters, as in transcript_context.py. */
 const MAX_ENTRIES = 100;
 const MAX_ENTRY_CHARS = 100;
 const WARN_AT = 40;
@@ -60,7 +55,7 @@ export function ChipInput({
   const [live, setLive] = useState({ message: "", seq: 0 });
   const noteId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const budget = BUDGET - (reservedChars > 0 ? reservedChars + 2 : 0);
+  const budget = CHIP_INPUT_CHARS - (reservedChars > 0 ? reservedChars + 2 : 0);
   const all = [...speakers, ...terms];
   const left = budget - used(all);
 

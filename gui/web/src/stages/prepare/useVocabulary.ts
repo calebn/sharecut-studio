@@ -5,6 +5,7 @@ import {
   type TranscriptVocabulary,
 } from "../../api";
 import { useDawStore } from "../../state/dawStore";
+import { CHIP_INPUT_CHARS } from "../../system/chipInputBudget";
 import { ApiError, errorMessage } from "../../utils/apiError";
 import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
@@ -16,6 +17,19 @@ import {
 
 export const VOCABULARY_CONFLICT =
   "Names and terms changed in another window. The latest list is shown.";
+
+/**
+ * What the show title, or a shorter prompt than usual, leaves less of for names and terms. Without
+ * it the field takes words that the save then refuses, and the whole paste is gone.
+ */
+function reservedChars(saved: TranscriptVocabulary | null): number {
+  if (!saved || saved.prompt_limit === null) return 0;
+  const room = saved.prompt_limit - saved.prompt_primer.length - 1;
+  return (
+    (saved.show_title?.trim().length ?? 0) +
+    Math.max(0, CHIP_INPUT_CHARS - room)
+  );
+}
 
 /**
  * The names and terms that help the transcriber. Every change is saved at
@@ -109,6 +123,7 @@ export function useVocabulary(projectPath: string, refreshKey: string) {
   return {
     terms: lists ? vocabularyChips(lists) : [],
     ready: saved !== null,
+    reservedChars: reservedChars(saved),
     needsRetranscribe: saved?.needs_retranscription ?? false,
     onTermsChange,
   };

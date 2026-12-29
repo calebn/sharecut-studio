@@ -8,6 +8,8 @@ export type VocabularyProps = {
   terms: readonly string[];
   /** Called on every change; there is no Save button. */
   onTermsChange: (terms: string[]) => void;
+  /** Characters spent elsewhere, such as on the show title. */
+  reservedChars?: number;
   /** Transcription has already run, so a new term needs another pass. */
   needsRetranscribe?: boolean;
   onRetranscribe?: () => void;
@@ -25,6 +27,7 @@ export function Vocabulary({
   speakers,
   terms,
   onTermsChange,
+  reservedChars,
   needsRetranscribe = false,
   onRetranscribe,
   heading = true,
@@ -36,6 +39,7 @@ export function Vocabulary({
         speakers={speakers}
         terms={terms}
         onTermsChange={onTermsChange}
+        reservedChars={reservedChars}
       />
       {needsRetranscribe ? (
         <div className="sys-vocab-again">
