@@ -33,6 +33,8 @@ def refuse_agent_voiceprint(
 
     ``wanted`` holds the (speaker, track) pairs about to be enrolled.
     """
+    if not must_ask(Effect.REPLACE_FILE):
+        return  # list_profiles raises on a damaged profile, which a person's enroll replaces.
     for row in list_profiles(project):
         if row["source_start"] is not None and (row["speaker_id"], row["track_id"]) in wanted:
             refuse_agent_replace(

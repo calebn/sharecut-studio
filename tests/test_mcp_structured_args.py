@@ -21,6 +21,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.pipeline import AudioExportResult
+from podcast_mcp.services.pipeline.config import default_enabled_steps
 
 # How an agent may send a structure: as a JSON value, or stringified (some clients do).
 ENCODINGS = ("native", "json_text")
@@ -75,20 +76,22 @@ async def test_client_object_and_array_args_reach_pipeline_set_config(
     mcp_server.track_add(path, "host", str(sample_wav), role="dialogue")
     _let_assistants_apply(path)
 
+    every = default_enabled_steps()
+    fewer = [step for step in every if step != "export_deliverables"]
     cleared = await _call(
         "pipeline_set_config_tool",
-        {"project_path": path, "enabled_steps": _as_sent([], encoding)},
+        {"project_path": path, "enabled_steps": _as_sent(fewer, encoding)},
     )
     updated = await _call(
         "pipeline_set_config_tool",
         {
             "project_path": path,
             "config": _as_sent({"balance": {"dialogue_lufs": -18.0}}, encoding),
-            "enabled_steps": _as_sent(["export_deliverables"], encoding),
+            "enabled_steps": _as_sent(every, encoding),
         },
     )
 
-    assert cleared["enabled_steps"] == []
+    assert "export_deliverables" not in cleared["enabled_steps"]
     assert updated["config"]["balance"]["dialogue_lufs"] == -18.0
     assert "export_deliverables" in updated["enabled_steps"]
 

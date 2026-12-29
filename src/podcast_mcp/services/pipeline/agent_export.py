@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.edits.align_accept_status import ALIGN_GATE
-from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.names import on_disk
 from podcast_mcp.models.actor import agent_slug_of, must_ask
@@ -23,12 +21,17 @@ from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import select_pipeline_steps
 from podcast_mcp.pipeline.steps import export_qc_path, write_export_qc
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.pipeline.agent_limits import refuse_agent_extra_args
 from podcast_mcp.services.pipeline.config import merge_pipeline_config, run_defaults_for
 from podcast_mcp.services.pipeline.held_export import held_audio_request
 from podcast_mcp.services.pipeline.run_result import format_export_qc_lines
 from podcast_mcp.services.pipeline.service import PipelineService
+from podcast_mcp.services.pipeline.staged_limits import (
+    GATES,
+    refuse_agent_extra_args,
+    weakened_settings,
+)
 from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.dicts import get_by_path
 
 EXPORT_STEP = "export_deliverables"
 
@@ -66,25 +69,26 @@ def split_agent_run(
 ) -> AgentSplitRun | None:
     """``None`` for a run that is not an assistant's, or is held whole at ``required``.
 
-    A gate that would waive itself in an unattended run is required instead: Batch mode,
-    ``PODCAST_BATCH`` and ``unattended`` would each sign the review for the assistant.
+    A review setting the run's config weakens keeps its current value. A gate that would waive
+    itself in an unattended run is required instead: Batch mode, ``PODCAST_BATCH`` and
+    ``unattended`` would each sign the review for the assistant.
     """
     if not must_ask(Effect.REPLACE_FILE) or ws.project.meta.agent_review == "required":
         return None
+    current = run_defaults_for(ws.path)
     config = copy.deepcopy(
-        dict(
-            merge_pipeline_config(run_config)
-            if run_config is not None
-            else run_defaults_for(ws.path)
-        )
+        dict(merge_pipeline_config(run_config) if run_config is not None else current)
     )
+    for path in weakened_settings(current, config):
+        # A large align move's threshold outlives the run, in the align artifact.
+        set_by_path(config, path, get_by_path(current, path))
     skip = set(skip_steps or ())
     exports = EXPORT_STEP in _selected(from_step, only_step, skip)
     if exports:
         refuse_agent_extra_args(config)
         skip.add(EXPORT_STEP)
     export_config = copy.deepcopy(config)
-    for gate in (ALIGN_GATE, REFINE_GATE):
+    for gate in GATES.values():
         if gate.mode(config) == "waive_unattended":
             set_by_path(config, f"{gate.mode_key}.mode", "require")
     return AgentSplitRun(

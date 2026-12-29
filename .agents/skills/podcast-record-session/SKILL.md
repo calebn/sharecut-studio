@@ -85,7 +85,7 @@ sessions on its own; a refusal is `actor_not_permitted`):
 
 **CLI:**
 
-From a coding agent's terminal at `required`, `podcast record guests-see-notes --on`, `podcast record discard-take` and `podcast record refuse-removed-audio` are refused, as the matching tools are, and so is `podcast record assign-track` (`record_assign_track_tool` asks the host). If a tool refused you, ask the host; do not run the command instead. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
+From a coding agent's terminal at either agent review setting, `podcast record guests-see-notes --on`, `podcast record discard-take` and `podcast record refuse-removed-audio` are refused, as the matching tools are. At `required` so is `podcast record assign-track` (`record_assign_track_tool` asks the host). If a tool refused you, ask the host; do not run the command instead. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first

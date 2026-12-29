@@ -102,7 +102,9 @@ def pipeline_run(
     At ``off`` an assistant's ``config`` is saved over the staged settings it does not name, and its
     ``unattended`` is not saved. A run that reaches the export does not replace a file: taken
     names wait for the host (``pending_host_approval``), no gate is waived, and ``extra_args``
-    are refused, in ``config`` too even when the run stops before the export. Replacing
+    are refused, in ``config`` too even when the run stops before the export. A ``config`` that
+    moves a gate mode toward ``off`` or raises ``align.large_move_sec`` is refused, or ignored
+    with ``use_working_set=false``. Replacing
     edited transcripts is refused when ``unattended``; the host runs attended, or confirms in
     Studio (Prepare, Advanced, More on Transcribe each track, Run again from here).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
@@ -203,11 +205,12 @@ def pipeline_set_config_tool(
 
     An assistant's ``config`` changes only the values it names: the rest of what is staged stays.
     At either agent review setting an assistant cannot ``reset``, pass
-    ``export.formats[].extra_args`` other than the staged ones or drop those, or change
-    ``unattended`` or a gate mode so that the host's next run waives a review by itself. While
-    the host's ``agent_review`` is ``required``, it also cannot set ``unattended=true``, turn a
-    review gate step off (unticking ``align_tracks`` turns the align gate off with it), set
-    ``transcribe.overwrite_edited``, or change a gate mode or the speaker count.
+    ``export.formats[].extra_args`` other than the staged ones or drop those, set
+    ``transcribe.overwrite_edited``, or let the host's next run skip or waive a review: move a
+    gate mode toward ``off``, turn a review gate step off (unticking ``align_tracks`` turns the
+    align gate off with it), set ``unattended=true`` over a gate that would then waive itself, or
+    raise ``align.large_move_sec``. While the host's ``agent_review`` is ``required``, it also
+    cannot set ``unattended=true`` at all, or change a gate mode or the speaker count.
     """
     ws = ProjectWorkspace.open(project_path)
     payload = update_working_pipeline_config(

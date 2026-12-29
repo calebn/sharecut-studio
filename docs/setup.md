@@ -784,16 +784,16 @@ At either setting an assistant still asks before anything Undo cannot reverse
 ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)):
 
 - These wait for the host: `align done` and `waive`, `transcript refine-done`, `refine-waive`,
-  `context set`, `glossary add` and `remove`, `speaker set-speaker-count`, and `feed write`,
-  `review set-active` and `review approval clear`.
-- These are refused: replacing a file (and export formats with `extra_args`); `review
+  `context set`, `glossary add` and `remove`, and `speaker set-speaker-count`.
+- These are refused: `feed write`, `review set-active` and `review approval clear` (their MCP
+  tools ask the host instead); replacing a file (and export formats with `extra_args`); `review
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
   `refuse-removed-audio` and `guests-see-notes` on; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
   `reject`; `fixture seed-transcript`; `episode mark-streams-current`; and the
   commands above that belong to no episode.
-- `pipeline run` runs its other steps and then exports only new files: a taken name is refused and
-  the command exits 1.
+- At `off`, `pipeline run` runs its other steps and then exports only new files: a taken name is
+  refused and the command exits 1. At `required` the whole command is refused.
 
 With agent review `off`, the other refusals above are gone, except those that always apply. The
 command still runs as the assistant, not as the host:

@@ -33,7 +33,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import transcript as transcript_service
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.jobs.job import Job
-from podcast_mcp.services.pipeline import config_store
+from podcast_mcp.services.pipeline import config_store, run_defaults_for
 
 pytestmark = pytest.mark.refine_gate
 
@@ -320,7 +320,8 @@ async def test_with_agent_review_off_an_agent_waives_no_gate_and_resets_no_setti
         assert "waived" not in (await _agent(project, "pipeline_run", only_step=step))[1]
     await _ok(project, "pipeline_run", only_step="debleed_tracks")
     off = {"align": {"accept": {"mode": "off"}}}
-    await _ok(project, "pipeline_set_config_tool", config=off, unattended=True)
+    await _refused(project, "pipeline_set_config_tool", config=off)
+    await _ok(project, "pipeline_set_config_tool", unattended=True)
     await _refused(project, "pipeline_set_config_tool", reset=True)
 
 
@@ -502,14 +503,16 @@ async def test_an_agent_may_still_transcribe_what_nobody_edited(edited: Path) ->
 
 @pytest.mark.unscoped_ok
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("tool", "arguments"), _REPLACING)
+@pytest.mark.parametrize(
+    ("tool", "arguments"), [row for row in _REPLACING if row[0] != "pipeline_set_config_tool"]
+)
 async def test_with_agent_review_off_an_agent_replaces_as_before(
     edited: Path, tool: str, arguments: dict[str, Any]
 ) -> None:
     _review(edited, "off")
     await _ok(edited, tool, **arguments)
-    if tool != "pipeline_set_config_tool":
-        assert _words(edited)["host"] == "MACHINE"
+    assert _words(edited)["host"] == "MACHINE"
+    assert not run_defaults_for(edited)["transcribe"].get("overwrite_edited")
 
 
 @pytest.mark.unscoped_ok
