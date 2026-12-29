@@ -1,10 +1,10 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubIndexedDb } from "../test/fakeIndexedDb";
 import { composerPatch, initialSession } from "./composerSession";
 import { useDawStore } from "./dawStore";
 import { appendOutbox, returnOutboxRow } from "./outboxStore";
-import { collectKeptPosts, collectUnsent, useUnsentText } from "./unsentText";
+import { collectKeptPosts, collectUnsent, useItemDrafts } from "./unsentText";
 
 const anchor = { time: 1 } as never;
 
@@ -53,44 +53,33 @@ describe("collectUnsent", () => {
     expect(collectUnsent()).toEqual([{ label: "Your comment", text: "same" }]);
   });
 
-  it("lists the composer first, then registered drafts in registration order", () => {
+  const typed = (label: string, itemId: string, ...texts: string[]) => {
+    const { result } = renderHook(() => useItemDrafts(label));
+    act(() => {
+      for (const text of texts) result.current.setText(itemId, text);
+    });
+    return result;
+  };
+
+  it("lists the composer first, then the items' drafts in the order they were begun", () => {
     composeWith({ draft: "comment" });
-    const reply = renderHook(() => useUnsentText("Your reply", "reply"));
-    const note = renderHook(() => useUnsentText("Your note", "note"));
-    expect(collectUnsent().map((one) => one.label)).toEqual([
-      "Your comment",
-      "Your reply",
-      "Your note",
-    ]);
-    reply.unmount();
-    note.unmount();
-  });
-
-  it("gives one entry per non-blank text of a draft that holds several", () => {
-    const { unmount } = renderHook(() =>
-      useUnsentText("Your reply", ["first", "", "  ", "third"]),
-    );
+    typed("Your reply", "c1", "a", "abc");
+    typed("Your note", "e1", "note");
+    typed("Your reply", "c2", "   ");
     expect(collectUnsent()).toEqual([
-      { label: "Your reply", text: "first" },
-      { label: "Your reply", text: "third" },
+      { label: "Your comment", text: "comment" },
+      { label: "Your reply", text: "abc" },
+      { label: "Your note", text: "note" },
     ]);
-    unmount();
   });
 
-  it("reads the latest text of a draft, not the first", () => {
-    const { rerender, unmount } = renderHook(
-      ({ text }) => useUnsentText("Your reply", text),
-      { initialProps: { text: "a" } },
-    );
-    rerender({ text: "abc" });
-    expect(collectUnsent()).toEqual([{ label: "Your reply", text: "abc" }]);
-    unmount();
-  });
-
-  it("forgets a draft whose component unmounted", () => {
-    const { unmount } = renderHook(() => useUnsentText("Your reply", "x"));
-    unmount();
-    expect(collectUnsent()).toEqual([]);
+  it("clears a sent draft, and keeps one that was typed meanwhile", () => {
+    const first = typed("Your reply", "c1", " sent ");
+    act(() => first.current.sent("c1", "sent"));
+    expect(first.current.textOf("c1")).toBe("");
+    act(() => first.current.setText("c1", "new words"));
+    act(() => first.current.sent("c1", "sent"));
+    expect(first.current.textOf("c1")).toBe("new words");
   });
 });
 

@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
@@ -15,7 +15,7 @@ import {
   noteReviewTransportFailure,
 } from "./state/hostReach";
 import { requestSavedCopyReopen } from "./state/savedCopy";
-import { useUnsentText } from "./state/unsentText";
+import { useItemDrafts } from "./state/unsentText";
 import { minimalProject } from "./test/fixtures";
 import { urlOf } from "./test/urlOf";
 
@@ -24,8 +24,7 @@ const studio = vi.hoisted(() => ({ mounts: 0 }));
 vi.mock("./dawApp", () => ({
   DawApp: function StudioStub() {
     const caps = useDawStore((s) => s.shareCapabilities);
-    const [draft, setDraft] = useState("");
-    useUnsentText("Your comment", draft);
+    const drafts = useItemDrafts("Your comment");
     useEffect(() => {
       studio.mounts += 1;
     }, []);
@@ -34,8 +33,8 @@ vi.mock("./dawApp", () => ({
         <span data-testid="caps">{caps ? caps.join(",") : "none"}</span>
         <input
           aria-label="Comment draft"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          value={drafts.textOf("c1")}
+          onChange={(event) => drafts.setText("c1", event.target.value)}
         />
       </div>
     );

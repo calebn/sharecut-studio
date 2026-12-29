@@ -35,7 +35,7 @@ import {
   waitingSlot,
 } from "../../state/outboxStore";
 import { usesListenLayout } from "../../state/stageRoutes";
-import { useUnsentText } from "../../state/unsentText";
+import { useItemDrafts } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
 import { InlineError } from "../../ui";
@@ -108,8 +108,7 @@ export function useReviewComments(guest: boolean) {
   const [flipped, setFlipped] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   );
-  const [replies, setReplies] = useState<Readonly<Record<string, string>>>({});
-  useUnsentText("Your reply", Object.values(replies));
+  const drafts = useItemDrafts("Your reply");
   const actions = useCommentActions({ role });
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(
@@ -295,7 +294,7 @@ export function useReviewComments(guest: boolean) {
     const c = comments?.find((x) => x.id === id);
     if (!c) return undefined;
     const resolved = item.result !== undefined;
-    const draft = replies[c.id] ?? "";
+    const draft = drafts.textOf(c.id);
     const mine = asked === c.id;
     const kept = merged?.waiting.get(c.id);
     const keptReplies = merged?.waitingReplies.get(c.id) ?? [];
@@ -342,7 +341,7 @@ export function useReviewComments(guest: boolean) {
                   body: draft,
                   onBodyChange: (next) => {
                     actions.typing(c, draft);
-                    setReplies((prev) => ({ ...prev, [c.id]: next }));
+                    drafts.setText(c.id, next);
                   },
                   onSubmit: () => {
                     if (posting.current.has(c.id)) return;
@@ -355,7 +354,7 @@ export function useReviewComments(guest: boolean) {
                     void actions.reply(c, draft, fail).then((ok) => {
                       posting.current.delete(c.id);
                       setPostingIds(new Set(posting.current));
-                      if (ok) setReplies((prev) => ({ ...prev, [c.id]: "" }));
+                      if (ok) drafts.sent(c.id, draft);
                     });
                   },
                   state: postingIds.has(c.id) ? "posting" : "idle",

@@ -1,9 +1,8 @@
-import { useState } from "react";
 import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
 import { useCommentPicture } from "../../panels/useCommentPicture";
 import { canReply, canSetAction, commentRole } from "../../shareMode";
-import { useUnsentText } from "../../state/unsentText";
+import { useItemDrafts } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
 import { InlineError } from "../../ui";
@@ -26,8 +25,8 @@ export function CommentThread({ commentId }: { commentId: string }) {
   );
   const role = commentRole(projectPath, guestMode);
   const pictureAt = useCommentPicture();
-  const [replyBody, setReplyBody] = useState("");
-  useUnsentText("Your reply", replyBody);
+  const drafts = useItemDrafts("Your reply");
+  const replyBody = drafts.textOf(commentId);
   const { busy, error, resolve, typing, reply, toggleAction } =
     useCommentActions({ role });
   const comment = project?.comments?.find((c) => c.id === commentId);
@@ -62,11 +61,11 @@ export function CommentThread({ commentId }: { commentId: string }) {
                 body: replyBody,
                 onBodyChange: (next) => {
                   typing(comment, replyBody);
-                  setReplyBody(next);
+                  drafts.setText(commentId, next);
                 },
                 onSubmit: () =>
                   void reply(comment, replyBody).then((ok) => {
-                    if (ok) setReplyBody("");
+                    if (ok) drafts.sent(commentId, replyBody);
                   }),
                 state: busy ? "posting" : "idle",
               }

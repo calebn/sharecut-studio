@@ -586,7 +586,7 @@ describe("Review queue for a guest", () => {
     });
   });
 
-  it("hands the unsent replies of the queue to collectUnsent, until each is sent or the queue goes", async () => {
+  it("hands the unsent replies of the queue to collectUnsent, until each is sent", async () => {
     const user = userEvent.setup();
     join("comment", [sampleComment({ id: "c1" })]);
     const view = render(<ReviewHost guestShare />);
@@ -596,9 +596,8 @@ describe("Review queue for a guest", () => {
     await user.click(screen.getByRole("button", { name: /^Reply/ }));
     expect(collectUnsent()).toEqual([]);
     await user.type(screen.getByRole("textbox", { name: /^Reply/ }), "again");
-    expect(collectUnsent()).toEqual([{ label: "Your reply", text: "again" }]);
     view.unmount();
-    expect(collectUnsent()).toEqual([]);
+    expect(collectUnsent()).toEqual([{ label: "Your reply", text: "again" }]);
   });
 
   describe("comment field placement", () => {

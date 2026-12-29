@@ -7,7 +7,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useState } from "react";
 import {
   afterAll,
   afterEach,
@@ -24,7 +23,7 @@ import { resetFeaturesCache } from "./extensions/features";
 import { composerPatch, initialSession } from "./state/composerSession";
 import { useDawStore } from "./state/dawStore";
 import { appendOutbox } from "./state/outboxStore";
-import { useUnsentText } from "./state/unsentText";
+import { useItemDrafts } from "./state/unsentText";
 import { stubIndexedDb } from "./test/fakeIndexedDb";
 import { urlOf } from "./test/urlOf";
 
@@ -48,16 +47,15 @@ afterAll(() => {
 
 /** A studio stand-in: a reply field that registers its draft, and a button that makes the page's own kind of request. */
 function FakeStudio() {
-  const [reply, setReply] = useState("");
-  useUnsentText("Your reply", reply);
+  const drafts = useItemDrafts("Your reply");
   const token = window.location.pathname.split("/").pop() ?? "";
   return (
     <div>
       <p>Guest studio</p>
       <textarea
         aria-label="Reply"
-        value={reply}
-        onChange={(e) => setReply(e.target.value)}
+        value={drafts.textOf("c1")}
+        onChange={(e) => drafts.setText("c1", e.target.value)}
       />
       <button
         type="button"
