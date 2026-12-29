@@ -3,6 +3,15 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.collaboration.assistant_link import (
+        REFUSING_RULES,
+        Rule,
+        assistant_link_refusal,
+        hidden_from_caller,
+        refuse_on_assistant_link,
+        rule_for_request,
+        rule_for_tool,
+    )
     from podcast_mcp.services.collaboration.delegated_sharing import (
         DEFAULT_SCOPED_APPROVAL_TTL_HOURS,
         DelegatedSharingAction,
@@ -420,6 +429,7 @@ __all__ = [
     "HANDOFF_RECORD_INVITE_KEYS_PATH",
     "RECORD_ROLE_PRESETS",
     "RECORD_ROLE_RECOVERY",
+    "REFUSING_RULES",
     "REVIEW_ROLE_CAPABILITIES",
     "SHARE_ACTOR_PREFIX",
     "SHARE_KIND_RECORD",
@@ -531,6 +541,7 @@ __all__ = [
     "ReviewVersionView",
     "RevokedRoom",
     "RevokedShare",
+    "Rule",
     "SessionControlService",
     "ShareActionDoneRequest",
     "ShareCliUsageError",
@@ -564,6 +575,7 @@ __all__ = [
     "VocabularyEntry",
     "admitted_share_workspace",
     "assess_share_delivery",
+    "assistant_link_refusal",
     "attach_e2ee_fragment",
     "authorize_delegated_sharing",
     "backup_share_registry",
@@ -617,6 +629,7 @@ __all__ = [
     "guest_ws_progress_sink",
     "has_capability",
     "hidden_edit_ids",
+    "hidden_from_caller",
     "host_approved_replay",
     "inject_share_document_head",
     "invite_share_acl",
@@ -643,6 +656,7 @@ __all__ = [
     "record_ice_servers_for_share",
     "refuse_frozen_command",
     "refuse_if_frozen",
+    "refuse_on_assistant_link",
     "relay_capacity_report",
     "render_record_spa_html",
     "render_share_spa_html",
@@ -659,6 +673,8 @@ __all__ = [
     "revoke_delegated_sharing_approval",
     "revoke_project_share",
     "revoke_share_acl",
+    "rule_for_request",
+    "rule_for_tool",
     "run_tunnel_sync",
     "sanitize_guest_document_event",
     "sanitize_guest_session_event",

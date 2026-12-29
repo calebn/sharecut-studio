@@ -14,12 +14,12 @@ from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.collaboration import (
     SHARE_KIND_RECORD,
+    hidden_from_caller,
     is_live_record_role,
     is_recovery_record_role,
     list_shares,
     share_is_usable,
 )
-from podcast_mcp.services.collaboration.assistant_link import hidden_from_caller
 from podcast_mcp.services.record.inbox.private_json import inbox_keys_present
 from podcast_mcp.services.record.landing_base import STAGED_TARGET_KINDS
 from podcast_mcp.services.record.landing_math import (

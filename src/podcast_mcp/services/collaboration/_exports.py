@@ -224,6 +224,10 @@ MODULE_BY_NAME = {
 
 
 _SHARE_EXPORTS = {
+    "assistant_link": (
+        "REFUSING_RULES Rule assistant_link_refusal hidden_from_caller "
+        "refuse_on_assistant_link rule_for_request rule_for_tool"
+    ),
     "delegated_sharing": (
         "DEFAULT_SCOPED_APPROVAL_TTL_HOURS DelegatedSharingAction DelegatedSharingDecision "
         "DelegatedSharingSurface DelegatedSharingVerdict authorize_delegated_sharing "
