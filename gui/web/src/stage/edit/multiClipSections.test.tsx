@@ -543,6 +543,55 @@ describe("several clips: fade shape", () => {
     expect(screen.getAllByText("Mixed").length).toBeGreaterThan(1);
   });
 
+  describe("when the clips change elsewhere meanwhile", () => {
+    const at = (a: number, b: number): ClipRow[] => [
+      { ...first, gain_db: a, fade_in_ms: a + 20 },
+      { ...second, gain_db: b, fade_in_ms: b + 20 },
+    ];
+    const elsewhere = (host: ClipRow[]) =>
+      act(() => {
+        const project = useDawStore.getState().project!;
+        const clips = { ...project.clips, tracks: { host } };
+        useDawStore.setState({ project: { ...project, clips } });
+      });
+    const sentNothing = () => {
+      expect(setClipsGain).not.toHaveBeenCalled();
+      expect(setClipsFade).not.toHaveBeenCalled();
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Those clips changed while you were setting them. Try again.",
+      );
+    };
+
+    it.each(["Gain", "Fade in"])("drops a typed %s", async (name) => {
+      open(at(-6, -6));
+      await key(name, "Enter");
+      const input = screen.getByRole("textbox", { name });
+      fireEvent.change(input, { target: { value: "3" } });
+      elsewhere(at(-6, 0));
+      await act(async () => {
+        fireEvent.keyDown(input, { key: "Enter" });
+      });
+      sentNothing();
+    });
+
+    it("drops a dragged Gain, and takes the next one", async () => {
+      open(at(-6, 0));
+      const field = screen.getByRole("spinbutton", { name: "Gain" });
+      fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientX: 0 });
+      fireEvent.pointerMove(field, { pointerId: 1, clientX: 10 });
+      fireEvent.pointerMove(field, { pointerId: 1, clientX: 14 });
+      elsewhere(at(8, 8));
+      await act(async () => {
+        fireEvent.pointerUp(field, { pointerId: 1, clientX: 14 });
+      });
+      sentNothing();
+      await type("Gain", "3");
+      expect(
+        vi.mocked(setClipsGain).mock.calls[0]?.[1].map((gain) => gain.gain_db),
+      ).toEqual([3, 3]);
+    });
+  });
+
   it("has no axe violations", async () => {
     const { container } = open();
     await expectNoA11yViolations(container);
