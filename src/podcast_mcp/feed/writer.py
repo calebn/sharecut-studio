@@ -8,15 +8,13 @@ nothing changed touches no file.
 
 from __future__ import annotations
 
-import filecmp
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from podcast_mcp.feed.fields import cover_file_name
-from podcast_mcp.feed.inputs import feed_path, gather_inputs, show_art_source
+from podcast_mcp.feed.inputs import art_copy, feed_path, gather_inputs, show_art_source
 from podcast_mcp.feed.model import FeedInputs, FeedView, ShowSource
 from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
@@ -64,14 +62,8 @@ def _publication(project: EpisodeProject, inputs: FeedInputs, view: FeedView) ->
     xml = render(view)
     destination = feed_path(project)
     art_from = show_art_source(inputs.show) if inputs.show_art is not None else None
-    art_to = (
-        destination.with_name(cover_file_name(project.name, str(art_from)))
-        if art_from is not None
-        else None
-    )
-    current = inputs.files.feed_xml == xml and (
-        art_to is None or (art_from is not None and _same_file(art_from, art_to))
-    )
+    art_to = art_copy(project, art_from) if art_from is not None else None
+    current = inputs.files.feed_xml == xml and (art_to is None or inputs.show_art_copied)
     return _Publication(xml, destination, art_from, art_to, current)
 
 
@@ -187,13 +179,6 @@ def _write_locked(
             code="feed_write_failed",
         ) from exc
     return FeedWrite(destination, tuple(written))
-
-
-def _same_file(source: Path, copy: Path) -> bool:
-    try:
-        return copy.is_file() and filecmp.cmp(source, copy, shallow=False)
-    except OSError:
-        return False
 
 
 def write_after_export(

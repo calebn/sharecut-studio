@@ -10,6 +10,7 @@ from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import name_key, sanitize_export_stem
 from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
+from podcast_mcp.feed.artwork import artwork_problem, cover_file_name, is_copied
 from podcast_mcp.feed.grounded_copy_store import read_accepted_show_note_entries
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
@@ -113,6 +114,11 @@ def show_art_source(show: ShowProfile | None) -> Path | None:
     return Path(pin.value)
 
 
+def art_copy(project: EpisodeProject, source: Path) -> Path:
+    """Where the export set holds its copy of the show's artwork file."""
+    return project.export_dir() / cover_file_name(project.name, str(source))
+
+
 def linked_show_id(project: EpisodeProject, summaries: Sequence[ShowSummary]) -> ShowId | None:
     """The episode's show: the one it is linked to, else the only show on the machine."""
     return project.feed.show_id or (summaries[0].id if len(summaries) == 1 else None)
@@ -138,12 +144,15 @@ def gather_inputs(
             unreadable = str(exc)
             problems.append(unreadable)
     art = show_art_source(profile)
+    art_file = _file(art) if art else None
     return FeedInputs(
         project=project,
         show=profile,
         shows=summaries,
         files=export_files(project),
-        show_art=_file(art) if art else None,
+        show_art=art_file,
+        show_art_problem=artwork_problem(art) if art and art_file else None,
+        show_art_copied=art is None or is_copied(art, art_copy(project, art)),
         show_problems=tuple(dict.fromkeys(problems)),
         show_unreadable=unreadable,
         show_note_bullets=(

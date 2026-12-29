@@ -12,8 +12,8 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAdapter
 
 from podcast_mcp.clips.heard import clips_as_heard
-from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed import extras
+from podcast_mcp.feed.artwork import cover_file_name
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
     Art,
@@ -38,7 +38,6 @@ from podcast_mcp.feed.model import (
 )
 from podcast_mcp.feed.notes import NotesParts, clean_text, compose_notes, transcript_href
 from podcast_mcp.feed.urls import (
-    art_extension,
     audio_mime,
     check_art_ref,
     check_https_url,
@@ -241,7 +240,7 @@ MOMENT_ADAPTER = TypeAdapter(Annotated[str, AfterValidator(_check_iso)])
 EXPORT = CommandFix(command="export_episode")
 # A mix can end a little after the last clip, and the duration is in whole seconds.
 _EXPORTED_LENGTH_SLACK_SEC = 1.0
-_CHOOSE_ART = CommandFix(command="choose_art")
+CHOOSE_ART = CommandFix(command="choose_art")
 
 
 def derive_title(res: Resolution) -> Auto:
@@ -318,7 +317,7 @@ def derive_episode_type(_: Resolution) -> Auto:
 def derive_art(res: Resolution) -> Auto:
     src = res.value("channel.image")
     if not isinstance(src, str):
-        return Missing("Artwork comes from your show.", _CHOOSE_ART)
+        return Missing("Artwork comes from your show.", CHOOSE_ART)
     return Found(art_for(res, src), inherited("channel.image"))
 
 
@@ -587,17 +586,12 @@ def derive_feed_url(res: Resolution) -> Auto:
     )
 
 
-def cover_file_name(project_name: str, source: str) -> str:
-    """The name the show's artwork file takes in this episode's export set."""
-    return f"{sanitize_export_stem(project_name)}.cover{art_extension(source)}"
-
-
 def resolve_channel_image(res: Resolution, value: str) -> Auto:
     """Show artwork named by an address stands as is; a file here is hosted beside the audio."""
     if not is_local_art(value) or "channel.image" in res.refused_pins:
         return Found(value, Derived(rule="the address"))
     if res.inputs.show_art is None:
-        return Missing(f"The artwork file {Path(value).name} is missing.", _CHOOSE_ART)
+        return Missing(f"The artwork file {Path(value).name} is missing.", CHOOSE_ART)
     template = effective_template(res)
     if (
         template is None
