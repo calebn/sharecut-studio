@@ -545,7 +545,7 @@ def export_social_clips(
             publish_completed_file(staged, wav_out)
             heard = heard_from_mix(project, defaults, mastered, window=(start, end))
             record_held_audio(project, [wav_out], heard, audio.digest(clip))
-            clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
+            clip.exported_path = wav_out.relative_to(project.workspace_path()).as_posix()
             sidecar = clips_as_heard(project, [clip])[0].model_dump()
             copy = accepted_copy.get(clip.id)
             if copy is not None:
