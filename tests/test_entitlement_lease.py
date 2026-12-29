@@ -270,13 +270,6 @@ def test_json_nested_past_the_recursion_limit_is_invalid(token: str) -> None:
     assert _state(token) == LeaseState.INVALID
 
 
-def test_a_time_spelled_as_a_whole_float_is_invalid() -> None:
-    body = gen.claims(exp=float(gen.EXP))
-    token = _token(gen.encode_json(gen.header()), gen.encode_json(body))
-
-    assert _state(token) == LeaseState.INVALID
-
-
 def test_the_length_cap_vectors_sit_on_the_boundary() -> None:
     lengths = {v.name: len(v.token) for v in VECTORS.cases if "length cap" in v.name}
 
