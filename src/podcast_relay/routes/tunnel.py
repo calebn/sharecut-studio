@@ -260,7 +260,6 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                 if serving.done():
                     serving.result()
             finally:
-                session.to_host.close(discard=True)
                 for task in filter(None, (serving, given_up, host_pump, expiry)):
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

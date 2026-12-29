@@ -1688,3 +1688,30 @@ def test_a_link_past_its_share_pauses_its_guest_and_loses_nothing(monkeypatch):
                             got.append(frame["text"])
                     assert got == [str(n) for n in range(600)]
     reset_relay_limiters_for_tests()
+
+
+def test_a_paused_guest_of_a_host_that_leaves_hears_host_offline(monkeypatch):
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    reset_relay_limiters_for_tests()
+    unregister = RelayState.unregister_tunnel
+
+    async def late(self, host_id, **kwargs):
+        loop = asyncio.get_running_loop()
+        for _ in range(200):
+            turn = loop.create_future()
+            loop.call_soon(turn.set_result, None)
+            await turn
+        await unregister(self, host_id, **kwargs)
+
+    monkeypatch.setattr(RelayState, "unregister_tunnel", late)
+    with live_relay(monkeypatch) as base:
+        with _held_tunnel(monkeypatch):
+            with _tunnel_hello_register(base, host_id="h-left", token="tok", capabilities=["view"]):
+                guest = ws_connect(f"{base}/api/review/tok/daw/ws", close_timeout=5)
+                for n in range(600):
+                    guest.send(str(n))
+                with pytest.raises(TimeoutError):
+                    guest.recv(timeout=0.3)
+            with guest:
+                assert _closed_with(guest) == (1013, "host offline")
+    reset_relay_limiters_for_tests()
