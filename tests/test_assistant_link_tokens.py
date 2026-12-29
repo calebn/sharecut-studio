@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from tests.test_cli_agent_policy import GATED_ARGS, LEAVES, _waiting_argv
 from tests.test_deliver_listen_pin import _record_current_export, _seed_dialogue
 from tests.test_held_av_exports import _call, _review
@@ -17,7 +18,9 @@ from typer.testing import CliRunner
 from actors import CLI_PERSON, HOST_AGENT
 from podcast_mcp.cli.agent_policy import READS
 from podcast_mcp.cli.main import app
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.mcp.actor_boundary import AGENT_HEADER
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
@@ -176,3 +179,22 @@ def test_a_persons_listen_link_that_wins_the_race_is_hidden(
     assert len(looks) > 1
     assert made["link_hidden"] == LINK_HIDDEN
     assert _leaked(links, json.dumps(made)) == []
+
+
+def test_studio_answers_an_assistant_that_names_itself_without_a_persons_token(
+    links: Links,
+) -> None:
+    client = TestClient(create_app())
+    path = str(links.project)
+    agent = {AGENT_HEADER: "claude-code"}
+
+    listed = client.get("/api/shares", headers=agent, params={"path": path})
+    repeated = client.post(
+        "/api/shares", headers=agent, json={"path": path, "listen": True}
+    )
+
+    assert listed.status_code == 200, listed.text
+    assert repeated.status_code == 200, repeated.text
+    for text in (listed.text, repeated.text):
+        assert LINK_HIDDEN in text
+        assert _leaked(links, text) == []

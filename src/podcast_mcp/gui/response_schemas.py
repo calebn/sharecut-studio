@@ -277,7 +277,8 @@ class HostShareRowResponse(BaseModel):
     """One host-presented share link row (review or record)."""
 
     id: str
-    token: str
+    #: Absent, with ``url`` and ``mcp_url``, when ``link_hidden`` says why.
+    token: str | None = None
     url: str | None = None
     kind: str
     role: str | None = None
@@ -300,6 +301,7 @@ class HostShareRowResponse(BaseModel):
     follow_latest: bool | None = None
     deliver_listen: bool | None = None
     minted_by: str | None = None
+    link_hidden: str | None = None
     paused: bool | None = None
     paused_at: str | None = None
     tracked: bool = False
