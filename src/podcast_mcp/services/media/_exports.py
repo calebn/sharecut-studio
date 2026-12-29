@@ -212,6 +212,7 @@ for _mod, _syms in (
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
+    ("video_other_episodes", "ClearedPreviews OtherPreviews clear_other_previews other_previews"),
     (
         "_video_ingest_folder",
         "plan_vendor_video_folder",

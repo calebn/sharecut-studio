@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -192,19 +192,25 @@ class ReviewService:
 
         The edit may not have these cameras any more, so the preview cache has to be told.
         """
-        files: set[str] = set()
+        return frozenset(
+            fp for plan in self._link_plans() if plan is not None for fp in plan.quick_fps()
+        )
+
+    def shows_live_picture(self) -> bool:
+        """Whether a link shows the cameras that the edit has now."""
+        return any(plan is None for plan in self._link_plans())
+
+    def _link_plans(self) -> Iterator[PicturePlan | None]:
+        """What each link shows a picture from: a frozen plan, or None for the live edit."""
         for row in _picture_links(self.ws.project):
             served = {
                 **row,
                 "review_version_id": effective_review_version_id(self.ws.project, row),
             }
             try:
-                plan = self.stored_picture_plan(served)
+                yield self.stored_picture_plan(served)
             except CodedValueError:
                 continue  # A link with a damaged plan shows no picture.
-            if plan is not None:
-                files |= plan.quick_fps()
-        return frozenset(files)
 
     def _timeline_snapshot(self, staged: FileStamp | None) -> TimelineSnapshot:
         """The guest-sanitized timeline frozen with this version (#3605).

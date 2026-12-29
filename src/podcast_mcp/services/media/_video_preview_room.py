@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 
 from podcast_mcp.engines.video_cache import (
     CACHE_BUCKET_RELPATHS,
+    CACHE_BUDGET_VOLUME_FRACTION,
+    MAX_CACHE_BUDGET_BYTES,
     CacheBucket,
     DiskUsageFn,
     EvictionResult,
@@ -39,8 +41,29 @@ NO_ROOM_CODES = frozenset({CACHE_FULL, DISK_LOW})
 _1080P = "/".join(CACHE_BUCKET_RELPATHS["proxies_1080p"]) + "/"
 _540P, _360P = ("/".join(CACHE_BUCKET_RELPATHS[b]) for b in ("proxies_540p", "proxies_360p"))
 
+#: Previews of other episodes that have to stay can fill the limit. The open episode gets half of
+#: it even then: it could not play its video otherwise.
+_OWN_PART = 2
+
 #: By cache folder and camera file, how many previews were removed to make room.
 _dropped: Counter[tuple[str, str]] = Counter()
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewBytes:
+    """Bytes of previews on this computer, and of those the ones on the open episode's disk."""
+
+    everywhere: int = 0
+    on_disk: int = 0
+
+    def __add__(self, more: PreviewBytes) -> PreviewBytes:
+        return PreviewBytes(self.everywhere + more.everywhere, self.on_disk + more.on_disk)
+
+    def __sub__(self, less: PreviewBytes) -> PreviewBytes:
+        return PreviewBytes(self.everywhere - less.everywhere, self.on_disk - less.on_disk)
+
+
+NO_BYTES = PreviewBytes()
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,15 +113,41 @@ class PreviewRoomKeeper:
     #: Evicts entries outside the given camera files down to the given bytes.
     evict: Callable[[int, Iterable[str]], EvictionResult]
 
-    def make(self, wish: PreviewWish, *, files_ahead: int) -> PreviewRoom:
+    def missing(
+        self, wish: PreviewWish, *, files_ahead: int
+    ) -> Callable[[PreviewBytes], PreviewBytes]:
+        """Tell from what other episodes take how much of it has to go.
+
+        That is so that this episode's previews and the next *files_ahead* fit without any of
+        them going, inside the limit for all episodes, the share of this disk and its free space.
+        """
+        files = self._files(wish)
+        space = self._space(wish, NO_BYTES)
+        room = space.budget - space.held + sum(file.size for file in files)
+        coming = plan_preview_room(files, room, files_ahead=files_ahead).coming_bytes
+        wanted = space.used + coming
+        too_full = missing_free_bytes(self.loc.cache_root, disk_usage=self.disk_usage) + coming
+
+        def missing(others: PreviewBytes) -> PreviewBytes:
+            return PreviewBytes(
+                wanted + others.everywhere - MAX_CACHE_BUDGET_BYTES,
+                max(wanted + others.on_disk - space.disk_share, too_full),
+            )
+
+        return missing
+
+    def make(
+        self, wish: PreviewWish, *, files_ahead: int, others: PreviewBytes = NO_BYTES
+    ) -> PreviewRoom:
         """Make room for the next *files_ahead* previews, and say which ones to leave out.
 
-        Shows that are not in use give way first. Then this project's own files go: the largest
+        *others* is what other episodes still take, after they made room as far as they could.
+        Cameras that are not in use give way first. Then this project's own files go: the largest
         size first, and the farthest from the playhead first. What may be playing, what a review
         link needs and what can't be made again stays.
         """
         files = self._files(wish)
-        space = self._space(wish)
+        space = self._space(wish, others)
         room = space.limit - space.held + sum(file.size for file in files)
         plan = plan_preview_room(files, room, files_ahead=files_ahead)
         target = max(0, space.for_all - plan.coming_bytes)
@@ -110,17 +159,18 @@ class PreviewRoomKeeper:
         left_out: dict[str, set[str]] = {}
         for file in (*plan.left_out, *gone):
             left_out.setdefault(file.quick_fp, set()).add(file.asset_key)
-        return PreviewRoom({fp: frozenset(keys) for fp, keys in left_out.items()}, space.code)
+        kept_out = {fp: frozenset(keys) for fp, keys in left_out.items()}
+        return PreviewRoom(kept_out, space.code)
 
-    def has_better(self, wish: PreviewWish, *, files_ahead: int) -> bool:
+    def has_better(self, wish: PreviewWish, *, files_ahead: int, others: PreviewBytes) -> bool:
         """Whether a build that ran out of room has something worth making by now."""
         files = self._files(wish)
-        space = self._space(wish)
+        space = self._space(wish, others)
         room = space.limit - space.held + sum(file.size for file in files)
         plan = plan_preview_room(files, room, files_ahead=files_ahead)
         return plan.worth_a_run(files_ahead)
 
-    def _space(self, wish: PreviewWish) -> _Space:
+    def _space(self, wish: PreviewWish, others: PreviewBytes) -> _Space:
         root = self.loc.cache_root
         in_use = frozenset({*(source.quick_fp for source in wish.sources), *wish.linked})
         _root, entries, _unsafe = scan_cache_entries(
@@ -128,12 +178,15 @@ class PreviewRoomKeeper:
         )
         used = sum(entry.buckets.total_bytes for entry in entries)
         held = sum(entry.buckets.total_bytes for entry in entries if entry.pinned)
-        budget, _total, _free = compute_cache_budget_bytes(root, disk_usage=self.disk_usage)
+        full, total, _free = compute_cache_budget_bytes(root, disk_usage=self.disk_usage)
+        share = int(CACHE_BUDGET_VOLUME_FRACTION * total)
+        left = min(MAX_CACHE_BUDGET_BYTES - others.everywhere, share - others.on_disk)
+        budget = max(left, full // _OWN_PART)
         on_disk = used - missing_free_bytes(root, disk_usage=self.disk_usage)
         # A disk that is too full gets nothing more, but near previews can still replace far ones.
         limit = min(budget, max(held, on_disk))
         code = CACHE_FULL if limit == budget else DISK_LOW
-        return _Space(in_use, held, limit, min(budget, on_disk), code)
+        return _Space(in_use, used, held, budget, share, limit, min(budget, on_disk), code)
 
     def _files(self, wish: PreviewWish) -> list[PreviewFile]:
         files: list[PreviewFile] = []
@@ -202,11 +255,17 @@ class PreviewRoomKeeper:
 @dataclass(frozen=True, slots=True)
 class _Space:
     in_use: frozenset[str]
-    #: What the camera files in use take.
+    #: What the previews of this episode take.
+    used: int
+    #: What those of the camera files in use take.
     held: int
+    #: What the other episodes leave of the limit.
+    budget: int
+    #: The most that the previews of all episodes may take of this disk.
+    disk_share: int
     #: The most that they may take.
     limit: int
-    #: The most that all shows together may take.
+    #: The most that this episode may take with the cameras that are not in use.
     for_all: int
     code: str
 
@@ -224,7 +283,9 @@ def _link_needs(asset_key: str, cached: Mapping[str, int]) -> bool:
 __all__ = [
     "CACHE_FULL",
     "DISK_LOW",
+    "NO_BYTES",
     "NO_ROOM_CODES",
+    "PreviewBytes",
     "PreviewRoom",
     "PreviewRoomKeeper",
     "PreviewWish",

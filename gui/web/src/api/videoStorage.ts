@@ -1,11 +1,18 @@
 import type {
   VideoCacheEvictionResponse,
   VideoCamerasResponse,
+  VideoOtherPreviewsClearResponse,
+  VideoOtherPreviewsResponse,
   VideoProxyStorageResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
 
-export type { VideoCacheEvictionResponse, VideoProxyStorageResponse };
+export type {
+  VideoCacheEvictionResponse,
+  VideoOtherPreviewsClearResponse,
+  VideoOtherPreviewsResponse,
+  VideoProxyStorageResponse,
+};
 
 export type EvictVideoStorageOptions = {
   projectPath: string;
@@ -17,6 +24,8 @@ export type EvictVideoStorageOptions = {
 
 const STORAGE_PATH = "/api/video/storage";
 const EVICT_PATH = "/api/video/storage/evict";
+const OTHERS_PATH = "/api/video/storage/others";
+const CLEAR_OTHERS_PATH = "/api/video/storage/others/clear";
 const CAMERAS_PATH = "/api/video/cameras";
 
 function withProjectPath(base: string, projectPath: string): string {
@@ -127,6 +136,65 @@ export async function evictVideoStorage(
   );
   const body: unknown = await res.json();
   if (!isEvictionResult(body)) {
+    throw new Error("The video cache cleanup result was unreadable.");
+  }
+  return body;
+}
+
+function isOtherPreviews(body: unknown): body is VideoOtherPreviewsResponse {
+  return (
+    isRecord(body) &&
+    isFiniteNumber(body.episodes) &&
+    isFiniteNumber(body.bytes) &&
+    isFiniteNumber(body.freeable_bytes) &&
+    isFiniteNumber(body.counted_bytes) &&
+    isFiniteNumber(body.episodes_not_counted)
+  );
+}
+
+/**
+ * What the previews of every episode but this one take. The host reads their folders for it, or
+ * uses a count of the last minutes unless `again`. It stops when `signal` aborts.
+ */
+export async function fetchOtherPreviews(
+  projectPath: string,
+  signal?: AbortSignal,
+  again = false,
+): Promise<VideoOtherPreviewsResponse> {
+  const url = withProjectPath(OTHERS_PATH, projectPath);
+  const res = await apiFetch(
+    projectPath,
+    { host: again ? `${url}&again=true` : url },
+    { signal, cache: "no-store" },
+  );
+  const body: unknown = await res.json();
+  if (!isOtherPreviews(body)) {
+    throw new Error("The size of the other episodes' previews was unreadable.");
+  }
+  return body;
+}
+
+function isOtherPreviewsCleared(
+  body: unknown,
+): body is VideoOtherPreviewsClearResponse {
+  return (
+    isRecord(body) &&
+    isFiniteNumber(body.bytes_freed) &&
+    isFiniteNumber(body.episodes_not_reached)
+  );
+}
+
+/** Clear the previews of every episode but this one. */
+export async function clearOtherPreviews(
+  projectPath: string,
+): Promise<VideoOtherPreviewsClearResponse> {
+  const res = await apiFetch(
+    projectPath,
+    { host: withProjectPath(CLEAR_OTHERS_PATH, projectPath) },
+    { method: "POST" },
+  );
+  const body: unknown = await res.json();
+  if (!isOtherPreviewsCleared(body)) {
     throw new Error("The video cache cleanup result was unreadable.");
   }
   return body;

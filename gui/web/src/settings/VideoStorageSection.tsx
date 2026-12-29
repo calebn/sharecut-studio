@@ -17,6 +17,11 @@ import {
   formatStorageBytes,
   type VideoStorageStatus,
 } from "../video/videoStorageModel";
+import {
+  OtherEpisodePreviews,
+  OtherEpisodePreviewsRow,
+} from "./OtherEpisodePreviews";
+import { useOtherPreviews } from "./useOtherPreviews";
 import { useVideoStorage } from "./useVideoStorage";
 
 const SECTION_LABEL = "Video cache";
@@ -78,6 +83,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   const fullHd = useFullHdPreviews();
   const { status, busy, loading, lastEviction, error, reclaim, refresh } =
     useVideoStorage(true, projectPath, fullHd);
+  const others = useOtherPreviews(status !== null, projectPath, refresh);
   const helpId = useId();
   const fullHdHelpId = useId();
   const clearRef = useRef<HTMLButtonElement>(null);
@@ -102,12 +108,25 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
       )}
     </p>
   ) : null;
-  // The project has no cameras, and what can go of what they left was just cleared.
+  // The project has no cameras, and nothing that they left can go, or it was just cleared.
   if (status !== null && !status.visible) {
-    return cleared ? (
-      <section className="settings-sheet-section" aria-label={SECTION_LABEL}>
+    const showOthers =
+      nonNeg(others.previews?.freeable_bytes) > 0 || others.cleared !== null;
+    return cleared || showOthers ? (
+      <section
+        className="settings-sheet-section settings-sheet-video-storage"
+        aria-label={SECTION_LABEL}
+      >
         <h3 className="settings-sheet-label">{SECTION_LABEL}</h3>
         {cleared}
+        {showOthers ? (
+          <>
+            <dl className="settings-sheet-storage-list">
+              <OtherEpisodePreviewsRow model={others} />
+            </dl>
+            <OtherEpisodePreviews model={others} />
+          </>
+        ) : null}
       </section>
     ) : null;
   }
@@ -123,6 +142,8 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   const leftoverFullHd = fullHd ? 0 : nonNeg(status?.proxies_1080p_bytes);
 
   const usedBytes = status ? nonNeg(status.total_used_bytes) : 0;
+  // The limit is one for the previews of all episodes.
+  const allBytes = usedBytes + nonNeg(others.previews?.counted_bytes);
   const exportPartBytes = nonNeg(status?.export_pieces_bytes);
   const reclaimableBytes =
     nonNeg(status?.reclaimable_bytes) +
@@ -137,7 +158,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
     ? computeVideoCacheBudget({
         volumeTotalBytes,
         volumeFreeBytes,
-        cacheUsedBytes: usedBytes,
+        cacheUsedBytes: allBytes,
       })
     : null;
 
@@ -152,29 +173,29 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
     budgetStatus = "disk_critical";
   } else if (
     status?.over_budget === true ||
-    (effectiveBudgetBytes > 0 && usedBytes > effectiveBudgetBytes)
+    (effectiveBudgetBytes > 0 && allBytes > effectiveBudgetBytes)
   ) {
     budgetStatus = "over_cap";
   } else if (
     computedBudget?.status === "approaching_cap" ||
     (effectiveBudgetBytes > 0 &&
-      usedBytes / effectiveBudgetBytes >= APPROACHING_CAP_RATIO)
+      allBytes / effectiveBudgetBytes >= APPROACHING_CAP_RATIO)
   ) {
     budgetStatus = "approaching_cap";
   }
 
   const usagePct =
     effectiveBudgetBytes > 0
-      ? Math.min(100, Math.round((usedBytes / effectiveBudgetBytes) * 100))
-      : usedBytes > 0
+      ? Math.min(100, Math.round((allBytes / effectiveBudgetBytes) * 100))
+      : allBytes > 0
         ? 100
         : 0;
 
   const badge = budgetBadge(budgetStatus);
   const usageText =
     effectiveBudgetBytes > 0
-      ? `${formatStorageBytes(usedBytes)} of ${formatStorageBytes(effectiveBudgetBytes)}`
-      : formatStorageBytes(usedBytes);
+      ? `${formatStorageBytes(allBytes)} of ${formatStorageBytes(effectiveBudgetBytes)}`
+      : formatStorageBytes(allBytes);
 
   const location = status?.redirected_for_cloud_sync
     ? describeVideoCacheLocation({
@@ -188,6 +209,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   const otherBytes = status ? nonNeg(status.other_bytes) : 0;
   const breakdownRows = status
     ? [
+        { label: "This episode", bytes: usedBytes },
         {
           label: "Previews (540p)",
           bytes: nonNeg(status.proxies_540p_bytes),
@@ -265,6 +287,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
                 <dd>{formatStorageBytes(row.bytes)}</dd>
               </div>
             ))}
+            <OtherEpisodePreviewsRow model={others} />
           </dl>
           <label className="settings-sheet-switch">
             <span>{FULL_HD_LABEL}</span>
@@ -296,7 +319,10 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
               ref={refreshRef}
               disabledReason={refreshDisabledReason}
               aria-busy={loading || undefined}
-              onClick={() => void refresh()}
+              onClick={() => {
+                others.countAgain();
+                void refresh();
+              }}
             >
               Refresh
             </Button>
@@ -306,6 +332,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
             {exportPartBytes > 0 ? ` ${EXPORT_PARTS_NOTE}` : null}
           </p>
           {cleared}
+          <OtherEpisodePreviews model={others} />
         </>
       ) : null}
       <InlineError message={error} />
@@ -327,7 +354,8 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
 
 /**
  * Settings → Video cache: host-only video preview storage breakdown and cleanup.
- * Renders nothing for guests, on Home, when video is off, or on audio-only episodes.
+ * Renders nothing for guests, on Home or when video is off. An audio-only episode shows only the
+ * previews of other episodes, while some can be cleared.
  */
 export function VideoStorageSection() {
   const hostPath = useHostVideoProjectPath();

@@ -70,6 +70,8 @@ from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.media._video_file_check import require_file, require_same_file
 from podcast_mcp.services.media._video_preview_room import (
+    NO_BYTES,
+    PreviewBytes,
     PreviewRoom,
     PreviewRoomKeeper,
     PreviewWish,
@@ -615,18 +617,28 @@ class VideoProxyService:
             ),
         )
 
-    def make_room(self, wish: PreviewWish, *, files_ahead: int) -> PreviewRoom:
+    def missing_room(
+        self, wish: PreviewWish, *, files_ahead: int
+    ) -> Callable[[PreviewBytes], PreviewBytes]:
+        """For ``free_other_episodes``: how much of what the other episodes take has to go."""
+        return self._room_keeper().missing(wish, files_ahead=files_ahead)
+
+    def make_room(
+        self, wish: PreviewWish, *, files_ahead: int, others: PreviewBytes = NO_BYTES
+    ) -> PreviewRoom:
         """Make room for the next *files_ahead* previews of *wish* near its playhead.
 
         The answer names the ones to leave out: ``video_cache_full`` when the files in use fill
         the budget, and ``video_disk_low`` when more would leave the disk too full for recording
         and saving.
         """
-        return self._room_keeper().make(wish, files_ahead=files_ahead)
+        return self._room_keeper().make(wish, files_ahead=files_ahead, others=others)
 
-    def has_better_previews(self, wish: PreviewWish, *, files_ahead: int) -> bool:
+    def has_better_previews(
+        self, wish: PreviewWish, *, files_ahead: int, others: PreviewBytes = NO_BYTES
+    ) -> bool:
         """Whether a build that ran out of room should go on, after a move or with new space."""
-        return self._room_keeper().has_better(wish, files_ahead=files_ahead)
+        return self._room_keeper().has_better(wish, files_ahead=files_ahead, others=others)
 
     def previews_dropped(self, quick_fp: str) -> int:
         """How many previews of *quick_fp* made room for others since Studio started."""

@@ -136,7 +136,8 @@ does today:
   downloads for video until then.
 - Removing the last camera hides all video UI again. Audio edits and history do
   not change. Only **Video cache** in Settings stays while the cameras left previews or
-  export parts that can be cleared. Previews that a review link still shows don't count.
+  export parts that can be cleared. Previews that a review link still shows don't count. While
+  previews of other episodes can be cleared, it shows those too, and nothing else.
 - Video MCP tools and CLI commands answer "this project has no video".
 
 A Playwright and axe suite checks that audio-only projects render the same
@@ -1441,7 +1442,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_picture_args.py`, `video_composite_args.py`, `video_sample_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_project_cameras.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_frame_shots.py`, `_shot_frames.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_clips_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_project_cameras.py`, `video_proxies.py`, `video_prepare.py`, `video_other_episodes.py`, `video_program.py`, `video_reframe.py`, `video_frame_shots.py`, `_shot_frames.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_clips_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `AutoFrameShots` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1495,10 +1496,59 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   that the project no longer has is dropped after the file being made, also when an undo or
   another program took it out. With `only_1080p=true` it only
   takes the 1080p files out of the queue, for every project.
-- **Disk budget:** the previews of a workspace get 20 GiB or a tenth of the disk, whichever is
-  less. There is no setting for it. Before the first file and then every 20 files, the queue
-  removes the least recently used previews of cameras the project no longer has, to stay
-  inside that. It also leaves 5 GiB (5% of a small disk) free.
+- **Disk budget:** the previews of all episodes that this computer knows get 20 GiB together, and
+  no more than a tenth of each disk. There is no setting for it. It also leaves 5 GiB (5% of a
+  small disk) free. Before the first file and then every 20 files, the queue makes room: first in
+  other episodes, then with the least recently used previews of cameras the open project no longer
+  has, then with its own as below.
+- **Other episodes give way first (`video_other_episodes.py`):** the one that was not opened for the
+  longest goes first, a camera file's previews at a time, and no more than is needed. For the share
+  of a disk and its free space only those on the same disk count. An episode in a synced folder
+  first gives up what it still has in that folder, then its previews in this computer's cache. The
+  episodes are those in the list of recent ones (`known_projects`, up to 200, of which Home shows
+  20), also those that were removed from Home. One that this computer never opened in Studio isn't
+  known. A folder that isn't there, such as on a drive that isn't connected, or that has no
+  project file any more, is passed over and doesn't count. When a synced episode's folder was
+  deleted, the previews in this computer's cache still count and can go: that cache folder is named
+  after the episode's path. If the folder above is gone or has nothing but what a file browser
+  leaves (`.DS_Store`, `desktop.ini`), its drive may not be connected, so they stay. They also stay
+  while a move from or to that path isn't finished, also one that a crash cut off, while a share
+  link still names the path, such as after the folder was renamed by hand, and once the path is off
+  the list. A folder that the list has by two names counts once.
+  - What stays, whatever the limit: all previews of an episode that a window or another Studio
+    has open, or that is prepared or exported now; and of every other one those that a live, published
+    or paused review link shows, and those of a camera file that isn't here, since they can't be made
+    again. Another file in its place, such as the next card's C0001.MP4, counts as not here. That is
+    told by its size, or by its samples when this Studio read them before: reading it could download
+    it from a cloud drive. When a b-roll file that the show uses is missing, that includes all previews that no
+    known file explains. An episode whose project can't be read keeps all. A window counts as open
+    for 150 seconds after it was heard (`SCREEN_GONE_SEC`), since browsers slow down hidden tabs.
+  - Before it removes anything the host takes the other episode's folder for itself, only if no
+    operation runs there (`exclusive_if_idle`), and looks at the links again. It never waits, so
+    two programs that make room at the same time can't lock each other out. When the folder isn't
+    the one that was counted (another device or inode, or a link by now), or its previews were used
+    since, all of it stays. A file that Windows keeps open stays and still counts. For a folder that
+    is gone it takes the place where it was (`exclusive_while_gone`), which a move holds too.
+  - Reading and clearing run on threads of their own, never on the one that prepares the open
+    episode. Sizes, and the answer that nothing of an episode can go, are kept for 5 minutes. The
+    open episode goes on by the last count while that shows room, and by none before the first.
+    When there is no room it waits for the others, 5 seconds at most; a cancel, a Move and closing
+    Studio end that wait. Folders that hold episodes are read at the same time, and the episodes in
+    one after the other. When nothing was heard for 10 seconds, such as from a network drive that is
+    gone, the rest is passed over until it answers. When a clearing for the open episode gives no
+    answer for a minute, no other episode is cleared in that round, since it may still make the room.
+  - An episode that stopped with `video_cache_full` goes on by itself: each time its screen says
+    where the playhead is, it goes by the newest sizes, and if there is still no room the others are
+    looked at again for the next time (at most every 30 seconds).
+  - Previews that have to stay can fill the limit. The open episode gets half of it even then.
+  - Settings, Video cache counts them on its own (`GET /api/video/storage/others`), because it reads
+    every folder. It uses the kept sizes, or with `again=true` (**Refresh**) reads them anew, and it
+    stops when Settings closes. **Clear previews of other episodes** removes all that can go, and
+    goes on until nothing was heard for a minute. So do
+    `podcast storage previews PROJECT` and `podcast storage clear-other-previews PROJECT --apply`. There is
+    no MCP tool for it, as there is none for **Clear unused cache**. The answers say how many episodes
+    weren't counted (`episodes_not_counted`) or reached (`episodes_not_reached`). Closing Studio waits
+    for neither.
 - **When there is no room for all (`engines/video_preview_room.py`):** the previews near the
   playhead win. The 540p and 360p files up to two minutes from it come first, then the 360p files of
   the whole show, then the 540p files outward from the playhead, then the 1080p files. The queue
@@ -1997,6 +2047,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `GET` | `/api/video/still/{quick_fp}` | `host_gate` | `video_proxies:video_still` |
 | `GET` | `/api/video/storage` | `host_gate` | `video_proxies:video_storage_status` |
 | `POST` | `/api/video/storage/evict` | `host_gate` | `video_proxies:video_storage_evict` |
+| `GET` | `/api/video/storage/others` | `host_gate` | `video_proxies:video_other_previews` |
+| `POST` | `/api/video/storage/others/clear` | `host_gate` | `video_proxies:video_other_previews_clear` |
 | `GET` | `/api/video/timeline` | `host_gate` | `video_proxies:video_timeline` |
 | `GET` | `/api/video/openh264/status` | `host_gate` | `video_openh264:openh264_status` |
 | `POST` | `/api/video/openh264/enable` | `host_gate` | `video_openh264:openh264_enable` |

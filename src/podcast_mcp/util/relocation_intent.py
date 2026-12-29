@@ -317,6 +317,19 @@ def find_ambiguous_relocation(*paths: Path) -> RelocationIntent | None:
     return None
 
 
+def is_relocating(path: Path) -> bool:
+    """Whether a move from or to *path* isn't finished, also one that a crash cut off.
+
+    It doesn't wait: while the list of moves is written, it raises ``WorkspaceBusyError``.
+    """
+    wanted = workspace_admission._location(path)
+    return any(
+        wanted == workspace_admission._location(place)
+        for intent in list_relocation_intents(timeout=0)
+        for place in (intent.source_path, intent.target_path)
+    )
+
+
 def _probe_directory_state(path: Path) -> tuple[bool, str | None]:
     if not os.path.lexists(path):
         return False, None

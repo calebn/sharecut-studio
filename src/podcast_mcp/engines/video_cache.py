@@ -19,7 +19,7 @@ import os
 import re
 import shutil
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
@@ -402,7 +402,7 @@ def _read_manifest(entry_dir: Path) -> dict[str, Any] | None:
     return None
 
 
-def _is_entry(path: Path) -> bool:
+def is_entry(path: Path) -> bool:
     """Whether ShareCut made this folder: its manifest has the folder's name."""
     return (
         QUICK_FP_RE.fullmatch(path.name) is not None
@@ -484,8 +484,8 @@ def resolve_cache_bucket_path(
     return _assert_safe_rel_segments(entry_dir, parts)
 
 
-def _dir_bytes_no_symlinks(root_dir: Path) -> int:
-    """Sum regular file byte sizes inside *root_dir*, never following symlinks."""
+def _dir_bytes_no_symlinks(root_dir: Path, *, but: Collection[Path] = ()) -> int:
+    """Sum file sizes inside *root_dir* but not in *but*, never following symlinks."""
     if not root_dir.exists() or root_dir.is_symlink() or not root_dir.is_dir():
         return 0
     total = 0
@@ -499,30 +499,27 @@ def _dir_bytes_no_symlinks(root_dir: Path) -> int:
                         continue
                     if entry.is_file(follow_symlinks=False):
                         total += entry.stat(follow_symlinks=False).st_size
-                    elif entry.is_dir(follow_symlinks=False):
-                        stack.append(Path(entry.path))
+                    elif entry.is_dir(follow_symlinks=False) and (d := Path(entry.path)) not in but:
+                        stack.append(d)
         except OSError:
             continue
     return total
 
 
 def _measure_entry_buckets(entry_dir: Path) -> VideoCacheBucketStats:
-    by_bucket = {
-        b: _dir_bytes_no_symlinks(entry_dir.joinpath(*rel))
-        for b, rel in CACHE_BUCKET_RELPATHS.items()
-    }
-    overall = _dir_bytes_no_symlinks(entry_dir)
+    folders = {b: entry_dir.joinpath(*rel) for b, rel in CACHE_BUCKET_RELPATHS.items()}
+    by_bucket = {b: _dir_bytes_no_symlinks(folder) for b, folder in folders.items()}
     return VideoCacheBucketStats(
         proxies_540p_bytes=by_bucket["proxies_540p"],
         proxies_360p_bytes=by_bucket["proxies_360p"],
         proxies_1080p_bytes=by_bucket["proxies_1080p"],
         sprites_bytes=by_bucket["sprites"],
         stills_bytes=by_bucket["stills"],
-        other_bytes=max(0, overall - sum(by_bucket.values())),
+        other_bytes=_dir_bytes_no_symlinks(entry_dir, but=folders.values()),
     )
 
 
-def _read_entry_timestamps(entry_dir: Path) -> tuple[int, int]:
+def read_entry_timestamps(entry_dir: Path) -> tuple[int, int]:
     manifest = _read_manifest(entry_dir) or {}
     raw_access, raw_created = manifest.get("last_accessed_ms"), manifest.get("created_ms")
     return (
@@ -564,14 +561,14 @@ def scan_cache_entries(
             if (
                 dirent.is_symlink()
                 or not dirent.is_dir(follow_symlinks=False)
-                or not _is_entry(entry_path)
+                or not is_entry(entry_path)
                 or not _is_contained_non_protected(
                     root_resolved, entry_path.resolve(), workspace_root
                 )
             ):
                 skipped_unsafe.append(dirent.name)
                 continue
-            access_ms, created_ms = _read_entry_timestamps(entry_path)
+            access_ms, created_ms = read_entry_timestamps(entry_path)
             entries.append(
                 VideoCacheEntryInfo(
                     dirent.name,
@@ -647,7 +644,7 @@ def _drop_stale_parts(cache_root: Path, workspace_root: Path | None) -> None:
     before = time.time() - _STALE_PART_SEC
     with suppress(OSError, CodedValueError):
         root = validate_cache_root(cache_root, workspace_root)
-        for entry_dir in [path for path in root.iterdir() if _is_entry(path)]:
+        for entry_dir in [path for path in root.iterdir() if is_entry(path)]:
             for bucket in CACHE_BUCKET_RELPATHS:
                 for part in bucket_files(root, entry_dir, bucket, "part-*"):
                     with suppress(OSError):
@@ -676,7 +673,7 @@ def drop_entry(cache_root: Path, quick_fp: str, *, workspace_root: Path | None =
     """Remove the entry of *quick_fp* where that can be done; Windows keeps a file in use."""
     with suppress(OSError, CodedValueError):
         entry = _assert_entry_under_cache_root(cache_root, quick_fp, workspace_root=workspace_root)
-        if _is_entry(entry):
+        if is_entry(entry):
             _safe_delete_cache_entry(entry.parent, entry, workspace_root)
 
 

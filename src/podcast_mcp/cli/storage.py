@@ -57,6 +57,26 @@ def status_cmd(project: str = _PROJECT, as_json: bool = typer.Option(False, "--j
     _emit(StorageCliService.status(project), as_json=as_json)
 
 
+@storage_app.command("previews")
+def previews_cmd(project: str = _PROJECT, as_json: bool = typer.Option(False, "--json")) -> None:
+    """Show what the camera previews of this episode and of all other episodes take here."""
+    _emit(StorageCliService.previews(project), as_json=as_json)
+
+
+@storage_app.command("clear-other-previews")
+def clear_other_previews_cmd(
+    project: str = _PROJECT,
+    apply: bool = typer.Option(False, "--apply", help="Clear them; without it, only show it"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Clear the camera previews of every episode but this one.
+
+    They are made again when an episode is opened. Previews that a review link shows, that an
+    open episode uses, or whose camera file isn't here stay. A dry run unless --apply.
+    """
+    _emit(StorageCliService.clear_other_previews(project, apply=apply), as_json=as_json)
+
+
 @storage_app.command("set-mode")
 def set_mode_cmd(
     project: str = _PROJECT,

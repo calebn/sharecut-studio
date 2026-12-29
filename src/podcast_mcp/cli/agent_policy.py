@@ -75,7 +75,7 @@ READS = (
     | _ops("segment", "drift list show")
     | _ops("session", "status")
     | _ops("speaker", "compare doctor profiles score")
-    | _ops("storage", "status byo.check byo.list")
+    | _ops("storage", "previews status byo.check byo.list")
     | _ops(
         "transcript",
         "context.show exports glossary.list precorrect-report refine-brief refine-status review",
@@ -319,6 +319,8 @@ WAITS: Mapping[str, Waits] = {
     "segment.remove": Waits(Effect.LIBRARY),
     "storage.byo.add": Waits(Effect.LIBRARY),
     "storage.byo.remove": Waits(Effect.LIBRARY),
+    # Previews that can be made again go, and nothing else.
+    "storage.clear-other-previews": Waits(None, runs_when=_not_applied),
     "storage.collect": Waits(Effect.ORIGINALS, runs_when=_not_applied),
     "storage.release-local": Waits(Effect.ORIGINALS, runs_when=_not_applied),
     "storage.restore-local": Waits(None, "storage_restore_tool", _verify_only),

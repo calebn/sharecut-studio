@@ -865,6 +865,21 @@ export async function enableVideoCapabilityAndStubApi(
       return;
     }
 
+    if (pathname === "/api/video/storage/others") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          episodes: 0,
+          bytes: 0,
+          freeable_bytes: 0,
+          counted_bytes: 0,
+          episodes_not_counted: 0,
+        }),
+      });
+      return;
+    }
+
     if (pathname === "/api/video/storage") {
       await route.fulfill({
         status: 200,

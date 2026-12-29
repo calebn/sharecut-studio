@@ -4831,6 +4831,20 @@ export interface VideoManifestStillResponse {
   asset_key: string;
 }
 
+export interface VideoOtherPreviewsClearResponse {
+  bytes_freed: number;
+  episodes_not_reached: number;
+}
+
+/** The previews of the other episodes. ``counted_bytes`` of them count against the ``budget_bytes`` of ``/api/video/storage``. The drives of ``episodes_not_counted`` more didn't answer. */
+export interface VideoOtherPreviewsResponse {
+  episodes: number;
+  bytes: number;
+  freeable_bytes: number;
+  counted_bytes: number;
+  episodes_not_counted: number;
+}
+
 export interface VideoPartStoredResponse {
   stored: true;
 }
@@ -5154,6 +5168,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/prepare": VideoPrepareResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
   readonly "GET /api/video/storage": VideoProxyStorageResponse;
+  readonly "GET /api/video/storage/others": VideoOtherPreviewsResponse;
   readonly "GET /api/video/timeline": VideoTimelineResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
   readonly "GET /api/waveform/status": WaveformStatusResult;
@@ -5341,6 +5356,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
   readonly "POST /api/video/shots/auto-frame/run": ExportJobStartedResponse;
   readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;
+  readonly "POST /api/video/storage/others/clear": VideoOtherPreviewsClearResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
   readonly "POST /auth/logout": AuthLogoutResponse;
   readonly "POST /auth/magic-link": AuthMagicLinkResponse;

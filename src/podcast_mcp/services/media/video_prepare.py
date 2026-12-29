@@ -9,7 +9,8 @@ A camera or b-roll that the project no longer shows is dropped before its next a
 took it out.
 
 When there is no room for every preview, the ones near the playhead win: the queue leaves out what
-there is no room for, and goes on once the playhead has moved (``_video_preview_room.py``).
+there is no room for, and goes on once the playhead has moved (``_video_preview_room.py``). Other
+episodes give way before this one does (``video_other_episodes.py``).
 
 Each asset holds the workspace lease and the camera's lock on previews for that asset alone. A
 full-resolution still has a lock of its own and waits for none of them. A cancel, a Move (`drain`) and a Duplicate
@@ -38,7 +39,12 @@ from podcast_mcp.services.media._video_prepare_snapshot import (
     VideoPrepareSnapshot,
     VideoPrepareSnapshotCache,
 )
-from podcast_mcp.services.media._video_preview_room import NO_ROOM_CODES, PreviewRoom, PreviewWish
+from podcast_mcp.services.media._video_preview_room import (
+    NO_BYTES,
+    NO_ROOM_CODES,
+    PreviewRoom,
+    PreviewWish,
+)
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource
 from podcast_mcp.services.media.video_clip_previews import project_preview_quick_fps
 from podcast_mcp.services.media.video_proxies import VideoProxyService
@@ -65,7 +71,8 @@ LEASE_TIMEOUT_SEC = 1.0
 BUSY_RETRY_SEC = 1.0
 STOP_JOIN_SEC = 10.0
 PAUSE_WAIT_SEC = 10.0
-#: An open screen says where its playhead is at least once a minute while previews lack room.
+#: A screen that wasn't heard for this long is gone. An open one says where its playhead is at
+#: least once a minute while previews lack room, though browsers slow down a hidden tab.
 SCREEN_GONE_SEC = 150.0
 
 
@@ -214,7 +221,7 @@ class VideoPrepareQueue:
             retry
             or last is None
             or not last.room.left_out
-            or service.has_better_previews(wish, files_ahead=ROOM_CHECK_EVERY)
+            or self._has_room_by_now(ws, service, wish)
         )
         with self._cond:
             for (item_ws, fp), item in self._items.items():
@@ -256,6 +263,26 @@ class VideoPrepareQueue:
                 self._thread = threading.Thread(target=self._run, name="video-prepare", daemon=True)
                 self._thread.start()
             self._cond.notify_all()  # the worker may be waiting out another workspace's pause
+
+    def _has_room_by_now(self, ws: Path, service: VideoProxyService, wish: PreviewWish) -> bool:
+        """Whether a build that ran out of room can go on.
+
+        If not, other episodes are looked at again, for the next time that a screen asks: their
+        previews may have been cleared, or their window closed.
+        """
+        # Not at the top: the list of known episodes imports this queue.
+        from podcast_mcp.services.media.video_other_episodes import (
+            free_other_episodes,
+            other_episodes_left,
+        )
+
+        location = service.cache_location()
+        others = other_episodes_left(location)
+        if service.has_better_previews(wish, files_ahead=ROOM_CHECK_EVERY, others=others):
+            return True
+        missing = service.missing_room(wish, files_ahead=ROOM_CHECK_EVERY)
+        free_other_episodes(location, missing, lambda: ws not in self._asked, wait=False)
+        return False
 
     def _with_others_locked(
         self, ws: Path, wish: PreviewWish, asked: _Asked, screen: str
@@ -324,6 +351,12 @@ class VideoPrepareQueue:
             if asked is not None:  # also those that are ready, and may lose previews later
                 asked.cancelled = frozenset(source.quick_fp for source in asked.wish.sources)
             self._cond.notify_all()
+
+    def is_preparing(self, workspace: Path) -> bool:
+        """Whether previews of *workspace* are being made, or wait for their turn."""
+        ws = _workspace_path(workspace)
+        with self._cond:
+            return self._active == ws or any(key[0] == ws for key in self._building_locked())
 
     def leave_out_1080p(self) -> None:
         """Build no more 1080p files for any project: the setting is not one project's own."""
@@ -465,11 +498,25 @@ class VideoPrepareQueue:
 
     def _step(self, key: _Key, item: _Preparation, asked: _Asked) -> None:
         """Build the next missing asset of *item*."""
+        from podcast_mcp.services.media.video_other_episodes import free_other_episodes
+
         include_1080p, source = item.include_1080p, item.source
         item.read = (source.source_path, _stamp_of(source.source_path))
+
+        def stopped() -> bool:
+            return item.stop.is_set() or key[0] in self._paused
+
+        wish = replace(asked.wish, include_1080p=include_1080p)
+        built = ROOM_CHECK_EVERY if asked.built is None else asked.built
+        others = NO_BYTES
+        if built >= ROOM_CHECK_EVERY:  # before the lease, since it needs those of other episodes
+            missing = item.service.missing_room(wish, files_ahead=ROOM_CHECK_EVERY)
+            others = free_other_episodes(item.service.cache_location(), missing, stopped)
+            if stopped():
+                return
         with (
             low_priority(),
-            render_cancel_scope(lambda: item.stop.is_set() or key[0] in self._paused),
+            render_cancel_scope(stopped),
             operation(item.workspace, timeout=LEASE_TIMEOUT_SEC),
         ):
             if is_workspace_warmup_suspended(key[0]):
@@ -478,10 +525,11 @@ class VideoPrepareQueue:
             if not self._still_shown(key, item):
                 self._settle(key, item, None, gone=True)
                 return
-            if asked.built is None or asked.built >= ROOM_CHECK_EVERY:
-                wish = replace(asked.wish, include_1080p=include_1080p)
-                asked.room = item.service.make_room(wish, files_ahead=ROOM_CHECK_EVERY)
-                asked.built = 0
+            if built >= ROOM_CHECK_EVERY:
+                asked.room = item.service.make_room(
+                    wish, files_ahead=ROOM_CHECK_EVERY, others=others
+                )
+                asked.built = built = 0
             left_out = asked.room.left_out.get(key[1], frozenset())
             result = item.service.build_camera_proxies(
                 source,
@@ -498,7 +546,7 @@ class VideoPrepareQueue:
             error_code = item.error_code if item.failed_keys else None
             self._settle(key, item, no_room or error_code, asked=asked)
         elif outcome.status == "built":
-            asked.built += 1
+            asked.built = built + 1
             item.consecutive_failures = 0
         else:
             with self._cond:

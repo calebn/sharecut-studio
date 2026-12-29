@@ -1,5 +1,6 @@
 import type {
   VideoCacheEvictionResponse,
+  VideoOtherPreviewsResponse,
   VideoProxyStorageResponse,
 } from "../types/api.generated";
 
@@ -32,6 +33,20 @@ export function videoStorageStatus(
   overrides: Partial<VideoProxyStorageResponse> = {},
 ): VideoProxyStorageResponse {
   return { ...DEFAULT_STORAGE, ...overrides };
+}
+
+/** Previews of other episodes; without overrides there are none. */
+export function otherPreviews(
+  overrides: Partial<VideoOtherPreviewsResponse> = {},
+): VideoOtherPreviewsResponse {
+  return {
+    episodes: 0,
+    bytes: 0,
+    freeable_bytes: 0,
+    counted_bytes: 0,
+    episodes_not_counted: 0,
+    ...overrides,
+  };
 }
 
 export function videoEvictionResult(
