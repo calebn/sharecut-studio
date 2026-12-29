@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
 from pathlib import Path
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
@@ -60,21 +58,15 @@ from podcast_mcp.services.media import (
     schedule_track_waveforms,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
-def _is_hidden_char(char: str) -> bool:
-    # ZWJ stays: it joins emoji sequences such as family emoji.
-    if char == "\u200d":
-        return False
-    return unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"}
-
-
 def _clean_project_name(name: str) -> str:
-    cleaned = re.sub(r"^[\s\u200d]+|[\s\u200d]+$", "", name)
+    cleaned = trim_name(name)
     if not cleaned:
         raise CodedValueError("project name must not be empty", code="invalid_project_name")
     if len(cleaned) > PROJECT_NAME_MAX_CHARS:
@@ -82,7 +74,7 @@ def _clean_project_name(name: str) -> str:
             f"project name must be at most {PROJECT_NAME_MAX_CHARS} characters",
             code="invalid_project_name",
         )
-    if any(_is_hidden_char(char) for char in cleaned):
+    if any(is_hidden_char(char) for char in cleaned):
         raise CodedValueError(
             "project name must not contain control or invisible formatting characters",
             code="invalid_project_name",
@@ -92,13 +84,13 @@ def _clean_project_name(name: str) -> str:
 
 def _clean_session_name(name: str) -> str | None:
     """The trimmed session name; None (back to the default heading) when nothing is left."""
-    cleaned = re.sub(r"^[\s\u200d]+|[\s\u200d]+$", "", name)
+    cleaned = trim_name(name)
     if len(cleaned) > RECORD_SESSION_NAME_MAX_CHARS:
         raise CodedValueError(
             f"session name must be at most {RECORD_SESSION_NAME_MAX_CHARS} characters",
             code="invalid_session_name",
         )
-    if any(_is_hidden_char(char) for char in cleaned):
+    if any(is_hidden_char(char) for char in cleaned):
         raise CodedValueError(
             "session name must not contain control or invisible formatting characters",
             code="invalid_session_name",

@@ -28,6 +28,7 @@ from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
+from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.review import approve_by_id, reject_by_id
@@ -372,13 +373,13 @@ SOCIAL_CLIP_TITLE_MAX_CHARS = 200
 
 def _clean_clip_title(title: str) -> str | None:
     """The trimmed clip title; None (back to "Untitled clip") when nothing is left."""
-    cleaned = title.strip()
+    cleaned = trim_name(title)
     if len(cleaned) > SOCIAL_CLIP_TITLE_MAX_CHARS:
         raise CodedValueError(
             f"clip title must be at most {SOCIAL_CLIP_TITLE_MAX_CHARS} characters",
             code="invalid_clip_title",
         )
-    if any(unicodedata.category(char) in {"Cc", "Cf"} for char in cleaned):
+    if any(is_hidden_char(char) for char in cleaned):
         raise CodedValueError(
             "clip title must not contain control or invisible formatting characters",
             code="invalid_clip_title",

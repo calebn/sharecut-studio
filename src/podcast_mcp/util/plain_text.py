@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Annotated
 
@@ -27,6 +28,21 @@ def is_disallowed_plain_text_char(char: str, *, allow_newlines: bool = True) -> 
             return False
         return char != "\t"
     return not allow_newlines and char in "\n\r\u2028\u2029"
+
+
+def is_hidden_char(char: str) -> bool:
+    """Whether a name on one line refuses *char*: a control, line or invisible format character.
+
+    Both joiners stay: emoji such as a family hold ZWJ, and Persian words hold ZWNJ.
+    """
+    if char in "\u200c\u200d":
+        return False
+    return unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"}
+
+
+def trim_name(name: str) -> str:
+    """*name* without the spaces and joiners at its ends, where a joiner shows nothing."""
+    return re.sub(r"^[\s\u200c\u200d]+|[\s\u200c\u200d]+$", "", name)
 
 
 def require_plain_text(text: str) -> str:
