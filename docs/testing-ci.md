@@ -765,7 +765,7 @@ A full run splits the suite across six `pytest-shard` jobs. The shard count is w
 matrix and in the coverage-count guard of the `pytest` job, and `tests/test_pytest_sharding.py`
 pins the two together. `tests/pytest-shard-plan.json` holds one number per test module: its
 seconds as junit reports them, summed over the module's tests, each test taking its minimum
-over recent full runs. They also price the [PR pytest selection](#pr-pytest-selection). The
+over recent full runs. The planner also uses them to budget the [PR pytest selection](#pr-pytest-selection). The
 shards are derived from it when pytest collects, by the same greedy longest-first balance the
 e2e plan uses, so any shard count balances, including a local `PYTEST_SHARD_COUNT=4`. Every
 shard and xdist worker reads the same file, so they all compute the same assignment, and
@@ -999,7 +999,7 @@ Frontend unit and a11y details: [gui/web/README.md](../gui/web/README.md) § Tes
 
 ## PR pytest selection
 
-An ordinary pull request never runs the full suite and does not enforce the 95% coverage floor; the promotion run does both. A pull request that mixes code with other paths always runs `SMOKE_TESTS` (broad repo guards and a thin end-to-end slice) and every changed `tests/**/test_*.py`. The other test files it reaches share `REACHED_BUDGET_SECONDS`, priced from `tests/pytest-shard-plan.json` (an unrecorded file counts 5 s). A file is reached when it names a changed path, the dotted module of a changed source file, or a changed script or one that imports it; when it reads a changed `gui/web/` or docs path; or when it walks the src tree and the diff touches `src/`. A source file that no test names reaches the tests naming its parent package, except `podcast_mcp` itself. The budget is spent one file at a time from each changed path, subset and the src guards in turn, taking files named for the changed module first, then the cheapest. Changed test files count against the budget and always run. A reached file that does not fit waits for the promotion run.
+An ordinary pull request never runs the full suite and does not enforce the 95% coverage floor; the promotion run does both. A pull request that mixes code with other paths always runs `SMOKE_TESTS` (broad repo guards and a thin end-to-end slice) and every changed `tests/**/test_*.py`. The other test files it reaches share `REACHED_BUDGET_SECONDS`, with times from `tests/pytest-shard-plan.json` (an unrecorded file counts 5 s). A file is reached when it names a changed path, the dotted module of a changed source file, or a changed script or one that imports it; when it reads a changed `gui/web/` or docs path; or when it walks the src tree and the diff touches `src/`. A source file that no test names reaches the tests naming its parent package, except `podcast_mcp` itself. The planner spends the budget one file at a time from each changed path, subset and the src guards in turn, taking files named for the changed module first, then the cheapest. Changed test files count against the budget and always run. A reached file that does not fit waits for the promotion run.
 
 ## Native workload selection
 

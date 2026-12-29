@@ -344,8 +344,8 @@ PR, including docs-only and web-only changes.
 A PR runs only what its diff can reach. `scripts/ci_plan.py` reads the diff
 and decides:
 
-- A PR never runs the full pytest suite or enforces the 95% coverage floor
-  (release-please PRs aside); the promotion run does. Its pytest runs on one
+- Except for release-please PRs, a PR never runs the full pytest suite or
+  enforces the 95% coverage floor; the promotion run does. Its pytest runs on one
   shard. Unless every changed file is docs or `gui/web/`, it runs a smoke set,
   its changed test files and the reached files that fit a time budget
   ([testing § PR pytest selection](testing-ci.md#pr-pytest-selection)).
