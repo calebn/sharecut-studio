@@ -5,6 +5,7 @@ import { formatTimeShort } from "../utils/time";
 import { timelineEndSec } from "./pickupTarget";
 import { resolveSelectionRange } from "./rangeSelection";
 
+// No route exposes the studio's kind guess, so this repeats EDGE_SEC in segment_capture.py.
 export const SEGMENT_EDGE_SEC = 120;
 
 export const SEGMENT_KINDS: readonly SegmentKind[] = [

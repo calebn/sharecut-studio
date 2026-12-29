@@ -54,7 +54,10 @@ def kit_save_cmd(
     ),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
 ) -> None:
-    """Save a kit: the segments to put on an episode, in order, and where each goes."""
+    """Save a kit: the segments to put on an episode, in order, and where each goes.
+
+    Every segment, and every pinned version, must be in the library.
+    """
     result = save_kit(
         KitStore(), SegmentStore(), name, [parse_entry_spec(spec) for spec in segment]
     )
@@ -63,7 +66,10 @@ def kit_save_cmd(
 
 @kit_app.command("list")
 def kit_list_cmd(as_json: bool = typer.Option(False, "--json")) -> None:
-    """List the kits in the library, newest version of each."""
+    """List the kits in the library, newest version of each.
+
+    A kit is usable when every segment is present at its recorded size; no audio is hashed.
+    """
     rows = kit_rows(KitStore(), SegmentStore())
     if as_json:
         typer.echo(_json(rows))
