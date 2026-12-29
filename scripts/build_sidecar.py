@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARIES = ROOT / "gui" / "desktop" / "binaries"
 RUNTIME_NAME = "sharecut-runtime"
 LAUNCHER_RS = Path(__file__).resolve().parent / "sidecar_launcher.rs"
+LAUNCHER_KEYS_ENV = "SHARECUT_LAUNCHER_ENTITLEMENT_KEYS"
 SIDECAR_STEM = "sharecut-sidecar"
 GUI_EXTRAS = ("gui", "aaf")
 PYTHON_VERSION = "3.12"
@@ -220,6 +221,20 @@ def require_rustc() -> str:
     return rustc
 
 
+def launcher_build_env() -> dict[str, str]:
+    """The rustc environment, carrying the lease keys that build.rs gives the desktop host."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from podcast_mcp.config.distribution import load_distribution_profile
+
+    profile = os.environ.get("PODCAST_DISTRIBUTION_PROFILE")
+    keys = load_distribution_profile(Path(profile) if profile else None).entitlement_keys
+    env = dict(os.environ)
+    env.pop(LAUNCHER_KEYS_ENV, None)
+    if keys:
+        env[LAUNCHER_KEYS_ENV] = json.dumps(keys)
+    return env
+
+
 def compile_rust_launcher(
     dest: Path, *, variant: str = "sidecar", test: bool = False, optimize: bool = True
 ) -> None:
@@ -233,8 +248,9 @@ def compile_rust_launcher(
         cmd.extend(["--cfg", f"{variant}_cli"])
     if test:
         cmd.append("--test")
+    env = launcher_build_env()
     try:
-        subprocess.check_call(cmd)
+        subprocess.check_call(cmd, env=env)
     except subprocess.CalledProcessError as exc:
         raise SystemExit(
             f"rustc failed to compile {LAUNCHER_RS.name} (exit {exc.returncode}); "

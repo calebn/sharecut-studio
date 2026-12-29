@@ -57,7 +57,8 @@ base64url. A point that is not on P-256, or one of the public test keys behind t
 vectors, is refused. A `dev-lease-N` key is refused unless `bundle_identifier` ends in `.dev`, so a
 production build never trusts one. The host passes the keys to the sidecar as
 `PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS` and removes an inherited value when the profile pins
-none. A packaged `podcast` or `podcast-mcp` call does not receive it, so it verifies no lease.
+none. The compiled launchers, including packaged `podcast` and `podcast-mcp`, do the same with
+the keys of the profile they were compiled with.
 
 ```bash
 podcast config check --mode distributor --distribution-profile ./distribution.json
@@ -502,7 +503,7 @@ For packaged diagnostics and maintenance commands, invoke the compiled launcher 
 
 A packaged CLI call refuses `gui` (exit 2) and tells the person to launch or focus the installed app, so it cannot start a second host on `:8765`.
 
-Differences from the app-spawned sidecar: packaged CLI calls do not receive Tauri's `PODCAST_DISTRIBUTION_*` / `PODCAST_BOOTSTRAP_CDN_BASE`, so `podcast doctor` reports default distribution metadata and `podcast bootstrap` fetches from upstream URLs (content is still hash-pinned). The owner CDN base needs no such forwarding, so the packaged CLI downloads the speaker model like the app does. On **Windows** the GUI-subsystem sidecar rejects `--cli` with exit 2; use the dedicated console launchers instead.
+Differences from the app-spawned sidecar: packaged CLI calls do not receive Tauri's `PODCAST_DISTRIBUTION_*` links or `PODCAST_BOOTSTRAP_CDN_BASE`, so `podcast doctor` reports default distribution metadata and `podcast bootstrap` fetches from upstream URLs (content is still hash-pinned). The lease keys are [compiled into the launchers](#distribution-profile). The owner CDN base needs no such forwarding, so the packaged CLI downloads the speaker model like the app does. On **Windows** the GUI-subsystem sidecar rejects `--cli` with exit 2; use the dedicated console launchers instead.
 
 The native window loads a **splash** (`gui/desktop/splash/`) until the packaged sidecar is verified as the process listening on its loopback port and healthy; only then does the WebView navigate to `http://127.0.0.1:<discovered-port>/`, never a baked `:8765`. Packaged **release** does not fall back to PATH `podcast`/`uv` on `:8765` if the bundled sidecar fails to spawn; the splash errors instead (`tauri dev` still may). Sidecar stdout/stderr append to `%LOCALAPPDATA%\SharecutStudio\sidecar.log` (Windows), `~/Library/Logs/ShareCut Studio/sidecar.log` (macOS), or `~/.local/state/SharecutStudio/sidecar.log` (Linux). Edit the splash CSP in [`tauri.conf.json`](../gui/desktop/src-tauri/tauri.conf.json) together with the engine's `GUI_CSP` in [`middleware_security_headers.py`](../src/podcast_mcp/gui/middleware_security_headers.py).
 

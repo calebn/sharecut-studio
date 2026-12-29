@@ -232,7 +232,7 @@ def _validate_entitlement_keys(raw: object) -> dict[str, str] | None:
 
 
 def pinned_lease_keys(environ: Mapping[str, str] | None = None) -> dict[str, bytes]:
-    """The lease public keys the desktop host passed to this process, by key id.
+    """The lease public keys the desktop host or packaged launcher passed to this process, by key id.
 
     Empty when the build pins none or the value is not valid, so no lease verifies.
     """

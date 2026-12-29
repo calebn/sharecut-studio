@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import runpy
@@ -11,6 +12,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from script_loader import load_script
 
@@ -220,7 +223,7 @@ def test_launcher_compile_error_is_not_reported_as_missing_rustc(
     mod = _load_build_sidecar()
     monkeypatch.setattr(mod.shutil, "which", lambda _name: "/usr/bin/rustc")
 
-    def boom(cmd: list[str]) -> None:
+    def boom(cmd: list[str], **_kwargs: object) -> None:
         raise subprocess.CalledProcessError(1, cmd)
 
     monkeypatch.setattr(mod.subprocess, "check_call", boom)
@@ -240,7 +243,7 @@ def test_launcher_compile_contract(
     commands: list[list[str]] = []
     monkeypatch.setattr(mod, "require_rustc", lambda: "rustc")
 
-    def compile_output(command: list[str]) -> None:
+    def compile_output(command: list[str], **_kwargs: object) -> None:
         commands.append(command)
         assert dest.parent.is_dir()
         dest.touch()
@@ -260,10 +263,57 @@ def test_launcher_compile_contract(
     assert dest.is_file()
 
 
+def _rustc_env(mod, monkeypatch: pytest.MonkeyPatch, dest: Path) -> dict[str, str]:
+    seen: dict[str, str] = {}
+    monkeypatch.setattr(mod, "require_rustc", lambda: "rustc")
+
+    def compile_output(_command: list[str], *, env: dict[str, str]) -> None:
+        seen.update(env)
+        dest.touch()
+
+    monkeypatch.setattr(mod.subprocess, "check_call", compile_output)
+    mod.compile_rust_launcher(dest)
+    return seen
+
+
+def test_launcher_compiles_in_the_distribution_profile_lease_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mod = _load_build_sidecar()
+    point = (
+        ec.generate_private_key(ec.SECP256R1())
+        .public_key()
+        .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    )
+    keys = {"prod-lease-1": base64.urlsafe_b64encode(point).rstrip(b"=").decode()}
+    profile = json.loads((ROOT / "config" / "distribution.dev.json").read_text(encoding="utf-8"))
+    profile["entitlement_keys"] = keys
+    path = tmp_path / "distribution.json"
+    path.write_text(json.dumps(profile), encoding="utf-8")
+    monkeypatch.setenv("PODCAST_DISTRIBUTION_PROFILE", str(path))
+    monkeypatch.setenv(mod.LAUNCHER_KEYS_ENV, "inherited")
+
+    env = _rustc_env(mod, monkeypatch, tmp_path / "launcher")
+
+    assert json.loads(env[mod.LAUNCHER_KEYS_ENV]) == keys
+
+
+def test_launcher_compiles_without_inherited_lease_keys_when_the_profile_pins_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mod = _load_build_sidecar()
+    monkeypatch.delenv("PODCAST_DISTRIBUTION_PROFILE", raising=False)
+    monkeypatch.setenv(mod.LAUNCHER_KEYS_ENV, "inherited")
+
+    env = _rustc_env(mod, monkeypatch, tmp_path / "launcher")
+
+    assert mod.LAUNCHER_KEYS_ENV not in env
+
+
 def test_launcher_compile_requires_output(monkeypatch, tmp_path: Path) -> None:
     mod = _load_build_sidecar()
     monkeypatch.setattr(mod, "require_rustc", lambda: "rustc")
-    monkeypatch.setattr(mod.subprocess, "check_call", lambda _command: None)
+    monkeypatch.setattr(mod.subprocess, "check_call", lambda _command, **_kwargs: None)
 
     with pytest.raises(SystemExit, match="rustc did not produce"):
         mod.compile_rust_launcher(tmp_path / "launcher")
@@ -281,7 +331,7 @@ def test_check_launcher_compiles_and_runs_without_freezing(
     for name in ("copy_web_dist", "freeze_python", "ensure_ffmpeg_payload", "codesign_runtime"):
         monkeypatch.setattr(mod, name, _fail)
 
-    def execute(command: list[str]) -> None:
+    def execute(command: list[str], **_kwargs: object) -> None:
         commands.append(command)
         if len(commands) == failure_at:
             raise subprocess.CalledProcessError(7, command)
@@ -332,7 +382,7 @@ def test_compile_launchers_selects_three_modes(
     commands: list[list[str]] = []
     monkeypatch.setattr(mod, "require_rustc", lambda: "/usr/bin/rustc")
 
-    def record(cmd: list[str]) -> None:
+    def record(cmd: list[str], **_kwargs: object) -> None:
         commands.append(cmd)
         Path(cmd[cmd.index("-o") + 1]).touch()
 

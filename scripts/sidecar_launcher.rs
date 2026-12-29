@@ -25,6 +25,9 @@ const PYTHON_HOME_MARKER: &str = ".python-home";
 const CLI_FLAG: &str = "--cli";
 /// Python-side marker: the packaged CLI must not start a second GUI host.
 const PACKAGED_CLI_ENV: &str = "PODCAST_PACKAGED_CLI";
+const ENTITLEMENT_KEYS_ENV: &str = "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS";
+/// The distribution profile's lease keys, set for rustc by build_sidecar.py.
+const COMPILED_ENTITLEMENT_KEYS: Option<&str> = option_env!("SHARECUT_LAUNCHER_ENTITLEMENT_KEYS");
 /// `-P`: never put the (untrusted) caller cwd on `sys.path`. Not `-I`/`-E`,
 /// which would ignore the `PYTHONHOME` relocation below.
 const PYTHON_MODULE_ARGS: [&str; 3] = ["-P", "-m", "podcast_mcp.cli.main"];
@@ -270,6 +273,14 @@ fn apply_python_home(cmd: &mut Command, runtime: &Path, keep_inherited: bool) {
     }
 }
 
+/// Pin the build's lease keys so an inherited value never decides which leases verify.
+fn apply_entitlement_keys(cmd: &mut Command, keys: Option<&str>) {
+    match keys {
+        Some(keys) => cmd.env(ENTITLEMENT_KEYS_ENV, keys),
+        None => cmd.env_remove(ENTITLEMENT_KEYS_ENV),
+    };
+}
+
 /// Build the Python child. `detach` wires GUI-mode stdio (the sidecar log in
 /// production); CLI mode never calls it, so it inherits the terminal's stdio.
 fn python_command(
@@ -288,6 +299,7 @@ fn python_command(
         "PODCAST_MCP_FFMPEG_BUNDLE",
         runtime.join("ffmpeg").join("bin"),
     );
+    apply_entitlement_keys(&mut cmd, COMPILED_ENTITLEMENT_KEYS);
     match mode {
         LauncherMode::Gui => {
             cmd.args(PYTHON_MODULE_ARGS)
@@ -563,6 +575,29 @@ mod tests {
             );
             assert_eq!(env_value(&cmd, "PODCAST_MCP_FFMPEG"), None);
             assert_eq!(env_value(&cmd, "PODCAST_MCP_FFPROBE"), None);
+        }
+    }
+
+    #[test]
+    fn every_mode_replaces_inherited_lease_keys_with_the_build_pin() {
+        let cmd_env = |keys| {
+            let mut cmd = Command::new("python");
+            cmd.env(ENTITLEMENT_KEYS_ENV, "inherited");
+            apply_entitlement_keys(&mut cmd, keys);
+            env_value(&cmd, ENTITLEMENT_KEYS_ENV)
+        };
+        assert_eq!(cmd_env(Some("pinned")), Some(Some("pinned".into())));
+        assert_eq!(cmd_env(None), Some(None));
+        for mode in [
+            LauncherMode::Gui,
+            LauncherMode::Cli(vec![]),
+            LauncherMode::Mcp(vec![]),
+        ] {
+            let cmd = build(&mode, &Cell::new(false));
+            assert_eq!(
+                env_value(&cmd, ENTITLEMENT_KEYS_ENV),
+                Some(COMPILED_ENTITLEMENT_KEYS.map(OsString::from))
+            );
         }
     }
 
