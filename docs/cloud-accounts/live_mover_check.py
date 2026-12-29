@@ -3,7 +3,7 @@
 Usage: python3 live_mover_check.py
 Needs: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, B2_KEY_ID,
 B2_APP_KEY, CLOUDFLARE_API_TOKEN (any placeholder in a Claude cloud session),
-boto3 and websocket-client. The account needs a workers.dev subdomain.
+boto3 and websockets 15 or later. The account needs a workers.dev subdomain.
 Moves 1 GiB twice: without and with hashing in the Worker. No B2 key is given
 to the Worker; each message carries one presigned part URL.
 """
@@ -14,6 +14,7 @@ import collections
 import hashlib
 import json
 import os
+import ssl
 import sys
 import threading
 import time
@@ -21,12 +22,12 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
-from urllib.parse import urlparse
 
 import boto3
-import websocket
 from botocore.client import Config
 from botocore.exceptions import ClientError
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
 
 NAME = "sharecut-mover-spike"
 PART = 64 * 1024 * 1024
@@ -115,22 +116,17 @@ def teardown() -> None:
 
 def tail(events: list) -> None:
     """Collect one event per invocation: outcome and CPU time."""
-    proxy = urlparse(os.environ.get("HTTPS_PROXY", ""))
-    options = {}
-    if proxy.hostname:
-        options = {"http_proxy_host": proxy.hostname, "http_proxy_port": proxy.port}
-        options["proxy_type"] = "http"
-    if ca := os.environ.get("SSL_CERT_FILE"):
-        options["sslopt"] = {"ca_certs": ca}
     url = post(f"/workers/scripts/{NAME}/tails", {})["url"]
-    socket = websocket.create_connection(url, subprotocols=["trace-v1"], timeout=600, **options)
+    context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE"))
+    # websockets takes the proxy from HTTPS_PROXY.
+    socket = connect(url, subprotocols=["trace-v1"], ssl=context, max_size=None, open_timeout=60)
 
     def read() -> None:
         try:
             while True:
                 if message := socket.recv():
                     events.append(json.loads(message))
-        except (websocket.WebSocketException, OSError):
+        except (WebSocketException, OSError):
             return
 
     threading.Thread(target=read, daemon=True).start()
