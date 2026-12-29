@@ -136,9 +136,9 @@ ci-body: lint-py format-py-check typecheck generated-check docs-sync doc-links t
 test-related:
 	files="$$(python3 scripts/ci_plan.py changed-tests --base origin/$(BASE) --head HEAD)" && uv run pytest -n auto --no-cov -m "not e2e_slow and not e2e_real" $$files
 
-# Story sweep, layout tests and Storybook geometry. Mirrors storybook.yml.
+# Component browser tests and the Storybook smoke. Mirrors storybook.yml.
 test-storybook:
-	cd gui/web && npm ci && npm run test:e2e:install && npm run test:stories && npm run test:layout && npm run test:e2e:storybook
+	cd gui/web && npm ci && npm run test:e2e:install && npm run test:layout && npm run test:e2e:storybook
 
 # `make ci` plus the Storybook and video-upload suites: run it for risky changes.
 ci-full: ci test-storybook

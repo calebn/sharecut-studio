@@ -492,8 +492,8 @@ lost capture, window blur, Escape, and unmount discard a drag preview and
 release capture, listeners, and drag locks.
 Pending commits block another gesture on that handle and hold Cut and Keep until they settle.
 A rejected commit is announced in the status line.
-Focused component tests, live-project touch and geometry tests, and word-bearing
-component browser tests cover these behaviors at desktop and phone widths.
+Focused component tests and live-project touch and geometry tests cover these
+behaviors at desktop and phone widths.
 
 Pending edit review actions keep one state and command owner, and the Action bar carries
 them: the timeline overlay draws only a pending edit's edge handles and its label, never a

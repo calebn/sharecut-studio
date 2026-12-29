@@ -122,7 +122,7 @@ FFmpeg payload).
 
 Storybook is the component catalog, not a test framework. `npm run test:e2e:storybook`
 in `gui/web` builds it, serves it on port 6010 and runs two short Chromium specs:
-`e2e-storybook/smoke.spec.ts` (the sidebar sections, and one story per layer renders
+`e2e-storybook/smoke.spec.ts` (the sidebar sections, and four stories from atoms to templates render
 without errors and passes axe) and `e2e-storybook/docs-theme.spec.ts` (the manager
 theme toolbar reaches Docs previews). Do not add behaviour or layout tests there.
 
