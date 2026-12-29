@@ -260,15 +260,18 @@ const gesturesRows: Probe = async () => {
   const rows = within(
     screen.getByRole("group", { name: "Gestures" }),
   ).getAllByRole("listitem");
-  const phoneOnly = ["Two-finger tap", "Swipe up on a Review card"];
+  // The last one is for a project with video, which this isn't.
+  const notHere = [
+    "Two-finger tap",
+    "Swipe up on a Review card",
+    "Double-tap a camera shot or overlay",
+  ];
   expect(
     rows.map(
       (row) => row.querySelector(".command-palette-gesture-name")?.textContent,
     ),
   ).toEqual(
-    PALETTE_GESTURES.map((g) => g.gesture).filter(
-      (g) => !phoneOnly.includes(g),
-    ),
+    PALETTE_GESTURES.map((g) => g.gesture).filter((g) => !notHere.includes(g)),
   );
 };
 
