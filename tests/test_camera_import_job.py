@@ -341,6 +341,8 @@ def test_it_is_lined_up_in_the_same_job_and_an_undo_step_of_its_own(
         "not_heard": [],
         "missing": [],
         "changed": [],
+        "by_timecode": [],
+        "to_check": [],
     }
     assert str(tmp_path) not in str(done["result"])
 

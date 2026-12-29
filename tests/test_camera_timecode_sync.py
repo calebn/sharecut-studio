@@ -17,12 +17,13 @@ from tests.test_video_timecode import NOON, NTSC, label
 
 from podcast_mcp.engines.camera_frame import camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_sync import timecode_measurement
 from podcast_mcp.models import Clip, SourceRecording, Track
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import import_camera, list_cameras, sync_cameras_from_sound
-from podcast_mcp.services.media.camera_sync import place_camera
+from podcast_mcp.services.media.camera_sync import SyncEvidence, place_camera, sync_camera_to_track
 
 
 def _clip(
@@ -294,3 +295,18 @@ def test_a_rate_that_the_file_does_not_say_is_not_guessed(
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", clip, "-c", "copy", mkv], check=True)
     _import(ws, mkv, "Wide")
     assert sync_cameras_from_sound(ws.path).not_heard == ("Wide",)
+
+
+def test_using_the_place_keeps_the_speed_of_the_clock(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    camera = _import(ws, _clip(tmp_path, "Wide", 30.0), "Wide")
+    found = timecode_measurement(f"{camera}_m1", "lead", 0.0, 30.0, 40.0, sure=False)
+    evidence = SyncEvidence(timecode=found)
+    now = ProjectWorkspace.open(ws.path)
+    sync_camera_to_track(now, camera_id=camera, media_id=f"{camera}_m1", evidence=evidence)
+    project = ProjectWorkspace.open(ws.path).project
+    row = list_cameras(project, ws.path.parent)[0].files[0]
+    assert row.to_check and row.starts_at_sec is not None
+    place_camera(ProjectWorkspace.open(ws.path), camera_id=camera, offset_sec=row.starts_at_sec)
+    saved = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].media[0].sync[0]
+    assert (saved.method, saved.usable) == ("manual", True)
+    assert saved.drift_ppm == pytest.approx(-40.0, abs=0.01)

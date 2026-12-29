@@ -305,7 +305,14 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert done["result"] == {
         "name": "Host A",
         "files": 1,
-        "sound": {"synced": [], "not_heard": [], "missing": ["Host A"], "changed": []},
+        "sound": {
+            "synced": [],
+            "not_heard": [],
+            "missing": ["Host A"],
+            "changed": [],
+            "by_timecode": [],
+            "to_check": [],
+        },
         "sync_failed": False,
         "sync_cancelled": False,
     }

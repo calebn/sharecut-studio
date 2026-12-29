@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.test_camera_sound_sync import _camera, _file_second_at, ws
+from tests.test_camera_sound_sync import NOTHING_ELSE, _camera, _file_second_at, ws
 from tests.test_video_sound_sync import heard, lead_part
 from typer.testing import CliRunner
 
@@ -44,7 +44,7 @@ def test_a_camera_comes_in_lined_up_and_goes_again(ws: ProjectWorkspace, tmp_pat
 
     done = _in(ws, ann, "--label", "Ann")
     camera, media = done["camera_id"], done["media"][0]["media_id"]
-    assert done["sound"] == {"synced": ["Ann"], "not_heard": [], "missing": [], "changed": []}
+    assert done["sound"] == {"synced": ["Ann"], **NOTHING_ELSE}
 
     (row,) = _tool(ws)["cameras"]
     assert json.loads(_cli(ws, "list", "--json"))["cameras"] == [row]

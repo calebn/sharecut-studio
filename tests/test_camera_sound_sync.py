@@ -404,7 +404,7 @@ def test_a_file_that_took_the_place_of_the_heard_one_gets_no_offset(
     right = _camera(tmp_path / "right.mov", heard(lead_part(90.0, 140.0)))
     save = camera_sound_sync.save_sound_syncs
 
-    def swap_first(ws_: ProjectWorkspace, *found: Any) -> set[str]:
+    def swap_first(ws_: ProjectWorkspace, *found: Any) -> Any:
         remove_camera(ws, camera_id="cam1")
         assert _import(ws, right, "Right") == "cam1"  # the free id is used again
         return save(ws_, *found)
