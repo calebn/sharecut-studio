@@ -37,6 +37,7 @@ from podcast_mcp.models import (
     MediaAsset,
     ReinsertClips,
     SessionSuggestion,
+    SocialClipCandidate,
     SourceEdge,
     SourceRecording,
     SpeakerIngestAlignment,
@@ -44,6 +45,8 @@ from podcast_mcp.models import (
     TimelineComment,
     TrackRole,
     TrackSeam,
+    Transcript,
+    TranscriptWord,
     UnmuteSource,
     UnmuteSpan,
     save_project,
@@ -153,6 +156,73 @@ def test_a_file_of_another_length(tmp_path, clips, length, now):
     assert _guest(_replace(tmp_path, _copies(clips), length)) == [
         (source, *(pytest.approx(v) for v in times)) for source, *times in now
     ]
+
+
+@pytest.mark.parametrize(
+    ("length", "left"), [(12.0, {"guest", "host"}), (20.0, {"host"})], ids=["copy", "another"]
+)
+def test_the_words_of_the_old_recording_leave_with_it(tmp_path, length, left):
+    project = build(tmp_path)
+    project.transcripts = [
+        Transcript(track_id=track, words=[TranscriptWord(text="hi", start=2.0, end=2.4)])
+        for track in ("guest", "host")
+    ]
+    write_wav(tmp_path / "raw" / "new.wav", room(length, seed=5))
+    media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    assert {t.track_id for t in project.transcripts if t.words} == left
+
+
+def test_words_stay_when_the_old_length_is_unknown(tmp_path):
+    project = build(tmp_path)
+    project.transcripts = [
+        Transcript(track_id="guest", words=[TranscriptWord(text="hi", start=2.0, end=2.4)])
+    ]
+    track = project.track_by_id("guest")
+    media = track.media
+    track.media = media.model_copy(update={"duration_sec": None})
+    replace_track_audio(project, track, media)
+    assert [t.track_id for t in project.transcripts] == ["guest"]
+
+
+def test_social_clips_of_the_old_recording_are_dropped_or_wait_again(tmp_path):
+    def clip(clip_id: str, **fields: object) -> SocialClipCandidate:
+        row = {"track_id": "guest", "start": 1.0, "end": 4.0, "exported_path": "exports/c.wav"}
+        return SocialClipCandidate(id=clip_id, **{**row, **fields})
+
+    words = {"transcript_excerpt": "old words here", "caption_suggestion": "old words here"}
+    before = [
+        clip("suggested", **words),
+        clip(
+            "approved",
+            approved=True,
+            review_required=False,
+            title_suggestion="old words here",
+            **words,
+        ),
+        clip("named", approved=True, review_required=False, title_suggestion="Hook", **words),
+        clip("shortened", approved=True, review_required=False, title_suggestion="old", **words),
+        clip("by-hand", title_suggestion="Mine"),
+        clip("host", track_id="host", **words),
+    ]
+    for length, left in (
+        (12.0, None),
+        (20.0, ["approved", "named", "shortened", "by-hand", "host"]),
+    ):
+        project = build(tmp_path / str(length))
+        project.social_clip_candidates = [row.model_copy(deep=True) for row in before]
+        media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
+        replace_track_audio(project, project.track_by_id("guest"), media)
+        rows = project.social_clip_candidates
+        if left is None:
+            assert rows == before
+            continue
+        assert [row.id for row in rows] == left
+        assert [row.title_suggestion for row in rows] == [None, "Hook", "old", "Mine", None]
+        assert rows[4] == before[5]
+        for row in rows[:4]:
+            assert (row.approved, row.review_required, row.exported_path) == (False, True, None)
+            assert row.transcript_excerpt is row.caption_suggestion is None
 
 
 def test_mutes_fades_and_the_clock_stay(tmp_path):

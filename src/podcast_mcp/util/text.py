@@ -138,3 +138,17 @@ def signed_number(value: float) -> str:
     """
     text = str(abs(value)) if value == 0 else str(value)
     return MINUS_SIGN + text[1:] if text.startswith("-") else text
+
+
+def truncate_at_word(text: str, max_len: int) -> str:
+    """Truncate without splitting a word; append … when shortened."""
+    text = text.strip()
+    if max_len <= 0 or len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return "…"
+    cut = text[: max_len - 1]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    cut = cut.rstrip(".,;:!?-")
+    return (cut or text[: max_len - 1]).rstrip() + "…"

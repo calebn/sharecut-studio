@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.clips.answers import Answer, answers
-from podcast_mcp.clips.heard import CAPTION_MAX, TITLE_MAX, clips_as_heard, truncate_at_word
+from podcast_mcp.clips.heard import CAPTION_MAX, clips_as_heard
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -24,6 +24,7 @@ from podcast_mcp.export.clip_audio import ClipAudio, clip_window
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.models.actor import current_history_author
+from podcast_mcp.models.social import SUGGESTED_TITLE_MAX
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -32,6 +33,7 @@ from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.review import approve_by_id, reject_by_id
+from podcast_mcp.util.text import truncate_at_word
 from podcast_mcp.util.tracks import unknown_track
 
 if TYPE_CHECKING:
@@ -261,7 +263,7 @@ def propose_social_clips(
                 end=answer.end,
                 score=round(score, 3),
                 reasons=reasons,
-                title_suggestion=truncate_at_word(answer.text, TITLE_MAX),
+                title_suggestion=truncate_at_word(answer.text, SUGGESTED_TITLE_MAX),
                 caption_suggestion=truncate_at_word(answer.text, CAPTION_MAX),
                 transcript_excerpt=answer.text,
                 speaker=answer.speaker,
