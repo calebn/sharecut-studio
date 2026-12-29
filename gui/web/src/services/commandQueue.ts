@@ -1,15 +1,3 @@
-import {
-  activateDocumentScope,
-  type DocumentScope,
-  documentScope,
-  isCurrentDocumentScope,
-  noteOwnCommandHead,
-} from "../document/authorityState";
-import {
-  beginDocumentDraft,
-  finishDocumentDraft,
-} from "../document/pendingDrafts";
-import { serverSeqOf } from "../document/projectPatch";
 /** Persisted command order, replay, conflict, and result-application policy. */
 
 import {
@@ -22,26 +10,32 @@ import {
   refreshDocumentDisplay,
   refreshDocumentProject,
 } from "../document/applyDocumentUpdate";
-import { canApplyPass12, shareTokenFromKey } from "../shareMode";
 import {
-  supportsCommandSendOwnership,
-  withCommandSendOwnership,
-} from "../state/commandSendOwnership";
+  activateDocumentScope,
+  type DocumentScope,
+  documentScope,
+  isCurrentDocumentScope,
+  noteOwnCommandHead,
+} from "../document/authorityState";
+import {
+  beginDocumentDraft,
+  finishDocumentDraft,
+} from "../document/pendingDrafts";
+import { serverSeqOf } from "../document/projectPatch";
+import { canApplyPass12, shareTokenFromKey } from "../shareMode";
+import { withCommandSendOwnership } from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
 import {
   beginDocumentSend,
-  DOCUMENT_SEND_WAIT_MS,
   type DocumentSend,
   noteSaveLanded,
   trackEditSave,
 } from "../state/documentSendOrder";
-import { DocumentCommand } from "../types/documentCommands.generated";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
   CUT_SCOPE_CHANGED_CODE,
   FROZEN_REVIEW_VIEW_CODE,
-  HISTORY_REFUSAL_CODES,
   isRetryLater,
   projectUnavailableReason,
   refusalReason,
@@ -49,199 +43,41 @@ import {
   TRANSCRIPT_REFINE_REQUIRED_CODE,
   writeFailureReason,
 } from "../utils/apiError";
-import {
-  documentClientId,
-  newCommandId,
-  nextDocumentClientSeq,
-} from "../utils/documentClient";
 import { raiseEditStakes } from "../utils/editStakes";
-import { raceTimeout } from "../utils/raceTimeout";
 import { postWithExpectedFile } from "./commandQueueOutdated";
+import {
+  blockingRefusal,
+  type CommandIdentity,
+  type CommandTransport,
+  clearBlockingOutcomes,
+  commandOutcome,
+  commandSide,
+  type DocumentCommandOptions,
+  HISTORY_UNKNOWN_REASON,
+  queuedResult,
+  queueHeadAfterPriorSend,
+  RETRY_REASON,
+  type ResolvedCommandOptions,
+  reconcileCommandBeforeReplay,
+  resolveCommandOptions,
+  settleCommandOutcome,
+  settleHistoryFailure,
+} from "./commandQueuePolicy";
 import {
   type HistoryCommandType,
   isHistoryCommand,
 } from "./historyCommandType";
-
-import {
-  clearVolatileOutcome,
-  recordVolatileOutcome,
-  volatileOutcomeFor,
-} from "./offlineQueue/offlineAttention";
-import type {
-  OfflineConflict,
-  QueueAdmission,
-  QueuedCommand,
-} from "./offlineQueue/offlineStore";
-import {
-  guestQueueNamespace,
-  hostQueueNamespace,
-  type QueueNamespace,
-  queueNamespace,
-} from "./offlineQueue/queueNamespace";
-import {
-  requestGuestDrainLazy,
-  requestHostDrainLazy,
-} from "./offlineQueue/requestDrainLazy";
+import { volatileOutcomeFor } from "./offlineQueue/offlineAttention";
+import type { QueuedCommand } from "./offlineQueue/offlineStore";
 import { clearSupersededCorrectionConflicts } from "./offlineQueue/supersededCorrections";
 
-type CommandIdentity = Pick<
-  QueuedCommand,
-  "client_id" | "command_id" | "client_seq"
->;
-type CommandSettings = {
-  structural_mode?: "propose" | "apply";
-  offline?: boolean;
-  /** The caller shows the transcript-refine Waive form, so a gate refusal needs no Needs attention item. */
-  refineRecoveryInline?: boolean;
-  refusalInline?: boolean | string | readonly string[];
-  /** Runs right after HTTP POST starts (or queues behind a predecessor) so draft display never blocks dispatch. */
-  onDispatched?: () => void;
+export type { DocumentCommandOptions };
+export { reconcileCommandBeforeReplay };
+
+const DOCUMENT_TRANSPORT: CommandTransport = {
+  postGuest: (token, body) => postGuestDocumentCommand(token, body),
+  postHost: (projectPath, body) => postHostDocumentCommand(projectPath, body),
 };
-export type DocumentCommandOptions = CommandSettings &
-  (
-    | (Partial<CommandIdentity> & { replaying?: false })
-    | (CommandIdentity & { replaying: true })
-  );
-type ResolvedCommandOptions = CommandSettings &
-  CommandIdentity & { replaying: boolean };
-
-function commandOutcome(
-  command: QueuedCommand,
-  kind: OfflineConflict["kind"],
-  reason: string,
-  replayable = false,
-  code?: string | null,
-): OfflineConflict {
-  return kind === "refused"
-    ? {
-        command,
-        kind,
-        reason,
-        recovery: "edit-and-resubmit",
-        ...(code ? { code } : {}),
-      }
-    : {
-        command,
-        kind,
-        reason,
-        recovery:
-          isHistoryCommand(command.type) || !replayable
-            ? "inspect-history"
-            : "retry-same-command",
-      };
-}
-
-function blockingRefusal(
-  command: QueuedCommand,
-  reason: string,
-): OfflineConflict {
-  return {
-    command,
-    kind: "refused",
-    reason,
-    recovery: "edit-and-resubmit",
-    blocksSave: true,
-  };
-}
-
-async function settleCommandOutcome(
-  ns: QueueNamespace,
-  command: QueuedCommand,
-  outcome: OfflineConflict | null,
-  removeFromQueue: boolean,
-): Promise<void> {
-  try {
-    await ns.settleOutcome(command.command_id, outcome, removeFromQueue);
-    clearVolatileOutcome(ns.path, command.command_id);
-  } catch {
-    if (outcome) {
-      recordVolatileOutcome(ns.path, outcome);
-      if (removeFromQueue) throw new Error(outcome.reason);
-    } else clearVolatileOutcome(ns.path, command.command_id);
-  }
-}
-
-/** A command saved, so an earlier "project file missing or damaged" outcome no longer holds. */
-async function clearBlockingOutcomes(ns: QueueNamespace): Promise<void> {
-  const blocking = (c: OfflineConflict) =>
-    c.kind === "refused" && c.blocksSave === true;
-  try {
-    await ns.removeConflictsWhere(blocking);
-  } catch {
-    // The light stays red until the outcome is dismissed; the save itself succeeded.
-  }
-}
-
-const HISTORY_UNKNOWN_REASON =
-  "Undo or Redo may have been applied. Check History before trying again.";
-
-async function settleHistoryFailure(
-  ns: QueueNamespace,
-  cmd: QueuedCommand,
-  reply: Extract<DocumentCommandReply, { ok: false }>,
-): Promise<Error> {
-  const { failure, status } = reply;
-  const unavailable = projectUnavailableReason(failure, ns.isShare);
-  if (unavailable) {
-    await settleCommandOutcome(
-      ns,
-      cmd,
-      blockingRefusal(cmd, unavailable),
-      true,
-    );
-    return new Error(unavailable);
-  }
-  const written = writeFailureReason(failure);
-  if (status >= 500 || isRetryLater(failure)) {
-    const reason = written
-      ? `${written} Check History before trying again.`
-      : HISTORY_UNKNOWN_REASON;
-    await settleCommandOutcome(
-      ns,
-      cmd,
-      commandOutcome(cmd, "unknown", reason),
-      true,
-    );
-    return new Error(reason);
-  }
-  if (HISTORY_REFUSAL_CODES.has(failure.code)) {
-    await settleCommandOutcome(ns, cmd, null, true);
-    return failure;
-  }
-  await settleCommandOutcome(
-    ns,
-    cmd,
-    commandOutcome(cmd, "refused", failure.message),
-    true,
-  );
-  return failure;
-}
-
-export async function reconcileCommandBeforeReplay(
-  projectPath: string,
-  command: QueuedCommand,
-): Promise<"send" | "skip" | "stop"> {
-  const volatile = volatileOutcomeFor(projectPath, command.command_id);
-  let outcome: OfflineConflict | null = null;
-  if (isHistoryCommand(command.type)) {
-    outcome =
-      volatile ?? commandOutcome(command, "unknown", HISTORY_UNKNOWN_REASON);
-  } else if (volatile?.kind === "refused") {
-    outcome = volatile;
-  }
-  if (!outcome) return "send";
-  try {
-    await settleCommandOutcome(
-      queueNamespace(projectPath),
-      command,
-      outcome,
-      true,
-    );
-    return "skip";
-  } catch {
-    return "stop";
-  }
-}
 
 interface DocumentCommandBody {
   scope: DocumentScope;
@@ -257,58 +93,6 @@ interface DocumentCommandBody {
     payload: Record<string, unknown>;
     structural_mode?: "propose" | "apply";
   };
-}
-
-function queuedResult(
-  command_id: string,
-  client_seq: number,
-): Record<string, unknown> {
-  return { ok: true, queued: true, command_id, client_seq };
-}
-
-function isCommandIdentity(
-  value: Partial<CommandIdentity>,
-): value is CommandIdentity {
-  return (
-    typeof value.client_id === "string" &&
-    value.client_id.length > 0 &&
-    typeof value.command_id === "string" &&
-    value.command_id.length > 0 &&
-    typeof value.client_seq === "number" &&
-    Number.isSafeInteger(value.client_seq) &&
-    value.client_seq > 0
-  );
-}
-
-function resolveCommandOptions(
-  opts?: DocumentCommandOptions,
-): ResolvedCommandOptions {
-  if (opts?.replaying) {
-    if (!isCommandIdentity(opts))
-      throw new Error("Invalid document command identity");
-    return opts;
-  }
-  if (
-    (opts?.client_id !== undefined &&
-      (typeof opts.client_id !== "string" || opts.client_id.length === 0)) ||
-    (opts?.command_id !== undefined &&
-      (typeof opts.command_id !== "string" || opts.command_id.length === 0)) ||
-    (opts?.client_seq !== undefined &&
-      (typeof opts.client_seq !== "number" ||
-        !Number.isSafeInteger(opts.client_seq) ||
-        opts.client_seq <= 0))
-  )
-    throw new Error("Invalid document command identity");
-  const resolved = {
-    ...opts,
-    command_id: opts?.command_id ?? newCommandId(),
-    client_seq: opts?.client_seq ?? nextDocumentClientSeq(),
-    client_id: opts?.client_id ?? documentClientId(),
-    replaying: false,
-  };
-  if (!isCommandIdentity(resolved))
-    throw new Error("Invalid document command identity");
-  return resolved;
 }
 
 function noteOwnHeadIfSeq(
@@ -448,7 +232,7 @@ async function submitLiveHistoryIntent(
   scope: DocumentScope,
   identity: CommandIdentity,
 ): Promise<Record<string, unknown>> {
-  const side = commandSide(projectPath);
+  const side = commandSide(projectPath, DOCUMENT_TRANSPORT);
   const { namespace: ns } = side;
   const offline = () =>
     typeof navigator !== "undefined" && navigator.onLine === false;
@@ -574,133 +358,6 @@ async function submitCommand(
   }
 }
 
-const RETRY_REASON =
-  "The server may have applied this edit. Retrying will reuse the same command.";
-
-/**
- * What differs between the host and share-guest submit paths. Everything else
- * (admit to the persisted queue, wait for an earlier send, post, settle the
- * outcome, apply the result) is one flow over `QueueNamespace`.
- */
-interface SubmitSide {
-  namespace: QueueNamespace;
-  role: "viewer" | "guest";
-  structuralMode(): "propose" | "apply" | undefined;
-  /** Persist the command; throws when it must not be sent without a record. */
-  admit(cmd: QueuedCommand): Promise<QueueAdmission>;
-  /** Begin tracking a live history send when this side tracks history sends. */
-  beginHistorySend?: (commandId: string) => DocumentSend;
-  /** Verify the history reservation appears in a freshly loaded queue. */
-  requireHistoryInQueue: boolean;
-  /** Remove the history reservation in `finally` (host) vs `catch`-only after enqueue (guest). */
-  removeHistoryInFinally: boolean;
-  requestDrain: () => void;
-  post(body: Record<string, unknown>): Promise<DocumentCommandReply>;
-  /** Post the queued head's payload when an earlier send left it ahead of us. */
-  adoptQueuedPayload: boolean;
-  /** A replayed send that did not land is rethrown instead of reported queued. */
-  rethrowUnlandedReplay: boolean;
-  /** This call removes its own row on landing or refusal, even unpersisted. */
-  ownsQueueRow: boolean;
-  /** Why an unpersisted send that never got a reply has an unknown outcome. */
-  unpersistedTransportReason: string;
-}
-
-function guestSide(
-  namespace: QueueNamespace,
-  token: string,
-  type: string,
-  opts?: ResolvedCommandOptions,
-): SubmitSide {
-  const structural =
-    type === DocumentCommand.SplitAtTime ||
-    type === DocumentCommand.DeleteClip ||
-    type === DocumentCommand.EditSelectedRange;
-  const offline =
-    opts?.offline === true ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
-  const structural_mode =
-    opts?.structural_mode ?? (offline && structural ? "propose" : undefined);
-  return {
-    namespace,
-    role: "guest",
-    structuralMode: () => structural_mode,
-    admit: (cmd) => namespace.enqueue(cmd),
-    requireHistoryInQueue: true,
-    removeHistoryInFinally: false,
-    requestDrain: () => requestGuestDrainLazy(token),
-    post: (body) => postGuestDocumentCommand(token, body),
-    adoptQueuedPayload: false,
-    rethrowUnlandedReplay: true,
-    ownsQueueRow: true,
-    unpersistedTransportReason: RETRY_REASON,
-  };
-}
-
-function hostSide(
-  namespace: QueueNamespace,
-  opts?: ResolvedCommandOptions,
-): SubmitSide {
-  return {
-    namespace,
-    role: "viewer",
-    structuralMode: () => opts?.structural_mode,
-    admit: async (cmd) => {
-      // A replay already owns its persisted queue record.
-      if (opts?.replaying) return { persisted: true, hadPredecessor: false };
-      let persistenceFailed = false;
-      let admitted: QueueAdmission;
-      try {
-        admitted = await namespace.enqueue(cmd, () => {
-          persistenceFailed = true;
-        });
-      } catch (error) {
-        if (!persistenceFailed) throw error;
-        // Direct send is safe only when a readable queue proves there is no older edit.
-        let pending;
-        try {
-          pending = await namespace.load();
-        } catch {
-          throw error;
-        }
-        if (pending.length > 0) {
-          throw new Error(
-            "Cannot send this edit while older offline edits are pending",
-          );
-        }
-        return { persisted: false, hadPredecessor: false };
-      }
-      if (!admitted.persisted) {
-        throw new Error("Cannot send this edit without local persistence");
-      }
-      return admitted;
-    },
-    beginHistorySend: (commandId) =>
-      beginDocumentSend(namespace.path, commandId),
-    requireHistoryInQueue: false,
-    removeHistoryInFinally: true,
-    requestDrain: () => requestHostDrainLazy(namespace.path),
-    post: (body) => postHostDocumentCommand(namespace.path, body),
-    adoptQueuedPayload: true,
-    rethrowUnlandedReplay: false,
-    ownsQueueRow: false,
-    unpersistedTransportReason:
-      "The server may have applied this edit. Check the project before submitting it again.",
-  };
-}
-
-function commandSide(
-  projectPath: string,
-  type = "",
-  opts?: ResolvedCommandOptions,
-): SubmitSide {
-  const token = shareTokenFromKey(projectPath);
-  if (token) {
-    return guestSide(guestQueueNamespace(token), token, type, opts);
-  }
-  return hostSide(hostQueueNamespace(projectPath), opts);
-}
-
 async function submitThroughQueue(
   projectPath: string,
   body: DocumentCommandBody,
@@ -709,7 +366,7 @@ async function submitThroughQueue(
 ): Promise<Record<string, unknown>> {
   const { command_id, client_seq, type } = body;
   let bodyBase = body.bodyBase;
-  const side = commandSide(projectPath, type, opts);
+  const side = commandSide(projectPath, DOCUMENT_TRANSPORT, type, opts);
   const { namespace: ns } = side;
   const structural_mode = side.structuralMode();
   const queued = (): QueuedCommand => ({
@@ -841,28 +498,4 @@ async function submitThroughQueue(
     applyDocumentResult(data, body.scope);
   }
   return data;
-}
-
-async function queueHeadAfterPriorSend(
-  loadQueue: () => Promise<QueuedCommand[]>,
-  commandId: string,
-  send: DocumentSend,
-): Promise<QueuedCommand | null> {
-  const earlier = supportsCommandSendOwnership()
-    ? raceTimeout(
-        send.earlier.then(() => true),
-        DOCUMENT_SEND_WAIT_MS,
-        () => false,
-      )
-    : send.earlierWithin(DOCUMENT_SEND_WAIT_MS);
-  if (!(await earlier)) {
-    return null;
-  }
-  try {
-    const queue = await loadQueue();
-    return queue[0]?.command_id === commandId ? queue[0] : null;
-  } catch {
-    // Unreadable queue: stay queued to keep order; the drain retries it.
-    return null;
-  }
 }
