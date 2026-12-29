@@ -1,4 +1,4 @@
-"""ctypes bridge to the app's native ``sc_ffmpeg_*`` C ABI (docs/desktop-packaging.md).
+"""ctypes bridge to the app's native ``sc_ffmpeg_*`` C ABI.
 
 Nothing is loaded at import; a native error is never reported as success.
 """
@@ -94,7 +94,7 @@ def install_native_backend() -> bool:
 
 
 class NativeFFmpegBackend(native_abi.NativeBackend):
-    """``InProcessBackend`` over the ``sc_ffmpeg_*`` C ABI (docs/desktop-packaging.md#ios-native-ffmpeg-abi).
+    """``InProcessBackend`` over the ``sc_ffmpeg_*`` C ABI.
 
     Contract with the native side:
 

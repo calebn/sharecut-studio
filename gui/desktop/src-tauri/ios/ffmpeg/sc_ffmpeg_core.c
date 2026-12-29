@@ -1,4 +1,10 @@
-/* Portable session core of the sc_ffmpeg_* ABI: argv policy and the exported entry points over the shared session machinery. */
+/* Portable session core of the sc_ffmpeg_* ABI: argv policy and the exported entry points over the shared session machinery.
+
+   The policy is hygiene against accidental fd and stdin use in argv the app's engines build, not a
+   security boundary. Export `extra_args` from MCP or the CLI is the one free-form route, and the host
+   controls it (over MCP, an assistant at agent review `required` is refused them). `unix:` and `tcp:`
+   URLs and global options such as -protocol_whitelist, -safe, -allowed_extensions and -report are
+   not policed, so the glue must never widen ffmpeg's defaults. */
 #define _GNU_SOURCE
 #include "sc_ffmpeg_core.h"
 

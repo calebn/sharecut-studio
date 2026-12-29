@@ -237,7 +237,10 @@ def no_answer(exit_code: int, text: str) -> AppleAnswer:
 def classify_upload(exit_code: int, text: str) -> AppleAnswer:
     """Closing an attempt lifts the block on a second upload, so only Apple's own answer closes it
     and every doubt stays UNREACHABLE: transport wording anywhere in the output beats an exit-0
-    object and an Apple-shaped error alike, except a duplicate, which blocks anyway."""
+    object and an Apple-shaped error alike, except a duplicate, which blocks anyway.
+
+    Success does not require altool's success-message key: its presence in every altool
+    version is unconfirmed without running altool."""
     document = altool_document(text)
     if not (document and document.get("product-errors")):
         return (

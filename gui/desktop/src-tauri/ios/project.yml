@@ -108,6 +108,8 @@ targets:
       {{~#each ios-command-line-arguments}}
         "{{this}}": true
       {{/each}}{{~/if}}
+    # -export_dynamic keeps the app executable's own global symbols from LTO; it does not name the
+    # frameworks'.
     settings:
       base:
         ENABLE_BITCODE: false
@@ -183,6 +185,8 @@ targets:
         basedOnDependencyAnalysis: false
       - script: |
           # A release build keeps the build machine's paths out of the Rust library.
+          # It is set here because Xcode hands a script phase only its own build settings,
+          # never the caller's RUSTFLAGS.
           if [ "${CONFIGURATION:?}" = release ]; then
             eval "$(python3 "$PROJECT_DIR/../../../../../scripts/ios/private_paths.py" rust-env)"
           fi
@@ -194,6 +198,7 @@ targets:
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/{{ lib-output-file-name }}
     # Tauri's own post-build hook list is replaced: XcodeGen allows one postBuildScripts key.
     postBuildScripts:
+      # With no signing identity, sign ad hoc: codesign refuses an empty identity.
       - script: |
           set -e
           if [ -z "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then export EXPANDED_CODE_SIGN_IDENTITY=-; fi

@@ -174,6 +174,7 @@ def export_options_parts(
         "method": "app-store-connect",
         "signingStyle": "automatic",
         "teamID": team_marker,
+        # The dSYMs name the build machine's paths, so they are never uploaded.
         "uploadSymbols": False,
         "destination": "export",
         "manageAppVersionAndBuildNumber": False,

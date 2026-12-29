@@ -80,7 +80,9 @@ impl UpdateController {
 }
 
 /// Make the updater plugin read its endpoint and key from the generated
-/// distribution constants instead of a static `plugins.updater` block.
+/// distribution constants instead of a static `plugins.updater` block. With
+/// that block (or `createUpdaterArtifacts`) in `tauri.conf.json`, Tauri would
+/// need the private key during the build.
 pub fn inject_config(config: &mut tauri::Config, updater: UpdaterConfig) {
     config
         .plugins

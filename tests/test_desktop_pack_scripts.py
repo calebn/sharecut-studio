@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.engines.debleed_kernel_report import KernelReport
+from podcast_mcp.gui.middleware_security_headers import GUI_CSP
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -266,6 +267,29 @@ def test_desktop_build_has_native_intel_mac_job() -> None:
     assert '"expected_arch": "arm64"' in gha
     assert "do not Rosetta-cross" in gha
     assert "matrix.bundle == 'appimage'" in gha
+
+
+def test_no_desktop_capability_is_granted_to_a_remote_origin() -> None:
+    """The engine page is a loopback URL, so a remote grant would hand native IPC to
+    whatever holds that port."""
+    paths = sorted((ROOT / "gui/desktop/src-tauri/capabilities").glob("*.json"))
+    assert paths
+    for path in paths:
+        assert "remote" not in json.loads(path.read_text(encoding="utf-8")), path.name
+    security = json.loads(TAURI_CONF.read_text(encoding="utf-8"))["app"]["security"]
+    assert "dangerousRemoteDomainIpcAccess" not in security
+    for inline in security.get("capabilities", []):
+        assert isinstance(inline, str) or "remote" not in inline
+
+
+def test_splash_csp_and_engine_gui_csp_share_their_lockdown_directives() -> None:
+    def directives(policy: str) -> dict[str, str]:
+        parts = (part.strip().split(" ", 1) for part in policy.split(";") if part.strip())
+        return {part[0]: part[1] for part in parts}
+
+    splash = json.loads(TAURI_CONF.read_text(encoding="utf-8"))["app"]["security"]["csp"]
+    for name in ("frame-ancestors", "object-src", "base-uri"):
+        assert directives(splash)[name] == directives(GUI_CSP)[name], name
 
 
 def test_tauri_production_window_waits_on_splash() -> None:

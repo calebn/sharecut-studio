@@ -257,6 +257,8 @@ fn apply_python_home(cmd: &mut Command, runtime: &Path, keep_inherited: bool) {
         return;
     }
     if let Some(home) = bundled_cpython_prefix(runtime) {
+        // The compiled prefix is `/install`, so a moved runtime needs this or it fails with
+        // "No module named 'encodings'". macOS relies on it alone and leaves signed files intact.
         #[cfg(not(target_os = "macos"))]
         if let Err(err) = sync_pyvenv_cfg(runtime, &home) {
             eprintln!(

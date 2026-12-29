@@ -1,4 +1,4 @@
-"""ctypes bridge to the app's native ``sc_whisper_*`` C ABI (docs/desktop-packaging.md).
+"""ctypes bridge to the app's native ``sc_whisper_*`` C ABI.
 
 Nothing is loaded at import; a native error is never reported as success.
 """
@@ -67,7 +67,7 @@ def install_native_backend() -> bool:
 
 
 class NativeWhisperBackend(native_abi.NativeBackend):
-    """``InProcessBackend`` over the ``sc_whisper_*`` C ABI (docs/desktop-packaging.md#ios-native-whisper-abi).
+    """``InProcessBackend`` over the ``sc_whisper_*`` C ABI.
 
     Same fd, cancel and error contract as ``NativeFFmpegBackend``.
     """

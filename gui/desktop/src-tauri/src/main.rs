@@ -693,6 +693,8 @@ fn take_pending_project_file(app: &tauri::AppHandle) -> Option<PathBuf> {
     slot.take_for_navigation()
 }
 
+/// The window starts on the splash and moves to the engine only once it answers: WebView2
+/// keeps showing its `ERR_CONNECTION_REFUSED` page if pointed at a port not yet listening.
 fn open_engine_window(app: &tauri::AppHandle, port: u16) {
     if let Some(win) = app.get_webview_window("main") {
         let project = take_pending_project_file(app);
@@ -792,6 +794,8 @@ fn open_allowed_share(app: &tauri::AppHandle, raw: &str) -> Result<&'static str,
 }
 
 fn setup_deep_links(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // Packaged Windows uses the installer's protocol keys: `register_all` can rewrite HKCU
+    // to a stale exe path.
     #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
     app.deep_link().register_all()?;
 

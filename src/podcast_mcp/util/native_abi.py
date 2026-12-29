@@ -1,4 +1,4 @@
-"""Shared ctypes bridge for the app's native ``sc_<tool>_*`` C ABIs (docs/desktop-packaging.md).
+"""Shared ctypes bridge for the app's native ``sc_<tool>_*`` C ABIs.
 
 ``native_ffmpeg`` and ``native_whisper`` parameterise it; nothing is loaded at import.
 """
@@ -116,7 +116,7 @@ class NativeABI:
 
 
 class NativeBackend:
-    """``InProcessBackend`` over one ``NativeABI``; the contract is in docs/desktop-packaging.md."""
+    """``InProcessBackend`` over one ``NativeABI``."""
 
     def __init__(self, abi: NativeABI, lib: Any = None) -> None:
         self._abi = abi
@@ -167,7 +167,7 @@ class NativeBackend:
         """Poll until ``done``; on ``cancel`` call the native cancel once and stop."""
         while not done.is_set():
             if cancel.wait(CANCEL_POLL_SEC):
-                # A cancel racing a reaped id is the specified no-op (docs/desktop-packaging.md).
+                # A cancel racing a reaped id is the specified no-op.
                 if not done.is_set():
                     self._fns["cancel"](session)
                 return

@@ -16,6 +16,9 @@ SC_EXPORT int64_t sc_ffmpeg_start(int argc, const char *const *argv, int in_fd, 
 SC_EXPORT int sc_ffmpeg_wait(int64_t session);
 SC_EXPORT void sc_ffmpeg_cancel(int64_t session);
 
+/* Limits: two overlapping sessions must not be given the same pipe, and a thread of a finished
+   session must not call the tool's exit path later. */
+
 FILE *sc_out(void);
 FILE *sc_err(void);
 void sc_tool_exit(int code) __attribute__((noreturn));
