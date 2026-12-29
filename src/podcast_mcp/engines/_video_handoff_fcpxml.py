@@ -28,6 +28,11 @@ def _format_fcpxml_time(frames: int, rate: Fraction) -> str:
     return _format_fcpxml_frac(Fraction(frames, 1) / rate)
 
 
+def _rate_name(rate: Fraction) -> str:
+    """The rate in the name of a format: 23.976 is ``2398``, and 24 is ``24``."""
+    return f"{float(rate):.2f}".removesuffix(".00").replace(".", "")
+
+
 def _audio_rate_label(sample_rate: int) -> str:
     return f"{sample_rate // 1000}k" if sample_rate % 1000 == 0 else str(sample_rate)
 
@@ -47,7 +52,7 @@ def _build_fcpxml_resources(
             "format",
             {
                 "id": fid,
-                "name": f"FFVideoFormat{h}p{round(float(r))}",
+                "name": f"FFVideoFormat{h}p{_rate_name(r)}",
                 "frameDuration": _format_fcpxml_time(1, r),
                 "width": str(w),
                 "height": str(h),

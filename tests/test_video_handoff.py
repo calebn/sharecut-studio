@@ -115,20 +115,20 @@ def _sample_spec(
 
 
 @pytest.mark.parametrize(
-    ("rate", "expected_frame_dur", "expected_tc"),
+    ("rate", "expected_frame_dur", "expected_tc", "expected_name"),
     [
-        (Fraction(24, 1), "1/24s", "NDF"),
-        (Fraction(25, 1), "1/25s", "NDF"),
-        (Fraction(30, 1), "1/30s", "NDF"),
-        (Fraction(24000, 1001), "1001/24000s", "NDF"),
-        (Fraction(30000, 1001), "1001/30000s", "DF"),
-        (Fraction(60000, 1001), "1001/60000s", "DF"),
-        (Fraction(50, 1), "1/50s", "NDF"),
-        (Fraction(60, 1), "1/60s", "NDF"),
+        (Fraction(24, 1), "1/24s", "NDF", "24"),
+        (Fraction(25, 1), "1/25s", "NDF", "25"),
+        (Fraction(30, 1), "1/30s", "NDF", "30"),
+        (Fraction(24000, 1001), "1001/24000s", "NDF", "2398"),
+        (Fraction(30000, 1001), "1001/30000s", "DF", "2997"),
+        (Fraction(60000, 1001), "1001/60000s", "DF", "5994"),
+        (Fraction(50, 1), "1/50s", "NDF", "50"),
+        (Fraction(60, 1), "1/60s", "NDF", "60"),
     ],
 )
 def test_rational_frame_rates_and_gap_conservation(
-    rate: Fraction, expected_frame_dur: str, expected_tc: str
+    rate: Fraction, expected_frame_dur: str, expected_tc: str, expected_name: str
 ) -> None:
     spec = _sample_spec(frame_rate=rate, duration_sec=12.0)
 
@@ -172,6 +172,7 @@ def test_rational_frame_rates_and_gap_conservation(
     fmt_el = root.find("./resources/format")
     assert fmt_el is not None
     assert fmt_el.attrib["frameDuration"] == expected_frame_dur
+    assert fmt_el.attrib["name"].rpartition("p")[2] == expected_name
     seq_el = root.find("./library/event/project/sequence")
     assert seq_el is not None
     assert seq_el.attrib["tcFormat"] == expected_tc
