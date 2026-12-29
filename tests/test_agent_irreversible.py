@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 import re
 import shutil
 from collections.abc import Callable
@@ -33,7 +34,8 @@ from fixtures.command_samples import build_fixture_project
 from hold_support import agent_command, host_reply
 from podcast_mcp.cli import agent_policy, handoff
 from podcast_mcp.cli.main import app
-from podcast_mcp.edits.align_accept_status import AlignAcceptRequiredError
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE, AlignAcceptRequiredError
+from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
 from podcast_mcp.engines.agent_files import refuse_agent_voiceprint
 from podcast_mcp.engines.speaker_id import MOCK_BACKEND_ENV
@@ -57,8 +59,8 @@ from podcast_mcp.services.pipeline import (
     config_store,
     run_defaults_for,
 )
-from podcast_mcp.services.pipeline.config import default_enabled_steps
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.services.pipeline.config import default_enabled_steps, merge_pipeline_config
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 RUN = CliRunner()
 
@@ -715,6 +717,10 @@ def _host_next_run(project: Path) -> None:
         ("pipeline_set_config_tool", {"enabled_steps": _NO_GATE_STEPS}),
         ("pipeline_set_config_tool", {"config": {"align": {"large_move_sec": 9999}}}),
         ("pipeline_set_config_tool", {"config": {"transcribe": {"overwrite_edited": True}}}),
+        ("pipeline_set_config_tool", {"config": {"align": {"large_move_sec": "nan"}}}),
+        ("pipeline_set_config_tool", {"config": {"align": {"large_move_sec": "inf"}}}),
+        ("pipeline_set_config_tool", {"config": {"align": None}}),
+        ("pipeline_set_config_tool", {"config": {"analysis": None}}),
         ("pipeline_run", {"config": _OFF, "only_step": "require_align_accept"}),
     ],
 )
@@ -758,6 +764,90 @@ def test_every_write_of_the_staged_settings_refuses_an_assistant(
     with acting_as(HOST_PERSON):
         write(project)
     assert config_store().peek(project) != before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["off", "required"])
+async def test_an_assistant_cannot_step_through_nan_past_the_hosts_align_threshold(
+    project: Path, review: str
+) -> None:
+    _review(project, review)
+    config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
+    config_store().put(project, config={"align": {"accept": {"mode": "waive_unattended"}}})
+
+    for value in ("nan", 9999):
+        reply = await _call(
+            project, "pipeline_set_config_tool", config={"align": {"large_move_sec": value}}
+        )
+        assert reply.is_error
+
+    # What align_tracks records with the staged threshold, for a move of 37 s.
+    ws = ProjectWorkspace.open(project)
+    artifact = align_artifact_path(ws.project)
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    plan = {"track_id": "guest", "clip_id": "c1", "offset_sec": 37.0, "method": "bleed"}
+    threshold = run_defaults_for(project)["align"]["large_move_sec"]
+    artifact.write_text(json.dumps({"large_move_sec": threshold, "plans": [plan]}))
+    with acting_as(HOST_PERSON):
+        ALIGN_GATE.mark_pending(ws.project)
+        with pytest.raises(AlignAcceptRequiredError, match="will not auto-waive"):
+            ALIGN_GATE.require_or_waive_unattended(
+                ws.project, unattended=True, defaults=run_defaults_for(project)
+            )
+
+
+@pytest.mark.parametrize(
+    "value", [float("nan"), float("inf"), float("-inf"), "nan", "2", None, True, -1]
+)
+def test_no_one_sets_an_align_threshold_that_cannot_be_compared(value: object) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        merge_pipeline_config({"align": {"large_move_sec": value}})
+    assert refused.value.code == "pipeline_config_value_invalid"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"align": None},
+        {"analysis": None},
+        {"align": "off"},
+        {"align": {"accept": "off"}},
+        {"analysis": {"transcript_refine": "off"}},
+    ],
+    ids=str,
+)
+def test_a_review_section_that_is_not_a_mapping_is_refused(config: dict[str, Any]) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        merge_pipeline_config(config)
+    assert refused.value.code == "pipeline_config_value_invalid"
+
+
+@pytest.mark.refine_gate
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_working_set", [True, False])
+async def test_an_assistants_own_run_records_no_uncomparable_threshold(
+    project: Path, use_working_set: bool
+) -> None:
+    _review(project, "off")
+    config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
+    before = copy.deepcopy(config_store().peek(project))
+    argv = ["pipeline", "run", "--project", str(project), "--only", "align_tracks"]
+
+    reply = await _call(
+        project,
+        "pipeline_run",
+        config={"align": {"large_move_sec": "nan"}},
+        only_step="align_tracks",
+        use_working_set=use_working_set,
+    )
+    with acting_as(HOST_AGENT):
+        cli = RUN.invoke(app, [*argv, "--set", "align.large_move_sec=.nan"])
+
+    assert reply.structured_content["error_code"] == "pipeline_config_value_invalid"
+    assert cli.exit_code != 0
+    assert "align.large_move_sec" in cli.output
+    assert config_store().peek(project) == before
+    assert not align_artifact_path(ProjectWorkspace.open(project).project).exists()
 
 
 @pytest.mark.refine_gate

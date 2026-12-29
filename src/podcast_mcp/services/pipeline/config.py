@@ -40,7 +40,10 @@ from podcast_mcp.services.pipeline.config_results import (
     FfmpegStatus,
     PipelineTuning,
 )
-from podcast_mcp.services.pipeline.staged_limits import refuse_agent_staged
+from podcast_mcp.services.pipeline.staged_limits import (
+    refuse_agent_staged,
+    validate_review_settings,
+)
 from podcast_mcp.services.pipeline.tuning import (
     ANALYZE_CANCELLED,
     _dialogue_silence_fractions,
@@ -85,6 +88,7 @@ def merge_pipeline_config(
     merged = deep_merge(root, dict(whitelist_overrides(overrides)))
     filler_pad_mode(merged)
     validate_speech_energy_on_conflict(merged)
+    validate_review_settings(merged)
     return merged
 
 
