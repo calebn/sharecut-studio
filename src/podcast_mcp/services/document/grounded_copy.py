@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 from typing_extensions import TypedDict
 
+from podcast_mcp.clips.heard import clips_as_heard
 from podcast_mcp.clips.social import _clean_clip_title
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -317,7 +318,7 @@ class GroundedCopyService:
                     "title_suggestion": c.title_suggestion,
                     "speaker": c.speaker,
                 }
-                for c in self.ws.project.social_clip_candidates
+                for c in clips_as_heard(self.ws.project, self.ws.project.social_clip_candidates)
                 if c.approved
             ]
             callouts = (
@@ -653,7 +654,9 @@ class GroundedCopyService:
             utterances = self._utterances()
             duration_sec = self._duration_sec(utterances)
             allowed_names = self._allowed_names()
-            clips_by_id = {c.id: c for c in self.ws.project.social_clip_candidates}
+            project = self.ws.project
+            clips = clips_as_heard(project, project.social_clip_candidates)
+            clips_by_id = {c.id: c for c in clips}
             now = _now_iso()
             accepted_clips: list[ClipCopyProposal] = []
             accepted_ids: list[str] = []

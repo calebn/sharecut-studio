@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.clips.answers import Answer, answers
+from podcast_mcp.clips.heard import CAPTION_MAX, TITLE_MAX, clips_as_heard, truncate_at_word
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -21,7 +22,6 @@ from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
 from podcast_mcp.export.clip_audio import ClipAudio, clip_window
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
-from podcast_mcp.export.spoken import spoken_words
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.models.actor import current_history_author
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -41,20 +41,6 @@ _HOOK_PATTERNS = [
     re.compile(r"\b\d+\b"),
     re.compile(r"\b(why|how|what if)\b", re.I),
 ]
-
-
-def _truncate_at_word(text: str, max_len: int) -> str:
-    """Truncate without splitting a word; append … when shortened."""
-    text = text.strip()
-    if max_len <= 0 or len(text) <= max_len:
-        return text
-    if max_len <= 1:
-        return "…"
-    cut = text[: max_len - 1]
-    if " " in cut:
-        cut = cut.rsplit(" ", 1)[0]
-    cut = cut.rstrip(".,;:!?-")
-    return (cut or text[: max_len - 1]).rstrip() + "…"
 
 
 def _looks_like_complete_thought(text: str) -> bool:
@@ -271,8 +257,8 @@ def propose_social_clips(
                 end=answer.end,
                 score=round(score, 3),
                 reasons=reasons,
-                title_suggestion=_truncate_at_word(answer.text, 72),
-                caption_suggestion=_truncate_at_word(answer.text, 280),
+                title_suggestion=truncate_at_word(answer.text, TITLE_MAX),
+                caption_suggestion=truncate_at_word(answer.text, CAPTION_MAX),
                 transcript_excerpt=answer.text,
                 speaker=answer.speaker,
                 review_required=True,
@@ -423,8 +409,15 @@ def update_social_clip_details(
     for i, clip in enumerate(project.social_clip_candidates):
         if clip.id != clip_id:
             continue
-        if title is not None and changes["title_suggestion"] != (clip.title_suggestion or None):
-            changes["exported_path"] = None
+        if title is not None:
+            heard = clips_as_heard(project, [clip])[0]
+            if changes["title_suggestion"] != (heard.title_suggestion or None):
+                changes["exported_path"] = None
+                # A title that isn't the one of these words reads as written, and stays.
+                changes["transcript_excerpt"] = heard.transcript_excerpt
+                changes["caption_suggestion"] = heard.caption_suggestion
+            else:
+                del changes["title_suggestion"]
         updated = clip.model_copy(update=changes)
         project.social_clip_candidates[i] = updated
         return updated
@@ -541,7 +534,6 @@ def export_social_clips(
     from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
 
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
-    said_in = spoken_words(project)
     audio = ClipAudio(project, defaults)
     try:
         for output in outputs:
@@ -554,12 +546,7 @@ def export_social_clips(
             heard = heard_from_mix(project, defaults, mastered, window=(start, end))
             record_held_audio(project, [wav_out], heard, audio.digest(clip))
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
-            sidecar = clip.model_dump()
-            if project.transcripts and clip.transcript_excerpt is not None:
-                # Words may have been cut or corrected since the clip was suggested.
-                said = said_in(clip.track_id, (clip.start, clip.end))
-                sidecar["transcript_excerpt"] = said
-                sidecar["caption_suggestion"] = _truncate_at_word(said, 280)
+            sidecar = clips_as_heard(project, [clip])[0].model_dump()
             copy = accepted_copy.get(clip.id)
             if copy is not None:
                 sidecar["caption_suggestion"] = copy.post
@@ -594,7 +581,9 @@ def record_exported_clips(project: EpisodeProject, exported: list[SocialClipCand
 
 def format_social_clip_report(project: EpisodeProject) -> str:
     lines = ["# Social clip candidates\n"]
-    for c in sorted(project.social_clip_candidates, key=lambda x: -x.score):
+    for c in sorted(
+        clips_as_heard(project, project.social_clip_candidates), key=lambda x: -x.score
+    ):
         status = "approved" if c.approved else ("pending" if c.review_required else "draft")
         lines.append(
             f"- [{status}] **{c.score:.2f}** {c.start:.1f}-{c.end:.1f}s "

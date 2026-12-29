@@ -71,19 +71,20 @@ def test_propose_social_clips_scores_utterance():
 
 
 def test_propose_rejects_mid_sentence_chunks():
-    from podcast_mcp.clips.social import _looks_like_complete_thought, _truncate_at_word
+    from podcast_mcp.clips.heard import truncate_at_word
+    from podcast_mcp.clips.social import _looks_like_complete_thought
 
     assert not _looks_like_complete_thought("")
     assert not _looks_like_complete_thought("in person anymore which like I'm gonna change")
     assert not _looks_like_complete_thought("And then we kept going forever.")
     assert _looks_like_complete_thought("Why does this work? Here is the secret in 3 steps.")
-    assert _truncate_at_word("short", 72) == "short"
-    assert _truncate_at_word("We were organizing a bunch of episodes today", 30) == (
+    assert truncate_at_word("short", 72) == "short"
+    assert truncate_at_word("We were organizing a bunch of episodes today", 30) == (
         "We were organizing a bunch…"
     )
-    assert _truncate_at_word("abcdefghij", 4) == "abc…"
-    assert _truncate_at_word("hi", 0) == "hi"
-    assert _truncate_at_word("hi there", 1) == "…"
+    assert truncate_at_word("abcdefghij", 4) == "abc…"
+    assert truncate_at_word("hi", 0) == "hi"
+    assert truncate_at_word("hi there", 1) == "…"
 
     proj = EpisodeProject.create("t", "/tmp/ws")
     proj.combined_transcript = CombinedTranscript(

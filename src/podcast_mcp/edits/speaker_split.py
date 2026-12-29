@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, history_only_mute_spans
+from podcast_mcp.edits.speaker_split_clips import share_social_clips
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.alignment_key import ingest_pins_kept, share_ingest_pin
@@ -598,6 +599,7 @@ def move_lane_span(
     owned = {lane: spans for lane, spans in owned_spans(split).items() if lane in lanes}
     _share_waiting(project, move.from_lane, owned, within=(start, end))
     _share_decided_sounds(project, move.from_lane, [move.to_lane], within=(start, end))
+    share_social_clips(project, split, {move.from_lane, move.to_lane})
     record_invalidation(project, track_ids=[move.from_lane, move.to_lane])
     return {
         "from_lane": move.from_lane,
@@ -633,6 +635,7 @@ def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: s
         words = [(word.model_copy(deep=True), cut) for word, cut in by_lane[lane]]
         _set_all_words(transcript, words)
         project.transcripts.append(transcript)
+    share_social_clips(project, split, {track_id})
 
 
 def ensure_splittable(project: EpisodeProject, track_id: str) -> tuple[Track, str]:
