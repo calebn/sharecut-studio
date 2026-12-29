@@ -59,6 +59,8 @@ export type RecordSfuOpts = {
   onRemoteGone: (peerId: string) => void;
   onRemoteVideo?: RemoteVideoListener;
   onError?: (err: unknown) => void;
+  /** The connection's state changed; read `link`. */
+  onStateChange?: () => void;
   iceServers?: RTCIceServer[];
   createPeer?: SfuPeerFactory;
   /**
@@ -131,6 +133,16 @@ export class RecordSfu {
       ...this.e2ee?.peerConfig,
     });
     this.pc.ontrack = (ev) => this.onTrack(ev);
+    this.pc.onconnectionstatechange = () => {
+      if (!this.closed) opts.onStateChange?.();
+    };
+  }
+
+  /** The connection's state, or `"idle"` while there is nothing to connect. */
+  get link(): RTCPeerConnectionState | "idle" {
+    if (!this.pc.localDescription) return "idle";
+    const state = this.pc.connectionState;
+    return state === "new" ? "connecting" : state;
   }
 
   /** Publishes what this person has and pulls what the room already publishes. */

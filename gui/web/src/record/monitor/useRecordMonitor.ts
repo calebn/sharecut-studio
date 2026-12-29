@@ -152,7 +152,7 @@ type MonitorObservation =
   | { kind: "stale-links"; ids: readonly string[] }
   | { kind: "cant-hear"; marks: CantHearMarks }
   | { kind: "refused"; refused: boolean }
-  | { kind: "failure"; message: string };
+  | { kind: "failure"; message: string | null };
 
 class MonitorResources {
   private inputs: MonitorInputs;
@@ -419,6 +419,9 @@ class MonitorResources {
           kind: "failure",
           message: errorMessage(err, "signal failed"),
         });
+      },
+      onRecovered: () => {
+        if (!cancelled) this.observe({ kind: "failure", message: null });
       },
       onLinkKeys: (id, ok) => {
         if (!cancelled) this.markLinkKeys(id, ok);

@@ -16,7 +16,11 @@ import { emitRecordSignal, type RecordSignal } from "./signalBus";
 
 const made = vi.hoisted(() => ({
   meshes: [] as Array<{ opts: RecordMeshOpts; calls: unknown[][] }>,
-  sfus: [] as Array<{ opts: RecordSfuOpts; calls: unknown[][] }>,
+  sfus: [] as Array<{
+    opts: RecordSfuOpts;
+    calls: unknown[][];
+    sfu: object;
+  }>,
 }));
 
 /** `undefined`: the real `MESH_E2EE_ON`. */
@@ -69,8 +73,9 @@ vi.mock("./mesh", () => ({
 vi.mock("./sfu", () => ({
   RecordSfu: class {
     calls: unknown[][] = [];
+    link = "idle";
     constructor(opts: RecordSfuOpts) {
-      made.sfus.push({ opts, calls: this.calls });
+      made.sfus.push({ opts, calls: this.calls, sfu: this });
     }
     start() {
       this.calls.push(["start"]);
@@ -394,6 +399,36 @@ describe("createLiveTransport", () => {
     expect(at(made.sfus, 1).opts.e2ee).toBeDefined();
     expect(at(made.sfus, 1).opts.e2ee).toBe(at(made.sfus, 0).opts.e2ee);
     transport.dispose();
+  });
+
+  it("keeps the room key and says hello again when it rebuilds a failed connection", async () => {
+    vi.useFakeTimers();
+    const sendE2ee = vi.fn(() => true);
+    const { hostRoomKeys } = await import("../e2ee/hostRoomKeys");
+    const keys = await hostRoomKeys("s_4", {
+      get: async () => undefined,
+      set: async () => undefined,
+    });
+    const transport = createLiveTransport(
+      opts({
+        mode: "sfu",
+        localId: "p_dee",
+        sendLive: () => true,
+        e2ee: personSetup(keys.fingerprint, keys.linkSecret),
+        sendE2ee,
+      }),
+    );
+    transport.start();
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    sendE2ee.mockClear();
+    const first = at(made.sfus, 0);
+    (first.sfu as { link: string }).link = "failed";
+    first.opts.onStateChange?.();
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(at(made.sfus, 1).opts.e2ee).toBe(first.opts.e2ee);
+    await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
+    transport.dispose();
+    vi.useRealTimers();
   });
 
   it("keeps the cameras this screen takes when it replaces the media connection", () => {
