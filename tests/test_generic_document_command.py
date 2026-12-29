@@ -39,6 +39,7 @@ REFUSED = {
     "SetActiveReviewVersion",
     "ClearReviewApproval",
     "AssignRecordTrack",
+    "OpenNetworkViewer",
     "WriteFeed",
     "ExportTranscript",
     "ExportSocialClips",
@@ -91,6 +92,7 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "TransferOriginals": "storage tools",
                 "ClearReviewApproval": "clear_review_approval_tool",
                 "AssignRecordTrack": "record_assign_track_tool",
+                "OpenNetworkViewer": "open_gui_tool",
             }[command_type] in row.refusal
 
 
