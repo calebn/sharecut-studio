@@ -75,6 +75,12 @@ def test_rename_rejects_invalid_names_and_leaves_the_project(minimal_project, na
     assert ProjectWorkspace.open(minimal_project).project.meta.name == original
 
 
+def test_a_persian_name_keeps_its_joiner(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    apply_command(ws, "RenameProject", {"name": "می\u200cرود"})
+    assert ProjectWorkspace.open(minimal_project).project.meta.name == "می\u200cرود"
+
+
 def test_rename_refusal_names_invisible_formatting_characters(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     with pytest.raises(CodedValueError, match="control or invisible formatting characters"):

@@ -55,9 +55,22 @@ def test_an_empty_title_clears_it(clip, blank):
     assert _row(ws, cid).title_suggestion is None
 
 
+def test_a_title_of_joiners_alone_clears_it(clip):
+    ws, cid = clip
+    apply_command(ws, CMD, {"id": cid, "title": "\u200c \u200d"})
+    assert _row(ws, cid).title_suggestion is None
+
+
 def test_the_longest_title_is_kept(clip):
     ws, cid = clip
     title = "t" * SOCIAL_CLIP_TITLE_MAX_CHARS
+    apply_command(ws, CMD, {"id": cid, "title": title})
+    assert _row(ws, cid).title_suggestion == title
+
+
+@pytest.mark.parametrize("title", ["Women in tech \U0001f469\u200d\U0001f4bb", "می\u200cرود"])
+def test_a_title_keeps_joined_emoji_and_persian_words(clip, title):
+    ws, cid = clip
     apply_command(ws, CMD, {"id": cid, "title": title})
     assert _row(ws, cid).title_suggestion == title
 
