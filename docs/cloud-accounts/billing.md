@@ -43,11 +43,14 @@ All documented in [recording usage](https://docs.stripe.com/billing/subscription
 - **Cancel adjustment** works only within 24 hours of sending. We do not need it with day overwrite.
 - **After finalization** nothing changes the invoice. Correct with a credit note or an invoice item (inferred).
 - **The meter is fixed** after creation, except its display name. A wrong setting means a new meter.
-- **Errors are asynchronous.** A successful call can still be rejected later. Listen for the two meter error events below.
+- **Errors.** An unknown customer or event name is rejected on the call (measured, 404 and 400). Stripe documents meter error events for later failures (not observed).
+- **Finalization.** An event sent after the invoice is final is accepted and never billed (measured). The job for the last day must run before then.
 
 ## How to express "per 100 GB-month, on average daily GB"
 
-For each vault item, let N be the number of UTC midnights in `[current_period_start, current_period_end)`. N is 28 to 31. For each of those days D:
+Stripe bills a metered period from the UTC midnight at or before `current_period_start` to the UTC midnight at or before `current_period_end`
+(measured in the sandbox with an anchor at 05:01 UTC). For each vault item, take every UTC date from `date(current_period_start)` through
+`date(current_period_end) - 1`. N is the number of those dates, 28 to 31. For each date D:
 
 ```
 value = vault_GB(D) / N          rounded to 6 decimals, 1 GB = 10^9 bytes
@@ -57,7 +60,7 @@ identifier = vault:{workspace_id}:{D}:r{revision}
 
 The period total is the average daily GB, in GB-months. Price it at `unit_amount_decimal=3.5` cents, which is $3.50 per 100 GB-month. 100 GB held all period costs $3.50 in February and in March. Days with the vault off count as zero, so a partial month is prorated. Rounding to 6 decimals moves the total by under 0.00002 GB (inferred). Stripe [does not prorate usage-based charges](https://docs.stripe.com/billing/subscriptions/prorations), so this division is the only proration.
 
-The first partial day, before `current_period_start`, is free. Send one event per Stripe customer per day. In day mode, a second event for the same day replaces the first.
+The day the period starts counts in full, and the closing day belongs to the next period. Send one event per Stripe customer per day. In day mode, a second event for the same day replaces the first.
 
 **Rejected: send raw GB-days with a fixed per-day price.** 100 GB all month would cost (computed, $3.50 / 30.4375 per 100 GB-day):
 
@@ -135,33 +138,22 @@ Start on pay as you go.
 - `charge.refunded`, `charge.dispute.created`
 - Thin events `v1.billing.meter.error_report_triggered` and `v1.billing.meter.no_meter_found`, through an event destination
 
+## Sandbox results
+
+Measured against a test-mode account on 2026-12-29:
+
+- The meter and price above bill 110.000012 GB-month as $3.85 on a finalized invoice, using the day rule above.
+- Resending a date replaces its value. Reusing an identifier is rejected.
+- Removing the vault item, or cancelling with `invoice_now=true`, bills the open usage once, including the current day.
+- A last day sent after the period closes but within the default 1 hour grace is billed.
+- Checkout rejects a yearly price together with a monthly price.
+
 ## Still to verify
 
-None of the meter behavior above has been run. It needs write access in the sandbox.
-
-**Restricted key permissions (sandbox key only).** Labels are from memory except `tax_settings_read`. The API's 403 message names any that are missing.
-
-- Write: Billing Meters, Meter events, Products, Prices, Customers, PaymentMethods, Subscriptions, Subscription schedules, Invoices, Test clocks, Checkout Sessions, Customer portal, Webhook Endpoints, Event destinations.
-- Read: Events, Tax Settings and Registrations (`tax_settings_read`), Tax codes.
-
-**The test.** Run it as a script so it can be repeated.
-
-1. Create the meter, product and price exactly as above. Confirm a new account is allowed to create meters and that `event_time_window=day` works with `sum`.
-2. Create a test clock at 2027-02-01 00:00 UTC, a customer on it with `pm_card_visa`, and a subscription with the vault item and a flat test price.
-3. Set the grace period rule to 72 hours in the Dashboard. There may be no API for it.
-4. Advance the clock day by day, or in steps inside the 35 day window. Send 28 events of `value=3.571429`. Record whether timestamps are checked against clock time or real time. **This is the main unknown for the test setup.**
-5. Resend day 5 as `value=13.571429` with identifier revision 2. Preview the invoice. Expect quantity 110.000012 and $3.85. Then reuse an old identifier and record the response.
-6. On a second customer, remove the vault item mid-period. On a third, cancel with `invoice_now=true`. Confirm the usage is billed once.
-7. Advance past period end. Send the last day's event 24 hours after the close. Confirm it is on the finalized invoice.
-8. Repeat for March (31 days, 31 events of `value=3.225806`). Expect $3.50.
-9. Send one event with an unknown customer. Confirm the error event arrives.
-10. Open a Checkout Session with the plan and vault prices, with `automatic_tax`. Check the line text and tax. Try a yearly plan price with the monthly vault price and expect a rejection.
-11. Create a portal configuration. Confirm plan switching works without the vault item and is blocked with it.
-12. Turn on Stripe Tax for a test registration and compare the tax on the metered line.
-
-**Other open items**
-
-- Whether tax is part of the 0.7% Billing volume. No page I read says.
-- Whether hot plans have annual billing. It decides limit 2 above.
-- Whether vault without a plan is sold.
-- The owner should accept the Metronome advice as a known risk, or ask Stripe sales whether Meters stays open to new accounts.
+| Test | Needs |
+| --- | --- |
+| A full 31-day period, and timestamps against a test clock | `billing_clock_write` on the sandbox key |
+| The 72 hour grace period | The Dashboard setting |
+| Automatic tax on the metered line | A test head office address and registration, and `tax_settings_read` |
+| The customer portal with the vault item | Portal setup and the hosted page |
+| An anchor exactly at 00:00 UTC | Nothing |
