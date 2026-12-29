@@ -14,7 +14,6 @@ from podcast_mcp.engines.video_caption_text import (
     escape_ass_text,
     escape_srt_text,
     escape_vtt_text,
-    spaced,
 )
 from podcast_mcp.engines.video_captions import (
     CaptionChunkConfig,
@@ -34,6 +33,7 @@ from podcast_mcp.engines.video_captions import (
 from podcast_mcp.engines.video_fonts import VideoFontFace
 from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.word_spacing import spaced
 
 
 def _words_from_sentence(

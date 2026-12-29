@@ -16,6 +16,7 @@ import {
   pieceStart,
   piecesOf,
   settlingBars,
+  spaceBetweenPieces,
   speakerButtonLabel,
   stopContaining,
   stopsOf,
@@ -361,5 +362,34 @@ describe("turn labels for a muted track", () => {
     expect(speakerButtonLabel(muted)).toBe(
       "Maya Okafor (muted), change speaker",
     );
+  });
+});
+
+describe("words of a language without spaces", () => {
+  const words = [
+    { index: 0, text: "我" },
+    { index: 1, text: "们", mark: MUTED },
+    { index: 2, text: "今", mark: MUTED },
+    { index: 3, text: "天", mark: suggestedMark("s1") },
+    { index: 4, text: "聊", mark: suggestedMark("s1") },
+    { index: 5, text: "播", mark: CUT },
+    { index: 6, text: "客", mark: CUT },
+    { index: 7, text: "吧" },
+    { index: 8, text: "OK" },
+  ];
+
+  it("joins the words of a pill and of a suggestion as they are written", () => {
+    const pieces = piecesOf(words, false);
+    expect(at(pieces, 2)).toMatchObject({ kind: "suggestion", text: "天聊" });
+    expect(at(pieces, 3)).toMatchObject({ kind: "cut", words: "播客" });
+  });
+
+  it("has a space beside a pill and beside a spaced word only", () => {
+    const pieces = piecesOf(words, false);
+    expect(
+      pieces
+        .slice(1)
+        .map((piece, before) => spaceBetweenPieces(at(pieces, before), piece)),
+    ).toEqual(["", "", " ", " ", " "]);
   });
 });

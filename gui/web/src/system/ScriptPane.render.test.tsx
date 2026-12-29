@@ -344,3 +344,44 @@ describe("ScriptPane muted track", () => {
     expect(notes[0]?.textContent).toBe("(muted)");
   });
 });
+
+describe("ScriptPane spaces between words", () => {
+  const drawn = (texts: string[], over: Partial<ScriptPaneProps> = {}) => {
+    const { container } = render(
+      <ScriptPane
+        {...props({
+          turns: [
+            {
+              id: "t",
+              speakerId: "x",
+              speaker: { name: "Sam", colorIndex: 2 },
+              time: "1:00",
+              words: texts.map((text, index) => ({ index, text })),
+            },
+          ],
+          ...over,
+        })}
+      />,
+    );
+    return container.querySelector(".sys-script-text") as HTMLElement;
+  };
+
+  it("draws Chinese without spaces, with a place to wrap between two words", () => {
+    const text = drawn(["我", "们", "用", "iPhone", "拍"], {
+      selection: { kind: "words", anchor: 0, head: 4 },
+    });
+    expect(text.textContent).toBe("我们用 iPhone 拍");
+    expect(text.querySelectorAll("wbr")).toHaveLength(2);
+    expect(
+      text.querySelectorAll(".sys-script-gap[data-selected]"),
+    ).toHaveLength(2);
+  });
+
+  it("draws English as it was, a gap with a space between two words", () => {
+    const text = drawn(["So,", "you", "know"]);
+    expect(text.querySelector("wbr")).toBeNull();
+    expect(
+      [...text.querySelectorAll(".sys-script-gap")].map((el) => el.outerHTML),
+    ).toEqual(Array(2).fill('<span class="sys-script-gap"> </span>'));
+  });
+});

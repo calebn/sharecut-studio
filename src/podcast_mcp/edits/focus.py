@@ -11,6 +11,7 @@ from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import CombinedUtterance, EditDecision, EpisodeProject
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.text import normalize_text
+from podcast_mcp.util.word_spacing import spaced
 
 _HOOK_PATTERNS = [
     re.compile(r"\?", re.I),
@@ -49,7 +50,7 @@ def macro_focus_segments(
     parts = [ordered[0].text.strip()]
 
     def flush() -> None:
-        text = " ".join(p for p in parts if p).strip()
+        text = spaced([p for p in parts if p]).strip()
         if text:
             blocks.append(
                 FocusSegment(

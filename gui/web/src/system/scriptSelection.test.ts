@@ -175,6 +175,12 @@ describe("sentenceSpan", () => {
     expect(sentenceSpan(quoted, 0)).toEqual({ start: 0, end: 1 });
     expect(sentenceSpan(quoted, 2)).toEqual({ start: 2, end: 3 });
   });
+  it("ends a Chinese sentence at its full stop", () => {
+    const chinese = ["你", "好。", "今天", "聊", "播客。", "好"].map(
+      (text, index) => ({ index, text }),
+    );
+    expect(sentenceSpan(chinese, 3)).toEqual({ start: 2, end: 4 });
+  });
 });
 
 describe("selectionSummary", () => {
@@ -661,5 +667,22 @@ describe("right-to-left lines", () => {
     expect(extendTo(2, indexAt(stops, nearestStop(rtl, 220, 10) ?? 0))).toEqual(
       words(2, 0),
     );
+  });
+});
+
+describe("a selection of Chinese words", () => {
+  const turn: ScriptTurn = {
+    ...firstItem(SCRIPT_TURNS),
+    words: ["我", "们", "用", "iPhone"].map((text, index) => ({ index, text })),
+  };
+
+  it("is copied and announced as it is written", () => {
+    expect(selectionText([turn], words(0, 3), false)).toBe("我们用 iPhone");
+    expect(
+      selectionSummary(
+        turn.words.map((word) => ({ kind: "word", word })),
+        words(0, 3),
+      ),
+    ).toBe("4 words selected: 我们用 iPhone");
   });
 });

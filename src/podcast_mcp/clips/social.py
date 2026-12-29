@@ -33,16 +33,19 @@ from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.review import approve_by_id, reject_by_id
+from podcast_mcp.util.sentences import CLOSERS, SENTENCE_MARKS
 from podcast_mcp.util.text import truncate_at_word
 from podcast_mcp.util.tracks import unknown_track
+from podcast_mcp.util.word_spacing import word_count
 
 if TYPE_CHECKING:
     from podcast_mcp.feed.grounded_copy_check import AcceptedCopy
 
 _MANUAL_CLIP_PREFIX = "manual_"
+_THOUGHT_ENDS = tuple(mark for mark in SENTENCE_MARKS if mark != "\u2026")
 
 _HOOK_PATTERNS = [
-    re.compile(r"\?", re.I),
+    re.compile("[?\uff1f\u061f]"),
     re.compile(r"\b(here's|here is|the thing is|secret|mistake|never)\b", re.I),
     re.compile(r"\b\d+\b"),
     re.compile(r"\b(why|how|what if)\b", re.I),
@@ -59,10 +62,11 @@ def _looks_like_complete_thought(text: str) -> bool:
         return False
     if re.match(r"^(and|but|or|so|because|which|that|like)\b", t, re.I):
         return False
-    if re.search(r"[.!?][\"')\]]*$", t):
+    if t.rstrip(CLOSERS).endswith(_THOUGHT_ENDS):
         return True
-    # Allow strong openings without terminal punct if long enough.
-    return len(t.split()) >= 12 and t[0].isupper()
+    # Allow strong openings without terminal punct if long enough. Most scripts have no capitals.
+    begins = t[0].isupper() or (t[0].isalpha() and t[0].upper() == t[0].lower())
+    return word_count(t) >= 12 and begins
 
 
 def _platform_limits(defaults: dict[str, Any], platform: str | None) -> tuple[float, float]:
@@ -145,8 +149,7 @@ def _score_answer(
     else:
         score -= 0.25
         reasons.append("incomplete_thought")
-    word_count = len(answer.text.split())
-    if 8 <= word_count <= 80:
+    if 8 <= word_count(answer.text) <= 80:
         score += 0.15
         reasons.append("good_length")
     for pat in _HOOK_PATTERNS:

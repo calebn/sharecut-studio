@@ -691,7 +691,8 @@ and a run is then greedily split into cues that
 respect `CaptionLimits` — never splitting inside a word, preferring a sentence-ending
 (`.!?…`) break over a phrase (`,;:`) break over a hard cutoff, and wrapping each cue's
 text onto up to `max_lines` lines of at most `max_chars_per_line` characters. A Chinese, Japanese or Korean letter counts
-as two, and there are no spaces between Chinese or Japanese ones, as in burned-in captions
+as two, and there are no spaces between the words of a language that
+has none (`util/word_spacing.py`), as in burned-in captions
 (`engines/video_caption_text.py`). A single
 word longer than `max_chars_per_line` still gets its own (overlong) line rather than being
 split. A run that already fits the limits whole stays one cue even if it contains

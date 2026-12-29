@@ -1,3 +1,4 @@
+import { joinWords, SENTENCE_END } from "../utils/wordSpacing";
 import {
   pieceEnd,
   pieceStart,
@@ -75,11 +76,9 @@ export function spanOf(
   };
 }
 
-const SENTENCE_END = /[.!?\u2026]["'\u201d\u2019)\]]*$/;
-
 /**
  * The sentence around word `index`: back to the word after the previous one
- * that ends in . ! ? or an ellipsis, on to the next such word. A turn with no
+ * that ends a sentence (`SENTENCE_END`), on to the next such word. A turn with no
  * terminal punctuation is one sentence. Null when no word has that index.
  */
 export function sentenceSpan(
@@ -455,7 +454,7 @@ export function selectionSummary(
   const shown = words.length > 12 ? [...words.slice(0, 12), "..."] : words;
   const count = span.end - span.start + 1 - seamStops;
   if (count === 0) return "";
-  return `${count} ${count === 1 ? "word" : "words"} selected: ${shown.join(" ")}`;
+  return `${count} ${count === 1 ? "word" : "words"} selected: ${joinWords(shown)}`;
 }
 
 /**
@@ -525,8 +524,8 @@ export function selectionText(
   if (!span) return "";
   return turns
     .map((turn) =>
-      piecesOf(turn.words, showCutText)
-        .flatMap((piece) => {
+      joinWords(
+        piecesOf(turn.words, showCutText).flatMap((piece) => {
           if (pieceEnd(piece) < span.start || pieceStart(piece) > span.end) {
             return [];
           }
@@ -542,8 +541,8 @@ export function selectionText(
             default:
               return [];
           }
-        })
-        .join(" "),
+        }),
+      ),
     )
     .filter((line) => line !== "")
     .join("\n");

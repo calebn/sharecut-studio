@@ -428,6 +428,51 @@ describe("ScriptHost Find", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it.each(["播 客", "播客"])(
+    "replaces a Chinese phrase when the server names it %s",
+    async (before) => {
+      seedScript({
+        utterances: [
+          scriptUtterance("host", "Maya", [
+            scriptWord("播", 0, 1),
+            scriptWord("客", 1, 2),
+          ]),
+        ],
+      });
+      preview.mockResolvedValue({
+        matches: [
+          {
+            track_id: "host",
+            source_id: null,
+            start_word_index: 0,
+            end_word_index: 1,
+            before,
+            after: "博客",
+            start: 1,
+            end: 2.4,
+            retimes_words: true,
+          },
+        ],
+        count: 1,
+        skipped_words: 0,
+        preview_token: "tok-zh",
+      });
+      await openFind();
+      await userEvent.type(findField(), "播客");
+      expect(bar()).toHaveTextContent("1 of 1");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Show replace" }),
+      );
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Replace with" }),
+        "博客",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+      await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+      expect(replace.mock.calls[0]).toContain("tok-zh");
+    },
+  );
+
   const twoSpeakersSayUm = () =>
     seedScript({
       project: { clips: CLIPS },

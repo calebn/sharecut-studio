@@ -29,6 +29,8 @@ import { errorMessage } from "../../../utils/apiError";
 import { toastCopy } from "../../../utils/toastCatalog";
 import { transcriptWordRange } from "../../../utils/transcript";
 import { useStableCallback } from "../../../utils/useStableCallback";
+import { joinWords } from "../../../utils/wordSpacing";
+import { keepWordBreaks } from "./keepWordBreaks";
 import { judgeWithScriptModel } from "./registerTranscriptSelectionFollower";
 import { type ScriptModel, type ScriptWordRef } from "./scriptModel";
 
@@ -57,6 +59,8 @@ type Pinned = {
   first: ScriptWordRef & { wordIndex: number };
   last: ScriptWordRef & { wordIndex: number };
   named: ProjectView;
+  /** The words as the field opened on them. The server compares them, joined with a space each. */
+  heard: readonly string[];
 };
 
 const textOf = ({ first, last }: Pinned, project: ProjectView) =>
@@ -89,6 +93,7 @@ function followed(pin: Pinned, next: ProjectView): Pinned | null {
     first: { ...first, wordIndex: judged.startWordIndex },
     last: { ...last, wordIndex: judged.endWordIndex },
     named: next,
+    heard: pin.heard,
   };
 }
 
@@ -291,15 +296,15 @@ export function useScriptFixText(
       return;
     }
     const { project: named } = useDawStore.getState();
-    if (named) setPinned({ first, last, named });
+    const heard = texts.slice(span.start, span.end + 1);
+    if (named) setPinned({ first, last, named, heard });
   });
 
   const commit = useStableCallback(
     async (
       pin: Pinned,
-      text: string | null,
+      typed: string | null,
       via: FixTextVia,
-      original: string,
     ): Promise<void | string> => {
       const where = model.indexOf(pin.first, "first") ?? 0;
       const active = via === "blur" ? null : document.activeElement;
@@ -311,7 +316,7 @@ export function useScriptFixText(
         const scriptBody = active.closest<HTMLElement>(".sys-script-body");
         if (scriptBody) claim = { input: active, scriptBody };
       }
-      if (text === null) {
+      if (typed === null) {
         close(where, claim);
         return;
       }
@@ -320,6 +325,8 @@ export function useScriptFixText(
       if (sending) return FIX_SENDING;
       // The words are still where the field opened on them.
       if (editing === null) return FIX_MOVED;
+      const original = pin.heard.join(" ");
+      const text = keepWordBreaks(pin.heard, typed);
       const { projectPath, projectEpoch } = useDawStore.getState();
       const detachedFailure = Object.freeze({
         projectPath,
@@ -373,7 +380,7 @@ export function useScriptFixText(
       setSending(false);
       // The toast carries Undo for the fix; Tab's own note then says only the jump.
       void announceFix(
-        toastCopy("script.textFixed", text),
+        toastCopy("script.textFixed", typed),
         {
           undo: head,
           returnFocus: () => pane.current?.wordStop(where) ?? null,
@@ -425,7 +432,7 @@ export function useScriptFixText(
 
   const renderEditor = (span: ScriptSpan) => {
     const count = span.end - span.start + 1;
-    const value = texts.slice(span.start, span.end + 1).join(" ");
+    const value = joinWords(texts.slice(span.start, span.end + 1));
     const pin = pinned;
     return (
       <FixTextField
@@ -440,8 +447,8 @@ export function useScriptFixText(
         }}
         label={count === 1 ? "Fix text" : `Fix text, ${count} words`}
         cancelLabel="Cancel fix"
-        onDone={(text, via, original) =>
-          pin ? commit(pin, text, via, original) : Promise.resolve(FIX_MOVED)
+        onDone={(typed, via) =>
+          pin ? commit(pin, typed, via) : Promise.resolve(FIX_MOVED)
         }
       />
     );

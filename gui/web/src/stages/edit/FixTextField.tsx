@@ -25,7 +25,7 @@ export type FixTextAnswer = void | string | Promise<void | string>;
 export type FixTextDraft = { text: string; selected: [number, number] };
 
 type FixTextFieldProps = {
-  /** The words as they are now, joined with spaces. */
+  /** The words as they are now, as they are read. */
   value: string;
   /** What a screen reader calls the field: "Fix text", "Fix text, 3 words". */
   label: string;

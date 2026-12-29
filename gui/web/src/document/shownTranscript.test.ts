@@ -9,6 +9,7 @@ import type {
 import {
   type SettledTranscript,
   settledTranscriptOf,
+  settlingBarsOf,
   shownTranscriptOf,
   transcriptGrantOf,
 } from "./shownTranscript";
@@ -192,6 +193,22 @@ describe("shownTranscriptOf", () => {
       GRANT,
     );
     expect(kinds(edge)).toEqual(["waiting", "waiting"]);
+  });
+
+  it("waits on a Chinese row whose words were split otherwise, with short bars", () => {
+    const held = row(0, ["中国", "人"], 0, { text: "中国人", word_split: 1 });
+    const again = (extra: Partial<CombinedUtterance>) =>
+      shownOf(
+        transcriptOf([header({ ...held, ...extra })]),
+        settledOf([held]),
+        GRANT,
+      );
+    expect(kinds(again({}))).toEqual(["held"]);
+    expect(kinds(again({ word_split: 2 }))).toEqual(["waiting"]);
+    expect(settlingBarsOf({ ...held, text: "我们用 iPhone 拍照了" })).toEqual([
+      3, 6, 3,
+    ]);
+    expect(settlingBarsOf(row(0, ["two", "words"], 0))).toEqual([3, 5]);
   });
 
   it("waits on a row whose ignored list is not the one its words were read under", () => {

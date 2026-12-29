@@ -191,6 +191,33 @@ describe("inspectorHeading for transcript words", () => {
     );
   });
 
+  it("names Chinese words as they are written", () => {
+    const texts = [..."我们今天聊聊播客吧"];
+    const chinese = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      transcript: {
+        utterances: [
+          {
+            speaker: "Mira",
+            track_id: "host",
+            start: 0,
+            end: 9,
+            text: texts.join(" "),
+            words: texts.map((text, i) => ({
+              text,
+              start: i,
+              end: i + 1,
+              word_index: i,
+            })),
+          },
+        ],
+      },
+    });
+    expect(inspectorHeading(pick(0, 8), chinese).name).toBe(
+      "9 words: 我们今天聊聊播客…",
+    );
+  });
+
   it("cuts a long run after its first eight words", () => {
     const many = Array.from({ length: 12 }, (_, i) => `w${i}`);
     const long = minimalProject({

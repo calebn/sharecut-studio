@@ -71,6 +71,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import count_noun
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.word_spacing import spaced
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.audition_waveform import CombinedWaveform
@@ -243,7 +244,7 @@ def _collect_tracks_window(opts: _AuditionOptions) -> _TrackWindowState:
             state.rendered_words[tid] = tw.placed
         if tw.whisper_times:
             state.whisper_only_tracks.append(tid)
-        text = " ".join(w.text for w in tw.words).strip()
+        text = spaced([w.text for w in tw.words]).strip()
         if opts.detail == "visual" and not opts.pngs_requested:
             anchors = opts.st.anchor_source_spans(
                 tid, [(SourceSec(w.start), SourceSec(w.end)) for w in tw.words]

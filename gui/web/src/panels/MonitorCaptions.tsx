@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { type CaptionCueResponse, drawCaptionPicture } from "../api";
 import { useCaptionCues } from "../hooks/useCaptionCues";
 import { useDawStore } from "../state/dawStore";
+import { joinWords } from "../utils/wordSpacing";
 import { type CaptionMoment, captionMoment } from "../video/captionCues";
 import type { AspectRatio } from "../video/compositorLayout";
 import { createDrawnPictures } from "../video/drawnPictures";
@@ -73,7 +74,7 @@ export function MonitorCaptions({
     <img
       className="video-monitor-captions"
       src={url}
-      alt={shown.lines.join(" ")}
+      alt={joinWords(shown.lines)}
     />
   );
 }

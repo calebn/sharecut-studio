@@ -1094,6 +1094,46 @@ describe("projectFromDocumentSnapshot", () => {
     expect(next?.meta.hydration?.transcript_words).toBe(false);
   });
 
+  it("refuses the word overlay when a Chinese word was split or joined and the text reads the same", () => {
+    const utterance = {
+      track_id: "host",
+      speaker: "Host",
+      start: 0,
+      end: 1,
+      text: "日本",
+      word_split: 1,
+    };
+    const words = ["日", "本"].map((text, at) => ({
+      text,
+      start: at / 2,
+      end: at / 2 + 0.4,
+      timeline_start: at / 2,
+      timeline_end: at / 2 + 0.4,
+      suppressed: false,
+      ignored: false,
+      word_index: at,
+    }));
+    const hydrated = (transcript_words: boolean, row: object) =>
+      minimalProject({
+        meta: {
+          name: "Test",
+          workspace_dir: "/tmp",
+          hydration: { transcript_words, history_groups: false },
+        },
+        transcript: { utterances: [{ ...utterance, ...row }] },
+      });
+    const held = hydrated(true, { words });
+    const next = (row: object) =>
+      projectFromDocumentSnapshot(held, { project: hydrated(false, row) });
+    expect(next({ word_split: 2 })?.transcript?.utterances[0]?.words).toBe(
+      undefined,
+    );
+    expect(next({ word_split: 2 })?.meta.hydration?.transcript_words).toBe(
+      false,
+    );
+    expect(next({})?.transcript?.utterances[0]?.words).toEqual(words);
+  });
+
   it("refuses the word overlay when the shell ignored words differ", () => {
     const prev = minimalProject({
       meta: {

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from podcast_mcp.engines.video_caption_text import spaced
 from podcast_mcp.export.transcript import TimeWindow, timeline_word_runs, window_words
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.word_spacing import spaced
 
 
 def spoken_words(project: EpisodeProject) -> Callable[[str, TimeWindow], str]:

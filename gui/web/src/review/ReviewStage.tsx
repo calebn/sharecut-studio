@@ -56,6 +56,7 @@ import {
   type ReviewItem,
   type ReviewSort,
 } from "./reviewQueueModel";
+import { UnsureExcerpt } from "./UnsureExcerpt";
 
 export type ReviewStageProps = {
   wordDetail?: TranscriptDetailView;
@@ -498,15 +499,7 @@ export function ReviewStage({
     completeness.wordsKnown && unsureReason === undefined
       ? card.unsure?.context
       : undefined;
-  const excerpt = context ? (
-    <>
-      {context.before.length ? `${context.before.join(" ")} ` : null}
-      <strong className="sys-sugg-unsure">{context.focus}</strong>
-      {context.after.length ? ` ${context.after.join(" ")}` : null}
-    </>
-  ) : (
-    card.excerpt
-  );
+  const excerpt = context ? <UnsureExcerpt {...context} /> : card.excerpt;
   const held = selected && !selected.result ? body?.confirm : undefined;
   const unsure =
     body?.card.unsure && selected && !guest

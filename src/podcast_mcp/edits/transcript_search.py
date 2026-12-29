@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import islice, pairwise
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
@@ -14,7 +14,6 @@ from podcast_mcp.engines.off_record import heard_transcripts, spoken_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, placement_ids
-from podcast_mcp.engines.video_caption_text import is_unspaced
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
@@ -23,6 +22,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.util.text import lexicon_form, normalize_text
+from podcast_mcp.util.word_spacing import is_unspaced, letters_only, spaced
 
 #: Words further apart than this were not said as one phrase.
 PHRASE_PAUSE_SEC = 2.0
@@ -117,8 +117,8 @@ def phrase_matches(
     An edit takes these words and nothing else, where :func:`search_transcript` also lists the
     whole turns that they are said in. Case and the punctuation around a word don't count.
     A pause in the middle ends it. When nobody says the phrase as whole words, its last word may
-    go on ("coffee" in "coffees"). Chinese and Japanese have no spaces to tell words by, so
-    there it is found inside a word too. What plays twice, as in a teaser, is one place, the
+    go on ("coffee" in "coffees"). Languages with no spaces (``util/word_spacing.py``) don't
+    show where a word starts, so there it is found inside a word too. What plays twice, as in a teaser, is one place, the
     first, or each of them with *copies*. A project that has turns but no words gives the turns.
     A place that no longer plays comes last, with no time on the timeline.
     """
@@ -138,7 +138,7 @@ def phrase_matches(
         if wanted(transcript.track_id, by := named.get(transcript.track_id, transcript.track_id))
     ]
     timeline = SessionTimeline(project, frozen=True)
-    said = _said_unspaced if is_unspaced(query) else _said
+    said = _said_unspaced if is_unspaced(letters_only(query)) else _said
     words = {t.key: t.words for t, _ in heard}
     found = [m for t, by in heard for m in said(t, by, asked)]
     if not found and said is _said:
@@ -155,8 +155,7 @@ def phrase_matches(
                 utterance_index=index,
             )
             for index, turn in enumerate(project.combined_transcript.utterances)
-            if wanted(turn.track_id, turn.speaker)
-            and f" {' '.join(asked)}" in f" {lexicon_form(turn.text)}"
+            if wanted(turn.track_id, turn.speaker) and _has_phrase(turn.text, asked)
         ]
     placed = sorted(
         (play for match in found for play in _plays(timeline, _words_of(words, match), match)),
@@ -174,6 +173,13 @@ def phrase_matches(
             places.append(match)
         seen.add((key, match.start))
     return places
+
+
+def _has_phrase(text: str, asked: Sequence[str]) -> bool:
+    phrase = " ".join(asked)
+    if is_unspaced(letters := letters_only(phrase)):
+        return letters in letters_only(text.lower())
+    return f" {phrase}" in f" {lexicon_form(text)}"
 
 
 def _shares_a_word(one: TranscriptMatch, after: TranscriptMatch) -> bool:
@@ -203,7 +209,7 @@ def _match(transcript: Transcript, speaker: str, first: int, last: int) -> Trans
         source_id=transcript.source_id,
         start=words[0].start,
         end=words[-1].end,
-        text=" ".join(w.text for w in words if not w.suppressed),
+        text=spaced([w.text for w in words if not w.suppressed]),
         speaker=speaker,
         word_start_index=first,
         word_end_index=last,
@@ -269,10 +275,10 @@ def _said_unspaced(
         (letter, index)
         for index, word in enumerate(transcript.words)
         if not word.suppressed
-        for letter in "".join(lexicon_form(word.text).split())
+        for letter in letters_only(lexicon_form(word.text))
     ]
-    text, phrase = "".join(letter for letter, _ in letters), "".join(asked)
-    at = text.find(phrase)
+    text, phrase = "".join(letter for letter, _ in letters), letters_only("".join(asked))
+    at = text.find(phrase) if phrase else -1
     while at >= 0:
         yield _match(transcript, speaker, letters[at][1], letters[at + len(phrase) - 1][1])
         at = text.find(phrase, at + 1)
@@ -292,6 +298,43 @@ def phrase_place(
     return min(playing, key=lambda row: abs(row[0] - at))[1] if playing else None
 
 
+def _places(
+    forms: Sequence[str], hidden: Sequence[bool], asked: str, unspaced: bool
+) -> Iterator[tuple[int, int]]:
+    """The first and last word of each place that says *asked*, each word in one place only."""
+    if unspaced:
+        letters = [
+            (letter, index)
+            for index, form in enumerate(forms)
+            for letter in ("\0" if hidden[index] else form)
+        ]
+        text = "".join(letter for letter, _ in letters)
+        after, at = 0, text.find(asked)
+        while at >= 0:
+            first, last = letters[at][1], letters[at + len(asked) - 1][1]
+            if first >= after:
+                yield first, last
+                after = last + 1
+            at = text.find(asked, at + 1)
+        return
+
+    def asked_in(first: int, last: int) -> bool:
+        return asked in " ".join(filter(None, forms[first : last + 1]))
+
+    after = 0
+    for i in range(len(forms)):
+        if i < after:
+            continue
+        for j in range(i, min(len(forms), i + 16)):
+            if hidden[j]:
+                break
+            if asked_in(i, j):
+                # The window opens up to 15 words early: keep only the words that match.
+                yield next(k for k in range(j, i - 1, -1) if asked_in(k, j)), j
+                after = j + 1
+                break
+
+
 def search_transcript(
     project: EpisodeProject,
     query: str,
@@ -308,15 +351,15 @@ def search_transcript(
     :func:`phrase_matches`, unless *query* is all punctuation.
     """
     form = lexicon_form if lexicon_form(query) else normalize_text
-    q = form(query) if fuzzy else normalize_text(query)
-    if not q:
-        return []
+    unspaced = is_unspaced(letters_only(query))
 
     def said(text: str) -> str:
-        return form(text) if fuzzy else text
+        shown = form(text) if fuzzy else text
+        return letters_only(shown) if unspaced else shown
 
-    def asked_in(forms: Sequence[str]) -> bool:
-        return q in " ".join(filter(None, forms))
+    q = said(query) if fuzzy or unspaced else normalize_text(query)
+    if not q:
+        return []
 
     matches: list[TranscriptMatch] = []
     combined = derive_combined_transcript(project, defaults=defaults)
@@ -354,36 +397,21 @@ def search_transcript(
             continue
         forms = [said(w.text) for w in words]
 
-        window = 16
-        after = 0  # the words of one place are found once
-        most = len(matches) + _MOST_PLACES
-        for i in range(len(words)):
-            if len(matches) == most:
-                break
-            if i < after or (not include_suppressed and words[i].suppressed):
-                continue
-            for j in range(i, min(len(words), i + window)):
-                if not include_suppressed and words[j].suppressed:
-                    break
-                if not asked_in(forms[i : j + 1]):
-                    continue
-                # The window opens up to 15 words early: keep only the words that match.
-                first = next(k for k in range(j, i - 1, -1) if asked_in(forms[k : j + 1]))
-                matches.append(
-                    _with_timeline_spans(
-                        timeline,
-                        TranscriptMatch(
-                            track_id=transcript.track_id,
-                            source_id=transcript.source_id,
-                            start=words[first].start,
-                            end=words[j].end,
-                            text=" ".join(w.text for w in words[first : j + 1]),
-                            speaker=sp,
-                            word_start_index=first,
-                            word_end_index=j,
-                        ),
-                    )
+        hidden = [word.suppressed and not include_suppressed for word in words]
+        for first, last in islice(_places(forms, hidden, q, unspaced), _MOST_PLACES):
+            matches.append(
+                _with_timeline_spans(
+                    timeline,
+                    TranscriptMatch(
+                        track_id=transcript.track_id,
+                        source_id=transcript.source_id,
+                        start=words[first].start,
+                        end=words[last].end,
+                        text=spaced([w.text for w in words[first : last + 1]]),
+                        speaker=sp,
+                        word_start_index=first,
+                        word_end_index=last,
+                    ),
                 )
-                after = j + 1
-                break
+            )
     return matches

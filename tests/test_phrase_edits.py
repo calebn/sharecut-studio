@@ -139,7 +139,7 @@ def test_words_on_both_sides_of_a_pause_are_no_phrase() -> None:
 def test_a_phrase_is_found_in_text_without_spaces() -> None:
     project = _talk(["今天天气", "很好", "我们", "说"])
     assert _places(project, "天气") == [("今天天气", 0.1)]
-    assert _places(project, "很好我们") == [("很好 我们", 0.6)]
+    assert _places(project, "很好我们") == [("很好我们", 0.6)]
     assert _places(project, "好好") == []
     assert _places(_talk(["天天天天"]), "天天") == [("天天天天", 0.1)]
 

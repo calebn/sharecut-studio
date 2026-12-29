@@ -1049,6 +1049,12 @@ describe("sentence starts", () => {
     expect(sentenceStarts(words)).toEqual([1, 4, 6, 8]);
   });
 
+  it("knows the full stops of Chinese and Hindi", () => {
+    expect(
+      sentenceStarts([w("好。", 1), w("今天", 2), w("है।", 3), w("फिर", 4)]),
+    ).toEqual([1, 2, 4]);
+  });
+
   it("sorts the words first and gives nothing for no words", () => {
     expect(sentenceStarts([...words].reverse())).toEqual([1, 4, 6, 8]);
     expect(sentenceStarts(undefined)).toEqual([]);

@@ -3,6 +3,7 @@ import type {
   ScriptTurn,
   ScriptWord,
 } from "../../system/scriptPieces";
+import { isUnspaced, lettersOnly } from "../../utils/wordSpacing";
 
 /**
  * A word as the backend compares it (`transcript_replace.py`): edge
@@ -45,10 +46,14 @@ function canonicalWordKey(key: string | undefined): string | null {
   return `${key.slice(0, lastColon + 1)}${suffix}`;
 }
 
-type FindGroups = ReadonlyMap<
-  string,
-  readonly { index: number; key: string | null }[]
->;
+type FoundWord = {
+  index: number;
+  key: string | null;
+  /** The key without marks inside it, for a language without spaces. */
+  letters: string;
+};
+type Found = readonly FoundWord[];
+type FindGroups = ReadonlyMap<string, Found>;
 const indexes = new WeakMap<readonly ScriptTurn[], Map<boolean, FindGroups>>();
 
 /** Every findable word's comparison key, by transcript. Built once per turns array and case mode. */
@@ -60,10 +65,7 @@ function findIndexOf(
   if (!modes) indexes.set(turns, (modes = new Map()));
   const known = modes.get(caseSensitive);
   if (known) return known;
-  const byTranscript = new Map<
-    string,
-    { index: number; key: string | null }[]
-  >();
+  const byTranscript = new Map<string, FoundWord[]>();
   const seenKeys = new Set<string>();
   for (const word of turns.flatMap((turn) => turn.words)) {
     if (word.mark?.kind === "cut") continue;
@@ -75,11 +77,34 @@ function findIndexOf(
     const owner = transcriptOf(word);
     const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
     const group = byTranscript.get(owner) ?? [];
-    group.push({ index: word.index, key });
+    group.push({ index: word.index, key, letters: lettersOnly(key ?? "") });
     byTranscript.set(owner, group);
   }
   modes.set(caseSensitive, byTranscript);
   return byTranscript;
+}
+
+/** How many words from `at` on read as the words of `tokens`, one each, or 0. */
+const spacedRun = (group: Found, at: number, tokens: readonly string[]) =>
+  tokens.every((token, offset) => group[at + offset]?.key === token)
+    ? tokens.length
+    : 0;
+
+/**
+ * How many whole words from `at` on read as `letters` when joined, or 0. Each
+ * word that fits takes letters away, so a start costs no more than the query.
+ */
+function unspacedRun(group: Found, at: number, letters: string): number {
+  let read = 0;
+  for (let end = at; end < group.length; end++) {
+    const word = group[end];
+    if (word?.key == null || !letters.startsWith(word.letters, read)) return 0;
+    // A mark on its own has no letters, so no hit starts there.
+    if (word.letters === "" && read === 0) return 0;
+    read += word.letters.length;
+    if (read === letters.length) return end - at + 1;
+  }
+  return 0;
 }
 
 /**
@@ -89,7 +114,9 @@ function findIndexOf(
  * (A, B, A) or an applied cut (archived out of `transcript.words`), never
  * crosses two transcripts (tracks or sources), breaks on muted words (even
  * when overlaid by a pending edit), and ignores duplicate renders of a word
- * straddling two utterances (`~2`). Hits do not overlap. The cost is the
+ * straddling two utterances (`~2`). A query with letters of a language that has
+ * no spaces between words (Chinese, Thai) is found in any run of whole words
+ * that reads the same, whatever its spaces. Hits do not overlap. The cost is the
  * transcript's words (a query of k tokens costs at most k comparisons per word).
  */
 export function findMatches(
@@ -101,24 +128,24 @@ export function findMatches(
     .split(/\s+/)
     .filter((token) => token !== "")
     .map((token) => matchKey(token, caseSensitive));
-  if (needle.length === 0 || needle.some((token) => token === "")) return [];
+  const letters = lettersOnly(needle.join(""));
+  const unspaced = isUnspaced(letters);
+  if (letters === "" || (!unspaced && needle.includes(""))) return [];
+  const runAt = unspaced
+    ? (group: Found, at: number) => unspacedRun(group, at, letters)
+    : (group: Found, at: number) => spacedRun(group, at, needle);
   const byTranscript = findIndexOf(turns, caseSensitive);
   const hits: FindHit[] = [];
   for (const group of byTranscript.values()) {
     let at = 0;
-    while (at + needle.length <= group.length) {
-      if (needle.every((token, offset) => group[at + offset]?.key === token)) {
-        const slice = group
-          .slice(at, at + needle.length)
-          .map((word) => word.index);
-        const first = slice[0];
-        if (first !== undefined) {
-          hits.push({ indices: [first, ...slice.slice(1)] });
-        }
-        at += needle.length;
-      } else {
-        at += 1;
+    while (at < group.length) {
+      const length = runAt(group, at);
+      const first = length > 0 ? group[at]?.index : undefined;
+      if (first !== undefined) {
+        const rest = group.slice(at + 1, at + length).map((word) => word.index);
+        hits.push({ indices: [first, ...rest] });
       }
+      at += Math.max(1, length);
     }
   }
   return hits.sort((a, b) => a.indices[0] - b.indices[0]);

@@ -14,6 +14,7 @@ import type {
   Selection,
 } from "../../../types/project";
 import { errorMessage } from "../../../utils/apiError";
+import { closeSpaces } from "../../../utils/wordSpacing";
 import { cutHits } from "./cutHits";
 import { type ScriptHostModel, scriptModelFor } from "./scriptHostModel";
 import { wordKey } from "./scriptModel";
@@ -23,10 +24,12 @@ const WORDS_MAX = 24;
 
 type TranscriptRange = Extract<Selection, { kind: "transcriptRange" }>;
 
+/** Words that were joined with a space each (as Find reads them), short enough for a toast. */
 export function shortWords(words: string): string {
-  return words.length <= WORDS_MAX
-    ? words
-    : `${words.slice(0, WORDS_MAX - 1)}…`;
+  const shown = closeSpaces(words);
+  return shown.length <= WORDS_MAX
+    ? shown
+    : `${shown.slice(0, WORDS_MAX - 1)}…`;
 }
 
 export function recordingNameOf(

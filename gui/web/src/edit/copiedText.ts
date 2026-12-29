@@ -4,6 +4,7 @@ import type {
   Selection,
   TranscriptWordView,
 } from "../types/project";
+import { joinWords } from "../utils/wordSpacing";
 import { isScriptRange } from "./rangeSelection";
 
 type Chooses = (row: CombinedUtterance, word: TranscriptWordView) => boolean;
@@ -61,5 +62,5 @@ export function copiedText(
       lines.at(-1)?.push(word.text);
     }
   }
-  return lines.map((words) => words.join(" ")).join("\n");
+  return lines.map(joinWords).join("\n");
 }

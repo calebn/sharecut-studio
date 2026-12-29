@@ -14,7 +14,6 @@ _EDGE_LEAD = re.compile(r"^[^\w']+")
 _EDGE_TRAIL = re.compile(r"[^\w']+$")
 
 _INITIALS = re.compile(r"(?:[^\W\d_]{1,2}\.){2,}")
-_OTHER_SENTENCE_MARKS = ("\u3002", "\uff61", "\u0964", "\uff01", "\uff1f", "\u061f")
 _PHRASE_PAUSE_SEC = 1.0
 """Two words with a longer pause between them are not one phrase."""
 
@@ -72,12 +71,8 @@ def carry_edges(
     return out
 
 
-def _ends_sentence(text: str) -> bool:
-    return ends_sentence(text) or text.strip().endswith(_OTHER_SENTENCE_MARKS)
-
-
 def _parts_a_phrase(text: str) -> bool:
-    return _ends_sentence(text) and _INITIALS.fullmatch(text.strip()) is None
+    return ends_sentence(text) and _INITIALS.fullmatch(text.strip()) is None
 
 
 def _spelled_out(span: Sequence[TranscriptWord], fixed: str) -> bool:
@@ -98,7 +93,7 @@ def corrected_text(
     heard = words[first].text
     text = carry_edges(heard, words[last].text, rule.replace, match[0], match[-1])
     if (
-        (first == 0 or _ends_sentence(words[first - 1].text))
+        (first == 0 or ends_sentence(words[first - 1].text))
         and text == text.lower()
         and next((char.isupper() for char in heard if char.isalpha()), False)
         and not _spelled_out(words[first : last + 1], rule.replace)

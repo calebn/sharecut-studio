@@ -38,6 +38,7 @@ from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.timebase import SourceSec, clock_label
+from podcast_mcp.util.word_spacing import spaced
 
 CUT_SPEECH_REASON: Final = "cuts_other_speech"
 _QUOTED_WORDS_MAX = 8
@@ -301,7 +302,7 @@ def _track_phrase(track: CutSpeechTrack) -> str:
     phrase = f"{track.speaker}'s speech at {clock_label(_first_time(track))}"
     if not track.words:
         return phrase
-    quoted = " ".join(w.text for w in track.words[:_QUOTED_WORDS_MAX])
+    quoted = spaced([w.text for w in track.words[:_QUOTED_WORDS_MAX]])
     if len(track.words) > _QUOTED_WORDS_MAX:
         quoted += "…"
     return f'{phrase} ("{quoted}")'
@@ -332,7 +333,7 @@ def _replace_track_phrase(track: CutSpeechTrack) -> str:
         return f"sound from {track.speaker}"
     count = len(track.words)
     noun = "word" if count == 1 else "words"
-    quoted = " ".join(w.text for w in track.words[:_QUOTED_WORDS_MAX])
+    quoted = spaced([w.text for w in track.words[:_QUOTED_WORDS_MAX]])
     more = count - _QUOTED_WORDS_MAX
     tail = f" …and {more} more" if more > 0 else ""
     return f'{count} {noun} from {track.speaker}: "{quoted}"{tail}'

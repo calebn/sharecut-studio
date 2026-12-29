@@ -10,7 +10,12 @@ import { StrictMode, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
 import type { ScriptPaneHandle } from "../../../system/ScriptPane";
-import { seedScript, serveScript } from "../../../test/scriptHostKit";
+import {
+  scriptUtterance,
+  scriptWord,
+  seedScript,
+  serveScript,
+} from "../../../test/scriptHostKit";
 import { selectWord } from "../../../test/selectWord";
 import type { ProjectView } from "../../../types/project";
 import { StatusLive } from "../../frame/StatusLive";
@@ -717,6 +722,34 @@ describe("ScriptHost Fix text", () => {
     });
     render(<ScriptHost />);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("shows Chinese words without spaces and sends them as the words they are", async () => {
+    seedScript({
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("我们", 0, 10),
+          scriptWord("今天", 1, 11),
+          scriptWord("聊", 2, 12),
+        ]),
+      ],
+    });
+    render(<ScriptHost />);
+    act(() => lastProps.current?.onFixText?.({ start: 0, end: 2 }, "enter"));
+    expect(field()).toHaveValue("我们今天聊");
+    await userEvent.clear(field());
+    await userEvent.type(field(), "我们明天聊{Enter}");
+    await waitFor(() =>
+      expect(submitWordCorrection).toHaveBeenCalledWith(
+        "/tmp/ep",
+        "host",
+        0,
+        2,
+        "我们 明天 聊",
+        "我们 今天 聊",
+        null,
+      ),
+    );
   });
 
   it("uses guest-safe error advice when an editor guest's fix fails", async () => {

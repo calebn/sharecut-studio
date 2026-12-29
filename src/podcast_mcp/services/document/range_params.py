@@ -13,6 +13,7 @@ from podcast_mcp.edits.speech_energy_guard import guard_min_overlap_sec, speech_
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.word_spacing import spaced
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def range_excerpt(
                     voiced=False,
                     defaults=defaults,
                 )
-                text = " ".join(w.text for w in words).strip()
+                text = spaced([w.text for w in words]).strip()
                 if text:
                     return shorten_excerpt(text)
     except Exception:

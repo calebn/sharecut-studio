@@ -5,6 +5,7 @@ import type {
   TranscriptWordView,
 } from "../types/project";
 import { wordSeekSec } from "../utils/transcript";
+import { isUnspaced } from "../utils/wordSpacing";
 import { utteranceSourceKey } from "./projectPatch";
 
 /**
@@ -120,6 +121,7 @@ function sameRow(
   return (
     settled?.words !== undefined &&
     settled.text === current.text &&
+    settled.word_split === current.word_split &&
     sameShape(settled, current) &&
     // A cut renumbers word_index, so a changed list cannot be applied to the
     // old words: the row waits.
@@ -132,6 +134,9 @@ function sameRow(
   );
 }
 
+/** How many letters a bar stands for where no space shows a word's end. */
+const UNSPACED_BAR = 3;
+
 /**
  * The characters of each bar a waiting row draws: one per word of its text.
  * A guest's row text already leaves out the struck words (#3798), so every
@@ -141,7 +146,13 @@ export function settlingBarsOf(utterance: CombinedUtterance): number[] {
   return utterance.text
     .split(/\s+/)
     .filter((token) => token.length > 0)
-    .map((token) => token.length);
+    .flatMap((token) =>
+      isUnspaced(token)
+        ? Array.from<number>({
+            length: Math.ceil(token.length / UNSPACED_BAR),
+          }).fill(UNSPACED_BAR)
+        : token.length,
+    );
 }
 
 function compute(
