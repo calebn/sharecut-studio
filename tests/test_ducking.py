@@ -865,6 +865,43 @@ class TestCommand:
             duck(duck_project)
         assert raised.value.code == "ducking_no_dialogue_activity"
 
+    @pytest.mark.parametrize("how", ["muted", "removed"])
+    def test_ducking_again_takes_the_dips_out_once_nobody_is_heard(
+        self, duck_project, how: str
+    ) -> None:
+        flat = envelopes(duck_project)
+        duck(duck_project)
+        assert envelopes(duck_project) != flat
+        project = load_project(duck_project)
+        for envelope in project.automation_envelopes:
+            dips = [p for p in envelope.points if p.id.startswith(GENERATED_PREFIX)]
+            min(dips, key=lambda point: point.value).value = 0.05
+        voices = {t.id for t in project.tracks if t.role is TrackRole.DIALOGUE}
+        if how == "muted":
+            for track in project.tracks:
+                track.muted = track.muted or track.id in voices
+        else:
+            project.timeline.tracks = [t for t in project.tracks if t.id not in voices]
+            project.transcripts = []
+            project.timeline.clips = [c for c in project.clips if c.track_id not in voices]
+        save_project(project, duck_project)
+        duck(duck_project)
+        assert {lane: points for lane, points in envelopes(duck_project).items() if points} == flat
+        with pytest.raises(CodedValueError) as raised:
+            duck(duck_project)
+        assert raised.value.code == "ducking_no_dialogue_activity"
+
+    def test_the_dips_stay_while_the_speech_waits_for_a_transcript(self, duck_project) -> None:
+        duck(duck_project)
+        project = load_project(duck_project)
+        project.transcripts = []
+        save_project(project, duck_project)
+        dips = envelopes(duck_project)
+        with pytest.raises(CodedValueError) as raised:
+            duck(duck_project)
+        assert raised.value.code == "ducking_no_dialogue_activity"
+        assert envelopes(duck_project) == dips
+
     def test_the_default_depth_is_the_project_setting_and_a_payload_overrides_it(
         self, duck_project
     ) -> None:

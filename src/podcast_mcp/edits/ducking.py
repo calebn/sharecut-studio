@@ -21,6 +21,8 @@ from podcast_mcp.engines.ducking import (
     lane_transcripts,
     plan_envelope,
     plan_token,
+    restore_base,
+    unread_ranges,
 )
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import EpisodeProject, TrackRole
@@ -174,6 +176,26 @@ def select_targets(
     return chosen
 
 
+def _envelope_points(project: EpisodeProject, track_id: str) -> list[EnvPoint]:
+    envelope = project.volume_envelope_for(track_id)
+    if envelope is None:
+        return []
+    return [EnvPoint(p.id, p.time, p.value) for p in envelope.points]
+
+
+def _only_dips_to_remove(
+    project: EpisodeProject, targets: Sequence[str], sources: Sequence[str]
+) -> bool:
+    """Whether nobody is heard speaking any more, while dips from before still play.
+
+    Speech that has no transcript is heard, so a project that waits for one keeps them.
+    """
+    if any(unread_ranges(project, track_id) for track_id in sources):
+        return False
+    current = [_envelope_points(project, track_id) for track_id in targets]
+    return any(restore_base(points)[0] != points for points in current)
+
+
 def plan_ducking(
     project: EpisodeProject,
     payload: Mapping[str, Any],
@@ -185,14 +207,18 @@ def plan_ducking(
     sources = dialogue_sources(project, payload.get("dialogue_track_ids"))
     depth = payload.get("depth_db")
     removes = depth is not None and float(depth) >= 0.0
-    if not removes and not any(
-        transcript.words
-        for track_id in sources
-        for _, transcript in lane_transcripts(project, track_id)
+    if (
+        not removes
+        and not any(
+            transcript.words
+            for track_id in sources
+            for _, transcript in lane_transcripts(project, track_id)
+        )
+        and not _only_dips_to_remove(project, targets, sources)
     ):
         raise CodedValueError(
             "No dialogue transcript to read speech from, so there is nothing to duck under. "
-            "Transcribe the dialogue tracks first.",
+            "Transcribe the dialogue tracks first, or unmute them.",
             code="ducking_no_dialogue_activity",
         )
     params = DuckingParams(
@@ -209,12 +235,7 @@ def plan_ducking(
     keep_lost = a_voice_is_muted(project)
     tracks: list[DuckingTrackPlan] = []
     for track_id in targets:
-        envelope = project.volume_envelope_for(track_id)
-        current = (
-            [EnvPoint(p.id, p.time, p.value) for p in envelope.points]
-            if envelope is not None
-            else []
-        )
+        current = _envelope_points(project, track_id)
         plan = plan_envelope(
             spans, current, params, duration, ENVELOPE_POINTS_MAX, keep_lost=keep_lost
         )

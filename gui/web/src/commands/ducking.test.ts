@@ -120,7 +120,7 @@ describe("track.duckUnderSpeech", () => {
     [
       "ducking_no_dialogue_activity",
       400,
-      "There is no transcribed speech to lower music under yet. Transcribe the episode first.",
+      "There is no transcribed speech to lower music under. Transcribe the episode, or unmute a speaker.",
     ],
     ["document_conflict", 409, "The episode changed. Check again."],
   ])("tells a %s refusal in plain words", async (code, status, text) => {

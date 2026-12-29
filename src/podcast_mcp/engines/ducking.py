@@ -384,7 +384,7 @@ def _plan_once(
 ) -> DuckingPlan:
     regions = speech_regions(spans, params, duration)
     poly = duck_polyline(regions, params, duration)
-    if not keep_lost:
+    if not keep_lost or not poly:
         base = _without_lost_dips(base, poly)
     points = _compose(base, poly, duration) if poly else base
     generated = sum(1 for p in points if p.id.startswith(GENERATED_PREFIX))
@@ -413,7 +413,8 @@ def plan_envelope(
     """The envelope with a dip under each of *spans*.
 
     A dragged dip point goes when its dip does, unless *keep_lost*: a voice that is only
-    muted for now has its dips back once it is heard again.
+    muted for now has its dips back once it is heard again. With no dip left at all it goes
+    even then, as nothing else would hold the bed up.
     """
     params.check()
     base, replaced = restore_base(current)

@@ -96,6 +96,8 @@ export type DuckingTrackPlan = {
   replacedEarlierDips: number;
   /** The plan thinned its dips to fit the point limit. */
   simplified: boolean;
+  /** The plan writes no dip, only takes the earlier ones out: nobody is heard there. */
+  removesDips?: true;
 };
 
 /** What a ducking run would write, from the host's dry run or the apply reply. */
@@ -136,6 +138,9 @@ export function duckingPlan(result: unknown): DuckingPlan {
                   ? row.replaced_generated
                   : 0,
               simplified: row.coarsened === true,
+              ...(row.changed === true && row.regions === 0
+                ? { removesDips: true as const }
+                : {}),
             },
           ]
         : [],
