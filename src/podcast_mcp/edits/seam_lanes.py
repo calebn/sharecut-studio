@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Literal, NamedTuple
 
 from podcast_mcp.edits.cut_clock import in_order
+from podcast_mcp.edits.overlay_sound_clips import sounds_in_step, with_sound
 from podcast_mcp.edits.ripple import segment_lanes
 from podcast_mcp.edits.seam_history import SeamHistory
 from podcast_mcp.engines.clips_ops import clips_for_track
@@ -88,6 +89,12 @@ class SeamLanes:
     def segments(self) -> dict[str, bool]:
         """The lanes that hold only inserted segments, and whether each moves with the talk."""
         return segment_lanes(self._project)
+
+    @cached_property
+    def with_picture(self) -> frozenset[str]:
+        """The clips that are the sound of b-roll. They go where its picture goes, whatever moves."""
+        held = sounds_in_step(self._project, with_sound(self._project))
+        return frozenset(clip.id for clips in held.values() for clip in clips)
 
     @cached_property
     def padded(self) -> frozenset[str]:

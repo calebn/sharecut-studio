@@ -967,10 +967,14 @@ it plays the same moment of the file as the picture and reaches it, by itself or
 was split into. Its volume, fades, splits and edges are the podcaster's: an edge drawn out past the
 picture stays that far out. A piece that the picture no longer reaches goes.
 
+When b-roll gets another file, that one's sound takes the place of the old one, with what someone set
+there (`edits/overlay_sound_file.py`): its edges and fades, a volume they chose, the drawn volume, and
+the parts they muted, at the same moments of the show. Only a volume that nobody chose is set anew, as
+another file is as loud as it is. A mute past the end of the new file goes.
+
 A sound that someone moved by hand is no longer in step, so it stays where they put it, also when
-the b-roll is removed. When the b-roll gets another file, the sound of that one plays at the same place
-in the show, with the same edges and fades (`moved_sound_in_file`), and begins as far from where the
-b-roll starts in its file. The volume is set anew, as another file is as loud as it is. The message
+the b-roll is removed. The sound of another file then plays at that place, and begins as far from where the
+b-roll starts in its file. The message
 says "The sound of other.mov plays where the old one was moved by hand.", with ", but ends earlier,
 because it is shorter" where that is so. A file too short to play there at all follows the video again,
 and with one without sound the old sound goes; the message says either. The b-roll remembers which clips those are, and what a
@@ -984,7 +988,14 @@ One that they deleted leaves silent b-roll.
 Restoring a cut that took b-roll away brings its sound back, and so does moving b-roll back from past the
 end, with the volume and the fades it had. What was drawn of the volume curve inside the cut comes
 back too, as on a speaker's track: the cut keeps it for Restore (`edits/overlay_sound_levels.py`).
+Restore moves the curve of a track that the cut moved, also once the b-roll is gone and only someone's own
+sound is left there, and not one that the cut left where it was (`still_curves` of the cut).
 Spans muted inside the clip and its splits don't come back, unless the cut named the track.
+A cut that named it keeps what it took of a sound that someone moved, and Restore brings that back in the file
+that the b-roll has by then. Whatever became of the sound since (it follows the picture, plays another file,
+was moved, turned off or deleted), the talk of the cut comes back (`edits/seam_sound.py`). Only a clip of
+someone's own that the cut took from that track, and that has no place there any more, keeps it from
+being restored, as on any other track.
 
 A sound louder than the talk comes in turned down to the level that Prepare gives the talk
 (`balance.dialogue_lufs`), as the clip's own volume; a quieter one stays as it is. ShareCut listens

@@ -22,6 +22,7 @@ SOUND_TRACK_LABEL = "B-roll sound"
 _TRACK_ID_RE = re.compile(r"b-roll_sound_(\d+_)?")
 #: The WAV with the sound of a file (``services/media/video_overlay_sound.py``).
 OVERLAY_FOLDER = "raw/overlays"
+_SOUND_FILE_RE = re.compile(rf"{OVERLAY_FOLDER}/.*-sound-[^/]{{12}}\.wav")
 
 
 def sound_file_ending(fingerprint: str) -> str:
@@ -29,12 +30,18 @@ def sound_file_ending(fingerprint: str) -> str:
     return f"-sound-{fingerprint[:12]}.wav"
 
 
+def plays_sound_file(project: EpisodeProject, source_id: str | None) -> bool:
+    """Whether a source is the WAV with the sound of a b-roll file."""
+    source = project.source_by_id(source_id) if source_id is not None else None
+    return source is not None and _SOUND_FILE_RE.fullmatch(source.path) is not None
+
+
+def has_sound_track_id(track_id: str) -> bool:
+    return _TRACK_ID_RE.fullmatch(track_id) is not None
+
+
 def is_sound_track(track: Track) -> bool:
-    return (
-        track.role is TrackRole.SFX
-        and track.media is None
-        and _TRACK_ID_RE.fullmatch(track.id) is not None
-    )
+    return track.role is TrackRole.SFX and track.media is None and has_sound_track_id(track.id)
 
 
 def _free(project: EpisodeProject, track_id: str, clip: Clip) -> bool:

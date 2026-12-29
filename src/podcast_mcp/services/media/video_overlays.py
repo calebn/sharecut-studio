@@ -14,7 +14,8 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, get_args
 
-from podcast_mcp.edits.overlay_sound import moved_sound_in_file
+from podcast_mcp.edits.overlay_sound_clips import all_clips
+from podcast_mcp.edits.overlay_sound_file import OtherFile
 from podcast_mcp.edits.part_times import check_starts_in_the_show
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -281,10 +282,13 @@ def _keep_moved_place(
 ) -> str:
     """Leave the sound of *row*'s new file where someone moved that of *was*, and tell so."""
     assert was.sound is not None
-    there = [clip for clip in project.clips if clip.id in was.sound.moved_clips]
+    moved = [c for c in all_clips(project, [was.sound.ref]) if c.id in was.sound.moved_clips]
+    in_show = {clip.id for clip in project.clips}
+    there = [clip for clip in moved if clip.id in in_show]
     source = made.source or project.source_by_id(made.sound.ref)
     file_sec = source.duration_sec if source is not None else None
-    placed = moved_sound_in_file(there, was, row, made.sound, file_sec)
+    other = OtherFile.of(was, row, made.sound, file_sec, moved)
+    placed = [clip for clip in map(other.in_file, there) if clip is not None]
     if not placed:
         return (
             f"The sound of {name} is too short to play where the old one was moved by hand, "

@@ -13,16 +13,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from podcast_mcp.edits.overlay_sound_clips import (
     EPS,
+    MIN_SEC,
     ClipIds,
     ClipsNow,
     Held,
     SoundClips,
+    all_clips,
     clip_offset,
     file_offset,
+    fitted,
     in_step,
     one_offset,
     shared_sec,
@@ -30,6 +33,11 @@ from podcast_mcp.edits.overlay_sound_clips import (
     sounds_in_step,
     touch,
     with_sound,
+)
+from podcast_mcp.edits.overlay_sound_file import (
+    OtherFile,
+    cuts_with_other_file,
+    with_what_was_set,
 )
 from podcast_mcp.edits.overlay_sound_track import (
     SOUND_TRACK_LABEL,
@@ -42,9 +50,6 @@ from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import Clip, EpisodeProject, Overlay, OverlaySound
 from podcast_mcp.util.tracks import dialogue_track_ids
-
-#: Shorter than this nothing is heard of a sound.
-_MIN_SEC = 0.02
 
 _Clips = list[Clip]
 
@@ -93,17 +98,6 @@ def _file_end(project: EpisodeProject, overlay: Overlay) -> float:
     return math.inf if length is None else file_offset(overlay) + length
 
 
-def _fitted(clip: Clip) -> Clip:
-    """*clip* with fades that are no longer than it is."""
-    length = math.floor((clip.source_end - clip.source_start) * 1000 + EPS)
-    return clip.model_copy(
-        update={
-            "fade_in_ms": min(clip.fade_in_ms, length),
-            "fade_out_ms": min(clip.fade_out_ms, length),
-        }
-    )
-
-
 def _laid(clips: Sequence[Clip], shift: float, start: float, end: float, file_at: float) -> _Clips:
     """*clips* moved by *shift*, from *start* to *end* with the outer edges.
 
@@ -117,13 +111,13 @@ def _laid(clips: Sequence[Clip], shift: float, start: float, end: float, file_at
         at, to = max(clip.timeline_start + shift, start), min(clip.timeline_end + shift, end)
         at = start if clip.timeline_start <= first + EPS else at
         to = end if clip.timeline_end >= last - EPS else to
-        if to - at >= _MIN_SEC:
+        if to - at >= MIN_SEC:
             place = {
                 "timeline_start": at,
                 "source_start": max(0.0, at - file_at),
                 "source_end": to - file_at,
             }
-            laid.append(_fitted(clip.model_copy(update=place)))
+            laid.append(fitted(clip.model_copy(update=place)))
     return laid
 
 
@@ -155,10 +149,10 @@ def _followed(
 def _new_sound(
     project: EpisodeProject, overlay: Overlay, sound: OverlaySound, end: float
 ) -> _Clips:
-    if project.source_by_id(sound.ref) is None or end - overlay.start < _MIN_SEC:
+    if project.source_by_id(sound.ref) is None or end - overlay.start < MIN_SEC:
         return []
     return [
-        _fitted(
+        fitted(
             Clip(
                 id=new_clip_id(),
                 track_id="",
@@ -214,35 +208,13 @@ class _Change:
     placed: Sequence[Clip] = ()
     #: What the b-roll holds of its sound from now on.
     sound: OverlaySound | None = None
+    #: The other file that a sound which someone moved plays now, and its clips as they were.
+    other_file: tuple[OtherFile, Sequence[Clip]] | None = None
 
 
 def _with_ids(project: EpisodeProject, ids: Collection[str]) -> _Clips:
     clips = [clip for clip in project.clips if clip.id in ids]
     return sorted(clips, key=lambda c: c.timeline_start)
-
-
-def moved_sound_in_file(
-    clips: Sequence[Clip], was: Overlay, now: Overlay, sound: OverlaySound, file_sec: float | None
-) -> _Clips:
-    """The *clips* of *was* that someone moved, playing *sound*, which is that of another file.
-
-    They stay where they are and keep their edges and fades, as far as the file goes. The first
-    keeps its distance to where the b-roll starts in its file, if there is so much before that.
-    """
-    first = min((clip.source_start for clip in clips), default=0.0)
-    later = max(now.source_start - was.source_start, -first)
-    placed: _Clips = []
-    for clip in clips:
-        start = clip.source_start + later
-        end = start + clip.timeline_end - clip.timeline_start
-        end = end if file_sec is None else min(end, file_sec)
-        if end - start < _MIN_SEC:
-            continue
-        # What was muted or lined up by the seconds of the old file means nothing in this one.
-        changes: dict[str, object] = {"mute_regions": [], "timing": None, "bleed_restore": None}
-        changes |= {"source_id": sound.ref, "source_start": start, "source_end": end}
-        placed.append(_fitted(clip.model_copy(update={**changes, "gain_db": sound.gain_db})))
-    return placed
 
 
 def _change(
@@ -264,18 +236,18 @@ def _change(
     if now is None or now.sound is None:
         return _Change(gone)
     here, sound = held[now.id], now.sound
-    if sound.moved and was is not None and was.ref != now.ref:
-        source = project.source_by_id(sound.ref)
-        file_sec = source.duration_sec if source is not None else None
-        placed = moved_sound_in_file(left, was, now, sound, file_sec)
-        ids = tuple(clip.id for clip in placed)
-        return _Change(gone, placed, sound.model_copy(update={"moved_clips": ids}))
+    file_end = _file_end(project, now)
+    ends = min(now.end, file_end, show_end)
+    if was is not None and was.sound is not None and was.ref != now.ref:
+        ended = min(was.end, _file_end(project, was), before.show_end)
+        change = _with_other_file(project, was, now, left, ids, (ended, ends))
+        # Someone can have put the sound of the new file there already.
+        there = not sound.moved and any(clip.id not in gone for clip in here)
+        return replace(change, gone=gone, placed=() if there else change.placed)
     if sound.moved:
         mine = _with_ids(project, sound.moved_clips)
         back = bool(here) and all(in_step(clip, now) for clip in mine)
         return _Change(sound=_as_set(sound, here) if back else sound)
-    file_end = _file_end(project, now)
-    ends = min(now.end, file_end, show_end)
     if was is None or was.sound is None or was.sound.ref != sound.ref:
         return _Change(gone, [] if here else _new_sound(project, now, sound, ends), sound)
     if was_moved:
@@ -296,6 +268,40 @@ def _change(
     if sound.gain_db != was.sound.gain_db and not sound.volume_set:  # it was listened to again
         had = _at_volume(had, sound.gain_db)
     return _Change(gone, _followed(had, was, now, (ended, ends), file_end), sound)
+
+
+def _with_other_file(
+    project: EpisodeProject,
+    was: Overlay,
+    now: Overlay,
+    left: _Clips,
+    ids: ClipIds,
+    sound_end: tuple[float, float],
+) -> _Change:
+    """What someone set on the sound *left* of *was* stays, now that *now* plays another file.
+
+    *ids* are the clips of a sound that someone moved, those in a cut too, and *sound_end* is as
+    in :func:`_followed`.
+    """
+    assert was.sound is not None and now.sound is not None
+    sound = with_what_was_set(_as_set(was.sound, left) if left else was.sound, now.sound)
+    source = project.source_by_id(sound.ref)
+    file_sec = source.duration_sec if source is not None else None
+    if sound.moved:
+        moved = [clip for clip in all_clips(project, [was.sound.ref]) if clip.id in ids]
+        other = OtherFile.of(was, now, sound, file_sec, moved)
+        there = tuple(clip.id for clip in moved if other.in_file(clip) is not None)
+        placed = [clip for clip in map(other.in_file, left) if clip is not None]
+        sound = sound.model_copy(update={"moved_clips": there})
+        return _Change((), placed, sound, (other, moved))
+    clips = [OtherFile.of(was, now, sound, file_sec).clip(clip) for clip in left]
+    if was.sound.moved:
+        sound, laid = _lined_up(clips, sound, now, sound, sound_end[1])
+    else:
+        same_place = was.model_copy(update={"source_start": now.source_start})
+        end = _file_end(project, now)
+        laid = _followed(clips, same_place, now, sound_end, end) if clips else []
+    return _Change((), laid or _new_sound(project, now, sound, sound_end[1]), sound)
 
 
 def _lined_up(
@@ -367,6 +373,9 @@ def _follow(
     changed = take_out(project, {clip_id for c in changes.values() for clip_id in c.gone})
     changed |= put_clips(project, [clip for c in changes.values() for clip in c.placed])
     _set_sounds(project, {key: changes[key].sound for key in overlays})
+    for change in changes.values():
+        if change.other_file is not None:
+            cuts_with_other_file(project, *change.other_file)
     if changed:
         ends = [clip.timeline_end for clip in project.clips]
         project.timeline.duration_sec = max(
@@ -379,4 +388,4 @@ def _place(overlay: Overlay | None) -> tuple[float, float, float] | None:
     return None if overlay is None else (overlay.start, overlay.end, overlay.source_start)
 
 
-__all__ = ["SOUND_TRACK_LABEL", "OverlaySounds", "follow_overlay_sounds", "moved_sound_in_file"]
+__all__ = ["SOUND_TRACK_LABEL", "OverlaySounds", "follow_overlay_sounds"]

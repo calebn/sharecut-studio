@@ -3715,6 +3715,12 @@
               ],
               "default": null
             },
+            "still_curves": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "tracks": {
               "items": {
                 "$ref": "#/$defs/TrackSeam"
@@ -10210,6 +10216,12 @@
                 }
               ],
               "default": null
+            },
+            "still_curves": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "tracks": {
               "items": {
