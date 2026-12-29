@@ -553,7 +553,8 @@ working: it failed, stays disconnected, never connects, or its own requests fail
 nothing to connect. The first wait is 8 s, the mesh's stall wait (`PairWatch`), then 16 s, then
 every 30 s, each with up to 8 s more added at random, so a room whose connections dropped together
 doesn't rebuild all at once (stage 1 results below). A rebuild that is still listing and pulling is
-left to finish.
+left to finish, even if one of its requests has failed, unless the connection has failed or
+disconnected.
 
 A connected connection is never replaced, whatever request failed on it, because that would cut
 everyone it does carry. One person who can't be pulled leaves the others on. The pull is asked
@@ -564,8 +565,10 @@ cause a rebuild by themselves. A later connection failure or a socket reconnect 
 `live_media_refused` can pass (a media server rate limit, or one track), so it is retried like any
 other failure.
 
-A rebuild first asks for new TURN credentials if the ones it holds are about to expire, and leaves
-expired ones out if it can't get any. A rebuild's error stays on screen until a rebuilt connection
+A rebuild first asks for new TURN credentials if the ones it holds are about to expire, waits up to
+8 s for them, and leaves expired ones out if it can't get any. An answer with no TURN server, while
+TURN servers are held, is ignored and the next rebuild asks again. A connection that recovers during
+that wait is kept (a socket reconnect still replaces it). A rebuild's error stays on screen until a rebuilt connection
 works with nothing failed, and recovery clears only the media connection's own error. The server
 needs nothing new: a new `peer` on the same socket already takes over the person's media server
 session.

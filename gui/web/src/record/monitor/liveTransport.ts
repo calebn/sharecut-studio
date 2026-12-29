@@ -6,6 +6,7 @@
  */
 
 import {
+  isTurnUrl,
   resolveEffectiveIceServers,
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
@@ -260,11 +261,14 @@ function sfuTransport(
   // A connected connection is never rebuilt, whatever failed on it: that would
   // cut everyone it does carry. An idle one with nothing failed has nothing to
   // connect (alone in the room).
+  const needsRebuild = () => {
+    const { link } = media.sfu;
+    return link !== "connected" && !(link === "idle" && !media.state.retry);
+  };
   const review = (): void => {
     if (disposed) return;
-    const { link } = media.sfu;
-    const { settled, failed, retry } = media.state;
-    if (link !== "connected" && !(link === "idle" && !retry)) {
+    const { settled, failed } = media.state;
+    if (needsRebuild()) {
       watch.arm(WATCHED);
       return;
     }
@@ -295,37 +299,49 @@ function sfuTransport(
     begin();
     sealed?.hello();
   };
+  const holdsTurn = (servers: RTCIceServer[] | undefined) =>
+    !!servers?.some((server) => [server.urls].flat().some(isTurnUrl));
+  /** An answer without TURN, when we hold some, is a TURN provider failing. */
+  const takeIce = (servers: RTCIceServer[], expiresAtMs: number | null) => {
+    if (holdsTurn(iceServers) && !holdsTurn(servers)) return;
+    iceServers = servers;
+    iceExpiresAtMs = expiresAtMs;
+  };
   const freshIce = async () => {
     try {
       const next = await opts.refreshIceServers?.();
       if (next && next.ok !== false) {
-        iceServers = next.iceServers;
-        iceExpiresAtMs = next.expiresAtMs;
+        takeIce(next.iceServers, next.expiresAtMs);
       }
     } catch {
       // `connect` leaves expired relay credentials out.
     }
   };
-  /** `replace`, after new relay credentials when these have run out. */
-  const rebuild = () => {
+  /**
+   * `replace`, after new relay credentials when these have run out. They are
+   * waited for a limited time, and `needed` is asked again afterwards.
+   */
+  const rebuild = (needed: () => boolean) => {
     if (!shouldRefreshIceServers(iceExpiresAtMs, Date.now())) {
       replace();
       return;
     }
     const stale = media;
-    void freshIce().then(() => {
-      if (!disposed && media === stale) replace();
+    const waited = new Promise<void>((done) => {
+      setTimeout(done, STALL_RETRY_BASE_MS);
+    });
+    void Promise.race([freshIce(), waited]).then(() => {
+      if (!disposed && media === stale && needed()) replace();
     });
   };
   const onStall = () => {
-    const { settled, retry } = media.state;
     // Still listing and pulling: slow, not stuck.
-    if (!settled && !retry && !down()) {
+    if (!media.state.settled && !down()) {
       watch.arm(WATCHED);
       return;
     }
     recovering = true;
-    rebuild();
+    rebuild(needsRebuild);
   };
   let unsubscribe = (): void => undefined;
   return {
@@ -361,14 +377,12 @@ function sfuTransport(
     },
     // The media server connection keeps the servers it opened with.
     updateIceServers: (servers, expiresAtMs) => {
-      if (!servers) return;
-      iceServers = servers;
-      iceExpiresAtMs = expiresAtMs;
+      if (servers) takeIce(servers, expiresAtMs);
     },
     relink: () => {
       watch.forget(WATCHED);
       recovering = false;
-      rebuild();
+      rebuild(() => true);
       return true;
     },
     getDiagnostics: () => undefined,

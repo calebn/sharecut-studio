@@ -11,7 +11,7 @@ import {
 } from "./liveChannel";
 import { HELLO_RETRY_MS, startLiveKeys } from "./liveKeys";
 import { createLiveTransport, type LiveTransportOpts } from "./liveTransport";
-import type { RecordMeshOpts } from "./mesh";
+import type { IceServerRefreshResult, RecordMeshOpts } from "./mesh";
 import type { RecordSfuOpts } from "./sfu";
 import { emitRecordSignal, type RecordSignal } from "./signalBus";
 
@@ -91,11 +91,15 @@ vi.mock("./sfu", () => ({
       this.calls.push(["peers", ids]);
     }
     setLocalStream() {}
-    setLocalVideo() {}
+    setLocalVideo(video: unknown) {
+      this.calls.push(["video", video]);
+    }
     setVideoWants(wants: unknown) {
       this.calls.push(["wants", wants]);
     }
-    setSendEnabled() {}
+    setSendEnabled(enabled: unknown) {
+      this.calls.push(["send", enabled]);
+    }
     dispose() {
       this.calls.push(["dispose"]);
     }
@@ -434,16 +438,33 @@ describe("createLiveTransport", () => {
     vi.useRealTimers();
   });
 
-  it("keeps the cameras this screen takes when it replaces the media connection", () => {
+  it("carries mute, camera, wants and roster over to a rebuilt connection", async () => {
+    vi.useFakeTimers();
     const transport = createLiveTransport(
       opts({ mode: "sfu", sendLive: () => true }),
     );
     transport.start();
+    const video = { track: {} } as Parameters<
+      typeof transport.setLocalVideo
+    >[0];
     const wants = new Map([["p_b", "off" as const]]);
+    transport.setSendEnabled(false);
+    transport.setLocalVideo(video);
     transport.setVideoWants(wants);
-    expect(transport.relink()).toBe(true);
-    expect(at(made.sfus, 1).calls).toEqual([["wants", wants], ["start"]]);
+    transport.syncPeers([{ id: "p_b", gen: 1 }]);
+    const failed = at(made.sfus, 0);
+    failed.sfu.link = "failed";
+    failed.opts.onStateChange?.();
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(at(made.sfus, 1).calls).toEqual([
+      ["send", false],
+      ["video", video],
+      ["wants", wants],
+      ["peers", ["p_b"]],
+      ["start"],
+    ]);
     transport.dispose();
+    vi.useRealTimers();
   });
 
   it("refuses a request at once when the room's socket is down", async () => {
@@ -571,6 +592,58 @@ describe("rebuilding the media connection", () => {
       { urls: "stun:stun.example:3478" },
     ]);
     transport.dispose();
+  });
+
+  /** A failed connection, waiting for new credentials, and their answer. */
+  async function awaitingIce() {
+    let answer = (_: IceServerRefreshResult) => {};
+    const refreshIceServers = vi.fn(
+      () =>
+        new Promise<IceServerRefreshResult>((done) => {
+          answer = done;
+        }),
+    );
+    const transport = open({
+      iceServers: turn("old"),
+      iceExpiresAtMs: 1_001_000,
+      refreshIceServers,
+    });
+    await wait(0);
+    move(0, "disconnected");
+    await wait(8_000);
+    return {
+      transport,
+      refreshIceServers,
+      answer: (next: IceServerRefreshResult) => answer(next),
+    };
+  }
+
+  it("keeps a connection that recovers while credentials are on the way", async () => {
+    const r = await awaitingIce();
+    move(0, "connected");
+    r.answer({ iceServers: turn("new"), expiresAtMs: 9_000_000 });
+    await wait(120_000);
+    expect(made.sfus).toHaveLength(1);
+    r.transport.dispose();
+  });
+
+  it("rebuilds without credentials that don't come", async () => {
+    const r = await awaitingIce();
+    await wait(8_000);
+    expect(made.sfus).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("keeps relay servers when new ones come without any, and asks again", async () => {
+    const stun = [{ urls: "stun:stun.example:3478" }];
+    const r = await awaitingIce();
+    r.answer({ iceServers: stun, expiresAtMs: null });
+    await wait(0);
+    r.transport.updateIceServers(stun, null);
+    move(1, "failed");
+    await wait(16_000);
+    expect(r.refreshIceServers).toHaveBeenCalledTimes(2);
+    r.transport.dispose();
   });
 
   it("opens nothing when the room closes while credentials are on the way", async () => {
