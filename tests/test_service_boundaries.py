@@ -47,7 +47,7 @@ _DOMAIN_PACKAGES = (
     "podcast_mcp.segments",
 )
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
-_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 30
+_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 29
 _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
     "podcast_mcp.cli.cut_speech": {
         "podcast_mcp.edits.audio_check_override",
@@ -63,9 +63,6 @@ _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
     },
     "podcast_mcp.cli.pipeline": {
         "podcast_mcp.pipeline.meta",
-    },
-    "podcast_mcp.cli.setup_cmd": {
-        "podcast_mcp.engines",
     },
     "podcast_mcp.cli.speaker": {
         "podcast_mcp.edits.speaker_split",
