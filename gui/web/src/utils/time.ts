@@ -168,7 +168,8 @@ export function clockLabel(sec: number | null | undefined): string {
   if (sec == null || !Number.isFinite(sec)) {
     return "?";
   }
-  const s = Math.max(0, sec);
+  // Rounded first, or 59.96 reads 0:60.0.
+  const s = Number(Math.max(0, sec).toFixed(1));
   const m = Math.floor(s / 60);
   const rem = s - m * 60;
   const remText = rem.toFixed(1).padStart(4, "0");
