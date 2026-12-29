@@ -206,7 +206,7 @@ def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: flo
 
     unknown_key = UnusableLease(LeaseState.UNKNOWN_KEY)
     point = public_keys.get(kid)
-    if point is None or len(point) != _POINT_BYTES or point[0] != _UNCOMPRESSED:
+    if not isinstance(point, bytes) or len(point) != _POINT_BYTES or point[0] != _UNCOMPRESSED:
         return unknown_key
     try:
         key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)

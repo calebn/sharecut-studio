@@ -33,7 +33,10 @@ def _token(protected: str, payload: str) -> str:
 
 @pytest.mark.parametrize("vector", VECTORS.cases, ids=lambda v: v.name)
 def test_vector(vector) -> None:
-    lease = check_lease(vector.token, KEYS, now=vector.now)
+    keys = KEYS
+    if vector.public_points is not None:
+        keys = {kid: gen.unb64(point) for kid, point in vector.public_points.items()}
+    lease = check_lease(vector.token, keys, now=vector.now)
 
     assert lease.state == vector.state
     workspaces = lease.claims.workspaces if isinstance(lease, CurrentLease) else ()
@@ -165,6 +168,10 @@ def _compressed(point: bytes) -> bytes:
     return bytes([2 + (point[-1] & 1)]) + point[1:33]
 
 
+def _hybrid(point: bytes) -> bytes:
+    return bytes([6 + (point[-1] & 1)]) + point[1:]
+
+
 @pytest.mark.parametrize(
     "point",
     [
@@ -181,6 +188,60 @@ def test_a_pinned_key_that_is_not_an_uncompressed_point_is_not_usable(point) -> 
     lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: point}, now=gen.IAT)
 
     assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
+
+
+@pytest.mark.parametrize(
+    "point",
+    [bytearray(KEYS[gen.PINNED_KID]), memoryview(KEYS[gen.PINNED_KID]), [4] * 65, 65],
+    ids=["bytearray", "memoryview", "list", "int"],
+)
+def test_a_pinned_key_that_is_not_bytes_is_not_usable(point) -> None:
+    lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: point}, now=gen.IAT)
+
+    assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
+
+
+def test_a_hybrid_point_is_refused_even_if_the_crypto_backend_takes_it(monkeypatch) -> None:
+    point = KEYS[gen.PINNED_KID]
+    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    monkeypatch.setattr(ec.EllipticCurvePublicKey, "from_encoded_point", lambda *_: key)
+
+    lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: _hybrid(point)}, now=gen.IAT)
+
+    assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
+
+
+# Deep enough to exhaust the JSON parser's recursion, and still under the length cap.
+_TOO_DEEP = b"[" * 11_000
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        f"{gen.b64(_TOO_DEEP)}.e30.",
+        _token(gen.encode_json(gen.header()), gen.b64(_TOO_DEEP)),
+    ],
+    ids=["header", "signed payload"],
+)
+def test_json_nested_past_the_recursion_limit_is_invalid(token: str) -> None:
+    assert len(token) <= MAX_LEASE_CHARS
+    assert _state(token) == LeaseState.INVALID
+
+
+def test_a_time_spelled_as_a_whole_float_is_invalid() -> None:
+    body = gen.claims(exp=float(gen.EXP))
+    token = _token(gen.encode_json(gen.header()), gen.encode_json(body))
+
+    assert _state(token) == LeaseState.INVALID
+
+
+def test_the_length_cap_vectors_sit_on_the_boundary() -> None:
+    lengths = {v.name: len(v.token) for v in VECTORS.cases if "length cap" in v.name}
+
+    assert lengths == {
+        "exactly at the length cap": MAX_LEASE_CHARS,
+        "one character over the length cap": MAX_LEASE_CHARS + 1,
+    }
 
 
 def test_without_cryptography_a_lease_reports_no_verifier(monkeypatch) -> None:
