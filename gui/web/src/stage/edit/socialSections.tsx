@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { updateSocialClip, updateSocialClipDetails } from "../../api";
-import { useProjectMutation } from "../../hooks/useProjectMutation";
+import { useItemMutation } from "../../hooks/useProjectMutation";
 import { isShareProjectKey } from "../../shareMode";
 import { useDaw } from "../../state/useDaw";
 import { DotMeter } from "../../system/DotMeter";
@@ -30,7 +30,7 @@ export function useSocialSections(
     projectPath: s.projectPath,
   }));
   const duration = project?.timeline_duration_sec ?? 0;
-  const { busy, error, setError, run } = useProjectMutation(
+  const { busy, error, setError, run } = useItemMutation(
     selection?.kind === "social" ? selection.id : undefined,
   );
   const editable = !isShareProjectKey(projectPath);

@@ -107,11 +107,13 @@ export function useSeamJoinFields(
   const gesture = useRef<Seam | null>(null);
   const seen = useRef<{ id: string; end: number; start: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const shownId = useRef(seamId);
   const replay = useSeamReplay();
   const seam = project && seamId ? seamById(project, seamId) : null;
   const rightId = seam?.right.id ?? null;
 
   useEffect(() => {
+    shownId.current = seamId;
     setDraftMs(null);
     setDraftOffsetMs(null);
     setError(null);
@@ -192,8 +194,11 @@ export function useSeamJoinFields(
     const live = useDawStore.getState();
     if (live.joinDraft?.id === right.id) live.setJoinDraft(null);
   };
+  const tell = (message: string | null) => {
+    if (shownId.current === seam.id) setError(message);
+  };
   const settle = (result: Awaited<ReturnType<typeof setSeamJoin>>) => {
-    if (result.status === "failed") setError(result.message);
+    if (result.status === "failed") tell(result.message);
   };
   const setType = async (next: JoinMode) => {
     beginEdit();
@@ -265,10 +270,15 @@ export function useSeamJoinFields(
       const result = await replay.commit(seam.id, () =>
         rollSeam(snapshot, deltaMs),
       );
-      if (result.status === "failed") setError(result.message);
-      else if (result.status === "queued") setError(ROLL_QUEUED_MESSAGE);
+      if (result.status === "failed") {
+        if (shownId.current === seam.id) setError(result.message);
+        else if (useDawStore.getState().projectPath === projectPath)
+          useDawStore
+            .getState()
+            .announceStatus(result.message, { tone: "error" });
+      } else if (result.status === "queued") tell(ROLL_QUEUED_MESSAGE);
       else if (result.status === "skipped")
-        setError(rollSkipMessage(snapshot, deltaMs));
+        tell(rollSkipMessage(snapshot, deltaMs));
     } finally {
       clearOwnedRollPreview(snapshot.right.id);
     }
