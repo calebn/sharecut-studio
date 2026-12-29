@@ -70,7 +70,6 @@
   },
   "python_functions": {
     "edits/align_acoustic.py::acoustic_clip_offset": 127,
-    "edits/conversation_align.py::plan_conversation_alignment": 208,
     "edits/cut_effects.py::complete_effect_receipts": 138,
     "edits/cut_effects.py::completed_audio_effects": 156,
     "edits/cut_placement.py::original_pause_support": 161,

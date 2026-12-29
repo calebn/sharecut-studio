@@ -20,6 +20,7 @@ from podcast_mcp.edits.align_acoustic import (
     ACOUSTIC_FLOOR_SEC,
     ACOUSTIC_MIN_PEAK,
     LARGE_MOVE_MIN_PEAK,
+    AcousticOffset,
     _AcousticCheck,
     _confirm_large_move,
     _confirm_small_bleed,
@@ -83,8 +84,8 @@ from podcast_mcp.engines.bleed_lag_segments import LagSteps
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.transcript_align import WordToken, raise_if_cancelled
 from podcast_mcp.engines.transcript_sync import words_come_back
-from podcast_mcp.models import EpisodeProject, Track
-from podcast_mcp.util.progress import resolve_progress_task
+from podcast_mcp.models import Clip, EpisodeProject, Track
+from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 
 log = logging.getLogger(__name__)
 
@@ -439,6 +440,247 @@ def _cancel_check(defaults: EffectiveConfig) -> Callable[[], bool] | None:
     return check if callable(check) else None
 
 
+_AlignUnit = tuple[Track, Clip, list[WordToken], float]
+
+
+@dataclass(frozen=True)
+class _AlignPlanConfig:
+    knobs: _ScorerKnobs
+    realign: bool
+    large_move_sec: float
+    large_min_peak: float
+    confirm_fn: Callable[[Path, Path, float], AcousticOffset | None] | None
+    latency_settings: bleed_latency.LatencySettings
+    cancel_check: Callable[[], bool] | None
+
+
+@dataclass(frozen=True)
+class _ReferenceContext:
+    tracks: list[Track]
+    ref_track: Track
+    ref_audio: Path | None
+    ref_clips: list[Clip]
+    ref_durs: list[float]
+    ref_bleed_index: BleedRef | None
+    offsets: dict[tuple[str, str], ClipAlignPlan]
+
+
+@dataclass
+class _AlignPassState:
+    project: EpisodeProject
+    units: list[_AlignUnit]
+    pre_aligned: bool
+    peer_ngrams_by_track: dict[str, set[str]]
+    placed_iv: dict[tuple[str, str], list[tuple[float, float]]]
+
+
+def _parse_align_plan_config(
+    defaults: EffectiveConfig,
+    durations: list[float],
+) -> _AlignPlanConfig:
+    # Scorer-only knobs are read inline; shared ones use *_from_defaults accessors.
+    cfg = defaults.get("align") or {}
+    large_move_sec = large_move_sec_from_defaults(defaults)
+    # Near-identity bleed skips the stricter large-move confirmation; never above it.
+    bleed_identity_sec = min(
+        float(cfg.get("bleed_identity_sec", BLEED_IDENTITY_SEC)), large_move_sec
+    )
+    knobs = _ScorerKnobs(
+        ngram_n=int(cfg.get("bleed_ngram", NGRAM_N)),
+        min_bleed=int(cfg.get("min_bleed_matches", MIN_BLEED_MATCHES)),
+        min_bleed_share=float(cfg.get("bleed_min_share", BLEED_MIN_SHARE)),
+        bleed_identity_sec=bleed_identity_sec,
+        max_offset=resolve_align_bound_sec(cfg.get("max_offset_sec"), durations=durations),
+        coarse_step=float(cfg.get("coarse_step_sec", 0.5)),
+        fine_step=float(cfg.get("fine_step_sec", 0.02)),
+        max_word_sec=float(cfg.get("max_word_audibility_sec", MAX_WORD_AUDIBILITY_SEC)),
+        acoustic=_AcousticCheck(
+            min_peak=float(cfg.get("acoustic_min_peak", ACOUSTIC_MIN_PEAK)),
+            floor_sec=float(cfg.get("acoustic_floor_sec", ACOUSTIC_FLOOR_SEC)),
+            agree_sec=float(cfg.get("acoustic_agree_sec", ACOUSTIC_AGREE_SEC)),
+            fn=defaults.get("_align_acoustic_fn"),
+        ),
+    )
+    return _AlignPlanConfig(
+        knobs=knobs,
+        realign=_realign(defaults),
+        large_move_sec=large_move_sec,
+        large_min_peak=float(cfg.get("large_move_min_peak", LARGE_MOVE_MIN_PEAK)),
+        confirm_fn=defaults.get("_align_acoustic_confirm_fn"),
+        latency_settings=_latency_settings(defaults),
+        cancel_check=_cancel_check(defaults),
+    )
+
+
+def _prepare_reference_context(
+    project: EpisodeProject,
+    units: list[_AlignUnit],
+    *,
+    reference_id: str | None,
+    ngram_n: int,
+) -> _ReferenceContext:
+    tracks = list({t.id: t for t, _c, _tok, _d in units}.values())
+    ref_track = reference_for(tracks, reference_id)
+    ref_clip = next((c for t, c, _tok, _d in units if t.id == ref_track.id), None)
+    ref_audio = resolve_clip_wav(project, ref_track, ref_clip) if ref_clip is not None else None
+    ref_clips = clips_for_track(project, ref_track.id)
+
+    offsets: dict[tuple[str, str], ClipAlignPlan] = {}
+    ref_durs: list[float] = []
+    ref_tokens: list[WordToken] = []
+    for track, clip, tokens, dur in units:
+        if track.id == ref_track.id:
+            offsets[(track.id, clip.id)] = ClipAlignPlan(
+                track_id=track.id,
+                clip_id=clip.id,
+                offset_sec=0.0,
+                method=REFERENCE_METHOD,
+                detail="reference track",
+            )
+            ref_durs.append(dur)
+            ref_tokens.extend(tokens)
+
+    ref_bleed_index = (
+        build_bleed_ref(ref_tokens, n=ngram_n, min_confidence=BLEED_MIN_CONFIDENCE)
+        if ref_tokens
+        else None
+    )
+    return _ReferenceContext(
+        tracks=tracks,
+        ref_track=ref_track,
+        ref_audio=ref_audio,
+        ref_clips=ref_clips,
+        ref_durs=ref_durs,
+        ref_bleed_index=ref_bleed_index,
+        offsets=offsets,
+    )
+
+
+def _peer_ngrams_for(
+    track: Track,
+    state: _AlignPassState,
+    knobs: _ScorerKnobs,
+) -> set[str]:
+    grams = state.peer_ngrams_by_track.get(track.id)
+    if grams is None:
+        grams = _track_peer_ngrams(
+            state.units,
+            track.id,
+            ngram_n=knobs.ngram_n,
+            max_word_sec=knobs.max_word_sec,
+        )
+        state.peer_ngrams_by_track[track.id] = grams
+    return grams
+
+
+def _placed_intervals(
+    track: Track,
+    tokens: list[WordToken],
+    offset: float,
+    state: _AlignPassState,
+    knobs: _ScorerKnobs,
+) -> list[tuple[float, float]]:
+    own_iv = _own_speech_intervals(
+        tokens,
+        [],
+        ngram_n=knobs.ngram_n,
+        max_word_sec=knobs.max_word_sec,
+        peer_ngrams=_peer_ngrams_for(track, state, knobs),
+    )
+    return [(s + offset, e + offset) for s, e in own_iv]
+
+
+def _rebuild_placed(
+    state: _AlignPassState,
+    offsets: dict[tuple[str, str], ClipAlignPlan],
+    knobs: _ScorerKnobs,
+) -> dict[tuple[str, str], list[tuple[float, float]]]:
+    placed: dict[tuple[str, str], list[tuple[float, float]]] = {}
+    for track, clip, tokens, _dur in state.units:
+        plan = offsets.get((track.id, clip.id))
+        if plan is None:
+            continue
+        placed[(track.id, clip.id)] = _placed_intervals(
+            track, tokens, plan.offset_sec, state, knobs
+        )
+    return placed
+
+
+def _score_unit_in_pass(
+    unit: _AlignUnit,
+    pass_i: int,
+    cfg: _AlignPlanConfig,
+    ref: _ReferenceContext,
+    state: _AlignPassState,
+    prog: ProgressTask,
+) -> None:
+    track, clip, tokens, dur = unit
+    if track.id == ref.ref_track.id:
+        prog.advance(1, message=f"Pass {pass_i + 1}: reference {clip.id}")
+        return
+    raise_if_cancelled(cfg.cancel_check)
+    same_len = any(durations_match(dur, rd) for rd in ref.ref_durs)
+    locked = _lock_plan(
+        state.project,
+        track,
+        clip,
+        same_len=same_len,
+        pre_aligned=state.pre_aligned,
+        ref_clips=ref.ref_clips,
+        realign=cfg.realign,
+    )
+    if locked is not None:
+        ref.offsets[(track.id, clip.id)] = locked
+        state.placed_iv[(track.id, clip.id)] = _placed_intervals(
+            track, tokens, locked.offset_sec, state, cfg.knobs
+        )
+        prog.advance(1, message=f"Pass {pass_i + 1}: locked {clip.id}")
+        return
+    peer_ivs = [iv for (tid, _cid), iv in state.placed_iv.items() if tid != track.id]
+    union = union_intervals(peer_ivs)
+    # Peers = other tracks only (never self — self n-grams force Δ=0).
+    peers = [tok for t, _c, tok, _d in state.units if t.id != track.id]
+    src_audio = resolve_clip_wav(state.project, track, clip)
+    signals = _ClipSignals(
+        tokens=tokens,
+        peers_tokens=peers,
+        peer_ngrams=_peer_ngrams_for(track, state, cfg.knobs),
+        union=union,
+        same_len=same_len,
+        ref_audio=ref.ref_audio,
+        src_audio=src_audio,
+    )
+    scored = _score_one_clip(
+        signals,
+        cfg.knobs,
+        bleed_ref_index=ref.ref_bleed_index,
+        prev_plan=ref.offsets.get((track.id, clip.id)),
+        cancel_check=cfg.cancel_check,
+    )
+    scored = _confirm_large_move(
+        scored,
+        ref_audio=ref.ref_audio,
+        src_audio=src_audio,
+        large_move_sec=cfg.large_move_sec,
+        min_peak=cfg.large_min_peak,
+        agree_sec=cfg.knobs.acoustic.agree_sec,
+        confirm_fn=cfg.confirm_fn,
+        prev_plan=ref.offsets.get((track.id, clip.id)),
+        cancel_check=cfg.cancel_check,
+    )
+    if in_place := room_place_plan(state.project, track, clip, ref.ref_clips):
+        together = recorded_together(clip, ref.ref_clips)
+        scored = kept_in_place(scored, in_place, together, cfg.large_move_sec)
+    scored.track_id = track.id
+    scored.clip_id = clip.id
+    ref.offsets[(track.id, clip.id)] = scored
+    # Mid-pass: later tracks see this placement in the peer union.
+    state.placed_iv[(track.id, clip.id)] = _placed_intervals(
+        track, tokens, scored.offset_sec, state, cfg.knobs
+    )
+    prog.advance(1, message=f"Pass {pass_i + 1}: clip {clip.id}")
+
+
 def plan_conversation_alignment(
     project: EpisodeProject,
     *,
@@ -448,114 +690,28 @@ def plan_conversation_alignment(
     later: list[Callable[[], None]] | None = None,
 ) -> AlignResult:
     """Every clip's plan; with ``later``, the call that adds its latency steps goes there."""
-    # Scorer-only knobs are read inline; shared ones use *_from_defaults accessors.
-    cfg = defaults.get("align") or {}
-    coarse_step = float(cfg.get("coarse_step_sec", 0.5))
-    fine_step = float(cfg.get("fine_step_sec", 0.02))
-    ngram_n = int(cfg.get("bleed_ngram", NGRAM_N))
-    realign = _realign(defaults)
-    min_bleed = int(cfg.get("min_bleed_matches", MIN_BLEED_MATCHES))
-    min_bleed_share = float(cfg.get("bleed_min_share", BLEED_MIN_SHARE))
-    large_move_sec = large_move_sec_from_defaults(defaults)
-    large_min_peak = float(cfg.get("large_move_min_peak", LARGE_MOVE_MIN_PEAK))
-    confirm_fn = defaults.get("_align_acoustic_confirm_fn")
-    # Near-identity bleed skips the stricter large-move confirmation; never above it.
-    bleed_identity_sec = min(
-        float(cfg.get("bleed_identity_sec", BLEED_IDENTITY_SEC)), large_move_sec
-    )
-    acoustic = _AcousticCheck(
-        min_peak=float(cfg.get("acoustic_min_peak", ACOUSTIC_MIN_PEAK)),
-        floor_sec=float(cfg.get("acoustic_floor_sec", ACOUSTIC_FLOOR_SEC)),
-        agree_sec=float(cfg.get("acoustic_agree_sec", ACOUSTIC_AGREE_SEC)),
-        fn=defaults.get("_align_acoustic_fn"),
-    )
-    max_word_sec = float(cfg.get("max_word_audibility_sec", MAX_WORD_AUDIBILITY_SEC))
-    latency_settings = _latency_settings(defaults)
-    cancel_check = _cancel_check(defaults)
-
     units = dialogue_align_units(project)
     if len(units) < 2:
         return AlignResult(
-            skipped_reason="skipped (<2 dialogue clips)", large_move_sec=large_move_sec
+            skipped_reason="skipped (<2 dialogue clips)",
+            large_move_sec=large_move_sec_from_defaults(defaults),
         )
 
-    pre_aligned = _equal_duration_units(project, units) is not None
+    cfg = _parse_align_plan_config(defaults, [d for _t, _c, _tok, d in units])
+    ref = _prepare_reference_context(
+        project,
+        units,
+        reference_id=reference_id,
+        ngram_n=cfg.knobs.ngram_n,
+    )
+    state = _AlignPassState(
+        project=project,
+        units=units,
+        pre_aligned=_equal_duration_units(project, units) is not None,
+        peer_ngrams_by_track={},
+        placed_iv={},
+    )
     clip_total = max(1, len(units) * 2)
-
-    all_durs = [d for _t, _c, _tok, d in units]
-    max_offset = resolve_align_bound_sec(
-        cfg.get("max_offset_sec"),
-        durations=all_durs,
-    )
-    knobs = _ScorerKnobs(
-        ngram_n=ngram_n,
-        min_bleed=min_bleed,
-        min_bleed_share=min_bleed_share,
-        bleed_identity_sec=bleed_identity_sec,
-        max_offset=max_offset,
-        coarse_step=coarse_step,
-        fine_step=fine_step,
-        max_word_sec=max_word_sec,
-        acoustic=acoustic,
-    )
-    tracks = list({t.id: t for t, _c, _tok, _d in units}.values())
-    ref_track = reference_for(tracks, reference_id)
-    ref_clip = next((c for t, c, _tok, _d in units if t.id == ref_track.id), None)
-    ref_audio = resolve_clip_wav(project, ref_track, ref_clip) if ref_clip is not None else None
-    ref_clips = clips_for_track(project, ref_track.id)
-
-    offsets: dict[tuple[str, str], ClipAlignPlan] = {}
-    for track, clip, _tokens, _dur in units:
-        if track.id == ref_track.id:
-            offsets[(track.id, clip.id)] = ClipAlignPlan(
-                track_id=track.id,
-                clip_id=clip.id,
-                offset_sec=0.0,
-                method=REFERENCE_METHOD,
-                detail="reference track",
-            )
-
-    ref_durs = [d for t, _c, _tok, d in units if t.id == ref_track.id]
-    ref_tokens: list[WordToken] = []
-    for t, _c, tok, _d in units:
-        if t.id == ref_track.id:
-            ref_tokens.extend(tok)
-
-    peer_ngrams_by_track: dict[str, set[str]] = {}
-
-    def peer_ngrams_for(track: Track) -> set[str]:
-        grams = peer_ngrams_by_track.get(track.id)
-        if grams is None:
-            grams = _track_peer_ngrams(units, track.id, ngram_n=ngram_n, max_word_sec=max_word_sec)
-            peer_ngrams_by_track[track.id] = grams
-        return grams
-
-    ref_bleed_index = (
-        build_bleed_ref(ref_tokens, n=ngram_n, min_confidence=BLEED_MIN_CONFIDENCE)
-        if ref_tokens
-        else None
-    )
-
-    def placed_intervals(
-        track: Track, tokens: list[WordToken], offset: float
-    ) -> list[tuple[float, float]]:
-        own_iv = _own_speech_intervals(
-            tokens,
-            [],
-            ngram_n=ngram_n,
-            max_word_sec=max_word_sec,
-            peer_ngrams=peer_ngrams_for(track),
-        )
-        return [(s + offset, e + offset) for s, e in own_iv]
-
-    def rebuild_placed() -> dict[tuple[str, str], list[tuple[float, float]]]:
-        placed: dict[tuple[str, str], list[tuple[float, float]]] = {}
-        for track, clip, tokens, _dur in units:
-            plan = offsets.get((track.id, clip.id))
-            if plan is None:
-                continue
-            placed[(track.id, clip.id)] = placed_intervals(track, tokens, plan.offset_sec)
-        return placed
 
     with resolve_progress_task(
         "align_tracks",
@@ -565,85 +721,30 @@ def plan_conversation_alignment(
     ) as prog:
         prog.set_phase("search_bleed", "Scoring bleed windows…")
         for pass_i in range(2):
-            placed_iv = rebuild_placed()
-            for track, clip, tokens, dur in units:
-                if track.id == ref_track.id:
-                    prog.advance(1, message=f"Pass {pass_i + 1}: reference {clip.id}")
-                    continue
-                raise_if_cancelled(cancel_check)
-                same_len = any(durations_match(dur, rd) for rd in ref_durs)
-                locked = _lock_plan(
-                    project,
-                    track,
-                    clip,
-                    same_len=same_len,
-                    pre_aligned=pre_aligned,
-                    ref_clips=ref_clips,
-                    realign=realign,
-                )
-                if locked is not None:
-                    offsets[(track.id, clip.id)] = locked
-                    placed_iv[(track.id, clip.id)] = placed_intervals(
-                        track, tokens, locked.offset_sec
-                    )
-                    prog.advance(1, message=f"Pass {pass_i + 1}: locked {clip.id}")
-                    continue
-                peer_ivs = [iv for (tid, _cid), iv in placed_iv.items() if tid != track.id]
-                union = union_intervals(peer_ivs)
-                # Peers = other tracks only (never self — self n-grams force Δ=0).
-                peers = [tok for t, _c, tok, _d in units if t.id != track.id]
-                src_audio = resolve_clip_wav(project, track, clip)
-                signals = _ClipSignals(
-                    tokens=tokens,
-                    peers_tokens=peers,
-                    peer_ngrams=peer_ngrams_for(track),
-                    union=union,
-                    same_len=same_len,
-                    ref_audio=ref_audio,
-                    src_audio=src_audio,
-                )
-                scored = _score_one_clip(
-                    signals,
-                    knobs,
-                    bleed_ref_index=ref_bleed_index,
-                    prev_plan=offsets.get((track.id, clip.id)),
-                    cancel_check=cancel_check,
-                )
-                scored = _confirm_large_move(
-                    scored,
-                    ref_audio=ref_audio,
-                    src_audio=src_audio,
-                    large_move_sec=large_move_sec,
-                    min_peak=large_min_peak,
-                    agree_sec=acoustic.agree_sec,
-                    confirm_fn=confirm_fn,
-                    prev_plan=offsets.get((track.id, clip.id)),
-                    cancel_check=cancel_check,
-                )
-                if in_place := room_place_plan(project, track, clip, ref_clips):
-                    together = recorded_together(clip, ref_clips)
-                    scored = kept_in_place(scored, in_place, together, large_move_sec)
-                scored.track_id = track.id
-                scored.clip_id = clip.id
-                offsets[(track.id, clip.id)] = scored
-                # Mid-pass: later tracks see this placement in the peer union.
-                placed_iv[(track.id, clip.id)] = placed_intervals(track, tokens, scored.offset_sec)
-                prog.advance(1, message=f"Pass {pass_i + 1}: clip {clip.id}")
-        raise_if_cancelled(cancel_check)
+            state.placed_iv = _rebuild_placed(state, ref.offsets, cfg.knobs)
+            for unit in units:
+                _score_unit_in_pass(unit, pass_i, cfg, ref, state, prog)
+        raise_if_cancelled(cfg.cancel_check)
         prog.set_phase("bleed_latency", "Measuring each lane's lag behind its bleed…")
-        solve = partial(_bleed_latency_stage, project, units, offsets, ref_track.id, ref_clips)
-        check = partial(raise_if_cancelled, cancel_check)
+        solve = partial(
+            _bleed_latency_stage, project, units, ref.offsets, ref.ref_track.id, ref.ref_clips
+        )
+        check = partial(raise_if_cancelled, cfg.cancel_check)
         latency, steps = None, _no_steps
-        if {t.id for t in tracks} - {ref_track.id}:
-            latency, steps = solve(latency_settings, realign=realign, clocked=clocked, check=check)
+        if {t.id for t in ref.tracks} - {ref.ref_track.id}:
+            latency, steps = solve(
+                cfg.latency_settings, realign=cfg.realign, clocked=clocked, check=check
+            )
     result = AlignResult(
-        reference_track_id=ref_track.id, large_move_sec=large_move_sec, latency=latency
+        reference_track_id=ref.ref_track.id,
+        large_move_sec=cfg.large_move_sec,
+        latency=latency,
     )
-    finish = partial(_finish_plans, result, offsets, steps)
+    finish = partial(_finish_plans, result, ref.offsets, steps)
     if later is None:
         finish()
     else:
-        result.plans = list(offsets.values())  # which tracks have clips, for a reference trial
+        result.plans = list(ref.offsets.values())  # which tracks have clips, for a reference trial
         later.append(finish)
     return result
 
