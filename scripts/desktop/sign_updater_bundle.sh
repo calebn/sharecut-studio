@@ -32,6 +32,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 rm -f "$file.sig"
+# --app-version binds the version into the signature's trusted comment.
 (
   cd "$ROOT/gui/desktop"
   npm run --silent tauri -- signer sign --app-version "$version" "$cli_file" >/dev/null </dev/null

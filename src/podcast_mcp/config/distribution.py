@@ -260,7 +260,8 @@ def runtime_distribution_metadata(
     """Return sidecar metadata, falling closed to safe upstream public links.
 
     The desktop host injects these public build constants for each sidecar
-    process. CLI and source runs use the same safe upstream values. Invalid or
+    process. CLI and source runs use the same safe upstream values. Build identity
+    never comes from ``relay.yaml`` or user preferences. Invalid or
     missing optional release metadata is deliberately unavailable.
     """
     source = environ if environ is not None else settings.environ()
@@ -488,6 +489,7 @@ def _project_file_association(profile: DistributionProfile) -> dict[str, Any]:
         "role": "Editor",
         "mimeType": "application/vnd.sharecut.project+json",
         "exportedType": {
+            # Named from the bundle identifier, so a fork never exports upstream's type.
             "identifier": f"{profile.bundle_identifier}.project",
             "conformsTo": ["public.json"],
         },
@@ -502,7 +504,9 @@ def macos_document_types_plist(profile: DistributionProfile) -> dict[str, Any] |
     draws a document icon from the app icon when the type sets
     ``CFBundleTypeIconSystemGenerated``; the approved symbol is then used as is (#6013).
     A merged Info.plist replaces a top-level key whole, so this repeats the entry Tauri
-    writes and adds that key. ``None`` when the profile does not claim the extension.
+    writes and adds that key. The shared ``src-tauri/Info.plist`` cannot carry it: it also
+    ships in development builds, which must not claim the extension. ``None`` when the
+    profile does not claim the extension.
     """
     if not profile.project_file_association:
         return None

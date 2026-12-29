@@ -429,7 +429,12 @@ KERNEL_SMOKE = (
 
 
 def managed_cpython_executable(uv: str, *, env: dict[str, str]) -> str:
-    """Return uv-managed 3.12, not a repo ``.venv`` / PATH interpreter."""
+    """Return uv-managed 3.12, not a repo ``.venv`` / PATH interpreter.
+
+    A Homebrew or framework interpreter under the uv ``PYTHONHOME`` fails with
+    ``ModuleNotFoundError: math``: uv's build has ``math`` builtin, Homebrew's expects
+    ``lib-dynload/math*.so``.
+    """
     py = subprocess.check_output(
         [
             uv,

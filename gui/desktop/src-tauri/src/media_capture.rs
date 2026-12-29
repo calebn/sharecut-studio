@@ -1,7 +1,8 @@
 //! WebView microphone and camera allowlist adapters (Tauri `with_webview`).
 //!
-//! Origin checks live in [`sharecut::decide_webview_media`]. Tauri 2.11 has no
-//! `on_permission_request` (that lands in 2.12 / wry `with_permission_handler`).
+//! Origin checks live in [`sharecut::decide_webview_media`]. Tauri's
+//! `on_permission_request` callbacks give a `Webview` and a `PermissionKind` but no
+//! request origin, so these adapters use `with_webview` to check each origin.
 //! Linux/AppImage does not install a handler — WebKitGTK's default prompt applies.
 
 use std::sync::{Arc, Mutex};

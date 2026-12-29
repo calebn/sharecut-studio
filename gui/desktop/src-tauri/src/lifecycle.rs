@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 
 use url::Url;
 
-/// Cold start measured on a loaded simulator took about 40 seconds; the deadline leaves room
-/// for a slower phone. See `docs/desktop-packaging.md` § iOS.
+/// Measured on the Simulator, the engine served 4.5 to 5.5 seconds after launch on a quiet Mac,
+/// 20.7 seconds once under load and about 40 seconds in an earlier prototype; the deadline
+/// leaves room for a slower phone.
 pub const START_DEADLINE: Duration = Duration::from_secs(120);
 /// The prototype's listener answered again about 5 seconds after the app came back.
 pub const RECHECK_DEADLINE: Duration = Duration::from_secs(20);

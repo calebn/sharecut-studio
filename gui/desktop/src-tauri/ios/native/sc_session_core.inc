@@ -257,6 +257,7 @@ static struct session *build_session(int argc, const char *const *argv, const in
 static void *worker_main(void *unused);
 
 // Process-wide SIGUSR2, no SA_RESTART: a kick fails a blocked read(2) or write(2) with EINTR.
+// The host must not use SIGUSR2 for anything else.
 static void kick_handler(int signo) {
     (void)signo;
 }

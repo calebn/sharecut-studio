@@ -1,6 +1,6 @@
 # FFmpeg inside the iOS app
 
-This directory holds the C that turns FFmpeg 9.0.2 into `FFmpeg.framework`, the dynamic framework the iOS app embeds so that audio work runs in the app process. iOS cannot spawn a child process, so the Python side calls five exported functions (`sc_ffmpeg_abi_version`, `sc_ffmpeg_build_id`, `sc_ffmpeg_start`, `sc_ffmpeg_wait`, `sc_ffmpeg_cancel`) instead of running `ffmpeg` and `ffprobe`. The ABI is described in `docs/desktop-packaging.md`.
+This directory holds the C that turns FFmpeg 9.0.2 into `FFmpeg.framework`, the dynamic framework the iOS app embeds so that audio work runs in the app process. iOS cannot spawn a child process, so the Python side calls five exported functions (`sc_ffmpeg_abi_version`, `sc_ffmpeg_build_id`, `sc_ffmpeg_start`, `sc_ffmpeg_wait`, `sc_ffmpeg_cancel`) instead of running `ffmpeg` and `ffprobe`. The functions are declared in `sc_ffmpeg_core.h`; `src/podcast_mcp/util/native_ffmpeg.py` holds the Python side of the contract.
 
 ## Files
 
@@ -29,6 +29,8 @@ The build needs Xcode's clang and the iPhoneOS and iPhoneSimulator SDKs, and CI 
 
 ## Known limits
 
+- `-loglevel` sets libav's process-global level. `sc_glue_reset` puts it back to info when the next session that is not rejected starts; any other libav use in the process sees the change meanwhile.
+- On the Simulator, ffmpeg on a blocked `pipe:0` or a long lavfi job returned from `wait` about 1 s after cancel, but ffprobe on a `pipe:0` that is never written did not return until the caller closed its write end: it sets no libav interrupt callback and retries the read. Timings are measurements, not a guarantee.
 - State is reset by name. `-report` (an open report file in `opt_common.c`) and the function-local `static` throttles of `print_report` are not reset, and `-report` should not be used. A run that ends through `exit()` leaves the heap of the abandoned frames allocated.
 - `ffmpeg -n` onto an existing file prints "already exists" and exits 0: FFmpeg maps `AVERROR_EXIT` to 0 in `main`.
 - The core rejects `dev/` and `proc/` at the start of an argument token or after a delimiter, and `dev/std`, `proc/self` anywhere; `/srv/x/dev/notes.wav` passes.
