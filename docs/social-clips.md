@@ -15,7 +15,7 @@ The shortest and longest length count what plays: a cut inside an answer makes i
 put into it ends it there. Title, caption and excerpt leave out words that are cut or muted (`clips/answers.py`). They follow later
 cuts, mutes and corrections too: every list, page, feed and sidecar reads them through `clips_as_heard`
 (`clips/heard.py`), so a word cut after the clip was found is not published. A title you wrote stays as written, unless it is just the clip's own first words, which follow it.
-A split by speaker gives each found clip to the lane that says most of it (`edits/speaker_split_clips.py`).
+A split by speaker gives each found clip to the lane that says most of it (`edits/social_clip_lanes.py`). When a track is removed, its clips go to whoever else speaks in them and wait for approval again, and one that nobody else speaks in is removed with it. Undo brings both back.
 
 `podcast clips propose --platform PLATFORM --max N` and `podcast clips approve --ids ID,ID` write the same named document commands as the MCP tools, with one history step per change. Omit `--max` or pass zero for the configured limit; positive values cap new proposals, and negative values are rejected. List, report and audio export retain their existing paths.
 

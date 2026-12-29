@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, history_only_mute_spans
-from podcast_mcp.edits.speaker_split_clips import share_social_clips
+from podcast_mcp.edits.social_clip_lanes import share_social_clips
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.alignment_key import ingest_pins_kept, share_ingest_pin
