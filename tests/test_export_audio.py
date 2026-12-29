@@ -369,6 +369,22 @@ def test_sanitize_export_stem():
 
 
 @pytest.mark.parametrize(
+    ("name", "stem"),
+    [
+        ("हिन्दी पॉडकास्ट", "हिन्दी_पॉडकास्ट"),
+        ("தமிழ் பேச்சு!", "தமிழ்_பேச்சு"),
+        ("ที่นี่ 1/2", "ที่นี่_1_2"),
+        ("Cafe\u0301 noir", "Caf\u00e9_noir"),
+        ("Hi \U0001f399\ufe0f there", "Hi_there"),
+        ("Episode 1\ufe0f\u20e3 fun", "Episode_1_fun"),
+        ("a_ b - c", "a__b_-_c"),
+    ],
+)
+def test_a_name_keeps_the_marks_of_its_letters(name: str, stem: str) -> None:
+    assert sanitize_export_stem(name) == stem
+
+
+@pytest.mark.parametrize(
     ("name", "expected"),
     [
         (".", "episode"),

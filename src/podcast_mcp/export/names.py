@@ -39,8 +39,34 @@ _WINDOWS_RESERVED_BASENAMES = frozenset(
     | {f"COM{number}" for number in range(1, 10)}
     | {f"LPT{number}" for number in range(1, 10)}
 )
-_UNSAFE_STEM_CHARS = re.compile(r"[^\w.-]+", flags=re.UNICODE)
 _UNSAFE_ASCII_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _is_part_of_a_letter(mark: str) -> bool:
+    """Whether *mark* is a vowel sign or an accent, and not what makes an emoji of a digit."""
+    return unicodedata.category(mark) in ("Mn", "Mc") and not (
+        "\ufe00" <= mark <= "\ufe0f" or mark >= "\U000e0100"
+    )
+
+
+def _safe_stem(name: str, replacement: str) -> str:
+    """*name* with each run of characters that no file name should hold as one *replacement*.
+
+    A mark belongs to the letter before it: the vowels of Hindi, Tamil and Thai are marks.
+    """
+    kept: list[str] = []
+    in_run = False
+    for char in unicodedata.normalize("NFC", name):
+        after_letter = bool(kept) and not in_run and kept[-1] not in "_.-"
+        if char.isalnum() or char in "_.-":
+            kept.append(char)
+            in_run = False
+        elif after_letter and _is_part_of_a_letter(char):
+            kept.append(char)
+        elif not in_run:
+            kept.append(replacement)
+            in_run = True
+    return "".join(kept)
 
 
 def _truncate_utf8(value: str, max_bytes: int) -> str:
@@ -85,8 +111,11 @@ def sanitize_export_stem(
     if replacement not in {"_", "-"}:
         raise ValueError("replacement must be '_' or '-'")
 
-    unsafe_chars = _UNSAFE_ASCII_STEM_CHARS if ascii_only else _UNSAFE_STEM_CHARS
-    cleaned = unsafe_chars.sub(replacement, name).strip(" ._-")
+    cleaned = (
+        _UNSAFE_ASCII_STEM_CHARS.sub(replacement, name)
+        if ascii_only
+        else _safe_stem(name, replacement)
+    ).strip(" ._-")
     if not cleaned:
         cleaned = fallback
     basename, dot, remainder = cleaned.partition(".")
