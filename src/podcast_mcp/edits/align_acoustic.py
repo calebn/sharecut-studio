@@ -92,59 +92,59 @@ def _acoustic_window_and_starts(
     return win, uniq
 
 
-def acoustic_clip_offset(
+def _acoustic_window_pairs(
     reference: Path,
     source: Path,
     *,
-    max_lag_sec: float = ACOUSTIC_MAX_LAG_SEC,
-    window_sec: float = ACOUSTIC_WINDOW_SEC,
-    starts: list[float] | None = None,
-    source_starts: list[float] | None = None,
-    min_peak: float = ACOUSTIC_MIN_PEAK,
-    source_shift_sec: float = 0.0,
-    sample_rate: int = 8000,
-    min_rms: float = 0.01,
-    cancel_check: Callable[[], bool] | None = None,
-) -> AcousticOffset | None:
-    """Median multi-window lag in clip-geometry sign (not estimate_offset_sec's mix delay).
-
-    Uses ``-estimate_offset_sec(ref, source)`` so positive delays the source clip and
-    negative advances it (``source_start`` trim) — matching ``offset_to_clip_geometry``.
-
-    Source windows start at ``ref_start - source_shift_sec`` (confirm a candidate plan
-    offset; the residual lag is returned).
-    """
-    from podcast_mcp.engines.align import (
-        MonoWindowReader,
-        estimate_offset_from_arrays,
-        load_mono_window,
-    )
-
-    if starts is not None and source_starts is not None and len(source_starts) != len(starts):
-        raise CodedValueError(
-            "source_starts must match starts. Pass one source start per start.",
-            code="align_starts_mismatch",
-        )
+    window_sec: float,
+    max_lag_sec: float,
+    starts: list[float] | None,
+    source_starts: list[float] | None,
+    source_shift_sec: float,
+) -> tuple[float, list[tuple[float, float]]]:
+    """Compute bounded ``(ref_start, src_start)`` window pairs for both audio files."""
     ref_dur = probe_wav_duration_sec(reference)
     src_dur = probe_wav_duration_sec(source)
     known_durs = [d for d in (ref_dur, src_dur) if d is not None]
-    window_sec, ref_starts = _acoustic_window_and_starts(
+    win, ref_starts = _acoustic_window_and_starts(
         min(known_durs, default=None),
         window_sec=window_sec,
         max_lag_sec=max_lag_sec,
         starts=starts,
     )
-    if source_starts is None:
-        source_starts = [s - source_shift_sec for s in ref_starts]
+    resolved_src_starts = (
+        [s - source_shift_sec for s in ref_starts] if source_starts is None else source_starts
+    )
     pairs: list[tuple[float, float]] = []
-    for ref_start, src_start in zip(ref_starts, source_starts, strict=True):
+    for ref_start, src_start in zip(ref_starts, resolved_src_starts, strict=True):
         if ref_start < 0 or src_start < 0:
             continue
-        if ref_dur is not None and ref_start > max(0.0, ref_dur - window_sec):
+        if ref_dur is not None and ref_start > max(0.0, ref_dur - win):
             continue
-        if src_dur is not None and src_start > max(0.0, src_dur - window_sec):
+        if src_dur is not None and src_start > max(0.0, src_dur - win):
             continue
         pairs.append((ref_start, src_start))
+    return win, pairs
+
+
+def _score_acoustic_windows(
+    reference: Path,
+    source: Path,
+    pairs: list[tuple[float, float]],
+    *,
+    window_sec: float,
+    max_lag_sec: float,
+    min_peak: float,
+    cancel_check: Callable[[], bool] | None,
+    sample_rate: int = 8000,
+    min_rms: float = 0.01,
+) -> tuple[list[float], list[float], int, int]:
+    """Load each window pair, compute xcorr lag/peak, and stop once 5 agree."""
+    from podcast_mcp.engines.align import (
+        MonoWindowReader,
+        estimate_offset_from_arrays,
+        load_mono_window,
+    )
 
     offsets: list[float] = []
     peaks: list[float] = []
@@ -199,7 +199,52 @@ def acoustic_clip_offset(
                 med = float(statistics.median(offsets))
                 if all(abs(o - med) <= ACOUSTIC_AGREE_SEC for o in offsets[-5:]):
                     break
+    return offsets, peaks, n_tried, n_decode_error
 
+
+def acoustic_clip_offset(
+    reference: Path,
+    source: Path,
+    *,
+    max_lag_sec: float = ACOUSTIC_MAX_LAG_SEC,
+    window_sec: float = ACOUSTIC_WINDOW_SEC,
+    starts: list[float] | None = None,
+    source_starts: list[float] | None = None,
+    min_peak: float = ACOUSTIC_MIN_PEAK,
+    source_shift_sec: float = 0.0,
+    cancel_check: Callable[[], bool] | None = None,
+) -> AcousticOffset | None:
+    """Median multi-window lag in clip-geometry sign (not estimate_offset_sec's mix delay).
+
+    Uses ``-estimate_offset_sec(ref, source)`` so positive delays the source clip and
+    negative advances it (``source_start`` trim) — matching ``offset_to_clip_geometry``.
+
+    Source windows start at ``ref_start - source_shift_sec`` (confirm a candidate plan
+    offset; the residual lag is returned).
+    """
+    if starts is not None and source_starts is not None and len(source_starts) != len(starts):
+        raise CodedValueError(
+            "source_starts must match starts. Pass one source start per start.",
+            code="align_starts_mismatch",
+        )
+    fit_window_sec, pairs = _acoustic_window_pairs(
+        reference,
+        source,
+        window_sec=window_sec,
+        max_lag_sec=max_lag_sec,
+        starts=starts,
+        source_starts=source_starts,
+        source_shift_sec=source_shift_sec,
+    )
+    offsets, peaks, n_tried, n_decode_error = _score_acoustic_windows(
+        reference,
+        source,
+        pairs,
+        window_sec=fit_window_sec,
+        max_lag_sec=max_lag_sec,
+        min_peak=min_peak,
+        cancel_check=cancel_check,
+    )
     if not offsets:
         if n_tried > 0 and n_decode_error == n_tried:
             raise RuntimeError(
