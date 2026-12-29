@@ -260,10 +260,7 @@ export const NameAboveControlsAt320: Story = {
 };
 export const SingleRowWhenWide: Story = {
   args: { labels: ALEXANDRA_LABELS },
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason:
-      "The single row applies only when the Mix frame is wider than 28rem; the 34rem frame is capped by the 360 px sweep viewport, which stacks the row, so only the wide width can assert it.",
     mixFrameWidth: "34rem",
     viewport: { options: studioViewports },
   },

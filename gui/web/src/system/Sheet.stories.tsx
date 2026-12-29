@@ -286,7 +286,7 @@ function phoneStory(startAt: DrawerDetent): Story {
         dialogName: "Mix",
       });
       // The footer is the phone form's own; its 48 px full-width primary is
-      // measured in the browser sweep (e2e-storybook/system.spec.ts).
+      // measured in Sheet.slot.layout.browser.test.tsx.
       const done = within(dialog).getByRole("button", { name: "Done" });
       await expect(
         done.closest(".sys-sheet-bottom .sys-sheet-footer"),

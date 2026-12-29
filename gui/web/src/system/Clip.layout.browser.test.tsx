@@ -37,7 +37,7 @@ const lane = async () => {
         </div>
       ))}
     </div>,
-    "margin:40px;",
+    "margin:var(--space-8);",
   );
 };
 

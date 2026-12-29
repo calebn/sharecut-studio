@@ -172,7 +172,7 @@ export const NearEdge: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The jsdom run has no layout; the flip below the point and the 16 px
-    // gutter at the side edge are measured in e2e-storybook/edit-popovers.spec.ts.
+    // gutter at the side edge are measured in CreateMenu.layout.browser.test.tsx.
     await expect(await canvas.findByRole("menu")).toBeVisible();
     await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
   },

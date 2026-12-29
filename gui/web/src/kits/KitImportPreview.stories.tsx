@@ -36,7 +36,6 @@ type Story = StoryObj<typeof KitImportPreview>;
 const card = () => within(document.body);
 
 export const Adds: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await expect(await card().findByText("Adds Show Kit")).toBeVisible();
     await expect(
@@ -49,7 +48,6 @@ export const Adds: Story = {
 };
 
 export const AddsAsNewVersion: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -63,7 +61,6 @@ export const AddsAsNewVersion: Story = {
 };
 
 export const MixedEntries: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "preview", preview: MIXED_KIT, notice: null } },
   play: async () => {
     await expect(await card().findByText("New version v2")).toBeVisible();
@@ -73,7 +70,6 @@ export const MixedEntries: Story = {
 };
 
 export const AlreadyInLibrary: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "preview", preview: UNCHANGED_KIT, notice: null } },
   play: async () => {
     await expect(
@@ -86,7 +82,6 @@ export const AlreadyInLibrary: Story = {
 };
 
 export const Checking: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "uploading", fileName: "show-kit.sharecutkit" } },
   play: async () => {
     await expect(
@@ -96,7 +91,6 @@ export const Checking: Story = {
 };
 
 export const Adding: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "committing", preview: MIXED_KIT } },
   play: async () => {
     await expect(
@@ -106,7 +100,6 @@ export const Adding: Story = {
 };
 
 export const PartialRetry: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -126,7 +119,6 @@ export const PartialRetry: Story = {
 };
 
 export const BusyLibrary: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -137,7 +129,6 @@ export const BusyLibrary: Story = {
 };
 
 export const Refused: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "error",
@@ -154,7 +145,6 @@ export const Refused: Story = {
 };
 
 export const TooLarge: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "error",
@@ -165,7 +155,6 @@ export const TooLarge: Story = {
 };
 
 export const Phone: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "preview", preview: MIXED_KIT, notice: null } },
   globals: { viewport: { value: "mobile390", isRotated: false } },
 };

@@ -26,7 +26,7 @@ it.each([-12, -60, 6])(
         onSolo={() => {}}
         onLevel={() => {}}
       />,
-      "margin:40px;",
+      "margin:var(--space-8);",
     );
     const controls = must(host, ".sys-track-controls");
     expect(controls.scrollWidth).toBeLessThanOrEqual(controls.clientWidth);

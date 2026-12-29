@@ -93,9 +93,8 @@ check it composed, then check it in a real screen.
 | **Stages** | `Stages/<Stage>/<Surface>` | One stage's compositions. Stage is one of Home, Record, Prepare, Edit, Review, Deliver or Guest |
 
 Frame elements live under `System/`, so `Frame` is not a Stage title. A System
-story follows the same rules as any other: static fixtures, 360 and 1280 px in
-both themes, `Phone` in the name of a 360-only variant, and a
-`wideOnlyReason` for a `wide-only` one. Existing `Atoms/*` stay as primitives.
+story follows the same rules as any other: static fixtures, and `Phone` in the
+name of a 360-only variant. Existing `Atoms/*` stay as primitives.
 
 ### Domain surfaces (Templates)
 
@@ -351,8 +350,8 @@ Stories compose fictional factory data with `ScriptPane`. Callbacks forward to `
 and update local state. The fullscreen fixture frame has a definite block size
 and sets document shell metadata for portaled sheets; cleanup restores the
 previous document metadata. Phone stories use a 360 CSS-pixel frame.
-`src/storybook/storySweep.sweep.browser.test.tsx` (`SHELL_TITLES`) and `shellFit.ts` verify usable
-body height and horizontal fit in both themes. `src/stage/` holds the app-wired
+A story only shows a component: assertions about behaviour or layout belong in the
+tests beside it ([CI § Storybook smoke](testing-ci.md#storybook-smoke)). `src/stage/` holds the app-wired
 adapter and View pairs; `src/system/` stays presentational.
 
 
@@ -493,9 +492,9 @@ When combining a preset with a local `docs` object, preserve the preset's
 `StudioStoryTheme` follows the parent Docs theme inside isolated frames,
 including live toolbar changes and the System preference.
 
-Add browser checks under `e2e-storybook/` for floating content and viewport
-geometry. Assert opened panels fit their preview, rather than relying on
-jsdom visibility checks.
+Do not add tests under `e2e-storybook/`. Check floating content and viewport
+geometry in a `*.layout.browser.test.tsx` file beside the component
+([CI § Storybook smoke](testing-ci.md#storybook-smoke)).
 
 ### Story conventions
 
@@ -540,11 +539,8 @@ jsdom visibility checks.
    and `.stories.tsx` module, runs
    its `play` function, and checks the rendered DOM with axe in CI. Keep
    colocated component tests for behavior that needs specific assertions.
-   That suite runs under jsdom, which has no layout, so layout asserts in a
-   `play` function (sizes, overflow, `getBoundingClientRect`) only run in a
-   real Storybook browser; give any layout rule that must not regress a
-   Playwright check in `e2e/` as well (for example the 360px follow-pill
-   fit in `e2e/presence-follow.spec.ts`).
+   That suite runs under jsdom, which has no layout: put layout asserts in a
+   `*.layout.browser.test.tsx` file beside the component, not in a `play` function.
 10. Run `npm run build-storybook` before pushing; the Pages workflow rebuilds
     from `main` anyway.
 
@@ -652,13 +648,7 @@ jsdom visibility checks.
 
 - 2026-10-26 — Every screen, dialog, panel and inspector variant in the UI
   inventory now has a story or a recorded reason it has none (#2279). The
-  coverage manifest has no pending state, and `e2e-storybook/coverage.spec.ts`
-  checks every story, Atoms to Templates, in both themes at 360 and 1280 px for
-  console errors, horizontal overflow and axe violations including
-  color-contrast, on one page per Playwright worker that moves between stories.
-  A story that cannot render at 360 px carries the `wide-only` tag and must set
-  `parameters.wideOnlyReason`; the sweep fails without it. Live-shell stories
-  keep the toolbar theme because the Storybook preview now stores it.
+  coverage manifest has no pending state.
 
 - 2026-10-25 — Catalog boundary now allows store-hydrated stories through
   `withEpisode` (#2279); a view split is required only at an I/O seam.

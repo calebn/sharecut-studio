@@ -14,7 +14,7 @@ const noop = () => {};
 it("keeps long names, file names and causes inside a 320 px Prepare list", async () => {
   await page.viewport(320, 800);
   render(
-    <div style={{ padding: "1rem" }}>
+    <div style={{ padding: "var(--space-5)" }}>
       <SessionGroup title={LONG} people={2} takes={3} duration="14:20">
         <SourceCard
           state="ready"

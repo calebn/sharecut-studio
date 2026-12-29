@@ -47,11 +47,10 @@ def test_storybook_jobs_run_in_the_playwright_image_without_installing_browsers(
     workflow = load_github_yaml(ROOT / ".github/workflows/storybook.yml")
     jobs = workflow["jobs"]
     assert jobs["image"]["outputs"]["playwright"] == "${{ steps.playwright.outputs.image }}"
-    for name in ("sweep", "build"):
-        job = jobs[name]
-        assert job["needs"] == "image"
-        assert job["container"]["image"] == "${{ needs.image.outputs.playwright }}"
-        assert all("playwright install" not in step.get("run", "") for step in job["steps"])
+    job = jobs["build"]
+    assert job["needs"] == "image"
+    assert job["container"]["image"] == "${{ needs.image.outputs.playwright }}"
+    assert all("playwright install" not in step.get("run", "") for step in job["steps"])
 
 
 def test_no_workflow_uses_ubuntu_latest() -> None:

@@ -30,7 +30,7 @@ it("leaves the lane under a chapter's span to the comment range beneath it", asy
         onSelect={() => {}}
       />
     </div>,
-    "inline-size:1000px;margin:40px;",
+    "inline-size:1000px;margin:var(--space-8);",
   );
   const range = must(host, 'button[aria-label^="Comment by Maya"]');
   const chapter = must(host, 'button[aria-label^="Chapter Intro"]');

@@ -36,7 +36,6 @@ type Story = StoryObj<typeof SegmentImportPreview>;
 const card = () => within(document.body);
 
 export const Adds: Story = {
-  tags: ["storybook-only"],
   play: async () => {
     await expect(await card().findByText("Adds Cold open")).toBeVisible();
     await expect(
@@ -46,7 +45,6 @@ export const Adds: Story = {
 };
 
 export const AddsAsNewVersion: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -60,7 +58,6 @@ export const AddsAsNewVersion: Story = {
 };
 
 export const AlreadyInLibrary: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -79,7 +76,6 @@ export const AlreadyInLibrary: Story = {
 };
 
 export const Checking: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "uploading", fileName: "cold-open.sharecutseg" } },
   play: async () => {
     await expect(
@@ -89,7 +85,6 @@ export const Checking: Story = {
 };
 
 export const Adding: Story = {
-  tags: ["storybook-only"],
   args: { state: { phase: "committing", preview: waiting() } },
   play: async () => {
     await expect(
@@ -99,7 +94,6 @@ export const Adding: Story = {
 };
 
 export const Refused: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "error",
@@ -115,7 +109,6 @@ export const Refused: Story = {
 };
 
 export const BusyLibrary: Story = {
-  tags: ["storybook-only"],
   args: {
     state: {
       phase: "preview",
@@ -126,6 +119,5 @@ export const BusyLibrary: Story = {
 };
 
 export const Phone: Story = {
-  tags: ["storybook-only"],
   globals: { viewport: { value: "mobile390", isRotated: false } },
 };

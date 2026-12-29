@@ -137,11 +137,6 @@ const meta: Meta<StoryArgs> = {
 export default meta;
 type Story = StoryObj<StoryArgs>;
 
-const WIDE_BENCH_ONLY = {
-  wideOnlyReason:
-    "The rail and the open output's bench sit side by side only on a wide stage; below 50rem Deliver lists the outputs and opens one as its own page, so this story asserts the wide bench and foot.",
-};
-
 export const Ready: Story = {
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
@@ -191,8 +186,6 @@ export const Exported: Story = {
     facts: MEASURED_FACTS,
     link: { url: null },
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     await userEvent.click(
@@ -218,8 +211,6 @@ export const ExportedWithPendingCuts: Story = {
     facts: PENDING_FACTS,
     link: { url: null },
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByText("2 pending cuts are not in this export"),
@@ -233,8 +224,6 @@ export const ExportedInBrowser: Story = {
     files: exportedFilesOf(REQUEST, "download"),
     facts: MEASURED_FACTS,
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement }) => {
     const view = within(canvasElement);
     await expect(
@@ -258,8 +247,6 @@ export const ExportedWithUnconfirmedSettings: Story = {
       measured: "Measured −16.1 LUFS, true peak −2.1 dB.",
     },
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement }) => {
     const view = within(canvasElement);
     await expect(view.getByText("Exported 2 files to export/")).toBeVisible();
@@ -287,8 +274,6 @@ export const ExportedWithUnconfirmedSettings: Story = {
 
 export const Stale: Story = {
   args: { exportState: STALE, link: { url: LINK } },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     const bench = within(view.getByRole("region", { name: "Output" }));
@@ -300,8 +285,6 @@ export const Stale: Story = {
 
 export const Failed: Story = {
   args: { exportState: FAILED },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     await expect(view.getByText("Export failed")).toBeInTheDocument();
@@ -318,8 +301,6 @@ export const EditedAfterExport: Story = {
     files: exportedFilesOf(REQUEST, "reveal"),
     facts: MEASURED_FACTS,
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement }) => {
     const view = within(canvasElement);
     await expect(
@@ -339,8 +320,6 @@ export const EditedAfterExport: Story = {
 export const NeedsModel: Story = {
   args: { exportState: NEEDS_MODEL },
   decorators: [withModels],
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement }) => {
     const view = within(canvasElement);
     await expect(
@@ -414,8 +393,6 @@ export const ReopenedExported: Story = {
     facts: MEASURED_FACTS,
     link: { url: null },
   },
-  tags: ["wide-only"],
-  parameters: WIDE_BENCH_ONLY,
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     const section = view.getByRole("region", { name: "Last export" });

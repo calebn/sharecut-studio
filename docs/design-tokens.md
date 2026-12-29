@@ -388,7 +388,7 @@ rename to the system. Don't do drive-by renames across the codebase.
 - 2026-12-02 — `--color-placeholder` role added (#5078): `base.css` paints
   input and textarea placeholders with it at `opacity: 1`; new light primitive
   `--primitive-neutral-700`; checked by `placeholderContrast.test.ts`,
-  `tests/test_brand_color_roles.py`, and `e2e-storybook/placeholder-contrast.spec.ts`.
+  and `tests/test_brand_color_roles.py`.
 - 2026-09-21 — System established; primitive tier extracted
   (`primitives.css`, 70 values); `theme-dark.css`/`theme-light.css` rewired to
   reference primitives (all 154 tokens verified value-identical, zero visual

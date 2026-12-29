@@ -201,10 +201,7 @@ export const PhoneFolderMoved: Story = {
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 1000 },
-  tags: ["wide-only"],
   parameters: {
-    wideOnlyReason:
-      "Home holds the Start tiles back, mounted but inert, only off the phone; a phone draws no tiles while loading, so only the wide width can assert the held tile.",
     viewport: { options: studioViewports },
   },
   globals: { viewport: { value: "desktop", isRotated: false } },

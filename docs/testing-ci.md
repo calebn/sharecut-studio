@@ -34,7 +34,7 @@ Lane PRs merge into `develop` after the fast, path-filtered checks. Each night `
 
 1. Stops with "merge main into develop" when M is not an ancestor of S, and goes straight to `push` (below) when S equals M.
 2. Pushes the temporary branch `promote/<S12>-<epoch>-<run_id>-<attempt>` at S, where `<epoch>` is the creation time in seconds.
-3. Dispatches `test.yml` (with `compatibility-base=M` and `compatibility-base-ref=refs/heads/<target>`), `secret-scan.yml`, `desktop.yml`, `registry-backup-windows.yml` and `storybook.yml` (the build and the story sweep; its deploy job runs only on `main`) on that branch, then polls each run by branch, `head_sha=S` and `workflow_dispatch`.
+3. Dispatches `test.yml` (with `compatibility-base=M` and `compatibility-base-ref=refs/heads/<target>`), `secret-scan.yml`, `desktop.yml`, `registry-backup-windows.yml` and `storybook.yml` (the catalog smoke and component browser tests; its deploy job runs only on `main`) on that branch, then polls each run by branch, `head_sha=S` and `workflow_dispatch`.
 4. Counts a missing, cancelled, timed-out or skipped run as red, and requires each of `pytest`, `frontend`, `frontend-e2e` and `gitleaks-history` (`config/branches.json` `required_jobs`) to have succeeded. A timeout cancels the runs still going.
 It then hands S and M to `scripts/promote.py push`, a later workflow step, which re-checks that `main` is still M and then (only step 6 when S equals M):
 
@@ -109,7 +109,7 @@ image, so no browser job installs a browser or touches Ubuntu's package servers 
 `.github/actions/playwright-image` reads the version `gui/web/package-lock.json` pins for
 `@playwright/test` and names `mcr.microsoft.com/playwright:v<version>-noble`. The
 `changes` job (`test.yml`) and the `image` job (`storybook.yml`) expose it as an output,
-and `frontend-e2e-suites`, the Storybook `sweep` and the Storybook `build` use it as their
+and `frontend-e2e-suites` and the Storybook `build` use it as their
 `container:` image with `--init --ipc=host`. The image ships Chromium, Firefox and WebKit
 with their system libraries at that exact version, so a Dependabot bump of the npm lock
 moves the image with it and the two cannot drift. A bump that lands before Microsoft
@@ -118,52 +118,27 @@ legs stay on `ubuntu-22.04`. Jobs that need a toolchain
 the image lacks keep their own setup actions (`setup-python`, `setup-node`, the pinned
 FFmpeg payload).
 
-### Storybook browser geometry
+### Storybook smoke
 
-`npm run test:e2e:storybook` in `gui/web` builds the static Storybook catalog,
-serves it on port 6010, and runs Chromium against the production edit-corner
-and inspector-sheet stories. Testing the build avoids dev-server compilation and reloads while
-Docs iframe previews initialize.
-The restored-word fixtures make ghost preview geometry observable without a
-live episode or backend. Real mouse trajectories check stable text and row
-layout, handle displacement, preview bounds, and Escape cleanup at 1440px
-and 360px in light and dark themes. `.github/workflows/storybook.yml` runs this suite in the
-Playwright container image against the catalog build on pushes and on
-manual dispatch, which the nightly promotion uses. A pull request that is not a draft runs only
-the render smoke of this suite (`coverage.spec.ts` and `docs-theme.spec.ts`), then every
-`*.layout.browser.test.tsx` file (`npm run test:layout`, which pushes and dispatches run too),
-and skips the story sweep. This
-supplements the jsdom story interaction and axe checks.
+Storybook is the component catalog, not a test framework. `npm run test:e2e:storybook`
+in `gui/web` builds it, serves it on port 6010 and runs two short Chromium specs:
+`e2e-storybook/smoke.spec.ts` (the sidebar sections, and one story per layer renders
+without errors and passes axe) and `e2e-storybook/docs-theme.spec.ts` (the manager
+theme toolbar reaches Docs previews). Do not add behaviour or layout tests there.
 
-`e2e-storybook/story-layout.spec.ts` checks floating panels in both standalone
-Canvas and Docs at desktop and phone widths in both themes. Menus must fit
-their inline host. Fixed popovers and body-portaled dialogs must fit their
-own Docs iframe. Shell examples must keep document attributes inside their
-frame. These checks preserve intentional scrolling inside production panes.
-`e2e-storybook/docs-theme.spec.ts` changes the manager theme toolbar while
-Docs frames are mounted, including an OS preference opposite to the explicit
-toolbar choice. The Docs page and its stories must follow the chosen theme.
+Put a test in the cheapest place that can still catch the break:
 
-Storybook's accessibility addon and `e2e/axe.ts` apply the WCAG 2.0 and 2.1
-A and AA tags, including contrast and label-content-name-mismatch.
-`src/storybook/storySweep.sweep.browser.test.tsx` (`npm run test:stories`,
-Vitest browser mode, sharded 4 ways in `storybook.yml`) checks each story in both
-themes and its supported phone and desktop widths. The sweep excludes stories
-tagged `storybook-only` before assigning shards, so each shard counts only
-stories it runs. Chromium’s network log contributes failed HTTP requests to
-the error check for the active story, with the request URL when available.
-Fullscreen shell stories also check that the browser body adds no padding.
-Browser errors emitted during unmount and the following frames stay with that
-story. If a `beforeEach` cleanup rejects, the sweep reports the rejection on
-that story and lets Storybook finish teardown. The following story starts
-without retrying the cleanup.
-Tagged stories need the Storybook runtime and run in
-`e2e-storybook/coverage.spec.ts` instead. These checks do not certify the live
-Commands and shortcuts, which also needs browser verification against the current catalog.
+1. A unit test for pure logic.
+2. A jsdom test beside the component (`*.test.tsx`) for behaviour, keys, focus and ARIA.
+3. A component browser test beside it (`*.layout.browser.test.tsx`, `npm run test:layout`)
+   only when real layout is needed: overlap, clipping, sideways scroll, touch hit areas,
+   real gestures, forced colors. It renders the component, not a story. Files ending
+   `.measureTouch.layout.browser.test.tsx` run with a coarse pointer.
+4. A spec in `gui/web/e2e` only when the whole app flow is needed.
 
-Each sweep shard adds a `Stories (shard N/4)` test summary to the workflow run.
-Download `storybook-sweep-shard-N` within seven days for the Vitest JSON report
-and any browser failure screenshots. A failing test still fails its shard.
+`.github/workflows/storybook.yml` runs the smoke on pull requests that are not drafts,
+on pushes to `main` and on manual dispatch, which the nightly promotion uses. The
+component browser tests run in the same job on each of those.
 
 Storybook specs open story frames through `storyUrl()` in
 `gui/web/e2e-storybook/storyUrl.ts`, which adds the `a11y.manual:!true` global.

@@ -22,7 +22,7 @@ const show = async (props: Partial<ScriptPaneProps> = {}) => {
   await page.viewport(1280, 800);
   return mountInBrowser(
     <LiveScriptPane turns={SCRIPT_TURNS} {...props} />,
-    "inline-size:640px;block-size:420px;margin:40px;",
+    "inline-size:640px;block-size:420px;margin:var(--space-8);",
   );
 };
 
