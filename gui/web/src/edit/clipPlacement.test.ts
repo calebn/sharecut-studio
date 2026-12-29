@@ -190,7 +190,7 @@ describe("local clip placement owner", () => {
     expect(useDawStore.getState().project?.history).toBe(history);
     expect(getClipPlacement()).toEqual({ kind: "idle" });
   });
-  it("uses existing independent zero and outer-lane clamps", () => {
+  it("keeps selected clips as far apart as they are at the show's start", () => {
     useDawStore.getState().setSelection(
       {
         kind: "clip",
@@ -201,10 +201,10 @@ describe("local clip placement owner", () => {
       null,
     );
     const token = begin();
-    updateClipPlacement(token, "0", "third");
+    updateClipPlacement(token, "0", "host");
     expect(getClipPlacement()).toMatchObject({
       placements: [
-        { clip_id: "a", timeline_start: 0, track_id: "third" },
+        { clip_id: "a", timeline_start: 4, track_id: "host" },
         { clip_id: "c", timeline_start: 0, track_id: "third" },
       ],
     });
@@ -266,6 +266,25 @@ describe("local clip placement owner", () => {
       expect(first(trackClips("guest")).timeline_start).toBe(7);
     },
   );
+  it("says when another selected clip has no track to go to", async () => {
+    useDawStore
+      .getState()
+      .setSelection(
+        { kind: "clip", id: "a", trackId: "host", ids: ["a", "b"] },
+        null,
+      );
+    const token = begin();
+    updateClipPlacement(token, "5", "third");
+    expect(getClipPlacement()).toMatchObject({
+      placements: [],
+      error: expect.stringContaining("no track to go to"),
+    });
+    updateClipPlacement(token, "5", "guest");
+    expect(getClipPlacement()).toMatchObject({
+      placements: [{ track_id: "guest" }, { track_id: "third" }],
+      error: null,
+    });
+  });
   it.each([
     "geometry",
     "lanes",

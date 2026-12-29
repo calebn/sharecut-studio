@@ -41,6 +41,7 @@ import {
 import type { ClipHandle } from "./ClipBlockView";
 import type { ClipFadePreview, ClipTrimPreview } from "./clipBlockGeometry";
 import { HIT_KINDS } from "./inputContract";
+import { laneTravel } from "./lanePointer";
 import {
   driverKey,
   registerPrecisionDriver,
@@ -246,11 +247,9 @@ function projectEdge(draft: Draft, candidate: number): Draft {
 
 function pointerCandidate(
   d: Draft,
-  originX: number,
-  event: { clientX: number; altKey: boolean },
+  delta: number,
+  event: { altKey: boolean },
 ): number {
-  const clientX = event.clientX;
-  const delta = (clientX - originX) / d.capture.zoomPxPerSec;
   const clip = d.capture.clip;
   if (d.kind === "fade") {
     const { inMs, outMs } = playedFadesMs(clip);
@@ -272,6 +271,7 @@ export function useClipEdgeHandles(context: Context) {
     latest.current = context;
   });
   const draftRef = useRef<Draft | null>(null);
+  const travel = useRef<(clientX: number) => number>(() => 0);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** A held arrow stopped at a soft boundary or limit: the handle it stopped. */
   const [bumped, setBumped] = useState<ClipHandle | null>(null);
@@ -754,6 +754,7 @@ export function useClipEdgeHandles(context: Context) {
         originX: event.clientX,
       });
       if (!d) return;
+      travel.current = laneTravel(event.currentTarget, event.clientX, latest);
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
       } catch {}
@@ -768,7 +769,7 @@ export function useClipEdgeHandles(context: Context) {
       )
         return;
       setAltHeld(event.altKey);
-      drag(d, pointerCandidate(d, d.input.originX, event));
+      drag(d, pointerCandidate(d, travel.current(event.clientX), event));
     },
     onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
       const d = draftRef.current;
@@ -782,7 +783,7 @@ export function useClipEdgeHandles(context: Context) {
         cancel();
         return;
       }
-      update(d, pointerCandidate(d, d.input.originX, event));
+      update(d, pointerCandidate(d, travel.current(event.clientX), event));
       void finish();
     },
     onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {

@@ -48,7 +48,10 @@ export function clipDurationSec(clip: ClipRow): number {
   return clip.timeline_end - clip.timeline_start;
 }
 
-/** Rigid group: dest lane is where the anchor lands; others shift by lane index. */
+/**
+ * Rigid group: dest lane is where the anchor lands; others shift by lane index. The group stops
+ * where its first clip reaches the show's start, or one of its lanes the first or last lane.
+ */
 export function computeClipMoves(opts: {
   clips: readonly ClipRow[];
   trackIds: readonly string[];
@@ -64,30 +67,47 @@ export function computeClipMoves(opts: {
   }
   const fromIdx = opts.trackIds.indexOf(anchor.track_id);
   const destIdx = opts.trackIds.indexOf(opts.destTrackId);
-  const laneDelta = fromIdx >= 0 && destIdx >= 0 ? destIdx - fromIdx : 0;
   const ids = opts.movingIds.includes(opts.anchorId)
     ? opts.movingIds
     : [opts.anchorId];
-  const last = Math.max(0, opts.trackIds.length - 1);
-  const moves: ClipMoveItem[] = [];
-  for (const id of ids) {
-    const clip = byId.get(id);
-    if (!clip) {
-      continue;
-    }
+  const group = ids.flatMap((id) => byId.get(id) ?? []);
+  const lanes = group
+    .map((clip) => opts.trackIds.indexOf(clip.track_id))
+    .filter((index) => index >= 0);
+  const wanted = fromIdx >= 0 && destIdx >= 0 ? destIdx - fromIdx : 0;
+  const laneDelta = Math.max(
+    -Math.min(...lanes),
+    Math.min(opts.trackIds.length - 1 - Math.max(...lanes), wanted),
+  );
+  const deltaSec = Math.max(
+    opts.deltaSec,
+    -Math.min(...group.map((clip) => clip.timeline_start)),
+  );
+  return group.map((clip) => {
     const srcIdx = opts.trackIds.indexOf(clip.track_id);
-    const nextIdx =
-      srcIdx < 0
-        ? Math.max(0, destIdx)
-        : Math.max(0, Math.min(last, srcIdx + laneDelta));
-    const track_id = opts.trackIds[nextIdx] ?? clip.track_id;
-    moves.push({
-      clip_id: id,
-      timeline_start: Math.max(0, clip.timeline_start + opts.deltaSec),
-      track_id,
-    });
-  }
-  return moves;
+    const nextIdx = srcIdx < 0 ? Math.max(0, destIdx) : srcIdx + laneDelta;
+    return {
+      clip_id: clip.id,
+      timeline_start: clip.timeline_start + deltaSec,
+      track_id: opts.trackIds[nextIdx] ?? clip.track_id,
+    };
+  });
+}
+
+/** Whether the show's start holds a dragged group back from where the pointer has it. */
+export function heldAtStart(
+  gesture: ClipMoveGesture | null,
+  moves: readonly ClipMoveItem[],
+  deltaSec: number,
+): boolean {
+  const from = gesture?.clips.find((clip) => clip.id === gesture.anchorId);
+  const to = moves.find((move) => move.clip_id === gesture?.anchorId);
+  return (
+    from !== undefined &&
+    to !== undefined &&
+    moves.some((move) => move.timeline_start === 0) &&
+    from.timeline_start + deltaSec < to.timeline_start - 1e-6
+  );
 }
 
 export function snapMoveDeltaSec(opts: {

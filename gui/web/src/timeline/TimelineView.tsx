@@ -23,6 +23,7 @@ import {
   type ClipMovePointerInfo,
   type ClipSelectMods,
   computeClipMoves,
+  heldAtStart,
   IDLE_LANE_PREVIEW,
   laneMovePreviewsByTrack,
   moveSnapTicks,
@@ -346,9 +347,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     const snap = moveGestureRef.current;
     if (snap.anchorId !== anchorId) return [];
     const anchor = snap.clips.find((c) => c.id === anchorId);
-    if (!anchor) {
-      return [];
-    }
+    if (!anchor) return [];
     // Commit to the ghost's lane, not a fresh hit-test: an update landing
     // under a still pointer must not change where the clip drops.
     const destTrackId =
@@ -762,8 +761,10 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   );
   const onClipMovePreview = useStableCallback(
     (clipId: string, info: ClipMovePointerInfo) => {
-      if (bodyOwnerRef.current === clipId)
-        setMovePlacements(resolveMove(clipId, info, "preview"));
+      if (bodyOwnerRef.current !== clipId) return false;
+      const moves = resolveMove(clipId, info, "preview");
+      setMovePlacements(moves);
+      return heldAtStart(moveGestureRef.current, moves, info.deltaSec);
     },
   );
   const onClipMoveCommit = useStableCallback(

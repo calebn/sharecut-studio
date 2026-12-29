@@ -191,15 +191,21 @@ export function updateClipPlacement(
           deltaSec: value - anchor.timeline_start,
         })
       : [];
+  // The other selected clips keep their lanes apart, so they can hold this one back.
+  const fits =
+    placements.find((move) => move.clip_id === capture.anchorId)?.track_id ===
+    trackId;
   publish({
     kind: "preview",
     capture,
     start,
     trackId,
-    placements,
-    error: valid
-      ? null
-      : "Enter a timeline start of zero or more seconds and choose a track.",
+    placements: fits ? placements : [],
+    error: !valid
+      ? "Enter a timeline start of zero or more seconds and choose a track."
+      : fits
+        ? null
+        : "The other selected clips have no track to go to. Choose another track, or move this clip alone.",
   });
 }
 export async function applyClipPlacement(token: number): Promise<void> {
