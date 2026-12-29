@@ -15,6 +15,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.runtime import is_loopback_host, ready_relay_config
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.assistant_link import require_visible_link
 from podcast_mcp.services.collaboration.delegated_sharing import (
     DelegatedSharingSurface,
     launch_viewer_for_sharing,
@@ -563,6 +564,9 @@ def _find_existing_review_share(
     ws: ProjectWorkspace, token: str, *, origin: str
 ) -> _sr.PresentedShare:
     service = ShareService(ws)
+    for held in list_shares(ws.project):
+        if held.get("token") == token:
+            require_visible_link(held)
     for row in service.list_presented(public_base_url=origin):
         if row.get("token") == token and row.get("kind") != SHARE_KIND_RECORD and row.get("usable"):
             return row
@@ -753,6 +757,7 @@ def share_qr_for_host(
             probe_fn=probe_fn,
         )
     require_delegated_sharing_allowed(ws.path, "create_review_share")
+    require_visible_link(row)
     url = f"{origin}/r/{token}"
     caps = row.get("capabilities")
     cap_list = caps if isinstance(caps, list) else None

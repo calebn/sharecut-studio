@@ -506,6 +506,7 @@ def deliver_record_invite_tool(
     """Deliver a verified HTTPS keyed recording-room invite (`#e2ee=...`) and QR code.
 
     Reuses the existing active working recording room by default without replacing it.
+    When the room's invite is one a person made, you get your own link into that room.
     Obtains live E2EE media keys ephemerally from the active hosting browser without
     exposing private signing keys, persisting secrets, or sending keys to any relay.
     Refuses delegated assistants requesting ``role="producer"`` (host-only) and returns

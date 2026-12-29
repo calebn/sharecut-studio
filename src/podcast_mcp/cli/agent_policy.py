@@ -140,7 +140,9 @@ OPEN = (
     | _ops("kit", "export import save")
     | _ops("pipeline", "bounce")
     | _ops("record", "land marker pause pre-roll resume room-tone start stop target")
-    | _ops("review", "deliver deliver-record invite-share pause-share revoke-invite revoke-share share")
+    | _ops(
+        "review", "deliver deliver-record invite-share pause-share revoke-invite revoke-share share"
+    )
     | _ops("segment", "export import save")
     | _ops("session", "mode play region seek stop")
     | _ops("speaker", "enroll")
@@ -352,9 +354,9 @@ def _writes_a_path(op: str, argv: list[str]) -> bool:
 
 #: These keep the files an assistant would replace themselves, which an older Studio does not.
 _KEEPS_FILES = _ops("", "ingest.consolidate speaker.enroll")
-_DELIVERIES = _ops("review", "deliver deliver-record")
-#: An older Studio marks no link an assistant makes, and hands it a person's.
-_HANDLES_LINKS = _ops("review", "list-shares share")
+#: An older Studio marks no link an assistant makes, and hands it a person's. It also opens the
+#: network listener for a delivery at review off.
+_HANDLES_LINKS = _ops("review", "deliver deliver-record list-shares share")
 
 
 def may_lose(op: str, argv: list[str]) -> bool:
@@ -368,8 +370,6 @@ def may_lose(op: str, argv: list[str]) -> bool:
         or op in _KEEPS_FILES
         or op in _HANDLES_LINKS
         or _writes_a_path(op, argv)
-        # An older Studio opens the network listener at review off.
-        or (op in _DELIVERIES and _gives(argv, "--lan-host"))
     )
 
 
