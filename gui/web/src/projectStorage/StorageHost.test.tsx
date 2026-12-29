@@ -730,3 +730,67 @@ it("turns Copy now on once the recording room empties", async () => {
     vi.useRealTimers();
   }
 });
+
+describe("a stored value this version cannot set", () => {
+  const bucketChoice = () =>
+    screen.findByRole("radio", { name: "On this computer and in your bucket" });
+  const unsupported = () =>
+    screen.queryByText(/asks for storage this version can't use/);
+
+  it("shows a vault episode on a usable bucket as copying to it", async () => {
+    panel = storagePanel({
+      files: { cloud_only: { count: 1, bytes: 1024 } },
+      status: { stored_mode: "vault", effective_mode: "vault" },
+    });
+    await openSheet();
+    expect(await bucketChoice()).toBeChecked();
+    expect(screen.getByRole("region", { name: "Copies" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Free up space…" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Get originals back" }),
+    ).not.toBeGated();
+    expect(unsupported()).toBeNull();
+  });
+
+  it("asks for the missing bucket of a vault episode", async () => {
+    panel = storagePanel({
+      buckets: [],
+      status: {
+        stored_mode: "vault",
+        effective_mode: "local",
+        reason: "storage_profile_missing",
+      },
+    });
+    await openSheet();
+    expect(await bucketChoice()).toBeChecked();
+    expect(
+      screen.getAllByRole("button", { name: "Connect a bucket" }),
+    ).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Copies" })).toBeNull();
+    expect(unsupported()).toBeNull();
+  });
+
+  it.each(["hybrid", "vault"] as const)(
+    "says hosted %s storage can't be used",
+    async (stored_mode) => {
+      panel = storagePanel({
+        status: {
+          stored_mode,
+          effective_mode: "local",
+          target: "hosted",
+          byo_profile: null,
+          reason: "storage_hosted_unavailable",
+        },
+      });
+      await openSheet();
+      expect(await bucketChoice()).not.toBeChecked();
+      expect(unsupported()).toBeVisible();
+      expect(screen.queryByRole("region", { name: "Copies" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Free up space…" }),
+      ).toBeNull();
+    },
+  );
+});
