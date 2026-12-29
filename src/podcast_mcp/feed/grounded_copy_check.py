@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 
 from podcast_mcp.export.transcript import TimelineUtterance, format_clock
 from podcast_mcp.feed.grounded_copy import (
@@ -15,6 +16,18 @@ from podcast_mcp.feed.grounded_copy import (
 )
 from podcast_mcp.feed.grounded_copy_places import bullets_where_they_play
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
+
+
+@dataclass(frozen=True, slots=True)
+class AcceptedCopy:
+    """A clip's accepted title and post, checked against the episode as it is now.
+
+    ``outdated`` says that it held when it was accepted and no longer does. Copy that a person
+    accepted although it did not hold is still theirs to use.
+    """
+
+    copy: ClipCopyProposal
+    outdated: bool
 
 
 def rechecked(

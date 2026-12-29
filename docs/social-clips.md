@@ -48,7 +48,7 @@ piece dragged away inside the clip makes its file out of date, an edit elsewhere
 the episode doesn't, and Undo brings it back. A file from before this note goes by the
 reference alone.
 
-Titles/captions truncate at word boundaries. Platform presets: `.agents/defaults/pipeline.yaml` → `social_clips.platforms`. The merged config type (`EffectiveConfig`) lives in `podcast_mcp.config.defaults`. For transcript-grounded titles and short posts for approved clips (validated strictly against each clip's timeline span and merged into exported `.json` sidecars upon host approval), use `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (an agent may propose, and `decide_grounded_copy_tool` is refused for an agent; `podcast feed copy ...`, skill `podcast-show-notes`).
+Titles/captions truncate at word boundaries. Platform presets: `.agents/defaults/pipeline.yaml` → `social_clips.platforms`. The merged config type (`EffectiveConfig`) lives in `podcast_mcp.config.defaults`. For transcript-grounded titles and short posts for approved clips (validated strictly against each clip's timeline span and merged into exported `.json` sidecars upon host approval; one that no longer holds is marked there with the reason, and the caption comes from what is heard), use `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (an agent may propose, and `decide_grounded_copy_tool` is refused for an agent; `podcast feed copy ...`, skill `podcast-show-notes`).
 
 ## Timebase
 

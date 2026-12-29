@@ -280,6 +280,25 @@ def test_approved_clip_copy_syncs_title_and_enriches_exported_sidecar(
     sidecar = json.loads(Path(exported[0]["json"]).read_text(encoding="utf-8"))
     assert sidecar["title_suggestion"] == "Three mics, less noise"
 
+    # Once the words change, the post is no caption any more, and the file says why.
+    words = ws.project.transcripts[0].words
+    three = next(n for n, word in enumerate(words) if word.text in ("3", "three"))
+    submit_host_document_command(
+        ws.path,
+        "CorrectTranscriptWord",
+        {"track_id": ws.project.transcripts[0].track_id, "word_index": three, "text": "four"},
+    )
+    ws.reload()
+    assert svc.check()["ungrounded_count"] == 1
+    exported = ClipService(ws).export(ids=["clip_approved"])
+    sidecar = json.loads(Path(exported[0]["json"]).read_text(encoding="utf-8"))
+    assert "3 studio" not in (sidecar["caption_suggestion"] or "")
+    assert sidecar["accepted_copy"]["grounded"] is False
+    assert sidecar["accepted_copy"]["issues"]
+    ws.project.transcripts = []
+    kept = svc.accepted_clip_copy()["clip_approved"]
+    assert kept.copy.post.startswith("Maya tested 3") and not kept.outdated
+
 
 def test_store_rejects_symlinks_and_check_revalidates(tmp_path: Path) -> None:
     ws = _make_episode(tmp_path)

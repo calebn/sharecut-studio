@@ -78,6 +78,7 @@ def export_transcript_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[
 def export_clip_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.clips import export_social_clips
     from podcast_mcp.export.held_exports import CLIP_GONE, missing_clips
+    from podcast_mcp.services.document import GroundedCopyService
     from podcast_mcp.services.document_sync.held_runs import owns_a_run
     from podcast_mcp.services.pipeline import master_under_lock, run_defaults_for
 
@@ -88,7 +89,12 @@ def export_clip_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             return []
         mastered = master_under_lock(project, dict(run_defaults_for(ws.path)))
         return export_social_clips(
-            project, ws.effective_config(), mastered, ids=p["ids"], replaceable=p["files"]
+            project,
+            ws.effective_config(),
+            mastered,
+            ids=p["ids"],
+            replaceable=p["files"],
+            accepted_copy=GroundedCopyService(ws).accepted_clip_copy(),
         )
 
     with _asked_names_only():

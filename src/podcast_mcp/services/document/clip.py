@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import logging
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Literal
@@ -25,15 +26,17 @@ from podcast_mcp.export.held_exports import CLIP_MISSING, missing_clips
 from podcast_mcp.export.names import refuse_existing
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.grounded_copy import GroundedCopyService
 from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError
-
-_Written = tuple[list[dict[str, str]], list[SocialClipCandidate]]
 
 
 def _require_clips(project: EpisodeProject, requested: Sequence[str]) -> None:
     if missing_clips(project, list(requested)):
         raise CodedValueError(CLIP_MISSING, code="social_clip_not_found")
+
+
+log = logging.getLogger(__name__)
 
 
 class ClipService:
@@ -172,25 +175,43 @@ class ClipService:
             outputs = clip_outputs(self.ws.project, requested)
             refuse_existing((path for output in outputs for path in output.files), replaceable)
         restore_freed(self.ws, cancel_check=cancel_check)
+        written: list[SocialClipCandidate] = []
 
-        def write(mastered: Path) -> _Written:
+        def write(mastered: Path) -> list[dict[str, str]]:
             if require_all_ids and requested is not None:
                 _require_clips(self.ws.project, requested)
             clips = [clip.model_copy() for clip in self.ws.project.social_clip_candidates]
             project = self.ws.project.model_copy(update={"social_clip_candidates": clips})
-            files = export_social_clips(
-                project, self._defaults, mastered, ids=requested, replaceable=replaceable
+            return export_social_clips(
+                project,
+                self._defaults,
+                mastered,
+                ids=requested,
+                replaceable=replaceable,
+                accepted_copy=GroundedCopyService(self.ws).accepted_clip_copy(),
+                on_written=written.append,
             )
-            return files, social_clips_to_export(project, requested)
 
-        files, written = refresh_master(self.ws, write, cancel_check=cancel_check)
-        submit_system_mutation(
-            self.ws,
-            "export social clips",
-            lambda project: record_exported_clips(project, written),
-            mode="save",
-            client_id="system:clips",
-            projection="full",
-            skip_if_unchanged=True,
-        )
+        def record() -> None:
+            submit_system_mutation(
+                self.ws,
+                "export social clips",
+                lambda project: record_exported_clips(project, written),
+                mode="save",
+                client_id="system:clips",
+                projection="full",
+                skip_if_unchanged=True,
+            )
+
+        try:
+            files = refresh_master(self.ws, write, cancel_check=cancel_check)
+        except BaseException:
+            # The clips written before a cancel or an error are finished files too.
+            if written:
+                try:
+                    record()
+                except Exception:
+                    log.exception("Could not record the clips exported before the export ended")
+            raise
+        record()
         return files

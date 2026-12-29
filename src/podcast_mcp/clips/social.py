@@ -7,10 +7,10 @@ import tempfile
 import time
 import unicodedata
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.clips.answers import Answer, answers
 from podcast_mcp.clips.heard import CAPTION_MAX, TITLE_MAX, clips_as_heard, truncate_at_word
@@ -32,6 +32,9 @@ from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.review import approve_by_id, reject_by_id
 from podcast_mcp.util.tracks import unknown_track
+
+if TYPE_CHECKING:
+    from podcast_mcp.feed.grounded_copy_check import AcceptedCopy
 
 _MANUAL_CLIP_PREFIX = "manual_"
 
@@ -512,12 +515,16 @@ def export_social_clips(
     *,
     ids: list[str] | None = None,
     replaceable: Collection[str] | None = None,
+    accepted_copy: Mapping[str, AcceptedCopy] | None = None,
+    on_written: Callable[[SocialClipCandidate], None] | None = None,
 ) -> list[dict[str, str]]:
     """Cut each clip out of ``mastered``, which must be the mix of this ``project``.
 
     A clip's times are on the edited timeline, so an older mix gives other words.
     ``replaceable`` names the files the export may replace; ``None`` replaces any.
     Another file already there raises ``ExportFilesExistError`` before anything is written.
+    ``accepted_copy`` is each clip's accepted title and post, checked against the episode as it
+    is now. ``on_written`` gets a clip once both of its files are there, also when a later one fails.
     """
     outputs = clip_outputs(project, ids)
     if replaceable is not None:
@@ -530,10 +537,6 @@ def export_social_clips(
     staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=out_dir))
     engine = FFmpegEngine()
     exported: list[dict[str, str]] = []
-
-    from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
-
-    accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     audio = ClipAudio(project, defaults)
     try:
         for output in outputs:
@@ -547,18 +550,23 @@ def export_social_clips(
             record_held_audio(project, [wav_out], heard, audio.digest(clip))
             clip.exported_path = wav_out.relative_to(project.workspace_path()).as_posix()
             sidecar = clips_as_heard(project, [clip])[0].model_dump()
-            copy = accepted_copy.get(clip.id)
-            if copy is not None:
-                sidecar["caption_suggestion"] = copy.post
+            accepted = (accepted_copy or {}).get(clip.id)
+            if accepted is not None:
+                copy = accepted.copy
+                if not accepted.outdated:
+                    sidecar["caption_suggestion"] = copy.post
                 sidecar["accepted_copy"] = {
                     "id": copy.id,
                     "title": copy.title,
                     "post": copy.post,
                     "grounded": copy.grounded,
+                    "issues": [issue.message for issue in copy.grounding_issues],
                 }
             sidecar["exported_wav"] = str(wav_out)
             write_text_atomic(json_out, json.dumps(sidecar, indent=2), creation_mode=0o644)
             exported.append({"id": clip.id, "wav": str(wav_out), "json": str(json_out)})
+            if on_written is not None:
+                on_written(clip)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return exported
