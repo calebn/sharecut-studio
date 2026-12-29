@@ -47,6 +47,7 @@ from podcast_mcp.services.document.transcript_timing import word_timing_media
 from podcast_mcp.services.document.video_probe import program_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.applied_snapshots import (
+    Predecessor,
     _delta_snapshot,
     build_applied_snapshots,
 )
@@ -378,7 +379,7 @@ def test_comments_snapshot_carries_the_program_and_lock_state(tmp_path: Path) ->
     assert set(svc.document_snapshot(projection="comments")["patch"]) == {"video"}
 
     added = _send(svc, "AddComment", _comment_over(0.5, 1.0), 1)
-    assert added["snapshot"]["delta"]["projection"] == "comments"
+    assert added["snapshot"]["delta"]["projection"] == "shell"
     assert "comment" in _locks_in(added)
 
     comment_id = load_project(path).review.comments[0].id
@@ -484,13 +485,12 @@ def test_guest_build_has_no_video(tmp_path: Path) -> None:
 def test_the_guest_applied_delta_never_mentions_the_program(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     svc = DocumentSyncService.open(path)
-    before = svc.document_snapshot(projection="comments")
+    held = Predecessor(svc.document_snapshot(), guest=svc.document_snapshot(projection="comments"))
     _send(svc, "AddComment", _comment_over(0.5, 1.0), 1)
-    after = svc.document_snapshot(projection="comments")
 
     built = build_applied_snapshots(
-        before,
-        after,
+        held,
+        lambda projection: svc.document_snapshot(projection=projection),
         snap_proj="comments",
         server_seq=2,
         need_guest_snapshot=True,

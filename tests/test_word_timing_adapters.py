@@ -91,7 +91,7 @@ def test_timing_command_audio_projection_stale_and_guest_denial(timing_workspace
         service.submit(timing_command(context), actor=guest_actor(["edit", "suggest"]))
     result = service.submit(timing_command(context), actor=HOST_PERSON)
     assert result["type"] == "Applied"
-    assert result["snapshot"]["delta"]["projection"] == "transcript_audio"
+    assert result["snapshot"]["delta"]["projection"] == "shell"
     snapshot = service.document_snapshot(projection="transcript_audio")
     assert snapshot["state_token"] == result["snapshot"]["state_token"]
     assert {"tracks", "render_status", "transcript"} <= snapshot["patch"].keys()

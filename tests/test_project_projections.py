@@ -311,7 +311,7 @@ def test_reorder_applied_uses_tracks_delta(minimal_project) -> None:
     )
     snap = result["snapshot"]
     assert "project" not in snap
-    assert snap["delta"]["projection"] == "tracks"
+    assert snap["delta"]["projection"] == "shell"
     assert svc.document_snapshot(projection="tracks")["patch"]["tracks"][0]["id"] == "guest"
 
 
@@ -377,7 +377,7 @@ def test_transcript_command_applied_uses_detail_delta(minimal_project) -> None:
     )
     snap = result["snapshot"]
     assert "project" not in snap
-    assert snap["delta"]["projection"] == "detail"
+    assert snap["delta"]["projection"] == "shell"
     fresh = svc.document_snapshot(projection="detail")
     assert fresh["state_token"] == snap["state_token"]
     words = seated(fresh["patch"]["transcript"])["utterances"][0]["words"]

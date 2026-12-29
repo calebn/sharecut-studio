@@ -1078,7 +1078,7 @@ def test_document_commands_apply_and_send_a_mix_delta(minimal_project: Path) -> 
         actor=HOST_PERSON,
     )
     assert fader["ok"]
-    assert fader["snapshot"]["delta"]["projection"] == "mix"
+    assert fader["snapshot"]["delta"]["projection"] == "shell"
     patch_body = svc.document_snapshot(projection="mix")["patch"]
     assert set(patch_body) == {"tracks", "render_status"}
     host = next(t for t in patch_body["tracks"] if t["id"] == "host")

@@ -567,6 +567,7 @@ class DocumentHistoryWireResponse(BaseModel):
     can_redo: bool
     groups: list[dict[str, Any]]
     entries: list[dict[str, Any]] | None = None
+    snapshots: list[dict[str, Any]] | None = None
 
 
 class DocumentResyncSnapshotResponse(BaseModel):

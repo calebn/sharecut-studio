@@ -56,7 +56,6 @@ class ProjectProjectionPatchResponse(BaseModel):
     render_status: dict[str, Any] | None = None
     transcript: dict[str, Any] | None = None
     history: dict[str, Any] | None = None
-    edit_boundaries: list[dict[str, Any]] | None = None
     meta: dict[str, Any] | None = None
     video: ProgramView | None = None
 

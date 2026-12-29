@@ -34,7 +34,7 @@ from podcast_mcp.services.document_sync.service_results import (
     DocumentCommandSnapshot,
     DocumentFileWire,
 )
-from podcast_mcp.services.document_sync.snapshot_cache import file_certificate, snapshot_cache
+from podcast_mcp.services.document_sync.snapshot_cache import file_certificate
 from podcast_mcp.services.session_sync import (
     CommandAudit,
     SyncStore,
@@ -142,15 +142,13 @@ def _system_write_lock(svc: DocumentSyncService, *, adopt: bool) -> Iterator[Syn
         if not nested:
             if journal_saved_command(store, reconcile_project) is not None:
                 created_db = False
-            svc._pending_cache = None
+            svc._pending_cache = {}
             svc._writing = True
         try:
             with store.write_transaction():
                 yield store
-            if not nested and svc._pending_cache:
-                key, snapshot = svc._pending_cache
-                if key == svc._snapshot_key(key.projection):
-                    snapshot_cache.put(key, snapshot)
+            if not nested:
+                svc._cache_pending()
         except BaseException:
             if (
                 created_db
@@ -166,7 +164,7 @@ def _system_write_lock(svc: DocumentSyncService, *, adopt: bool) -> Iterator[Syn
         finally:
             if not nested:
                 svc._writing = False
-                svc._pending_cache = None
+                svc._pending_cache = {}
 
 
 def _run_write_mode(

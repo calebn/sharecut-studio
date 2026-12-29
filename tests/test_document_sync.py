@@ -46,6 +46,7 @@ from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
 )
 from podcast_mcp.services.document_sync.payloads import parse_document_command, validate_payload
+from podcast_mcp.services.document_sync.projections import projection_for_command
 from podcast_mcp.services.document_sync.registry import apply_command
 from podcast_mcp.services.session_sync.authz import authorize_client
 from podcast_mcp.services.session_sync.hub import get_hub
@@ -58,11 +59,12 @@ from transcript_word_helpers import seated
 
 
 def _current_projection(svc, reply):
+    """What *reply* sends in full, or the current view of its command's projection."""
     snapshot = reply["snapshot"]
     if "delta" not in snapshot:
         return snapshot
-    delta = snapshot["delta"]
-    current = svc.document_snapshot(projection=delta["projection"])
+    projection = projection_for_command(reply["command"]["type"])
+    current = svc.document_snapshot(projection=projection)
     assert current["server_seq"] == snapshot["server_seq"]
     assert current["state_token"] == snapshot["state_token"]
     return current

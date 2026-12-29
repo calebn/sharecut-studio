@@ -1,7 +1,7 @@
 """The words of the host's latest views, held beside the word-free snapshot cache.
 
 A shell view and its cache entry carry no words. A host delta needs them on both sides,
-so the view build that makes a shell view also returns them (``take_words``), they are
+so the build that makes a shell view also hands them over (``view_with_words``). They are
 kept by ``state_token`` (``word_views``), and only the host delta puts them back
 (``with_words``). Guest views never see this store.
 """
@@ -18,7 +18,8 @@ from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 
-_HOST_ONLY_ROW_KEY = "unheard_word_indices"
+# Only the guest filter reads it, off a view built with words.
+_FILTER_ROW_KEY = "unheard_word_indices"
 
 
 class HeldWords(NamedTuple):
@@ -67,17 +68,19 @@ class WordViews:
 word_views = WordViews()
 
 
-def take_words(view: dict[str, Any]) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
-    """*view* as a shell view (no words), and the transcript that held them."""
-    transcript = view.get("transcript")
+def _page_rows(transcript: object) -> object:
+    """*transcript* with its rows as a host's page holds them."""
     if not isinstance(transcript, Mapping) or "words" not in transcript:
-        return view, None
-    bare = {key: value for key, value in transcript.items() if key != "words"}
-    bare["utterances"] = [
-        {key: value for key, value in row.items() if key != _HOST_ONLY_ROW_KEY}
+        return transcript
+    rows = [
+        {key: value for key, value in row.items() if key != _FILTER_ROW_KEY}
         for row in transcript["utterances"]
     ]
-    return {**view, "transcript": bare}, transcript
+    return {**transcript, "utterances": rows}
+
+
+def _without_words(transcript: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {key: value for key, value in transcript.items() if key != "words"}
 
 
 def words_inputs(ws: ProjectWorkspace) -> str:
@@ -102,9 +105,9 @@ def _reused_or_built(
     held: Mapping[str, Any] | None, shown: object, build: Callable[[], object]
 ) -> object:
     """*held* where its rows are the ones *shown* without words, else a fresh build."""
-    if held is not None and take_words({"transcript": held})[0]["transcript"] == shown:
+    if held is not None and _without_words(held) == shown:
         return held
-    return build()
+    return _page_rows(build())
 
 
 def hold_shell_words(
@@ -134,9 +137,10 @@ def view_with_words(
     path, inputs = str(ws.path.resolve()), words_inputs(ws)
     held = word_views.built_from(path, inputs) if writing_shell else None
     view = dump(transcript_words=writing_shell and held is None)
-    words: object = view.get("transcript")
+    words = _page_rows(view.get("transcript"))
     if writing_shell and held is None:
-        view, words = take_words(view)
+        if isinstance(words, Mapping):
+            view = {**view, "transcript": _without_words(words)}
     elif held is not None:
         words = _reused_or_built(held, words, lambda: dump(transcript_words=True)["transcript"])
 
@@ -146,28 +150,16 @@ def view_with_words(
     return view, remember
 
 
-def _hydrated(snapshot: Mapping[str, Any], transcript: Mapping[str, Any]) -> Mapping[str, Any]:
+def with_words(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """A shell snapshot as a full load would show it, or None when its words are not held."""
     project = snapshot["project"]
+    transcript = project["transcript"]
+    if isinstance(transcript, Mapping) and isinstance(transcript.get("utterances"), list):
+        transcript = word_views.get(project["project_path"], snapshot.get("state_token"))
+        if transcript is None:
+            return None
     meta = {
         **project["meta"],
         "hydration": {"transcript_words": True, "history_groups": True},
     }
     return {**snapshot, "project": {**project, "meta": meta, "transcript": transcript}}
-
-
-def with_words(
-    before: Mapping[str, Any], after: Mapping[str, Any]
-) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
-    """Two shell snapshots as a full load would show them, when the words of both are held.
-
-    Otherwise both are returned as they are: a reader of the resulting delta reloads.
-    """
-    if "project" not in before or "project" not in after:
-        return before, after
-    held = [
-        word_views.get(snap["project"]["project_path"], snap.get("state_token"))
-        for snap in (before, after)
-    ]
-    if held[0] is None or held[1] is None:
-        return before, after
-    return _hydrated(before, held[0]), _hydrated(after, held[1])
