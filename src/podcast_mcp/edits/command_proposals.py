@@ -12,7 +12,7 @@ from podcast_mcp.models import (
     EditTimebase,
     EpisodeProject,
 )
-from podcast_mcp.models.history import HISTORY_ROOT_ID, HistoryEntry
+from podcast_mcp.models.history import HISTORY_ROOT_ID, LISTING_OPERATION, HistoryEntry
 from podcast_mcp.util.coded_error import CodedValueError
 
 PROPOSE_OPERATION = "propose_command"
@@ -86,6 +86,10 @@ def settle_command(project: EpisodeProject, edit_id: str) -> bool:
     return True
 
 
+_OUTSIDE_THE_AUDIO = frozenset({LISTING_OPERATION, "reorder_track"})
+"""Edits no export holds, but that a waiting suggestion for the same thing would undo."""
+
+
 def changes_since(project: EpisodeProject, proposal: CommandProposal) -> int | None:
     history = project.history
     seen = history.entries[: history.cursor + 1]
@@ -103,6 +107,8 @@ def _changes_the_episode(entry: HistoryEntry) -> bool:
     """Whether a step is an edit, and not a note, a preview or a state that was saved as found."""
     if entry.operation is None and not entry.label.startswith("after "):
         return False
+    if entry.operation in _OUTSIDE_THE_AUDIO:
+        return True
     return entry.operation != PROPOSE_OPERATION and entry.edits_the_episode
 
 
