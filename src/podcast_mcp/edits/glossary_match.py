@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from podcast_mcp.edits.transcript_correct import said_tokens
 from podcast_mcp.models import TranscriptWord
 from podcast_mcp.project.transcript_context import ReplacementRule
 from podcast_mcp.util.sentences import ends_sentence
@@ -117,6 +118,29 @@ def _one_phrase(span: Sequence[TranscriptWord], match_tokens: Sequence[str]) -> 
     )
 
 
+def reads_as_replaced(tokens: Sequence[str], first: int, last: int, rule: ReplacementRule) -> bool:
+    """Whether the words there are already part of what *rule* writes.
+
+    "Caleb" is still said in "Caleb Newton", so a rule from one to the other would add a "Newton"
+    each time it runs.
+    """
+    said = list(tokens[first : last + 1])
+    made = [normalize_token(word) for word in said_tokens(rule.replace)]
+    if len(made) <= len(said):
+        return False
+
+    def is_made(there: Sequence[str]) -> bool:
+        ends = {made[-1], f"{made[-1]}'s", f"{made[-1]}s", f"{made[-1]}'"}
+        return len(there) == len(made) and list(there[:-1]) == made[:-1] and there[-1] in ends
+
+    return any(
+        made[at : at + len(said)] == said
+        and first >= at
+        and is_made(tokens[first - at : first - at + len(made)])
+        for at in range(len(made) - len(said) + 1)
+    )
+
+
 def _strip_span_edges(tokens: list[str]) -> str:
     inner = list(tokens)
     for pos, pattern in ((0, _EDGE_LEAD), (len(inner) - 1, _EDGE_TRAIL)):
@@ -170,7 +194,7 @@ def find_glossary_phrase_matches(
         if not _one_phrase(span, match_tokens):
             continue
         repl = corrected_text(words, i, i + n - 1, rule)
-        if " ".join(span_tokens) == repl:
+        if " ".join(span_tokens) == repl or reads_as_replaced(idx.tokens, i, i + n - 1, rule):
             continue
         hits.append((i, i + n - 1, repl))
     return hits
@@ -194,7 +218,7 @@ def find_glossary_word_matches(
         if w.suppressed:
             continue
         repl = corrected_text(words, i, i, rule)
-        if repl == w.text:
+        if repl == w.text or reads_as_replaced(idx.tokens, i, i, rule):
             continue
         hits.append((i, i, repl))
     return hits

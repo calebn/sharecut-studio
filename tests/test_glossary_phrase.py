@@ -78,3 +78,48 @@ def test_a_period_or_mark_inside_a_name_is_no_end(said: str, match: str, replace
 )
 def test_a_sentence_keeps_its_capital(said: str, match: str, replace: str, fixed: str) -> None:
     assert _fixed(_said(said), match, replace, "word") == fixed
+
+
+@pytest.mark.parametrize(
+    ("said", "match", "replace", "kind", "fixed"),
+    [
+        (
+            "Caleb is here. Caleb Newton, that is.",
+            "caleb",
+            "Caleb Newton",
+            "word",
+            "Caleb Newton is here. Caleb Newton, that is.",
+        ),
+        (
+            "We saw New York and New York City.",
+            "new york",
+            "New York City",
+            "phrase",
+            "We saw New York City and New York City.",
+        ),
+        (
+            "Ask Johnson & Johnson.",
+            "johnson",
+            "Johnson & Johnson",
+            "word",
+            "Ask Johnson & Johnson.",
+        ),
+        ("Do a q now.", "q", "Q & A", "word", "Do a Q & A now."),
+        ("Is it Q & A.", "q & a", "Q & A time", "phrase", "Is it Q & A time."),
+        ("The Jim Jones' show.", "jim", "Jim Jones", "word", "The Jim Jones' show."),
+        ("Caleb Newton's show.", "caleb", "Caleb Newton", "word", "Caleb Newton's show."),
+        (
+            "Ask newton or Caleb Newton.",
+            "newton",
+            "Caleb Newton",
+            "word",
+            "Ask Caleb Newton or Caleb Newton.",
+        ),
+    ],
+)
+def test_a_rule_that_adds_to_a_name_adds_it_once(
+    said: str, match: str, replace: str, kind: str, fixed: str
+) -> None:
+    once = _fixed(_said(said), match, replace, kind)
+    assert once == fixed
+    assert _fixed(_said(once), match, replace, kind) == once

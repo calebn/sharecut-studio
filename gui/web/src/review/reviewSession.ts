@@ -30,6 +30,8 @@ export type ReviewSession = {
   readonly speaker: string | null;
   readonly sort: ReviewSort;
   readonly looksRight: ReadonlySet<string>;
+  /** What each open word is, by row id. A row is named by the word's place, which an edit before it moves. */
+  readonly words: ReadonlyMap<string, string>;
 };
 
 export type SessionStageProps = ReturnType<typeof useReviewSession>["props"];
@@ -52,6 +54,36 @@ export type SessionAction =
   | { type: "observed"; open: readonly ReviewEntry[] };
 
 const idOf = (hit: DecidedEntry) => hit.entry.item.id;
+
+/** The word a row is about, whatever its place; undefined for any other row. */
+function wordOf({ item, content }: ReviewEntry) {
+  const word = content.card.unsure?.editorIdentity;
+  return item.id.startsWith("word:") && typeof word === "string"
+    ? word
+    : undefined;
+}
+
+function wordsOf(open: readonly ReviewEntry[], prior: ReviewSession["words"]) {
+  const words = new Map<string, string>();
+  for (const entry of open) {
+    const word = wordOf(entry);
+    if (word !== undefined) words.set(entry.item.id, word);
+  }
+  const same =
+    words.size === prior.size &&
+    [...words].every(([id, word]) => prior.get(id) === word);
+  return same ? prior : words;
+}
+
+/** Decided rows whose place another word took keep their mark under a name of their own. */
+function renamed(
+  decided: Map<string, DecidedEntry>,
+  { entry }: DecidedEntry,
+): DecidedEntry {
+  let id = `${entry.item.id}~`;
+  while (decided.has(id)) id += "~";
+  return { entry: { ...entry, item: { ...entry.item, id } }, left: true };
+}
 
 /** A decided entry overrides its open item unless it left and is open again. */
 export function mergeOpen(
@@ -80,13 +112,42 @@ function speakerAfterRestore(s: ReviewSession, owner: string | undefined) {
 
 function observe(s: ReviewSession, open: readonly ReviewEntry[]) {
   const openIds = new Set(open.map((e) => e.item.id));
+  const words = wordsOf(open, s.words);
+  const places = new Map([...words].map(([id, word]) => [word, id]));
+  /** The open row a decided one is now, if it is open. */
+  const openAs = (hit: DecidedEntry) => {
+    const id = idOf(hit);
+    const word = wordOf(hit.entry);
+    if (word !== undefined && words.get(id) === word) return id;
+    const moved = word === undefined ? undefined : places.get(word);
+    if (moved !== undefined) return moved;
+    const other = word !== undefined && words.has(id);
+    return openIds.has(id) && !other ? id : undefined;
+  };
   const hits = [...s.decided.values()];
-  const back = hits.filter((hit) => hit.left && openIds.has(idOf(hit)));
-  const gone = hits.filter((hit) => !hit.left && !openIds.has(idOf(hit)));
+  const back = hits.filter((hit) => hit.left && openAs(hit) !== undefined);
+  const gone = hits.filter((hit) => !hit.left && openAs(hit) !== idOf(hit));
+  const taken = [...hits.filter((hit) => hit.left), ...gone].filter(
+    (hit) => !back.includes(hit) && openIds.has(idOf(hit)),
+  );
   const decided = new Map(s.decided);
   for (const hit of back) decided.delete(idOf(hit));
   for (const hit of gone) decided.set(idOf(hit), { ...hit, left: true });
-  const base = back.length || gone.length ? { ...s, decided } : s;
+  const was = s.selectedId === null ? undefined : s.words.get(s.selectedId);
+  const stays = s.selectedId === null || words.get(s.selectedId) === was;
+  let at = (was !== undefined && !stays && places.get(was)) || s.selectedId;
+  for (const hit of taken) {
+    decided.delete(idOf(hit));
+    const kept = renamed(decided, hit);
+    decided.set(idOf(kept), kept);
+    if (was === undefined && at === idOf(hit)) at = idOf(kept);
+  }
+  s =
+    at === s.selectedId && words === s.words
+      ? s
+      : { ...s, words, selectedId: at };
+  const base =
+    back.length || gone.length || taken.length ? { ...s, decided } : s;
   const first = back.find((hit) => hit.entry.item.kind !== "check");
   if (first) {
     const owner = first.entry.item.speaker?.id;
@@ -94,7 +155,7 @@ function observe(s: ReviewSession, open: readonly ReviewEntry[]) {
       ...base,
       // A restored row from someone the filter hides ends the filter, so it is not selected out of sight.
       speaker: speakerAfterRestore(s, owner),
-      selectedId: idOf(first),
+      selectedId: openAs(first) ?? idOf(first),
       looksRight: without(s.looksRight, back.map(idOf)),
     };
   }
@@ -189,6 +250,7 @@ export function useReviewSession(
       speaker: null,
       sort: "kind",
       looksRight: new Set(),
+      words: new Map(),
       chosen: init.selectedId !== undefined,
       selectedId:
         init.selectedId ?? stepUndecided(items, null, "forward", filter),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
 
@@ -19,6 +21,8 @@ T = TypeVar("T")
 
 _PAUSE_SEC = 0.1
 """A gap between two words from here on is a pause, which a cut may shorten."""
+
+_SAID_MARKS = "&%@#*/\\"
 
 
 def text_source_for_writer() -> WrittenSource:
@@ -118,12 +122,77 @@ def correct_word(
     new_text: str,
     source_id: str | None = None,
 ) -> None:
-    correct_transcript_word(
+    fix_transcript_word(
         _require_transcript(project, track_id, source_id),
         word_index,
         new_text,
         source=text_source_for_writer(),
     )
+
+
+def fix_transcript_word(
+    tr: Transcript,
+    word_index: int,
+    new_text: str,
+    *,
+    source: WrittenSource,
+    keep_evidence: bool = False,
+    override_deliberate: bool = False,
+) -> None:
+    """Fix one word, which becomes several where the text has several ("alot" to "a lot").
+
+    They share the word's time and all else that is known of it. Kept as one, nothing that goes
+    word by word would find them.
+    """
+    correct_transcript_word(
+        tr,
+        word_index,
+        new_text,
+        source=source,
+        keep_evidence=keep_evidence,
+        override_deliberate=override_deliberate,
+    )
+    tokens = said_tokens(new_text)
+    if len(tokens) < 2:
+        return
+    word = tr.words[word_index]
+    parts = [
+        word.model_copy(
+            update={
+                "text": token,
+                "start": start,
+                "end": end,
+                "snapped_from": None if n else word.snapped_from,
+            }
+        )
+        for n, (token, (start, end)) in enumerate(
+            zip(tokens, _word_times([word], len(tokens)), strict=True)
+        )
+    ]
+    set_words(tr, [*tr.words[:word_index], *parts, *tr.words[word_index + 1 :]])
+
+
+def _is_unsaid_mark(token: str) -> bool:
+    """Whether *token* is only punctuation that nobody says, unlike "&" or "%"."""
+    return all(char not in _SAID_MARKS and unicodedata.category(char)[0] in "PC" for char in token)
+
+
+def said_tokens(text: str) -> list[str]:
+    """The words of *text*. A mark on its own is not said, so it stays with the word beside it."""
+    tokens: list[str] = []
+    start = 0
+    said = False
+    for found in re.finditer(r"\S+", text):
+        if not has_meaningful_text(found.group()):
+            continue
+        mark = _is_unsaid_mark(found.group())
+        if tokens and (mark or not said):
+            tokens[-1] = text[start : found.end()]
+        else:
+            start = found.start()
+            tokens.append(found.group())
+        said = said or not mark
+    return tokens
 
 
 def correct_transcript_word(
@@ -180,6 +249,8 @@ def correct_transcript_phrase(
     override_deliberate: bool = False,
 ) -> None:
     _require_word_range(tr, start_word_index, end_word_index)
+    if new_text.strip() and not has_meaningful_text(new_text):
+        raise CodedValueError("correction text must not be empty", code="empty_text")
 
     old_words = tr.words[start_word_index : end_word_index + 1]
     replacement = build_phrase_replacement(
@@ -204,7 +275,7 @@ def build_phrase_replacement(
     carry_suppression: bool = False,
     override_deliberate: bool = False,
 ) -> list[TranscriptWord]:
-    tokens = new_text.split()
+    tokens = said_tokens(new_text)
     if not tokens:
         return []
 
@@ -267,6 +338,9 @@ def _word_times(old_words: Sequence[TranscriptWord], count: int) -> list[tuple[f
         shares[max(range(len(runs)), key=lambda n: (runs[n][1] - runs[n][0]) / shares[n])] += 1
     times: list[tuple[float, float]] = []
     for (start, end), share in zip(runs, shares, strict=True):
+        if end <= start:
+            times += [(start, end)] * share
+            continue
         step = max(1e-6, end - start) / share
         times += [(start + n * step, start + (n + 1) * step) for n in range(share - 1)]
         times.append((start + (share - 1) * step, end))
@@ -447,9 +521,8 @@ def apply_transcript_corrections(
 
     ``source_id`` names the take whose indices these are (see ``lane_transcript``).
 
-    Indices refer to the transcript **at batch start**. Words run first (highest
-    ``word_index`` first), then phrases (highest ``start_word_index`` first).
-    Each entry: words ``{word_index, text}``; phrases
+    Indices refer to the transcript **at batch start**. A phrase wins over a word inside it,
+    and the last of two fixes of one word counts. Each entry: words ``{word_index, text}``; phrases
     ``{start_word_index, end_word_index, text}``.
 
     ``keep_evidence`` (automated precorrect passes) keeps each word's ``alignment_score``
@@ -474,21 +547,22 @@ def apply_corrections_to_transcript(
     phrases: list[dict[str, Any]] | None = None,
     keep_evidence: bool = False,
 ) -> int:
-    count = 0
-    for item in sorted(words or [], key=lambda x: int(x["word_index"]), reverse=True):
-        correct_transcript_word(
-            tr,
-            int(item["word_index"]),
-            str(item["text"]),
-            source=source,
-            keep_evidence=keep_evidence,
-            override_deliberate=bool(item.get("override_deliberate")),
-        )
-        count += 1
-    for item in sorted(phrases or [], key=lambda x: int(x["start_word_index"]), reverse=True):
+    spans = [(int(p["start_word_index"]), int(p["end_word_index"])) for p in phrases or []]
+    single = {int(item["word_index"]): item for item in words or []}
+    ranges = [(int(item["start_word_index"]), item) for item in phrases or []]
+    ranges += [
+        (at, item)
+        for at, item in single.items()
+        if not any(first <= at <= last for first, last in spans)
+    ]
+    # From the end, as one that becomes more or fewer words moves the ones after it.
+    for start, item in sorted(ranges, key=lambda row: row[0], reverse=True):
+        if "word_index" in item:
+            _fix_listed_word(tr, item, source, keep_evidence)
+            continue
         correct_transcript_phrase(
             tr,
-            int(item["start_word_index"]),
+            start,
             int(item["end_word_index"]),
             str(item["text"]),
             source=source,
@@ -496,5 +570,17 @@ def apply_corrections_to_transcript(
             carry_suppression=bool(item.get("bleed")),
             override_deliberate=bool(item.get("override_deliberate")),
         )
-        count += 1
-    return count
+    return len(words or []) + len(phrases or [])
+
+
+def _fix_listed_word(
+    tr: Transcript, item: dict[str, Any], source: WrittenSource, keep_evidence: bool
+) -> None:
+    fix_transcript_word(
+        tr,
+        int(item["word_index"]),
+        str(item["text"]),
+        source=source,
+        keep_evidence=keep_evidence,
+        override_deliberate=bool(item.get("override_deliberate")),
+    )

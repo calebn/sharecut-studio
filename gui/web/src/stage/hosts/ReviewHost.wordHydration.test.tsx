@@ -434,7 +434,7 @@ it("retires the draft when authoritative Detail genuinely changes the target", a
 });
 
 it.each(["restored", "original"])(
-  "drops the old draft when Roll restores %s at the selected ordinal",
+  "stays on the word, without the old draft, when Roll restores %s before it",
   async (restored) => {
     const request = deferred<DocumentSnapshot>();
     wire.detail.mockReturnValueOnce(request.promise);
@@ -470,24 +470,21 @@ it.each(["restored", "original"])(
     expect(
       unsure.getAllByRole("button", { name: /original|restored/ }),
     ).toHaveLength(2);
-    expect(
-      screen.getByText(`“${restored}”`, { selector: ".sys-sugg-unsure" }),
-    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Fix text" }));
     const fresh = screen.getByRole("textbox", {
-      name: `Corrected text for “${restored}”`,
+      name: "Corrected text for “original”",
     });
-    expect(fresh).toHaveValue(restored);
+    expect(fresh).toHaveValue("original");
     await userEvent.clear(fresh);
     await userEvent.type(fresh, "fresh correction");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(wire.correct).toHaveBeenCalledExactlyOnceWith(
       path,
       "host",
-      1,
+      2,
       "fresh correction",
-      restored,
+      "original",
       null,
     );
   },

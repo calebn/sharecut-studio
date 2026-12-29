@@ -21,7 +21,7 @@ from podcast_mcp.edits.glossary_plan import (
     plan_transcript,
 )
 from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
-from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
+from podcast_mcp.edits.transcript_correct import correct_transcript_word
 from podcast_mcp.edits.transcript_reconcile import overlap_duplicate_report
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_timing import word_duration_is_anomalous
@@ -328,13 +328,9 @@ def run_cross_track_sync(
                 _sync_fix(loser_track, loser_idx, loser_word.text, source_text, winner, sim)
             )
             if not dry_run:
-                apply_transcript_corrections(
-                    project,
-                    loser_track,
-                    source="auto",
-                    words=[{"word_index": loser_idx, "text": source_text}],
-                    keep_evidence=True,
-                    source_id=tr.source_id,
+                # One word stays one: the next pairs name words by their place.
+                correct_transcript_word(
+                    tr, loser_idx, source_text, source="auto", keep_evidence=True
                 )
 
             if (idx + 1) % 50 == 0:

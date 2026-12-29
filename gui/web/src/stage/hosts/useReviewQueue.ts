@@ -26,6 +26,7 @@ import { currentDocumentSeq } from "../../document/cursor";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useDebleedJob } from "../../hooks/useDebleedJob";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
+import { confirmWord } from "../../review/confirmedWords";
 import type { BulkProgress } from "../../review/ReviewQueue";
 import {
   CHECK_ID,
@@ -607,8 +608,8 @@ export function useReviewQueue(guestShare = false) {
   };
 
   /** Marks the cuts a Fix frees and returns their ids, so Undo can hold exactly those. */
-  const releaseCuts = (wordId: string) => {
-    confirmed.current.add(wordId);
+  const releaseCuts = (wordId: string, text: string) => {
+    confirmWord(confirmed.current, wordId, text);
     const freed: string[] = [];
     for (const edit of useDawStore.getState().project?.pending_edits ?? []) {
       const unsure = edit.unsure_words ?? [];
@@ -788,7 +789,7 @@ export function useReviewQueue(guestShare = false) {
         wrote,
       );
       if (!current()) return;
-      const freed = target ? releaseCuts(primaryId) : [];
+      const freed = target ? releaseCuts(primaryId, text) : [];
       const marked = word
         ? await settleCheck(path, epoch, seen, closes, changed, complete, wrote)
         : undefined;

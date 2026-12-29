@@ -17,6 +17,7 @@ from podcast_mcp.edits.transcript_correct import (
     transcript_word_record,
     verify_words,
 )
+from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
 from podcast_mcp.engines.asr_silence import flag_words_without_acoustic_evidence
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
@@ -537,3 +538,112 @@ def test_require_word_text_unknown_track_raises() -> None:
 def test_require_word_text_malformed_range_does_not_raise(start: int, end: int) -> None:
     p = _stale_guard_project()
     require_word_text(p, "host", start, end, "anything")
+
+
+def _said(*texts: str) -> EpisodeProject:
+    p = EpisodeProject.create("tc-said", "/tmp")
+    words = [
+        TranscriptWord(text=text, start=n, end=n + 0.5, suppressed=text == "alot", confidence=0.4)
+        for n, text in enumerate(texts)
+    ]
+    p.transcripts = [Transcript(track_id="host", words=words)]
+    return p
+
+
+def test_a_word_fixed_to_several_becomes_that_many() -> None:
+    p = _said("we", "alot", "do")
+    correct_word(p, "host", 1, " a  lot ")
+    words = p.transcripts[0].words
+    assert [w.text for w in words] == ["we", "a", "lot", "do"]
+    assert [(w.start, w.end) for w in words[1:3]] == [(1.0, 1.25), (1.25, 1.5)]
+    # What was known of the word stays: it is still muted, and now sure.
+    assert [(w.suppressed, w.confidence) for w in words[1:3]] == [(True, 1.0)] * 2
+    assert plan_transcript_replacement(_unmuted(p), "a lot", "much").preview().count == 1
+
+
+def _unmuted(p: EpisodeProject) -> EpisodeProject:
+    for word in p.transcripts[0].words:
+        word.suppressed = False
+    return p
+
+
+def test_a_batch_with_a_word_that_becomes_several_keeps_to_its_numbers() -> None:
+    p = _said("alot", "off", "thing", "their", "go")
+    count = apply_transcript_corrections(
+        p,
+        "host",
+        source="person",
+        words=[
+            {"word_index": 0, "text": "a lot"},
+            {"word_index": 1, "text": "of"},
+            {"word_index": 4, "text": "goes on"},
+        ],
+        phrases=[{"start_word_index": 2, "end_word_index": 3, "text": "things there"}],
+    )
+    assert count == 4
+    assert [w.text for w in p.transcripts[0].words] == (
+        ["a", "lot", "of", "things", "there", "goes", "on"]
+    )
+
+
+def test_a_batch_with_two_fixes_of_one_word_keeps_one() -> None:
+    p = _said("one", "two", "three")
+    apply_transcript_corrections(
+        p,
+        "host",
+        source="person",
+        words=[
+            {"word_index": 0, "text": "oh no"},
+            {"word_index": 0, "text": "won it"},
+            {"word_index": 1, "text": "to be"},
+        ],
+        phrases=[{"start_word_index": 1, "end_word_index": 2, "text": "too free"}],
+    )
+    assert [w.text for w in p.transcripts[0].words] == ["won", "it", "too", "free"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "words"),
+    [
+        ("Bonjour !", ["Bonjour !"]),
+        ("Bonjour\u00a0! \u00c7a va ?", ["Bonjour\u00a0!", "\u00c7a", "va ?"]),
+        ("yes - no", ["yes -", "no"]),
+        ("\u00ab non \u00bb", ["\u00ab non \u00bb"]),
+        ("salt & pepper", ["salt", "&", "pepper"]),
+        ("\u2026", ["\u2026"]),
+    ],
+)
+def test_a_mark_on_its_own_stays_with_the_word_beside_it(typed: str, words: list[str]) -> None:
+    fixed = _said("hello", "there")
+    correct_word(fixed, "host", 0, typed)
+    assert [w.text for w in fixed.transcripts[0].words] == [*words, "there"]
+    phrase = _said("hello", "there", "you")
+    correct_phrase(phrase, "host", 0, 1, typed)
+    assert [w.text for w in phrase.transcripts[0].words] == [*words, "you"]
+
+
+def test_replace_finds_a_word_with_a_space_before_its_mark() -> None:
+    plan = plan_transcript_replacement(_said("Bonjour !"), "bonjour", "Salut")
+    assert [match.after for match in plan.preview().matches] == ["Salut !"]
+
+
+def test_a_word_with_no_length_shares_its_time_out() -> None:
+    p = _said("alot")
+    p.transcripts[0].words[0].end = p.transcripts[0].words[0].start = 3.0
+    correct_word(p, "host", 0, "a lot of")
+    assert [(w.start, w.end) for w in p.transcripts[0].words] == [(3.0, 3.0)] * 3
+
+
+def test_a_phrase_cannot_become_a_word_nobody_can_see() -> None:
+    p = _said("one", "two")
+    with pytest.raises(ValueError, match="must not be empty"):
+        correct_phrase(p, "host", 0, 1, "\u200b")
+    assert [w.text for w in p.transcripts[0].words] == ["one", "two"]
+    correct_phrase(p, "host", 0, 1, "yes \u200b sir")
+    assert [w.text for w in p.transcripts[0].words] == ["yes", "sir"]
+
+
+@pytest.mark.parametrize("said", ["caf\u00e9", "cafe\u0301"])
+@pytest.mark.parametrize("typed", ["caf\u00e9", "cafe\u0301"])
+def test_replace_finds_an_accent_however_it_is_typed(said: str, typed: str) -> None:
+    assert plan_transcript_replacement(_said(said), typed, "bar").preview().count == 1
