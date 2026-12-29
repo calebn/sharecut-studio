@@ -223,4 +223,19 @@ describe("a failed save in the phone header", () => {
       expect(box.scrolls).toBe(false);
     });
   }
+
+  for (const [width, save] of [
+    [430, { state: "saved" }],
+    [570, { state: "saved" }],
+    [430, { state: "waiting", waiting: 3 }],
+    [570, { state: "failed" }],
+    [577, { state: "failed" }],
+    [640, { state: "failed" }],
+  ] as const) {
+    it(`keeps the Project name at 120px at ${width}px while ${save.state}`, async () => {
+      const box = await render(width, 16, { save });
+      expect(box.title).toBeGreaterThanOrEqual(120);
+      expect(box.scrolls).toBe(false);
+    });
+  }
 });
