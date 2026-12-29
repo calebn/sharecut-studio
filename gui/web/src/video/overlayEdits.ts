@@ -15,10 +15,11 @@ const DONE_TOAST = {
 export const announceOverlayEdit = (
   command: OverlayCommand,
   reply: VideoEditReply,
-  /** What to tell about the sound of its file. */
-  note: string | null = null,
+  /** What the copy of its file told about the sound. The host's reply can tell more. */
+  copied: string | null = null,
 ): void => {
   const done = toastCopy(DONE_TOAST[command.kind]);
+  const note = [copied, reply.note].filter(Boolean).join(" ");
   announceVideoEdit(reply, {
     done: note ? toastCopy("overlay.withNote", done, note) : done,
     queued: toastCopy("overlay.queued"),

@@ -965,7 +965,12 @@ was split into. Its volume, fades, splits and edges are the podcaster's: an edge
 picture stays that far out. A piece that the picture no longer reaches goes.
 
 A sound that someone moved by hand is no longer in step, so it stays where they put it, also when
-the b-roll is removed or gets another file. The b-roll remembers which clips those are, and what a
+the b-roll is removed. When the b-roll gets another file, the sound of that one plays at the same place
+in the show, with the same edges and fades (`moved_sound_in_file`), and begins as far from where the
+b-roll starts in its file. The volume is set anew, as another file is as loud as it is. The message
+says "The sound of other.mov plays where the old one was moved by hand.", with ", but ends earlier,
+because it is shorter" where that is so. A file too short to play there at all follows the video again,
+and with one without sound the old sound goes; the message says either. The b-roll remembers which clips those are, and what a
 split or a cut makes of them (`sound.moved_clips`, `edits/overlay_sound_clips.py`), so another
 b-roll's sound from the same file, or someone's own copy, is never taken for it. The form then says
 "Its sound plays where it was moved by hand and no longer follows the video. Tick this to line it up

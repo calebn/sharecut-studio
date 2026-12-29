@@ -383,7 +383,6 @@ export function editDraftOf(
   return {
     ...saved,
     ...typed,
-    soundMoved: saved.soundMoved && !other,
     sourceStartText:
       typed.sourceStartText ?? (other ? CLIP_BEGINNING : saved.sourceStartText),
   };

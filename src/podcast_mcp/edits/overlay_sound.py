@@ -5,8 +5,8 @@ leaves music and effects where they are. The sound of b-roll is a clip on such a
 each edit, what happened to a b-roll is done to its sound, in the same step of History.
 
 Which clips those are tells ``edits/overlay_sound_clips.py``, what track they are on
-``edits/overlay_sound_track.py``, and ``edits/overlay_sound_levels.py`` moves that track's curve. What someone moved by hand stays where they put it, until
-``sound.moved_clips`` is taken back.
+``edits/overlay_sound_track.py``, and ``edits/overlay_sound_levels.py`` moves that track's curve.
+What someone moved by hand stays where they put it, until ``sound.moved_clips`` is taken back.
 """
 
 from __future__ import annotations
@@ -221,6 +221,30 @@ def _with_ids(project: EpisodeProject, ids: Collection[str]) -> _Clips:
     return sorted(clips, key=lambda c: c.timeline_start)
 
 
+def moved_sound_in_file(
+    clips: Sequence[Clip], was: Overlay, now: Overlay, sound: OverlaySound, file_sec: float | None
+) -> _Clips:
+    """The *clips* of *was* that someone moved, playing *sound*, which is that of another file.
+
+    They stay where they are and keep their edges and fades, as far as the file goes. The first
+    keeps its distance to where the b-roll starts in its file, if there is so much before that.
+    """
+    first = min((clip.source_start for clip in clips), default=0.0)
+    later = max(now.source_start - was.source_start, -first)
+    placed: _Clips = []
+    for clip in clips:
+        start = clip.source_start + later
+        end = start + clip.timeline_end - clip.timeline_start
+        end = end if file_sec is None else min(end, file_sec)
+        if end - start < _MIN_SEC:
+            continue
+        # What was muted or lined up by the seconds of the old file means nothing in this one.
+        changes: dict[str, object] = {"mute_regions": [], "timing": None, "bleed_restore": None}
+        changes |= {"source_id": sound.ref, "source_start": start, "source_end": end}
+        placed.append(_fitted(clip.model_copy(update={**changes, "gain_db": sound.gain_db})))
+    return placed
+
+
 def _change(
     project: EpisodeProject,
     before: OverlaySounds,
@@ -235,11 +259,17 @@ def _change(
     left = _with_ids(project, ids)
     gone = {clip.id for clip in left}
     was_moved = was is not None and was.sound is not None and was.sound.moved
-    if was is not None and was_moved and (now is None or now.ref != was.ref):
-        gone = set()  # someone placed the sound, so it doesn't go with the b-roll or its file
+    if was_moved and now is None:
+        gone = set()  # someone placed the sound, so it doesn't go with the b-roll
     if now is None or now.sound is None:
         return _Change(gone)
     here, sound = held[now.id], now.sound
+    if sound.moved and was is not None and was.ref != now.ref:
+        source = project.source_by_id(sound.ref)
+        file_sec = source.duration_sec if source is not None else None
+        placed = moved_sound_in_file(left, was, now, sound, file_sec)
+        ids = tuple(clip.id for clip in placed)
+        return _Change(gone, placed, sound.model_copy(update={"moved_clips": ids}))
     if sound.moved:
         mine = _with_ids(project, sound.moved_clips)
         back = bool(here) and all(in_step(clip, now) for clip in mine)
@@ -349,4 +379,4 @@ def _place(overlay: Overlay | None) -> tuple[float, float, float] | None:
     return None if overlay is None else (overlay.start, overlay.end, overlay.source_start)
 
 
-__all__ = ["SOUND_TRACK_LABEL", "OverlaySounds", "follow_overlay_sounds"]
+__all__ = ["SOUND_TRACK_LABEL", "OverlaySounds", "follow_overlay_sounds", "moved_sound_in_file"]

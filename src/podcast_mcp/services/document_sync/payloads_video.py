@@ -335,7 +335,8 @@ class UpdateOverlayPayload(BaseModel):
     sound: bool | None = Field(
         default=None,
         description="As in AddOverlay. false takes the sound off its track again. true also lines up a "
-        "sound that was moved by hand with the b-roll again.",
+        "sound that was moved by hand with the b-roll again. Without it, the sound of another file "
+        "plays where the old one was moved by hand.",
     )
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')

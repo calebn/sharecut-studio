@@ -557,17 +557,64 @@ def test_a_cut_that_is_restored_leaves_a_moved_sound_with_its_b_roll(
     assert _heard(show) == []
 
 
-def test_another_file_leaves_a_sound_that_someone_moved(show: Path) -> None:
-    """As removing the b-roll does."""
-    video_with(show.parent / "raw" / "other.mov", beep(2.0), codec="pcm_s16le")
+def _other_file(path: Path, overlay: str, name: str, **given: Any) -> str | None:
+    """Give the b-roll the file *name* instead, and return what that tells."""
+    given = {"overlay_id": overlay, "ref": name, "media_path": f"raw/{name}.mov", **given}
+    note = _send(path, "UpdateOverlay", **given)["note"]
+    assert note is None or isinstance(note, str)
+    return note
+
+
+def test_another_file_plays_its_sound_where_the_old_one_was_moved(show: Path) -> None:
+    video_with(show.parent / "raw" / "other.mov", beep(3.0), codec="pcm_s16le")
     overlay = _add(show, start=0.0, end=2.0)["overlay_id"]
     _nudge(show, 0.3)
-    other = {"ref": "other", "media_path": "raw/other.mov"}
-    _send(show, "UpdateOverlay", overlay_id=overlay, **other)
-    assert _heard(show) == [(0.3, 2.3, 0.0)] and _row(show) == (False, False)
+    _change_clip(show, fade_in_ms=400)
+    old = _clip(show)
+    told = "The sound of other.mov plays where the old one was moved by hand."
+    assert _other_file(show, overlay, "other", source_start=0.5) == told
+    new = _clip(show)
+    assert _heard(show) == [(0.3, 2.3, 0.5)] and _row(show) == (False, True)
+    assert (new.source_id, new.track_id, new.fade_in_ms) == ("other-sound", old.track_id, 400)
+    # It is still the sound of the b-roll, which can take it back or turn it off.
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True)
+    assert _heard(show) == [(0.0, 2.0, 0.5)] and _row(show) == (True, False)
     _undo(show)
-    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True, **other)
-    assert _heard(show) == [(0.0, 2.0, 0.0), (0.3, 2.3, 0.0)] and _row(show) == (True, False)
+    _undo(show)
+    assert _clip(show) == old
+    # Asked for in the same step, it plays along with the video.
+    assert _other_file(show, overlay, "other", sound=True) is None
+    assert _heard(show) == [(0.0, 2.0, 0.0)] and _row(show) == (True, False)
+
+
+def test_a_shorter_file_keeps_what_fits_where_the_old_sound_was_moved(show: Path) -> None:
+    raw = show.parent / "raw"
+    video_with(raw / "short.mov", beep(1.5), codec="pcm_s16le")
+    video_with(raw / "mute.mov")
+    overlay = _add(show, start=0.0, end=3.0)["overlay_id"]
+    _in_pieces(show, (1.0, 2.0, 0.0), (3.0, 4.0, 1.0), (4.5, 5.5, 2.0))
+    assert _other_file(show, overlay, "short") == (
+        "The sound of short.mov plays where the old one was moved by hand, but ends earlier, "
+        "because it is shorter."
+    )
+    assert _heard(show) == [(1.0, 2.0, 0.0), (3.0, 3.5, 1.0)] and _row(show) == (False, True)
+    assert _other_file(show, overlay, "mute") == (
+        "mute.mov has no sound, so the one that was moved by hand is gone."
+    )
+    assert _heard(show) == [] and _row(show) == (False, False)
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_a_file_too_short_for_the_moved_sound_follows_the_video_again(show: Path) -> None:
+    video_with(show.parent / "raw" / "short.mov", beep(1.2), codec="pcm_s16le")
+    overlay = _add(show, start=0.0, end=3.0)["overlay_id"]
+    # Of its sound someone kept the end, and put that somewhere else.
+    _in_pieces(show, (4.0, 5.0, 2.0))
+    assert _other_file(show, overlay, "short") == (
+        "The sound of short.mov is too short to play where the old one was moved by hand, "
+        "so it follows the video again."
+    )
+    assert _heard(show) == [(0.0, 1.2, 0.0)] and _row(show) == (True, False)
 
 
 def test_a_moved_sound_goes_when_it_is_turned_off_or_deleted(show: Path) -> None:

@@ -14,6 +14,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, get_args
 
+from podcast_mcp.edits.overlay_sound import moved_sound_in_file
 from podcast_mcp.edits.part_times import check_starts_in_the_show
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -31,6 +32,7 @@ from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.services.media.video_overlay_sound import (
     TALK_LUFS,
+    SoundToPlay,
     listened_again,
     ready_overlay_sound,
     sound_to_play,
@@ -246,8 +248,7 @@ def _set_sound(
     same_file = now is not None and now.ref == row.ref
     asked = wanted is True
     if wanted is None:
-        # Another file brings its own sound, unless someone took this one out of step.
-        wanted = held is not None and (same_file or not held.moved)
+        wanted = held is not None  # another file brings its own sound
     if not wanted:
         return _SoundSet()
     if held is not None and now is not None and same_file:
@@ -255,6 +256,7 @@ def _set_sound(
         if not row.sound.moved and (held.moved or _part(row) != _part(now)):
             row.sound = listened_again(project, ws_root, now, row, row.sound, talk_lufs)
         return _SoundSet()
+    moved = now if held is not None and held.moved and not asked else None
     video = added or project.source_by_id(row.ref)
     if video is None or added is None:
         _resolve_media(project, ws_root, row.kind, row.ref, None)
@@ -265,9 +267,33 @@ def _set_sound(
         if asked or exc.code != "invalid_audio":
             raise
         # Another file took the place of one with sound, and has none.
-        return _SoundSet(note=str(exc))
+        gone = f"{Path(video.path).name} has no sound, so the one that was moved by hand is gone."
+        return _SoundSet(note=gone if moved else str(exc))
     row.sound = made.sound
-    return _SoundSet(made.source, made.note)
+    if moved is None:
+        return _SoundSet(made.source, made.note)
+    told = _keep_moved_place(project, moved, row, made, Path(video.path).name)
+    return _SoundSet(made.source, " ".join(filter(None, [made.note, told])))
+
+
+def _keep_moved_place(
+    project: EpisodeProject, was: Overlay, row: Overlay, made: SoundToPlay, name: str
+) -> str:
+    """Leave the sound of *row*'s new file where someone moved that of *was*, and tell so."""
+    assert was.sound is not None
+    there = [clip for clip in project.clips if clip.id in was.sound.moved_clips]
+    source = made.source or project.source_by_id(made.sound.ref)
+    file_sec = source.duration_sec if source is not None else None
+    placed = moved_sound_in_file(there, was, row, made.sound, file_sec)
+    if not placed:
+        return (
+            f"The sound of {name} is too short to play where the old one was moved by hand, "
+            "so it follows the video again."
+        )
+    row.sound = made.sound.model_copy(update={"moved_clips": was.sound.moved_clips})
+    lengths = [sum(c.timeline_end - c.timeline_start for c in clips) for clips in (there, placed)]
+    shorter = ", but ends earlier, because it is shorter" if lengths[1] < lengths[0] - 1e-3 else ""
+    return f"The sound of {name} plays where the old one was moved by hand{shorter}."
 
 
 def _sort_key(ov: Overlay) -> tuple[int, float, float, str]:
@@ -521,7 +547,7 @@ def ready_sound_for(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
     overlay_id, wanted = payload.get("overlay_id"), payload.get("sound")
     now = next((o for o in project.timeline.program.overlays if o.id == overlay_id), None)
     if wanted is None:
-        wanted = now is not None and now.sound is not None and not now.sound.moved
+        wanted = now is not None and now.sound is not None
     if not wanted:
         return
     root = ws.path.parent.expanduser().resolve()
