@@ -31,9 +31,9 @@ balance:
 
 room_tone:
   # extract_room_tone_beds: cut a room-tone bed from each dialogue track that has none,
-  # from its own quiet stretch, before any step that picks a fill (gate fill, filler pads,
-  # bleed-mute fills). A recorded bed is never replaced; music, intro and outro tracks
-  # are never given one.
+  # from its own quiet stretch, before any step that picks a fill (gate fill, filler
+  # pads). A recorded bed is never replaced; music, intro and outro tracks are never
+  # given one.
   # Explicitly cleared tracks stay off until successful explicit Extract. On by default;
   # Off runs nothing and existing beds stay until History undo or removal. Not
   # the inaudible_cuts filler pad source.
@@ -58,11 +58,9 @@ gate_fill:
   # participant through one), so a track never drops to dead air. auto (default)
   # fills every track that has such holes: its recorded room-tone bed first, else
   # comfort noise matched to its own noise under its speech; never another track.
-  # A track whose noise is not a floor (within 30 dB of its speech) stays silent.
-  # Holes are read from the media, so our own mutes, cuts and pads are not holes;
-  # a bleed-gate mute has its own fill from the lane's room (docs/audio-engineering.md
-  # § Bleed mute fill). off clears every fill, bleed-mute fills included. Undo restores
-  # the previous fill. See docs/pipeline.md
+  # A track whose noise is not a floor (within 15 dB of its speech) stays silent.
+  # Holes are read from the media, so our own mutes, cuts and pads are not holes.
+  # off clears every fill. Undo restores the previous fill. See docs/pipeline.md
   # § Gate fill and docs/audio-engineering.md § Gate fill.
   mode: auto
   # Raised-cosine fade in and out inside each hole (shorter holes fade over half).
