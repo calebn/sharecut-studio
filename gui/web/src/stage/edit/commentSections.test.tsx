@@ -143,7 +143,7 @@ describe("comment sheet sections", () => {
     expect(input).toHaveValue("");
   });
 
-  it("hands its unsent reply to collectUnsent, until it is sent or the thread goes", async () => {
+  it("hands its unsent reply to collectUnsent, until it is sent", async () => {
     const user = userEvent.setup();
     const view = open();
     expect(collectUnsent()).toEqual([]);
@@ -162,7 +162,7 @@ describe("comment sheet sections", () => {
     );
     expect(collectUnsent()).toHaveLength(1);
     view.unmount();
-    expect(collectUnsent()).toEqual([]);
+    expect(collectUnsent()).toHaveLength(1);
   });
 
   it("hides the reply form from shares without reply permission", () => {

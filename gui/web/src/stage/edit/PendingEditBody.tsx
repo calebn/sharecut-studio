@@ -51,7 +51,7 @@ import {
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { hostCauseNow } from "../../state/hostReach";
-import { useUnsentText } from "../../state/unsentText";
+import { useItemDrafts } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
 import { Composer } from "../../system/Composer";
@@ -111,6 +111,9 @@ function PendingWarm({
   usePendingEditWarm(projectPath, editId, true);
   return null;
 }
+
+/** Asking again with the same words after a failure keeps the key, so a try that landed is not made twice. */
+const askAttempts = new Map<string, string>();
 
 export function PendingEditBody({
   edit,
@@ -217,11 +220,9 @@ export function PendingEditBody({
   const previousTiming = useRef({ identity: timingIdentity });
   const role = commentRole(projectPath, guestMode);
   const [author, setAuthor] = useState(() => sessionDisplayName(role));
-  const [askBody, setAskBody] = useState("");
-  useUnsentText("Your note", askBody);
+  const drafts = useItemDrafts("Your note");
+  const askBody = drafts.textOf(edit.id);
   const replyField = useRef<HTMLTextAreaElement | null>(null);
-  // Asking again with the same words after a failure keeps the key, so a try that landed is not made twice.
-  const askAttempt = useRef<{ signature: string; key: string } | null>(null);
   const focusReplyOnMount = useRef(false);
   const setReplyField = useCallback((node: HTMLTextAreaElement | null) => {
     replyField.current = node;
@@ -261,11 +262,7 @@ export function PendingEditBody({
   }, [timingIdentity, setError, setQueued]);
 
   useEffect(() => {
-    const sameIdentity = previousTiming.current.identity === timingIdentity;
     previousTiming.current = { identity: timingIdentity };
-    if (!sameIdentity) {
-      setAskBody("");
-    }
     setPreviewMode(edit.suggest_reason ? "current" : "suggested");
   }, [timingIdentity, edit.id, edit.suggest_reason]);
 
@@ -502,9 +499,7 @@ export function PendingEditBody({
     await run(async () => {
       if (thread) {
         const ok = await reply(thread, text);
-        if (ok) {
-          setAskBody("");
-        }
+        if (ok) drafts.sent(edit.id, text);
         return;
       }
       const tlStart = edit.timeline_start ?? edit.source_start;
@@ -512,11 +507,8 @@ export function PendingEditBody({
       if (tlStart == null || tlEnd == null)
         throw new Error("This edit has no timeline position.");
       const signature = JSON.stringify([projectPath, edit.id, text]);
-      const postKey =
-        askAttempt.current?.signature === signature
-          ? askAttempt.current.key
-          : newPostKey();
-      askAttempt.current = { signature, key: postKey };
+      const postKey = askAttempts.get(signature) ?? newPostKey();
+      askAttempts.set(signature, postKey);
       const sent = await createComment(projectPath, {
         postKey,
         body: text,
@@ -528,14 +520,14 @@ export function PendingEditBody({
         editDecisionId: edit.id,
         timesHeadId: timesHead(),
       });
-      askAttempt.current = null;
+      askAttempts.delete(signature);
       const token = shareTokenFromKey(projectPath);
       if (token && isKept(sent)) {
         useDawStore
           .getState()
           .announceStatus(keptLine("Comment", hostCauseNow(token)));
       }
-      setAskBody("");
+      drafts.sent(edit.id, text);
       if (replyField.current) replyField.current.focus();
       else if (mayReply) focusReplyOnMount.current = true;
     });
@@ -569,7 +561,7 @@ export function PendingEditBody({
     body: askBody,
     onBodyChange: (next: string) => {
       if (thread) typing(thread, askBody);
-      setAskBody(next);
+      drafts.setText(edit.id, next);
     },
     onSubmit: () => void postAsk(),
     state: busy || threadBusy ? ("posting" as const) : ("idle" as const),

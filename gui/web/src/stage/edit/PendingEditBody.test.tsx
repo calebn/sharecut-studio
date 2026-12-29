@@ -719,7 +719,7 @@ describe("PendingEditBody", () => {
     );
   });
 
-  it("hands the unsent Ask to collectUnsent as a note, until it is sent or the card goes", async () => {
+  it("hands the unsent Ask to collectUnsent as a note, until it is sent", async () => {
     const user = userEvent.setup();
     createComment.mockResolvedValue(
       sampleComment({ edit_decision_id: "ed1", body: "Why this cut?" }),
@@ -737,7 +737,7 @@ describe("PendingEditBody", () => {
     await user.type(field(), "one more");
     expect(collectUnsent()).toHaveLength(1);
     view.unmount();
-    expect(collectUnsent()).toEqual([]);
+    expect(collectUnsent()).toHaveLength(1);
   });
 
   it("prefills a saved real name for the Ask", async () => {

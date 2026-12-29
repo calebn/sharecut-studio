@@ -3,7 +3,7 @@ import { errorMessage } from "../utils/apiError";
  * Shared resolve / reply / action-item mutations for host project comments.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { addCommentReply, setCommentActionDone } from "../api";
 import { execute } from "../commands/execute";
 import { timesHead } from "../document/timesHead";
@@ -29,6 +29,12 @@ export async function setCommentResolved(
     );
   }
 }
+
+// These outlive the reply field, as its text does (`useItemDrafts`). A reply sent again after a failure
+// keeps its key, so a try that landed without its answer is not made twice.
+const attempts = new Map<string, string>();
+/** The show whose times each reply was typed against. */
+const readAt = new Map<string, HistoryEntryId | null>();
 
 export function useCommentActions(opts: {
   role: CommentRole;
@@ -58,14 +64,13 @@ export function useCommentActions(opts: {
   const [error, setError] = useState<string | null>(null);
   const { role, author, setAuthor } = opts;
   const guest = role === "guest";
-  // A reply sent again after a failure keeps its key, so a try that landed
-  // without its answer is not made twice.
-  const attempts = useRef(new Map<string, string>());
-
-  const readAt = useRef(new Map<string, HistoryEntryId | null>());
-  const typing = useCallback((c: TimelineComment, before: string) => {
-    if (!/\d:\d/.test(before)) readAt.current.set(c.id, timesHead());
-  }, []);
+  const typing = useCallback(
+    (c: TimelineComment, before: string) => {
+      if (!/\d:\d/.test(before))
+        readAt.set(JSON.stringify([projectPath, c.id]), timesHead());
+    },
+    [projectPath],
+  );
 
   const actor = useCallback(
     () => commitCommentActor(author, role, setAuthor),
@@ -113,16 +118,16 @@ export function useCommentActions(opts: {
       }
       const by = actor();
       const signature = JSON.stringify([projectPath, c.id, by, text]);
-      const postKey = attempts.current.get(signature) ?? newPostKey();
-      attempts.current.set(signature, postKey);
+      const postKey = attempts.get(signature) ?? newPostKey();
+      attempts.set(signature, postKey);
       return wrap(async () => {
         const sent = await addCommentReply(projectPath, c.id, {
           body: text,
           author: by,
           postKey,
-          timesHeadId: readAt.current.get(c.id) ?? null,
+          timesHeadId: readAt.get(JSON.stringify([projectPath, c.id])) ?? null,
         });
-        attempts.current.delete(signature);
+        attempts.delete(signature);
         const token = shareTokenFromKey(projectPath);
         if (token && isKept(sent)) {
           useDawStore

@@ -11,6 +11,7 @@ import { resetLiveReviewSync } from "../state/liveReviewSync";
 import { resetPublishKeyForTests } from "../state/publishKey";
 import { resetReviewPictureSync } from "../state/reviewPictureSync";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
+import { resetItemDraftsForTests } from "../state/unsentText";
 import { resetBarFocusCarryForTests } from "../system/useBarFocusRescue";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
@@ -92,6 +93,7 @@ afterEach(() => {
   // sees another's server clock offset or cached publish key.
   resetServerClock();
   resetPublishKeyForTests();
+  resetItemDraftsForTests();
   resetBarFocusCarryForTests();
   resetHostReach();
   resetLiveApprovalSync();
