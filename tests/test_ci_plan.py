@@ -1030,6 +1030,7 @@ _EXPORTER_OUTPUT_ATTRS: dict[str, tuple[str, ...]] = {
     "export_capabilities_copy": ("OUT",),
     "export_capabilities_docs": ("SCHEMA_SITE", "DOCS_PAGE"),
     "export_docs_site_contract": ("SHARE_PAGE", "REMOTE_PAGE", "GUEST_OPENAPI"),
+    "export_entitlement_lease_vectors": ("OUT",),
     "export_document_command_schema": ("SCHEMA_PATH", "DOCS_SITE_SCHEMA", "DOCS_PAGE"),
     "export_guest_inbox_fixtures": ("OUT",),
     "export_limit_contracts": ("OUT",),

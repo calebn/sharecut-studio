@@ -169,6 +169,7 @@ generated-check:
 	uv run python scripts/export_actor_policy.py --check
 	uv run python scripts/export_persistent_stores.py --check
 	uv run python scripts/export_api_types.py --check
+	uv run python scripts/export_entitlement_lease_vectors.py --check
 
 # Docs-sync gate for this branch (the same check CI runs on the PR diff). Judges commits,
 # not uncommitted worktree edits; commit first, then run this before opening a PR.
