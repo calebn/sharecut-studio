@@ -416,7 +416,9 @@ def add_to_restore(
             for anchor in _amended(inverse.anchors, old.anchors, new.anchors, _anchor_key)
         ]
         for anchor in anchors:
-            if anchor.comment is None and anchor.social_clip is None:
+            # A session leaves no hole in its list, and a comment on no audio stays at the seam.
+            taken = anchor.comment is not None or anchor.social_clip is not None
+            if not taken or anchor.post_start is not None:
                 continue
             if (place := places.get((anchor.kind, anchor.id or ""))) is not None:
                 gone[anchor.kind].append(place)

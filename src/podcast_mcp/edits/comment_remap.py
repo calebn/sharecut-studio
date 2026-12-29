@@ -38,6 +38,7 @@ def remap_comments_for_cut(
     cut_start: float,
     cut_end: float,
 ) -> list[TimelineComment]:
+    """Move comments with a cut. One whose whole place went, silence too, stays at the seam."""
     out: list[TimelineComment] = []
     for c in comments:
         mentions = (
@@ -49,18 +50,17 @@ def remap_comments_for_cut(
         )
         remapped = remap_interval_for_cut(c.timeline_start, c.timeline_end, cut_start, cut_end)
         if remapped is None:
-            if c.source_anchors or c.audio_removed:
-                out.append(
-                    c.model_copy(
-                        update={
-                            "timeline_start": max(0.0, cut_start),
-                            "timeline_end": None,
-                            "timeline_spans": [],
-                            "audio_removed": True,
-                            "time_mentions": mentions,
-                        }
-                    )
+            out.append(
+                c.model_copy(
+                    update={
+                        "timeline_start": max(0.0, cut_start),
+                        "timeline_end": None,
+                        "timeline_spans": [],
+                        "audio_removed": True,
+                        "time_mentions": mentions,
+                    }
                 )
+            )
             continue
         out.append(
             c.model_copy(

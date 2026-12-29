@@ -303,7 +303,8 @@ class AnchorBefore(BaseModel):
     The field named like its ``kind``, which a ``session`` has none of, holds the pre-cut object
     (times relative to the cut) so a dropped anchor can return. A chapter the collapse dropped
     outside the cut also keeps ``track_id`` and ``source``, the dialogue audio it sat on, so it
-    returns with that audio.
+    returns with that audio. A comment that sat on no audio stays at the seam, and its pre-cut
+    object says where it was.
     """
 
     kind: Literal["comment", "chapter", "session", "social_clip", "shot", "overlay"]
