@@ -235,8 +235,8 @@ def _changed(path: Path, overlay: str, how: str) -> None:
         (0.0, "nudged", [(0.2, 2.2, 0.0)]),
         (0.5, "off", []),
         (0.5, "track", []),
-        # Someone put it across the cut, so it stays whole there.
-        (0.5, "nudged", [(0.7, 1.2, 0.0), (1.2, 2.7, 1.5)]),
+        # Someone put its first piece across the cut, so that stays whole there.
+        (0.5, "nudged", [(0.7, 1.2, 0.0), (2.2, 3.7, 1.5)]),
         (0.5, "lined up", [(0.0, 3.0, 0.0)]),
     ],
 )
