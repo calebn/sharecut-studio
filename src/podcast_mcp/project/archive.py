@@ -1,4 +1,5 @@
-"""A self-contained copy of a saved project: ``episode.sharecut`` and the blobs it names.
+"""A self-contained copy of a saved project: ``episode.sharecut``, the blobs it names, and
+what a person did that is kept beside it.
 
 Since 2.30 the project file holds only references to its words, so the file alone does not
 open. This zip does: unzip it into an empty folder and open the ``episode.sharecut`` in it.
@@ -7,7 +8,9 @@ History is not included, matching what the raw file download held.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import tempfile
 from pathlib import Path
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
@@ -16,6 +19,29 @@ from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
 from podcast_mcp.project.transcript_objects import referenced_objects
 from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_chunks
+
+_KEPT_BESIDE_IT = (
+    "transcript_context.yaml",
+    "show_glossary.yaml",
+    "artifacts/deliver/grounded_copy.json",
+    "artifacts/transcript_refine_status.json",
+)
+"""The word list, the written show notes, and the transcript check that is done."""
+
+
+def _beside_it(folder: Path, scratch: Path) -> list[ZipMember]:
+    """Those files as they are now, copied to *scratch*: the commit lock doesn't cover them.
+
+    One that is a link, or can't be read, is left out rather than failing the download.
+    """
+    members = []
+    for number, name in enumerate(_KEPT_BESIDE_IT):
+        copy = scratch / str(number)
+        with contextlib.suppress(OSError):
+            if not (folder / name).is_symlink():
+                copy.write_bytes((folder / name).read_bytes())
+                members.append(ZipMember.of(name, copy))
+    return members
 
 
 def project_archive(project_file: Path) -> tuple[bytes, float]:
@@ -34,5 +60,7 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
         for sha256 in sorted(referenced_objects(json.loads(project_file.read_bytes()))):
             store.get(sha256)
             members.append(ZipMember.of(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256)))
-        data = b"".join(stored_zip_chunks(members))
+        with tempfile.TemporaryDirectory() as scratch:
+            members += _beside_it(project_file.parent, Path(scratch))
+            data = b"".join(stored_zip_chunks(members))
     return data, saved.mtime_ns / 1_000_000_000
