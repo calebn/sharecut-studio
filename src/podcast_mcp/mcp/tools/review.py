@@ -506,6 +506,10 @@ def deliver_record_invite_tool(
     exposing private signing keys, persisting secrets, or sending keys to any relay.
     Refuses delegated assistants requesting ``role="producer"`` (host-only) and returns
     ``host_browser_keys_unavailable`` with no QR when no active hosting browser is open.
+    ``lan_host`` launches an HTTPS LAN listener under the delegated-sharing policy. The
+    host's approval of a held call only opens the listener, so call again for the invite;
+    the stdio server refuses that call while Studio serves this episode on a network
+    address.
     """
     from podcast_mcp.services.collaboration import (
         RecordInviteDeliveryRequest,

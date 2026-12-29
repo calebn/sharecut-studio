@@ -762,8 +762,8 @@ rules its MCP tools follow:
 - These commands wait for the host, as their MCP tools do: `align done` and `waive`;
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
   `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
-  with `--apply`; `edit debleed` and `set-debleed`; and `gui --host` or `review deliver
-  --lan-host` off loopback without an active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
+  with `--apply`; `edit debleed` and `set-debleed`; and `gui --host`, `review deliver
+  --lan-host` or `review deliver-record --lan-host` off loopback without an active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
   A vocabulary or glossary call, or
   `gate-track` or `attribute --apply`, that would change nothing is answered at once. `context set` waits only for terms and guest names: one that would also change
   another setting is refused whole. Put all the terms in one `context set`, because approving one
@@ -785,8 +785,8 @@ At either setting an assistant still asks before anything Undo cannot reverse
 ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)):
 
 - These wait for the host: `align done` and `waive`, `transcript refine-done`, `refine-waive`,
-  `context set`, `glossary add` and `remove`, `speaker set-speaker-count`, and `gui --host` or
-  `review deliver --lan-host` with a network address (unless a scoped host approval is active).
+  `context set`, `glossary add` and `remove`, `speaker set-speaker-count`, and `gui --host`,
+  `review deliver --lan-host` or `review deliver-record --lan-host` with a network address (unless a scoped host approval is active).
 - These are refused: `feed write`, `review set-active` and `review approval clear` (their MCP
   tools ask the host instead); replacing a file (and export formats with `extra_args`); `review
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,

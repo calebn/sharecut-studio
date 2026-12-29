@@ -1435,7 +1435,8 @@ HTTPS LAN launch still obeys the `OpenNetworkViewer` approval rule), `deliver_re
 (verified HTTPS keyed `#e2ee=...` recording-room guest invite + QR code obtained ephemerally from
 the active hosting browser while reusing an existing active room; delegated assistants are refused
 `role="producer"` with `producer_invite_host_only`, and when no hosting browser is open delivery
-returns `host_browser_keys_unavailable` with no QR), `create_record_room_tool`,
+returns `host_browser_keys_unavailable` with no QR; its `lan_host` obeys the same
+rule), `create_record_room_tool`,
 `revoke_record_room_tool`, `set_review_share_paused_tool` (pause and resume), `record_start_tool`,
 `record_resume_tool`, `record_room_tone_tool`, `record_pause_tool`, `record_stop_tool`,
 `record_marker_tool` and `record_pre_roll_tool`. A link reaches people outside the project, and
