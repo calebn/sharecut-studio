@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import random
 import subprocess
 import wave
+from collections.abc import Callable
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -209,27 +212,64 @@ def test_the_preview_and_the_review_link_show_what_the_export_shows(tmp_path: Pa
     assert review == [(lo, lead, *also) for lo, lead, also in rows]
 
 
-@pytest.mark.parametrize("picked", ["a", "c", "a c", "c a b", "a b c d", "b"])
+def _live(project: EpisodeProject) -> Callable[[list[str], float], tuple[str, ...]]:
+    """What a live switch to some cameras shows, as the window works it out (shownPicture.ts).
+
+    It has the cameras of the switch, where each has a picture, and the stand-ins.
+    """
+    spans = {row.camera_id: row.spans for row in camera_timelines(project)}
+    stand_ins = stand_in_rows(project)
+
+    def shown(picked: list[str], at: float) -> tuple[str, ...]:
+        there = tuple(c for c in picked if any(lo <= at < hi for lo, hi, *_ in spans[c]))
+        return there or tuple(c for lo, hi, c in stand_ins if lo <= at < hi and c is not None)
+
+    return shown
+
+
+@pytest.mark.parametrize("auto", [False, True])
+@pytest.mark.parametrize("seed", range(12))
 def test_what_a_live_switch_shows_is_what_its_shot_shows_once_it_is_saved(
-    tmp_path: Path, picked: str
+    tmp_path: Path, seed: int, auto: bool
 ) -> None:
-    """The window has the cameras of the switch, where each has a picture, and the stand-ins."""
-    cam, *also = picked.split()
-    files = {**_FILES, "d": [(0.0, 3.5, _BLUE)]}
-    after = Shot(id="s2", start=5.0, end=_LENGTH, cam="b")
-    ws = _episode(tmp_path / "ep", files, [Shot(id="s1", start=0.0, end=5.0, cam="d"), after])
-    spans = {row.camera_id: row.spans for row in camera_timelines(ws.project)}
-    stand_ins = stand_in_rows(ws.project)
-
-    def live(at: float) -> tuple[str | None, ...]:
-        shown = tuple(c for c in (cam, *also) if any(lo <= at < hi for lo, hi, *_ in spans[c]))
-        return shown or next((c,) for lo, hi, c in stand_ins if lo <= at < hi)
-
-    saved = Shot(id="s3", start=0.0, end=5.0, cam=cam, also=also)
-    ws.project.timeline.program.shots = [saved, after]
-    for lo, hi, lead, beside in picture_rows(ws.project):
-        if lo < 5.0:
-            assert live((lo + min(hi, 5.0)) / 2) == (lead, *beside)
+    """Also where some of its cameras, or all of them, have no picture, and over other shots."""
+    rng = random.Random(seed)
+    files: Files = {}
+    for camera in "abcd":
+        at, files[camera] = rng.choice([0.0, rng.uniform(0.0, 2.0)]), []
+        while at < 5.0:
+            end = min(_LENGTH, at + rng.uniform(0.5, 4.0))
+            files[camera].append((round(at, 3), round(end, 3), _RED))
+            at = end + rng.choice([rng.uniform(0.1, 0.4), rng.uniform(0.6, 2.5)])
+    cuts = [0.0, *sorted(rng.uniform(0.5, 5.5) for _ in range(3)), _LENGTH]
+    shots = [
+        Shot(id=f"s{n}", start=start, end=end, cam=rng.choice("abcd"))
+        for n, (start, end) in enumerate(pairwise(cuts))
+    ]
+    saved = 0
+    for take in range(6):
+        ws = _episode(tmp_path / str(take), files, [shot.model_copy() for shot in shots])
+        project = ws.project
+        project.timeline.program.director.enabled = auto
+        project.timeline.cameras[rng.randrange(4)].wide = rng.random() < 0.5
+        live = _live(project)
+        picked = rng.sample("abcd", rng.randint(1, 3))
+        start = rng.uniform(0.0, 4.5)
+        end = rng.uniform(start + 0.5, _LENGTH)
+        if not any(lo < end and hi > start for c in picked for lo, hi, _ in files[c]):
+            continue
+        apply_pin_shot(project, picked[0], start, end, picked[1:])
+        saved += 1
+        for lo, hi, lead, beside in picture_rows(project):
+            if (inside := min(hi, end) - max(lo, start)) > 1e-3:
+                at = max(lo, start) + inside / 2
+                assert live(picked, at) == ((lead, *beside) if lead else ()), (picked, at)
+        for piece in _slices(ProjectWorkspace.open(save_project(project))):
+            at = (piece.chunk.start_sec + piece.chunk.end_sec) / 2
+            if start < at < end and piece.source_mode != "black":
+                exported = tuple(name[0] for name in _files_of(piece).split())
+                assert exported == live(picked, at), (picked, at)
+    assert saved
 
 
 def test_a_show_whose_cameras_are_never_away_needs_no_stand_in(tmp_path: Path) -> None:
@@ -332,9 +372,7 @@ def test_a_hand_off_has_the_unsynced_camera_of_a_grid_wherever_it_stands(
     assert _handed(ws) == [[("a0", 0.0, _LENGTH, 0.0)]]
 
 
-def test_a_grid_can_be_chosen_over_a_stretch_where_one_of_its_cameras_is_away(
-    tmp_path: Path,
-) -> None:
+def test_cameras_can_be_chosen_wherever_one_of_them_has_a_picture(tmp_path: Path) -> None:
     files: Files = {
         "a": [(0.0, 3.0, _RED), (5.0, _LENGTH, _RED)],
         "c": [(0.0, 2.0, _BLUE), (4.0, _LENGTH, _BLUE)],
@@ -350,16 +388,30 @@ def test_a_grid_can_be_chosen_over_a_stretch_where_one_of_its_cameras_is_away(
         assert pin.value.code == "camera_has_no_media_here"
         return str(pin.value)
 
-    assert "e has no media between 0s and 4s." in refused("d", ["e"], 0.0, 4.0)
-    assert "e has no media between 0s and 4s." in refused("e", ["d"], 0.0, 4.0)
-    assert "a and c have no media from 3s to 4s." in refused("a", ["c"], 0.0, _LENGTH)
-    assert "c has no media from 2s to 4s." in refused("c", [], 0.0, _LENGTH)
+    assert "e has no media from 0s to 4s." in refused("e", [], 0.0, 4.0)
+    assert "a and c have no media from 3s to 4s." in refused("a", ["c"], 3.0, 4.0)
 
-    assert apply_set_shot_angle(project, "s1", "c", ["d"]).changed
-    assert apply_pin_shot(project, "d", 1.0, _LENGTH, ["a", "c"]).changed
+    assert apply_set_shot_angle(project, "s1", "c", []).changed
+    assert [row[2] for row in picture_rows(project)] == ["c", "a", "d", "c"]
+    # A camera that is away for all of it stays in the grid, and shows once it has a picture.
+    assert apply_pin_shot(project, "e", 1.0, 4.0, ["a", "c"]).changed
     assert [(shot.start, shot.cam, shot.also) for shot in project.timeline.program.shots] == [
-        (0.0, "c", ["d"]),
-        (1.0, "d", ["a", "c"]),
+        (0.0, "c", []),
+        (1.0, "e", ["a", "c"]),
+        (4.0, "c", []),
+    ]
+    rows = [(start, lead, also) for start, _, lead, also in picture_rows(project)]
+    assert rows == [
+        (0.0, "c", ()),
+        (1.0, "a", ("c",)),
+        (2.0, "a", ()),
+        (3.0, "d", ()),
+        (4.0, "c", ()),
+    ]
+    camera = next(camera for camera in project.timeline.cameras if camera.id == "e")
+    camera.media[0].sync[0].offset_sec = -1.5
+    assert (1.5, "e", ("a", "c")) in [
+        (at, lead, also) for at, _, lead, also in picture_rows(project)
     ]
 
 

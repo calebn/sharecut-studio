@@ -740,9 +740,16 @@ class CameraFrameMixin:
         return Picture("no_camera", None, None)
 
     def _angle_order(self, current: Shot | None, shots: Sequence[Shot], t: float) -> list[str]:
+        """The cameras to look for a picture in at *t*, the first one first.
+
+        A shot that someone chose doesn't go by the shots after it: a live switch replaces those
+        as it goes on, and shows the same before it is saved.
+        """
         cameras = self._project.timeline.cameras
         left = {c.id for c in cameras}
-        coming = islice(shots, bisect_right(shots, t + _EDGE, key=lambda s: s.start), None)
+        chosen = current is not None and current.source == "pinned"
+        after = len(shots) if chosen else bisect_right(shots, t + _EDGE, key=lambda s: s.start)
+        coming = islice(shots, after, None)
         order: list[str] = []
         for cam in chain(
             () if current is None else (current.cam,),
@@ -780,16 +787,15 @@ class CameraFrameMixin:
         return out
 
     def stand_in_spans(self, start: float, end: float) -> list[PictureSpan]:
-        """Where some synced camera has no picture: what a shot shows there that has none itself."""
-        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
+        """Where some synced camera has no picture: what a pinned shot without one shows there."""
         cameras = [
             cam for cam in self._project.timeline.cameras if camera_syncs(self._project, cam)
         ]
         out: list[PictureSpan] = []
-        for lo, hi in pairwise(self._picture_edges(shots, start, end)):
+        for lo, hi in pairwise(self._picture_edges((), start, end)):
             mid = (lo + hi) / 2.0
             if any(isinstance(self.camera_frame_at(cam, mid), Hole) for cam in cameras):
-                _add_picture(out, lo, hi, self._picture_at(mid, shots, None))
+                _add_picture(out, lo, hi, self._picture_at(mid, (), None))
         return out
 
     def no_camera_spans(self, start: float, end: float) -> list[tuple[float, float]]:

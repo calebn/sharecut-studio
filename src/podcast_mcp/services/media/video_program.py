@@ -28,7 +28,7 @@ from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Camera, Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
-from podcast_mcp.project.history.program_times import Span, pin_spans, time_put_in
+from podcast_mcp.project.history.program_times import Span, pin_spans
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media._video_new_person import NAME_NEEDED, refuse_long_name
@@ -388,16 +388,12 @@ def _splice_shot(
 
 
 def _check_cameras(
-    project: EpisodeProject,
-    camera_ids: Sequence[str],
-    start: float,
-    end: float,
-    put_in: Sequence[Span] = (),
+    project: EpisodeProject, camera_ids: Sequence[str], spans: Sequence[Span]
 ) -> None:
-    """Refuse cameras that leave a part of *start* to *end* without a picture.
+    """Refuse cameras of which none has a picture anywhere in *spans*.
 
-    The time that was *put_in* may have none. A grid closes up while one of its cameras is away, so
-    each camera needs a picture somewhere, and one of them at every moment.
+    One is enough: a grid closes up while a camera is away, and another angle stands in while none
+    of them has a picture, in the live picture as in the saved shot.
     """
     cameras = {c.id: c for c in project.timeline.cameras}
     names = {c.id: camera_name(c, project.timeline.cameras) for c in project.timeline.cameras}
@@ -406,37 +402,26 @@ def _check_cameras(
             raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
         if not camera_syncs(project, cameras[camera_id]):
             raise _refuse(f"{names[camera_id]} is unsynced.", code="camera_unsynced")
+    if _have_picture(project, camera_ids, spans):
+        return
+    who = listed(names[camera_id] for camera_id in camera_ids)
+    parts = " and ".join(f"{lo:g}s to {hi:g}s" for lo, hi in joined(spans))
+    raise _refuse(
+        f"{who} {'have' if len(set(camera_ids)) > 1 else 'has'} no media from {parts}.",
+        code="camera_has_no_media_here",
+    )
+
+
+def _have_picture(
+    project: EpisodeProject, camera_ids: Sequence[str], spans: Sequence[Span]
+) -> bool:
     timeline = SessionTimeline(project, frozen=True)
-    fine = [(max(lo, start), min(hi, end)) for lo, hi in put_in if lo < end and hi > start]
-    if _parts_without(fine, start, end):
-        for camera_id in camera_ids:
-            covered = [
-                (max(sp.timeline_start, start), min(sp.timeline_end, end))
-                for sp in timeline.camera_spans(cameras[camera_id], start, end)
-                if isinstance(sp, CameraSpan)
-                and sp.timeline_end > start
-                and sp.timeline_start < end
-            ]
-            if not covered:
-                raise _refuse(
-                    f"{names[camera_id]} has no media between {start:g}s and {end:g}s.",
-                    code="camera_has_no_media_here",
-                )
-            fine.extend(covered)
-    if holes := _parts_without(fine, start, end):
-        who = listed(names[camera_id] for camera_id in camera_ids)
-        parts = " and ".join(f"{lo:g}s to {hi:g}s" for lo, hi in holes)
-        raise _refuse(
-            f"{who} {'have' if len(set(camera_ids)) > 1 else 'has'} no media from {parts}.",
-            code="camera_has_no_media_here",
-        )
-
-
-def _parts_without(spans: Sequence[Span], start: float, end: float) -> list[Span]:
-    """The parts of *start* to *end* that none of the *spans* in it covers."""
-    fine = joined(spans)
-    edges = zip([start, *(hi for _, hi in fine)], [*(lo for lo, _ in fine), end], strict=True)
-    return [(lo, hi) for lo, hi in edges if hi > lo + _EPS]
+    return any(
+        isinstance(shown, CameraSpan) and shown.timeline_end - shown.timeline_start > _EPS
+        for camera_id in camera_ids
+        for lo, hi in spans
+        for shown in timeline.camera_spans(camera_id, lo, hi)
+    )
 
 
 def _layout_reason(also: Sequence[str]) -> str:
@@ -458,12 +443,11 @@ def apply_pin_shot(
     end: float | None,
     also: Sequence[str],
     *,
-    put_in: Sequence[Span] = (),
+    beside: Sequence[Span] = (),
 ) -> ProgramEditOutcome:
     """Show a camera from *start* to *end*, or to the next cut.
 
-    It needs a picture all the way, but for the time that someone *put_in* since the times were
-    read: a pin that was there reaches across that too.
+    *beside* are the other parts of the same live switch, where an edit took it apart.
     """
     _require_video(project)
     program = project.timeline.program
@@ -473,7 +457,7 @@ def apply_pin_shot(
     hi = round(min(_next_cut(program.shots, lo, duration) if end is None else end, duration), 6)
     if hi - lo <= _EPS:
         raise _refuse("The pin lies outside the episode.")
-    _check_cameras(project, [cam, *also], lo, hi, put_in)
+    _check_cameras(project, [cam, *also], [(lo, hi), *beside])
     twin = next(
         (
             s
@@ -514,11 +498,9 @@ def _absorb_slivers(
         walled = not 0 <= far < len(shots) or shots[far].id in held
         if sliver.id in held or sliver.end - sliver.start >= floor - _EPS or not walled:
             continue
-        lo, hi = min(sliver.start, shots[at].start), max(sliver.end, shots[at].end)
-        try:
-            _check_cameras(project, cams, lo, hi)
-        except CodedValueError:
+        if not _have_picture(project, cams, [(sliver.start, sliver.end)]):
             continue
+        lo, hi = min(sliver.start, shots[at].start), max(sliver.end, shots[at].end)
         shots[at].start, shots[at].end = lo, hi
         del shots[near]
         at -= max(-step, 0)
@@ -562,7 +544,7 @@ def apply_set_shot_angle(
     program = project.timeline.program
     before = program.model_dump_json()
     (shot,) = _pick_shots(project, [shot_id])
-    _check_cameras(project, [cam, *also], shot.start, shot.end)
+    _check_cameras(project, [cam, *also], [(shot.start, shot.end)])
     if shot.cam != cam:
         shot.framing = None  # it frames the other camera's picture
     if (shot.cam, shot.also, shot.source) != (cam, list(also), "pinned"):
@@ -627,9 +609,10 @@ def apply_pin_edit(
 ) -> ProgramEditOutcome:
     if edit == "pin_shot":
         cam, also = payload["cam"], payload.get("also", [])
-        spans, put_in = pin_spans(project, payload), time_put_in(project, payload)
+        spans = pin_spans(project, payload)
+        parts = [(start, end) for start, end in spans if end is not None]
         pinned = [
-            apply_pin_shot(project, cam, start, end, also, put_in=put_in) for start, end in spans
+            apply_pin_shot(project, cam, start, end, also, beside=parts) for start, end in spans
         ]
         return replace(pinned[-1], changed=any(outcome.changed for outcome in pinned))
     if edit == "unpin_shots":

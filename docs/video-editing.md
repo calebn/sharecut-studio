@@ -261,9 +261,12 @@ longer, the grid closes up to the others: 3-up becomes 2-up, 2-up becomes one fu
 that camera's own crop, and it opens again when the picture is back. It makes no difference which
 camera is away, the first one included. A guest who drops out for some seconds is normal in a
 remote recording, and an empty tile would look like a mistake in the show. When none of them has a
-picture, the grid shows another angle as a single camera does. The saved shot stays a grid. So
-a grid can be pinned over a stretch where one of its cameras is away for a while: each camera needs
-a picture somewhere in it, and one of them at every moment, as a single camera does.
+picture, the grid shows another angle as a single camera does. In a pinned shot that is the wide, then
+the first camera with a picture, whatever shot comes next: a live switch replaces the shots after it
+as it goes on, and its saved shot shows what the live picture showed. The saved shot stays a grid, and
+keeps a camera that is away for all of it, which shows if a later edit brings its picture. So cameras
+can be pinned over a stretch where they are away for a while, live or paused: one of them needs a
+picture at some moment of it. For a live switch that an edit took apart, that is all its parts together.
 `SessionTimeline.picture_spans` decides it, and the monitor, the phone, the thumbnails of the shots, a review link, exports, clips, hand-off files and the render plan all read it from there.
 
 ### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
@@ -1180,8 +1183,8 @@ the GUI has schema-true payload types for its commands, and the Video studio Pro
 (`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
 in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
 sync row for the track it follows, the same test `PinShot` and the director apply; the server refuses a pin
-over a range without media separately, as `camera_has_no_media_here` (of a grid: when one of its
-cameras has none anywhere in the range, or all of them are away for a part of it). It rides in SHELL and FULL for the host,
+separately, as `camera_has_no_media_here`, when none of its cameras has a picture anywhere in the
+range. It rides in SHELL and FULL for the host,
 in a `PROGRAM` patch for every video command, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.
 The pure switch and view-model modules read the generated server types, and the
@@ -1303,10 +1306,9 @@ that starts while an own ripple trim is already queued sends no `times_head_id` 
 since, with the code that moves the overlays and shots that are there (`moved_program` in
 `edits/program_remap.py`, used by `project/history/program_times.py`), so a late overlay or pin lands where
 one that was there all along is. A drag of a clip or a cut that leaves silence moves neither. A pin
-that a move took apart becomes two; the reply names the one it ended in. It may lie across time that
-was put in since, as a pin that was there can. Anywhere else its camera needs a picture, like for a pin
-made now. What lies past the end of a show that was cut shorter is left out. Every step keeps what it
-moved (`project/history/moves.py`), so Undo, Redo and going back to an earlier point count too. A cut that
+that a move took apart becomes two; the reply names the one it ended in. What lies past
+the end of a show that was cut shorter is left out. Every step keeps what it moved (`project/history/moves.py`), so Undo,
+Redo and going back to an earlier point count too. A cut that
 its Restore or an Undo put back counts as never made, also with other edits between the two
 (`project/history/put_back.py`), so what was watched there before the cut stays pinned. It then
 also covers a camera chosen there after the cut, as it does anywhere else that was watched. The
