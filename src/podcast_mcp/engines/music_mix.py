@@ -23,19 +23,17 @@ import numpy as np
 
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
-    DEFAULT_ATTACK_SEC,
-    DEFAULT_HOLD_SEC,
-    DEFAULT_MIN_GAP_SEC,
-    DEFAULT_RELEASE_SEC,
     GENERATED_PREFIX,
     MIX_DUCK_BASE_PREFIX,
     MIX_DUCK_GENERATED_PREFIX,
     DuckingParams,
     EnvPoint,
+    a_voice_is_muted,
     dialogue_activity,
     parse_lowered,
     plan_envelope,
     unread_ranges,
+    without_lone_dips,
 )
 from podcast_mcp.engines.envelope_fades import merge_fades
 from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, is_pristine
@@ -351,6 +349,7 @@ def compose_music_envelope(
     speech_spans: Sequence[tuple[float, float]],
     duck_db: float,
     has_dialogue: bool,
+    keep_lost: bool = False,
 ) -> tuple[list[EnvPoint], int, int, bool]:
     """Merge whole-stem fades and (when no explicit ``ApplyDucking`` exists) automatic ducking.
 
@@ -363,22 +362,19 @@ def compose_music_envelope(
     merged = merge_fades(restored, dur, fade_in, fade_out)
     points = merged.points
     auto_duck_applied = False
+    params = DuckingParams(depth_db=duck_db)
     if has_dialogue and speech_spans and duck_db < 0.0 and dur > 0.0:
-        params = DuckingParams(
-            depth_db=duck_db,
-            attack_sec=DEFAULT_ATTACK_SEC,
-            hold_sec=DEFAULT_HOLD_SEC,
-            release_sec=DEFAULT_RELEASE_SEC,
-            min_gap_sec=DEFAULT_MIN_GAP_SEC,
-        )
         try:
-            plan = plan_envelope(speech_spans, points, params, dur, max_points=ENVELOPE_POINTS_MAX)
+            plan = plan_envelope(
+                speech_spans, points, params, dur, ENVELOPE_POINTS_MAX, keep_lost=keep_lost
+            )
         except CodedValueError:
             log.warning("Automatic music ducking skipped: envelope point cap exceeded")
         else:
-            if plan.regions:
-                points = _tag_mix_duck(plan.points)
-                auto_duck_applied = True
+            points = _tag_mix_duck(plan.points)
+            auto_duck_applied = bool(plan.regions)
+    elif duck_db == 0.0 or not keep_lost:
+        points = without_lone_dips(points)
     return points, merged.replaced_under_duck, merged.replaced_legacy, auto_duck_applied
 
 
@@ -488,6 +484,7 @@ def prepare_music_tracks(
             speech_spans=activity.spans,
             duck_db=duck_db,
             has_dialogue=dialogue.lufs is not None,
+            keep_lost=a_voice_is_muted(project),
         )
         duck_stale += replaced_under
         legacy_replaced += replaced_legacy
