@@ -60,7 +60,7 @@ Run on 2026-12-29. Results are in [r2.md](r2.md), [b2.md](b2.md) and
 [worker.md](worker.md). To repeat them:
 
 ```bash
-pip install boto3 websocket-client
+pip install boto3 "websockets>=15"
 python3 docs/cloud-accounts/live_storage_check.py r2
 python3 docs/cloud-accounts/live_storage_check.py b2
 python3 docs/cloud-accounts/live_temp_credentials_check.py
