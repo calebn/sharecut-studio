@@ -14,6 +14,7 @@ import { ApiError, errorMessage } from "../utils/apiError";
 export function useProjectMutation<ErrorOwner extends string | number = never>(
   scope?: string,
   activeErrorOwner?: ErrorOwner,
+  saysAfterClose = false,
 ): {
   busy: boolean;
   error: string | null;
@@ -35,7 +36,10 @@ export function useProjectMutation<ErrorOwner extends string | number = never>(
   const shownScope = useRef(scope);
   useEffect(() => {
     shownScope.current = scope;
-  }, [scope]);
+    return () => {
+      if (saysAfterClose) shownScope.current = undefined;
+    };
+  }, [scope, saysAfterClose]);
 
   const setError = useCallback(
     (message: string | null, owner?: ErrorOwner) => {
@@ -99,3 +103,7 @@ export function useProjectMutation<ErrorOwner extends string | number = never>(
     projectPath,
   };
 }
+
+/** `useProjectMutation` for one picked item. An error that comes once nothing is picked is announced too. */
+export const useItemMutation = (item: string | undefined) =>
+  useProjectMutation(item, undefined, true);

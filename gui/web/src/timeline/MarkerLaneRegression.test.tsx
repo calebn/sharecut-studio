@@ -613,6 +613,20 @@ describe("marker lane regression contracts", () => {
     );
   });
 
+  it("says so when a clip idea could not be moved", async () => {
+    vi.mocked(api.updateSocialClip).mockRejectedValueOnce(
+      new ApiError("That clip is gone.", "social_clip_not_found", 404),
+    );
+    render(<MarkerLaneWithStatus />);
+    const button = screen.getByRole("button", { name: /Clip idea Moment/ });
+    button.focus();
+    fireEvent.keyDown(button, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyUp(button, { key: "ArrowRight" });
+    expect(
+      await screen.findByText(/Move social clip.*That clip is gone\./),
+    ).toBeInTheDocument();
+  });
+
   it("says nothing when the person's own earlier move is what moved it", async () => {
     const saving = deferred<void>();
     const onMoveSocial = vi.fn().mockReturnValue(saving.promise);

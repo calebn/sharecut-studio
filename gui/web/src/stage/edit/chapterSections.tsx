@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { updateChapter } from "../../api";
 import { chapterListSettled } from "../../commands/chapters";
 import { runPointerCommand } from "../../commands/pointer";
-import { useProjectMutation } from "../../hooks/useProjectMutation";
+import { useItemMutation } from "../../hooks/useProjectMutation";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { chapterTargetId } from "../../state/deliverLinks";
@@ -45,7 +45,7 @@ export function useChapterSections(
   const chapterKey = chapter
     ? chapterKeyOf(chapter.time, chapter.id)
     : undefined;
-  const { busy, error, setError, run } = useProjectMutation(chapterKey);
+  const { busy, error, setError, run } = useItemMutation(chapterKey);
   // A chapter is known by its time and title, so its own save gives it another key. What is typed
   // in its other field stays with it.
   const [renamed, setRenamed] = useState<Readonly<Record<string, string>>>({});

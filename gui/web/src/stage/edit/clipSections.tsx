@@ -22,7 +22,7 @@ import {
 } from "../../edit/joinRender";
 import { muteRegionsOverlapping } from "../../edit/muteRegions";
 import { seamsOnTrack } from "../../edit/seam";
-import { useProjectMutation } from "../../hooks/useProjectMutation";
+import { useItemMutation } from "../../hooks/useProjectMutation";
 import {
   canApplyPass12,
   canSuggestStructural,
@@ -115,7 +115,7 @@ export function useClipSections(
     shareCapabilities: s.shareCapabilities,
   }));
   const selectedIds = selectedClipIdsOf(selection);
-  const { busy, error, setError, run } = useProjectMutation(selectedIds.join());
+  const { busy, error, setError, run } = useItemMutation(selectedIds.join());
   const readOnlyId = useId();
   const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
   const wait = useDisabledReasonNote(

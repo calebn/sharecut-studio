@@ -404,7 +404,13 @@ export function LiveMarkerLane(props: LiveProps) {
   );
   const onMoveSocial = useCallback(
     async (id: string, start: number, end: number) => {
-      await updateSocialClip(projectPath, id, start, end);
+      try {
+        await updateSocialClip(projectPath, id, start, end);
+      } catch (err) {
+        if (useDawStore.getState().projectEpoch === projectEpoch)
+          announceFailure("Move social clip", err);
+        return;
+      }
       if (useDawStore.getState().projectEpoch === projectEpoch)
         setSelection({ kind: "social", id }, { shownOn: ["timeline"] });
     },

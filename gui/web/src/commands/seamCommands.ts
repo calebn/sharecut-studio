@@ -267,6 +267,13 @@ async function runRestoreIds(
   }
 }
 
+/** What is picked, whatever else about the selection a new version of the show changes. */
+function pickedNow(): string {
+  const { selection } = useDawStore.getState();
+  if (!selection) return "";
+  return `${selection.kind}:${"id" in selection ? selection.id : ""}`;
+}
+
 async function sendRestoreIds(
   projectPath: string,
   projectEpoch: number,
@@ -274,6 +281,7 @@ async function sendRestoreIds(
   toast: string,
   clearSelection: boolean,
 ): Promise<ExecuteResult> {
+  const picked = pickedNow();
   let head: HistoryEntryId | null;
   try {
     head = await trackEditSave(
@@ -290,7 +298,7 @@ async function sendRestoreIds(
   }
   const live = useDawStore.getState();
   if (live.projectEpoch === projectEpoch) {
-    if (clearSelection) live.setSelection(null, null);
+    if (clearSelection && pickedNow() === picked) live.setSelection(null, null);
     live.announceStatus(toast, { undo: head });
   }
   return { status: "ok" };

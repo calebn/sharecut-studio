@@ -28,10 +28,13 @@ export function useTrackAutoEditSection(
     })),
   );
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{
+    trackId: string;
+    reason: string;
+  } | null>(null);
 
   useEffect(() => {
-    setError(null);
+    setFailed((was) => (was?.trackId === trackId ? was : null));
   }, [trackId]);
 
   if (!project || !trackId) return null;
@@ -46,12 +49,12 @@ export function useTrackAutoEditSection(
   );
 
   const onRestore = async (recordId: string) => {
-    setError(null);
+    setFailed(null);
     setBusyId(recordId);
     try {
       const result = await restoreTrackAutoEdit(recordId);
       if (result.status === "disabled") {
-        setError(result.reason);
+        setFailed({ trackId, reason: result.reason });
       }
     } finally {
       setBusyId(null);
@@ -97,8 +100,13 @@ export function useTrackAutoEditSection(
           ),
         };
       }),
-      ...(error
-        ? [{ id: "auto-edit-error", control: <InlineError message={error} /> }]
+      ...(failed?.trackId === trackId
+        ? [
+            {
+              id: "auto-edit-error",
+              control: <InlineError message={failed.reason} />,
+            },
+          ]
         : []),
     ],
   };

@@ -30,7 +30,7 @@ import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
 import { keptLine } from "../../comments/keptLine";
 import { timesHead } from "../../document/timesHead";
-import { useProjectMutation } from "../../hooks/useProjectMutation";
+import { useItemMutation } from "../../hooks/useProjectMutation";
 import { TrackToggleRow } from "../../inspector/TrackToggleRow";
 import {
   REFINE_GATE_GUI_MESSAGE,
@@ -155,10 +155,11 @@ export function PendingEditBody({
     );
   const mayAsk = canComment(projectPath, guestMode, shareCapabilities);
   const mayReply = canReply(projectPath, guestMode, shareCapabilities);
-  const { busy, error, errorCode, setError, run } = useProjectMutation();
+  const { busy, error, errorCode, setError, run } = useItemMutation(edit.id);
   // The bar's Cut hit the transcript-refine gate: the recovery form shows here as if the sheet's
   // own approve had.
   const barRefineGate = useDawStore((s) => s.pendingRefineGate === edit.id);
+  const deciding = useDawStore((s) => pendingDecisionBusy(s, edit.id));
   const refineCode = barRefineGate
     ? TRANSCRIPT_REFINE_REQUIRED_CODE
     : errorCode;
@@ -229,8 +230,13 @@ export function PendingEditBody({
       node.focus();
     }
   }, []);
+  const shownId = useRef<string | null>(edit.id);
   useEffect(() => {
+    shownId.current = edit.id;
     focusReplyOnMount.current = false;
+    return () => {
+      shownId.current = null;
+    };
   }, [edit.id]);
   const {
     busy: threadBusy,
@@ -312,7 +318,8 @@ export function PendingEditBody({
               ? await approveEdits(projectPath, [edit.id], false, true)
               : await rejectEdits(projectPath, [edit.id]);
         } catch (error) {
-          if (fromBar)
+          // Once another suggestion is shown, the run itself announces it.
+          if (fromBar && shownId.current === edit.id)
             useDawStore
               .getState()
               .announceStatus(errorMessage(error), { tone: "error" });
@@ -573,11 +580,12 @@ export function PendingEditBody({
       ? REFINE_GATE_GUI_MESSAGE
       : combinedError;
 
-  const reviewBlockedReason = timingBusy
-    ? BUSY_REASON
-    : !canApply
-      ? EXACT_RANGE_REVIEW_REASON
-      : undefined;
+  const reviewBlockedReason =
+    timingBusy || deciding
+      ? BUSY_REASON
+      : !canApply
+        ? EXACT_RANGE_REVIEW_REASON
+        : undefined;
 
   const renderTimingFields = () => {
     if (edit.exact_range)

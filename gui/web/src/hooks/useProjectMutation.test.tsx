@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { useProjectMutation } from "./useProjectMutation";
+import { useDawStore } from "../state/dawStore";
+import { deferred } from "../test/deferred";
+import { useItemMutation, useProjectMutation } from "./useProjectMutation";
 
 function gate() {
   let open: () => void = () => undefined;
@@ -33,6 +35,25 @@ describe("useProjectMutation", () => {
       await runs[1];
     });
     expect(result.current.busy).toBe(false);
+  });
+});
+
+describe("useProjectMutation after it closes", () => {
+  it.each([
+    ["an item's refusal", useItemMutation, "That audio is gone."],
+    ["nothing for a panel, which says so itself", useProjectMutation, ""],
+  ])("announces %s", async (_what, useMutation, said) => {
+    useDawStore.setState({ statusAnnouncement: "" });
+    const { result, unmount } = renderHook(() => useMutation("c1"));
+    const open = deferred<void>();
+    let run: Promise<unknown> = Promise.resolve();
+    act(() => {
+      run = result.current.run(() => open.promise);
+    });
+    unmount();
+    open.reject(new Error("That audio is gone."));
+    await run;
+    expect(useDawStore.getState().statusAnnouncement).toBe(said);
   });
 });
 

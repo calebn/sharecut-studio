@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   EDITING_OFF_REASON,
@@ -36,7 +36,13 @@ export function useAppliedMuteSections(
     })),
   );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ id: string; reason: string } | null>(
+    null,
+  );
+  const pickedId = selection?.kind === "appliedMute" ? selection.id : null;
+  useEffect(() => {
+    setFailed((was) => (was?.id === pickedId ? was : null));
+  }, [pickedId]);
 
   if (selection?.kind !== "appliedMute") return null;
 
@@ -84,12 +90,12 @@ export function useAppliedMuteSections(
   const offSpeaker = record.params?.mute_ownership === "off_speaker";
 
   const onRestore = async () => {
-    setError(null);
+    setFailed(null);
     setBusy(true);
     try {
       const result = await restoreAppliedMute(record.id);
       if (result.status === "disabled") {
-        setError(result.reason);
+        setFailed({ id: record.id, reason: result.reason });
       }
     } finally {
       setBusy(false);
@@ -200,8 +206,8 @@ export function useAppliedMuteSections(
             ]
           : []),
         ...restoreStateRows,
-        ...(error
-          ? [{ id: "error", control: <InlineError message={error} /> }]
+        ...(failed?.id === record.id
+          ? [{ id: "error", control: <InlineError message={failed.reason} /> }]
           : []),
       ],
     },
