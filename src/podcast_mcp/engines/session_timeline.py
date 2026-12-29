@@ -19,53 +19,91 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Protocol
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
 from podcast_mcp.engines.clip_origin import (
     ClipOrigin,
     LanePlayer,
-    clip_source_path,
     lane_player,
     origin_resolver,
 )
 from podcast_mcp.engines.frozen_lookup import FrozenLookups, frozen_cached
+from podcast_mcp.engines.session_timeline_clips import (
+    _EPS,
+    _MERGE_EPS,
+    DEFAULT_MERGE_GAP_SEC,
+    MIN_SLIP_SEC,
+    ZERO_LENGTH_WORD_PAD_SEC,
+    AnchoredTimelineSpan,
+    SourcePlacement,
+    _clip_path,
+    audible_source_duration,
+    clip_media_key,
+    clip_source_at_timeline,
+    clip_source_to_timeline_shift,
+    hard_mutes_on_timeline,
+    seam_source_clocks_over_clips,
+    shift_at,
+    slip_clip_to_shift,
+    source_span_on_timeline,
+    word_source_span,
+)
+from podcast_mcp.engines.session_timeline_queries import (
+    _REL_DRIFT_MIN_PIECE_SEC,
+    SessionTimelineQueriesMixin,
+    _clips_by_id,
+    _gap_neighbor_drifts,
+    _has_equal_clip,
+)
 from podcast_mcp.engines.split_lanes import clips_but_split_siblings
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals, subtract_intervals
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
-DEFAULT_MERGE_GAP_SEC = 0.15
-
-_EPS = 1e-9
-_MERGE_EPS = 1e-6
-_REL_DRIFT_MIN_PIECE_SEC = 1.0  # ignore reference-edit slivers shorter than this
-
 _ClipKey = tuple[float, float, float, float]  # (timeline_start, source_start, source_end, scale)
 SourceSpanMapper = Callable[[SourceSec, SourceSec], list[tuple[TimelineSec, TimelineSec]]]
 
-ZERO_LENGTH_WORD_PAD_SEC = 0.001
-
-
-def word_source_span(start: float, end: float) -> tuple[SourceSec, SourceSec]:
-    """Source span to map an ASR word by, padding a zero-length word (``end <= start``).
-
-    Whisper emits zero-duration words; span mapping cannot place an empty span, so they
-    map as ``[start, start + ZERO_LENGTH_WORD_PAD_SEC)``. The one convention for GUI word
-    views and export/doctor timebase QC (#621).
-    """
-    s = start if type(start) is float else float(start)
-    e = end if type(end) is float else float(end)
-    return SourceSec(s), SourceSec(e if e > s else s + ZERO_LENGTH_WORD_PAD_SEC)
-
-
-def _clip_path(project: EpisodeProject, clip: Clip) -> str | None:
-    """Path of the recording ``clip`` plays: its source's, else its lane's."""
-    lane = None if clip.source_id else project.track_by_id(clip.track_id)
-    return lane.media.path if lane and lane.media else clip_source_path(project, clip)
+__all__ = [
+    "DEFAULT_MERGE_GAP_SEC",
+    "MIN_SLIP_SEC",
+    "ZERO_LENGTH_WORD_PAD_SEC",
+    "_REL_DRIFT_MIN_PIECE_SEC",
+    "AnchoredTimelineSpan",
+    "SessionTimeline",
+    "SourcePlacement",
+    "SourceSpanMapper",
+    "TimelineClipSpan",
+    "TimelineSourceSpan",
+    "_Span",
+    "_TrackIndex",
+    "_build_index",
+    "_candidates_source",
+    "_candidates_timeline",
+    "_clip_keys",
+    "_clip_path",
+    "_clips_by_id",
+    "_gap_neighbor_drifts",
+    "_has_equal_clip",
+    "_is_monotonic",
+    "audible_source_duration",
+    "clip_media_key",
+    "clip_source_at_timeline",
+    "clip_source_to_timeline_shift",
+    "clip_timeline_overlap_to_source",
+    "clip_timeline_point_to_source",
+    "hard_mutes_on_timeline",
+    "lane_player",
+    "map_timeline_spans_over_clips",
+    "origin_resolver",
+    "seam_source_clocks_over_clips",
+    "shift_at",
+    "slip_clip_to_shift",
+    "source_span_on_timeline",
+    "word_source_span",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,12 +148,6 @@ class TimelineClipSpan(TimelineSourceSpan):
     clip: Clip
 
 
-@dataclass(frozen=True)
-class AnchoredTimelineSpan:
-    start: TimelineSec
-    end: TimelineSec | None
-
-
 @dataclass(frozen=True, slots=True)
 class _TrackIndex:
     by_timeline: tuple[_Span, ...]  # sorted by timeline_start
@@ -131,6 +163,14 @@ class _TrackIndex:
     # duplicated segments still narrows candidates to the spans from there on.
     source_end_reach: tuple[float, ...] = ()
     timeline_end_reach: tuple[float, ...] = ()
+
+    def candidates_source(self, lo: float, hi: float) -> tuple[_Span, ...]:
+        """Spans that could overlap [lo, hi] on the source axis."""
+        return _candidates_source(self, lo, hi)
+
+    def candidates_timeline(self, lo: float, hi: float) -> tuple[_Span, ...]:
+        """Spans that could overlap [lo, hi] on the timeline axis."""
+        return _candidates_timeline(self, lo, hi)
 
 
 def _clip_keys(clips: Iterable[Clip]) -> tuple[_ClipKey, ...]:
@@ -180,19 +220,6 @@ def _candidates_timeline(idx: _TrackIndex, lo: float, hi: float) -> tuple[_Span,
         return idx.by_timeline[bisect_right(idx.timeline_end_reach, lo - _EPS) : stop]
     start = max(0, bisect_right(idx.timeline_starts, lo + _EPS) - 1)
     return idx.by_timeline[start:stop]
-
-
-def _gap_neighbor_drifts(idx: _TrackIndex, tl_sec: float) -> list[float]:
-    """Drift of the reference clip(s) flanking a timeline point with none covering it.
-
-    ``tl_sec`` falls in a reference gap: a track-local punch hole, or before its
-    first / past its last clip. With clips on both sides of the gap, both are
-    returned so the caller can prefer whichever reads closer to zero (a shared
-    cut landing mid-hole shouldn't be mistaken for drift). With a clip on only
-    one side, that's the only reference data available.
-    """
-    prior = bisect_right(idx.timeline_starts, tl_sec) - 1
-    return [-s.shift_at(tl_sec) for s in idx.by_timeline[max(prior, 0) : prior + 2]]
 
 
 def map_timeline_spans_over_clips(
@@ -253,211 +280,7 @@ def clip_timeline_point_to_source(clip: Clip, timeline_sec: float) -> float:
     return mapped[0]
 
 
-class SourcePlacement(Protocol):
-    """Anything placed on the timeline: a ``Clip`` or an index span."""
-
-    @property
-    def source_start(self) -> float: ...
-
-    @property
-    def timeline_start(self) -> float: ...
-
-
-def clip_source_to_timeline_shift(clip: SourcePlacement) -> float:
-    """Seconds to add to a source time inside ``clip`` to reach the timeline clock.
-
-    ``timeline = source + shift``; its negation is the file time of timeline 0 for
-    the clip's placement (negative when the clip starts after timeline 0).
-
-    Raises for a clip with a timing map, whose shift depends on the source point: use
-    :func:`shift_at` (R1 of the #1089 design).
-    """
-    if getattr(clip, "timing", None) is not None:
-        raise CodedValueError(
-            f"clip {getattr(clip, 'id', '?')!r} has a timing map, so it has no single shift. "
-            "Ask for the shift at a source second (shift_at).",
-            code="timing_map_needs_source_point",
-        )
-    return clip.timeline_start - clip.source_start
-
-
-def shift_at(clip: SourcePlacement, source_s: float) -> float:
-    """Shift (timeline - source) in force at ``source_s``; steps at or before it count.
-
-    Defined for any ``source_s`` (inside a skipped span it is the shift after the step).
-    """
-    timing = getattr(clip, "timing", None)
-    base = clip.timeline_start - clip.source_start
-    if timing is None:
-        return base
-    return base + timing.shift_change(clip.source_start, source_s)
-
-
-def clip_source_at_timeline(clip: SourcePlacement, timeline_sec: float) -> float:
-    """Source clock at ``timeline_sec`` on ``clip``'s placement line, with no bounds check.
-
-    The one copy of ``timeline - shift`` for callers that already own the membership
-    rule: :func:`seam_source_clocks_over_clips` accepts a cut that starts exactly at a
-    clip's ``timeline_end``, where :func:`clip_timeline_point_to_source` raises.
-
-    A clip with a timing map reads the piece that plays at ``timeline_sec``; inside a hole
-    it reads the nearer piece edge, and outside the clip it extends the nearest piece.
-    """
-    if not isinstance(clip, Clip) or clip.timing is None:
-        return timeline_sec - clip_source_to_timeline_shift(clip)
-    prev: _Span | None = None
-    for piece in _timeline_pieces(clip):
-        if timeline_sec < piece.timeline_start:
-            if prev is None:
-                return timeline_sec - piece.shift_at(timeline_sec)
-            end, start = prev.timeline_end, piece.timeline_start
-            near, at = (prev, end) if timeline_sec - end <= start - timeline_sec else (piece, start)
-            return at - near.shift_at(at)
-        if timeline_sec <= piece.timeline_end:
-            return timeline_sec - piece.shift_at(timeline_sec)
-        prev = piece
-    assert prev is not None
-    return timeline_sec - prev.shift_at(timeline_sec)
-
-
-def _piece_shift_at(pieces: list[_Span], t: float) -> float:
-    """Shift (timeline - source) at timeline ``t`` (the nearer piece inside a hole)."""
-    return min(pieces, key=lambda p: max(p.timeline_start - t, t - p.timeline_end, 0.0)).shift_at(t)
-
-
-def _timeline_pieces(clip: Clip) -> list[_Span]:
-    """Each stretch a timed clip plays, as an index span."""
-    return [_Span(tl, a, b, clip.time_scale) for a, b, tl in clip.virtual_pieces()]
-
-
-def seam_source_clocks_over_clips(
-    clips: Sequence[Clip],
-    timeline_start: float,
-    timeline_end: float,
-) -> tuple[SourceSec, SourceSec] | None:
-    """Source clocks on either side of removing ``[timeline_start, timeline_end)``.
-
-    ``pre`` is the source second at ``timeline_start`` on the clip that runs **into**
-    the cut; ``post`` is the source second at ``timeline_end`` on the clip that runs
-    **out of** it. Both come from ``clips`` in timeline order (never the source-sorted
-    merged spans), so a span that crosses a clip moved out of source order still yields
-    the joins the cut makes. A side that falls in a gap reads the source clock where
-    the first (last) clip inside the cut, in timeline order, enters (leaves) it.
-    Membership and both edge matches share ``_MERGE_EPS``, so a clip that only grazes
-    the cut (overlap under 1 µs) is neither inside it nor a fallback anchor.
-    Returns ``None`` when no clip material lies in the span.
-    """
-    ordered = sorted(clips, key=lambda c: c.timeline_start)
-    inside = [
-        c
-        for c in ordered
-        if min(timeline_end, c.timeline_end) - max(timeline_start, c.timeline_start) > _MERGE_EPS
-    ]
-    if not inside:
-        return None
-    pre = next(
-        (
-            clip_source_at_timeline(c, timeline_start)
-            for c in ordered
-            if c.timeline_start + _MERGE_EPS < timeline_start <= c.timeline_end + _MERGE_EPS
-        ),
-        clip_source_at_timeline(inside[0], max(timeline_start, inside[0].timeline_start)),
-    )
-    post = next(
-        (
-            clip_source_at_timeline(c, timeline_end)
-            for c in ordered
-            if c.timeline_start - _MERGE_EPS <= timeline_end < c.timeline_end - _MERGE_EPS
-        ),
-        clip_source_at_timeline(inside[-1], min(timeline_end, inside[-1].timeline_end)),
-    )
-    return SourceSec(pre), SourceSec(post)
-
-
-MIN_SLIP_SEC = 0.01
-
-
-def slip_clip_to_shift(
-    clip: Clip,
-    target_shift: float,
-    *,
-    media_duration: float,
-) -> tuple[float, float, float] | None:
-    """Move ``clip``'s source range so its source-to-timeline shift becomes ``target_shift``.
-
-    Unlike :func:`offset_to_clip_geometry`, the clip's timeline window is kept: only its
-    source range slips by the delta between the current and target shift. A head that
-    would land before the file start trims the clip instead (the timeline start moves
-    later and the source start clamps to 0); a tail past ``media_duration`` clamps too.
-    Returns ``None`` when the slip would leave the clip with no audio. A clip with a timing
-    map slips by its shift at ``source_start``; its steps stay in source time and the caller
-    revalidates them against the new range.
-    """
-    delta = target_shift - shift_at(clip, clip.source_start)
-    src_start = clip.source_start - delta
-    src_end = clip.source_end - delta
-    tl_start = clip.timeline_start
-    if src_start < 0:
-        tl_start -= src_start * clip.time_scale
-        src_start = 0.0
-    if media_duration > 0:
-        src_end = min(src_end, media_duration)
-    if src_end - src_start < MIN_SLIP_SEC:
-        return None
-    return src_start, src_end, tl_start
-
-
-def clip_media_key(project: EpisodeProject, clip: Clip) -> str:
-    """Media file identity a clip reads: ``sources[source_id].path``, else the lane's media."""
-    track = project.track_by_id(clip.track_id)
-    lane_path = track.media.path if track is not None and track.media else None
-    return clip_source_path(project, clip) or lane_path or f"track:{clip.track_id}"
-
-
-def source_span_on_timeline(clip: Clip, start_s: float, end_s: float) -> list[tuple[float, float]]:
-    """Timeline spans a source span covers; a timed clip splits it per piece."""
-    if clip.timing is None:
-        shift = shift_at(clip, start_s)
-        return [(start_s + shift, end_s + shift_at(clip, max(start_s, end_s - _EPS)))]
-    spans: list[tuple[float, float]] = []
-    for piece in _timeline_pieces(clip):
-        lo, hi = max(start_s, piece.source_start), min(end_s, piece.source_end)
-        if hi > lo:
-            spans.append((piece.timeline_at(lo), piece.timeline_at(hi)))
-    return spans
-
-
-def hard_mutes_on_timeline(clip: Clip) -> list[tuple[float, float]]:
-    hard = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
-    return [span for s, e in hard for span in source_span_on_timeline(clip, s, e)]
-
-
-def audible_source_duration(clips: Iterable[Clip]) -> float:
-    audible = [
-        span
-        for clip in clips
-        for span in subtract_intervals(
-            source_span_on_timeline(clip, clip.source_start, clip.source_end),
-            hard_mutes_on_timeline(clip),
-        )
-    ]
-    return sum((end - start for start, end in merge_intervals(audible)), 0.0)
-
-
-def _clips_by_id(clips: Sequence[Clip]) -> dict[str, list[Clip]]:
-    """Group clips by id so membership tests compare only clips that can be equal."""
-    grouped: dict[str, list[Clip]] = {}
-    for clip in clips:
-        grouped.setdefault(clip.id, []).append(clip)
-    return grouped
-
-
-def _has_equal_clip(grouped: dict[str, list[Clip]], clip: Clip) -> bool:
-    """Whether `clip` equals any grouped clip, exactly as `clip in clips` would."""
-    return any(other is clip or other == clip for other in grouped.get(clip.id, ()))
-
-
-class SessionTimeline(CameraFrameMixin, FrozenLookups):
+class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLookups):
     """Bidirectional mapping between source media time and session timeline time.
 
     A track with no clips maps identically (source == timeline), matching how
@@ -624,35 +447,6 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
                     best = tl, span
         return best
 
-    def anchor_source_spans(
-        self, track_id: str, spans: Sequence[tuple[SourceSec, SourceSec]]
-    ) -> list[AnchoredTimelineSpan | None]:
-        """Map each start as a source point and keep its end inside the same played piece.
-
-        Missing starts map to None. A mapped point with no positive extent has no end.
-        """
-        idx = self._index(track_id)
-        out: list[AnchoredTimelineSpan | None] = []
-        for start, end in spans:
-            t_start, t_end = float(start), float(end)
-            if idx is not None:
-                match = self._source_point_match(idx, start)
-                if match is None:
-                    out.append(None)
-                    continue
-                t_start, span = match
-                if start >= span.source_start:
-                    t_end = span.timeline_at(min(end, span.source_end))
-                else:
-                    t_end = t_start
-            extent = (
-                TimelineSec(t_end)
-                if math.isfinite(end) and math.isfinite(t_end) and t_end > t_start
-                else None
-            )
-            out.append(AnchoredTimelineSpan(TimelineSec(t_start), extent))
-        return out
-
     def timeline_to_source(
         self,
         track_id: str,
@@ -761,131 +555,6 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             if (hi := min(end, span.source_end)) > (lo := max(start, span.source_start)) + _EPS
         ]
         return sorted(pieces, key=lambda piece: (piece.timeline_start, piece.source_start))
-
-    def exact_source_span(
-        self, track_id: str, start: SourceSec, end: SourceSec
-    ) -> tuple[TimelineSec, TimelineSec] | None:
-        if end <= start:
-            return None
-        implicit_lanes = self._implicit_recording_lanes(track_id)
-        if implicit_lanes - {track_id} or (implicit_lanes and self._recording_clips(track_id)):
-            # Native playback uses a probed extent unavailable to this census.
-            return None
-        idx = self._exact_index(track_id)
-        if idx is None:
-            track = self._project.track_by_id(track_id)
-            duration = track.media.duration_sec if track and track.media else None
-            if (
-                track is None
-                or track.timeline_empty
-                or duration is None
-                or not math.isfinite(duration)
-                or start < 0
-                or end > duration
-                or any(c.track_id == track_id for c in self._project.clips)
-            ):
-                return None
-            return TimelineSec(float(start)), TimelineSec(float(end))
-        source_cursor, timeline_start, timeline_cursor = float(start), None, None
-        for span in _candidates_source(idx, float(start), float(end)):
-            lo = max(float(start), span.source_start)
-            hi = min(float(end), span.source_end)
-            if hi <= lo + _EPS:
-                continue
-            if abs(lo - source_cursor) > _EPS:
-                return None
-            tl_start = span.timeline_at(lo)
-            if timeline_cursor is not None and abs(tl_start - timeline_cursor) > _EPS:
-                return None
-            if timeline_start is None:
-                timeline_start = tl_start
-            source_cursor, timeline_cursor = hi, tl_start + (hi - lo) * span.scale
-        if (
-            abs(source_cursor - float(end)) > _EPS
-            or timeline_start is None
-            or timeline_cursor is None
-        ):
-            return None
-        track = self._project.track_by_id(track_id)
-        if track is None:
-            return None
-        path = track.media.path if track.media and track.media.path else f"track:{track_id}"
-        media = resolve_under_workspace(self._project, path)
-        placement_cursor = timeline_start
-        recording_clips = _clips_by_id(self._recording_clips(track_id))
-        for clip in sorted(
-            (
-                c
-                for c in self._project.clips
-                if c.track_id == track_id or _has_equal_clip(recording_clips, c)
-            ),
-            key=lambda c: c.timeline_start,
-        ):
-            lo = max(timeline_start, clip.timeline_start)
-            hi = min(timeline_cursor, clip.timeline_end)
-            if hi <= lo + _EPS:
-                continue
-            if not _has_equal_clip(recording_clips, clip):
-                return None
-            if clip.source_id and clip_source_path(self._project, clip) is None:
-                return None
-            if abs(lo - placement_cursor) > _EPS or not same_recording(
-                resolve_under_workspace(self._project, clip_media_key(self._project, clip)), media
-            ):
-                return None
-            source_at_lo = clip_source_at_timeline(clip, lo)
-            if abs(source_at_lo - (float(start) + (lo - timeline_start))) > _EPS:
-                return None
-            placement_cursor = hi
-        if abs(placement_cursor - timeline_cursor) > _EPS:
-            return None
-        return TimelineSec(timeline_start), TimelineSec(timeline_cursor)
-
-    def exact_timeline_source_span(
-        self, track_id: str, start: TimelineSec, end: TimelineSec, *, on_origin_lane: bool = False
-    ) -> tuple[SourceSec, SourceSec] | None:
-        """Origin source covering the entire window exactly once, in playback order."""
-        idx = self._exact_index(track_id)
-        if idx is None:
-            source = SourceSec(float(start)), SourceSec(float(end))
-        else:
-            spans = sorted(
-                _candidates_timeline(idx, float(start), float(end)), key=lambda s: s.timeline_start
-            )
-            cursor = float(start)
-            source_start: float | None = None
-            source_end: float | None = None
-            for span in spans:
-                lo, hi = max(float(start), span.timeline_start), min(float(end), span.timeline_end)
-                if hi <= lo + _EPS:
-                    continue
-                if abs(lo - cursor) > _EPS:
-                    return None
-                at_lo = span.source_at(lo)
-                if source_end is not None and abs(at_lo - source_end) > _EPS:
-                    return None
-                if source_start is None:
-                    source_start = at_lo
-                source_end = at_lo + (hi - lo) / span.scale
-                cursor = hi
-            if source_start is None or source_end is None or abs(cursor - float(end)) > _EPS:
-                return None
-            source = SourceSec(source_start), SourceSec(source_end)
-        mapped = self.exact_source_span(track_id, *source)
-        if (
-            mapped is None
-            or abs(float(mapped[0]) - float(start)) > _EPS
-            or abs(float(mapped[1]) - float(end)) > _EPS
-        ):
-            return None
-        if on_origin_lane and any(
-            clip.track_id != track_id
-            and clip.timeline_start < end - _EPS
-            and clip.timeline_end > start + _EPS
-            for clip in self._recording_clips(track_id)
-        ):
-            return None
-        return source
 
     def map_selected_source_span(
         self, track_id: str, source_id: str | None, start: SourceSec, end: SourceSec
@@ -1039,18 +708,6 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             return out
         return [(TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(out, gap=_MERGE_EPS)]
 
-    def map_timeline_span(
-        self, track_id: str, start: TimelineSec, end: TimelineSec
-    ) -> list[tuple[SourceSec, SourceSec]]:
-        """Source intervals backing a timeline span (gaps omitted, merged)."""
-        source_spans = [
-            (float(s.source_start), float(s.source_end))
-            for s in self.map_timeline_spans(track_id, start, end)
-        ]
-        return [
-            (SourceSec(s), SourceSec(e)) for s, e in merge_intervals(source_spans, gap=_MERGE_EPS)
-        ]
-
     def map_timeline_spans(
         self, track_id: str, start: TimelineSec, end: TimelineSec
     ) -> list[TimelineSourceSpan]:
@@ -1107,163 +764,3 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             for clip in clips
             for src_a, src_b, tl_a in clip.virtual_pieces()
         )
-
-    def origin_placement_lanes(
-        self, origin_track_id: str, start: TimelineSec, end: TimelineSec
-    ) -> frozenset[str]:
-        """Lanes playing this origin in the window, including proven implicit media."""
-        if end <= start:
-            return frozenset()
-        lanes = {
-            clip.track_id
-            for clip in self._recording_clips(origin_track_id)
-            if min(float(end), clip.timeline_end) > max(float(start), clip.timeline_start) + _EPS
-        }
-        if float(end) > max(float(start), 0.0) + _EPS:
-            lanes.update(self._implicit_recording_lanes(origin_track_id))
-        return frozenset(lanes)
-
-    def source_to_timeline_clamped(
-        self,
-        track_id: str,
-        sec: SourceSec,
-        *,
-        near: TimelineSec | None = None,
-        source_ids: Collection[str | None] | None = None,
-    ) -> TimelineSec:
-        """Best-effort point mapping for boundary math.
-
-        With ``source_ids`` only the clips that name one of them count.
-
-        A second that plays more than once maps to its play closest to ``near``.
-
-        Cut-away points clamp to the nearest surviving edge: beyond the last
-        clip -> timeline end; inside a removed gap -> the timeline join where
-        that gap was closed.
-        """
-        idx = self._snapshot_index(track_id, source_ids)
-        if idx is None or not idx.by_source:
-            return TimelineSec(float(sec))
-        match = self._source_point_match(
-            idx, float(sec), -math.inf if near is None else float(near)
-        )
-        if match is not None:
-            return TimelineSec(match[0])
-        last = idx.by_source[-1]
-        if float(sec) >= last.source_end:
-            return TimelineSec(last.timeline_end)
-        for span in idx.by_source:
-            if span.source_start > float(sec):
-                return TimelineSec(span.timeline_start)
-        return TimelineSec(last.timeline_end)
-
-    # --- Transcript projection ---
-
-    def word_intervals_timeline(
-        self,
-        track_id: str,
-        tl_start: TimelineSec,
-        tl_end: TimelineSec,
-        *,
-        include_suppressed: bool = False,
-        merge_gap_sec: float = DEFAULT_MERGE_GAP_SEC,
-    ) -> list[tuple[TimelineSec, TimelineSec]]:
-        """Timeline spans of transcript words within a timeline window, merged.
-
-        Words are stored in source coordinates; each is projected through the
-        clip map before window clamping, so results line up with rendered
-        stems even after ripple deletes compress the timeline.
-        """
-        tr = self._project.transcript_for_track(track_id)
-        if not tr or tl_end <= tl_start:
-            return []
-        spans = self.map_source_spans(
-            track_id,
-            [
-                (SourceSec(w.start), SourceSec(w.end))
-                for w in tr.words
-                if include_suppressed or not w.suppressed
-            ],
-        )
-        raw = [
-            (cs, ce)
-            for mapped in spans
-            for s, e in mapped
-            if (ce := min(float(e), float(tl_end))) > (cs := max(float(s), float(tl_start))) + _EPS
-        ]
-        return [
-            (TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(raw, gap=merge_gap_sec)
-        ]
-
-    def timeline_extent(self, track_id: str) -> tuple[TimelineSec, SourceSec] | None:
-        """(timeline end, source end at that point) of the last placed clip."""
-        idx = self._index(track_id)
-        if idx is None or not idx.by_timeline:
-            return None
-        last = max(idx.by_timeline, key=lambda s: s.timeline_end)
-        return TimelineSec(last.timeline_end), SourceSec(last.source_end)
-
-    # --- Diagnostics ---
-
-    def is_identity(self, track_id: str) -> bool:
-        """True when source and timeline clocks coincide for this track."""
-        idx = self._index(track_id)
-        return idx is None or all(
-            abs(clip_source_to_timeline_shift(s)) <= _EPS for s in idx.by_timeline
-        )
-
-    def max_drift(self, track_id: str) -> float:
-        """Largest absolute source-vs-timeline offset across the track's clips."""
-        idx = self._index(track_id)
-        if idx is None:
-            return 0.0
-        return max((abs(clip_source_to_timeline_shift(s)) for s in idx.by_timeline), default=0.0)
-
-    def clip_relative_drift(self, clip: Clip, reference_track_id: str) -> float:
-        """Signed drift(clip) - drift(reference) with the largest magnitude over the clip.
-
-        The clip's timeline span is split at the reference's span boundaries and each
-        piece at least ``_REL_DRIFT_MIN_PIECE_SEC`` long is sampled at its midpoint, so
-        an offset region anywhere inside the clip is seen, while a sliver left by per-lane
-        cut snapping is not. Ripple cuts shift every track alike and cancel out.
-
-        A piece whose midpoint falls where the reference track itself has no clip
-        (its own track-local punch hole, or before its first / past its last clip)
-        is scored against whichever flanking reference clip reads closer to zero
-        (:func:`_gap_neighbor_drifts`), so a shared cut that lands mid-hole isn't
-        mistaken for drift while a clip that's genuinely offset on both sides of
-        the hole still is.
-        """
-        start, end = float(clip.timeline_start), float(clip.timeline_end)
-        own_pieces = _timeline_pieces(clip) if clip.timing is not None else []
-        own_constant = 0.0 if own_pieces else -clip_source_to_timeline_shift(clip)
-        edges = {start, end}
-        edges.update(
-            b for p in own_pieces for b in (p.timeline_start, p.timeline_end) if start < b < end
-        )
-        ref_idx = self._index(reference_track_id)
-        if ref_idx is not None:
-            edges.update(
-                b
-                for span in _candidates_timeline(ref_idx, start, end)
-                for b in (span.timeline_start, span.timeline_end)
-                if start < b < end
-            )
-        pieces = [
-            (a, b)
-            for a, b in itertools.pairwise(sorted(edges))
-            if b - a >= _REL_DRIFT_MIN_PIECE_SEC
-        ] or [(start, end)]
-        worst = 0.0
-        for a, b in pieces:
-            mid = TimelineSec((a + b) / 2.0)
-            own = -_piece_shift_at(own_pieces, mid) if own_pieces else own_constant
-            ref_src = self.timeline_to_source(reference_track_id, mid)
-            cands = (
-                [float(ref_src) - float(mid)]
-                if ref_src is not None
-                else (_gap_neighbor_drifts(ref_idx, float(mid)) if ref_idx is not None else [])
-            )
-            if cands and abs(rel := min((own - d for d in cands), key=abs)) > abs(worst):
-                worst = rel
-        return worst

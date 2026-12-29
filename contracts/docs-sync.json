@@ -30,6 +30,8 @@
           "src/podcast_mcp/util/timebase.py",
           "src/podcast_mcp/util/tool_timebase.py",
           "src/podcast_mcp/engines/session_timeline.py",
+          "src/podcast_mcp/engines/session_timeline_clips.py",
+          "src/podcast_mcp/engines/session_timeline_queries.py",
           "src/podcast_mcp/engines/timemap.py",
           "src/podcast_mcp/engines/session_clock.py",
           "src/podcast_mcp/edits/timeline_span.py",
