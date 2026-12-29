@@ -57,6 +57,7 @@ export type DocumentCommandType =
   | "MoveLaneSpan"
   | "MoveOverlay"
   | "MoveSegment"
+  | "OpenNetworkViewer"
   | "PasteSegment"
   | "PinShot"
   | "PrecorrectTranscript"
@@ -214,6 +215,7 @@ export const DocumentCommand = {
   MoveLaneSpan: "MoveLaneSpan",
   MoveOverlay: "MoveOverlay",
   MoveSegment: "MoveSegment",
+  OpenNetworkViewer: "OpenNetworkViewer",
   PasteSegment: "PasteSegment",
   PinShot: "PinShot",
   PrecorrectTranscript: "PrecorrectTranscript",
@@ -959,6 +961,16 @@ export interface MoveSegmentPayload {
   source_start: number;
   source_end: number;
   insert_at: number;
+}
+
+/** Launch ShareCut Studio on a host-authorized network interface (#7096). */
+export interface OpenNetworkViewerPayload {
+  /** Network address to bind ShareCut Studio on (for example a LAN IP). */
+  host: string;
+  /** TCP port to listen on. */
+  port?: number;
+  /** Whether to open the local browser after starting. */
+  open_browser?: boolean;
 }
 
 export interface OutputRate {
@@ -1926,6 +1938,7 @@ export type DocumentCommandPayloads = {
   MoveLaneSpan: MoveLaneSpanPayload;
   MoveOverlay: MoveOverlayPayload;
   MoveSegment: MoveSegmentPayload;
+  OpenNetworkViewer: OpenNetworkViewerPayload;
   PasteSegment: PasteSegmentPayload;
   PinShot: PinShotPayload;
   PrecorrectTranscript: PrecorrectTranscriptPayload;

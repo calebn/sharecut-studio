@@ -8,11 +8,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+from podcast_mcp.models.actor import Guest, agent_is_held, peek_actor
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import listen_stamp as _ls
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.delegated_sharing import (
+    record_delegated_sharing_activity,
+    require_delegated_sharing_allowed,
+)
 from podcast_mcp.services.collaboration.guest_audio import (
     shared_export_files,
 )
@@ -32,6 +37,7 @@ from podcast_mcp.services.collaboration.share_record_mint import ShareRecordMint
 from podcast_mcp.services.document import (
     ListedFiles,
 )
+from podcast_mcp.util.coded_error import CodedPermissionError
 
 _create_for_host_lock = threading.Lock()
 
@@ -78,6 +84,7 @@ class ShareService(ShareRecordMint):
         from podcast_mcp.services.share_auth import normalize_general_access
         from podcast_mcp.util.share_accounts import require_share_accounts_for_restricted
 
+        decision = require_delegated_sharing_allowed(self.ws.path, "create_review_share")
         ga = normalize_general_access(general_access)
         require_share_accounts_for_restricted(general_access=ga, require_sign_in=require_sign_in)
 
@@ -98,6 +105,17 @@ class ShareService(ShareRecordMint):
         warnings = [*self._object_store_warnings(row, public_base_url), *self._online_warnings()]
         if warnings:
             presented["warnings"] = warnings
+        record_delegated_sharing_activity(
+            self.ws,
+            action="create_review_share",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={
+                "share_id": str(row.get("id") or ""),
+                "role": str(presented.get("role") or ""),
+                "kind": "review",
+            },
+        )
         return presented
 
     def _online_warnings(self) -> list[_sr.ShareWarning]:
@@ -171,15 +189,42 @@ class ShareService(ShareRecordMint):
         caps = capabilities_for_role(role, with_mcp=with_mcp)
         with _create_for_host_lock:
             if listen:
-                return _ll.create_listen_link(
+                decision = require_delegated_sharing_allowed(self.ws.path, "create_review_share")
+                presented = _ll.create_listen_link(
                     self.ws, public_base_url=public_base_url, export_running=export_running
                 )
+                record_delegated_sharing_activity(
+                    self.ws,
+                    action="create_review_share",
+                    outcome="applied",
+                    grant_id=decision.grant_id,
+                    details={
+                        "share_id": str(presented.get("id") or ""),
+                        "role": "viewer",
+                        "kind": "listen",
+                    },
+                )
+                return presented
             return self.create(
                 review_version_id=self.resolve_start_version(review_version_id),
                 public_base_url=public_base_url,
                 capabilities=caps,
                 follow_latest=not (review_version_id or freeze),
                 mcp_profile=mcp_profile,
+            )
+
+    def _require_listen_repin_allowed(self, operation: str) -> None:
+        actor = peek_actor()
+        if isinstance(actor, Guest):
+            raise CodedPermissionError(
+                f"Guests may not {operation}.",
+                code="actor_not_permitted",
+            )
+        if agent_is_held(self.ws.project):
+            raise CodedPermissionError(
+                f"{operation} is the host's to run while agent review is required; "
+                "ask the host to use Update link on the Listen link in Studio.",
+                code="actor_not_permitted",
             )
 
     def update_listen_link(
@@ -192,6 +237,7 @@ class ShareService(ShareRecordMint):
         export_running: bool | None = None,
         now: datetime | None = None,
     ) -> Any:
+        self._require_listen_repin_allowed("repin a Listen link")
         with _create_for_host_lock:
             return _ll.update_listen_link(
                 self.ws,
@@ -206,6 +252,7 @@ class ShareService(ShareRecordMint):
     def undo_listen_link_update(
         self, token: str, *, public_base_url: str | None = None, now: datetime | None = None
     ) -> Any:
+        self._require_listen_repin_allowed("undo a Listen link repin")
         with _create_for_host_lock:
             return _ll.undo_listen_link_update(
                 self.ws, token, public_base_url=public_base_url, now=now
@@ -236,4 +283,15 @@ class ShareService(ShareRecordMint):
     def set_paused(
         self, token: str, *, paused: bool, public_base_url: str | None = None
     ) -> _sr.PresentedShare:
-        return _sp.set_share_paused(self.ws, token, paused=paused, public_base_url=public_base_url)
+        decision = require_delegated_sharing_allowed(self.ws.path, "pause_review_share")
+        presented = _sp.set_share_paused(
+            self.ws, token, paused=paused, public_base_url=public_base_url
+        )
+        record_delegated_sharing_activity(
+            self.ws,
+            action="pause_review_share",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={"share_id": str(presented.get("id") or ""), "paused": paused},
+        )
+        return presented

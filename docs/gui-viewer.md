@@ -46,7 +46,7 @@ The loopback GUI is a **privileged local RPC** (not “safe because localhost”
 
 **Native shell (optional):** Tauri 2 under [`gui/desktop/`](../gui/desktop/) spawns `podcast gui` and opens a WebView on the same URL. Packaging boundaries: [desktop-packaging.md](desktop-packaging.md).
 
-**From an agent (MCP):** `open_gui_tool(project_path=…)` starts the viewer in the background (or reuses a healthy server on `:8765`), opens the browser, and returns the URL. CLI equivalent: `podcast gui --project … --background`. An agent's `open_gui_tool` may only bind a loopback `host`; serving Studio on the network is the host's `podcast gui --host`. Skill: `podcast-open-gui`.
+**From an agent (MCP):** `open_gui_tool(project_path=…)` starts the viewer in the background (or reuses a healthy server on `:8765`), opens the browser, and returns the URL. CLI equivalent: `podcast gui --project … --background`. Loopback binds run immediately; non-loopback binds share one delegated-sharing authorization decision across GUI (`POST /api/shares/network-viewer`), CLI (`podcast gui --project … --host …`), and MCP (`open_gui_tool`) — running directly for the host, under an active scoped host approval, or at `agent_review: off`, and otherwise waiting for host approval in Studio's Review Queue (`OpenNetworkViewer`) where approval resumes launch immediately without rerunning commands (#7096). Skill: `podcast-open-gui`.
 
 ### Embedded entry
 

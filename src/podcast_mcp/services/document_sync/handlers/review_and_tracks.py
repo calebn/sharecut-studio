@@ -89,3 +89,72 @@ def clear_review_approval(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[st
             raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
         _settle(ws, project)
         return {"cleared": cleared}
+
+
+def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    from podcast_mcp.models.actor import HostAgent, peek_actor
+    from podcast_mcp.services.app import ensure_viewer
+    from podcast_mcp.services.collaboration import (
+        authorize_delegated_sharing,
+        current_host_approval_causation,
+        default_scoped_approval_expiry,
+        grant_delegated_sharing_approval,
+        launch_scope_key,
+        normalize_bind_host,
+        record_delegated_sharing_activity,
+    )
+
+    host = str(p["host"])
+    port = int(p["port"])
+    open_browser = bool(p.get("open_browser", False))
+    result = ensure_viewer(ws.path, host=host, port=port, open_browser=open_browser)
+    if not result.ok:
+        raise DocumentConflictError(
+            result.error or f"Could not open Studio on {host}:{port}.",
+            code="network_viewer_launch_failed",
+        )
+    actor = peek_actor()
+    causation = current_host_approval_causation()
+    grant_id: str | None = None
+    if causation is not None and isinstance(actor, HostAgent):
+        granted = grant_delegated_sharing_approval(
+            ws.path,
+            action="launch_network_viewer",
+            scope_key=launch_scope_key(host, port),
+            actor_slug=actor.slug,
+            expires_at=default_scoped_approval_expiry(),
+            causation_id=causation,
+            surface="gui",
+            allow_host_replay=True,
+        )
+        grant_id = granted["grant_id"]
+    elif isinstance(actor, HostAgent):
+        decision = authorize_delegated_sharing(
+            ws.path,
+            "launch_network_viewer",
+            actor=actor,
+            host=host,
+            port=port,
+        )
+        grant_id = decision.grant_id
+    with ws.transaction() as project:
+        _settle(ws, project)
+    record_delegated_sharing_activity(
+        ws,
+        action="launch_network_viewer",
+        surface="gui" if causation is not None else "internal",
+        outcome="applied",
+        scope_key=launch_scope_key(host, port),
+        grant_id=grant_id,
+        actor=actor,
+        details={
+            "host": normalize_bind_host(host),
+            "port": port,
+            "already_running": result.already_running,
+            "ok": result.ok,
+        },
+    )
+    payload: dict[str, Any] = asdict(result)
+    if grant_id is not None:
+        payload["grant_id"] = grant_id
+    return payload

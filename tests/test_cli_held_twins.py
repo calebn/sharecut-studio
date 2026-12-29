@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from combined_contract_helpers import State, open_workspace
 from podcast_mcp.cli.agent_policy import SUBMITS_WHEN_HELD
 from podcast_mcp.cli.main import app
-from podcast_mcp.mcp.tools import align, bleed, speaker, transcript
+from podcast_mcp.mcp.tools import align, bleed, gui, speaker, transcript
 from podcast_mcp.models import load_project
 from podcast_mcp.models.actor import HostAgent, acting_as
 from podcast_mcp.services.document_sync import DocumentSyncService, HeldForHost
@@ -27,6 +27,11 @@ QUEUE_FILES = ("history/", "artifacts/session/")
 PLANNED = {"speaker.attribute", "speaker.gate-track", "speaker.split"}
 Tool = Callable[..., Any]
 CASES: dict[str, tuple[str, Tool, dict[str, Any]]] = {
+    "gui": (
+        "--host 192.168.1.5 --no-open --background",
+        gui.open_gui_tool,
+        {"host": "192.168.1.5", "open_browser": False},
+    ),
     "align.done": ("--notes ok", align.align_done_tool, {"notes": "ok"}),
     "align.waive": ("--reason x", align.align_waive_tool, {"reason": "x"}),
     "edit.debleed": ("--force", bleed.debleed_tracks_tool, {"force": True}),
@@ -163,6 +168,30 @@ def test_off_applies_at_once(
     op: str, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (_split_seams if op == "speaker.split" else _speaker_seams)(monkeypatch)
+    if op == "gui":
+        from podcast_mcp.services import app as app_services
+        from podcast_mcp.services.collaboration import delegated_sharing as ds_module
+
+        def _fake_viewer(
+            path: str | Path,
+            *,
+            host: str = "127.0.0.1",
+            port: int = 8765,
+            open_browser: bool = True,
+            **_kw: Any,
+        ) -> app_services.GuiLaunchResult:
+            return app_services.GuiLaunchResult(
+                ok=True,
+                url=f"http://{host}:{port}/",
+                host=host,
+                port=port,
+                project_path=str(path),
+                already_running=False,
+                opened_browser=open_browser,
+            )
+
+        monkeypatch.setattr(app_services, "ensure_viewer", _fake_viewer)
+        monkeypatch.setattr(ds_module, "ensure_viewer", _fake_viewer)
     ws = open_workspace(
         tmp_path / "ep", ten_second_silence_wav, State.FRESH, arrange=_host_friend_is_bleed
     )

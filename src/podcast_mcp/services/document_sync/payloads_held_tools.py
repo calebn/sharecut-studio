@@ -288,6 +288,26 @@ class AssignRecordTrackCommand(DocumentCommandEnvelope):
     payload: AssignRecordTrackPayload
 
 
+class OpenNetworkViewerPayload(BaseModel):
+    """Launch ShareCut Studio on a host-authorized network interface (#7096)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str = Field(
+        max_length=255,
+        description="Network address to bind ShareCut Studio on (for example a LAN IP).",
+    )
+    port: int = Field(default=8765, ge=1, le=65535, description="TCP port to listen on.")
+    open_browser: bool = Field(
+        default=False, description="Whether to open the local browser after starting."
+    )
+
+
+class OpenNetworkViewerCommand(DocumentCommandEnvelope):
+    type: Literal["OpenNetworkViewer"] = "OpenNetworkViewer"
+    payload: OpenNetworkViewerPayload
+
+
 class WriteFeedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -415,6 +435,7 @@ HeldToolCommand = (
     | SetActiveReviewVersionCommand
     | ClearReviewApprovalCommand
     | AssignRecordTrackCommand
+    | OpenNetworkViewerCommand
     | WriteFeedCommand
     | ExportTranscriptCommand
     | ExportSocialClipsCommand

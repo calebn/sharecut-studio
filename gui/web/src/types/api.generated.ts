@@ -497,6 +497,50 @@ export interface DawExportStarted {
   job: Record<string, unknown>;
 }
 
+/** Wire payload for ``GET /api/shares/activity``. */
+export interface DelegatedSharingActivityResponse {
+  activity: Array<DelegatedSharingActivityRowResponse>;
+}
+
+/** Wire payload for one delegated-sharing Activity entry. */
+export interface DelegatedSharingActivityRowResponse {
+  activity_id: number;
+  occurred_at: string;
+  action: string;
+  surface: string;
+  actor_kind: string;
+  actor_author?: string | null;
+  outcome: string;
+  scope_key: string;
+  grant_id?: string | null;
+  details: Record<string, string | number | boolean | null>;
+}
+
+/** Wire payload for ``POST /api/shares/approvals`` and revoke. */
+export interface DelegatedSharingApprovalResponse {
+  approval: DelegatedSharingGrantResponse;
+}
+
+/** Wire payload for ``GET /api/shares/approvals``. */
+export interface DelegatedSharingApprovalsResponse {
+  approvals: Array<DelegatedSharingGrantResponse>;
+}
+
+/** Wire payload for one scoped delegated-sharing host approval. */
+export interface DelegatedSharingGrantResponse {
+  grant_id: string;
+  action: string;
+  scope_key: string;
+  actor_slug?: string | null;
+  granted_by: string;
+  granted_at: string;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  revoked_by?: string | null;
+  causation_id?: string | null;
+  active: boolean;
+}
+
 /** One output row in ``GET /api/deliver/status``. */
 export interface DeliverOutputRowResponse {
   id: string;
@@ -2010,6 +2054,26 @@ export interface MediaUploadCancelResponse {
 export interface Minted {
   kind?: "minted";
   at: string;
+}
+
+/** Wire payload for ``POST /api/shares/network-viewer`` (applied or held). */
+export interface NetworkViewerLaunchResponse {
+  ok?: boolean | null;
+  url?: string | null;
+  host?: string | null;
+  port?: number | null;
+  project_path?: string | null;
+  already_running?: boolean | null;
+  opened_browser?: boolean | null;
+  pid?: number | null;
+  static_built?: boolean | null;
+  error?: string | null;
+  hint?: string | null;
+  status?: string | null;
+  proposal_ids?: Array<string> | null;
+  summary?: string | null;
+  message?: string | null;
+  duplicate_of?: string | null;
 }
 
 export interface NoShow {
@@ -4824,6 +4888,8 @@ export interface ApiRouteResponses {
   readonly "GET /api/session/meta": SessionMetaResponse;
   readonly "GET /api/session/state": SessionStateResponse;
   readonly "GET /api/shares": HostSharesListResponse;
+  readonly "GET /api/shares/activity": DelegatedSharingActivityResponse;
+  readonly "GET /api/shares/approvals": DelegatedSharingApprovalsResponse;
   readonly "GET /api/speaker/doctor": SpeakerDoctorResponse;
   readonly "GET /api/transcript/glossary": GlossaryListResponse;
   readonly "GET /api/transcript/language-status": TranscriptLanguageStatusResponse;
@@ -4967,6 +5033,9 @@ export interface ApiRouteResponses {
     | SessionCommandAppliedResponse;
   readonly "POST /api/session/state": SessionStateResponse;
   readonly "POST /api/shares": HostShareResponse;
+  readonly "POST /api/shares/approvals": DelegatedSharingApprovalResponse;
+  readonly "POST /api/shares/approvals/{grant_id}/revoke": DelegatedSharingApprovalResponse;
+  readonly "POST /api/shares/network-viewer": NetworkViewerLaunchResponse;
   readonly "POST /api/shares/record": HostRecordRoomResponse;
   readonly "POST /api/shares/record/{source_token}/replace": HostShareResponse;
   readonly "POST /api/shares/rooms/{session_id}/restore": RoomRestoreResponse;

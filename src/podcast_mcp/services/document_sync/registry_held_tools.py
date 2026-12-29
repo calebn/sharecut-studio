@@ -21,6 +21,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_export_transcript,
     describe_export_video,
     describe_move_lane_span,
+    describe_open_network_viewer,
     describe_remove_glossary_entry,
     describe_run_pipeline,
     describe_set_active_review_version,
@@ -216,6 +217,17 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
             "before that only the stored choice changes and Undo does not reverse it"
         ),
         describe=describe_assign_record_track,
+    ),
+    "OpenNetworkViewer": CommandSpec(
+        payload=p.OpenNetworkViewerPayload,
+        handler=review_and_tracks.open_network_viewer,
+        host_only_reason="opening Studio on a network interface is the host's; a share link never binds a server",
+        gui=NO_GUI_SENDER,
+        mcp=named("open_gui_tool"),
+        cli=named("podcast gui"),
+        agent=HOLD,
+        agent_off=NO_HISTORY_AT_OFF,
+        describe=describe_open_network_viewer,
     ),
     "WriteFeed": CommandSpec(
         payload=p.WriteFeedPayload,

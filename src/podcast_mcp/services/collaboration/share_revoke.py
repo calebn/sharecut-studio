@@ -13,6 +13,10 @@ from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.delegated_sharing import (
+    record_delegated_sharing_activity,
+    require_delegated_sharing_allowed,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     list_shares,
     revoke_share,
@@ -50,12 +54,22 @@ class RestoredShare(TypedDict):
 class ShareRevocation(ShareServiceBase):
     def restore(self, token: str, *, now: datetime | None = None) -> RestoredShare:
         """Bring back a share revoked with ``restorable_for``. Idempotent for a live link."""
+        decision = require_delegated_sharing_allowed(self.ws.path, "restore_share", now=now)
         try:
             _, _, is_review = self._classify(token)
             with nullcontext() if is_review else self._record_room_guard():
-                return self._restore_share(token, now)
+                restored = self._restore_share(token, now)
         finally:
             self.sweep_pending(now=now)
+        record_delegated_sharing_activity(
+            self.ws,
+            action="restore_share",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={"restored": True},
+            now=now,
+        )
+        return restored
 
     def _restore_share(self, token: str, now: datetime | None) -> RestoredShare:
         registry = get_share_registry()
@@ -88,6 +102,7 @@ class ShareRevocation(ShareServiceBase):
         restorable_for: float | None = None,
         now: datetime | None = None,
     ) -> _sr.RevokedShare:
+        decision = require_delegated_sharing_allowed(self.ws.path, "revoke_share", now=now)
         parked, rows, is_review = self._classify(token)
         stopped: _sr.RevokedShare = {"revoked": True, "token": token}
         # A live or parked review link stays revocable while a room mint, restore or
@@ -100,9 +115,26 @@ class ShareRevocation(ShareServiceBase):
                 if parked is not None:
                     if is_review and (until := share_pending.restorable_until([parked], now)):
                         stopped["restorable_until"] = until
+                    record_delegated_sharing_activity(
+                        self.ws,
+                        action="revoke_share",
+                        outcome="applied",
+                        grant_id=decision.grant_id,
+                        details={"revoked": True},
+                        now=now,
+                    )
                     return stopped
                 if is_review:
-                    return self._park_share(token, restorable_for, now, list(rows))
+                    result = self._park_share(token, restorable_for, now, list(rows))
+                    record_delegated_sharing_activity(
+                        self.ws,
+                        action="revoke_share",
+                        outcome="applied",
+                        grant_id=decision.grant_id,
+                        details={"revoked": True, "kind": SHARE_KIND_REVIEW},
+                        now=now,
+                    )
+                    return result
             elif parked is not None:
                 if is_review:
                     parked = share_pending.pending_row(self.ws, token)
@@ -110,6 +142,14 @@ class ShareRevocation(ShareServiceBase):
                         rows = list_shares(self.ws.project)
                 if parked is not None:
                     share_pending.finalize_now(self.ws, parked["group_id"], now=now)
+                    record_delegated_sharing_activity(
+                        self.ws,
+                        action="revoke_share",
+                        outcome="applied",
+                        grant_id=decision.grant_id,
+                        details={"revoked": True},
+                        now=now,
+                    )
                     return stopped
 
             version_id: str | None = None
@@ -131,6 +171,14 @@ class ShareRevocation(ShareServiceBase):
                 share_pending.finalize_now(self.ws, parked["group_id"], now=now)
             else:
                 raise KeyError("share not found")
+            record_delegated_sharing_activity(
+                self.ws,
+                action="revoke_share",
+                outcome="applied",
+                grant_id=decision.grant_id,
+                details={"revoked": True, "kind": kind, "role": role},
+                now=now,
+            )
             return stopped
 
     def _park_share(

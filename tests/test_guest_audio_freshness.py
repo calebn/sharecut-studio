@@ -1093,6 +1093,23 @@ CASES: dict[str, Case] = {
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
     "AssignRecordTrack": _once(_assign_payload),
+    "OpenNetworkViewer": _once(
+        lambda r, t: {"host": "192.0.2.1", "port": 8765, "open_browser": False},
+        seams=lambda mp: mp.setattr(
+            "podcast_mcp.services.app.ensure_viewer",
+            lambda path, *, host, port, open_browser, **_kw: __import__(
+                "podcast_mcp.services.app", fromlist=["GuiLaunchResult"]
+            ).GuiLaunchResult(
+                ok=True,
+                url=f"http://{host}:{port}/",
+                host=host,
+                port=port,
+                project_path=str(path),
+                already_running=False,
+                opened_browser=open_browser,
+            ),
+        ),
+    ),
     "RunPipeline": _once(
         lambda r, t: {"steps": ["ingest_tracks"], "settings": {}}, seams=_as_the_runs_own_job
     ),
@@ -1457,6 +1474,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
     "AssignRecordTrack": Cannot("staged takes are not on the timeline"),
+    "OpenNetworkViewer": Cannot("starts a Studio network listener; no audio artifact reads it"),
     "RunPipeline": Cannot(
         "approval only settles the item; its job publishes its steps as any pipeline run does"
     ),

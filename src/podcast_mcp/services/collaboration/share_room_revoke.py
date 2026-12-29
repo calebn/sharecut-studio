@@ -12,6 +12,10 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.delegated_sharing import (
+    record_delegated_sharing_activity,
+    require_delegated_sharing_allowed,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     drop_share,
     end_registry_only_share,
@@ -156,6 +160,7 @@ class ShareRoomRevocation(ShareRevocation):
         the window end. A retry reports the existing deadline while the window is open and
         no finalize lease is held.
         """
+        decision = require_delegated_sharing_allowed(self.ws.path, "revoke_record_room", now=now)
         with self._record_room_guard():
             if restorable_for is not None:
                 parked = [
@@ -178,8 +183,25 @@ class ShareRoomRevocation(ShareRevocation):
                             ),
                             default=0,
                         )
+                    record_delegated_sharing_activity(
+                        self.ws,
+                        action="revoke_record_room",
+                        outcome="applied",
+                        grant_id=decision.grant_id,
+                        details={"session_id": session_id, "revoked": True},
+                        now=now,
+                    )
                     return result
-                return self._park_room(session_id, restorable_for, now)
+                parked_out = self._park_room(session_id, restorable_for, now)
+                record_delegated_sharing_activity(
+                    self.ws,
+                    action="revoke_record_room",
+                    outcome="applied",
+                    grant_id=decision.grant_id,
+                    details={"session_id": session_id, "revoked": True},
+                    now=now,
+                )
+                return parked_out
             finalized = (
                 share_pending.finalize_now(self.ws, session_id, now=now)
                 if share_pending.has_pending(self.ws, session_id)
@@ -190,8 +212,24 @@ class ShareRoomRevocation(ShareRevocation):
             except KeyError:
                 if not finalized and not share_pending.has_pending(self.ws, session_id):
                     raise
+                record_delegated_sharing_activity(
+                    self.ws,
+                    action="revoke_record_room",
+                    outcome="applied",
+                    grant_id=decision.grant_id,
+                    details={"session_id": session_id, "revoked": True},
+                    now=now,
+                )
                 return {"session_id": session_id, "revoked": finalized}
             share_pending.end_room(self.ws, session_id)
+            record_delegated_sharing_activity(
+                self.ws,
+                action="revoke_record_room",
+                outcome="applied",
+                grant_id=decision.grant_id,
+                details={"session_id": session_id, "revoked": True},
+                now=now,
+            )
             return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
     def _park_room(self, session_id: str, window: float, now: datetime | None) -> _sr.RevokedRoom:
@@ -234,11 +272,21 @@ class ShareRoomRevocation(ShareRevocation):
         has also passed; ``RecordRoomConflictError`` when another record room went live
         meanwhile.
         """
+        decision = require_delegated_sharing_allowed(self.ws.path, "restore_share", now=now)
         try:
             with self._record_room_guard():
-                return self._restore_room(session_id, now)
+                restored = self._restore_room(session_id, now)
         finally:
             self.sweep_pending(now=now)
+        record_delegated_sharing_activity(
+            self.ws,
+            action="restore_share",
+            outcome="applied",
+            grant_id=decision.grant_id,
+            details={"session_id": session_id, "restored": True, "kind": SHARE_KIND_RECORD},
+            now=now,
+        )
+        return restored
 
     def _restore_room(self, session_id: str, now: datetime | None) -> RestoredRoom:
         snapshots = (

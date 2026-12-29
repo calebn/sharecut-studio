@@ -25,6 +25,7 @@ from podcast_mcp.gui.response_schemas_record import (
     DocumentStateResponse,
 )
 from podcast_mcp.gui.routes.deps import (
+    AGENT_HEADER,
     NO_STORE,
     bad_request_error,
     coded_exception_error,
@@ -167,10 +168,17 @@ def post_document_command(
     project_path = resolve_project(path, request)
     svc = DocumentSyncService.open(project_path)
     cmd = document_command_from_body(body)
+    actor = host_actor_for_role(cmd.role, cmd.client_id)
+    if cmd.role == "agent":
+        from podcast_mcp.models.actor import HostAgent, parse_agent_slug
+
+        raw_agent = request.headers.get(AGENT_HEADER)
+        if raw_agent and raw_agent.strip():
+            actor = HostAgent(parse_agent_slug(raw_agent), cmd.client_id)
     try:
         return svc.submit(
             cmd,
-            actor=host_actor_for_role(cmd.role, cmd.client_id),
+            actor=actor,
             intent=intent_from_wire(body.structural_mode, "apply"),
             trusted_context=command_context_for_role(cmd.role),
         )

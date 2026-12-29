@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from mcp.server import MCPServer
 
-from podcast_mcp.config.runtime import is_loopback_host
-from podcast_mcp.mcp.actor_boundary import refuse_host_agent
-from podcast_mcp.services.app import ensure_viewer
+from podcast_mcp.services.collaboration import launch_viewer_for_sharing
 
 
 def open_gui_tool(
@@ -13,21 +11,25 @@ def open_gui_tool(
     port: int = 8765,
     open_browser: bool = True,
 ) -> str:
-    """Start the read-only DAW web viewer (background) and return its URL.
+    """Start the DAW web viewer (background) and return its URL.
 
     Idempotent: if a healthy viewer is already listening on host:port, reuses it
     and optionally opens the browser to this project. Requires the ``gui`` extra
     (``uv sync --extra gui``) and a built ``gui/web`` dist for the HTML UI.
-    An assistant may only bind a loopback ``host``; sharing Studio on the network is the
-    host's to run (``podcast gui --host``).
+
+    Loopback binds run immediately. Non-loopback binds obey the shared
+    delegated-sharing authorization policy: they run directly for the host,
+    under an active scoped host approval, or when ``agent_review`` is ``off``;
+    at ``agent_review`` ``required`` an assistant's call waits for host approval
+    in Studio's Review Queue (``pending_host_approval``) and resumes automatically
+    once approved without rerunning.
     """
-    if not is_loopback_host(host):
-        refuse_host_agent("open_gui_tool with a non-loopback host")
-    return ensure_viewer(
+    return launch_viewer_for_sharing(
         project_path,
         host=host,
         port=port,
         open_browser=open_browser,
+        surface="mcp",
     ).to_json()
 
 

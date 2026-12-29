@@ -328,29 +328,48 @@ def test_the_hosts_own_call_still_waives(project: Path, step: str) -> None:
 
 @pytest.fixture
 def launched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from podcast_mcp.services import app as app_services
+    from podcast_mcp.services.collaboration import delegated_sharing as ds_module
+
     hosts: list[str] = []
 
-    class _Result:
-        def to_json(self) -> str:
-            return "{}"
-
-    def fake(_path: str, *, host: str, **_kwargs: Any) -> _Result:
+    def fake(
+        path: str | Path,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        open_browser: bool = True,
+        **_kwargs: Any,
+    ) -> app_services.GuiLaunchResult:
         hosts.append(host)
-        return _Result()
+        return app_services.GuiLaunchResult(
+            ok=True,
+            url=f"http://{host}:{port}/",
+            host=host,
+            port=port,
+            project_path=str(path),
+            already_running=False,
+            opened_browser=open_browser,
+        )
 
-    monkeypatch.setattr(gui_tools, "ensure_viewer", fake)
+    monkeypatch.setattr(app_services, "ensure_viewer", fake)
+    monkeypatch.setattr(ds_module, "ensure_viewer", fake)
     return hosts
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("review", ["required", "off"])
 @pytest.mark.parametrize("host", ["0.0.0.0", "", "::", "192.168.1.5"])
-async def test_an_agent_cannot_open_studio_off_loopback(
-    project: Path, launched: list[str], review: AgentReview, host: str
+async def test_an_agent_network_studio_launch_follows_delegated_sharing_policy(
+    project: Path, launched: list[str], host: str
 ) -> None:
-    _review(project, review)
-    await _refused(project, "open_gui_tool", host=host)
+    _review(project, "required")
+    body = json.loads(await _ok(project, "open_gui_tool", host=host, open_browser=False))
+    assert body["status"] == "pending_host_approval"
     assert launched == []
+
+    _review(project, "off")
+    await _ok(project, "open_gui_tool", host=host, open_browser=False)
+    assert launched == [host]
 
 
 @pytest.mark.asyncio

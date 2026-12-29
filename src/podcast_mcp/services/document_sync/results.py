@@ -115,6 +115,7 @@ DocumentCommandType = Literal[
     "TransferOriginals",
     "ClearReviewApproval",
     "AssignRecordTrack",
+    "OpenNetworkViewer",
     "SetProgramMode",
     "SetDirectorParams",
     "SetCameraWide",

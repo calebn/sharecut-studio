@@ -390,6 +390,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "AddOverlay": "the fixture has no video",
     "ApplyAutoEdits": "needs the transcript refine pass",
     "AssignRecordTrack": "the fixture has no record room; tests/test_held_review_and_tracks.py",
+    "OpenNetworkViewer": "writes no History step; tests/test_delegated_sharing_parity.py",
     "ApplyDucking": "the fixture has no music track",
     "ApplySpeakerPlan": "needs a stored plan; tests/test_held_speaker_plans.py",
     "SplitSpeakers": "needs a stored plan; tests/test_held_speaker_split.py",

@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from podcast_mcp.gui.response_schemas import (
+    DelegatedSharingActivityResponse,
+    DelegatedSharingApprovalResponse,
+    DelegatedSharingApprovalsResponse,
     HostListenUndoResponse,
     HostListenUpdateResponse,
     HostRecordRoomResponse,
     HostShareResponse,
     HostSharesListResponse,
+    NetworkViewerLaunchResponse,
 )
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
@@ -20,8 +26,11 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.schemas import (
+    DelegatedSharingApprovalCreateRequest,
+    DelegatedSharingApprovalRevokeRequest,
     ListenUndoRequest,
     ListenUpdateRequest,
+    NetworkViewerLaunchRequest,
     RecordInviteReplaceRequest,
     RecordRoomCreateRequest,
     RecordRoomRestoreRequest,
@@ -37,6 +46,7 @@ from podcast_mcp.gui.schemas import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
+    DelegatedSharingAction,
     ListenConflictsError,
     MixUnavailableError,
     NotListenLinkError,
@@ -46,11 +56,22 @@ from podcast_mcp.services.collaboration import (
     ShareExpiredError,
     SharePauseNotLiveError,
     ShareService,
+    grant_delegated_sharing_approval,
+    launch_viewer_for_sharing,
+    list_delegated_sharing_activity,
+    list_delegated_sharing_approvals,
+    revoke_delegated_sharing_approval,
     share_public_origin,
     validate_listen_create_options,
 )
+from podcast_mcp.services.document_sync import HeldForHost
 from podcast_mcp.services.record import RecordLandingError, RecordStateError
-from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
+from podcast_mcp.util.coded_error import (
+    CodedError,
+    CodedKeyError,
+    CodedPermissionError,
+    CodedValueError,
+)
 
 router = APIRouter()
 
@@ -158,6 +179,8 @@ def create_host_share(
             kwargs["listen"] = True
             kwargs["export_running"] = _export_running(request, ws)
         share = ShareService(ws).create_for_host(**kwargs)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except MixUnavailableError as exc:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
     except (CodedValueError, CodedError) as exc:
@@ -187,6 +210,8 @@ def revoke_host_share(
         out = ShareService(ws).revoke(
             share_token, restorable_for=RESTORABLE_REVOKE_SEC if body.restorable else None
         )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     until = out.get("restorable_until")
@@ -208,6 +233,8 @@ def restore_host_share(
     ws = ProjectWorkspace.open(project_path)
     try:
         out = ShareService(ws).restore(share_token)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except (RestoreWindowClosedError, ShareExpiredError, ListenConflictsError) as exc:
         raise _restore_refusal(exc) from exc
     except KeyError as exc:
@@ -231,6 +258,8 @@ def set_host_share_paused(
     origin = _origin(request)
     try:
         share = ShareService(ws).set_paused(share_token, paused=body.paused, public_base_url=origin)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     except (SharePauseNotLiveError, CodedValueError, CodedError) as exc:
@@ -258,6 +287,8 @@ def update_host_listen_link(
             public_base_url=origin,
             export_running=_export_running(request, ws),
         )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     except (CodedValueError, CodedError) as exc:
@@ -283,6 +314,8 @@ def undo_host_listen_link(
     origin = _origin(request)
     try:
         return ShareService(ws).undo_listen_link_update(share_token, public_base_url=origin)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except RestoreWindowClosedError as exc:
         raise _restore_refusal(exc) from exc
     except KeyError as exc:
@@ -373,6 +406,8 @@ def revoke_host_record_room(
         out = ShareService(ws).revoke_room(
             session_id, restorable_for=RESTORABLE_REVOKE_SEC if body.restorable else None
         )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="record_room_not_found") from exc
     until = out.get("restorable_until")
@@ -395,8 +430,126 @@ def restore_host_record_room(
     ws = ProjectWorkspace.open(project_path)
     try:
         out = ShareService(ws).restore_room(session_id)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
     except (RestoreWindowClosedError, ShareExpiredError, RecordRoomConflictError) as exc:
         raise _restore_refusal(exc) from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="record_room_not_found") from exc
     return RoomRestoreResponse(session_id=out["session_id"], restored=list(out["restored"]))
+
+
+@router.get(
+    "/api/shares/approvals",
+    response_model=DelegatedSharingApprovalsResponse,
+    response_model_exclude_unset=True,
+)
+def list_host_sharing_approvals(
+    path: str,
+    request: Request,
+    action: DelegatedSharingAction | None = None,
+    include_inactive: bool = False,
+) -> dict[str, Any]:
+    project_path = resolve_project(path, request)
+    try:
+        approvals = list_delegated_sharing_approvals(
+            project_path, action=action, include_inactive=include_inactive
+        )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedValueError as exc:
+        raise coded_exception_error(400, exc, code=exc.code) from exc
+    return {"approvals": approvals}
+
+
+@router.post(
+    "/api/shares/approvals",
+    response_model=DelegatedSharingApprovalResponse,
+    response_model_exclude_unset=True,
+)
+def create_host_sharing_approval(
+    body: DelegatedSharingApprovalCreateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(body.path, request)
+    try:
+        approval = grant_delegated_sharing_approval(
+            project_path,
+            action=body.action,
+            scope_key=body.scope_key,
+            actor_slug=body.actor_slug,
+            expires_at=body.expires_at,
+            surface="gui",
+        )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedValueError as exc:
+        raise coded_exception_error(400, exc, code=exc.code) from exc
+    return {"approval": approval}
+
+
+@router.post(
+    "/api/shares/approvals/{grant_id}/revoke",
+    response_model=DelegatedSharingApprovalResponse,
+    response_model_exclude_unset=True,
+)
+def revoke_host_sharing_approval(
+    grant_id: str,
+    body: DelegatedSharingApprovalRevokeRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(body.path, request)
+    try:
+        approval = revoke_delegated_sharing_approval(project_path, grant_id, surface="gui")
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedKeyError as exc:
+        raise coded_exception_error(
+            404, exc, code=exc.code or "sharing_approval_not_found"
+        ) from exc
+    return {"approval": approval}
+
+
+@router.get(
+    "/api/shares/activity",
+    response_model=DelegatedSharingActivityResponse,
+    response_model_exclude_unset=True,
+)
+def list_host_sharing_activity(
+    path: str,
+    request: Request,
+    limit: int = 100,
+) -> dict[str, Any]:
+    project_path = resolve_project(path, request)
+    try:
+        activity = list_delegated_sharing_activity(project_path, limit=limit)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    return {"activity": activity}
+
+
+@router.post(
+    "/api/shares/network-viewer",
+    response_model=NetworkViewerLaunchResponse,
+    response_model_exclude_none=True,
+)
+def launch_host_network_viewer(
+    body: NetworkViewerLaunchRequest,
+    request: Request,
+) -> dict[str, Any] | JSONResponse:
+    project_path = resolve_project(body.path, request)
+    try:
+        result = launch_viewer_for_sharing(
+            project_path,
+            host=body.host,
+            port=body.port,
+            open_browser=body.open_browser,
+            surface="gui",
+        )
+    except HeldForHost as held:
+        return JSONResponse(status_code=202, content=held.envelope)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedValueError as exc:
+        raise coded_exception_error(400, exc, code=exc.code) from exc
+    return asdict(result)

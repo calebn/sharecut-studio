@@ -1458,6 +1458,36 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:list_host_sharing_activity",
+      "method": "GET",
+      "path": "/api/shares/activity"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:list_host_sharing_approvals",
+      "method": "GET",
+      "path": "/api/shares/approvals"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:create_host_sharing_approval",
+      "method": "POST",
+      "path": "/api/shares/approvals"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:revoke_host_sharing_approval",
+      "method": "POST",
+      "path": "/api/shares/approvals/{grant_id}/revoke"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:launch_host_network_viewer",
+      "method": "POST",
+      "path": "/api/shares/network-viewer"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.shares:create_host_record_room",
       "method": "POST",
       "path": "/api/shares/record"
