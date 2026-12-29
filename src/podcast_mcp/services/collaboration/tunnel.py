@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import binascii
 import contextlib
 import json
@@ -26,14 +25,20 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
     classify_failure,
     relay_rejection,
 )
+from podcast_mcp.services.collaboration.tunnel_http import _PATH_PREFIXES as _PATH_PREFIXES
 from podcast_mcp.services.collaboration.tunnel_http import (
     NO_LIMITS,
+    PROXY_TIMEOUT,
     RelayLimits,
-    body_pieces,
+    _map_local_path,
+    decode_relay_http_request,
     host_object_store_origins,
-    passes_encoded,
-    relayed_headers,
-    stream_headers_for_delivery,
+    send_json_http_error,
+    send_rewritten_html_response,
+    stream_proxy_response,
+)
+from podcast_mcp.services.collaboration.tunnel_http import (
+    _rewrite_share_html as _rewrite_share_html,
 )
 from podcast_mcp.services.collaboration.tunnel_status import (
     HEARTBEAT_INTERVAL_SEC,
@@ -46,13 +51,7 @@ from podcast_mcp.services.collaboration.tunnel_status import (
     tunnel_status_path,
 )
 from podcast_mcp.util.body_limits import relay_ws_max_size
-from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.proxy_paths import (
-    RELAYED_REQUEST_HEADER,
-    UnsafeProxyPath,
-    assert_allowed_local_gui_path,
-    assert_safe_proxy_path,
-)
+from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER, UnsafeProxyPath
 from podcast_mcp.util.relay_protocol.guest_ws_log import log_guest_ws_close
 from podcast_mcp.util.relay_protocol.protocol import PROTOCOL_VERSION, msg
 from podcast_mcp.util.ws_delivery import (
@@ -65,88 +64,6 @@ from podcast_mcp.util.ws_delivery import (
 
 log = logging.getLogger(__name__)
 
-_PROXY_TIMEOUT = 300.0
-_RESPONSE_CHUNK = 64 * 1024
-
-# Map (relay path prefix) → (local path template with {token} placeholder).
-# Longer prefixes first: share HTML is rewritten so browsers request
-# /r/{token}/assets/... which must hit the GUI's /assets mount.
-_PATH_PREFIXES: list[tuple[str, str]] = [
-    ("r/assets/", "/assets/"),
-    ("r/favicon.svg", "/favicon.svg"),
-    ("r/favicon.ico", "/favicon.ico"),
-    ("r/", "/r/{token}/"),
-    ("rec/assets/", "/assets/"),
-    ("rec/favicon.svg", "/favicon.svg"),
-    ("rec/favicon.ico", "/favicon.ico"),
-    ("rec/", "/rec/{token}/"),
-    ("api/review/", "/api/review/{token}/"),
-    ("api/rec/", "/api/rec/{token}/"),
-    ("mcp/", "/mcp/{token}/"),
-]
-
-_SHARE_HTML_ROOT_PATHS = ("/assets/", "/favicon.svg", "/favicon.ico")
-
-
-def _rewrite_share_html(content: bytes, share_token: str, *, prefix: str = "r") -> bytes:
-    """Prefix root-absolute static URLs so they stay under /{prefix}/{token}/ on the relay.
-
-    Also injects ``<base href="/{prefix}/{token}/">`` so Vite's relative ``./assets/…``
-    lazy chunks resolve under the share path when the document URL has no
-    trailing slash (``/{prefix}/{token}``).
-    """
-    if not share_token or not content:
-        return content
-    try:
-        text = content.decode("utf-8")
-    except UnicodeDecodeError:
-        return content
-    html_prefix = f"/{prefix}/{share_token}"
-    base_tag = f'<base href="{html_prefix}/" />'
-    if "<base " not in text.lower():
-        lowered = text.lower()
-        head_idx = lowered.find("<head")
-        if head_idx != -1:
-            gt = text.find(">", head_idx)
-            if gt != -1:
-                text = text[: gt + 1] + base_tag + text[gt + 1 :]
-    for root in _SHARE_HTML_ROOT_PATHS:
-        rewritten = f"{html_prefix}{root}"
-        text = text.replace(f'"{root}', f'"{rewritten}')
-        text = text.replace(f"'{root}", f"'{rewritten}")
-        # Vite ``base: './'`` emits ``./assets/…`` / ``./favicon.svg``
-        dotted = f".{root}"
-        text = text.replace(f'"{dotted}', f'"{rewritten}')
-        text = text.replace(f"'{dotted}", f"'{rewritten}")
-    return text.encode("utf-8")
-
-
-def _map_local_path(path_suffix: str, share_token: str) -> str:
-    """Map a relay ``path_suffix`` + ``share_token`` to a local GUI URL path.
-
-    Raises ``UnsafeProxyPath`` for traversal attempts or unknown prefixes.
-    """
-    assert_safe_proxy_path(path_suffix)
-    # Claude / mistaken share+/mcp URL: rewrite to canonical guest MCP bridge
-    # (no HTTP redirect - same-host path rewrite).
-    if path_suffix.rstrip("/") == "r/mcp":
-        return assert_allowed_local_gui_path(f"/mcp/{share_token}/mcp", share_token)
-    mapped: str | None = None
-    for prefix, local_tpl in _PATH_PREFIXES:
-        if path_suffix.startswith(prefix):
-            rest = path_suffix[len(prefix) :]
-            # Share document root must match GUI ``/r/{token}`` / ``/rec/{token}``
-            # (no trailing slash) or Starlette emits a 307 Location to localhost.
-            if prefix in {"r/", "rec/"} and rest == "":
-                mapped = f"/{prefix.rstrip('/')}/{share_token}"
-            else:
-                local_base = local_tpl.replace("{token}", share_token)
-                mapped = local_base + rest
-            break
-    if mapped is None:
-        raise UnsafeProxyPath(f"unknown proxy prefix: {path_suffix!r}")
-    return assert_allowed_local_gui_path(mapped, share_token)
-
 
 def _enrollment_for(cfg: RelayConfig) -> Enrollment | None:
     return None if cfg.host_token else Enrollment(cfg)
@@ -157,6 +74,18 @@ def _relay_host(relay_url: str) -> str:
     parsed = urlparse(relay_url)
     host = parsed.hostname or "unknown"
     return f"{host}:{parsed.port}" if parsed.port else host
+
+
+def _ws_local_url(local_gui_url: str, local_path: str, query: str) -> str:
+    base = local_gui_url.rstrip("/")
+    if base.startswith("https://"):
+        ws_base = "wss://" + base[len("https://") :]
+    elif base.startswith("http://"):
+        ws_base = "ws://" + base[len("http://") :]
+    else:
+        ws_base = base.replace("http", "ws", 1)
+    url = ws_base + local_path
+    return f"{url}?{query}" if query else url
 
 
 class TunnelClient:
@@ -251,43 +180,19 @@ class TunnelClient:
         send: Any,
     ) -> None:
         """Fetch from local GUI and send one or more ``http_response`` frames."""
-
         req_id = str(request_data.get("id") or "")
         method = str(request_data.get("method") or "GET")
         path_suffix = str(request_data.get("path") or "")
         query = str(request_data.get("query") or "")
         share_token = str(request_data.get("share_token") or "")
         try:
-            raw_headers = request_data.get("headers", {})
-            if not isinstance(raw_headers, dict) or any(
-                not isinstance(k, str) or not isinstance(v, str) for k, v in raw_headers.items()
-            ):
-                raise CodedValueError(
-                    "invalid relay request headers", code="relay_request_headers_invalid"
-                )
-            headers = relayed_headers(raw_headers, video_spent=self._limits.video_spent)
-            body_b64 = request_data.get("body_b64", "")
-            if not isinstance(body_b64, str):
-                raise CodedValueError(
-                    "invalid relay request body", code="relay_request_body_invalid"
-                )
-            body = base64.b64decode(body_b64, validate=True) if body_b64 else None
+            headers, body = decode_relay_http_request(
+                request_data, video_spent=self._limits.video_spent
+            )
         except (ValueError, binascii.Error) as exc:
             log.warning("Rejected malformed relay HTTP request: %s", self._tracker.redact(str(exc)))
-            await send(
-                msg(
-                    "http_response",
-                    id=req_id,
-                    status=400,
-                    headers={"content-type": "application/json"},
-                    body_b64=base64.b64encode(b'{"detail":"invalid proxy request"}').decode(
-                        "ascii"
-                    ),
-                    eof=True,
-                )
-            )
+            await send_json_http_error(send, req_id, 400, b'{"detail":"invalid proxy request"}')
             return
-
         try:
             local_path = _map_local_path(path_suffix, share_token)
         except UnsafeProxyPath as exc:
@@ -296,23 +201,18 @@ class TunnelClient:
                 self._tracker.redact(path_suffix),
                 self._tracker.redact(str(exc)),
             )
-            await send(
-                msg(
-                    "http_response",
-                    id=req_id,
-                    status=400,
-                    headers={"content-type": "application/json"},
-                    body_b64=base64.b64encode(b'{"detail":"unsafe proxy path"}').decode("ascii"),
-                    eof=True,
-                )
-            )
+            await send_json_http_error(send, req_id, 400, b'{"detail":"unsafe proxy path"}')
             return
 
         url = self._cfg.local_gui_url.rstrip("/") + local_path
         if query:
             url = url + "?" + query
-
         response_started = False
+
+        def _mark_started() -> None:
+            nonlocal response_started
+            response_started = True
+
         try:
             # Do not follow redirects: the share /audio route may 302 to object storage so the
             # browser fetches media outside the WebSocket tunnel.
@@ -322,65 +222,30 @@ class TunnelClient:
                 headers=headers,
                 content=body,
                 follow_redirects=False,
-                timeout=_PROXY_TIMEOUT,
+                timeout=PROXY_TIMEOUT,
             ) as resp:
                 resp_headers = dict(resp.headers)
                 ctype = (resp_headers.get("content-type") or "").lower()
                 if share_token and "text/html" in ctype:
-                    # aread() decompresses; drop encoding and recompute length.
-                    content = _rewrite_share_html(
-                        await resp.aread(),
-                        share_token,
-                        prefix="rec" if path_suffix.startswith("rec/") else "r",
-                    )
-                    html_headers = {
-                        k: v
-                        for k, v in resp_headers.items()
-                        if k.lower() not in ("content-length", "content-encoding")
-                    }
-                    html_headers["content-length"] = str(len(content))
-                    await send(
-                        msg(
-                            "http_response",
-                            id=req_id,
-                            status=resp.status_code,
-                            headers=html_headers,
-                            body_b64=base64.b64encode(content).decode("ascii") if content else "",
-                            eof=True,
-                        )
+                    await send_rewritten_html_response(
+                        send,
+                        req_id,
+                        resp,
+                        resp_headers,
+                        share_token=share_token,
+                        path_suffix=path_suffix,
                     )
                     return
-
-                encoded = passes_encoded(request_data, resp.status_code, resp_headers)
-                stream_headers = stream_headers_for_delivery(
-                    resp_headers, resp.status_code, method, encoded=encoded
+                await stream_proxy_response(
+                    send,
+                    req_id,
+                    resp,
+                    resp_headers,
+                    request_data,
+                    method=method,
+                    ctype=ctype,
+                    on_chunk_sent=_mark_started,
                 )
-                first = True
-                async for piece in body_pieces(resp, ctype, _RESPONSE_CHUNK, encoded=encoded):
-                    payload: dict[str, Any] = {
-                        "type": "http_response",
-                        "id": req_id,
-                        "body_b64": base64.b64encode(piece).decode("ascii"),
-                        "eof": False,
-                    }
-                    if first:
-                        payload["status"] = resp.status_code
-                        payload["headers"] = stream_headers
-                        first = False
-                    await send(payload)
-                    response_started = True
-                    await asyncio.sleep(0)
-
-                final: dict[str, Any] = {
-                    "type": "http_response",
-                    "id": req_id,
-                    "body_b64": "",
-                    "eof": True,
-                }
-                if first:
-                    final["status"] = resp.status_code
-                    final["headers"] = stream_headers
-                await send(final)
         except Exception as exc:
             log.warning(
                 "Proxy error for %s %s: %s",
@@ -400,6 +265,65 @@ class TunnelClient:
                 )
             )
 
+    @staticmethod
+    async def _bridge_ws_frames(
+        local_ws: Any, stream: TextWsStream, stream_id: str, send: Any
+    ) -> tuple[int, str, str]:
+        from websockets.exceptions import ConnectionClosed
+
+        queue = stream.queue
+
+        async def _to_relay() -> None:
+            try:
+                async for frame in local_ws:
+                    text = (
+                        frame if isinstance(frame, str) else frame.decode("utf-8", errors="replace")
+                    )
+                    await send(msg("ws_data", id=stream_id, text=text))
+            except ConnectionClosed:
+                pass
+            finally:
+                queue.close()
+
+        async def _to_local() -> None:
+            while True:
+                text = await queue.get()
+                if text is None:
+                    break
+                async with asyncio.timeout(WS_SEND_TIMEOUT_S):
+                    await local_ws.send(text)
+
+        up = asyncio.create_task(_to_relay())
+        down = asyncio.create_task(_to_local())
+        close_code = 1000
+        close_reason = ""
+        close_site = "tunnel.local_closed"
+        done: set[asyncio.Task[None]] = set()
+        try:
+            done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
+            if stream.close_code != 1000:
+                close_code = stream.close_code
+                close_reason = stream.close_reason
+            elif up in done:
+                close_code = int(getattr(local_ws, "close_code", None) or 1000)
+                close_reason = str(getattr(local_ws, "close_reason", None) or "")
+            else:
+                try:
+                    down.result()
+                except TimeoutError:
+                    close_code = 1013
+                    close_reason = "slow consumer"
+                    close_site = "tunnel.to_local_send_timeout"
+        finally:
+            for task in (up, down):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(up, down, return_exceptions=True)
+            if close_code != 1000 and up not in done:
+                async with asyncio.timeout(WS_SEND_TIMEOUT_S):
+                    await local_ws.close(code=close_code, reason=close_reason)
+        return close_code, close_reason, close_site
+
     async def _proxy_ws(
         self,
         open_data: dict[str, Any],
@@ -410,7 +334,6 @@ class TunnelClient:
     ) -> None:
         """Bridge a guest WS to the local GUI. The caller has put ``stream`` in ``streams``."""
         import websockets
-        from websockets.exceptions import ConnectionClosed
 
         stream_id = str(open_data.get("id") or "")
         path_suffix = str(open_data.get("path") or "")
@@ -418,7 +341,6 @@ class TunnelClient:
         share_token = str(open_data.get("share_token") or "")
         if not stream_id:
             return
-
         try:
             local_path = _map_local_path(path_suffix, share_token)
         except UnsafeProxyPath as exc:
@@ -431,18 +353,7 @@ class TunnelClient:
             await send(msg("ws_close", id=stream_id, code=4400, reason="unsafe path"))
             return
 
-        base = self._cfg.local_gui_url.rstrip("/")
-        if base.startswith("https://"):
-            ws_base = "wss://" + base[len("https://") :]
-        elif base.startswith("http://"):
-            ws_base = "ws://" + base[len("http://") :]
-        else:
-            ws_base = base.replace("http", "ws", 1)
-        url = ws_base + local_path
-        if query:
-            url = url + "?" + query
-
-        queue = stream.queue
+        url = _ws_local_url(self._cfg.local_gui_url, local_path, query)
         close_code = 1000
         close_reason = ""
         close_site = "tunnel.local_closed"
@@ -455,54 +366,9 @@ class TunnelClient:
                 ping_timeout=120.0,
                 additional_headers={RELAYED_REQUEST_HEADER: "1"},
             ) as local_ws:
-
-                async def _to_relay() -> None:
-                    try:
-                        async for frame in local_ws:
-                            text = (
-                                frame
-                                if isinstance(frame, str)
-                                else frame.decode("utf-8", errors="replace")
-                            )
-                            await send(msg("ws_data", id=stream_id, text=text))
-                    except ConnectionClosed:
-                        pass
-                    finally:
-                        queue.close()
-
-                async def _to_local() -> None:
-                    while True:
-                        text = await queue.get()
-                        if text is None:
-                            break
-                        async with asyncio.timeout(WS_SEND_TIMEOUT_S):
-                            await local_ws.send(text)
-
-                up = asyncio.create_task(_to_relay())
-                down = asyncio.create_task(_to_local())
-                try:
-                    done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
-                    if stream.close_code != 1000:
-                        close_code = stream.close_code
-                        close_reason = stream.close_reason
-                    elif up in done:
-                        close_code = int(getattr(local_ws, "close_code", None) or 1000)
-                        close_reason = str(getattr(local_ws, "close_reason", None) or "")
-                    else:
-                        try:
-                            down.result()
-                        except TimeoutError:
-                            close_code = 1013
-                            close_reason = "slow consumer"
-                            close_site = "tunnel.to_local_send_timeout"
-                finally:
-                    for task in (up, down):
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(up, down, return_exceptions=True)
-                    if close_code != 1000 and up not in done:
-                        async with asyncio.timeout(WS_SEND_TIMEOUT_S):
-                            await local_ws.close(code=close_code, reason=close_reason)
+                close_code, close_reason, close_site = await self._bridge_ws_frames(
+                    local_ws, stream, stream_id, send
+                )
         except TimeoutError:
             close_code = 1013
             close_reason = "slow consumer"

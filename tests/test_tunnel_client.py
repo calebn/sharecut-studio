@@ -514,6 +514,50 @@ async def test_proxy_http_error_returns_502():
     )
     assert sent[0]["status"] == 502
     assert sent[0]["id"] == "req2"
+    assert sent[0]["delivery_error"] is False
+
+
+@pytest.mark.asyncio
+async def test_proxy_http_mid_stream_error_marks_delivery_error():
+    tc = TunnelClient(RelayConfig(local_gui_url="http://gui.test"))
+    sent: list[dict] = []
+
+    async def _send(payload: dict) -> None:
+        sent.append(payload)
+
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.headers = {"content-type": "application/octet-stream"}
+
+    async def _failing_bytes(_size: int = 65536):
+        yield b"first-chunk"
+        raise RuntimeError("mid-stream failure")
+
+    resp.aiter_bytes = _failing_bytes
+    cm = AsyncMock()
+    cm.__aenter__.return_value = resp
+    mock_client = MagicMock()
+    mock_client.stream.return_value = cm
+
+    await tc._proxy_http(
+        mock_client,
+        {
+            "id": "req-mid",
+            "method": "GET",
+            "path": "r/assets/index.js",
+            "query": "",
+            "headers": {},
+            "share_token": "tok",
+            "body_b64": "",
+        },
+        send=_send,
+    )
+    assert len(sent) == 2
+    assert sent[0]["status"] == 200
+    assert sent[0]["eof"] is False
+    assert sent[1]["status"] == 502
+    assert sent[1]["eof"] is True
+    assert sent[1]["delivery_error"] is True
 
 
 @pytest.mark.asyncio
