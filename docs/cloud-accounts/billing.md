@@ -2,7 +2,7 @@
 
 Checked 2026-12-29. Goal: choose how to bill the video vault ($3.50 per 100 GB-month, on average daily GB) next to the flat hot plans.
 
-Labels: **documented** (official page, linked), **measured** (GET against the sandbox today), **inferred** (my reasoning), **guess**.
+Labels: **documented** (official page, linked), **measured** (reads and test-mode writes against the sandbox on 2026-12-29), **inferred** (my reasoning), **guess**.
 
 ## Decision
 
@@ -68,7 +68,7 @@ The day the period starts counts in full, and the closing day belongs to the nex
 |---|---|---|---|---|
 | Charge | $3.22 | $3.33 | $3.45 | $3.56 |
 
-It is only worth it if we want the meter to hold raw GB-days. That price is `unit_amount_decimal=0.114989733812` cents (12 decimals is [the maximum](https://docs.stripe.com/api/prices/create)).
+It is only worth it if we want the meter to hold raw GB-days. That price is `unit_amount_decimal=0.114989733060` cents (12 decimals is [the maximum](https://docs.stripe.com/api/prices/create)).
 
 **Rejected: `transform_quantity[divide_by]=100`.** It bills whole 100 GB blocks, so it needs a round up or round down rule.
 
@@ -147,6 +147,8 @@ Measured against a test-mode account on 2026-12-29:
 - Removing the vault item, or cancelling with `invoice_now=true`, bills the open usage once, including the current day.
 - A last day sent after the period closes but within the default 1 hour grace is billed.
 - Checkout rejects a yearly price together with a monthly price.
+- A start backdated by more than one month is split. The cycle invoice covered
+  one month, and the older day's vault usage was on no invoice that was checked.
 
 ## Still to verify
 
@@ -157,3 +159,4 @@ Measured against a test-mode account on 2026-12-29:
 | Automatic tax on the metered line | A test head office address and registration, and `tax_settings_read` |
 | The customer portal with the vault item | Portal setup and the hosted page |
 | An anchor exactly at 00:00 UTC | Nothing |
+| A vault item added mid-period. If it gets its own later `current_period_start`, N is smaller than the month and dividing by N overcharges | Nothing |

@@ -20,7 +20,7 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 - **Memory:** never call `arrayBuffer()` on a 64 MiB part. Streaming keeps memory flat (inferred).
 - **Signing cost:** `UNSIGNED-PAYLOAD` signs headers only. The HMAC chain took about 12 microseconds here (measured, Node 22 in a cloud container, not Workers).
 - **Checksum cost:** hashing is the CPU risk. 64 MiB in 64 KiB chunks took SHA-256 47 ms, SHA-1 50 ms, MD5 82 ms median of 5 (measured, same box, native OpenSSL; Workers will differ). `crypto.DigestStream` can hash while streaming ([web crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)). That is over the Free 10 ms. A pure pass-through with no hash may fit 10 ms (guess).
-- **Integrity choice:** the objects are end-to-end ciphertext with per-part AES-GCM, so the host can verify on restore. In the mover, check the length, keep the B2 ETag, and hash with DigestStream only if B2 ignores checksum headers (see b2.md test 2).
+- **Integrity choice:** the objects are end-to-end ciphertext with per-part AES-GCM, so the host can verify on restore. In the mover, check the length and keep the B2 ETag. B2 does check a signed `Content-MD5` ([b2.md](b2.md)), so the mover need not hash.
 - **Capacity on Paid:** 3 queue operations per part, so 1M included is about 333,000 parts, about 22 TB a month (computed). 2 subrequests per part plus signing. R2 charges one Class B read per part, egress free.
 - **Retries:** resending the same part number replaces it, so messages are idempotent (S3 behaviour, inferred for B2). Call Complete once, after ListParts shows every part. Delete from R2 only after Complete and a size check.
 - **Why Queues over Workflows:** one short idempotent job per part needs no durable steps. Workflows fits if Create, parts, Complete should be one tracked run.
@@ -39,14 +39,19 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 | Stream only | 16/16 in each of 4 runs | 1 to 2 ms | all `ok` |
 | Stream and SHA-256 | 13, 2, 0 and 1 of 16 | 49 ms and up | mostly `exceededCpu` |
 
-- Part sizes and MD5 matched on B2. A 1 GiB object completed from 16 parts.
-- Wall time per part was 2 to 11 s; 1 GiB took 29 to 66 s end to end.
-- Sending the same part number again replaces it.
+- Part sizes and MD5 matched on B2.
+- From one-off probes that are not in the committed scripts: a 1 GiB object
+  completed from 16 parts, and sending the same part number again replaced it.
+- Wall time per part was 2 to 11 s (the committed script does not print it).
+  1 GiB took 29 to 66 s end to end. The script's printed total also counts an
+  8 s wait for tail events.
 - A queue consumer needs the account to have a workers.dev subdomain.
   `sharecut-dev` was registered for this; the Worker had no public URL.
 
 **Recommendation:** do not hash in the mover or broker. Let the stores verify
-(B2 signed `Content-MD5`, R2 signed `x-amz-checksum-sha256`). Then the $5 a month
+(B2 signed `Content-MD5`, R2 signed `x-amz-checksum-sha256`). Both were tested
+on direct presigned requests, not through the mover, which sends no `Content-MD5`;
+the uploader would have to supply one per 64 MiB part. Then the $5 a month
 Workers Paid plan is not needed for development. Free limits still cap
 production: 10,000 queue operations a day is about 3,300 parts, or 200 GiB a day
 at 64 MiB parts, and messages are kept 24 h.
