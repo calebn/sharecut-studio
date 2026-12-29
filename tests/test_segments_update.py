@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from hold_support import held_items, hold, host, host_reply
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.pending_ops import apply_pending_op, propose_chapter
@@ -32,6 +33,7 @@ from podcast_mcp.services.document.segment_update import (
     SegmentUpdateApplied,
     preview_segment_update,
 )
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.handlers.edits import update_segment
 from podcast_mcp.util.coded_error import CodedValueError
 from test_late_recording import _range_cut
@@ -411,3 +413,71 @@ def test_a_segment_whose_length_is_no_whole_number_of_samples_can_be_updated(
         preview = preview_segment_update(ws, clip.id, new.version, store=store)
         _update(ws, clip.id, new.version, expected_revision=preview.revision, store=store)
     assert ws.project.clips[0].segment_ref.version == new.version
+
+
+def _hold_update(
+    svc: DocumentSyncService, store: SegmentStore, clip_id: str, version: int, command_id: str
+) -> str:
+    report = preview_segment_update(svc.ws, clip_id, version, store=store)
+    return hold(
+        svc,
+        "UpdateSegment",
+        command_id,
+        clip_id=clip_id,
+        version=version,
+        expected_revision=report.revision,
+    )
+
+
+def test_a_held_update_can_be_approved(inserted) -> None:
+    ws, store, _old, new = inserted
+    svc = DocumentSyncService.open(ws.path)
+    clip = svc.ws.project.clips[0]
+    item_id = _hold_update(svc, store, clip.id, new.version, "update")
+
+    result = host(svc, "ApproveEdits", ids=[item_id])
+
+    assert result["held"] == []
+    assert result["approved_ids"] == [item_id]
+    assert svc.ws.project.clips[0].segment_ref.version == new.version
+    assert held_items(svc) == []
+
+
+def test_held_updates_of_two_copies_preview_and_approve_together(inserted) -> None:
+    ws, store, old, new = inserted
+    insert_saved_segment(ws, old.id, 0, version=old.version, store=store, placement="own_lane")
+    svc = DocumentSyncService.open(ws.path)
+    clips = [clip.id for clip in svc.ws.project.clips]
+    held = [_hold_update(svc, store, clip, new.version, f"update-{clip}") for clip in clips]
+
+    for clip in clips:
+        assert preview_segment_update(svc.ws, clip, new.version, store=store).clip_id == clip
+    result = host(svc, "ApproveEdits", ids=held)
+
+    assert result["held"] == []
+    assert result["approved_ids"] == held
+    assert [clip.segment_ref.version for clip in svc.ws.project.clips] == [new.version] * 2
+    assert held_items(svc) == []
+
+
+@pytest.mark.parametrize("later", ["host_comment", "held_envelope"])
+def test_held_update_stays_pending_when_something_else_touches_the_clip(
+    inserted, later: str
+) -> None:
+    ws, store, old, new = inserted
+    svc = DocumentSyncService.open(ws.path)
+    clip = svc.ws.project.clips[0]
+    item_id = _hold_update(svc, store, clip.id, new.version, "update")
+    if later == "host_comment":
+        host_reply(svc, "AddComment", body="Keep this take", author="Host", timeline_start=0.5)
+    else:
+        hold(svc, "SetEnvelope", track_id=clip.track_id)
+
+    result = host(svc, "ApproveEdits", ids=[item_id])
+
+    assert result["approved_ids"] == []
+    assert [(row["id"], row["code"]) for row in result["held"]] == [
+        (item_id, "segment_update_unsupported")
+    ]
+    assert svc.ws.project.clips[0].segment_ref.version == old.version
+    assert item_id in [item.id for item in held_items(svc)]
