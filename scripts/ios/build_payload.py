@@ -9,7 +9,8 @@ The payload is what the app bundles besides the Rust library: the Python.xcframe
     uv run python scripts/ios/build_payload.py --rebuild --sdk iphoneos
 
 ``--sdk`` defaults to the one Tauri's ``TAURI_ENV_TARGET_TRIPLE`` names, so the iOS
-``beforeBuildCommand`` needs no flag.
+``beforeBuildCommand`` needs no flag. That command runs ``--ensure`` again, so a hand-run
+``tauri ios build`` never ships without the payload.
 
 Inputs: ``contracts/ios-runtime.json`` (interpreter, BeeWare wheels, cross-builds, exclusions),
 ``uv.lock`` through ``uv export`` (every other version and hash), and the working tree (the engine

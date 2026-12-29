@@ -41,6 +41,7 @@ def stage(source: Path, destination: Path, *, emulated: bool) -> None:
 
 
 def normalize(image: Path) -> None:
+    """Clear the AppImage marker bytes of a copy, so an emulated Docker host can run it."""
     with image.open("r+b") as stream:
         header = stream.read(20)
         if (

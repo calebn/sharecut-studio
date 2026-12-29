@@ -42,6 +42,8 @@ fn profile_path(manifest_dir: &Path) -> PathBuf {
         .unwrap_or_else(|| manifest_dir.join("../../../config/distribution.dev.json"))
 }
 
+/// Runs the engine's own Python validator, so these constants and the runtime allowlist come
+/// from one normalization of the profile.
 fn normalized_profile(manifest_dir: &Path, profile_path: &Path) -> serde_json::Value {
     let source_dir = manifest_dir.join("../../../src");
     let output = Command::new("python3")

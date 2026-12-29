@@ -760,7 +760,11 @@ def iter_macho_files(root: Path) -> list[Path]:
 
 
 def codesign_runtime(runtime: Path, identity: str) -> int:
-    """Sign nested Mach-O in the frozen runtime so Apple notarization accepts the .app."""
+    """Sign nested Mach-O in the frozen runtime so Apple notarization accepts the .app.
+
+    The FFmpeg pair is left to ``sign_ffmpeg_payload``, which records the signed bytes; signing it
+    again here would no longer match that receipt.
+    """
     files = [
         path for path in iter_macho_files(runtime) if not path.is_relative_to(runtime / "ffmpeg")
     ]

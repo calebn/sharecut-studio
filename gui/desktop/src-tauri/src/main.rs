@@ -132,6 +132,8 @@ fn request_close_confirmation(webview: &WebviewWindow, risk: sharecut::CloseRisk
             status.exiting = true;
             drop(status);
 
+            // A failed destroy clears the confirmed flag, so the guard stays armed, and says
+            // that the room is still open.
             if let Err(err) = closing_webview.destroy() {
                 eprintln!("Sharecut Studio: could not destroy confirmed close: {err}");
                 if let Ok(mut status) = state.0.lock() {
@@ -165,6 +167,7 @@ fn handle_exit_requested(app: &tauri::AppHandle) -> Option<sharecut::CloseRisk> 
     if is_confirmed_exit(app) {
         return None;
     }
+    // With no WebView to ask about a recording, block the exit (and the close, below).
     let Some(webview) = app.get_webview_window("main") else {
         eprintln!("Sharecut Studio: main close guard has no webview; preventing exit");
         return Some(sharecut::CloseRisk::Unknown);
@@ -207,6 +210,8 @@ fn native_menu(app: &tauri::AppHandle<tauri::Wry>) -> tauri::Result<tauri::menu:
             .map(|publisher| vec![publisher]),
         ..Default::default()
     };
+    // In place of the predefined Quit item, which would skip the close guard: this one calls
+    // `AppHandle::exit`, so the app menu and Cmd+Q take the `ExitRequested` confirmation path.
     #[cfg(target_os = "macos")]
     let guarded_quit = MenuItem::with_id(
         app,
@@ -795,10 +800,13 @@ fn open_allowed_share(app: &tauri::AppHandle, raw: &str) -> Result<&'static str,
 
 fn setup_deep_links(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Packaged Windows uses the installer's protocol keys: `register_all` can rewrite HKCU
-    // to a stale exe path.
+    // to a stale exe path. macOS has no runtime registration: the bundled Info.plist does it.
     #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
     app.deep_link().register_all()?;
 
+    // A `file:` URL is a project file and never goes to the share opener (`shell().open`).
+    // On Windows and Linux a link that launches the app arrives in argv, which `get_current`
+    // reads; a second launch's link comes through single-instance to `on_open_url`.
     let start_handle = app.handle().clone();
     match app.deep_link().get_current() {
         Ok(Some(urls)) => {
@@ -951,6 +959,7 @@ fn main() {
     if let Some(updater_config) = updater_config {
         updater::inject_config(context.config_mut(), updater_config);
     }
+    // Keep single-instance registered first, as the plugin requires.
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             focus_main_window(app);

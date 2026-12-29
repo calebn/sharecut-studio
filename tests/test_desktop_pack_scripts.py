@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -272,14 +273,42 @@ def test_desktop_build_has_native_intel_mac_job() -> None:
 def test_no_desktop_capability_is_granted_to_a_remote_origin() -> None:
     """The engine page is a loopback URL, so a remote grant would hand native IPC to
     whatever holds that port."""
-    paths = sorted((ROOT / "gui/desktop/src-tauri/capabilities").glob("*.json"))
+    tauri = ROOT / "gui/desktop/src-tauri"
+    paths = sorted(path for path in (tauri / "capabilities").rglob("*") if path.is_file())
     assert paths
     for path in paths:
-        assert "remote" not in json.loads(path.read_text(encoding="utf-8")), path.name
-    security = json.loads(TAURI_CONF.read_text(encoding="utf-8"))["app"]["security"]
-    assert "dangerousRemoteDomainIpcAccess" not in security
-    for inline in security.get("capabilities", []):
-        assert isinstance(inline, str) or "remote" not in inline
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".toml":
+            document = tomllib.loads(text)
+            rows = document.get("capability", [document])
+        else:
+            assert path.suffix == ".json", path.name
+            document = json.loads(text)
+            rows = document.get("capabilities", [document])
+        for row in rows:
+            assert "remote" not in row, path.name
+    configs = sorted(tauri.glob("tauri*.conf.json"))
+    assert TAURI_CONF in configs
+    for config in configs:
+        app = json.loads(config.read_text(encoding="utf-8")).get("app", {})
+        security = app.get("security", {})
+        assert "dangerousRemoteDomainIpcAccess" not in security, config.name
+        for inline in security.get("capabilities", []):
+            assert isinstance(inline, str) or "remote" not in inline, config.name
+
+
+def test_file_urls_never_reach_the_share_opener() -> None:
+    main = (ROOT / "gui/desktop/src-tauri/src/main.rs").read_text(encoding="utf-8")
+    setup = main.split("fn setup_deep_links")[1].split("\nfn ")[0]
+    assert setup.count("open_allowed_share(") == 2
+    assert setup.count('.filter(|url| url.scheme() != "file")') == 2
+
+
+def test_mac_quit_goes_through_the_close_guard() -> None:
+    main = (ROOT / "gui/desktop/src-tauri/src/main.rs").read_text(encoding="utf-8")
+    assert "PredefinedMenuItem::quit" not in main
+    app_items = main.split("app_items.extend([")[1].split("]);")[0]
+    assert "&guarded_quit," in app_items
 
 
 def test_splash_csp_and_engine_gui_csp_share_their_lockdown_directives() -> None:

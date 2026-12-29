@@ -38,6 +38,7 @@ build() {
   # run the previous web UI. Rebuild it every time (gui/web/dist is not tracked).
   (cd "$ROOT/gui/web" && { [ -d node_modules ] || npm ci; } && npm run --silent build)
   (cd "$DESKTOP" && { [ -d node_modules ] || npm ci; })
+  # Before `ios init`: the generated Xcode project needs ios-payload/ to exist.
   payload --ensure
   # The native frameworks are built by `make ios-ffmpeg-sim` and `make ios-whisper-sim`; fail here with
   # that hint, not inside Xcode.

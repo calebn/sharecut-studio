@@ -460,6 +460,7 @@ def app_target_block() -> str:
 
 
 def test_the_app_target_has_exactly_one_settings_mapping_with_a_base_block() -> None:
+    """A second ``settings:`` key would silently replace the first: YAML keeps only the last."""
     block = app_target_block()
     assert block.count("\n    settings:\n") == 1
     assert block.count("\n      base:\n") == 1

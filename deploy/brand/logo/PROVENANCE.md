@@ -52,3 +52,5 @@ then rebuild the bitmaps:
    `cd gui/desktop && npx tauri icon src-tauri/app-icon.png -o src-tauri/icons`.
 3. macOS: render `app-icon-macos.svg` to a 1024 px PNG, run `npx tauri icon` on it into a
    scratch folder and copy only its `icon.icns` over `src-tauri/icons/icon.icns`.
+
+`tauri icon` also writes `src-tauri/icons/ios/` and `android/`; no desktop bundle target uses them.

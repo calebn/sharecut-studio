@@ -369,6 +369,8 @@ pub trait InstallSteps {
     /// Claim the single install slot; false when another install already holds it.
     fn claim(&mut self) -> bool;
     fn download(&mut self) -> Result<Self::Bytes, StepError>;
+    /// The engine runs from inside the bundle being replaced, so it stops before the swap on
+    /// every platform.
     fn stop_engine(&mut self);
     fn install(&mut self, bytes: &Self::Bytes) -> Result<(), StepError>;
     fn request_restart(&mut self);

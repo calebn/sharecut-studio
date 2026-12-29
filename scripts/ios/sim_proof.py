@@ -35,8 +35,10 @@ which this script reads from the Mac. Assertions:
 Assertion 5 needs a project open. ``--ui-window SECONDS`` keeps the app open that long (and
 stops early once a WebSocket accept shows) so a person or the Simulator tool can open one.
 
-``results.json`` and its statuses are described in docs/desktop-packaging.md § iOS app. The exit
-code is non-zero only for ``failed``.
+``results.json`` is ``{"schema": 2, "device": ..., "assertions": {key: row}}``; a row has
+``status``, ``gap`` (null or absent when there is none) and the assertion's own details. The statuses are described
+in docs/desktop-packaging.md § iOS app. The exit code is non-zero when an assertion is ``failed``
+or the engine never served.
 
 Evidence goes to gui/desktop/src-tauri/target/ios-sim-proof.
 Nothing printed or saved contains the exchange code, a session id or a first-navigation URL:

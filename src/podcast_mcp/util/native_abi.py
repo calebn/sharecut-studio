@@ -18,6 +18,9 @@ from podcast_mcp.util.process import Streams
 
 CANCEL_POLL_SEC = 0.05
 
+# Each function is rebuilt by address from a CFUNCTYPE prototype: ``start`` returns a full
+# int64, no shared CDLL function object has its restype or argtypes changed, and a call releases
+# the GIL, so a blocked ``wait`` does not stop the cancel watcher.
 _PROTOTYPES = {
     "abi_version": ctypes.CFUNCTYPE(ctypes.c_int),
     "start": ctypes.CFUNCTYPE(

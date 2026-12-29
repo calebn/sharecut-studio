@@ -63,6 +63,7 @@ fn decide_windows(
     match decide_windows_inner(&args, engine_port) {
         Ok(()) => Ok(()),
         Err(err) => {
+            // A request that could not be decided is denied, not left in its default state.
             // SAFETY: `args` is the typed COM interface supplied by WebView2 for
             // this callback, and DENY is a valid WebView2 permission state.
             let _ = unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY) };
@@ -188,6 +189,8 @@ mod macos_ui {
             }
         }
 
+        // This delegate replaces wry's, so these three forward every other selector to it;
+        // without them wry's delegate methods stop being called.
         impl SharecutMediaUIDelegate {
             #[unsafe(method(respondsToSelector:))]
             fn responds_to_selector(&self, selector: Sel) -> Bool {

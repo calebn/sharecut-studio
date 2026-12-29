@@ -2,6 +2,10 @@
 # Shared preamble for every scripts/desktop/*.sh. Source it first:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # tests/test_desktop_scripts_lib.py fails when a script in this directory does not.
+# A script registers cleanup with on_exit and sets no EXIT trap of its own, which would replace
+# this file's; other traps (ERR) are its own business.
+# Logic that lives in the Python helpers and the Rust launcher sources under scripts/ is called
+# from these scripts and the workflows, not rewritten in shell.
 #
 # Provides, with no side effects beyond the shell options, the EXIT trap and the
 # variables below:
