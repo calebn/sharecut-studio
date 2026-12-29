@@ -77,7 +77,6 @@
     "edits/speech_energy_guard.py::_peer_speaks_near_span": 182,
     "edits/speech_energy_guard.py::measure_peer_speech": 171,
     "edits/tighten/apply.py::_resolve_analyzed_cuts": 142,
-    "edits/tighten/gate.py::_gate_cut_edges": 207,
     "edits/tighten/propose.py::propose_tighten_edits": 154,
     "edits/tighten/repeats.py::_collect_repetition_candidates": 186,
     "edits/transcript_cuts.py::add_remove_decision": 176,
