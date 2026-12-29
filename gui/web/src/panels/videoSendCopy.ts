@@ -52,7 +52,7 @@ export function videoSendRowCopy(
         : "Some video hasn't been sent yet. It is still on this device, and we'll keep trying while this page is open.";
     case "stopped":
       if (reason === "discarded") {
-        return "The host discarded this take, so its video wasn't sent.";
+        return "The host discarded this take, so its video won't be added to the project.";
       }
       return pageOnly
         ? "Some video couldn't be sent. It is only on this page. Let the host know."

@@ -132,6 +132,8 @@ DIRECT: Mapping[str, Effect | None] = {
     "record_start_tool": None,
     "record_stop_tool": None,
     "record_target_tool": None,
+    "record_video_add_tool": None,
+    "record_video_delete_tool": Effect.HELD_VIDEO,
     "render_preview": None,
     "resolve_triage_item_tool": Effect.HOST_DECISION,
     "revoke_record_room_tool": None,

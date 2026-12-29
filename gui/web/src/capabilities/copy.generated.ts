@@ -324,6 +324,15 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Show what became of each person's camera video, and why any was refused",
   },
+  "daw.record.videoAdd": {
+    label: "Add held camera video to the timeline",
+    tooltip:
+      "Put a guest's camera video that is on this computer on the timeline",
+  },
+  "daw.record.videoDelete": {
+    label: "Delete unused camera video",
+    tooltip: "Delete a guest's camera video that the project does not use",
+  },
   "daw.record.assignTrack": {
     label: "Move a person to a track",
     tooltip:

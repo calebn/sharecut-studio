@@ -377,6 +377,12 @@ export {
   startStorageFetch,
   startStorageFree,
 } from "./api/projectStorage";
+export {
+  addRecordVideo,
+  deleteRecordVideo,
+  revealRecordVideo,
+  type VideoSegmentRef,
+} from "./api/recordVideo";
 export { refuseRemovedAudio } from "./api/refuseRemovedAudio";
 export {
   cachedReviewPeaks,

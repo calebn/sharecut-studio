@@ -21,15 +21,23 @@ from podcast_mcp.services.record.video_segment_states import RETRYABLE_REFUSALS,
 from podcast_mcp.services.record.video_segment_store import (
     VideoRefusalTotal,
     VideoSegmentReason,
+    VideoSegmentRow,
     VideoSegmentState,
     VideoSegmentTotal,
     cached_video_segment_store,
+)
+from podcast_mcp.services.record.video_unused import (
+    UnusedSegments,
+    UnusedVideo,
+    unused_segments,
 )
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.video_gate import video_enabled
 from podcast_mcp.util.workspace_admission import project_ref
 
 log = logging.getLogger(__name__)
+
+_RESIDUE_SEC = 1e-6
 
 _S = VideoSegmentState
 
@@ -81,7 +89,10 @@ class RefusedVideo(TypedDict):
 
 
 class SessionVideo(TypedDict):
-    """One person's camera video in a session, in seconds. A discarded take is left out."""
+    """One person's camera video in a session, in seconds.
+
+    A discarded take is left out of every sum; its files are still listed in ``unused``.
+    """
 
     saved_sec: float
     arriving_sec: float
@@ -99,6 +110,9 @@ class SessionVideo(TypedDict):
     failed_sec: float
     #: Refused before it was sent, one entry a reason.
     refused: list[RefusedVideo]
+    #: Held on this computer and not used by the project. Not counted in ``saved_sec``
+    #: or ``failed_sec``.
+    unused: list[UnusedVideo]
 
 
 class RecordedUntil(TypedDict):
@@ -157,6 +171,7 @@ def _no_video() -> SessionVideo:
         "unfinished_sec": 0.0,
         "failed_sec": 0.0,
         "refused": [],
+        "unused": [],
     }
 
 
@@ -185,6 +200,7 @@ def summarize_video(
     refused: Set[str] = frozenset(),
     removed: Set[str] = frozenset(),
     recorded: Mapping[int, float] | None = None,
+    unused: UnusedSegments | None = None,
 ) -> Mapping[str, SessionVideo]:
     out: dict[str, SessionVideo] = {}
     held: dict[str, dict[str, float]] = {}
@@ -228,7 +244,27 @@ def summarize_video(
         line["takes"].append(item.take_index)
     for pid, lines in said.items():
         out[pid]["refused"] = [lines[reason] for reason in _LISTED if reason in lines]
-    return out
+    if unused is not None:
+        _list_unused(out, unused)
+    return {pid: video for pid, video in out.items() if video != _no_video()}
+
+
+def _list_unused(out: dict[str, SessionVideo], unused: UnusedSegments) -> None:
+    """List each held file, and take what is not on the timeline out of the sum it was in."""
+    for segment in unused.held:
+        video = out.setdefault(segment.row.participant_id, _no_video())
+        video["unused"].append(segment.listed())
+        if segment.kind != "discarded":
+            _uncount(video, segment.row)
+    for row in unused.gone:
+        if row.participant_id in out:
+            _uncount(out[row.participant_id], row)
+
+
+def _uncount(video: SessionVideo, row: VideoSegmentRow) -> None:
+    bucket: _Bucket = "saved_sec" if row.state is _S.LANDED else "failed_sec"
+    left = video[bucket] - row.duration_sec
+    video[bucket] = left if left > _RESIDUE_SEC else 0.0
 
 
 def _recorded_sec(snap: RecordSnapshot | None) -> Mapping[int, float] | None:
@@ -270,6 +306,7 @@ def session_videos(
             refused=refused,
             removed={p.participant_id for p in snap.participants if p.removed} if snap else set(),
             recorded=_recorded_sec(snap),
+            unused=unused_segments(project, store.rows_for_session(session_id), tombstoned),
         )
         return SessionVideos("ok", by_person)
     except Exception:

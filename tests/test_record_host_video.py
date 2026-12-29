@@ -17,18 +17,23 @@ from tests.video_segment_fixtures import make_mp4, shift_fragment_clock
 from podcast_mcp.edits.program_direct import direct_full
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import record_artifacts_dir
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.media import DISK_RESERVE_BYTES
 from podcast_mcp.services.record import (
     HOST_PARTICIPANT_ID,
     RecordUploadService,
     VideoLandingWorker,
+    add_unused_video,
+    delete_unused_video,
     video_host,
     video_host_collect,
     video_host_files,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.sessions_video import session_videos
 from podcast_mcp.services.record.video_host_fragments import (
     Fragment,
     fitting,
@@ -42,6 +47,7 @@ from podcast_mcp.services.record.video_segment_probe import (
 )
 from podcast_mcp.services.record.video_segment_store import VideoSegmentRow, VideoSegmentState
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
+from podcast_mcp.util.coded_error import CodedValueError
 
 _S = VideoSegmentState
 NS = 10**9
@@ -586,3 +592,58 @@ def test_refusals_have_codes(room: VideoRoom, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("PODCAST_VIDEO", "0")
     assert_code(call(room), 403, "video_disabled")
     assert_code(grow(room, b"a"), 403, "video_disabled")
+
+
+def _undo(room: VideoRoom) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ProjectWorkspace.open(room.ws.path)).undo()
+
+
+def _unused(room: VideoRoom) -> list[str]:
+    videos = session_videos(project_of(room), room.sid, None, ended=True, tombstoned=set())
+    video = videos.by_person.get(HOST_PARTICIPANT_ID)
+    return [] if video is None else [one["kind"] for one in video["unused"]]
+
+
+def test_the_hosts_own_undone_video_is_listed_added_and_deleted(
+    room: VideoRoom, clip: bytes
+) -> None:
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+    run_worker(room)
+    assert (status(room)["on_timeline"], _unused(room)) == (1, [])
+    _undo(room)
+    assert (status(room)["on_timeline"], _unused(room)) == (0, ["not_added"])
+    added = add_unused_video(ProjectWorkspace.open(room.ws.path), room.sid, HOST_PARTICIPANT_ID)
+    assert [one["result"] for one in added["segments"]] == ["added"]
+    assert (status(room)["on_timeline"], _unused(room)) == (1, [])
+    _undo(room)
+    delete_unused_video(ProjectWorkspace.open(room.ws.path), room.sid, HOST_PARTICIPANT_ID)
+    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0, "takes": [0]}
+    assert _unused(room) == []
+
+
+def test_the_hosts_unreadable_video_is_listed_and_can_be_deleted(
+    room: VideoRoom, clip: bytes
+) -> None:
+    start(room)
+    grow(room, clip.replace(b"moov", b"free"))
+    command(room, "Stop", 20_000)
+    run_worker(room, later_s=21)
+    root = room.ws.project.workspace_path()
+    [kept] = (root / "media" / "video_segments").rglob("*.mp4")
+    video = session_videos(project_of(room), room.sid, None, ended=True, tombstoned=set())
+    mine = video.by_person[HOST_PARTICIPANT_ID]
+    assert ([one["kind"] for one in mine["unused"]], mine["failed_sec"]) == (["unreadable"], 0.0)
+    with pytest.raises(CodedValueError) as refused:
+        add_unused_video(
+            ProjectWorkspace.open(room.ws.path),
+            room.sid,
+            HOST_PARTICIPANT_ID,
+            segments=[(0, 0)],
+        )
+    assert refused.value.code == "unused_video_not_addable"
+    delete_unused_video(ProjectWorkspace.open(room.ws.path), room.sid, HOST_PARTICIPANT_ID)
+    assert not kept.exists()
+    assert _unused(room) == []

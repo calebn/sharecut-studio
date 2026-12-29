@@ -24,7 +24,9 @@ function needsAttention(video: SessionVideo): boolean {
     video.held.some(
       (wait) =>
         wait.reason === "disk_full" || wait.reason === "probe_tool_missing",
-    )
+    ) ||
+    // A discarded take was the host's own choice.
+    (video.unused ?? []).some((one) => one.kind !== "discarded")
   );
 }
 
@@ -33,7 +35,10 @@ const stillToSend = (video: SessionVideo): boolean =>
   video.refused.some((one) => one.reason === "pending_full" && one.may_arrive);
 
 const someSent = (video: SessionVideo): boolean =>
-  video.saved_sec > 0 || video.arriving_sec > 0 || video.held.length > 0;
+  video.saved_sec > 0 ||
+  video.arriving_sec > 0 ||
+  video.held.length > 0 ||
+  (video.unused ?? []).length > 0;
 
 /** "Ava, Sam", or a count from four names on. */
 function listed(names: readonly string[]): string {

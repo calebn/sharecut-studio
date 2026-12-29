@@ -2,6 +2,7 @@ import type { LandConflictMode, RecordSessionSummary } from "../../record";
 import type { ProjectView } from "../../types/project";
 import type { EndedSessionCardProps } from "./EndedSessionCard";
 import { movableParticipants, sessionHandoff } from "./recordRemapModel";
+import type { HeldVideoTarget } from "./useUnusedVideoActions";
 
 type Handoff = NonNullable<ReturnType<typeof sessionHandoff>>;
 
@@ -53,6 +54,9 @@ export type BuildEndedSessionCardsInput = {
     participantId: string,
     name: string,
   ) => Promise<void> | void;
+  readonly onAddVideo: (target: HeldVideoTarget) => Promise<void> | void;
+  readonly onDeleteVideo: (target: HeldVideoTarget) => Promise<void> | void;
+  readonly onShowVideo: (target: HeldVideoTarget) => Promise<void> | void;
 };
 
 /** Maps displayed ended sessions into `EndedSessionCard` view props. */
@@ -99,7 +103,23 @@ export function buildEndedSessionCards(
     const cardBusyId = recoveryBusyKey?.startsWith(prefix)
       ? recoveryBusyKey.slice(prefix.length)
       : null;
+    const onVideo =
+      (act: (target: HeldVideoTarget) => Promise<void> | void) =>
+      (
+        participantId: string,
+        name: string,
+        segments: HeldVideoTarget["segments"],
+      ) =>
+        void act({
+          sessionId: cardSession.session_id,
+          participantId,
+          name,
+          segments,
+        });
     return {
+      onAddVideo: onVideo(input.onAddVideo),
+      onDeleteVideo: onVideo(input.onDeleteVideo),
+      onShowVideo: onVideo(input.onShowVideo),
       onDismiss: dismissals.get(cardSession.session_id),
       session: cardSession,
       now,

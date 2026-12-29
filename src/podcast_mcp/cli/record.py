@@ -16,6 +16,8 @@ from podcast_mcp.services.record import (
     RecordLandingError,
     RecordStateError,
     RecordUploadError,
+    add_unused_video,
+    delete_unused_video,
     record_video_status,
     refuse_removed_audio,
 )
@@ -211,13 +213,81 @@ def record_tracks(project: Path = typer.Option(..., "--project")) -> None:
 
 @record_app.command("video")
 def record_video(project: Path = typer.Option(..., "--project")) -> None:
-    """Show each person's camera video per session: saved, coming, held or refused, and why."""
+    """Show each person's camera video per session: saved, coming, held or refused, and why.
+
+    ``unused`` lists the files on this computer that the project does not use.
+    """
     try:
         out = record_video_status(ProjectWorkspace.open(project).project)
     except FileNotFoundError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(out, indent=2))
+
+
+def _on_unused_video(
+    action: Callable[..., Any],
+    project: Path,
+    session_id: str,
+    participant_id: str,
+    take_index: int | None,
+    segment_index: int | None,
+) -> None:
+    if segment_index is not None and take_index is None:
+        typer.echo("--segment-index needs --take-index.", err=True)
+        raise typer.Exit(1)
+    segments = None
+    if take_index is not None and segment_index is not None:
+        segments = [(take_index, segment_index)]
+    try:
+        out = action(
+            ProjectWorkspace.open(project),
+            session_id,
+            participant_id,
+            segments=segments,
+            take_index=take_index,
+        )
+    except (FileNotFoundError, CodedValueError, RecordUploadError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(out, indent=2))
+
+
+@record_app.command("video-add")
+def record_video_add(
+    project: Path = typer.Option(..., "--project"),
+    session_id: str = typer.Option(..., "--session-id"),
+    participant_id: str = typer.Option(..., "--participant-id"),
+    take_index: int | None = typer.Option(None, "--take-index"),
+    segment_index: int | None = typer.Option(None, "--segment-index"),
+) -> None:
+    """Put held camera video on the timeline (`record video` lists it as unused).
+
+    Without --take-index, adds all that can be added. A discarded take's video and damaged
+    or unreadable files can't be added. A failed result stays listed; reason waiting_audio
+    means the person's audio is not on the timeline yet.
+    """
+    _on_unused_video(
+        add_unused_video, project, session_id, participant_id, take_index, segment_index
+    )
+
+
+@record_app.command("video-delete")
+def record_video_delete(
+    project: Path = typer.Option(..., "--project"),
+    session_id: str = typer.Option(..., "--session-id"),
+    participant_id: str = typer.Option(..., "--participant-id"),
+    take_index: int | None = typer.Option(None, "--take-index"),
+    segment_index: int | None = typer.Option(None, "--segment-index"),
+) -> None:
+    """Delete camera video that the project does not use. It can't be undone.
+
+    This may be the only copy. Without --take-index, deletes everything `record video` lists
+    as unused for this person in the session.
+    """
+    _on_unused_video(
+        delete_unused_video, project, session_id, participant_id, take_index, segment_index
+    )
 
 
 @record_app.command("assign-track")

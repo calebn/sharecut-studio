@@ -71,6 +71,7 @@ def test_each_state_counts_once_in_the_words_the_host_reads() -> None:
         "not_agreed_sec": 50,
         "unfinished_sec": 130,
         "failed_sec": 270,
+        "unused": [],
     }
 
 

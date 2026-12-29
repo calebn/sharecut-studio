@@ -4,7 +4,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable, MutableMapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement
@@ -138,6 +138,14 @@ class CancellableObjects:
 
 class _CasLost(Exception):
     pass
+
+
+class _NotAllowed(Exception):
+    """The probed length is not allowed, so the file never counts as saved."""
+
+    def __init__(self, verdict: Verdict) -> None:
+        super().__init__("not allowed")
+        self.verdict = verdict
 
 
 class VideoLandingCycle:
@@ -323,7 +331,8 @@ class VideoLandingCycle:
             take_index=row.take_index,
             segment_index=row.segment_index,
             sha256=row.sha256,
-            keep_final=rel in used,
+            # A discarded take keeps what was saved here; only the host deletes it.
+            keep_final=rel in used or (row.state is _S.DISCARDED and row.relpath is not None),
         )
         client = self._part_store(row)
         if client is None:
@@ -483,6 +492,10 @@ class VideoLandingCycle:
         def on_staged(staged: StagedVideoSegment) -> None:
             relpath = staged.relpath
             facts = self._probe(self._root / relpath, cancel=cancelled)
+            probed = replace(row, probe_json=facts.to_json())
+            verdict = decide(self.workspace().project, probed)
+            if verdict.kind is VerdictKind.REFUSED:
+                raise _NotAllowed(verdict)
             moved = store.transition(
                 row.key,
                 row.sha256,
@@ -506,6 +519,9 @@ class VideoLandingCycle:
             )
         except _CasLost:
             self._acted = True
+            return False
+        except _NotAllowed as refused:
+            self.apply_verdict(row, refused.verdict)
             return False
         except NotVideoError:
             return self._reject_not_video(row, client)

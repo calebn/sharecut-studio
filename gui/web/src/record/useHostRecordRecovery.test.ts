@@ -383,6 +383,7 @@ describe("useHostRecordRecovery and refused camera video", () => {
             not_agreed_sec: 0,
             unfinished_sec: 0,
             failed_sec: 0,
+            unused: [],
             refused: reasons.map((reason) => ({
               reason,
               sec: 1,

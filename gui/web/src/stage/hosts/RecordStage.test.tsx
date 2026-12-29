@@ -1596,6 +1596,7 @@ describe("Record stage", () => {
             unfinished_sec: 0,
             failed_sec,
             refused: [],
+            unused: [],
           },
         },
       ],
@@ -1609,7 +1610,7 @@ describe("Record stage", () => {
     };
     const olderName = "Session 1 · Sun 25 Oct";
     const newerName = "Session 2 · Mon 26 Oct";
-    const dismissName = `Dismiss missing video from ${olderName}`;
+    const dismissName = `Dismiss video notice from ${olderName}`;
 
     it("keeps an older card whose video is missing until it is dismissed, and again when more goes missing", async () => {
       localStorage.clear();

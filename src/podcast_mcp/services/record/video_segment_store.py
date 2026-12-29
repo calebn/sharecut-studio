@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from podcast_mcp.services.record.upload import (
@@ -156,12 +157,14 @@ _SUM_PARTICIPANT_LIVE = (
     "SELECT COALESCE(SUM(declared_bytes), 0) AS total FROM record_video_segments "
     "WHERE session_id = ? AND participant_id = ? "
     "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
+    "AND reason IS NOT 'deleted_by_host' "
     "AND NOT (session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?)"
 )
 _SUM_SESSION_LIVE = (
     "SELECT COALESCE(SUM(declared_bytes), 0) AS total FROM record_video_segments "
     "WHERE session_id = ? "
     "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
+    "AND reason IS NOT 'deleted_by_host' "
     "AND NOT (session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?)"
 )
 _SELECT_WORK = (
@@ -198,6 +201,7 @@ SELECT state, participant_id, take_index, reason,
   SUM(duration_sec) AS total
 FROM record_video_segments AS s
 WHERE s.session_id = :session
+  AND s.reason IS NOT 'deleted_by_host'
   AND NOT (
     s.state IN ('open', 'failed', 'expired')
     AND EXISTS (
@@ -576,6 +580,16 @@ class VideoSegmentStore:
             ).fetchall()
         return [row_of(item) for item in raw]
 
+    def rows_for_session(self, session_id: str) -> list[VideoSegmentRow]:
+        sid = parse_session_id(session_id)
+        with store_access(self._workspace_ref, self._lock):
+            raw = self._conn.execute(
+                "SELECT * FROM record_video_segments WHERE session_id = ? "
+                "ORDER BY participant_id, take_index, segment_index",
+                (sid,),
+            ).fetchall()
+        return [row_of(item) for item in raw]
+
     def session_totals(
         self, session_id: str, *, ended: bool = False, now_ns: int | None = None
     ) -> VideoTotals:
@@ -642,6 +656,43 @@ class VideoSegmentStore:
                 (sid, take),
             )
         return int(cur.rowcount)
+
+    def delete_held(
+        self,
+        key: VideoSegmentKey,
+        sha256: str,
+        state: VideoSegmentState,
+        *,
+        remove: Callable[[], None],
+    ) -> TransitionResult:
+        """The host deletes the held file: clear the row's path and owe a purge.
+
+        *remove* deletes the file, and runs only when the row changed, before the commit:
+        if it raises, the row stays as it was. The state is kept, so the guest reads what
+        they read before.
+        """
+        slot = checked_key(key)
+        digest = checked_sha(sha256)
+        wanted = checked_state(state)
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            cur = self._conn.execute(
+                "UPDATE record_video_segments SET reason = ?, "
+                "relpath = NULL, retry_after_ns = 0, purge_owed = 1, updated_ns = ? "
+                "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
+                "AND segment_index = ? AND sha256 = ? AND state = ? "
+                "AND state IN ('landed', 'land_failed', 'discarded') AND relpath IS NOT NULL",
+                (
+                    VideoSegmentReason.DELETED_BY_HOST.value,
+                    time.time_ns(),
+                    *slot,
+                    digest,
+                    wanted.value,
+                ),
+            )
+            applied = cur.rowcount == 1
+            if applied:
+                remove()
+            return TransitionResult(self._fetch(slot), applied)
 
     def rows_owing_purge(self, session_id: str | None = None) -> list[VideoSegmentRow]:
         sid = None if session_id is None else parse_session_id(session_id)

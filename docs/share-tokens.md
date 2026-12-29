@@ -1453,6 +1453,7 @@ this decision do not apply there.
 Some limits remain, and are a default the owner can still change. At either setting an agent is
 refused (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`,
 `cancel_export_tool`, `record_discard_take_tool`, `record_refuse_removed_audio_tool`,
+`record_video_delete_tool`,
 `update_listen_link_tool`, `pipeline_set_config_tool` with `reset=true`, export formats that carry
 `extra_args`, and `publish_review_version_tool` unless `set_active=false` and existing links that
 follow the latest version would not play the new one, which takes an active version, or an episode
@@ -1588,7 +1589,8 @@ and landing:
 `ingest_verify_alignment_tool`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`,
 `kit_save_tool`, `segment_save_tool`,
-`record_target_tool` and `record_land_tool`. `record_target_tool` with `target="start"` makes
+`record_target_tool` and `record_land_tool`. `record_video_add_tool`, which lands held camera
+video, is refused at `required`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later.
 A writer that picks its own file name rebuilds what the project already says, takes a free name
 (bounces, an agent's `ingest consolidate`) or refuses an agent a taken one (`edit join-train`,

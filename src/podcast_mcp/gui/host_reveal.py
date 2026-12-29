@@ -25,7 +25,7 @@ def _argv(path: Path, tool: host_platform.RevealTool | None) -> list[str] | None
 def reveal_in_file_manager(path: Path) -> bool:
     """Open the file manager on *path*; False when this platform has no way to do it.
 
-    *path* is an episode's project file (the caller has checked it). The argv is never a shell string.
+    *path* is a file the caller has checked. The argv is never a shell string.
     """
     tool = host_platform.current().reveal_tool
     argv = _argv(path, tool)

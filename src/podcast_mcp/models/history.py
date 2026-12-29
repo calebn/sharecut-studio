@@ -55,7 +55,9 @@ MOVES_PARAM = "timeline_moves"
 Nobody knows when it is null, or absent as in the steps of older versions."""
 UNDONE_PARAM = "undone_moves"
 """The steps that were undone when this one took their place, each with what it moved."""
-KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM})
+LEFT_OUT_PARAM = "left_out_files"
+"""The camera files a history move left out of the step because they were gone."""
+KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM})
 
 
 def baseline_entry_id(

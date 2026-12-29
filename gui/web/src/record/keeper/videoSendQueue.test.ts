@@ -312,6 +312,17 @@ describe("video send queue reconcile", () => {
     expect(events).toEqual(["sent", "unplaced:true", "unplaced:false"]);
   });
 
+  it("keeps offering a copy of a failed piece after the host deleted theirs", async () => {
+    const { h, source } = await sent();
+    // What the guest reads after a Delete: the same state, with nothing kept.
+    await h.queue.reconcile(
+      [statusRow(source, "land_failed")],
+      h.queue.entries(),
+    );
+    expect(h.only().state).toBe("sent");
+    expect(offersCopy(h.only())).toBe(true);
+  });
+
   it("leaves a segment with no row alone", async () => {
     const { h } = await sent();
     const before = h.queue.entries();

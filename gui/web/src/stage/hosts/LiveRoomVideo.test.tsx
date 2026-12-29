@@ -15,6 +15,7 @@ const video = (over: Partial<SessionVideo> = {}): SessionVideo => ({
   not_agreed_sec: 0,
   unfinished_sec: 0,
   failed_sec: 0,
+  unused: [],
   refused: [],
   ...over,
 });

@@ -4,14 +4,17 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.actor import agent_is_held, must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record import (
     RecordControlService,
+    add_unused_video,
+    delete_unused_video,
     record_video_status,
     refuse_removed_audio,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _ctrl(project_path: str) -> RecordControlService:
@@ -132,8 +135,67 @@ def record_tracks_tool(project_path: str) -> str:
 
 
 def record_video_tool(project_path: str) -> str:
-    """Show each person's camera video per record session, in seconds: saved (added to the project; an Undo that takes it out does not lower this, and Add to episode brings back audio only), arriving (sending_sec of it not fully uploaded), held, not agreed, unfinished, failed, and refused before it was sent. Take numbers here count from 0 (the page's "take 1" is 0). video_status is off, ok or unreadable. A refused reason is host_away (no usable bucket, and the host's page was not in the live room to take it from the guest's page), store_unreachable, pending_full (too much earlier video still waiting), session_full (a session video limit), too_large, or rejected; may_arrive: a later try by their page may get through; never for session_full, too_large or rejected, nor once the room has ended or the host stopped adding that person's recordings, nor for host_away once the host removed them. For host_away and store_unreachable, sec is only what was offered, so more may be missing. Video a device has not offered is not counted. The host's own (participant_id p_host) is written into the project on this computer, never sent, so its sending_sec is 0; it is counted only once Studio has taken it up after a take, and its refused list is empty. Read-only; never sent to guests."""
+    """Show each person's camera video per record session, in seconds: saved (in one of the project's video sources), unused (files held on this computer that the project does not use, one entry a segment: not_added, discarded, damaged or unreadable (the host's own), with its size and path in the project folder), arriving (sending_sec of it not fully uploaded), held, not agreed, unfinished, failed, and refused before it was sent. Take numbers here count from 0 (the page's "take 1" is 0). video_status is off, ok or unreadable. A refused reason is host_away (no usable bucket, and the host's page was not in the live room to take it from the guest's page), store_unreachable, pending_full (too much earlier video still waiting), session_full (a session video limit), too_large, or rejected; may_arrive: a later try by their page may get through; never for session_full, too_large or rejected, nor once the room has ended or the host stopped adding that person's recordings, nor for host_away once the host removed them. For host_away and store_unreachable, sec is only what was offered, so more may be missing. Video a device has not offered is not counted. The host's own (participant_id p_host) is written into the project on this computer, never sent, so its sending_sec is 0; it is counted only once Studio has taken it up after a take, and its refused list is empty. Read-only; never sent to guests."""
     return to_json(record_video_status(ProjectWorkspace.open(project_path).project))
+
+
+def _segments(take_index: int | None, segment_index: int | None) -> list[tuple[int, int]] | None:
+    if segment_index is None:
+        return None
+    if take_index is None:
+        raise CodedValueError("segment_index needs take_index.", code="invalid_record_request")
+    return [(take_index, segment_index)]
+
+
+def record_video_add_tool(
+    project_path: str,
+    session_id: str,
+    participant_id: str,
+    take_index: int | None = None,
+    segment_index: int | None = None,
+) -> str:
+    """Put held camera video (a guest's or the host's own) on the timeline: segments record_video_tool lists under unused with kind not_added. Without take_index, all of them. Each result is added, waiting (not on the timeline yet; Studio finishes it while the project is open) or failed, which leaves the video listed; failed with reason waiting_audio means the person's audio is not on the timeline, so add it first. Refusal codes: unused_video_changed, unused_video_not_addable (discarded take, or a damaged or unreadable file), unused_video_not_confirmed, record_take_open (stop the take first), video_disabled. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    ws = ProjectWorkspace.open(project_path)
+    if agent_is_held(ws.project):
+        refuse_host_agent(
+            "record_video_add_tool",
+            "ask the host to add the video on the session card, or with `podcast record video-add`",
+        )
+    return to_json(
+        add_unused_video(
+            ws,
+            session_id,
+            participant_id,
+            segments=_segments(take_index, segment_index),
+            take_index=take_index,
+        )
+    )
+
+
+def record_video_delete_tool(
+    project_path: str,
+    session_id: str,
+    participant_id: str,
+    take_index: int | None = None,
+    segment_index: int | None = None,
+) -> str:
+    """Delete camera video (a guest's or the host's own) that the project does not use (record_video_tool's unused list). Without take_index, all of it for that person in the session. It may be the only copy and it can't be undone, so ask the host. At either agent review setting an assistant is refused (`actor_not_permitted`)."""
+    ws = ProjectWorkspace.open(project_path)
+    if must_ask(Effect.HELD_VIDEO):
+        refuse_host_agent(
+            "record_video_delete_tool",
+            "ask the host to delete the video on the session card, or with "
+            "`podcast record video-delete`",
+        )
+    return to_json(
+        delete_unused_video(
+            ws,
+            session_id,
+            participant_id,
+            segments=_segments(take_index, segment_index),
+            take_index=take_index,
+        )
+    )
 
 
 def record_assign_track_tool(project_path: str, participant_id: str, track: str) -> str:
@@ -171,4 +233,6 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_refuse_removed_audio_tool)
     mcp.tool()(record_tracks_tool)
     mcp.tool()(record_video_tool)
+    mcp.tool()(record_video_add_tool)
+    mcp.tool()(record_video_delete_tool)
     mcp.tool()(record_assign_track_tool)

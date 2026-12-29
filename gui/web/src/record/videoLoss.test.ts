@@ -15,6 +15,7 @@ const video = (over: Partial<SessionVideo> = {}): SessionVideo => ({
   not_agreed_sec: 0,
   unfinished_sec: 0,
   failed_sec: 0,
+  unused: [],
   refused: [],
   ...over,
 });
@@ -91,5 +92,21 @@ describe("videoLoss", () => {
     expect(
       sessionLostVideo(session("a", { failed_sec: 30, ...refused }), seen),
     ).toBe(true);
+  });
+});
+
+it("counts video the project does not use, by kind", () => {
+  const unused = [
+    {
+      kind: "not_added" as const,
+      take_index: 0,
+      segment_index: 0,
+      sec: 60,
+      size_bytes: 1,
+      file: "a.mp4",
+    },
+  ];
+  expect(videoLoss(session("a", { unused }))).toEqual({
+    "unused:not_added": 60,
   });
 });

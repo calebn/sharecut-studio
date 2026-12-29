@@ -251,6 +251,8 @@ export {
   removedName,
   removedPersonLabel,
   sessionVideoLines,
+  type UnusedGroup,
+  unusedVideoGroups,
 } from "./sessionVideo";
 export {
   type StartPrompt,

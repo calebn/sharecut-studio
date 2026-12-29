@@ -6,3 +6,11 @@ export type FileAccess = "download" | "reveal";
 export function hostFileAccess(): FileAccess {
   return isTauri() ? "reveal" : "download";
 }
+
+/** Whether this page runs on the host computer, whose file manager it can open. */
+export function onHostComputer(): boolean {
+  return (
+    isTauri() ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+  );
+}

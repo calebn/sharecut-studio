@@ -113,6 +113,10 @@ Undo, Redo and Go back mark stale only what the move changed. A stem stays fresh
 
 Undoing a de-bleed step brings back its earlier settings and bypass flag, and a rerender rebuilds the audio from the untouched sources.
 
+### Deleted camera video stays deleted
+
+The host can delete a recorded camera file that the project does not use, although earlier history steps still name it. Undo, Redo, go-to-step and go back leave out a recorded camera file they would bring back that is no longer on this computer, and remove its camera too if that camera has no other file ([recording-session.md](recording-session.md)).
+
 ## Guarded undo and redo (expected head)
 
 The guard compares the history head the person (or agent) saw with the server's head when the move runs. Each step has its own id; `head_id` names the current one, and a history with no step yet has the head `root`, so "I saw an empty history" is checked like any other head. A move refused as stale changes nothing.

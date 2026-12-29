@@ -309,6 +309,8 @@ WAITS: Mapping[str, Waits] = {
         Effect.GUESTS_READ, runs_when=lambda params: params["on"] is False
     ),
     "record.refuse-removed-audio": Waits(Effect.HELD_AUDIO),
+    "record.video-add": Waits(None, "record_video_add_tool"),
+    "record.video-delete": Waits(Effect.HELD_VIDEO),
     "relay.bucket-setup": Waits(Effect.LIBRARY, runs_when=_dry_run),
     "review.approval.clear": Waits(Effect.REVIEWER_APPROVAL, "clear_review_approval_tool"),
     "review.publish-version": Waits(Effect.LINKS_PLAY, "publish_review_version_tool", _links_stay),
