@@ -10,7 +10,7 @@ type Files = StoragePanelResponse["status"]["files"];
 
 export function usesBucket(panel: StoragePanelResponse): boolean {
   const { stored_mode, target } = panel.status;
-  return stored_mode === "hybrid" && target === "byo";
+  return stored_mode !== "local" && target === "byo";
 }
 
 /** New originals go to the bucket too: one is chosen and usable on this computer. */
@@ -19,11 +19,10 @@ export function copiesToBucket(panel: StoragePanelResponse): boolean {
   return effective_mode !== "local" && target === "byo";
 }
 
-/** Stored as something this version cannot do (Vault, hosted storage). */
+/** Stored as something this version cannot do (hosted storage). */
 export function unsupportedStorage(panel: StoragePanelResponse): string | null {
   const { stored_mode, target } = panel.status;
-  return stored_mode === "vault" ||
-    (stored_mode !== "local" && target === "hosted")
+  return stored_mode !== "local" && target === "hosted"
     ? UNSUPPORTED_STORAGE
     : null;
 }
@@ -118,9 +117,9 @@ const onDisk = (files: Files) =>
   );
 
 export function freeView(panel: StoragePanelResponse) {
-  const { effective_mode, byo_profile, files } = panel.status;
+  const { byo_profile, files } = panel.status;
   const used = onDisk(files);
-  if (effective_mode !== "hybrid" || used === 0) return null;
+  if (!copiesToBucket(panel) || used === 0) return null;
   const count = panel.freeable_count;
   const uses = `Originals use ${formatStorageBytes(used)} here.`;
   const { count: kept } = files.kept_for_picture;

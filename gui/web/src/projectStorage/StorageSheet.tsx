@@ -21,6 +21,7 @@ import {
   storageCodeCopy,
 } from "./storageCopy";
 import {
+  copiesToBucket,
   copiesView,
   copyNotes,
   endpointHost,
@@ -573,7 +574,7 @@ function StorageBody(props: StorageSheetProps) {
       </div>
     );
   }
-  const bucketUsable = panel.status.effective_mode === "hybrid";
+  const bucketUsable = copiesToBucket(panel);
   return (
     <div className="storage-sheet-body">
       <ReasonNotice

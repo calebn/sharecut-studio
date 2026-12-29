@@ -5,7 +5,12 @@ import { useDisabledReasonNote } from "../ui/disabledReason";
 import type { StorageSheetProps } from "./StorageSheet";
 import { Ending, Problems, RunLine, Section } from "./sheetParts";
 import { JOB_OPEN } from "./storageCopy";
-import { freeView, getBackView, holdsBack } from "./storageModel";
+import {
+  copiesToBucket,
+  freeView,
+  getBackView,
+  holdsBack,
+} from "./storageModel";
 
 export function SpaceSection({
   panel,
@@ -41,12 +46,11 @@ export function SpaceSection({
     : busy !== null
       ? "Working."
       : undefined;
-  const reason =
-    panel.status.effective_mode === "hybrid"
-      ? view?.disabledReason
-      : panel.secrets_file
-        ? "Make the key file private first."
-        : "Connect the bucket first.";
+  const reason = copiesToBucket(panel)
+    ? view?.disabledReason
+    : panel.secrets_file
+      ? "Make the key file private first."
+      : "Connect the bucket first.";
   const { note, describedBy } = useDisabledReasonNote(
     view ? reason : undefined,
     "settings-sheet-help",
