@@ -1814,7 +1814,7 @@ export interface HostShareResponse {
 /** One host-presented share link row (review or record). */
 export interface HostShareRowResponse {
   id: string;
-  token: string;
+  token?: string | null;
   url?: string | null;
   kind: string;
   role?: string | null;
@@ -1837,6 +1837,7 @@ export interface HostShareRowResponse {
   follow_latest?: boolean | null;
   deliver_listen?: boolean | null;
   minted_by?: string | null;
+  link_hidden?: string | null;
   paused?: boolean | null;
   paused_at?: string | null;
   tracked?: boolean;
