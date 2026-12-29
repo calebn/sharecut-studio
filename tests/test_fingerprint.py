@@ -88,6 +88,8 @@ STAMPED = {
     "podcast_mcp/services/media/waveform.py",
     "podcast_mcp/services/record/video_kept.py",
     "podcast_mcp/services/record/video_landing_land.py",
+    "podcast_mcp/services/record/video_segment_rows.py",
+    "podcast_mcp/services/record/video_upload_multipart.py",
     "podcast_mcp/util/batch_scope.py",
     "podcast_mcp/util/model_manifest.py",
     "podcast_mcp/util/project_state.py",

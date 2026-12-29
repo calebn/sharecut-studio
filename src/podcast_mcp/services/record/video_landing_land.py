@@ -41,6 +41,7 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentReason,
     VideoSegmentRow,
     VideoSegmentState,
+    stamp_text,
 )
 from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
 from podcast_mcp.util.coded_error import CodedValueError
@@ -90,8 +91,8 @@ def _prelock(
     verdict: Verdict,
     rel: str,
 ) -> FileStamp | bool:
-    """Hash the file before the land lock. Returns the stamp it had before the read that
-    matched, or, when the row cannot land now, whether the pass made progress."""
+    """Check the file before the land lock. Returns its stamp as last seen good, or, when
+    the row cannot land now, whether the pass made progress."""
     store = cycle.store()
     path = cycle.root / rel
     if not path.is_file():
@@ -110,6 +111,10 @@ def _prelock(
     if waits_for_audio(project, row, verdict):
         cycle.defer(row, _R.WAITING_AUDIO)
         return False
+    stamp = file_stamp(path)
+    if row.file_stamp == stamp_text(stamp):
+        # Checked when it was saved, and not written since.
+        return stamp
     for _ in range(HASH_READS):
         stamp = file_stamp(path)
         if _hash_ok(path, row.sha256):

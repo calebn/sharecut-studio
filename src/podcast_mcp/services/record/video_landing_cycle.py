@@ -42,11 +42,13 @@ from podcast_mcp.services.record.video_segment_probe import (
     VideoSegmentFacts,
 )
 from podcast_mcp.services.record.video_segment_store import (
+    StagedFile,
     VideoSegmentReason,
     VideoSegmentRow,
     VideoSegmentState,
     VideoSegmentStore,
     cached_video_segment_store,
+    stamp_text,
 )
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_OPEN_EXPIRY_S,
@@ -58,6 +60,7 @@ from podcast_mcp.services.record.video_upload_caps import (
 from podcast_mcp.services.record.video_upload_multipart import (
     StagedVideoSegment,
     VideoMultipartSegmentTarget,
+    VideoReadBackError,
     VideoUploadReadiness,
     abort_video_multipart,
     complete_video_multipart,
@@ -508,7 +511,7 @@ class VideoLandingCycle:
                 _S.UPLOADED,
                 _S.STAGED,
                 relpath=relpath,
-                probe_json=facts.to_json(),
+                staged=StagedFile(facts.to_json(), stamp_text(staged.stamp)),
                 now_ns=self.now(),
             )
             if not moved.applied:
@@ -534,7 +537,7 @@ class VideoLandingCycle:
         except ProbeToolMissingError:
             self.defer(row, _R.PROBE_TOOL_MISSING)
             return False
-        except ProbeUnavailableError:
+        except (ProbeUnavailableError, VideoReadBackError):
             self.defer(row, _R.PROBE_UNREADABLE)
             return False
         except DownloadCancelled:
