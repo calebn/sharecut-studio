@@ -15,105 +15,46 @@
  */
 
 import { COMMANDS } from "../commands/catalog";
-import type { CommandCategory, ContextPredicateId } from "../commands/types";
+import type { CommandCategory } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
+import { physicalKey } from "./physicalKeys";
 import {
-  keyFromCode,
-  latinKeyOf,
-  PRINTABLE_ASCII_KEY,
-  physicalDigitFor,
-  physicalKey,
-} from "./physicalKeys";
+  ariaKeyShortcutsForIn,
+  displayShortcutForIn,
+  displayShortcutKeys,
+  formatShortcutKeys,
+  keymapByCategoryIn,
+  keymapCommandByIdIn,
+  shortcutChoicesForIn,
+  titleWithShortcutIn,
+} from "./registryFormat";
 import { HISTORY_KEY_BINDINGS } from "./registryHistory";
-import { VIDEO_KEY_BINDINGS } from "./registryVideo";
-import { getKeymapOverride, normalizeRemapKey } from "./remaps";
-import { SHARED_KEY_ORDER } from "./sharedKeyOrder";
-import { hasCommandModifier } from "./typing";
-
-/** Keymap categories in display order (in-app palette tabs and generated cheatsheets); `KeymapCategory` and `keymapByCategory()` derive from it. */
-export const KEYMAP_CATEGORY_ORDER = [
-  "transport",
-  "navigation",
-  "history",
-  "edit",
-  "view",
-  "ui",
-  "presence",
-  "video",
-] as const;
-
 import {
-  formatAriaShortcutParts,
-  formatDisplayShortcutParts,
-} from "./shortcutDisplay";
+  ignoresKeyRepeat,
+  type MatchableKeyEvent,
+  matchKeymapCommandsIn,
+} from "./registryMatcher";
+import {
+  defaultKeyHolderIn,
+  keysWithDoubtfulRemapIn,
+  remapConflictIn,
+  remapMayNotFireIn,
+  restoreConflictIn,
+} from "./registryRemaps";
+import {
+  KEYMAP_CATEGORY_ORDER,
+  type KeyBinding,
+  type KeymapCategory,
+  type KeymapCommand,
+} from "./registryTypes";
+import { VIDEO_KEY_BINDINGS } from "./registryVideo";
+import { VIEW_KEY_BINDINGS } from "./registryView";
 
-export type KeymapCategory = (typeof KEYMAP_CATEGORY_ORDER)[number];
-
-export type KeyBinding = {
-  id: string;
-  /** Display / match keys (e.g. "V", "ArrowLeft", " "). */
-  keys: string[];
-  /** When true (default), ignore if meta/ctrl/alt held. */
-  bareKey?: boolean;
-  /** When true, require meta or ctrl (Mod+key chords). */
-  requireMod?: boolean;
-  /**
-   * When true, require Alt/Option without Mod (Alt+key chords). On Apple
-   * platforms, when `e.key` is not a printable ASCII character, also matches
-   * the key derived from the physical `e.code` (letters, digits, punctuation),
-   * since macOS Option rewrites `e.key` (Option+= types "≠").
-   */
-  requireAlt?: boolean;
-  /** true = Shift required; false = Shift excluded; omit = Shift optional. */
-  requireShift?: boolean;
-  /**
-   * With requireShift: Shift is part of the default key only (it frees the bare
-   * key for another verb). A remap replaces the whole chord, so a key the user
-   * chose keeps working without Shift.
-   */
-  shiftOnDefaultKey?: boolean;
-  /**
-   * The character the default key types with Shift held on a US layout (">" for
-   * Shift+.). The default chord matches that glyph, not the bare key's character,
-   * so a layout that types "." with Shift (AZERTY) keeps "." for the bare-key row.
-   * A layout whose Shift+key types some other symbol matches by the physical
-   * `e.code` only when no other row claims the event (see `shiftedGlyphFallback`).
-   */
-  shiftedGlyph?: string;
-  /** Keys in `keys` that need Shift held (Shift+F10); the others match with or without. */
-  shiftKeys?: string[];
-  /** A toggle a held key must not flip back and forth (M saves the mix mute). */
-  noRepeat?: boolean;
-  /** The command runs after the key is held this long; a shorter press does nothing. */
-  holdMs?: number;
-  /**
-   * The command runs with `{ on: true }` as the key goes down and `{ on: false }`
-   * when it comes up, the window blurs, the tab hides or an overlay opens.
-   */
-  release?: boolean;
-  physical?: true;
-  /**
-   * A second chord for the command, for keyboards without the main row's key. A
-   * remap changes the main row only. Apple platforms show this chord while the
-   * main key is the default, since a MacBook has no Home or End key.
-   */
-  laptopAlias?: true;
-  displayKeys?: string;
-  remappable?: false;
-  notes?: string;
-  /**
-   * Documents a shared key with another command's shortcut (different
-   * modifier or when-clause keeps them from firing together). Surfaced as a
-   * per-row note in the command palette and appended to the cheatsheet's
-   * Notes column — the keys are not re-bound.
-   */
-  collision?: string;
-};
-
-export type KeymapCommand = KeyBinding & {
-  category: KeymapCategory;
-  label: string;
-  when: ContextPredicateId;
+export {
+  KEYMAP_CATEGORY_ORDER,
+  type KeyBinding,
+  type KeymapCategory,
+  type KeymapCommand,
 };
 
 /** Browsers may keep Mod+1–9 for tab switching before the page sees it. */
@@ -599,139 +540,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     noRepeat: true,
     notes: "Shift+C: add a chapter at the playhead",
   },
-  {
-    id: "view.zoomIn",
-    keys: ["=", "+"],
-    bareKey: true,
-    notes: "Timeline focused; also numpad +",
-  },
-  {
-    id: "view.zoomOut",
-    keys: ["-"],
-    bareKey: true,
-    notes: "Timeline focused; also numpad -",
-  },
-  {
-    id: "view.zoomToSelection",
-    keys: ["Z"],
-    bareKey: true,
-    requireMod: false,
-    requireShift: false,
-    notes: "Edit stage; Mod+Z is Undo",
-  },
-  {
-    id: "view.fit",
-    keys: ["\\"],
-    bareKey: true,
-    notes: "Timeline focused",
-  },
-  {
-    id: "view.toggleScript",
-    keys: ["T"],
-    bareKey: true,
-    requireShift: false,
-    notes: "Edit stage",
-  },
-  {
-    id: "view.scriptFocus",
-    keys: ["T"],
-    bareKey: true,
-    requireShift: true,
-    notes: "Shift+T: Edit stage",
-  },
-  {
-    id: "view.waveformZoomIn",
-    keys: ["ArrowUp"],
-    bareKey: true,
-    requireShift: true,
-    notes: "Shift+ArrowUp: timeline focused",
-  },
-  {
-    id: "view.waveformZoomOut",
-    keys: ["ArrowDown"],
-    bareKey: true,
-    requireShift: true,
-    notes: "Shift+ArrowDown: timeline focused",
-  },
-  {
-    id: "view.trackHeightIncrease",
-    keys: ["=", "+"],
-    bareKey: false,
-    requireAlt: true,
-    notes: "Alt+=: timeline focused; 72 / 104 / 144 / 192 / 240 px",
-  },
-  {
-    id: "view.trackHeightDecrease",
-    keys: ["-"],
-    bareKey: false,
-    requireAlt: true,
-    notes: "Alt+-: timeline focused",
-  },
-  {
-    id: "ui.toggleCommandPalette",
-    keys: ["/", "?"],
-    bareKey: true,
-    notes: "Also Shift+/",
-  },
-  {
-    id: "render.refreshMix",
-    keys: [],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    notes: "Commands and shortcuts only: rebuild stems/premix",
-  },
-  {
-    id: "export.bounce",
-    keys: [],
-    bareKey: false,
-    requireMod: true,
-    requireShift: true,
-    notes:
-      "Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/)",
-  },
-  {
-    id: "export.deliverables",
-    keys: ["E"],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    noRepeat: true,
-    notes:
-      "Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService (or starts Editor export when offered). The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place",
-  },
-  {
-    id: "project.new",
-    keys: [],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    notes: "Commands and shortcuts only",
-  },
-  {
-    id: "project.home",
-    keys: ["O"],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    notes: "Mod+O: Home. Open project… is in Commands and shortcuts",
-  },
-  {
-    id: "track.add",
-    keys: [],
-    bareKey: false,
-    requireMod: true,
-    requireShift: true,
-    notes: "Commands and shortcuts only",
-  },
-  {
-    id: "media.import",
-    keys: ["I"],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    notes: "Mod+I: Menu or drop on arrange",
-  },
+  ...VIEW_KEY_BINDINGS,
 ] as const;
 
 function isKeymapCategory(
@@ -755,82 +564,14 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] =
   KEY_BINDINGS.map(joinCatalog);
 
 export { SHARED_KEY_ORDER, type SharedKeyOrder } from "./sharedKeyOrder";
-
-const SHARED_KEY_RANK: ReadonlyMap<string, number> = new Map(
-  SHARED_KEY_ORDER.flatMap(({ order }) => order.map((id, i) => [id, i])),
-);
-
-/** The user's keys for a row; a laptop alias keeps its own chord. */
-function rowOverride(cmd: KeymapCommand): string[] | undefined {
-  return cmd.laptopAlias ? undefined : getKeymapOverride(cmd.id);
-}
-
-function shiftRequired(cmd: KeymapCommand): boolean | undefined {
-  return cmd.shiftOnDefaultKey && getKeymapOverride(cmd.id)
-    ? undefined
-    : cmd.requireShift;
-}
-
-function shortcutParts(
-  cmd: KeymapCommand,
-  primary = rowOverride(cmd)?.[0] ?? cmd.keys[0],
-): string[] {
-  // A remap replaces the key only; Mod/Shift still apply (see effectiveKeys).
-  if (cmd.keys.length === 0 || !primary) {
-    return [];
-  }
-  if (primary === " " || primary === "Space") {
-    return shiftRequired(cmd) ? ["Shift", "Space"] : ["Space"];
-  }
-  const parts: string[] = [];
-  if (cmd.requireMod) {
-    parts.push("Mod");
-  }
-  if (cmd.requireAlt) {
-    parts.push("Alt");
-  }
-  if (shiftRequired(cmd) || cmd.shiftKeys?.includes(primary)) {
-    parts.push("Shift");
-  }
-  parts.push(cmd.displayKeys ?? primary);
-  return parts;
-}
-
-/** Catalog form (`Mod+E`) — docs, cheatsheet, tooltips. */
-export function formatShortcutKeys(cmd: KeymapCommand): string {
-  return shortcutParts(cmd).join("+");
-}
-
-/**
- * Menu form: platform modifiers instead of `Mod` (⌘⇧B on Apple platforms,
- * Ctrl+Shift+B elsewhere).
- */
-export function displayShortcutKeys(
-  cmd: KeymapCommand,
-  apple: boolean,
-): string {
-  return formatDisplayShortcutParts(shortcutParts(cmd), apple);
-}
-
-/** The row whose chord labels show for a command (see {@link KeyBinding.laptopAlias}). */
-function shownRow(
-  commandId: string,
-  apple: boolean,
-): KeymapCommand | undefined {
-  const alias =
-    apple && !getKeymapOverride(commandId)
-      ? KEYMAP_COMMANDS.find((c) => c.id === commandId && c.laptopAlias)
-      : undefined;
-  return alias ?? keymapCommandById(commandId);
-}
+export { displayShortcutKeys, formatShortcutKeys, ignoresKeyRepeat };
 
 /** Menu-form shortcut for a command id, or undefined when it has no binding. */
 export function displayShortcutFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
-  const cmd = shownRow(commandId, apple);
-  return cmd ? displayShortcutKeys(cmd, apple) || undefined : undefined;
+  return displayShortcutForIn(KEYMAP_COMMANDS, commandId, apple);
 }
 
 /** Every chord a remap holds, else the one shown chord. */
@@ -838,15 +579,7 @@ export function shortcutChoicesFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string[] {
-  const cmd = keymapCommandById(commandId);
-  const keys = getKeymapOverride(commandId);
-  if (cmd && keys && keys.length > 1) {
-    return keys.map((key) =>
-      formatDisplayShortcutParts(shortcutParts(cmd, key), apple),
-    );
-  }
-  const shown = displayShortcutFor(commandId, apple);
-  return shown ? [shown] : [];
+  return shortcutChoicesForIn(KEYMAP_COMMANDS, commandId, apple);
 }
 
 /** `Label (⌘1)` tooltip; the bare label when the command has no shortcut. */
@@ -855,8 +588,7 @@ export function titleWithShortcut(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string {
-  const shortcut = displayShortcutFor(commandId, apple);
-  return shortcut ? `${label} (${shortcut})` : label;
+  return titleWithShortcutIn(KEYMAP_COMMANDS, label, commandId, apple);
 }
 
 /** `aria-keyshortcuts` value (e.g. `Meta+Shift+B`) for a command id. */
@@ -864,61 +596,17 @@ export function ariaKeyShortcutsFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
-  const cmd = shownRow(commandId, apple);
-  return cmd ? formatAriaShortcutParts(shortcutParts(cmd), apple) : undefined;
+  return ariaKeyShortcutsForIn(KEYMAP_COMMANDS, commandId, apple);
 }
 
 /** A command's main row: the one a remap changes. */
 export function keymapCommandById(id: string): KeymapCommand | undefined {
-  return KEYMAP_COMMANDS.find((c) => c.id === id);
+  return keymapCommandByIdIn(KEYMAP_COMMANDS, id);
 }
 
 export function keymapByCategory(): Record<KeymapCategory, KeymapCommand[]> {
-  const out = Object.fromEntries(
-    KEYMAP_CATEGORY_ORDER.map((category) => [category, []]),
-  ) as unknown as Record<KeymapCategory, KeymapCommand[]>;
-  for (const cmd of KEYMAP_COMMANDS) {
-    out[cmd.category].push(cmd);
-  }
-  return out;
+  return keymapByCategoryIn(KEYMAP_COMMANDS);
 }
-
-function eventKeyCandidates(
-  e: Pick<KeyboardEvent, "key" | "code" | "shiftKey">,
-): string[] {
-  const keys = [e.key];
-  if (e.code === "Space" || e.key === " ") {
-    keys.push(" ", "Space");
-  }
-  if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
-    keys.push("?");
-  }
-  if (e.key.length === 1) {
-    keys.push(e.key.toUpperCase(), e.key.toLowerCase());
-  }
-  return keys;
-}
-
-function effectiveKeys(cmd: KeymapCommand): string[] {
-  if (cmd.keys.length === 0) return [];
-  return rowOverride(cmd) ?? [...cmd.keys];
-}
-
-function modifierOf(cmd: KeymapCommand): "alt" | "mod" | "bare" {
-  return cmd.requireAlt ? "alt" : cmd.requireMod ? "mod" : "bare";
-}
-
-/** The Shift rule a remap to `key` would run under. */
-function remapShift(cmd: KeymapCommand, key: string): boolean | undefined {
-  if (cmd.shiftKeys?.includes(key)) return true;
-  return cmd.shiftOnDefaultKey ? undefined : cmd.requireShift;
-}
-
-/**
- * US keys that type another character with Shift held. "-" and "/" are left
- * out because the numpad types them with Shift too.
- */
-const LOST_UNDER_SHIFT = /^[`0-9=[\]\\;',.]$/;
 
 /**
  * True when the command's Shift rule may keep the typed key from matching:
@@ -926,15 +614,7 @@ const LOST_UNDER_SHIFT = /^[`0-9=[\]\\;',.]$/;
  * and the Mac numpad can still type some of these, so callers warn, not refuse.
  */
 export function remapMayNotFire(commandId: string, typed: string): boolean {
-  const target = keymapCommandById(commandId);
-  const key = normalizeRemapKey(typed);
-  if (!target) {
-    return false;
-  }
-  const shift = remapShift(target, key);
-  return shift === true
-    ? LOST_UNDER_SHIFT.test(key)
-    : shift === false && key === "?";
+  return remapMayNotFireIn(KEYMAP_COMMANDS, commandId, typed);
 }
 
 /**
@@ -945,49 +625,7 @@ export function keysWithDoubtfulRemap(
   commandId: string,
   typed: string,
 ): string[] {
-  const target = keymapCommandById(commandId);
-  const key = normalizeRemapKey(typed);
-  if (!target) {
-    return [key];
-  }
-  const working = (keys: string[]) =>
-    keys
-      .map(normalizeRemapKey)
-      .filter((k) => k && k !== key && !remapMayNotFire(commandId, k));
-  const current = working(effectiveKeys(target));
-  return [
-    ...(current.length
-      ? current
-      : working(target.keys).filter((k) => !defaultKeyHolder(commandId, k))),
-    key,
-  ];
-}
-
-function holdsChord(
-  cmd: KeymapCommand,
-  key: string,
-  shift: boolean | undefined,
-): boolean {
-  const wanted = key.toUpperCase();
-  const keys = effectiveKeys(cmd);
-  if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
-    keys.push(cmd.shiftedGlyph);
-  }
-  return keys.some(
-    (k) =>
-      k.toUpperCase() === wanted &&
-      shiftCompatible(
-        shift,
-        cmd.shiftKeys?.includes(k) ? true : shiftRequired(cmd),
-      ),
-  );
-}
-
-function shiftCompatible(
-  a: boolean | undefined,
-  b: boolean | undefined,
-): boolean {
-  return a === undefined || b === undefined || a === b;
+  return keysWithDoubtfulRemapIn(KEYMAP_COMMANDS, commandId, typed);
 }
 
 /**
@@ -999,40 +637,14 @@ export function defaultKeyHolder(
   commandId: string,
   key: string,
 ): KeymapCommand | undefined {
-  const target = keymapCommandById(commandId);
-  if (!target) {
-    return undefined;
-  }
-  const shift = target.shiftKeys?.includes(key) ? true : target.requireShift;
-  return KEYMAP_COMMANDS.find(
-    (cmd) =>
-      cmd.id !== commandId &&
-      modifierOf(cmd) === modifierOf(target) &&
-      getKeymapOverride(cmd.id) !== undefined &&
-      !(
-        shiftRequired(cmd) === cmd.requireShift &&
-        cmd.keys.some((k) => k.toUpperCase() === key.toUpperCase()) &&
-        shiftCompatible(shift, cmd.requireShift)
-      ) &&
-      holdsChord(cmd, key, shift),
-  );
+  return defaultKeyHolderIn(KEYMAP_COMMANDS, commandId, key);
 }
 
 /** The first default key of a remapped command that another command holds now. */
 export function restoreConflict(
   commandId: string,
 ): { key: string; holder: KeymapCommand } | undefined {
-  const target = keymapCommandById(commandId);
-  if (!target || !getKeymapOverride(commandId)) {
-    return undefined;
-  }
-  for (const key of [...target.keys, target.shiftedGlyph]) {
-    const holder = key ? defaultKeyHolder(commandId, key) : undefined;
-    if (key && holder) {
-      return { key, holder };
-    }
-  }
-  return undefined;
+  return restoreConflictIn(KEYMAP_COMMANDS, commandId);
 }
 
 /**
@@ -1044,122 +656,14 @@ export function remapConflict(
   commandId: string,
   typed: string,
 ): KeymapCommand | undefined {
-  const target = keymapCommandById(commandId);
-  const key = normalizeRemapKey(typed);
-  if (!target || !key) {
-    return undefined;
-  }
-  const shift = remapShift(target, key);
-  return KEYMAP_COMMANDS.find(
-    (cmd) =>
-      cmd.id !== commandId &&
-      modifierOf(cmd) === modifierOf(target) &&
-      holdsChord(cmd, key, shift),
-  );
+  return remapConflictIn(KEYMAP_COMMANDS, commandId, typed);
 }
-
-type MatchableKeyEvent = Pick<
-  KeyboardEvent,
-  "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
->;
 
 export function matchKeymapCommands(
   e: MatchableKeyEvent,
   apple: boolean = isApplePlatform(),
 ): KeymapCommand[] {
-  const candidates = eventKeyCandidates(e);
-  const physical =
-    apple && e.altKey && !PRINTABLE_ASCII_KEY.test(e.key)
-      ? keyFromCode(e.code)
-      : null;
-  const altCandidates = physical ? [...candidates, physical] : candidates;
-  const mod = e.metaKey || e.ctrlKey;
-  const out: KeymapCommand[] = [];
-  const physicalRows: KeymapCommand[] = [];
-
-  for (const cmd of KEYMAP_COMMANDS) {
-    const shift = shiftRequired(cmd);
-    if (cmd.requireAlt) {
-      if (!e.altKey || mod) {
-        continue;
-      }
-    } else if (cmd.requireMod) {
-      if (!mod || e.altKey) {
-        continue;
-      }
-    } else if (cmd.bareKey !== false && hasCommandModifier(e)) {
-      continue;
-    }
-    if (shift === true && !e.shiftKey) {
-      continue;
-    }
-    if (shift === false && e.shiftKey) {
-      continue;
-    }
-    if (cmd.physical) {
-      physicalRows.push(cmd);
-      continue;
-    }
-
-    const keys = effectiveKeys(cmd);
-    const pool = cmd.requireAlt ? altCandidates : candidates;
-    if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
-      // An ISO "<>" key (IntlBackslash) also types ">" on Shift; that key is not the speed key. Any other key that types ">" is (Dvorak, German, US).
-      if (e.key === cmd.shiftedGlyph && e.code !== "IntlBackslash") {
-        out.push(cmd);
-      }
-      continue;
-    }
-    const matched = keys.some(
-      (k) =>
-        (e.shiftKey || !cmd.shiftKeys?.includes(k)) &&
-        pool.some((c) => c === k || c.toUpperCase() === k.toUpperCase()),
-    );
-    if (matched) {
-      out.push(cmd);
-    }
-  }
-  const digit = physicalDigitFor(e, out.length > 0);
-  if (digit) {
-    out.push(
-      ...physicalRows.filter((cmd) => effectiveKeys(cmd).includes(digit)),
-    );
-  }
-  if (out.length === 0) {
-    out.push(...shiftedGlyphFallback(e));
-  }
-  if (out.length === 0 && !e.altKey) {
-    const key = latinKeyOf(e);
-    // With Shift the key's sign isn't what a US layout types there.
-    if (key && (!e.shiftKey || /^[a-z]$/.test(key))) {
-      const { code, metaKey, ctrlKey, altKey, shiftKey } = e;
-      return matchKeymapCommands(
-        { key, code, metaKey, ctrlKey, altKey, shiftKey },
-        apple,
-      );
-    }
-  }
-  return out.sort(
-    (a, b) =>
-      (SHARED_KEY_RANK.get(a.id) ?? 0) - (SHARED_KEY_RANK.get(b.id) ?? 0),
-  );
-}
-
-/**
- * Shift+physical key on a layout whose Shift symbol is not the US glyph (":" on
- * German). Only when no row matched the event's character, so AZERTY Shift+Period
- * ("/" → "?" help) and Dvorak's Shift+E never reach it.
- */
-function shiftedGlyphFallback(e: MatchableKeyEvent): KeymapCommand[] {
-  if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return [];
-  // A letter or digit means another layout's own key (Dvorak's Shift+E on the physical Period key).
-  if (/^[\p{L}\p{N}]$/u.test(e.key)) return [];
-  return KEYMAP_COMMANDS.filter(
-    (cmd) =>
-      cmd.shiftedGlyph &&
-      !getKeymapOverride(cmd.id) &&
-      cmd.keys.some((k) => keyFromCode(e.code) === k),
-  );
+  return matchKeymapCommandsIn(KEYMAP_COMMANDS, e, apple);
 }
 
 /** First keymap row that matches the event (ignores when-clauses). */
@@ -1168,13 +672,6 @@ export function matchKeymapCommand(
   apple: boolean = isApplePlatform(),
 ): KeymapCommand | null {
   return matchKeymapCommands(e, apple)[0] ?? null;
-}
-
-export function ignoresKeyRepeat(
-  e: Pick<KeyboardEvent, "repeat">,
-  cmd: Pick<KeymapCommand, "noRepeat">,
-): boolean {
-  return e.repeat && cmd.noRepeat === true;
 }
 
 export function argsFromKeyEvent(

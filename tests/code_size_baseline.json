@@ -43,7 +43,6 @@
   "web_files": {
     "commands/catalog.ts": 1103,
     "home/HelpDialogView.tsx": 896,
-    "keymap/registry.ts": 1230,
     "record/GuestRoomApp.tsx": 913,
     "record/upload/useRecoveryUpload.ts": 857,
     "review/ReviewQueue.tsx": 1140,
