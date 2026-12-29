@@ -6,6 +6,7 @@ from typing import Any
 from podcast_mcp.models import CommandProposal
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.project.history.episode_at import Past
+from podcast_mcp.project.history.held_asks import require_possible
 from podcast_mcp.project.history.held_times import (
     with_read_times_now,
     with_times_now,
@@ -40,12 +41,12 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
         )
     command_type = str(p["command_type"])
     past = Past(ws.history(), ws.project)
-    # A phrase can be said more than once: the host sees which one is meant.
-    placed = with_phrases_placed(
-        ws.project,
-        command_type,
-        with_read_times_now(past, command_type, validate_payload(command_type, p.get("payload"))),
+    payload = with_read_times_now(
+        past, command_type, validate_payload(command_type, p.get("payload"))
     )
+    require_possible(ws.project, command_type, payload)
+    # A phrase can be said more than once: the host sees which one is meant.
+    placed = with_phrases_placed(ws.project, command_type, payload)
     held = _with_saved_vocabulary(ws, command_type, placed)
     spec = COMMANDS[command_type]
     summary = spec.describe(held)

@@ -23,15 +23,25 @@ def normalize_text(text: str) -> str:
     return collapse_whitespace(text.lower())
 
 
+_APOSTROPHES = str.maketrans("\u2018\u2019\u02bc", "'''")
+
+
+def straight_apostrophes(text: str) -> str:
+    """*text* with ``'`` for each curly apostrophe, which phones and word processors type."""
+    return text.translate(_APOSTROPHES)
+
+
 def lexicon_form(text: str) -> str:
     """Comparison form for matching ASR words against a word lexicon.
 
     Lowercase, with leading and trailing punctuation stripped from each
-    whitespace-separated token. Inner apostrophes and hyphens stay, and tokens
+    whitespace-separated token. Inner hyphens and apostrophes stay, a curly one as ``'``, and tokens
     that were only punctuation drop out: ``"Um."`` -> ``"um"``, ``"-huh."`` ->
     ``"huh"``, ``"Uh-huh,"`` -> ``"uh-huh"``, ``"You  know"`` -> ``"you know"``.
     """
-    tokens = (_strip_edge_punctuation(token) for token in text.lower().split())
+    tokens = (
+        _strip_edge_punctuation(token) for token in straight_apostrophes(text.lower()).split()
+    )
     return " ".join(token for token in tokens if token)
 
 

@@ -302,14 +302,21 @@ def search_transcript(
     include_suppressed: bool = False,
     defaults: EffectiveConfig,
 ) -> list[TranscriptMatch]:
-    """The lines that have the words, then the words themselves, the first places of each track."""
-    q = normalize_text(query)
+    """The lines that have the words, then the words themselves, the first places of each track.
+
+    With *fuzzy*, case and the punctuation around a word don't count, as for
+    :func:`phrase_matches`, unless *query* is all punctuation.
+    """
+    form = lexicon_form if lexicon_form(query) else normalize_text
+    q = form(query) if fuzzy else normalize_text(query)
     if not q:
         return []
 
-    def heard(words: Sequence[TranscriptWord]) -> str:
-        chunk = " ".join(w.text for w in words)
-        return normalize_text(chunk) if fuzzy else chunk
+    def said(text: str) -> str:
+        return form(text) if fuzzy else text
+
+    def asked_in(forms: Sequence[str]) -> bool:
+        return q in " ".join(filter(None, forms))
 
     matches: list[TranscriptMatch] = []
     combined = derive_combined_transcript(project, defaults=defaults)
@@ -319,8 +326,7 @@ def search_transcript(
             continue
         if speaker and normalize_text(utt.speaker) != normalize_text(speaker):
             continue
-        hay = normalize_text(utt.text) if fuzzy else utt.text
-        if q in hay:
+        if q in said(utt.text):
             matches.append(
                 _with_timeline_spans(
                     timeline,
@@ -346,6 +352,8 @@ def search_transcript(
         sp = tr.speaker if tr else transcript.track_id
         if speaker and sp and normalize_text(sp) != normalize_text(speaker):
             continue
+        forms = [said(w.text) for w in words]
+
         window = 16
         after = 0  # the words of one place are found once
         most = len(matches) + _MOST_PLACES
@@ -357,10 +365,10 @@ def search_transcript(
             for j in range(i, min(len(words), i + window)):
                 if not include_suppressed and words[j].suppressed:
                     break
-                if q not in heard(words[i : j + 1]):
+                if not asked_in(forms[i : j + 1]):
                     continue
                 # The window opens up to 15 words early: keep only the words that match.
-                first = next(k for k in range(j, i - 1, -1) if q in heard(words[k : j + 1]))
+                first = next(k for k in range(j, i - 1, -1) if asked_in(forms[k : j + 1]))
                 matches.append(
                     _with_timeline_spans(
                         timeline,

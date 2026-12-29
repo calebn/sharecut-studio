@@ -27,7 +27,7 @@ PhraseAt = Annotated[
 class MoveByTextPayload(BaseModel):
     source_query: str
     destination_query: str
-    position: str = "after"
+    position: Literal["before", "after"] = "after"
     source_at: PhraseAt = None
     destination_at: PhraseAt = None
 

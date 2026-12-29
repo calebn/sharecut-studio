@@ -31,6 +31,7 @@ from podcast_mcp.edits.join_modes import (
     set_clip_join_mode,
     set_join_fade_limit,
 )
+from podcast_mcp.edits.part_times import check_gap_time
 from podcast_mcp.edits.ripple import TrimEdge, plan_trim
 from podcast_mcp.edits.timeline_ops import (
     DEFAULT_SHORTEN_GAP_SEC,
@@ -177,6 +178,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         )
 
     def insert_gap(self, at_time: float, duration_sec: float = 1.0) -> InsertGapResult:
+        check_gap_time(self.ws.project, at_time)
         config = self.ws.effective_config
         return self.ws.mutate(
             "before insert gap",

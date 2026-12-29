@@ -923,7 +923,7 @@ export interface MarkShotsReviewedPayload {
 export interface MoveByTextPayload {
   source_query: string;
   destination_query: string;
-  position?: string;
+  position?: "before" | "after";
   /** The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said. */
   source_at?: number | null;
   /** The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said. */

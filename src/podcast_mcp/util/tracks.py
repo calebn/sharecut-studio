@@ -12,9 +12,16 @@ CleanedFile = Literal["debleed", "gate_fill"]
 SEGMENT_SOURCE_PREFIX = "seg_"
 
 
-def unknown_track(track_id: str) -> CodedValueError:
-    """The refusal for a ``track_id`` the project does not have (raise it)."""
-    return CodedValueError(f"unknown track_id: {track_id!r}", code="track_not_found")
+def unknown_track(track_id: str, project: EpisodeProject | None = None) -> CodedValueError:
+    """The refusal for a ``track_id`` the project does not have (raise it).
+
+    With *project* it names the tracks there are.
+    """
+    known = ", ".join(f"{t.id} ({t.speaker or t.label})" for t in project.tracks) if project else ""
+    return CodedValueError(
+        f"unknown track_id: {track_id!r}" + (f"; available: {known}" if known else ""),
+        code="track_not_found",
+    )
 
 
 def tracks_with_audio(project: EpisodeProject) -> set[str]:
