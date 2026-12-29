@@ -9,6 +9,7 @@ import { readNow } from "../document/timesHead";
 import { setClipboard } from "../edit/clipboard";
 import { exportRequestNow } from "../edit/exportRange";
 import {
+  cutClosesTime,
   type RangeResolution,
   rangeIsCurrent,
   resolveSelectionRange,
@@ -233,6 +234,8 @@ export async function runRangeAction(
         action === "cut" && applies && selection?.kind === "transcriptRange"
           ? cutToastOf(state.project, selection, target, epoch)
           : null;
+      const closesTime =
+        action === "cut" && !override && cutClosesTime(selection);
       const baseHead = state.project.history?.head_id ?? null;
       const holdUntil = cutToast && !cutToast.follow ? 0 : Date.now() + WAIT_MS;
       const nextAfterCut: AfterCut | null =
@@ -269,9 +272,7 @@ export async function runRangeAction(
       const result = await submitRangeEdit(
         action,
         [target],
-        action === "cut" && selection?.kind === "transcriptRange"
-          ? "ripple"
-          : "gap",
+        closesTime ? "ripple" : "gap",
       );
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };
@@ -332,12 +333,16 @@ export async function runRangeAction(
         )
           rememberConsumedRange(replyHistoryHead(result), selection);
         const peerLine =
-          result.type === "Applied" && cutToast
+          result.type === "Applied" && applies && closesTime
             ? peerSpeechCutLine(
                 useDawStore.getState().project?.applied_edits.records ?? [],
                 knownRecords,
+                target.track_ids,
               )
             : null;
+        const applied = peerLine
+          ? `${toastCopy("range.applied", action)} · ${peerLine}`
+          : toastCopy("range.applied", action);
         const shown =
           result.type === "Applied" && cutToast
             ? peerLine
@@ -373,7 +378,7 @@ export async function runRangeAction(
           shown
             ? shown.message
             : applies
-              ? toastCopy("range.applied", action)
+              ? applied
               : toastCopy("range.suggestionSent"),
           applies
             ? {

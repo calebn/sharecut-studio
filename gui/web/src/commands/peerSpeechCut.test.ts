@@ -42,6 +42,13 @@ describe("peerSpeechCutLine", () => {
     ).toBe("Also cut 2 words from Guest");
   });
 
+  it("leaves out a speaker whose words were picked for the cut", () => {
+    const params = { mode: "ripple", cut_speech: guestSpeech };
+    expect(
+      peerSpeechCutLine([record("a", params)], new Set(), ["host", "guest"]),
+    ).toBeNull();
+  });
+
   it("ignores records that were already there and cuts that took no one else's words", () => {
     const params = { mode: "ripple", cut_speech: guestSpeech };
     expect(

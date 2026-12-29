@@ -110,7 +110,7 @@ describe("resolveCommentAnchor with a stored timeline range", () => {
 
   it("names a Script range as refreshing and never falls to the playhead", () => {
     const range: Selection = { kind: "range", target };
-    markScriptRange(range);
+    markScriptRange(range, "share:guest");
     expect(resolveCommentAnchor(at(range))).toEqual({
       source: "refreshing",
       reason: "Refreshing the transcript. Try again in a moment.",

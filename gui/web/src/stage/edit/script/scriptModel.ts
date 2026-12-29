@@ -23,6 +23,7 @@ import type {
   EditBoundaryView,
   PendingEditView,
   Selection,
+  TimelineSpan,
   TranscriptWordView,
 } from "../../../types/project";
 import { pendingKind } from "../../../utils/editMarkerRegistry";
@@ -592,8 +593,6 @@ function rangeSelectionOf(
   selection: Extract<Selection, { kind: "range" }>,
 ): ScriptSelection | null {
   const { intervals, track_ids: tracks } = selection.target;
-  const lo = Math.min(...intervals.map((r) => r.start)) - RANGE_EDGE_SEC;
-  const hi = Math.max(...intervals.map((r) => r.end)) + RANGE_EDGE_SEC;
   let first: number | undefined;
   let last: number | undefined;
   for (let at = 0; at < model.refs.length; at++) {
@@ -601,7 +600,14 @@ function rangeSelectionOf(
     const time = model.timeOf(at);
     if (!ref || !time || model.isCut(at) || !tracks.includes(ref.trackId))
       continue;
-    if (time.start < lo || time.end > hi) continue;
+    if (
+      !intervals.some(
+        (r) =>
+          time.start >= r.start - RANGE_EDGE_SEC &&
+          time.end <= r.end + RANGE_EDGE_SEC,
+      )
+    )
+      continue;
     first ??= at;
     last = at;
   }
@@ -623,11 +629,11 @@ export type WordsTarget =
   /**
    * The selection crosses tracks, so it covers that time on every track it
    * touches (Caleb, 2026-10-28). `trackIds` are the tracks with a selected word.
+   * One span, or each place the words play in where a part of the show was moved.
    */
   | {
       kind: "time";
-      start: number;
-      end: number;
+      spans: TimelineSpan[];
       trackIds: readonly string[];
     };
 
@@ -647,6 +653,72 @@ export function wordBefore(model: ScriptModel, before: number): number | null {
     return at;
   }
   return null;
+}
+
+/**
+ * Whether the turns that `lo` to `hi` touch, and those with a word that plays
+ * within `span`, play in the order the Script lists them.
+ */
+function playsInOrder(
+  model: ScriptModel,
+  lo: number,
+  hi: number,
+  span: TimelineSpan,
+): boolean {
+  const lane = (at: number) => {
+    const ref = model.refs[at];
+    return ref && `${ref.trackId}:${ref.sourceId ?? ""}`;
+  };
+  let turn = Number.NEGATIVE_INFINITY;
+  for (let from = 0, to = 0; from < model.refs.length; from = to) {
+    let counts = false;
+    let ordered = true;
+    let opens: number | null = null;
+    let word = Number.NEGATIVE_INFINITY;
+    for (to = from; to < model.refs.length && lane(to) === lane(from); to++) {
+      const time = model.isCut(to) ? null : model.timeOf(to);
+      if (!time) continue;
+      counts ||=
+        (to >= lo && to <= hi) ||
+        (time.start < span.end - RANGE_EDGE_SEC &&
+          time.end > span.start + RANGE_EDGE_SEC);
+      ordered &&= time.start >= word - RANGE_EDGE_SEC;
+      opens ??= time.start;
+      word = time.start;
+    }
+    if (!counts || opens === null) continue;
+    if (!ordered || opens < turn - RANGE_EDGE_SEC) return false;
+    turn = opens;
+  }
+  return true;
+}
+
+/**
+ * Where the words `lo` to `hi` play, apart where a word that was not chosen plays
+ * between them. One that a chosen word talks over does not part them.
+ */
+function placesOf(model: ScriptModel, lo: number, hi: number): TimelineSpan[] {
+  const heard = model.refs
+    .flatMap((_ref, at) => {
+      const time = model.isCut(at) ? null : model.timeOf(at);
+      return time ? [{ ...time, chosen: at >= lo && at <= hi }] : [];
+    })
+    .sort((a, b) => a.start - b.start);
+  const spans: TimelineSpan[] = [];
+  let between: TimelineSpan[] = [];
+  for (const { start, end, chosen } of heard) {
+    const last = spans.at(-1);
+    if (!chosen) {
+      if (last && start >= last.end - RANGE_EDGE_SEC)
+        between.push({ start, end });
+      continue;
+    }
+    const apart = between.some((word) => word.end <= start + RANGE_EDGE_SEC);
+    between = [];
+    if (last && !apart) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  return spans;
 }
 
 /**
@@ -701,5 +773,9 @@ export function wordsTargetOf(
     }
   }
   if (start == null || end == null) return null;
-  return { kind: "time", start, end, trackIds: tracks };
+  const whole = { start, end };
+  const spans = playsInOrder(model, lo, hi, whole)
+    ? [whole]
+    : placesOf(model, lo, hi);
+  return { kind: "time", spans, trackIds: tracks };
 }

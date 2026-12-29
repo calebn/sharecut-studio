@@ -11,7 +11,6 @@ import { seekTransport } from "../../commands/seek";
 import type { ShownTranscript } from "../../document/shownTranscript";
 import {
   isScriptRange,
-  markScriptRange,
   TRANSCRIPT_REFRESHING,
 } from "../../edit/rangeSelection";
 import { useShortViewport } from "../../hooks/useShortViewport";
@@ -125,7 +124,6 @@ function GuestScriptHostAdapter({
       selectRange?.(selection);
       const taken = useDawStore.getState().selection;
       if (taken === prior) return false;
-      markScriptRange(taken);
       const anchor = selectionEndOf(script, selection.anchor);
       const head = selectionEndOf(script, selection.head);
       remembered.set(

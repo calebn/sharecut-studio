@@ -4,7 +4,7 @@ import {
   replaceTranscriptMatches,
   replyHistoryHead,
 } from "../../../api";
-import { makeRangeTarget } from "../../../edit/rangeSelection";
+import { makeRangeTarget, markScriptRange } from "../../../edit/rangeSelection";
 import {
   findSelectionEnd,
   sameSelectionWord,
@@ -184,7 +184,7 @@ export function useScriptFind(
   };
 
   const selectAll = () => {
-    const { project, setSelection } = useDawStore.getState();
+    const { project, projectPath, setSelection } = useDawStore.getState();
     const spans: { start: number; end: number }[] = [];
     const trackIds = new Set<string>();
     for (const hit of matches) {
@@ -199,7 +199,9 @@ export function useScriptFind(
       ? makeRangeTarget(project, spans, [...trackIds])
       : null;
     if (!target) return;
-    setSelection({ kind: "range", target }, { shownOn: ["script"] });
+    const taken = { kind: "range", target } as const;
+    markScriptRange(taken, projectPath);
+    setSelection(taken, { shownOn: ["script"] });
     say(
       `${matches.length} ${matches.length === 1 ? "match" : "matches"} selected`,
     );

@@ -2438,7 +2438,7 @@ describe("a range made from Script words while the words refresh", () => {
 
   it("shows its action unavailable, as the action refuses it", () => {
     const range = { ...EDIT_SELECTIONS.rangeOnAllTracks };
-    markScriptRange(range);
+    markScriptRange(range, "share:guest");
     host(range, { project: wordFree() });
     const model = barModelOf(factsOf()!, useDawStore.getState(), false);
     expect(model.primary?.disabledReason).toBe(
