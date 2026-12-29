@@ -80,5 +80,8 @@ def pooled_speech_lufs(
         lufs = integrated_lufs_from_blocks(spoken)
         if lufs is not None:
             return GatedLoudness(lufs, True)
+    # Too little speech to gate on. It still says how loud the speaker is, where the rest of a
+    # long recording may be the others' bleed: the louder of the two raises neither too far.
     every = [m for blocks, _intervals in recordings for _t, m in blocks]
-    return GatedLoudness(integrated_lufs_from_blocks(every), False)
+    heard = [integrated_lufs_from_blocks(spoken), integrated_lufs_from_blocks(every)]
+    return GatedLoudness(max((lufs for lufs in heard if lufs is not None), default=None), False)

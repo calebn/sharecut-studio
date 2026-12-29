@@ -659,6 +659,7 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     from podcast_mcp.engines.balance import (
         balance_basis_digest,
         measure_speech,
+        raised_in_silence,
         spoken_recordings,
     )
 
@@ -667,6 +668,7 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     jobs = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
     staged: list[tuple[Track, float, float, bool, str]] = []
     skipped: list[str] = []
+    wordless: list[str] = []
     skip_details: list[str] = []
     with resolve_progress_task(
         "balance_tracks", "Balancing track levels", total=max(1, len(jobs)), prefer_parent=True
@@ -684,8 +686,8 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
             spoken = spoken_recordings(project, track.id)
             if all(
                 row.speech is None for row in spoken
-            ):  # every word it spoke was cut: nothing on the timeline to stage
-                skipped.append(track.id)
+            ):  # it says nothing, or every word of it was cut: nothing on the timeline to stage
+                wordless.append(track.id)
                 prog.advance(1, message=f"Skipped {track.id}: no kept speech ({done}/{len(jobs)})")
                 continue
             basis = track.balance_basis
@@ -735,13 +737,17 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                 )
             )
     # Apply only once every track is measured: a cancel or error mid-loop changes no gain.
-    apply_and_archive_balance(project, staged, target_lufs=target)
+    silent = raised_in_silence(project, wordless)
+    apply_and_archive_balance(project, staged, target_lufs=target, silent=silent)
+    skipped += [track_id for track_id in wordless if track_id not in {t.id for t in silent}]
     if skipped:
         log.warning(
             "balance_tracks: no loudness measured for %s; gain_db left unchanged",
             ", ".join(skipped),
         )
     skip_note = f"; not measured, gain kept: {', '.join(skipped)}" if skipped else ""
+    if silent:
+        skip_note += f"; nobody speaks there, back to 0 dB: {', '.join(t.id for t in silent)}"
     skip_detail = f"; skipped: {', '.join(skip_details)}" if skip_details else ""
     if not staged:
         reason = "no loudness measured" if not skip_details else "measurement unavailable"

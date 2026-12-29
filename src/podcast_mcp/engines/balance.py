@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,7 +30,7 @@ from podcast_mcp.util.tracks import (
     track_audio_path,
 )
 
-BALANCE_SEMANTICS_REVISION = 1
+BALANCE_SEMANTICS_REVISION = 2
 
 # Stands in for the digest of a chain that cannot render; a stored digest is hex, so it never matches.
 UNRENDERABLE_CHAIN = "unrenderable-chain"
@@ -116,11 +116,24 @@ def _kept_speech(
     from podcast_mcp.engines.transcript_gated_play import word_spans
     from podcast_mcp.util.intervals import intersect_intervals
 
+    if transcript is None:
+        return []
     speech = word_spans(transcript, 0.0, math.inf)
+    if not speech:  # the speaker says nothing here: all there is to hear is the others' bleed
+        return None
     kept = [(c.source_start, c.source_end) for c in clips if c.source_end > c.source_start]
-    if not speech or not kept:
+    if not kept:
         return speech
     return intersect_intervals(speech, kept) or None
+
+
+def raised_in_silence(project: EpisodeProject, track_ids: Iterable[str]) -> list[Track]:
+    """Those of ``track_ids`` that Balance once raised by the others' bleed: nobody speaks there."""
+    from podcast_mcp.engines.transcript_gated_play import word_spans
+
+    speaks = {t.track_id for t in project.transcripts if word_spans(t, 0.0, math.inf)}
+    named = [project.track_by_id(track_id) for track_id in track_ids]
+    return [t for t in named if t and t.balance_basis is not None and t.id not in speaks]
 
 
 def measure_speech(

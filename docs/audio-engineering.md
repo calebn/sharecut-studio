@@ -425,10 +425,13 @@ keep on the timeline (words in material focus/tighten cut don't count), then app
 are measured one by one and gated together, because one gain plays them all: a quiet first take
 doesn't raise the ones after it. Room tone, a saved segment and a clip dragged from another
 speaker's lane don't count. Bleed and silence therefore don't count. With no
-transcript or under 3 s of speech it falls back to ungated BS.1770 and reports `ungated`.
+transcript it falls back to ungated BS.1770 and reports `ungated`. Under 3 s of speech it takes
+the louder of that and the speech itself, so the bleed in a long recording isn't raised to the
+level of a voice.
 `gain_db = target - measured`; `gain_db` is applied only in the mix, never baked into stems.
-A track whose loudness can't be measured (ffmpeg error, no momentary blocks), or whose clips keep none of its words, keeps its
-`gain_db` and is listed as `not measured, gain kept` in the summary. Gains are applied only
+A track whose loudness can't be measured (ffmpeg error, no momentary blocks), whose transcript has none of its speaker's words, or whose clips keep none of them, keeps its
+`gain_db` and is listed as `not measured, gain kept` in the summary. A track that Balance had
+raised while nobody speaks on it goes back to 0 dB. Gains are applied only
 after every track is measured, so a cancel changes nothing. `gain_db` reflects the FX chain
 at measurement time. The track stores a `balance_basis` record with the measured LUFS,
 whether speech gated, and a digest of the media file revision (device, inode, size, mtime

@@ -6,10 +6,15 @@ from unittest.mock import patch
 
 import pytest
 
+from podcast_mcp.edits.pipeline_restorers import (
+    apply_restore_track_levels,
+    plan_restore_track_levels,
+)
 from podcast_mcp.engines.balance import balance_basis_digest, balance_status
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Transcript, TranscriptWord
 from podcast_mcp.pipeline import steps
+from podcast_mcp.util.loudness import speech_gated_lufs
 from test_balance_reuse import _defaults, _Measure, proj  # noqa: F401
 
 pytestmark = pytest.mark.unscoped_ok
@@ -114,3 +119,52 @@ def test_a_new_take_makes_the_level_stale(proj) -> None:  # noqa: F811
     assert balance_status(proj, host)["stale"] is False
     (proj.workspace_path() / "raw/take2.wav").unlink()
     assert balance_status(proj, host)["stale"] is True
+
+
+@pytest.mark.parametrize("heard", ["nothing", "only what is marked as bleed"])
+def test_a_person_who_says_nothing_keeps_their_gain(proj, heard) -> None:  # noqa: F811
+    guest = next(t for t in proj.transcripts if t.track_id == "guest")
+    if heard == "nothing":
+        guest.words = []
+    for word in guest.words:
+        word.suppressed = True
+    with patch.object(FFmpegEngine, "measure_loudness_blocks", _Measure({**LEVELS, "guest": -58})):
+        summary = steps.balance_tracks(proj, _defaults(-20.0))
+    assert _gain(proj, "guest") == 0.0
+    assert "not measured, gain kept: guest" in summary
+
+
+@pytest.mark.parametrize(
+    ("voice", "rest", "lufs"), [(-20.0, -52.0, -20.0), (-60.0, -30.0, -30.0), (-20.0, -20.0, -20.0)]
+)
+def test_a_few_words_are_not_raised_to_the_level_of_the_bleed_around_them(
+    voice: float, rest: float, lufs: float
+) -> None:
+    blocks = [(i / 10, voice if 600 <= i < 620 else rest) for i in range(1, 18_000)]
+    found = speech_gated_lufs(blocks, [(59.8, 61.8)])
+    assert found.lufs == pytest.approx(lufs, abs=0.5)
+    assert found.speech_gated is False
+
+
+def test_a_silent_person_that_was_raised_goes_back_to_their_own_level(proj) -> None:  # noqa: F811
+    _balance(proj)
+    assert _gain(proj, "guest") == pytest.approx(3.0, abs=0.1)
+    for word in next(t for t in proj.transcripts if t.track_id == "guest").words:
+        word.suppressed = True
+    with patch.object(FFmpegEngine, "measure_loudness_blocks", _Measure(LEVELS)):
+        assert "back to 0 dB: guest" in steps.balance_tracks(proj, _defaults(-20.0))
+    guest = proj.track_by_id("guest")
+    assert (guest.gain_db, guest.balance_basis) == (0.0, None)
+    inverse = proj.editorial.edit_log[-1].inverse
+    assert plan_restore_track_levels(proj, inverse) is None
+    apply_restore_track_levels(proj, inverse)
+    assert _gain(proj, "guest") == pytest.approx(3.0, abs=0.1)
+
+
+def test_a_failed_measurement_keeps_the_gain(proj) -> None:  # noqa: F811
+    _balance(proj)
+    proj.transcripts = [t for t in proj.transcripts if t.track_id != "guest"]
+    with patch.object(FFmpegEngine, "measure_loudness_blocks", lambda *_a, **_kw: []):
+        summary = steps.balance_tracks(proj, _defaults(-20.0))
+    assert "not measured, gain kept: guest" in summary
+    assert _gain(proj, "guest") == pytest.approx(3.0, abs=0.1)
