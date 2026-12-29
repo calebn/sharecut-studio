@@ -202,13 +202,20 @@ def test_a_shot_that_shows_whole_keeps_the_crop_its_camera_lent_it(tmp_path: Pat
         assert _shot(path).framing == {"9:16": kept}
 
 
-def test_a_held_show_all_of_it_keeps_the_crop_there_is_when_it_is_approved(tmp_path: Path) -> None:
+@pytest.mark.parametrize("since", [False, True])
+def test_a_held_show_all_of_it_keeps_the_crop_there_is(tmp_path: Path, since: bool) -> None:
+    """On approval it takes over the rest of the crop. A crop chosen since it was asked stays."""
     path = _episode(tmp_path)
     whole = {"aspect": "9:16", "zoom": 1.0, "whole": True}
+    crop = {"shot_id": "s1", "framing": _UPRIGHT}
+    if not since:
+        _send(path, "SetShotFraming", crop)
     _submit(path, "SetShotFraming", {"shot_id": "s1", "framing": whole}, "agent", HOST_AGENT)
-    _send(path, "SetShotFraming", {"shot_id": "s1", "framing": _UPRIGHT})
+    if since:
+        _send(path, "SetShotFraming", crop)
     _submit(path, "ApproveEdits", {"ids": [_held(path)]}, "host", HOST_PERSON)
-    assert _shot(path).framing == {"9:16": FrameBox.model_validate({**_UPRIGHT, **whole})}
+    kept = _UPRIGHT if since else {**_UPRIGHT, **whole}
+    assert _shot(path).framing == {"9:16": FrameBox.model_validate(kept)}
 
 
 def test_a_shot_can_crop_a_camera_that_shows_whole_and_the_other_way_round(tmp_path: Path) -> None:

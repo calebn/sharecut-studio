@@ -84,7 +84,8 @@ _CLIP_FIELDS = ("title_suggestion", "approved")
 
 def _overlay_look(project: EpisodeProject, payload: Payload) -> Pieces:
     row = _row(project.timeline.program.overlays, payload["overlay_id"])
-    crops = _crops(row) if payload.get("framing") is not None else {}
+    framed = payload.get("framing") is not None or payload.get("whole") is not None
+    crops = _crops(row) if framed else {}
     return crops | _named(row, payload, {"name": "name", "subtitle": "subtitle"})
 
 
