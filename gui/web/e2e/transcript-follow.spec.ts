@@ -86,10 +86,12 @@ async function openFollowedTranscript(page: Page): Promise<Locator> {
     await list.evaluate((el) => el.clientHeight),
     "the transcript list has visible reading space",
   ).toBeGreaterThan(0);
-  const overflow = await list.evaluate(
-    (el) => el.scrollHeight - el.clientHeight,
-  );
-  expect(overflow, "the transcript list scrolls").toBeGreaterThan(200);
+  // Polled: a phone list is briefly as tall as its words before the pane sizes it.
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight), {
+      message: "the transcript list scrolls",
+    })
+    .toBeGreaterThan(200);
   return list;
 }
 
