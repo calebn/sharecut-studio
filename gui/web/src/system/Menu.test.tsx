@@ -13,9 +13,8 @@ const { More } = composeStories({
 });
 
 it("runs a picked row and closes the menu", async () => {
-  const { container } = render(<More />);
+  render(<More />);
   await userEvent.click(screen.getByRole("button", { name: "More" }));
-  await More.play?.({ canvasElement: container } as never);
   await userEvent.click(screen.getByRole("menuitem", { name: /Mute/ }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
