@@ -35,7 +35,7 @@ from podcast_mcp.engines.mute_regions import (
 )
 from podcast_mcp.engines.room_tone_layout import _room_tone_under_mutes
 from podcast_mcp.engines.timeline_render import SourceChainProcessing, render_source_with_chain
-from podcast_mcp.models import Clip, EpisodeProject, Track
+from podcast_mcp.models import Clip, EpisodeProject, ProcessingChain, ProcessingEffect, Track
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.ffmpeg_policy import ffmpeg_policy
@@ -174,6 +174,271 @@ def _seal_restore_payload(
 
 
 @dataclass(frozen=True)
+class _SealTracks:
+    clip: Clip | None
+    context: Track
+    destination: Track
+    has_restore: bool
+    bypassed_auto_reduction: bool
+    affected: bool
+
+
+@dataclass(frozen=True)
+class _CollectedMedia:
+    source: Path
+    primary: Path | None
+    fill: Path | None
+    recording_id: str | None
+    regions: tuple[tuple[float, float], ...]
+    room: tuple[At, ...]
+    ordinary: tuple[MuteEnvelope, ...]
+    paths: tuple[Path, ...]
+    bindings: tuple[tuple[Path, Path], ...]
+
+
+@dataclass(frozen=True)
+class _ChainAndBinaries:
+    recipe: str
+    semantic_chain: ProcessingChain | None
+    models: list[tuple[ProcessingEffect, Path]]
+    bundled_tools: list[str]
+    binary_bindings: list[tuple[Path, Path]]
+    paths: tuple[Path, ...]
+    bindings: tuple[tuple[Path, Path], ...]
+
+
+def _resolve_seal_tracks(
+    snapshot: EpisodeProject,
+    *,
+    track_id: str | None,
+    clip_id: str | None,
+) -> _SealTracks:
+    clip = next((c for c in snapshot.clips if c.id == clip_id), None)
+    if clip_id is not None and clip is None:
+        raise CodedValueError(
+            f"clip {clip_id!r} not found. Refresh the project and pick the clip again.",
+            code="clip_not_found",
+        )
+    context_id = origin_track_id_for_clip(snapshot, clip) if clip is not None else track_id
+    context = snapshot.track_by_id(context_id) if context_id is not None else None
+    destination = snapshot.track_by_id(clip.track_id) if clip is not None else context
+    if destination is None or context is None:
+        raise CodedValueError(
+            "Source proxy track is missing. Refresh the project and pick the track again.",
+            code="track_not_found",
+        )
+    has_restore = (
+        clip is not None
+        and clip.auto_reduction
+        and clip.bleed_restore is not None
+        and bool(clip.bleed_restore.regions)
+    )
+    bypassed_auto_reduction = clip is not None and not clip.auto_reduction
+    return _SealTracks(
+        clip=clip,
+        context=context,
+        destination=destination,
+        has_restore=has_restore,
+        bypassed_auto_reduction=bypassed_auto_reduction,
+        affected=has_restore or bypassed_auto_reduction,
+    )
+
+
+def _recording_path(snapshot: EpisodeProject, track: Track, source_id: str | None) -> Path:
+    recording = snapshot.source_by_id(source_id) if source_id else track.media
+    if recording is None:
+        raise _inputs_changed()
+    return snapshot.workspace_path() / Path(recording.path).expanduser()
+
+
+def _resolve_source_audio(
+    snapshot: EpisodeProject,
+    tracks: _SealTracks,
+    *,
+    source_id: str | None,
+) -> Path:
+    if tracks.affected and tracks.clip is not None:
+        return resolve_clip_audio_path(snapshot, tracks.destination, tracks.clip)
+    if source_id is not None:
+        selected = snapshot.source_by_id(source_id)
+        if selected is None:
+            raise CodedValueError(
+                f"Source {source_id!r} is not in sources[]. Refresh the project or re-add the recording.",
+                code="clip_source_missing",
+            )
+        return resolve_under_workspace(snapshot, selected.path)
+    if tracks.context.media is not None:
+        return resolve_under_workspace(snapshot, tracks.context.media.path)
+    raise CodedValueError(
+        "Source proxy context has no media. Add media to that track first.",
+        code="track_has_no_media",
+    )
+
+
+def _collect_proxy_media(
+    snapshot: EpisodeProject,
+    tracks: _SealTracks,
+    *,
+    source_id: str | None,
+) -> _CollectedMedia:
+    clip = tracks.clip
+    context = tracks.context
+    destination = tracks.destination
+    recording_id = clip.source_id if tracks.affected and clip else source_id
+    source = _resolve_source_audio(snapshot, tracks, source_id=source_id)
+    regions = (
+        active_restore_regions(clip, source) if tracks.has_restore and clip is not None else ()
+    )
+    bindings: tuple[tuple[Path, Path], ...] = (
+        (
+            _recording_path(snapshot, destination if tracks.affected else context, recording_id),
+            source,
+        ),
+    )
+    fill = gate_fill_paths(snapshot, context, [source])[0]
+    room = (
+        tuple(
+            _room_tone_under_mutes(snapshot, destination, clip, clip.source_start, clip.source_end)
+        )
+        if regions and clip is not None
+        else ()
+    )
+    paths: tuple[Path, ...] = (
+        (source,)
+        + ((fill,) if fill else ())
+        + tuple(tile.audio.path for tile in room if isinstance(tile.audio, SourceAudio))
+    )
+    primary: Path | None = None
+    if context.media is not None:
+        primary = resolve_under_workspace(snapshot, context.media.path)
+        paths += (primary,)
+        bindings += ((_recording_path(snapshot, context, None), primary),)
+    bindings += tuple(
+        (_recording_path(snapshot, destination, tile.audio.source_id), tile.audio.path)
+        for tile in room
+        if isinstance(tile.audio, SourceAudio)
+    )
+    if fill is not None and context.gate_fill is not None:
+        bindings += ((snapshot.workspace_path() / Path(context.gate_fill.path).expanduser(), fill),)
+    ordinary = (
+        mute_spans_for_source_window(
+            clip, 0, math.inf, extra=IgnoredWordRegions(snapshot).for_clip(clip)
+        )
+        if regions and clip is not None
+        else ()
+    )
+    return _CollectedMedia(
+        source=source,
+        primary=primary,
+        fill=fill,
+        recording_id=recording_id,
+        regions=regions,
+        room=room,
+        ordinary=ordinary,
+        paths=paths,
+        bindings=bindings,
+    )
+
+
+def _collect_chain_and_binaries(
+    snapshot: EpisodeProject,
+    context_id: str,
+    engine: FFmpegEngine,
+) -> _ChainAndBinaries:
+    chain = next((c for c in snapshot.processing_chains if c.track_id == context_id), None)
+    recipe = engine.build_track_filter(chain, None)
+    semantic_chain = chain.model_copy(deep=True) if chain is not None else None
+    models: list[tuple[ProcessingEffect, Path]] = []
+    paths: list[Path] = []
+    bindings: list[tuple[Path, Path]] = []
+    if chain is not None and semantic_chain is not None:
+        for effect, semantic_effect in zip(chain.effects, semantic_chain.effects, strict=True):
+            if not effect.bypass and effect.effect == "arnndn":
+                logical = (
+                    Path(str(effect.params["model"])).expanduser()
+                    if effect.params.get("model")
+                    else require_rnnoise_model()
+                )
+                sealed = logical.resolve()
+                paths.append(sealed)
+                bindings.append((logical, sealed))
+                models.append((semantic_effect, sealed))
+    bundled_tools: list[str] = []
+    binary_bindings: list[tuple[Path, Path]] = []
+    for command in (engine.ffmpeg, engine.ffprobe):
+        if is_in_process_media_tool(command):
+            bundled_tools.append(command)
+        else:
+            logical = Path(shutil.which(command) or command).absolute()
+            binary_bindings.append((logical, logical.resolve()))
+    paths.extend(sealed for _, sealed in binary_bindings)
+    bindings.extend(binary_bindings)
+    return _ChainAndBinaries(
+        recipe=recipe,
+        semantic_chain=semantic_chain,
+        models=models,
+        bundled_tools=bundled_tools,
+        binary_bindings=binary_bindings,
+        paths=tuple(paths),
+        bindings=tuple(bindings),
+    )
+
+
+def _build_sealed_payload(
+    tracks: _SealTracks,
+    media: _CollectedMedia,
+    chain_info: _ChainAndBinaries,
+    dependencies: _Dependencies,
+    engine: FFmpegEngine,
+) -> dict[str, Any]:
+    digests = {path: digest for path, _, digest in dependencies.media}
+    for semantic_effect, model in chain_info.models:
+        semantic_effect.params["model"] = "sha256_" + str(digests[model])
+    if (
+        media.regions
+        and tracks.clip is not None
+        and tracks.clip.bleed_restore is not None
+        and sha256_file(media.source) != tracks.clip.bleed_restore.source_sha256
+    ):
+        raise _inputs_changed()
+
+    def content(path: Path | None) -> str | None:
+        return digests[path.resolve()] if path is not None else None
+
+    debleed_identity = (
+        json.loads(dependencies.gate_context[1]) if dependencies.gate_context is not None else None
+    )
+    payload: dict[str, Any] = {
+        "revision": "source-proxy-inputs-v4",
+        "clock_policy": "packed-source-proxy-v1",
+        "restore_revision": RESTORE_RENDER_REV,
+        "baseline_encoding": "pcm_s16le",
+        "ffmpeg_policy": ffmpeg_policy(),
+        "binaries": [
+            *chain_info.bundled_tools,
+            *(content(sealed) for _, sealed in chain_info.binary_bindings),
+        ],
+        "context_track_id": tracks.context.id,
+        "recording": {
+            "source_id": media.recording_id,
+            "primary_track_id": None if media.recording_id else tracks.context.id,
+            "sha256": content(media.source),
+        },
+        "context_primary": content(media.primary),
+        "fill": content(media.fill),
+        "recipe": engine.build_track_filter(chain_info.semantic_chain, None),
+        "debleed": debleed_identity,
+    }
+    if tracks.bypassed_auto_reduction:
+        payload["auto_reduction"] = False
+    if tracks.has_restore and tracks.clip is not None:
+        payload["restore"] = _seal_restore_payload(
+            tracks.clip, media.regions, media.ordinary, media.room, content
+        )
+    return payload
+
+
+@dataclass(frozen=True)
 class SourceProxyInputs:
     """Sealed source inputs shared by semantic identity, rendering, and publication."""
 
@@ -231,183 +496,32 @@ class SourceProxyInputs:
         source_id: str | None = None,
         defaults: EffectiveConfig,
     ) -> SourceProxyInputs:
-        clip = next((c for c in snapshot.clips if c.id == clip_id), None)
-        if clip_id is not None and clip is None:
-            raise CodedValueError(
-                f"clip {clip_id!r} not found. Refresh the project and pick the clip again.",
-                code="clip_not_found",
-            )
-        context_id = origin_track_id_for_clip(snapshot, clip) if clip is not None else track_id
-        context = snapshot.track_by_id(context_id) if context_id is not None else None
-        destination = snapshot.track_by_id(clip.track_id) if clip is not None else context
-        if destination is None or context is None:
-            raise CodedValueError(
-                "Source proxy track is missing. Refresh the project and pick the track again.",
-                code="track_not_found",
-            )
-        has_restore = (
-            clip is not None
-            and clip.auto_reduction
-            and clip.bleed_restore is not None
-            and bool(clip.bleed_restore.regions)
-        )
-        bypassed_auto_reduction = clip is not None and not clip.auto_reduction
-        affected = has_restore or bypassed_auto_reduction
-
-        def recording_path(track: Track, source_id: str | None) -> Path:
-            recording = snapshot.source_by_id(source_id) if source_id else track.media
-            if recording is None:
-                raise _inputs_changed()
-            return snapshot.workspace_path() / Path(recording.path).expanduser()
-
-        recording_id = clip.source_id if affected and clip else source_id
-        if affected and clip is not None:
-            source = resolve_clip_audio_path(snapshot, destination, clip)
-        elif source_id is not None:
-            selected = snapshot.source_by_id(source_id)
-            if selected is None:
-                raise CodedValueError(
-                    f"Source {source_id!r} is not in sources[]. Refresh the project or re-add the recording.",
-                    code="clip_source_missing",
-                )
-            source = resolve_under_workspace(snapshot, selected.path)
-        elif context.media is not None:
-            source = resolve_under_workspace(snapshot, context.media.path)
-        else:
-            raise CodedValueError(
-                "Source proxy context has no media. Add media to that track first.",
-                code="track_has_no_media",
-            )
-        regions = active_restore_regions(clip, source) if has_restore and clip is not None else ()
-        bindings: tuple[tuple[Path, Path], ...] = (
-            (
-                recording_path(destination if affected else context, recording_id),
-                source,
-            ),
-        )
-        fill = gate_fill_paths(snapshot, context, [source])[0]
-        room = (
-            tuple(
-                _room_tone_under_mutes(
-                    snapshot, destination, clip, clip.source_start, clip.source_end
-                )
-            )
-            if regions and clip is not None
-            else ()
-        )
-        paths = (
-            (source,)
-            + ((fill,) if fill else ())
-            + tuple(tile.audio.path for tile in room if isinstance(tile.audio, SourceAudio))
-        )
-        if context.media is not None:
-            primary = resolve_under_workspace(snapshot, context.media.path)
-            paths += (primary,)
-            bindings += ((recording_path(context, None), primary),)
-        bindings += tuple(
-            (recording_path(destination, tile.audio.source_id), tile.audio.path)
-            for tile in room
-            if isinstance(tile.audio, SourceAudio)
-        )
-        if fill is not None and context.gate_fill is not None:
-            bindings += (
-                (snapshot.workspace_path() / Path(context.gate_fill.path).expanduser(), fill),
-            )
-        chain = next((c for c in snapshot.processing_chains if c.track_id == context.id), None)
-        recipe = engine.build_track_filter(chain, None)
-        semantic_chain = chain.model_copy(deep=True) if chain is not None else None
-        models = []
-        if chain is not None and semantic_chain is not None:
-            for effect, semantic_effect in zip(chain.effects, semantic_chain.effects, strict=True):
-                if not effect.bypass and effect.effect == "arnndn":
-                    logical = (
-                        Path(str(effect.params["model"])).expanduser()
-                        if effect.params.get("model")
-                        else require_rnnoise_model()
-                    )
-                    sealed = logical.resolve()
-                    paths += (sealed,)
-                    bindings += ((logical, sealed),)
-                    models.append((semantic_effect, sealed))
-        bundled_tools: list[str] = []
-        binary_bindings: list[tuple[Path, Path]] = []
-        for command in (engine.ffmpeg, engine.ffprobe):
-            if is_in_process_media_tool(command):
-                bundled_tools.append(command)
-            else:
-                logical = Path(shutil.which(command) or command).absolute()
-                binary_bindings.append((logical, logical.resolve()))
-        paths += tuple(sealed for _, sealed in binary_bindings)
-        bindings += tuple(binary_bindings)
-        ordinary = (
-            mute_spans_for_source_window(
-                clip, 0, math.inf, extra=IgnoredWordRegions(snapshot).for_clip(clip)
-            )
-            if regions and clip is not None
-            else ()
-        )
-        automatic: tuple[SourceMuteEnvelope, ...] = ()
+        tracks = _resolve_seal_tracks(snapshot, track_id=track_id, clip_id=clip_id)
+        media = _collect_proxy_media(snapshot, tracks, source_id=source_id)
+        chain_info = _collect_chain_and_binaries(snapshot, tracks.context.id, engine)
         dependencies = _Dependencies.capture(
-            snapshot, paths, context.id, bindings, defaults=defaults
+            snapshot,
+            media.paths + chain_info.paths,
+            tracks.context.id,
+            media.bindings + chain_info.bindings,
+            defaults=defaults,
         )
-        digests = {path: digest for path, _, digest in dependencies.media}
-        for semantic_effect, model in models:
-            semantic_effect.params["model"] = "sha256_" + str(digests[model])
-        if (
-            regions
-            and clip is not None
-            and clip.bleed_restore is not None
-            and sha256_file(source) != clip.bleed_restore.source_sha256
-        ):
-            raise _inputs_changed()
-
-        def content(path: Path | None) -> str | None:
-            return digests[path.resolve()] if path is not None else None
-
-        debleed_identity = (
-            json.loads(dependencies.gate_context[1])
-            if dependencies.gate_context is not None
-            else None
-        )
-        payload = {
-            "revision": "source-proxy-inputs-v4",
-            "clock_policy": "packed-source-proxy-v1",
-            "restore_revision": RESTORE_RENDER_REV,
-            "baseline_encoding": "pcm_s16le",
-            "ffmpeg_policy": ffmpeg_policy(),
-            "binaries": [
-                *bundled_tools,
-                *(content(sealed) for _, sealed in binary_bindings),
-            ],
-            "context_track_id": context.id,
-            "recording": {
-                "source_id": recording_id,
-                "primary_track_id": None if recording_id else context.id,
-                "sha256": content(source),
-            },
-            "context_primary": content(primary) if context.media is not None else None,
-            "fill": content(fill),
-            "recipe": engine.build_track_filter(semantic_chain, None),
-            "debleed": debleed_identity,
-        }
-        if bypassed_auto_reduction:
-            payload["auto_reduction"] = False
-        if has_restore and clip is not None:
-            payload["restore"] = _seal_restore_payload(clip, regions, ordinary, room, content)
+        payload = _build_sealed_payload(tracks, media, chain_info, dependencies, engine)
+        clip = tracks.clip
         captured = cls(
             "occurrence" if clip is not None else "recording" if source_id else "legacy",
             clip_id,
-            context.id,
-            source,
-            fill,
-            affected,
-            regions,
+            tracks.context.id,
+            media.source,
+            media.fill,
+            tracks.affected,
+            media.regions,
             clip.source_start if clip else 0,
             clip.source_end if clip else 0,
-            ordinary,
-            automatic,
-            room,
-            recipe,
+            media.ordinary,
+            (),
+            media.room,
+            chain_info.recipe,
             (engine.ffmpeg, engine.ffprobe),
             dependencies,
             _canonical(payload),

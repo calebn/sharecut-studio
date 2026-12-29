@@ -458,3 +458,33 @@ def test_reload_round_trip_keeps_capture_valid(saved_capture):
     current = ProjectWorkspace.open(workspace.path).project
 
     captured.validate(current, engine, defaults=load_defaults())
+
+
+def test_seal_rejects_missing_clip_source_and_track_media(capture_project) -> None:
+    project, engine = capture_project
+    defaults = load_defaults()
+
+    with pytest.raises(CodedValueError) as missing_clip:
+        proxy.SourceProxyInputs._seal(
+            project, project, engine, clip_id="missing", defaults=defaults
+        )
+    assert missing_clip.value.code == "clip_not_found"
+
+    with pytest.raises(CodedValueError) as missing_source:
+        proxy.SourceProxyInputs._seal(
+            project,
+            project,
+            engine,
+            track_id="origin",
+            source_id="no-such-source",
+            defaults=defaults,
+        )
+    assert missing_source.value.code == "clip_source_missing"
+
+    project.tracks[0].media = None
+    project.clips = []
+    with pytest.raises(CodedValueError) as no_media:
+        proxy.SourceProxyInputs._seal(
+            project, project, engine, track_id="origin", defaults=defaults
+        )
+    assert no_media.value.code == "track_has_no_media"
