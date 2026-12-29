@@ -64,6 +64,8 @@ def kit_apply_tool(
     Each entry is an ``InsertSegment`` on the document plane (journaled, shown in Studio, later
     content ripples), so ``end`` means the end after the earlier entries. There is no compound
     command: every entry is its own undo step, ``undo_steps`` in the result says how many.
+    Each applied entry carries ``history_head_id``, the head it left: undo last entry first,
+    guarding each step with that entry's head.
     Use ``dry_run=true`` first: it runs the whole kit on a copy, reports each entry's effect
     and the new duration, and changes nothing (not even a legacy project rename). Pass the
     returned ``plan_token`` as ``expected_plan_token`` to refuse changes to the reviewed
@@ -92,7 +94,9 @@ def kit_apply_tool(
 def kit_offer_tool(project_path: str) -> str:
     """Whether to offer the show kit to an episode, and which kits. Read-only.
 
-    Returns ``{offer, reason, kits, unusable}``. Errors: ``project_not_found``,
+    Returns ``{offer, reason, kits, unusable}``. ``reason`` is the first that applies:
+    ``no_clips``, ``already_has_segments``, ``no_kits``, ``no_usable_kits`` or ``offer``
+    (the only one with ``offer`` true). Errors: ``project_not_found``,
     ``project_unreadable``.
     """
     return to_json(report_kit_offer(project_path, KitStore(), SegmentStore()))

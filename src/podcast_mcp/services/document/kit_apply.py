@@ -153,6 +153,7 @@ def submit_kit_apply(
             entries=previews,
             plan_token=plan_token,
         )
+    # One InsertSegment per entry, no compound command: docs/segments.md#decisions
     applied: list[dict[str, Any]] = []
     for position, item in enumerate(resolved, start=1):
         try:
@@ -209,6 +210,12 @@ def submit_kit_apply(
 def submit_offered_kit_apply(
     project_path: str | Path, kit_id: str, *, kit_version: int, client_id: str
 ) -> KitApplyReport:
+    """Apply a kit only while the episode is still offered it (Studio's "Add them").
+
+    The revision is read before the offer is rechecked, and the first entry applies only at
+    that revision, so two requests, or another process's apply in between, add the kit once.
+    The checked ``kit_version`` is applied even if a newer one is saved meanwhile.
+    """
     revision = timeline_revision(open_read_only(project_path).project)
     offer = report_kit_offer(project_path, KitStore(), SegmentStore())
     offered = next((kit for kit in offer["kits"] if kit["id"] == kit_id), None)

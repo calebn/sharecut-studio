@@ -94,7 +94,10 @@ def segment_list_cmd(
     as_json: bool = typer.Option(False, "--json"),
     deep: bool = typer.Option(False, "--deep", help="Also verify audio content hashes"),
 ) -> None:
-    """List the segments in the library, newest version of each."""
+    """List the segments in the library, newest version of each.
+
+    Checks segment.json and each audio file's size; --deep also reads and hashes the audio.
+    """
     store = SegmentStore()
     if as_json:
         typer.echo(_json(library_rows(store, deep=deep)))
@@ -256,7 +259,9 @@ def segment_update_cmd(
     clip_id: str = typer.Argument(..., help="The inserted clip to update"),
     version: int = typer.Option(..., "--version", min=1, help="Exact newer library version"),
     apply: bool = typer.Option(False, "--apply", help="Apply the reviewed preview"),
-    expected_revision: str | None = typer.Option(None, "--expected-revision"),
+    expected_revision: str | None = typer.Option(
+        None, "--expected-revision", help="The revision the preview printed. Needed with --apply"
+    ),
 ) -> None:
     """Preview or explicitly update one unchanged, same-layout segment clip."""
     result = submit_segment_update(

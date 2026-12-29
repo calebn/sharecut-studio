@@ -50,7 +50,8 @@ def copy_segment_audio(
 
     The name is the content hash, so inserting the same segment twice stores its audio once.
     The hash is checked on the copy, not the library file, so a file changed after the
-    library read it cannot get in.
+    library read it cannot get in. A refused insert can leave already verified copies in
+    ``raw/``; a later insert reuses their names.
     """
     raw = workspace_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)

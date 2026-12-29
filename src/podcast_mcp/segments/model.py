@@ -144,6 +144,7 @@ class SegmentWord(BaseModel):
 class SegmentFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # A new field is schema 2 on purpose: docs/segments.md#decisions
     schema_version: Literal[1] = 1
     id: str
     name: str = Field(min_length=1)

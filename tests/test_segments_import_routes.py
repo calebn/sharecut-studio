@@ -242,6 +242,25 @@ def test_a_busy_library_keeps_the_staged_file_for_a_retry(
     assert client.post("/api/segments/import", json={"token": token}).status_code == 200
 
 
+def test_the_preview_never_waits_on_the_library_lock(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filelock import FileLock
+
+    from podcast_mcp.segments import store as store_module
+
+    monkeypatch.setattr(store_module, "LOCK_WAIT_SEC", 0.1)
+    data = _file(tmp_path)
+    directory = SegmentStore().directory
+    directory.mkdir(parents=True, exist_ok=True)
+
+    with FileLock(directory / ".segments.lock"):
+        token = str(_preview(client, data)["token"])
+        busy = client.post("/api/segments/import", json={"token": token})
+
+    assert (busy.status_code, busy.headers[CODE]) == (409, "segment_busy")
+
+
 def test_busy_put_back_at_cap_stays_within_limit_and_retries(
     client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
