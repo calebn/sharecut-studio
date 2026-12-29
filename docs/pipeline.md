@@ -45,7 +45,7 @@ The bed-planning result shapes in `services/document/room_tone_bed.py` are `typi
 cut from its own audio ([audio-engineering.md § Extracted room-tone bed](audio-engineering.md#extracted-room-tone-bed)).
 It runs right after `require_align_accept`, so the peer-at-floor check sees the final
 alignment, and ahead of every step that picks or bakes a fill (tighten pads, sound actions,
-`fill_gate_holes`, bleed-mute fills). The step checks its switch before it reads any audio:
+`fill_gate_holes`). The step checks its switch before it reads any audio:
 off, it decodes nothing and changes nothing. Turning the switch on later does not rewrite a
 fill an earlier run already baked; it shapes the fills chosen after it runs. `--from` a later
 step skips it, as for any step. Turning the switch off does not remove beds already
@@ -96,7 +96,7 @@ such media until the step runs again. On single-stream media nothing is recorded
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes (digital-zero runs or lossy/dithered near-floor plateaus, #5587): its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 15 dB of its speech) or cannot be measured stays silent. A bleed-gate mute also takes the lane's own room tone ([Bleed mute fill](audio-engineering.md#bleed-room-floor-preservation)). `off` clears every fill, bleed-mute fills included. |
+| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes (digital-zero runs or lossy/dithered near-floor plateaus, #5587): its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 15 dB of its speech) or cannot be measured stays silent. `off` clears every fill. |
 | `gate_fill.fade_ms` | `10` | Raised-cosine fade in and out inside each hole (half the hole when it is shorter), so the gate's edges keep every sample. |
 
 The step is idempotent: the same media and settings write the same file, which is reused.
