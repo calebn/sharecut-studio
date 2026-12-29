@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import math
+import os
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -87,6 +90,20 @@ def test_load_project_archive_bundle_and_download_name(tmp_path: Path) -> None:
     ws = ProjectWorkspace.create(tmp_path / "My Show!", name="Ep 1")
     bundle = load_project_archive_bundle(ws.path, not_found_code="project_not_found")
     assert len(bundle.data) > 0
+    assert zipfile.ZipFile(io.BytesIO(bundle.data)).namelist() == ["episode.sharecut"]
+    beside = {"transcript_context.yaml", "artifacts/deliver/grounded_copy.json"}
+    for name in beside:
+        (ws.path.parent / name).parent.mkdir(parents=True, exist_ok=True)
+        (ws.path.parent / name).write_text("{}")
+    kept = load_project_archive_bundle(ws.path, not_found_code="project_not_found")
+    assert beside < set(zipfile.ZipFile(io.BytesIO(kept.data)).namelist())
+    if os.name != "nt":
+        (tmp_path / "shared.yaml").write_text("{}")
+        (ws.path.parent / "show_glossary.yaml").symlink_to(tmp_path / "shared.yaml")
+        linked = load_project_archive_bundle(ws.path, not_found_code="project_not_found")
+        assert zipfile.ZipFile(io.BytesIO(linked.data)).namelist() == (
+            zipfile.ZipFile(io.BytesIO(kept.data)).namelist()
+        )
     assert bundle.download_name.startswith("My-Show-")
     assert bundle.download_name.endswith(".zip")
     assert project_file_download_name(tmp_path / "---" / "episode.sharecut", 0.0).startswith(
