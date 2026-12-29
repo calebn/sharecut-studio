@@ -537,7 +537,7 @@ def test_edit_cut_range_and_utterance(minimal_project):
         ],
     )
     assert r1.exit_code == 0
-    assert r1.stdout.startswith("Suggested cutting host 0.1-0.2s. Approve with: ")
+    assert r1.stdout.startswith("Suggested cutting 0.1-0.2s of the host recording. Approve with: ")
     r2 = runner.invoke(
         app,
         [
@@ -1139,6 +1139,12 @@ def test_edit_ripple_delete_and_move_bad_params(minimal_project):
     project = _setup_edit_project(minimal_project)
     ripple = runner.invoke(app, ["edit", "ripple-delete", "--project", str(project)])
     assert ripple.exit_code != 0
+    both = runner.invoke(
+        app,
+        ["edit", "ripple-delete", "--project", str(project), "--query", "hi", "--track", "host"],
+    )
+    assert both.exit_code == 2
+    assert "cut-text" in both.output
     move = runner.invoke(app, ["edit", "move", "--project", str(project)])
     assert move.exit_code != 0
 
