@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,9 @@ import pytest
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.conversation_align import run_conversation_align
-from podcast_mcp.models import Transcript, TranscriptWord
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
+from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
 SEED = 21
@@ -55,11 +58,14 @@ def _summaries(
     audio: dict[str, np.ndarray],
     runs: int = 1,
     transcripts: tuple[Transcript, ...] = (),
+    prepare: Callable[[EpisodeProject], None] | None = None,
 ) -> list[str]:
     sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
     with write_grant(WriteGrantKind.DISPATCHER):
         project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
         project.transcripts.extend(transcripts)
+        if prepare:
+            prepare(project)
         return [
             run_conversation_align(project, defaults=load_defaults()).summary()
             for _run in range(runs)
@@ -135,9 +141,10 @@ def test_two_separate_pairs_keep_the_references_pair(tmp_path: Path) -> None:
     assert "cat, dan: compared with each other but not with ann, bob (" in summary
     assert "ann, bob: timing not checked" not in summary
     assert "no clear reading" not in summary
+    assert "changed the timing" not in summary
 
 
-def test_a_lane_words_and_pauses_move_unchecked_is_named_in_one_sentence(tmp_path: Path) -> None:
+def _words_session() -> tuple[dict[str, np.ndarray], tuple[Transcript, ...]]:
     late = 0.9
     dry = {name: _long(voice) for name, voice in bh.voices(SEED).items()}
     rng = np.random.default_rng(SEED + 1)
@@ -146,7 +153,11 @@ def test_a_lane_words_and_pauses_move_unchecked_is_named_in_one_sentence(tmp_pat
         for mic, other in (("caleb", "audra"), ("audra", "caleb"))
     }
     dry["lana"] = audio["lana"] = dry["lana"][round(late * bh.RATE) :]
-    transcripts = tuple(_words(dry[name], name) for name in bh.SPEAKERS)
+    return audio, tuple(_words(dry[name], name) for name in bh.SPEAKERS)
+
+
+def test_a_lane_words_and_pauses_move_unchecked_is_named_in_one_sentence(tmp_path: Path) -> None:
+    audio, transcripts = _words_session()
 
     for summary in _summaries(tmp_path, audio, runs=2, transcripts=transcripts):
         assert (
@@ -154,3 +165,90 @@ def test_a_lane_words_and_pauses_move_unchecked_is_named_in_one_sentence(tmp_pat
             "mics (" in summary
         )
         assert "lana: timing not checked" not in summary
+
+
+def _split_lana(project: EpisodeProject) -> None:
+    lana = project.track_by_id("lana")
+    assert lana is not None
+    assert lana.media is not None
+    seconds = lana.media.duration_sec
+    assert seconds is not None
+    turns = (
+        SpeakerTurn(0.0, seconds - 5.0, (0,), 0.9),
+        SpeakerTurn(seconds - 5.0, seconds, (1,), 0.9),
+    )
+    split_track_by_speaker(
+        project,
+        "lana",
+        SpeakerAttribution(2, seconds, turns, backend="test", method="cluster"),
+        media_identity=SplitMediaIdentity.capture(lana.media),
+        names=["Lana", "Mia"],
+    )
+
+
+def _split_lana_apart(project: EpisodeProject) -> None:
+    _split_lana(project)
+    lana, mia = (
+        next(c for c in project.clips if c.track_id == lane) for lane in ("lana", "lana_mia")
+    )
+    seconds = mia.source_end
+    lana.source_end = seconds - 20.0
+    mia.source_start = mia.timeline_start = seconds - 5.0
+
+
+def test_split_lanes_put_back_are_not_reported_as_placed(tmp_path: Path) -> None:
+    audio, transcripts = _words_session()
+
+    (summary,) = _summaries(tmp_path, audio, transcripts=transcripts, prepare=_split_lana_apart)
+
+    assert "skipped lana (the lanes of a speaker split would come apart" in summary
+    assert "placed +" not in summary
+    assert "lana, lana_mia: timing not checked, no clear reading" in summary
+
+
+def test_a_lane_that_follows_a_split_gets_no_note_of_its_own(tmp_path: Path) -> None:
+    audio, transcripts = _words_session()
+
+    (summary,) = _summaries(tmp_path, audio, transcripts=transcripts, prepare=_split_lana)
+
+    assert "lana: placed +0.62s by words and pauses alone and not checked" in summary
+    assert "lana_mia: placed" not in summary
+    assert "lana_mia: timing not checked" not in summary
+
+
+def _four_talkers(seed: int, total: float = 200.0) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    names = ("audra", "caleb", "dana", "lana")
+    out = {name: np.zeros(round(total * bh.RATE)) for name in names}
+    at = 1.0
+    while at < total - 6.0:
+        name = names[int(rng.integers(len(names)))]
+        end = at + rng.uniform(2.0, 5.0)
+        while at < end:
+            size = round(rng.uniform(0.08, 0.25) * bh.RATE)
+            first = round(at * bh.RATE)
+            syllable = rng.standard_normal(size) * np.hanning(size) * rng.uniform(0.1, 0.3)
+            out[name][first : first + size] += syllable
+            at += size / bh.RATE + rng.uniform(0.03, 0.2)
+        at += rng.uniform(0.2, 0.8)
+    return out
+
+
+def test_a_pair_the_run_moves_apart_is_not_told_only_to_move_together(tmp_path: Path) -> None:
+    dry = _four_talkers(7)
+    rng = np.random.default_rng(8)
+    audio, own = {}, {}
+    for pair, late in ((("audra", "caleb"), 0.0), (("dana", "lana"), 1.5)):
+        for mic, other in (pair, pair[::-1]):
+            heard = dry[mic] + 0.1 * dry[other] + 1e-4 * rng.standard_normal(dry[mic].size)
+            cut = round(late * bh.RATE)
+            audio[mic], own[mic] = heard[cut:], dry[mic][cut:]
+    audio["lana"] = np.pad(audio["lana"], (0, round(1.5 * bh.RATE)))
+    transcripts = tuple(_words(own[name], name) for name in audio)
+
+    (summary,) = _summaries(tmp_path, audio, transcripts=transcripts)
+
+    assert "lana:+0.84s/gaps" in summary
+    assert "held unconfirmed dana" in summary
+    assert "this run changed the timing between dana and lana by 840 ms" in summary
+    assert "undo the move if they were in time before" in summary
