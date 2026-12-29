@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -26,8 +27,10 @@ from podcast_mcp.edits.align_lag_steps import LATENCY_RATE, SILENCE_RATE
 from podcast_mcp.edits.align_plan import (
     BLEED_LAG_KEPT_METHOD,
     BLEED_LAG_METHOD,
+    UNSURE_METHODS,
     AlignResult,
     ClipAlignPlan,
+    guessed,
 )
 from podcast_mcp.edits.align_timing import _same_steps, _timing_for
 from podcast_mcp.engines import bleed_lag_path, bleed_lag_segments, bleed_lag_session, bleed_latency
@@ -246,8 +249,9 @@ def unconfirmed_note(
     return "; ".join(notes) or None
 
 
-def _linked_group(result: AlignResult, clock: bleed_lag_session.SessionClock | None) -> set[str]:
-    """The largest set of lanes whose timing was measured against one another."""
+def _linked_groups(
+    result: AlignResult, clock: bleed_lag_session.SessionClock | None
+) -> list[set[str]]:
     links = [
         {p.source_track_id, p.mic_track_id}
         for p in (result.latency.pairs if result.latency else ())
@@ -259,75 +263,150 @@ def _linked_group(result: AlignResult, clock: bleed_lag_session.SessionClock | N
         joined = [group for group in groups if group & link]
         groups = [group for group in groups if group not in joined]
         groups.append(link.union(*joined))
-    return max(groups, key=len, default=set())
+    return groups
+
+
+class _Off(NamedTuple):
+    apart_sec: float
+    moved: bool
+    confirmed: bool
 
 
 def _off_lanes(
-    project: EpisodeProject,
+    before: EpisodeProject,
+    after: EpisodeProject,
     result: AlignResult,
     clock: bleed_lag_session.SessionClock,
     settings: bleed_latency.LatencySettings,
-) -> dict[str, float]:
+) -> dict[str, _Off]:
     """Lanes a steady ``clock`` reads off the place this run leaves them, and by how much."""
     placed = {(p.track_id, p.clip_id): p for p in result.plans}
-    references = clips_for_track(project, clock.reference)
-    base = next((p.offset_sec for p in result.plans if p.track_id == clock.reference), 0.0)
-    off: dict[str, float] = {}
+    references = clips_for_track(before, clock.reference)
+    now = clips_for_track(after, clock.reference)
+    left_at = {
+        (c.track_id, c.id): _base_shift(c) - _reference_shift_at(c, now)
+        for track in clock.lanes
+        for c in clips_for_track(after, track)
+    }
+    off: dict[str, _Off] = {}
     for track, lane in clock.lanes.items():
-        for clip in clips_for_track(project, track):
+        for clip in clips_for_track(before, track):
             plan = placed.get((track, clip.id))
             if plan is None or plan.method == "manual" or plan.proposal or plan.skipped_reason:
                 continue
             shift = _reference_shift_at(clip, references)
             read = _lane_plan(plan, clip, lane, lane.segments(), shift, settings)
-            apart = abs(read.offset_sec - (plan.offset_sec - base))
-            if read.method == BLEED_LAG_METHOD and apart > settings.tolerance_sec:
-                off[track] = max(apart, off.get(track, 0.0))
+            left = left_at[track, clip.id]
+            apart = abs(read.offset_sec - left)
+            if read.skipped_reason or apart <= settings.tolerance_sec:
+                continue
+            current = _base_shift(clip) - shift
+            found = _Off(
+                apart,
+                abs(left - current) > settings.deadband_sec,
+                abs(read.offset_sec - current) <= settings.tolerance_sec,
+            )
+            if track not in off or found.apart_sec > off[track].apart_sec:
+                off[track] = found
     return off
 
 
-def unverified_note(
-    project: EpisodeProject,
-    result: AlignResult,
-    clock: bleed_lag_session.SessionClock | None,
-    settings: bleed_latency.LatencySettings,
-) -> str | None:
-    """Names the lanes nothing measured, and those faint bleed reads off without moving them."""
-    group = _linked_group(result, clock)
+def _off_advice(lanes: list[str], moved: bool, confirmed: bool) -> str:
+    if not moved:
+        return (
+            "judged from faint bleed, so nothing was moved: listen where those voices answer "
+            "each other, and move the clips of the one that sounds off"
+        )
+    names, them = ", ".join(lanes), "it" if len(lanes) == 1 else "them"
+    if confirmed:
+        return (
+            f"this run moved {names} off where faint bleed had {them}: listen where those "
+            f"voices answer each other, and undo the move if {them} sounded right before"
+        )
+    return (
+        f"this run moved {names}, and faint bleed reads {them} elsewhere: listen where those "
+        "voices answer each other, and move the clips of the one that sounds off"
+    )
+
+
+def _unchecked_notes(result: AlignResult, groups: list[set[str]]) -> list[str]:
+    if not groups:
+        return []
+    main = next(
+        (group for group in groups if result.reference_track_id in group), max(groups, key=len)
+    )
     flagged = {
         t.track_id
         for t in (result.latency.tracks if result.latency else ())
         if t.decision != "keep"
     }
-    unchecked = sorted(
-        {
-            p.track_id
-            for p in result.plans
-            if group
-            and p.track_id not in group | flagged
-            and p.method != "manual"
-            and p.room_offset_sec is None
-        }
-    )
+    plans = [
+        p
+        for p in result.plans
+        if p.track_id not in main | flagged and p.method != "manual" and p.room_offset_sec is None
+    ]
+    unchecked = {p.track_id for p in plans}
+    placed = {
+        p.track_id: p.move_sec
+        for p in sorted(plans, key=lambda p: abs(p.move_sec))
+        if guessed(p.method)
+        and p.method not in UNSURE_METHODS
+        and not p.skipped_reason
+        and (p.track_id, p.clip_id) not in result._retained_timed_clips
+        and abs(p.move_sec) > 1e-3
+    }
     notes = []
-    if unchecked:
+    for group in sorted((g for g in groups if g is not main), key=min):
+        lanes = sorted(group & unchecked)
+        if not lanes:
+            continue
+        unchecked -= group
+        others = "each other" if len(lanes) > 1 else ", ".join(sorted(group - set(lanes)))
+        moves = "".join(
+            f"; {lane} was placed {placed[lane]:+.2f}s by words and pauses alone"
+            for lane in lanes
+            if lane in placed
+        )
         notes.append(
-            f"{', '.join(unchecked)}: timing not checked, no clear reading against the other "
+            f"{', '.join(lanes)}: compared with {others} but not with "
+            f"{', '.join(sorted(main))}{moves} (listen where those voices answer each other, "
+            f"and move the clips of {', '.join(sorted(group))} together)"
+        )
+    notes += [
+        f"{lane}: placed {placed[lane]:+.2f}s by words and pauses alone and not checked against "
+        "the other mics (listen where voices answer each other, and move its clips if it sounds "
+        "early or late)"
+        for lane in sorted(unchecked & placed.keys())
+    ]
+    if silent := sorted(unchecked - placed.keys()):
+        notes.append(
+            f"{', '.join(silent)}: timing not checked, no clear reading against the other "
             "mics (listen where voices answer each other, and move the clips of one that sounds "
             "early or late)"
         )
+    return notes
+
+
+def unverified_note(
+    before: EpisodeProject,
+    after: EpisodeProject,
+    result: AlignResult,
+    clock: bleed_lag_session.SessionClock | None,
+    settings: bleed_latency.LatencySettings,
+) -> str | None:
+    notes = _unchecked_notes(result, _linked_groups(result, clock))
     if clock and clock.steady:
-        off = _off_lanes(project, result, clock, settings)
-        if off:
+        found: dict[tuple[bool, bool], dict[str, float]] = {}
+        for lane, off in sorted(_off_lanes(before, after, result, clock, settings).items()):
+            kind = off.moved, off.moved and off.confirmed
+            found.setdefault(kind, {})[lane] = off.apart_sec
+        for (moved, confirmed), lanes in found.items():
             pairs = "; ".join(
                 f"{' and '.join(sorted((lane, clock.reference)))} may be about "
                 f"{apart * 1000:.0f} ms out of step"
-                for lane, apart in sorted(off.items())
+                for lane, apart in lanes.items()
             )
-            notes.append(
-                f"{pairs} (judged from faint bleed, so nothing was moved: listen where those "
-                "voices answer each other, and move the clips of the one that sounds off)"
-            )
+            notes.append(f"{pairs} ({_off_advice(list(lanes), moved, confirmed)})")
     return "; ".join(notes) or None
 
 
