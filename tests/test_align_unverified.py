@@ -1,5 +1,3 @@
-"""A lane align cannot check, or reads off without moving it, is named to the host (#5589)."""
-
 from __future__ import annotations
 
 from pathlib import Path
