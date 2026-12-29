@@ -306,24 +306,24 @@ def test_a_proposed_pin_is_refused_where_its_camera_has_no_picture(tmp_path: Pat
     assert _pinned(path) == []
 
 
-def test_a_live_switch_is_refused_without_a_picture_when_the_one_before_it_was_saved_meanwhile(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("start", "end", "pins"),
+    [(50.5, 70.0, [(50.0, 70.0)]), (70.0, 80.0, [(50.0, 51.0), (70.0, 80.0)]), (61.0, 80.0, None)],
+    ids=["ends without a picture", "a part without a picture", "no picture at all"],
+)
+def test_a_live_switch_is_saved_when_its_camera_had_a_picture_at_some_moment(
+    tmp_path: Path, start: float, end: float, pins: list[Span] | None
 ) -> None:
     path = _shows_nothing_after_60(_show(tmp_path))
     head = _head(path)
-    _send(path, "PinShot", cam="camA", start=40.0, end=50.0, times_head_id=head)
-    code = _refusal(
-        lambda: _send(
-            path,
-            "PinShot",
-            cam="camB",
-            start=50.5,
-            end=70.0,
-            times_head_id=_head(path),
-            watched=[{"start": 50.0, "end": 50.5, "times_head_id": head}],
-        )
-    )
-    assert code == "camera_has_no_media_here"
+    rename(path)
+    before = {"start": 50.0, "end": min(start, 51.0), "times_head_id": head}
+    if pins is None:
+        before = {"start": 60.5, "end": 61.0, "times_head_id": head}
+    pin = {"cam": "camB", "start": start, "end": end, "times_head_id": _head(path)}
+    code = _refusal(lambda: _send(path, "PinShot", **pin, watched=[before]))
+    assert code == (None if pins else "camera_has_no_media_here")
+    assert _pinned(path) == (pins or [])
 
 
 def test_a_late_pin_reaches_across_time_that_was_put_in_and_moved(tmp_path: Path) -> None:
@@ -438,14 +438,14 @@ def test_a_live_switch_keeps_what_was_watched_when_someone_edits(
     assert load_project(path).history.cursor == first + 1
 
 
-@pytest.mark.parametrize("span", [(31.0, 40.0), (40.0, 80.0)])
+@pytest.mark.parametrize("span", [(31.0, 40.0), (40.0, 80.0), (40.6, 42.9)])
 def test_a_pin_says_when_a_clip_was_dragged_out_from_under_it(tmp_path: Path, span: Span) -> None:
     path = _show(tmp_path)
     head = _head(path)
     drag_last_clip(path)
     pin = {"cam": "camA", "start": span[0], "end": span[1], "times_head_id": head}
     code = _refusal(lambda: _send(path, "PinShot", **pin))
-    assert code == (None if span[1] <= 40.0 else "camera_has_no_media_here")
+    assert code == (None if span[0] <= 40.0 else "camera_has_no_media_here")
 
 
 @pytest.mark.parametrize("since", [5.0, 1.0, 0.0])

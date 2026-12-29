@@ -5,16 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from tests.video_fixtures import talk_project
 
-from podcast_mcp.edits.timeline_moves import Opened
-from podcast_mcp.models import HistoryEntry, ProjectHistory, load_project, save_project
-from podcast_mcp.project.history import program_times
-from podcast_mcp.project.history.moves import with_moves
-from podcast_mcp.project.history.program_times import time_put_in
+from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
     submit_host_document_command,
@@ -243,26 +238,6 @@ def test_live_switch_keeps_a_cut_that_was_restored_undone_and_restored_again(
     _restore_cut(path)
     _live(path, 50.0, (20.0, 31.0, before), (31.0, 40.0, restored), start=40.0)
     assert _pinned(path) == [(20.0, 50.0)]
-
-
-def test_time_put_in_during_a_long_live_switch_is_found_once(tmp_path: Path) -> None:
-    """Every stretch has its own step; walking all of them for each took seconds at 120 gaps."""
-    path = _show(tmp_path)
-    project = load_project(path)
-    project.history = ProjectHistory()
-    heads = []
-    for n in range(300):
-        entry = HistoryEntry(id=f"gap{n}", label="gap", operation="gap", snapshot_file="none")
-        entry.params = with_moves(None, [Opened(float(2 * n), 1.0)], [])
-        project.history.entries.append(entry)
-        heads.append(entry.id)
-    project.history.cursor = 299
-    watched = [{"start": 0.0, "end": 1.0, "times_head_id": head} for head in heads[:-1]]
-    payload = {"start": 0.0, "end": 1.0, "times_head_id": heads[-1], "watched": watched}
-    with patch.object(program_times, "_shot_spans", wraps=program_times._shot_spans) as moved:
-        spans = time_put_in(project, payload)
-    assert spans == [(float(2 * n), 2.0 * n + 1.0) for n in range(1, 300)]
-    assert moved.call_count < 300 * 300
 
 
 @pytest.mark.parametrize("bring_back", [_undo, _restore_cut])

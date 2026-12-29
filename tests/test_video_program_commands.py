@@ -813,16 +813,17 @@ def test_a_bad_pin_is_refused_and_changes_nothing(
     assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
 
 
-def test_a_pin_running_past_the_camera_media_is_refused_naming_the_part_without(
-    tmp_path: Path,
-) -> None:
+def test_a_pin_without_a_picture_is_refused_naming_the_camera_and_the_part(tmp_path: Path) -> None:
     path = _rich(tmp_path)
-    entries, program = _entries(path), _program(path).model_dump_json()
     with pytest.raises(CodedError) as raised:
-        _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 120.0})
-    assert raised.value.code == "camera_has_no_media_here"
-    assert "camShort has no media from 48s to 120s." in str(raised.value)
-    assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+        _send(path, "PinShot", {"cam": "camShort", "start": 100.0, "end": 120.0})
+    assert "camShort has no media from 100s to 120s." in str(raised.value)
+
+
+def test_a_pin_running_past_the_camera_media_is_saved_whole(tmp_path: Path) -> None:
+    path = _rich(tmp_path)
+    reply = _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 120.0})
+    assert (reply["shot_start_sec"], reply["shot_end_sec"]) == (40.0, 120.0)
 
 
 def test_a_pin_inside_the_camera_media_is_accepted(tmp_path: Path) -> None:
@@ -830,7 +831,7 @@ def test_a_pin_inside_the_camera_media_is_accepted(tmp_path: Path) -> None:
     assert _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 47.9})["changed"]
 
 
-def test_a_shot_straddling_the_end_of_the_camera_media_cannot_take_that_angle(
+def test_a_shot_straddling_the_end_of_the_camera_media_can_take_that_angle(
     tmp_path: Path,
 ) -> None:
     path = _rich(tmp_path)
@@ -842,9 +843,7 @@ def test_a_shot_straddling_the_end_of_the_camera_media_cannot_take_that_angle(
 
     _edit(path, stretch)
     straddle = next(s.id for s in _program(path).shots if s.start < 48.0 < s.end)
-    assert _refused(path, "SetShotAngle", {"shot_id": straddle, "cam": "camShort"}) == (
-        "camera_has_no_media_here"
-    )
+    assert _send(path, "SetShotAngle", {"shot_id": straddle, "cam": "camShort"})["changed"]
 
 
 def test_a_range_bridged_by_a_last_frame_hold_is_accepted(tmp_path: Path) -> None:

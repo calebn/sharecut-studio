@@ -442,6 +442,15 @@ def test_picture_in_a_long_gap_takes_the_next_shots_camera() -> None:
     assert picture.camera_id == "right"
 
 
+def test_a_shot_that_someone_chose_does_not_go_by_the_shots_after_it() -> None:
+    """A live switch replaces them as it goes on, so it couldn't show the same as its shot."""
+    shots = [
+        Shot(id="s1", start=0.0, end=20.0, cam="wide", source="pinned"),
+        Shot(id="s2", start=20.0, end=25.0, cam="right"),
+    ]
+    assert SessionTimeline(other_lane_project(shots)).picture_at(12.0).camera_id == "left"
+
+
 def test_picture_in_a_long_gap_falls_back_to_the_wide_then_any_camera() -> None:
     shots = [Shot(id="s1", start=0.0, end=20.0, cam="wide")]
     timeline = SessionTimeline(other_lane_project(shots))

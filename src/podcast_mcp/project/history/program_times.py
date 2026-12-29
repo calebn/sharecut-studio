@@ -12,7 +12,7 @@ from typing import Any
 
 from podcast_mcp.edits.program_direct import duration_of
 from podcast_mcp.edits.program_remap import moved_program
-from podcast_mcp.edits.timeline_moves import Opened, Swapped, TimelineMove, joined, undone
+from podcast_mcp.edits.timeline_moves import TimelineMove, joined, undone
 from podcast_mcp.engines.video_overlays import DEFAULT_MIN_OVERLAY_DURATION_SEC as SHORTEST
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 from podcast_mcp.project.history.moves import moves_between
@@ -169,28 +169,3 @@ def pin_spans(
     if not spans:
         raise _cut_away()
     return list(spans)
-
-
-def time_put_in(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Span]:
-    """Where time was put into the show since any part of *payload* was watched or picked."""
-    if payload.get("times_head_id") is None:
-        return []
-    heads = {part["times_head_id"] for part in (*(payload.get("watched") or ()), payload)}
-    walked: list[_Moves] = []
-    for moves in sorted((_moves(project, head) for head in heads), key=len, reverse=True):
-        # The moves since a later step are mostly the last ones since an earlier step, and what
-        # they put in is found with those.
-        if not any(moves == longer[len(longer) - len(moves) :] for longer in walked):
-            walked.append(moves)
-    return joined(span for moves in walked for span in _put_in_by(project, moves))
-
-
-def _put_in_by(project: EpisodeProject, moves: _Moves) -> list[Span]:
-    spans: list[Span] = []
-    for move in moves:
-        spans = [moved for span in spans for moved in _shot_spans(project, span, [move])]
-        if isinstance(move, Opened) and move.duration > 0:
-            spans.append((move.at, move.at + move.duration))
-        elif isinstance(move, Swapped):
-            spans.append((move.start, move.start + move.new_length))
-    return spans
