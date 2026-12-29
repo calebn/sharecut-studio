@@ -16,7 +16,6 @@ from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, runtime
 from podcast_mcp.engines.ffmpeg.diagnostics import (
     PlotAnnotationUnavailableError,
     _annotate_vf,
-    _escape_drawtext,
 )
 from podcast_mcp.engines.ffmpeg.render_filters import _effect_filter, track_filter_af
 from podcast_mcp.engines.mastering import LoudnormPlan
@@ -934,7 +933,8 @@ def test_build_track_filter_arnndn_escapes_colons_in_path():
         effects=[ProcessingEffect(effect="arnndn", params={"model": "C:/models/rn.rnnn"})],
     )
     filt = eng.build_track_filter(chain, None)
-    assert filt == f"{ARNNDN_HEAD}C\\:/models/rn.rnnn{ARNNDN_TAIL}"
+    # FFmpeg takes the escapes out twice.
+    assert filt == f"{ARNNDN_HEAD}C\\\\:/models/rn.rnnn{ARNNDN_TAIL}"
 
 
 def test_graph_rate_still_forces_48k_with_arnndn_pad_prefix():
@@ -1178,13 +1178,6 @@ def test_annotate_vf_omits_drawtext_unless_requested() -> None:
         use_drawtext=False,
     )
     assert empty == ""
-
-
-def test_escape_drawtext_strips_c0_controls() -> None:
-    escaped = _escape_drawtext("hi\nthere\x01x")
-    assert "\n" not in escaped
-    assert "\x01" not in escaped
-    assert "hi" in escaped
 
 
 @desktop_ffmpeg("generates an encoded tone")

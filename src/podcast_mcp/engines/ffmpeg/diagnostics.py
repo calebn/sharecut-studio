@@ -16,6 +16,7 @@ from podcast_mcp.engines.audition_plot import (
     stacked_plot_graph,
 )
 from podcast_mcp.engines.ffmpeg import runtime
+from podcast_mcp.engines.filter_escape import CONTROL_RE, escape_ffmpeg_filter_text
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -55,15 +56,6 @@ _VISUAL_DIAGNOSTIC_THREAD_ARGS = (
 )
 
 
-def _escape_filter_value(value: str) -> str:
-    """Escape a value (e.g. a filesystem path) for an ffmpeg filtergraph option.
-
-    Needed for values that may contain `:` (filter-option separator, also a
-    Windows drive-letter separator) or `'`/`\\`.
-    """
-    return value.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-
-
 def _drawtext_font() -> Path | None:
     for path in _FONT_CANDIDATES:
         if path.is_file():
@@ -71,9 +63,13 @@ def _drawtext_font() -> Path | None:
     return None
 
 
-def _escape_drawtext(text: str) -> str:
-    cleaned = "".join(" " if ord(ch) < 32 else ch for ch in text)
-    return cleaned.replace("\\", "\\\\").replace("'", r"\'").replace(":", r"\:").replace("%", r"\%")
+def _drawtext(text: str, font: Path) -> str:
+    """The start of a ``drawtext`` filter that writes *text* as it is."""
+    plain = CONTROL_RE.sub(" ", text)
+    return (
+        f"drawtext=fontfile={escape_ffmpeg_filter_text(str(font))}:expansion=none:"
+        f"text={escape_ffmpeg_filter_text(plain)}:"
+    )
 
 
 def _annotate_vf(
@@ -95,23 +91,18 @@ def _annotate_vf(
         filters.append(f"drawbox=x={x_px}:y=0:w=2:h=ih:color={color}@0.85:t=fill")
         label = mark.get("label")
         if use_drawtext and font is not None and label:
-            text = _escape_drawtext(str(label)[:24])
-            fontfile = _escape_filter_value(str(font))
             filters.append(
-                f"drawtext=fontfile={fontfile}:text='{text}':"
+                f"{_drawtext(str(label)[:24], font)}"
                 f"x={x_px}+4:y=8:fontsize=14:fontcolor=white:"
                 "box=1:boxcolor=black@0.55"
             )
     if use_drawtext and font is not None and window_start is not None and window_end is not None:
-        fontfile = _escape_filter_value(str(font))
-        left = _escape_drawtext(f"{window_start:.1f}s")
-        right = _escape_drawtext(f"{window_end:.1f}s")
         filters.append(
-            f"drawtext=fontfile={fontfile}:text='{left}':x=8:y=h-22:"
+            f"{_drawtext(f'{window_start:.1f}s', font)}x=8:y=h-22:"
             "fontsize=12:fontcolor=white:box=1:boxcolor=black@0.55"
         )
         filters.append(
-            f"drawtext=fontfile={fontfile}:text='{right}':x=w-72:y=h-22:"
+            f"{_drawtext(f'{window_end:.1f}s', font)}x=w-72:y=h-22:"
             "fontsize=12:fontcolor=white:box=1:boxcolor=black@0.55"
         )
     return ",".join(filters)

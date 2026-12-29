@@ -9,13 +9,13 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from podcast_mcp.engines.filter_escape import CONTROL_RE, escape_ffmpeg_filter_text
 from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import OPENH264_MAX_BITRATE_KBPS, VideoCodec
 from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop, WholePicture
 from podcast_mcp.util.coded_error import CodedValueError
 
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SCHEME_PREFIX_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9+.-]+:")
 _WINDOWS_DRIVE_RE = re.compile(r"\A[A-Za-z]:[/\\]")
 _IN_PROCESS_FFMPEG_BIN = "in-process:ffmpeg"
@@ -27,20 +27,6 @@ _ALLOWED_HEVC_HW: frozenset[str] = frozenset(
     {"hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_vaapi", "hevc_amf", "hevc_mf"}
 )
 _ALLOWED_SW: frozenset[str] = frozenset({"libopenh264"})
-_L1_ESCAPES: tuple[tuple[str, str], ...] = (
-    ("\\", "\\\\"),
-    (":", "\\:"),
-    ("'", "\\'"),
-    ("%", "\\%"),
-)
-_L2_ESCAPES: tuple[tuple[str, str], ...] = (
-    ("\\", "\\\\"),
-    ("'", "\\'"),
-    ("[", "\\["),
-    ("]", "\\]"),
-    (";", "\\;"),
-    (",", "\\,"),
-)
 _COMMON_HEAD: tuple[str, ...] = ("-hide_banner", "-nostdin", "-y")
 _EPS = 1e-9
 #: FFmpeg takes a picture that names no colors for BT.601, and changes those drawn onto it.
@@ -83,7 +69,7 @@ def validate_cli_path(
     if not isinstance(path, (str, Path)):
         raise _invalid(f"{name} must be a str or Path")
     raw = str(path)
-    if not raw or _CONTROL_RE.search(raw) or not raw.strip():
+    if not raw or CONTROL_RE.search(raw) or not raw.strip():
         raise _invalid(f"{name} must be non-empty and free of control characters")
     if raw.startswith("-") or raw.lstrip().startswith("-"):
         raise _invalid(f"{name} must not start with '-' (option injection guard): {raw!r}")
@@ -101,24 +87,6 @@ def validate_cli_path(
     if ":" in head and not _WINDOWS_DRIVE_RE.match(raw):
         raise _invalid(f"{name} contains an unanchored colon prefix before path separator: {raw!r}")
     return raw
-
-
-def escape_ffmpeg_filter_text(text: str) -> str:
-    """Apply FFmpeg 2-level filtergraph/AVOption escaping; rejects control chars/newlines."""
-    if not isinstance(text, str) or _CONTROL_RE.search(text):
-        raise _invalid("filter text must be a string without control characters or line breaks")
-    out = text
-    for old, new in _L1_ESCAPES:
-        out = out.replace(old, new)
-    if out.endswith(" "):
-        out = out[:-1] + "\\ "
-    if out.startswith(" "):
-        out = "\\" + out
-    for old, new in _L2_ESCAPES:
-        out = out.replace(old, new)
-    if out.endswith(" "):
-        out = out[:-1] + "\\ "
-    return out
 
 
 def escape_ffmpeg_filter_path(path: str | Path) -> str:
@@ -290,7 +258,7 @@ def ffmpeg_args_digest(argv: Sequence[str]) -> str:
         raise _invalid("argv must be a non-empty sequence of strings")
     items: list[str] = []
     for tok in argv:
-        if not isinstance(tok, str) or _CONTROL_RE.search(tok):
+        if not isinstance(tok, str) or CONTROL_RE.search(tok):
             raise _invalid("every argv token must be a control-character-free string")
         items.append(tok)
     raw = json.dumps(items, separators=(",", ":"), ensure_ascii=False)
