@@ -161,6 +161,10 @@ export function usePipelineWorkingSet(
         // With nothing loaded yet this save's fresh read stands in for the
         // first load, which the new request has just made stale.
         const base = confirmed.current;
+        // The save before this one has just ended the `saving` it set.
+        setRead((current) =>
+          current.owner === owner ? { ...current, saving: true } : current,
+        );
         try {
           if (base) {
             const optimistic = applyPatch(base, recipe(base));
