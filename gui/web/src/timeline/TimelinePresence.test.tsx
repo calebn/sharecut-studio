@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { memo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execute } from "../commands/execute";
-import { rememberFrozenReview, rememberSharingPaused } from "../frozenReview";
+import { rememberFrozenReview } from "../frozenReview";
 import { resetTouchSeenForTests } from "../hooks/useTouchCapable";
 import {
   resetServerClock,
@@ -19,6 +19,7 @@ import {
 } from "../test/fixtures";
 import { stubMatchMedia } from "../test/matchMedia";
 import type { SessionClient } from "../types/session";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { setRoleBubbleUp } from "../utils/roleBubble";
 import { TimelinePresence } from "./TimelinePresence";
 import { TimelineRuler } from "./TimelineRuler";

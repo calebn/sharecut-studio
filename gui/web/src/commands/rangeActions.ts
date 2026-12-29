@@ -33,6 +33,7 @@ import type { DawState } from "../state/types";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ExactRangeTarget } from "../types/project";
 import { ApiError, errorMessage, readApiError } from "../utils/apiError";
+import { editOffReason } from "../utils/pausedShares";
 import { toastCopy } from "../utils/toastCatalog";
 import { scriptBodyFocused, WAIT_MS } from "./afterCutWindow";
 import { startBounce } from "./bounceRunnerHandle";
@@ -114,11 +115,15 @@ export function rangeActionDescriptors(
       if (mode === "none")
         reason = state.frozenReview
           ? PUBLISHED_COPY_REASON
-          : "This share cannot suggest edits";
+          : editOffReason(state.projectPath, "This share cannot suggest edits");
       else if (!target?.clips.length) reason = "No audible media in this range";
     }
     if (!reason && action === "fillRoomTone") {
-      if (mode !== "edit") reason = "Only editors can fill room tone";
+      if (mode !== "edit")
+        reason = editOffReason(
+          state.projectPath,
+          "Only editors can fill room tone",
+        );
       else if (
         !state.project ||
         !target ||

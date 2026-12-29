@@ -1,11 +1,5 @@
 import type { DocumentSnapshot } from "../document/projectPatch";
-import {
-  isFrozenReviewKey,
-  isSharingPausedKey,
-  onSharingPausedChange,
-  rememberFrozenReview,
-  rememberSharingPaused,
-} from "../frozenReview";
+import { isFrozenReviewKey, rememberFrozenReview } from "../frozenReview";
 import { isShareProjectKey, shareProjectKey } from "../shareMode";
 import { rememberGuestLiveApproval } from "../state/liveApprovalSync";
 import {
@@ -19,6 +13,11 @@ import type {
 import type { ProjectMeta } from "../types/pipeline";
 import type { GuestReviewPicturePayload, HistoryDiff } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
+import {
+  isSharingPausedKey,
+  onSharingPausedChange,
+  rememberSharingPaused,
+} from "../utils/pausedShares";
 import { apiFetch, HOST_KEY } from "./http";
 
 export {

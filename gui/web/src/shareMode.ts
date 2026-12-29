@@ -12,6 +12,7 @@ import {
   SHARE_PREFIX,
 } from "./utils/can";
 import { historyPreviewGateHolds } from "./utils/historyPreviewGate";
+import { isSharingPausedKey } from "./utils/pausedShares";
 
 /** Server ``guest_mode``: Editor ``edit``, Commenter ``comment``, Viewer ``view``. */
 export type GuestMode = "edit" | "comment" | "view" | "none";
@@ -76,12 +77,19 @@ const PREVIEW_HELD: ReadonlySet<Capability> = new Set<Capability>([
   "action",
 ]);
 
+/** What the server refuses on a paused link (`share_paused`), where comments stay open. */
+const PAUSE_HELD: ReadonlySet<Capability> = new Set<Capability>([
+  "edit",
+  "suggest",
+]);
+
 function shareGranted(
   projectPath: string,
   capabilities: string[] | null | undefined,
   cap: Capability,
 ): boolean {
   if (PREVIEW_HELD.has(cap) && historyPreviewGateHolds()) return false;
+  if (PAUSE_HELD.has(cap) && isSharingPausedKey(projectPath)) return false;
   return can(cap, { projectPath, capabilities });
 }
 
@@ -153,7 +161,7 @@ export function rangeEditMode(
   return "none";
 }
 
-/** A guest may select a range of Script words: a range-capable link, or a Commenter on a frozen review. */
+/** A guest may select a range of Script words: a range-capable link, or one that may comment on a published copy or while the host has paused updates. */
 export function guestMayRange(
   projectPath: string,
   guestMode: string | null,
@@ -162,7 +170,8 @@ export function guestMayRange(
 ): boolean {
   return (
     rangeEditMode(projectPath, capabilities, frozenReview) !== "none" ||
-    (frozenReview && canComment(projectPath, guestMode, capabilities))
+    ((frozenReview || isSharingPausedKey(projectPath)) &&
+      canComment(projectPath, guestMode, capabilities))
   );
 }
 

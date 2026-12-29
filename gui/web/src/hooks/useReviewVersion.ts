@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { loadReviewVersionStatus, reviewVersionAtBootstrap } from "../api";
-import { onSharingPausedChange } from "../frozenReview";
 import { shareTokenFromKey } from "../shareMode";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { useDaw } from "../state/useDaw";
+import { onSharingPausedChange } from "../utils/pausedShares";
 import { useIntervalTick } from "./useIntervalTick";
 import { useTriggerEffect } from "./useTriggerEffect";
 

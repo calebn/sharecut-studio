@@ -38,6 +38,7 @@ import type { Selection } from "../types/project";
 import type { StageId } from "../types/stage";
 import { scriptColumnShown } from "../utils/editArrangement";
 import { withoutHistoryPreviewGate } from "../utils/historyPreviewGate";
+import { editOffReason } from "../utils/pausedShares";
 import { splitSpeakersBlocker } from "../utils/speakerSplit";
 import { afterCutPick } from "./afterCutHost";
 import {
@@ -132,6 +133,10 @@ export type CommandContext = ProgramContext & {
 export const isSuggestionSelected = (
   selection: { kind: string } | null | undefined,
 ): boolean => selection?.kind === "pending";
+
+function editOff(ctx: Pick<CommandContext, "projectPath">, reason: string) {
+  return { ok: false, reason: editOffReason(ctx.projectPath, reason) } as const;
+}
 
 function sameWords(a: Selection, b: Selection): boolean {
   if (a === b) return true;
@@ -455,7 +460,7 @@ export function evaluateWhen(
         return { ok: false, reason: "No project loaded" };
       }
       return ctx.guestMode !== null && !ctx.canApplyPass12
-        ? { ok: false, reason: "Needs Editor access" }
+        ? editOff(ctx, "Needs Editor access")
         : { ok: true };
     case "canApplyPass12":
       if (!ctx.hasProject) {
@@ -463,14 +468,14 @@ export function evaluateWhen(
       }
       return ctx.canApplyPass12
         ? { ok: true }
-        : { ok: false, reason: "Pass 1–2 edits not allowed" };
+        : editOff(ctx, "Pass 1–2 edits not allowed");
     case "canRefreshMix":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
       }
       return ctx.canRefreshMix
         ? { ok: true }
-        : { ok: false, reason: "Refresh mix not allowed" };
+        : editOff(ctx, "Refresh mix not allowed");
     case "canIngestMedia":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
@@ -484,17 +489,14 @@ export function evaluateWhen(
       }
       return ctx.canEditMix
         ? { ok: true }
-        : { ok: false, reason: "Only the host and editors can change the mix" };
+        : editOff(ctx, "Only the host and editors can change the mix");
     case "canEditEnvelopes":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
       }
       return ctx.canEditEnvelopes
         ? { ok: true }
-        : {
-            ok: false,
-            reason: "Only the host and editors can change envelopes",
-          };
+        : editOff(ctx, "Only the host and editors can change envelopes");
     case "canComment":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
@@ -508,7 +510,7 @@ export function evaluateWhen(
       }
       return ctx.canApplyPass12 && ctx.allowedStages.includes("deliver")
         ? { ok: true }
-        : { ok: false, reason: "Only the host and editors can edit chapters" };
+        : editOff(ctx, "Only the host and editors can edit chapters");
     case "canExportDeliverables":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
@@ -517,10 +519,7 @@ export function evaluateWhen(
         !ctx.canManageProjects &&
         (!ctx.allowedStages.includes("deliver") || !ctx.canApplyPass12)
       ) {
-        return {
-          ok: false,
-          reason: "Host-only (not available on review links)",
-        };
+        return editOff(ctx, "Host-only (not available on review links)");
       }
       if (!ctx.canManageProjects && ctx.guestExportGate?.canStart === false) {
         return { ok: false, reason: ctx.guestExportGate.reason };

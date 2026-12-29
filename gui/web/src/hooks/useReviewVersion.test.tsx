@@ -2,11 +2,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadReviewVersionStatus, reviewVersionAtBootstrap } from "../api";
-import { rememberSharingPaused } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { minimalProject } from "../test/fixtures";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { useReviewVersion } from "./useReviewVersion";
 
 vi.mock("../api", () => ({

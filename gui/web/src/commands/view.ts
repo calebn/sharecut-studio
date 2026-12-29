@@ -19,6 +19,7 @@ import {
   type StageId,
   type StageSheet,
 } from "../types/stage";
+import { editOffReason } from "../utils/pausedShares";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   clampZoomPxPerSec,
@@ -238,7 +239,10 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     if (!s.project) return NO_PROJECT;
     if (!canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)) {
-      return { status: "disabled", reason: "This link cannot edit" };
+      return {
+        status: "disabled",
+        reason: editOffReason(s.projectPath, "This link cannot edit"),
+      };
     }
     s.openStage("edit", { sheet: "history" });
     return { status: "ok" };

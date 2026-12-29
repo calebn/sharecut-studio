@@ -53,6 +53,7 @@ import { useDawStore } from "../../state/dawStore";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { ApiError } from "../../utils/apiError";
+import { rememberSharingPaused } from "../../utils/pausedShares";
 import { GuestDeliver } from "./GuestDeliver";
 
 const FILES = [
@@ -126,6 +127,17 @@ afterEach(() => {
 });
 
 describe("GuestDeliver Editor layout and files", () => {
+  it("closes with the reason while the host has paused updates, and opens on Resume", async () => {
+    asGuest("edit");
+    rememberSharingPaused("tok123", true);
+    render(<GuestDeliver />);
+    expect(screen.getByText("The host has paused updates")).toBeTruthy();
+    expect(listed.list).not.toHaveBeenCalled();
+    act(() => rememberSharingPaused("tok123", false));
+    await waitFor(() => expect(listed.list).toHaveBeenCalled());
+    expect(screen.queryByText("The host has paused updates")).toBeNull();
+  });
+
   it("shows Editor the Deliver layout with Episode file, Chapters, Show notes and feed, and 4 Readiness checks (no Listen link or Clips)", async () => {
     asGuest("edit");
     render(<GuestDeliver />);
