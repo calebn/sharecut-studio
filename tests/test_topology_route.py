@@ -128,7 +128,8 @@ def test_topology_route_maps_missing_media_and_decode_errors_without_path_leaks(
     client = TestClient(create_app())
     res = client.get("/api/project/topology", params={"path": str(path)})
     assert res.status_code in (400, 404)
-    assert res.headers["X-Sharecut-Error-Code"] in ("invalid_audio", "audio_file_missing")
+    assert res.headers["X-Sharecut-Error-Code"] == "missing_media"
+    assert "victim.wav is missing" in res.json()["detail"]
     assert str(tmp_path) not in res.text
     assert not mentions_host_path(res.json()["detail"])
 

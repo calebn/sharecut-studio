@@ -691,7 +691,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #6492: resolve_clip_audio_path and the sample grid moved out of timeline_render; ungated_audio
 # imports it from clip_sources and a media_seek docstring names track_grid. Recorded samples and
 # keys are unchanged.
-EVIDENCE_CODE_PIN = "0ee9b09f837c109d"
+# #1449: audio_start_sec names a missing file in its error, where it said it couldn't probe it. Both
+# stop the evaluation, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "40026bd0de0a6927"
 EVIDENCE_RECORD_REV_PIN = 4
 
 

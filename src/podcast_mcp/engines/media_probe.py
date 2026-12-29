@@ -53,6 +53,12 @@ def audio_start_sec(path: Path) -> float:
         return 0.0
     info = probe_media(path)
     if info is None:
+        if not path.exists():
+            raise CodedValueError(
+                f"The recording {path.name} is missing, so it can't be played or mixed. "
+                "Put it back where it was, or give the track another file.",
+                code="missing_media",
+            )
         raise CodedValueError(f"cannot probe {path.name} for its audio start", code="invalid_audio")
     if info.rebases_audio_reads:
         raise LateMpegAudioError
