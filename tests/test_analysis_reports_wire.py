@@ -410,6 +410,14 @@ def test_gate_overreach_no_gate_wire(tmp_path):
     _pinned(_workspace(tmp_path), "gate_overreach", expected, track_id="host")
 
 
+def test_a_gate_that_is_switched_off_is_not_reported(tmp_path):
+    ws = _workspace(tmp_path, agate=True, stem=True)
+    ws.project.processing_chains[0].effects[0].bypass = True
+    save_project(ws.project, ws.path)
+    expected = {"track_id": "host", **_NO_GATE}
+    _pinned(ProjectWorkspace.open(ws.path), "gate_overreach", expected, track_id="host")
+
+
 def test_gate_overreach_noise_gate_without_words_wire(tmp_path):
     ws = _workspace(tmp_path, agate=True, words=False)
     expected = {
