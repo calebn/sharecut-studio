@@ -1244,6 +1244,20 @@ describe("EditActionBar pinned to the viewport", () => {
     ).toHaveFocus();
   });
 
+  it("moves the Tab stop with focus when Show unmounts under it", () => {
+    vi.spyOn(reveal, "revealAnchor").mockImplementation(() => {});
+    host(EDIT_SELECTIONS.suggestion);
+    render(<Scrolled />);
+    moveAnchor(AWAY);
+    screen.getByRole("button", { name: "Show edit" }).focus();
+    moveAnchor(IN_VIEW);
+    const stops = within(floatingBar() as HTMLElement)
+      .getAllByRole("button")
+      .filter((b) => b.tabIndex === 0);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(stops).toEqual([document.activeElement]);
+  });
+
   it("shows the control on the dock whenever the anchor is drawn, before Clear, and keeps both at 320 px", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     render(<Scrolled form="dock" clear />);

@@ -12,14 +12,17 @@ async function expectGate(
   page: Page,
   control: Locator,
   reason: string | RegExp,
+  reach = async () => {
+    for (let presses = 0; presses < 250; presses++) {
+      if (await control.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press("Tab");
+    }
+  },
 ) {
   await expect(control).toHaveAttribute("aria-disabled", "true");
   await expect(control).not.toHaveAttribute("disabled");
   await control.scrollIntoViewIfNeeded();
-  for (let presses = 0; presses < 250; presses++) {
-    if (await control.evaluate((el) => el === document.activeElement)) break;
-    await page.keyboard.press("Tab");
-  }
+  await reach();
   await expect(control).toBeFocused();
   await expect(page.locator(".ui-tip")).toBeVisible();
   await expect(page.locator(".ui-tip")).toContainText(reason);
@@ -294,11 +297,20 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
       );
       await live.nth(1).click();
       await live.nth(2).click({ modifiers: ["Shift"] });
-      const keep = page
-        .getByRole("toolbar", { name: "Selection actions" })
-        .getByRole("button", { name: "Keep", exact: true });
+      const bar = page.getByRole("toolbar", { name: "Selection actions" });
+      const keep = bar.getByRole("button", { name: "Keep", exact: true });
       const sent = watchCommands(page);
-      await expectGate(page, keep, "Undo this in History");
+      await expectGate(page, keep, "Undo this in History", async () => {
+        const inBar = () =>
+          bar.evaluate((el) => el.contains(document.activeElement));
+        for (let presses = 0; presses < 250 && !(await inBar()); presses++)
+          await page.keyboard.press("Tab");
+        const verbs = await bar.getByRole("button").count();
+        for (let presses = 0; presses < verbs; presses++) {
+          if (await keep.evaluate((el) => el === document.activeElement)) break;
+          await page.keyboard.press("ArrowRight");
+        }
+      });
       expect(sent.filter((c) => c.type === "RestoreAppliedEdit")).toEqual([]);
     });
   });

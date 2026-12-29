@@ -34,6 +34,9 @@ export function useToolbar(
   const sync = useCallback(() => {
     if (!enabled) return;
     const controls = controlsIn(root.current);
+    const focused = controls.find((c) => c === document.activeElement);
+    if (focused)
+      used.current = { control: focused, verb: focused.dataset.verb };
     const last = used.current;
     const withVerb = (verb: string | undefined) =>
       verb ? controls.find((c) => c.dataset.verb === verb) : undefined;
