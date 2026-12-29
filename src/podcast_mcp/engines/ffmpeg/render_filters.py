@@ -91,7 +91,8 @@ def automatic_gain_expression(
 # 3: use the completed graph's true-peak summary for headroom trim (#855).
 # 5: tracks of different formats mix at the best of them, not at the first one's (#1449).
 # 4: premixes cached with trim 0.0 from an unmeasured peak must re-mix (#2890).
-MIX_SEMANTICS_REV = 5
+# 6: a mix whose tracks all come at 192 kHz (loudnorm) is made at 48 kHz.
+MIX_SEMANTICS_REV = 6
 
 # 2: linear loudnorm LRA ceiling up to 20 LU and 150 ms limiter release (#5586).
 MASTER_SEMANTICS_REV = 2

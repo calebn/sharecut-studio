@@ -25,6 +25,8 @@ log = logging.getLogger("podcast_mcp.engines.ffmpeg")
 
 # Inputs of different rates never play together above this one.
 MAX_SHARED_RATE = 48_000
+# Above it, a rate is that of ``loudnorm`` (192 kHz), not one that somebody recorded at.
+MAX_RECORDED_RATE = 96_000
 
 
 def logged_headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
@@ -56,7 +58,7 @@ def headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
 
 def _shared_rate(rates: list[int]) -> int:
     """The rate inputs at ``rates`` play at together."""
-    if len(set(rates)) == 1:
+    if len(set(rates)) == 1 and rates[0] <= MAX_RECORDED_RATE:
         return rates[0]
     return min(max(rates, default=MAX_SHARED_RATE), MAX_SHARED_RATE)
 
@@ -235,9 +237,9 @@ class MixMixin:
         """
         formats = [self._audio_format(path) for path in paths]
         known = [found for found in formats if found is not None]
-        if len(set(known)) <= 1:
-            return [""] * len(paths)
         rate = _shared_rate([rate for rate, _ in known])
+        if len(set(known)) <= 1 and (not known or known[0][0] == rate):
+            return [""] * len(paths)
         stereo = max(channels for _, channels in known) > 1
         heads = []
         for found in formats:
@@ -269,7 +271,7 @@ class MixMixin:
         inputs: list[str] = []
         filters: list[str] = []
         n = len(track_wavs)
-        heads = self._shared_format([wav for wav, _ in track_wavs]) if n > 1 else [""]
+        heads = self._shared_format([wav for wav, _ in track_wavs])
         suffix = f",{tail}" if tail else ""
         for i, (wav, gain_db) in enumerate(track_wavs):
             inputs.extend([*seek.input_args(end), "-i", str(wav)])
@@ -391,8 +393,8 @@ class MixMixin:
             if peak is None and safety_ceiling_db is None:
                 safety_ceiling_db = ceiling
         if trim_db is None and safety_ceiling_db is None:
-            if len(track_wavs) == 1:
-                wav, gain_db = track_wavs[0]
+            wav, gain_db = track_wavs[0]
+            if len(track_wavs) == 1 and self._shared_format([wav]) == [""]:
                 if float(gain_db) == 0.0:
                     copy_file_atomic(wav, output_path)
                     return output_path
