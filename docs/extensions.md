@@ -88,7 +88,7 @@ The lease only names why a hosted project works as Local (`reason` in `podcast s
 id: D-entitlement-lease-label
 status: proposed
 date: 2026-12-29
-decided-by: calebn
+decided-by: issue #6126 implementation
 evidence:
 - #6126 design: a lease is readable and replaceable on the user's own machine, so hosted services must ask the account service on every request
 enforced-by:
@@ -98,7 +98,7 @@ enforced-by:
 
 A lease tells an offline host what to show. It never unlocks a hosted write: hosted storage
 stays Local in this build whatever the lease says, and Local and bring-your-own projects never
-read it.
+read it. The open question for the owner is whether to accept this as the rule.
 
 ## Feature / slot IDs (stable)
 

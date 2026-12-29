@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from types import ModuleType
 
 import pytest
@@ -103,7 +104,7 @@ def test_grace_counts_as_signed_in_and_expiry_does_not(
 
 
 def test_a_host_that_cannot_verify_says_so(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(__import__("sys").modules, "cryptography.exceptions", None)
+    monkeypatch.setitem(sys.modules, "cryptography.exceptions", None)
 
     assert _status(_Lease(_token()), tmp_path).reason == "storage_lease_no_verifier"
 

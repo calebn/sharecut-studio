@@ -46,8 +46,6 @@ def _stub_account_cmd() -> None:
 
 
 class StubLeaseSource:
-    """Nobody is signed in to the stub."""
-
     def token(self) -> str | None:
         return None
 

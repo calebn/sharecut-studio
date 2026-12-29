@@ -179,7 +179,6 @@ def _validate_updater_public_key(raw: Any) -> str:
 
 
 def _lease_key_point(text: object) -> bytes | None:
-    """The 65-byte uncompressed point that *text* spells in unpadded base64url, else ``None``."""
     if not isinstance(text, str):
         return None
     try:
