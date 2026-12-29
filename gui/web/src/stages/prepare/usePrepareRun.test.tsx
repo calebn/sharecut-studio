@@ -72,15 +72,16 @@ const WHISPER_NEEDED = new ApiError("model needed", "model_needed", 409, {
 });
 
 function workingSet(cfg = pipelineConfig()): PipelineWorkingSet {
-  return {
+  const ws: PipelineWorkingSet = {
     cfg,
     loadError: null,
     saveError: null,
     saving: false,
     reload: vi.fn(),
     update: vi.fn(async () => true),
-    fetchFresh: vi.fn(async () => cfg),
+    fetchFresh: vi.fn(async () => ws.cfg),
   };
+  return ws;
 }
 
 function modelsFor(whisper: "missing" | "installed") {

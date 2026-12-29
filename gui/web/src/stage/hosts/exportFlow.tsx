@@ -25,7 +25,11 @@ import {
 } from "../../stages/deliver/deliverLogic";
 import { useDawStore } from "../../state/dawStore";
 import { runAnnouncedJob } from "../../state/runAnnouncedJob";
-import type { LoudnessId, PartExportRange } from "../../types/pipeline";
+import type {
+  LoudnessId,
+  PartExportRange,
+  PipelineConfigResponse,
+} from "../../types/pipeline";
 import {
   ApiError,
   errorMessage,
@@ -261,20 +265,38 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
         current.guestMode === guestMode
       );
     };
-    loadPipelineConfig(projectPath)
-      .then((res) => {
-        if (!ownsCatalog()) return;
-        const next = exportSettingsFromConfig(res.config, res.export_presets);
-        setPresets({
-          catalogue: res.export_presets,
-          projectPath,
-          projectEpoch,
-        });
-        setSettingsError(null);
-        setSettings(next);
-      })
+    let asked = 0;
+    let taken = 0;
+    let shown = "";
+    const take = (res: PipelineConfigResponse, read: number) => {
+      if (!ownsCatalog() || read < taken) return;
+      const next = exportSettingsFromConfig(res.config, res.export_presets);
+      taken = read;
+      const changed = JSON.stringify(next);
+      if (shown && shown !== changed) invalidateRead();
+      shown = changed;
+      setPresets({
+        catalogue: res.export_presets,
+        projectPath,
+        projectEpoch,
+      });
+      setSettingsError(null);
+      setSettings(next);
+    };
+    const load = () => {
+      asked += 1;
+      const read = asked;
+      return loadPipelineConfig(projectPath).then((res) => take(res, read));
+    };
+    // Another window may have changed the loudness or the formats meanwhile. A failed read
+    // keeps what is shown. Opening Deliver reads them again too (`reload`).
+    const again = () => {
+      if (useDawStore.getState().stage !== "deliver") return;
+      load().catch(() => {});
+    };
+    load()
       .catch((err: unknown) => {
-        if (ownsCatalog()) {
+        if (ownsCatalog() && !taken) {
           setPresets(null);
           setSettingsError(errorMessage(err));
         }
@@ -282,10 +304,12 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         if (ownsCatalog()) setLoadedGeneration(reloads);
       });
+    window.addEventListener("focus", again);
     return () => {
+      window.removeEventListener("focus", again);
       live = false;
     };
-  }, [projectPath, projectEpoch, guestMode, reloads]);
+  }, [projectPath, projectEpoch, guestMode, reloads, invalidateRead]);
 
   const start = useCallback(
     async (submission: Submission, resumedModelId: string | null = null) => {

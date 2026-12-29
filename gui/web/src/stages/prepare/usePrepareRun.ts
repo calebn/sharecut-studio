@@ -210,9 +210,16 @@ export function usePrepareRun(input: PrepareRunInput) {
         captureReads.isCurrent(token) && ownsRequest(scope);
       const selection = skipped ? new Set(skipped) : undefined;
       try {
-        const cfg = workingSet.cfg
-          ? structuredClone(workingSet.cfg)
-          : await workingSet.fetchFresh();
+        // The run saves the settings it is sent, so it reads the ones another window may have
+        // saved. A change still being saved here is only in `cfg`.
+        const shown = () => structuredClone(latest.current.workingSet.cfg);
+        const cfg =
+          workingSet.saving && workingSet.cfg
+            ? shown()
+            : ((await workingSet.fetchFresh().catch((error: unknown) => {
+                if (!workingSet.cfg) throw error;
+                return null;
+              })) ?? shown());
         if (!isCurrent()) return null;
         if (!cfg) throw new Error("Could not read the pipeline settings.");
         return {
