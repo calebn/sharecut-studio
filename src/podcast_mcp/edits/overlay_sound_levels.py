@@ -9,7 +9,8 @@ that Restore puts it back as it does on any other track.
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import TypedDict
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.edits.envelope_ripple import capture_levels, cut_levels, move_levels, open_levels
 from podcast_mcp.edits.overlay_sound_clips import EPS, cut_away, with_sound
