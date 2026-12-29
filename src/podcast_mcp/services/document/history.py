@@ -195,7 +195,8 @@ class HistoryService:
     def redo(
         self, *, rerender: bool = False, expected_head_id: str | None = None
     ) -> HistoryMoveResult | HistoryMoveRerenderedResult:
-        """Redo the next entry, guarded by ``expected_head_id`` like ``undo``."""
+        """Redo the next entry. ``expected_head_id`` must be the head exactly: unlike
+        ``undo``, preview renders after it are not accepted."""
         return self._move(
             "redo",
             lambda project: self._mgr.apply_redo(

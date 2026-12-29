@@ -68,7 +68,7 @@ CLI undo and redo use the shared command progress scope. Progress stays on stder
 | Undo, Redo, Go back and diff for every surface | `services/document/history.py` (`HistoryService`) |
 | Studio | `gui/web/src/commands/history.ts`, `historyAvailability.ts` |
 
-Command line: `podcast history --help`, `podcast undo --help`, `podcast redo --help`, `podcast history-status --help`. MCP: the `history_*` tools, whose descriptions say what each takes and refuses. The agent how-to is the [podcast-history skill](../.agents/skills/podcast-history/SKILL.md).
+Command line: `podcast history --help`, `podcast undo --help`, `podcast redo --help`, `podcast history-status --help`. MCP: the `history_*` tools. The agent how-to is the [podcast-history skill](../.agents/skills/podcast-history/SKILL.md).
 
 ## Storage layout
 
@@ -82,15 +82,15 @@ episode/
     └── snapshots/
         ├── abc123.json           # editable-state snapshot (compressed)
         └── def456.json
-objects/                          # word and combined blobs the project and every snapshot name by sha256
+objects/                          # word and combined blobs the project and its snapshots name by sha256
 ```
 
-A snapshot holds the editable layers: sources, the timeline (tracks, clips and, with video, cameras and program), editorial decisions, transcripts, mix, social clips, the podcast listing, comments and the render cursor. Words are stored by reference, so only a changed word adds a new blob. Pipeline run logs, review versions and editor layout preferences such as the panel height are not undoable state.
+A snapshot holds the editable layers: sources, the timeline (tracks, clips and, with video, cameras and program), editorial decisions, transcripts, mix, social clips, the podcast listing, comments, the render cursor, the project name and the ingest alignment locks. Words are stored by reference, so a step that leaves the transcripts unchanged adds no blob. Pipeline run logs, review versions and editor layout preferences such as the panel height are not undoable state.
 
 - From project format `2.31` snapshot files are compressed and keep the `.json` name. Older plain files still open, and opening never rewrites one. `podcast episode cat --project PATH --snapshot ID` prints a step or snapshot without reading `objects/`.
-- History keeps up to 400 recent steps. Pruning removes only the oldest undo steps and never a redo step, so a long redo tail can exceed the limit.
-- A linked `history/` folder still works for editing, but another project may use the same files, so nothing is deleted through the link.
-- A project with no `history/` folder, such as a duplicate or a copy made without it (keep `objects/`, which the project needs to open), starts a new history. If single snapshot files are missing, editing still works and a move to a missing step is refused (`history_step_missing`) and changes nothing.
+- History keeps up to 400 recent steps. Pruning removes only the oldest undo steps, keeps adjacent `before …` / `after …` pairs together and never removes a redo step, so the history can exceed the limit, for example with a long redo tail.
+- A linked `history/`, `history/snapshots` or `history/saved` folder still works for editing, but another project may use the same files, so no prune, orphan sweep, saved-snapshot purge or rollback deletes a snapshot through the link.
+- A project with no `history/` folder, such as a duplicate or a copy made without it (keep `objects/`, which the project needs to open), starts a new history. A `history` link to a drive that is not mounted still counts as present, so that history is kept. If single snapshot files are missing, editing still works, and an Undo or Redo to a missing step is refused (`history_step_missing`) and changes nothing.
 - A project whose saved history is empty adopts `history/index.json` only when the index's current step matches the saved project. An index left ahead by a save that never landed is ignored with a warning.
 
 See [episode-format-v2.md](episode-format-v2.md) for the canonical project layout.
@@ -101,17 +101,17 @@ A published review version is made once, like the feed's guid, and is not undoab
 
 ## What makes a step
 
-- Each timeline or content edit is one step. So is a multi-track Cut or Mute, a ripple, an approval batch, a speaker split, a record land, a transcript replacement pass, a word timing adjustment and a ducking apply ([envelopes.md § Ducking](envelopes.md#ducking)). Approving several held agent commands records one step per command. A cancelled, refused, stale or no-op change records nothing.
+- Each timeline or content edit is one step. So is a multi-track Cut or Mute, a ripple, an approval batch, a speaker split, a record land, a transcript replacement pass, a word timing adjustment and a ducking apply ([envelopes.md § Ducking](envelopes.md#ducking)). Approving several held agent commands records one step per command that writes History, not one for the batch. A single change that is cancelled, refused, stale or a no-op adds no step of its own; a cancelled pipeline run keeps the steps it had already recorded.
 - An automatic re-cut by the video director is part of the edit's own step, and Undo never runs the director again.
-- One Undo takes back the video segments of one recorded take that landed with no other edit in between, and Redo brings them back; each keeps its own History row. A segment that landed after another edit undoes on its own ([recording-session.md](recording-session.md)).
+- One Undo takes back the video segments of one recorded take that landed with no other History step in between (preview renders aside), and Redo brings them back; each keeps its own History row. A segment that landed after another step undoes on its own ([recording-session.md](recording-session.md)).
 - A pipeline run records its starting state if it differs from the current step, then one step per changed state.
-- When a save merges another request's change into a long job, History records `after merging concurrent edits`. An Undo or Redo made during the job conflicts with it, and the job asks to be run again.
+- When a save merges another request's change into a long job, History records `after merging concurrent edits`. An Undo made during the job that steps back past the state the job started from conflicts with it once the job records a step, and the job asks to be run again.
 
 ## Undo, Redo and stale audio
 
-Undo, Redo and Go back mark stale only what the move changed. A stem stays fresh when the move left its track unchanged, and `play processed:*` renders a stale track on demand. `rerender=true` (`--rerender`) rebuilds stems and premix after the move is saved; if that render fails, the move stays saved, so re-render the preview instead of repeating the move. With `rerender`, originals freed to the bucket are fetched back first ([storage tools](nl-editing.md)), and if that fails history does not move. Undo does not change exported files: re-run the pipeline from the step you need (for example `assemble_timeline`) to refresh `artifacts/` and `export/`.
+Undo, Redo and Go back mark stale only what the move changed. A stem stays fresh when the move left its track unchanged, and `play processed:*` renders a stale track on demand. On Undo and Redo, `rerender=true` (`--rerender`) rebuilds stems and premix after the move is saved; if that render fails, the move stays saved, so re-render the preview instead of repeating the move. With `rerender`, audio originals freed to the bucket are fetched back first ([storage tools](nl-editing.md)), and if that fails history does not move. Undo does not change exported files: re-run the pipeline from the step you need (for example `assemble_timeline`) to refresh `artifacts/` and `export/`.
 
-Restoring a de-bleed step brings back its earlier settings and bypass flag, and a rerender rebuilds the audio from the untouched sources.
+Undoing a de-bleed step brings back its earlier settings and bypass flag, and a rerender rebuilds the audio from the untouched sources.
 
 ## Guarded undo and redo (expected head)
 
@@ -128,23 +128,23 @@ Studio and guests always name the head, because an edit their tab has not receiv
 
 ## Whose step a guest can move
 
-Every step records its author (the host, an agent by name, the system, or a share guest) and who undid it. A guest's Undo takes back only the step they wrote, and their Redo brings back only a step they undid; automatic preview renders are passed over. A host edit, another guest's step, a comment or suggestion decision by someone else, a pipeline step, a merge step or a step with no author blocks, because history cannot skip a real step without removing it too. When the host undid a guest's edit, the guest cannot redo it. A refusal says "There is nothing of yours to undo. The latest change is someone else's." (`nothing_of_yours_to_undo`) or "There is nothing of yours to redo. Redo brings back only what you undid." (`nothing_of_yours_to_redo`).
+Every step records its author (the host, an agent by name, the system, or a share guest), and Undo records who took it back; a step an older build wrote has neither. A guest's Undo takes back only the step they wrote, and their Redo brings back only a step they undid; automatic preview renders are passed over. A host edit, another guest's step, a comment or suggestion decision by someone else, a pipeline step, a merge step or a step with no author blocks, because history cannot skip a real step without removing it too. When the host undid a guest's edit, the guest cannot redo it. A refusal says "There is nothing of yours to undo. The latest change is someone else's." (`nothing_of_yours_to_undo`) or "There is nothing of yours to redo. Redo brings back only what you undid." (`nothing_of_yours_to_redo`).
 
 Go back and the snapshot commands stay out of guest reach: a go back rewinds everyone's steps, and snapshots belong to the host's history log. A guest cannot restore alone a cut or mute that only History Undo can bring back.
 
-The host's Undo and Redo may take back a guest's edit or comment, and Studio then announces "Undid a guest's change." or "Redid a guest's change.". History shows an agent's step as "by Claude Code", "by Cursor" or "by Agent". A held agent command is its own step: undoing the approval takes the command back and returns the pending item ([session-sync.md](session-sync.md)).
+The host's Undo and Redo may take back a guest's edit or comment, and when the host made that move in Studio it announces "Undid a guest's change." or "Redid a guest's change.". History shows an agent's step as "by Claude Code", "by Cursor" or "by Agent". Holding an agent command is its own step. When approving it records a History step, one Undo takes the command back and returns the pending item; writes that record no step, such as glossary entries, are not undone ([session-sync.md](session-sync.md)).
 
 ## In Studio
 
-Undo and Redo (transport, History tab, Mod+Z / Mod+Shift+Z, two-finger tap, menus, Commands and shortcuts, Inspector sheet) all give the same answer for a given role: Viewer and Commenter are told "needs Editor access", and a press that cannot run is not sent and says why ("Nothing to undo"; on Home with no project open it stays silent). A guest is told "There is nothing of yours to undo." or "redo". A failed Undo is announced, and history refusals are told once and never filed in **Needs attention**.
+Undo and Redo (transport, History tab, Mod+Z / Mod+Shift+Z, two-finger tap, menus, Commands and shortcuts, Inspector sheet) all give the same answer for a given role: Viewer and Commenter are told it needs Editor access, and a press the tab already knows cannot run is not sent and says why ("Nothing to undo"; on Home with no project open it stays silent). A guest is then told "There is nothing of yours to undo." or "redo". A failed Undo is announced, and history refusals are told once and never filed in **Needs attention**.
 
-**Toast Undo.** A toast offers Undo for its own change only while that change is still the head. If another edit landed first, the server refuses and the toast says "Can't undo: the project changed since. Nothing was undone." A merged toast ("3 cuts") undoes its steps newest first and says how far it got ("Undid 1 of 3."); they stay separate steps, so Redo takes one press each. A toast whose change was undone from the keyboard or History reads "Undone" instead, until a Redo brings it back; a merged toast partly undone that way is dismissed. Replace and Replace all offer that toast Undo, except a replacement that was queued. A word timing change offers no Undo of its own: use Undo or History.
+**Toast Undo.** A toast offers Undo for its own change only while the head is that change, or is still the head the tab showed when the toast appeared. If another edit landed first, the server refuses and the toast says "Can't undo: the project changed since. Nothing was undone." A merged toast ("3 cuts") undoes its steps newest first and, if it has to stop partway, says how far it got ("Undid 1 of 3."); they stay separate steps, so Redo takes one press each. A toast whose change was undone from the keyboard or History reads "Undone" instead, until a Redo brings it back; a merged toast partly undone that way is dismissed. Replace and Replace all offer that toast Undo, except a replacement that was queued. A word timing change offers no Undo of its own: use Undo or History.
 
-**Pressing while something saves.** A tab's own moves run one after another, so pressing Mod+Z twice quickly undoes two changes. A press made while edits are saving waits for them, says "Undo runs after save" (a toast shows "Undo ready after save"), and then reverts the edit you just made. It never adopts a change someone else made while it waited: the server refuses that press. Saves that begin after the press are not waited for, a project reopened during the wait refuses the press, and a press queued behind a refused move is refused too.
+**Pressing while something saves.** A tab's own moves run one after another, so pressing Mod+Z twice quickly undoes two changes. A press made while edits are saving waits for them, says "Undo runs after save" (a toast shows "Undo ready after save"), and then, unless it is a toast's Undo (which still means its own change), reverts the edit you just made. When that save lands, or the press waits behind your own earlier move, it does not adopt a change someone else made meanwhile: the server refuses the press. Saves that begin after the press are not waited for, and a project reopened during the wait refuses the press. A press queued behind a refused move keeps the head it was pressed on, unless one of your saves has since moved it, so it is refused too if that head is stale.
 
-**Selection after Undo.** Undoing a range or words Cut, or a Split made on them, selects the range again if nothing else has been selected since.
+**Selection after Undo.** This tab's Undo of a range or words Cut, or of a Split made on them, selects the range again if nothing else has been selected since and the range still fits the timeline.
 
-**Stale fade drafts.** A fade drafted before an Undo arrives is refused, leaving history and redo steps as they are; a fresh gesture saves.
+**Stale fade drafts.** A fade drafted before an Undo that changes that clip's fades arrives is refused, leaving history and redo steps as they are; a fresh gesture saves.
 
 ## Going back and snapshots
 
@@ -185,7 +185,7 @@ Agent entry points: [.agents/INSTRUCTIONS.md](../.agents/INSTRUCTIONS.md), [.age
 
 ## Removed transcript words
 
-Undoing a cut restores the active words it removed. Undoing a boundary expansion restores the prior word archive, and Redo restores the expanded words. A change that leaves a pending remove or mute proposal with no audio to act on retires it, and Undo brings it back.
+Undoing a cut restores the active words it removed. Undoing a boundary expansion restores the prior word archive, and Redo restores the expanded words. An edit that changes the audio and leaves a pending remove or mute proposal with no audio to act on retires it, and Undo brings it back.
 
 ### Decision: Combined transcript lifecycle is semantic
 
@@ -209,8 +209,8 @@ Search, GUI snapshot assembly, CLI/MCP combined reads, focus and social clip pro
 
 ## Individual Restore and whole-action Undo
 
-Restore puts back one applied edit without undoing the others. It works for approved cuts, clip splits, source and range mutes, Script or bar Cuts on words, and the level, room-tone and gate-fill pipeline edits. It does not work for a timeline range Cut that leaves a gap, track punches, parked recordings, take replacements, or a mute that overlapped or touched another mute: use History Undo, which restores the whole action (including its other edits, after undoing later ones). Restore also refuses, naming what to restore first, when a later edit changed what it would put back; a refused or dry-run Restore writes nothing. `edits/edit_log.py` owns the plan and the conflict codes. With agent review off, an agent restores only edits it applied.
+Restore puts back one applied edit without undoing the others. It works for approved cuts, clip splits, source and range mutes, Script or bar Cuts on words, and the level, room-tone, gate-fill and de-bleed pipeline edits. It does not work for a timeline range Cut that leaves a gap, track punches, parked recordings, take replacements, or a mute that overlapped or touched another mute: use History Undo, which restores the whole action (including its other edits, after undoing later ones). Restore also refuses when a later edit changed what it would put back, naming what to restore first where there is one; otherwise use History Undo or leave the later change. A refused or dry-run Restore writes nothing. `edits/edit_log.py` plans it. With agent review off, an agent restores only edits it applied.
 
-A ripple cut that named a music track also opens the time there again. When later edits mean the music no longer meets the talk at the cut, Restore refuses and says how far to move the music's clips first. Restoring an automatic room-tone extraction does not opt the track out of extraction; explicit Remove, and Undo or Redo of an Extract, restore that choice with the bed.
+A ripple cut that named a music track also opens the time there again. When later edits put that music out of step with the cut, Restore refuses and says what to move first, or to use History Undo. Restoring an automatic room-tone extraction does not opt the track out of extraction. Only an explicit Remove opts it out, and Undo and Redo restore that choice with the bed.
 
-The inspector's **Open History** control opens the History tab and never starts an Undo. **Undo Restore** undoes only that Restore: a later peer edit or reopening the project retires it.
+After a Restore of automatic bleed reduction in a clip, **Undo Restore** undoes only that Restore: a later edit or reopening the project retires it.
