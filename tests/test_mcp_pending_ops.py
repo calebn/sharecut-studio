@@ -132,7 +132,7 @@ def test_default_mcp_tools_propose_without_mutating_and_roundtrip_approve(
             4.5,
             "Interview",
             end=15.0,
-            url="https://example.com/ch1",
+            image_url="https://example.com/ch1",
         )
     )
     assert chapter_reply["pending"] is True

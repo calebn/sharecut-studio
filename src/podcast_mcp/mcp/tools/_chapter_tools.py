@@ -12,22 +12,23 @@ def add_chapter_tool(
     at_time: float,
     title: str,
     end: float | None = None,
-    url: str | None = None,
+    image_url: str | None = None,
 ) -> str:
     """Propose a chapter marker at a timeline time; the host approves it unless the host let
     assistants apply directly (check ``status``).
 
     Submits ``ProposeChapter`` to queue a reviewable pending proposal without mutating
     ``project.chapters``; it waits in Studio's Review Queue unless the host let assistants apply
-    directly.
+    directly. ``image_url`` is the address of a picture to show during the chapter, never a link:
+    put links in the show notes.
     Refuses a blank title (chapter_title_required) and a time in a printed second another
     chapter starts in (chapter_time_taken).
     """
     payload: dict[str, Any] = {"time": at_time, "title": title}
     if end is not None:
         payload["end"] = end
-    if url is not None:
-        payload["url"] = url
+    if image_url is not None:
+        payload["url"] = image_url
     return to_json(submit_host_command_result(project_path, "ProposeChapter", payload))
 
 
