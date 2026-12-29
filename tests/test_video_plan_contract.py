@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from tests.video_plan_cases import GOLDEN_CASES, OUTPUT_ID
 
-from podcast_mcp.engines import camera_frame
+from podcast_mcp.engines import camera_frame, camera_short_pieces
 from podcast_mcp.engines.video_plan import build_render_plan, sample_at
 from podcast_mcp.engines.video_reframe import fit_inside
 
@@ -16,7 +16,7 @@ DATA = json.loads(CONTRACT.read_text(encoding="utf-8"))
 
 def test_camera_frame_limits_are_the_contract_limits() -> None:
     constants = DATA["constants"]
-    assert constants["min_piece_frames"] == camera_frame.MIN_PIECE_FRAMES
+    assert constants["min_piece_frames"] == camera_short_pieces.MIN_PIECE_FRAMES
     assert constants["hold_last_frame_max_sec"] == camera_frame.HOLD_LAST_FRAME_MAX_SEC
 
 

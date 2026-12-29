@@ -4,7 +4,6 @@ import math
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from fractions import Fraction
 from itertools import accumulate, chain, islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.session_timeline import TimelineClipSpan
 
 HOLD_LAST_FRAME_MAX_SEC = 0.5
-MIN_PIECE_FRAMES = 2
 CONTINUITY_TOL_SEC = 1e-6
 #: Two recordings of one person say where they start to a few milliseconds. A picture that jumps
 #: by less than a frame doesn't show it.
@@ -176,35 +174,6 @@ class _Pick:
     row: CameraSync
     steps: float
     pts: float
-
-
-def output_frame_time(fps_num: int, fps_den: int, n: int) -> Fraction:
-    return Fraction(n * fps_den, fps_num)
-
-
-def hold_short_pieces(
-    spans: Sequence[CameraSpan | HoleSpan],
-    fps_num: int,
-    fps_den: int = 1,
-    min_frames: int = MIN_PIECE_FRAMES,
-) -> list[CameraSpan | HoleSpan]:
-    floor = float(output_frame_time(fps_num, fps_den, min_frames)) - _EDGE
-    out: list[CameraSpan | HoleSpan] = []
-    for span in spans:
-        previous = out[-1] if out else None
-        short = span.timeline_end - span.timeline_start < floor
-        if isinstance(span, CameraSpan) and isinstance(previous, CameraSpan) and short:
-            last = previous.pts_at(previous.timeline_end)
-            span = replace(
-                span,
-                media_id=previous.media_id,
-                pts_start=last,
-                scale=0.0,
-                how="hold",
-                seam_at=None,
-            )
-        out.append(span)
-    return out
 
 
 def _camera_of(project: EpisodeProject, camera: Camera | str) -> Camera:

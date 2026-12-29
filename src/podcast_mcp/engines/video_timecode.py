@@ -29,7 +29,6 @@ class FileClock:
     at_sec: float
     #: When it is back at 0.
     day_sec: float
-    frame_sec: float
     #: It counts 24 or 30 frames as a second at 23.976 or 29.97, so it is 3.6 s an hour late.
     slow: bool
     #: Someone set it to a full hour for this recording, so it tells no time of day.
@@ -63,8 +62,7 @@ def file_clock(timecode: str, rate: Fraction) -> FileClock | None:
     except CodedValueError:
         return None
     slow = timecode[-3] == ":" and rate.denominator != 1
-    frame = float(1 / rate)
-    return FileClock(at, last + frame, frame, slow, _FULL_HOUR.match(timecode) is not None)
+    return FileClock(at, last + float(1 / rate), slow, _FULL_HOUR.match(timecode) is not None)
 
 
 @dataclass(frozen=True)
@@ -90,8 +88,21 @@ def place_by_clock(file: ClockedFile, others: Sequence[ClockedFile]) -> Placed |
     """Where *file* starts by its clock and that of the file in place that is nearest in time.
 
     One of its own camera, if there is any. None if no clock can be compared, or if the camera
-    would have two files at once there.
+    would have two files at once there. Then the other file gets no place by its clock either.
     """
+    place = _by_nearest(file, others)
+    if place is None:
+        return None
+    for one in others:
+        if one.camera_id != file.camera_id:
+            continue
+        there = one.placed or _by_nearest(one, [file, *(it for it in others if it is not one)])
+        if there is not None and _overlap(place, file, there, one) > _OVERLAP_SEC:
+            return None
+    return place
+
+
+def _by_nearest(file: ClockedFile, others: Sequence[ClockedFile]) -> Placed | None:
     preset = {one.camera_id for one in (file, *others) if one.clock and one.clock.preset}
     if file.clock is None or file.camera_id in preset:
         return None
@@ -99,14 +110,7 @@ def place_by_clock(file: ClockedFile, others: Sequence[ClockedFile]) -> Placed |
     near = _nearest(file.clock, own) or _nearest(
         file.clock, [one for one in others if one.camera_id not in preset]
     )
-    if near is None:
-        return None
-    place = near.place_of(file.clock)
-    for one in own:
-        there = one.placed or (near.place_of(one.clock) if one.clock else None)
-        if there is not None and _overlap(place, file, there, one) > _OVERLAP_SEC:
-            return None
-    return place
+    return near.place_of(file.clock) if near is not None else None
 
 
 @dataclass(frozen=True)

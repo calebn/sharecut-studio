@@ -8,7 +8,8 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import NewType
 
-from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, PictureSpan, hold_short_pieces
+from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, PictureSpan
+from podcast_mcp.engines.camera_short_pieces import hold_short_pieces
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Shot
 from podcast_mcp.util.contracts import load_contract

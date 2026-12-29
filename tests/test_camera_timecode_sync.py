@@ -311,6 +311,39 @@ def test_a_camera_with_another_sound_gets_no_more_than_a_proposal(
     assert (_row(ws, other).synced, _row(ws, other).proposed) == (False, True)
 
 
+def test_each_file_of_a_camera_is_taken_with_one_press(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    """The second goes by the first once that is taken, and its row says so before the press."""
+    for name, start in {"Ann": 12.319, "Bob": 60.761}.items():
+        _import(ws, _clip(tmp_path, name, start, seconds=40.0, sound=True), name)
+    files = [_clip(tmp_path, f"part{i}", at, seconds=15.0) for i, at in enumerate((14.23, 64.31))]
+    camera = _import(ws, files, "Wide")
+    assert len(sync_cameras_from_sound(ws.path).proposed) == 2
+    before, steps = _row(ws, camera, 1), _steps(ws)
+    _use(ws, camera)
+    assert _steps(ws) == steps + 1
+    seen = _row(ws, camera, 1)
+    assert (seen.synced, seen.proposed) == (False, True)
+    _use(ws, camera, before)  # as a window shows it that has not heard of the first press
+    assert _row(ws, camera, 1).starts_at_sec == seen.starts_at_sec
+    assert _row(ws, camera, 1).synced
+
+
+def test_a_file_that_is_gone_is_only_called_missing(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    _two_cameras(ws, tmp_path)
+    silent = _import(ws, _clip(tmp_path, "Wide", 63.24), "Wide")
+    assert sync_cameras_from_sound(ws.path).proposed == ("Wide",)
+    label = ProjectWorkspace.open(ws.path).project.history.entries[-1].label
+    assert label == "updated suggested camera places"
+    source = ProjectWorkspace.open(ws.path).project.sources[-1]
+    path = Path(source.path)
+    (path if path.is_absolute() else ws.path.parent / path).unlink()
+    done = sync_cameras_from_sound(ws.path)
+    assert done.to_dict() == {**NOTHING_ELSE, "synced": [], "missing": ["Wide"]}
+    assert _row(ws, silent).proposed
+
+
 def test_two_files_of_one_camera_at_once_get_no_place(ws: ProjectWorkspace, tmp_path: Path) -> None:
     """The second one was made after a pause that the camera's clock doesn't have."""
     _two_cameras(ws, tmp_path)
