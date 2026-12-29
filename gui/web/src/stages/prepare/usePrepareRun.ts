@@ -86,6 +86,8 @@ type PrepareRunInput = {
   canRun: boolean;
   /** Names for a track id, for the keep-fixes line. */
   nameOf: (trackId: string) => string;
+  /** The person kept the hand-fixed words of these tracks. */
+  onKeepFixes?: (trackIds: readonly string[]) => void;
   languageStatus?: LanguageStatus | null;
 };
 
@@ -592,8 +594,10 @@ export function usePrepareRun(input: PrepareRunInput) {
     },
     retranscribe: () => void askToReplace("retranscribe"),
     keepMyFixes: () => {
+      const edited = confirmation.current?.consent?.edited ?? [];
       confirmation.current = null;
       if (keepFixes) {
+        if (keepFixes.mode !== "retime") latest.current.onKeepFixes?.(edited);
         useDawStore
           .getState()
           .announceStatus(

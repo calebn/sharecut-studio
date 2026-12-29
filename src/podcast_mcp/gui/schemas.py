@@ -395,6 +395,8 @@ class TrackView(BaseModel):
     stem_is_fresh: bool | None = None
     has_source_audio: bool = False
     transcribed: bool = False
+    # Its words were said in another file: its audio was replaced, and not transcribed since.
+    transcript_stale: bool = False
     media_path: str | None = None
     # Id of the speaker split this track is a lane of (editorial.speaker_splits), else null.
     speaker_split_id: str | None = None

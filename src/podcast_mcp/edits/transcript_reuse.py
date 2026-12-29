@@ -141,19 +141,33 @@ def _current_sha(job: TranscribeJob, current: Transcript) -> str:
 
 def track_is_transcribed(project: EpisodeProject, track_id: str) -> bool:
     """Whether a stored transcript, even one with no words, belongs to the track's current audio."""
+    return _is_of_current_audio(project, track_id) is True
+
+
+def track_words_are_stale(project: EpisodeProject, track_id: str) -> bool:
+    """Whether the track's words were said in another file than the one it plays now.
+
+    They stay after a swap, so that a muted word is still muted where a cleaned copy says it,
+    until the new file is transcribed.
+    """
+    return _is_of_current_audio(project, track_id) is False
+
+
+def _is_of_current_audio(project: EpisodeProject, track_id: str) -> bool | None:
+    """Whether the stored transcript came from the track's file, or ``None`` when that can't be told."""
     track = project.track_by_id(track_id)
     current = project.transcript_by_key((track_id, None))
     if track is None or track.media is None or current is None:
-        return False
+        return None
     if current.audio_sha256 is None and not current.words:
-        return False
+        return None
     try:
         job = TranscribeJob(track_id, None, resolve_under_workspace(project, track.media.path))
         if not job.audio.is_file():
-            return False
+            return None
         return _audio_matches(project, job, current, lambda: _current_sha(job, current))
     except (ValueError, OSError):
-        return False
+        return None
 
 
 def language_changed(recorded: str | None, requested: str | None) -> bool:

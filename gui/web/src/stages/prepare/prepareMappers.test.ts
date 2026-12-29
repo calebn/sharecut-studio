@@ -36,7 +36,7 @@ import {
   vocabularyChips,
   vocabularyFromChips,
 } from "./prepareSettings";
-import { ReadyList } from "./ReadyList";
+import { ReadyList, type ReadyRowId } from "./ReadyList";
 
 const WHISPER_NEED: NeedTarget = {
   id: "whisper",
@@ -132,6 +132,20 @@ describe("transcriptIndex", () => {
       ],
     );
     expect([...transcribed].sort()).toEqual(["a", "c", "e"]);
+  });
+
+  it("does not count the words of a file that was replaced", () => {
+    const { transcribed } = transcriptIndex(
+      [
+        { track_id: "a", speaker: "Noor" },
+        { track_id: "b", speaker: "Ines" },
+      ],
+      [
+        sampleTrack({ id: "a", transcribed: true, transcript_stale: false }),
+        sampleTrack({ id: "b", transcribed: false, transcript_stale: true }),
+      ],
+    );
+    expect([...transcribed]).toEqual(["a"]);
   });
 });
 
@@ -1672,6 +1686,33 @@ describe("the plan for audio added after a run", () => {
   });
   const rows = (p: RerunPlan | null) =>
     readyRows({ ...base, sourceCount: 4, fileCount: 4, plan: p });
+
+  it("says that audio was replaced, and that its words stay when Transcribe is skipped", () => {
+    const said = (names: string[], replaced: number) => {
+      const skipped = new Set<ReadyRowId>(["transcribe"]);
+      const [add, transcribe, align] = rows(
+        plan({ newNames: names, replaced, kept: 4 - names.length, skipped }),
+      );
+      return [add?.detail, transcribe?.detail, align?.detail];
+    };
+    expect(said(["Priya"], 1)).toEqual([
+      "Priya’s audio was replaced",
+      "Skipped this time. Priya keeps the words from the audio before.",
+      "All 4 tracks",
+    ]);
+    expect(said(["Priya", "Joss"], 1).slice(0, 2)).toEqual([
+      "Priya and Joss have new audio",
+      "Skipped this time. Priya and Joss will have no transcript of the new audio.",
+    ]);
+    expect(said(["A", "B", "C"], 3).slice(0, 2)).toEqual([
+      "3 tracks have new audio",
+      "Skipped this time. 3 tracks keep the words from the audio before.",
+    ]);
+    const three = rows(
+      plan({ newNames: ["A", "B", "C"], replaced: 3, kept: 1 }),
+    );
+    expect(three[1]?.detail).toBe("3 tracks only · 1 kept");
+  });
 
   it("says what each row does and keeps", () => {
     expect(

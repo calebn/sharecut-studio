@@ -177,6 +177,7 @@ def build_track_views(
                 stem_is_fresh=stem.get("stem_is_fresh"),
                 has_source_audio=track_has_audio(project, track),
                 transcribed=transcripts.is_track_transcribed(track.id),
+                transcript_stale=transcripts.are_words_stale(track.id),
                 media_path=track.media.path if track.media else None,
                 speaker_split_id=split.id if split else None,
                 speaker_audio_sec=split_lane_audio_sec(project, track, split) if split else None,

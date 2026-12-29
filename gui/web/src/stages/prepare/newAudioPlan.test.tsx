@@ -265,6 +265,59 @@ describe("a staged language with hand-fixed transcripts in another language", ()
   });
 });
 
+describe("a track whose audio was replaced", () => {
+  const replaced = (media_path: string) => ({
+    ...PRIYA,
+    media_path,
+    transcript_stale: true,
+  });
+  const show = (track: ReturnType<typeof replaced>) =>
+    useDawStore.setState({
+      project: project([MAYA, ANNEKE, track], ["maya", "anneke", "priya"]),
+    });
+  const ADD = "Priya’s audio was replaced";
+
+  it("is offered again, and stays done once its hand fixes were kept", async () => {
+    vi.mocked(loadTranscriptVocabulary).mockResolvedValue({
+      show_title: null,
+      prompt_limit: null,
+      prompt_primer: "",
+      terms: [],
+      guest_names: [],
+      revision: "r",
+      needs_retranscription: true,
+      edited_tracks: ["priya"],
+    } as never);
+    show(replaced("raw/priya-2.wav"));
+    const { result, unmount } = render();
+    expect(at(result.current.view.rows, 0).detail).toBe(ADD);
+
+    act(() =>
+      useDawStore.setState({
+        pipelineJob: pipelineJobSnapshot({
+          id: "j-refused",
+          status: "error",
+          error_code: "transcript_overwrite_refused",
+        }),
+      }),
+    );
+    await waitFor(() =>
+      expect(at(result.current.view.rows, 1).detail).toBe(
+        "You fixed words on Priya",
+      ),
+    );
+    act(() => result.current.view.onRowAction("transcribe", "keep-fixes"));
+    unmount();
+    sessionStorage.clear();
+    useDawStore.setState({ pipelineJob: null });
+
+    const again = render();
+    expect(at(again.result.current.view.rows, 0).detail).not.toBe(ADD);
+    act(() => show(replaced("raw/priya-3.wav")));
+    expect(at(again.result.current.view.rows, 0).detail).toBe(ADD);
+  });
+});
+
 describe("the language claims follow the run", () => {
   const stale = [
     { track_id: "maya", name: "Maya", recorded: "en" },

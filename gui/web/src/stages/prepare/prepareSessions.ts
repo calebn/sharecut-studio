@@ -39,7 +39,11 @@ function mediaName(track: TrackView): string {
 
 export function transcriptIndex(
   utterances: readonly { track_id: string; speaker: string }[] | undefined,
-  tracks: readonly Pick<TrackView, "id" | "transcribed">[] = [],
+  tracks: readonly (Pick<TrackView, "id" | "transcribed"> &
+    Partial<Pick<TrackView, "transcript_stale" | "media_path">>)[] = [],
+  /** Whether the person kept this track's words when its audio was replaced. */
+  isKept: (track: Pick<TrackView, "id" | "media_path">) => boolean = () =>
+    false,
 ): { transcribed: ReadonlySet<string>; voices: ReadonlyMap<string, number> } {
   const speakers = new Map<string, Set<string>>();
   for (const row of utterances ?? []) {
@@ -48,7 +52,11 @@ export function transcriptIndex(
     speakers.set(row.track_id, set);
   }
   const transcribed = new Set(speakers.keys());
-  for (const track of tracks) if (track.transcribed) transcribed.add(track.id);
+  for (const track of tracks) {
+    if (track.transcribed) transcribed.add(track.id);
+    // Its audio was replaced: these are the words of the file before.
+    if (track.transcript_stale && !isKept(track)) transcribed.delete(track.id);
+  }
   return {
     transcribed,
     voices: new Map([...speakers].map(([id, set]) => [id, set.size])),

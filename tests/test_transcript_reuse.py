@@ -999,10 +999,22 @@ def test_track_is_transcribed_verifies_sha_when_audio_sha256_is_set(tmp_path, mo
 
     monkeypatch.setattr(transcript_reuse, "sha256_file", spy_sha)
     assert transcript_reuse.track_is_transcribed(p, "host") is False
+    assert transcript_reuse.track_words_are_stale(p, "host") is True
     assert len(calls) == 1
 
     p.transcripts[0].audio_sha256 = real_sha(audio)
     assert transcript_reuse.track_is_transcribed(p, "host") is True
+    assert transcript_reuse.track_words_are_stale(p, "host") is False
+
+
+def test_words_are_not_called_stale_when_that_cannot_be_told(tmp_path):
+    p, audio = _transcribed_track_project(tmp_path, _tr())
+    assert transcript_reuse.track_words_are_stale(p, "host") is False  # made before hashes
+    p.transcripts[0].audio_sha256 = "f" * 64
+    audio.unlink()
+    assert transcript_reuse.track_words_are_stale(p, "host") is False
+    p.transcripts = []
+    assert transcript_reuse.track_words_are_stale(p, "host") is False
 
 
 def test_track_is_transcribed_verifies_sha_when_unhashed_but_asr_cache_exists(
@@ -1020,6 +1032,7 @@ def test_track_is_transcribed_verifies_sha_when_unhashed_but_asr_cache_exists(
 
     monkeypatch.setattr(transcript_reuse, "sha256_file", spy_sha)
     assert transcript_reuse.track_is_transcribed(p, "host") is False
+    assert transcript_reuse.track_words_are_stale(p, "host") is True
     assert len(calls) == 1
 
     _cache_files(p, f"host_{real_sha(audio)[:16]}.json")
