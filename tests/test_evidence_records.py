@@ -695,7 +695,10 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # stop the evaluation, so recorded samples and keys are unchanged.
 # #6033: ffmpeg/probe tells a packet scan that ran out of time from a file that can't be read; the
 # length it gives is the same, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "72d2494dffa59cf6"
+# dd2de4c7b3: audio.rendered_sources, which track_evidence never calls, moved its helpers and two
+# match arms to module functions; old and new return the same sources or errors (200,000 random
+# trees), so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "db27a3d502bfe741"
 EVIDENCE_RECORD_REV_PIN = 4
 
 
