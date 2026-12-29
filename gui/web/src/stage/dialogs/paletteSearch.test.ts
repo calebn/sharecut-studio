@@ -286,21 +286,21 @@ describe("searchPaletteGestures", () => {
   const at = (...rows: number[]) =>
     rows.map((n) => indexAt(PALETTE_GESTURES, n - 1).gesture);
   it("returns every gesture for an empty query, the group name or touch", () => {
-    expect(names("")).toHaveLength(11);
-    expect(names("  ")).toHaveLength(11);
-    expect(names("gestures")).toHaveLength(11);
-    expect(names("touch")).toHaveLength(11);
+    expect(names("")).toHaveLength(12);
+    expect(names("  ")).toHaveLength(12);
+    expect(names("gestures")).toHaveLength(12);
+    expect(names("touch")).toHaveLength(12);
   });
   it("finds a gesture by its name, result or keyword", () => {
     expect(names("Pinch")).toEqual(["Pinch"]);
     expect(names("zoom")).toEqual(["Pinch"]);
     expect(names("two-finger tap")).toEqual(["Two-finger tap"]);
-    expect(names("resolve")).toEqual(at(8));
+    expect(names("resolve")).toEqual(at(9));
     expect(names("create")).toEqual(at(5));
   });
   it("finds the holds by long press and the swipes by swipe", () => {
     expect(names("long press")).toEqual(at(3, 4, 5, 6));
-    expect(names("swipe")).toEqual(at(8, 9, 10, 11));
+    expect(names("swipe")).toEqual(at(9, 10, 11, 12));
   });
   it("ranks a gesture name that starts with the query before a result that does", () => {
     const rows = [

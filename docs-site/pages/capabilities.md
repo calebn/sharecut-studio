@@ -179,7 +179,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Hear before | session | `edit.hearBefore` | `A` | — | `actionBar` | — | — | — | — | none · none |
 | Hear after | session | `edit.hearAfter` | `B` | — | `actionBar` | — | — | — | — | none · none |
 | Keep | project | `edit.keep` | `X` | — | `actionBar` | — | — (Keep rejects a pending suggestion, and on a cut it opens History where Undo brings the cut back; the verb is a GUI shortcut to the existing History and review commands) | — | — | none · none |
-| Inspect | session | `edit.inspect` | `I` | — | `actionBar`, `programBar` | — | — | — | — | none · none |
+| Inspect | session | `edit.inspect` | `I` | `double-tap` | `actionBar`, `programBar` | — | — | — | — | none · none |
 | Select word | session | `edit.selectWord` | — (Phone action dock command for a tapped word; a keyboard selects from the caret with Shift and the arrows) | — | `actionBar` | — | — | — | — | none · none |
 | More | session | `edit.more` | `.` | — | `actionBar` | — | — | — | — | none · none |
 | Mute | project | `edit.mute` | `M` | — | `actionBar` | `propose_range_mute_tool`, `track_set_mute_tool` | `podcast episode set-track-mute` | — | — | anchor · hear |

@@ -11,6 +11,7 @@ export type GestureNeed =
   | "phoneUndo"
   | "create"
   | "selectWords"
+  | "shots"
   | "decide"
   | "decidePhone"
   | "homeRowLayout";
@@ -123,6 +124,16 @@ export const MOBILE_GESTURES: readonly GestureDef[] = [
     keywords: ["script", "fix", "correct"],
   },
   {
+    id: "double-tap-shot",
+    scope: "project",
+    gesture: "Double-tap a camera shot or overlay",
+    result: "Open its details",
+    needs: "shots",
+    touch: "double-tap",
+    commandIds: ["edit.inspect"],
+    keywords: ["video", "angle", "b-roll", "title"],
+  },
+  {
     id: "swipe-right-comment",
     scope: "project",
     gesture: "Swipe right on a comment",
@@ -203,7 +214,12 @@ export function twoFingerUndoAvailable(
 /** Which gates hold for this session and shell; each predicate is the gesture's own. */
 export function gestureNeeds(
   shell: ShellBreakpoint,
-  session: GestureSession & { frozenReview: boolean; handheld: boolean },
+  session: GestureSession & {
+    frozenReview: boolean;
+    handheld: boolean;
+    /** Edit has the row of camera shots. */
+    shotRow: boolean;
+  },
   homeRowLayout: boolean,
 ): Record<GestureNeed, boolean> {
   const {
@@ -213,6 +229,7 @@ export function gestureNeeds(
     shareCapabilities,
     frozenReview,
     handheld,
+    shotRow,
   } = session;
   const edit =
     project != null &&
@@ -231,6 +248,7 @@ export function gestureNeeds(
       project != null &&
       (guestMode == null ||
         guestMayRange(projectPath, guestMode, shareCapabilities, frozenReview)),
+    shots: project != null && shotRow,
     decide,
     decidePhone: decide && shell === "phone",
     homeRowLayout,

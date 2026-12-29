@@ -187,6 +187,7 @@ Tap outside a confirmation sheet to dismiss it. Original and Edited (A and B) si
 | **Hold empty timeline** | Open the Create menu | Where there is a timeline, for a link that can edit or comment |
 | **Hold a word, then drag** | Select a range of words | Host, and links that can select a range |
 | **Double-tap a word** | Fix its text | Host and Editor links |
+| **Double-tap a camera shot or overlay** | Open its details, as **Inspect** does | Host, on the timeline of a project with video |
 | **Swipe right on a comment** | Resolve it (an Undo toast follows) | Host, in the Review queue |
 | **Swipe right on a suggestion** | Do its main action | Host, in the Review queue |
 | **Swipe left on a suggestion** | Keep or skip it | Host, in the Review queue |

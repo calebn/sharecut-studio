@@ -5202,7 +5202,10 @@
           "actionBar",
           "programBar"
         ],
-        "keyboard": "I"
+        "keyboard": "I",
+        "touch": [
+          "double-tap"
+        ]
       },
       "omit": {},
       "tooltip": "Open the Inspector for the selection (I)",
