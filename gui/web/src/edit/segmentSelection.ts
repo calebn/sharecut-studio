@@ -5,7 +5,7 @@ import { formatTimeShort } from "../utils/time";
 import { timelineEndSec } from "./pickupTarget";
 import { resolveSelectionRange } from "./rangeSelection";
 
-// No route exposes the studio's kind guess, so this repeats EDGE_SEC in segment_capture.py.
+// No route exposes the server's kind guess, so this repeats EDGE_SEC in segment_capture.py.
 // The save request always sends the kind, so the saved kind is the one the card showed.
 export const SEGMENT_EDGE_SEC = 120;
 

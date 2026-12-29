@@ -44,7 +44,7 @@ Unknown fields are refused. `content_sha256` is a hash of the sorted media hashe
 `podcast segment save` cuts the clips you name, or every clip overlapping a timeline range (trimmed to it; clips on muted tracks are left out), into the library as FLAC.
 
 - Offsets count from the earliest selected clip, so a range that starts in silence loses its lead-in.
-- The role is `dialogue` when a dialogue track is among the clips, so a voice over music stays a voice wherever the music starts, and else that of the first clip's track. `--role` overrides it.
+- The role is `dialogue` when a dialogue track is among the clips, so a voice over music stays a voice wherever the music starts. Otherwise it is the role of the first clip's track. `--role` overrides it.
 - The fader is the level that the loudest of the tracks plays at in the episode (its balance or music gain plus its fader).
 - A range that cuts a clip in the middle drops the fade and crossfade at the cut. Clips that overlap on one track get separate lanes, except clips that crossfade, which are saved as one file.
 - Without `--kind`: a selection starting in the first 120 s is an `intro`, one ending in the last 120 s of the timeline an `outro`, else `other`.
@@ -155,7 +155,7 @@ Import takes a `.sharecutseg` or `.sharecutkit` file, from the button or dropped
 
 ## Show kit
 
-A kit is an ordered list of library segments with where each goes, for example an intro at the start and an outro at the end. A new episode applies it in one command. The kit is offered, never applied by itself: nothing applies a kit without the host's action: `kit apply`, `kit_apply_tool` (refused for an agent), or Studio's notice ("Add them"). Inserting at `start` ripples later audio, as every insert does.
+A kit is an ordered list of library segments with where each goes, for example an intro at the start and an outro at the end. A new episode applies it in one command. The kit is offered, never applied by itself. Only the host's action applies it: `kit apply`, `kit_apply_tool` (refused for an agent), or Studio's notice ("Add them"). Inserting at `start` ripples later audio, as every insert does.
 
 **Where it lives.** `PODCAST_CONFIG_DIR/kits/` (default `~/.config/podcast_mcp/kits/`), beside the segment library, with the same conventions: `<id>/v<N>/kit.json`, an id from the name (prefixed `kit-` when the name has no slug), a version assigned by the store, a version staged in a hidden folder and landed by one rename under `.kits.lock`. The same name with other entries is the next version; entries equal to the newest version are `unchanged`. Only the newest version counts, because it is the one `kit apply` uses: saving an older list again is a new version, not a report of the old one. An earlier version is never overwritten. A name is at most 200 characters and a note 500. A kit holds no audio, only segment ids.
 
