@@ -55,7 +55,6 @@
     "styles/partials/ui.css": 1124,
     "system/MarkerLane.tsx": 901,
     "system/Player.tsx": 856,
-    "timeline/PendingEditOverlayView.tsx": 872,
     "timeline/hitRouting.ts": 1182
   },
   "python_functions": {
