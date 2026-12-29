@@ -3,7 +3,6 @@
  * (#6557): browser to browser (`RecordMesh`), or through the host's media
  * server (`RecordSfu`) when the host has one set up. The monitor drives both
  * the same way, so the audio graph, levels and camera tiles never know which.
- * A media server connection that fails is replaced (`sfuTransport`).
  */
 
 import { alsoForVideo, directVideoKeys } from "../e2ee/directVideoKeys";
@@ -183,16 +182,8 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
   };
 }
 
-/** A retry can't change these answers, so they never rebuild the connection. */
 const FINAL_LIVE_CODES = new Set(["live_media_off", "live_media_refused"]);
 
-/**
- * The room through the media server. A connection that fails, or stays down as
- * long as a mesh pair may (`PairWatch`), is replaced by a new one, as on a
- * replaced room socket. Replacing it repeats, ever more slowly, until it
- * connects with its requests answered. The random extra wait keeps a room
- * whose connections dropped together from all asking the host at once.
- */
 function sfuTransport(
   opts: LiveTransportOpts,
   sendLive: (payload: Record<string, unknown>) => boolean | undefined,
@@ -207,8 +198,7 @@ function sfuTransport(
   let recovering = false;
   let disposed = false;
   const connect = () => {
-    // `started`: its first requests are all answered. `broken`: one failed.
-    const state = { started: false, broken: false };
+    const state = { settled: false, requestFailed: false };
     const channel = new LiveChannel({
       send: (payload) => {
         if (sendLive(payload) === false) {
@@ -227,16 +217,16 @@ function sfuTransport(
       onRemoteGone: opts.onRemoteGone,
       onRemoteVideo: opts.onRemoteVideo,
       onStateChange: () => review(),
-      // A request that met a closed socket says nothing new: the room reopens
-      // the media connection when it reconnects.
       onError: (err) => {
         const final =
           err instanceof E2eeRefusedError ||
           (err instanceof LiveRequestError && FINAL_LIVE_CODES.has(err.code));
         if (!final) {
-          state.broken = true;
+          state.requestFailed = true;
           review();
         }
+        // A request that met a closed socket says nothing new: the room reopens
+        // the media connection when it reconnects.
         if (
           !(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)
         ) {
@@ -257,9 +247,9 @@ function sfuTransport(
   const review = (): void => {
     if (disposed) return;
     const { link } = media.sfu;
-    const { started, broken } = media.state;
+    const { settled, requestFailed } = media.state;
     const working = link === "connected" || (recovering && link === "idle");
-    if (working && !(recovering && (!started || broken))) {
+    if (working && !(recovering && (!settled || requestFailed))) {
       watch.forget(WATCHED);
       if (recovering) opts.onRecovered?.();
       recovering = false;
@@ -270,7 +260,7 @@ function sfuTransport(
   const begin = () => {
     const { sfu, state } = media;
     void sfu.start().then(() => {
-      state.started = true;
+      state.settled = true;
       review();
     });
   };
@@ -289,9 +279,8 @@ function sfuTransport(
     sealed?.hello();
   };
   const onStall = () => {
-    const { started, broken } = media.state;
-    // Still asking the host, which may be slow: give it longer.
-    if (!started && !broken && !down()) {
+    const { settled, requestFailed } = media.state;
+    if (!settled && !requestFailed && !down()) {
       watch.arm(WATCHED);
       return;
     }
@@ -336,7 +325,6 @@ function sfuTransport(
       iceServers = servers ?? iceServers;
     },
     relink: () => {
-      // The wait belongs to the connection being replaced.
       watch.forget(WATCHED);
       replace();
       review();

@@ -19,7 +19,7 @@ const made = vi.hoisted(() => ({
   sfus: [] as Array<{
     opts: RecordSfuOpts;
     calls: unknown[][];
-    sfu: object;
+    sfu: { link: string };
   }>,
 }));
 
@@ -422,7 +422,7 @@ describe("createLiveTransport", () => {
     await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
     sendE2ee.mockClear();
     const first = at(made.sfus, 0);
-    (first.sfu as { link: string }).link = "failed";
+    first.sfu.link = "failed";
     first.opts.onStateChange?.();
     await vi.advanceTimersByTimeAsync(16_000);
     expect(at(made.sfus, 1).opts.e2ee).toBe(first.opts.e2ee);

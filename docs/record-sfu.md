@@ -85,7 +85,8 @@ either way: 9 videos in, about 3.5 Mbps at 360p.
   a direct path does not apply; the browser connects to the SFU and stays on
   whatever path ICE picks.
 - **Reconnects.** A media connection that fails, or stays disconnected, is
-  replaced by a new one with a new SFU session (no ICE restart). If the host app restarts, the SFU sessions it
+  replaced by a new one with a new SFU session. There is no ICE restart. If the
+  host app restarts, the SFU sessions it
   created are gone, so every person republishes and resubscribes when the room
   reopens; local recording carries on throughout. If the SFU is unreachable,
   the room shows that live video and audio are unavailable and recording
@@ -547,17 +548,16 @@ lists again. With encryption on, the rebuilt connection keeps the room keys it h
 hello again at once, so a key change missed while the socket was silent is sealed for them again. A
 browser-to-browser room keeps its connections, and a person with encryption on says hello at once there too.
 
-A media server connection is also replaced when the socket is fine but the connection fails, or
-has not come back 8 s after it dropped (the mesh's stall wait, `PairWatch`). A rebuild whose
+A media server connection is also replaced when the socket is fine but the connection fails or
+drops and has not come back 8 s later. That is the mesh's stall wait (`PairWatch`). A rebuild whose
 requests fail, or that doesn't connect, is tried again after 16 s, then every 30 s. Each wait has
 up to 8 s more added at random, so a room whose connections dropped together doesn't rebuild all
 at once (stage 1 results below). A refusal that would only repeat (`live_media_refused`,
 `live_media_off`) doesn't cause another rebuild. The server needs nothing new: a new `peer` on the
 same socket already takes over the person's media server session.
 
-The record
-socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as it
-hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
+The record socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as
+it hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
 either way.
 
 ## Caps
