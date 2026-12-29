@@ -12,12 +12,12 @@ from typing import Any, Literal
 
 from podcast_mcp.models import workspace_artifacts_dir
 from podcast_mcp.services.app import FanoutHub
-from podcast_mcp.services.session_sync.log import StoreCachePin, pin_cached_stores
 from podcast_mcp.services.session_sync.presence_delta import (
     PRESENCE_DELTA,
     PRESENCE_RESYNC,
     presence_resync_event,
 )
+from podcast_mcp.services.session_sync.store_cache import StoreCachePin, pin_cached_stores
 
 
 def _clear_presence_key(project_key: str) -> None:

@@ -69,7 +69,7 @@ from podcast_mcp.services.session_sync import (
     pin_cached_stores,
     sync_db_path,
 )
-from podcast_mcp.services.session_sync import log as session_log
+from podcast_mcp.services.session_sync import store_cache as session_log
 from podcast_mcp.util.workspace_admission import capture_workspace, exclusive_relocation
 
 _BARRIER_WAIT_SEC = 10.0
