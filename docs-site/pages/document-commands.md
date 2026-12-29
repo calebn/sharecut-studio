@@ -189,7 +189,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 156 command types._
+_Generated 157 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`
