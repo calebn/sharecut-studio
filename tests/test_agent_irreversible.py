@@ -46,6 +46,7 @@ from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.irreversible import IRREVERSIBLE, Effect
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.review_shares import list_shares
 from podcast_mcp.services.document import AlignAcceptService
 from podcast_mcp.services.document_sync import COMMANDS, DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
@@ -353,6 +354,20 @@ async def test_an_assistant_may_repeat_the_extra_args_the_host_staged(project: P
     reply = await _call(project, "pipeline_set_config_tool", config=config)
 
     assert not reply.is_error, reply.content
+
+
+@pytest.mark.asyncio
+async def test_at_off_a_delivery_on_a_lan_host_waits_and_mints_nothing(project: Path) -> None:
+    _review(project, "off")
+    before = load_project(project).review.model_dump(mode="json")
+
+    reply = await _call(project, "deliver_review_share_tool", lan_host="192.168.1.20")
+
+    assert "pending_host_approval" in reply.content[0].text, reply.content
+    (item,) = _pending(project)
+    assert item.command_proposal.command_type == "OpenNetworkViewer"
+    assert load_project(project).review.model_dump(mode="json") == before
+    assert not list_shares(load_project(project))
 
 
 @pytest.mark.refine_gate
