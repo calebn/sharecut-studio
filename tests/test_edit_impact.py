@@ -83,18 +83,27 @@ def test_mute_has_no_pad_and_no_net_shortening():
     assert impact.net_sec == 0.0
 
 
-def test_exact_range_and_track_scope_open_no_pad():
+def test_a_cut_that_leaves_a_gap_saves_no_time():
     exact = _impact(
         _record(
             replace_gap_sec=0.4,
             exact_range={"track_ids": ["host"], "intervals": [{"start": 1.0, "end": 3.0}]},
         )
     )
-    assert exact.pad_sec == 0.0
-    assert exact.net_sec == pytest.approx(2.0)
     track = _impact(_record(replace_gap_sec=0.4, scope="track"))
-    assert track.pad_sec == 0.0
-    assert track.net_sec == pytest.approx(2.0)
+    punch = _impact(_record(operation="punch_delete", scope="track"))
+    clips = _impact(_record(operation="delete_clips"))
+    for impact in (exact, track, punch, clips):
+        assert impact.kind is ImpactKind.CUT
+        assert impact.pad_sec == 0.0
+        assert impact.net_sec == impact.net_track_sec("host") == 0.0
+        assert impact.shown_sec == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(("line", "saved"), [(1.5, 0.5), (2.0, 0.0), (2.5, 0.0)])
+def test_an_accepted_line_saves_what_it_is_shorter_by(line, saved):
+    impact = _impact(_record(operation="ripple_delete", replace={"inserted_s": line}))
+    assert impact.net_sec == impact.net_track_sec("host") == pytest.approx(saved)
 
 
 def _padded(record_id: str, start: float, end: float, track: str = "host") -> AppliedEditRecord:

@@ -1085,11 +1085,9 @@ def test_impact_keeps_counting_applied_decisions_left_in_edit_decisions(tmp_path
 
 @pytest.mark.parametrize(
     ("action", "expected_total", "expected_by_track"),
-    [("cut", 3.0, {"host": 3.0, "guest": 3.0}), ("mute", 0.0, {})],
+    [("cut", 0.0, {"host": 0.0, "guest": 0.0}), ("mute", 0.0, {})],
 )
-def test_impact_uses_exact_range_intervals_once_across_tracks(
-    tmp_path, action, expected_total, expected_by_track
-):
+def test_impact_of_a_range_edit_saves_no_time(tmp_path, action, expected_total, expected_by_track):
     proj = _approve_two_track_project(tmp_path)
     intervals = [RangeInterval(start=1.0, end=2.0), RangeInterval(start=10.0, end=12.0)]
     selection = build_range_target(proj, intervals, ["host", "guest"])
@@ -1117,7 +1115,7 @@ def test_impact_uses_exact_range_intervals_once_across_tracks(
     }
 
 
-def test_impact_counts_timeline_ripple_once_and_punch_on_its_track_only(tmp_path):
+def test_impact_counts_timeline_ripple_once_and_no_time_for_a_punch(tmp_path):
     proj = _approve_two_track_project(tmp_path)
     ripple_cut(proj, 2.0, 5.0, use_inaudible_opt=False)
     assert _impact(proj) == {
@@ -1134,18 +1132,18 @@ def test_impact_counts_timeline_ripple_once_and_punch_on_its_track_only(tmp_path
         defaults=load_defaults(),
     )
     assert _impact(proj) == {
-        "total": 4.0,
-        "by_track": {"host": 3.0, "guest": 4.0},
+        "total": 3.0,
+        "by_track": {"host": 3.0, "guest": 3.0},
         "applied": 2,
         "pending": 0,
     }
 
 
 @pytest.mark.parametrize(
-    ("ripple", "expected_by_track"),
-    [(True, {"host": 10.0, "guest": 10.0}), (False, {"host": 10.0})],
+    ("ripple", "expected_total", "expected_by_track"),
+    [(True, 10.0, {"host": 10.0, "guest": 10.0}), (False, 0.0, {"host": 0.0})],
 )
-def test_impact_counts_deleted_clips(tmp_path, ripple, expected_by_track):
+def test_impact_counts_deleted_clips(tmp_path, ripple, expected_total, expected_by_track):
     proj = _approve_two_track_project(tmp_path)
     split_clips_at(proj, 10.0, ["host"], defaults=load_defaults())
     split_clips_at(proj, 20.0, ["host"], defaults=load_defaults())
@@ -1157,7 +1155,7 @@ def test_impact_counts_deleted_clips(tmp_path, ripple, expected_by_track):
     else:
         _write_punch_delete_clips(proj, [middle.id], defaults=load_defaults())
     assert _impact(proj) == {
-        "total": 10.0,
+        "total": expected_total,
         "by_track": expected_by_track,
         "applied": 1,
         "pending": 0,

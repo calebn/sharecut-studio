@@ -245,7 +245,7 @@ def _frozen_edit_impact_report(view: Mapping[str, Any]) -> _FrozenEditImpactRepo
                     ", ".join(impact.spans_by_track),
                     min(s for s, _ in spans),
                     max(e for _, e in spans),
-                    impact.net_sec if impact.kind is ImpactKind.CUT else impact.span_sec,
+                    impact.shown_sec,
                     record.reason,
                     applied=True,
                     review_required=False,
