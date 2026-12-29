@@ -150,7 +150,6 @@ def _signed(
 
 
 def _forward_compatible() -> list[Vector]:
-    """Leases a newer service may sign. Each stays valid."""
     writable = workspace("b", access="read_write", plan="creator", ceiling="hybrid")
     pro = {"access": "read_write", "plan": "pro"}
 

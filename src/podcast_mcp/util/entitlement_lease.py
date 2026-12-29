@@ -4,8 +4,8 @@ A lease is a compact JWS (RFC 7515) signed with ES256. Its header is UTF-8 JSON 
 ``alg``, ``typ`` and ``kid``; the caller supplies the public keys it pins, by ``kid``, as 65-byte
 uncompressed P-256 points. So that an older build keeps working as the service grows, unknown
 claims and workspace members are ignored, and a workspace whose ``access`` or ``ceiling`` this
-build does not know reads as no access. A lease is a label that tells an offline host what to show. It is never a
-credential: hosted services ask the account service on every request.
+build does not know reads as no access. A lease is a label that tells an offline host what to show.
+It is never a credential: hosted services ask the account service on every request.
 
 ``cryptography`` is not available on iOS, so it is imported only when a lease is verified, and
 a host without it gets ``LeaseState.NO_VERIFIER``.
@@ -30,7 +30,6 @@ MAX_LIFETIME_SECONDS = 30 * 86_400
 MAX_GRACE_SECONDS = 14 * 86_400
 """Longest ``grace_until - exp``."""
 _EPOCH_SECONDS_LIMIT = 10**10
-"""Year 2286. A time at or past it is not in seconds."""
 _ACCESS = frozenset({"read_write", "read_only", "none"})
 _CEILINGS = frozenset({"hybrid", "vault"})
 _HEADER_KEYS = frozenset({"alg", "typ", "kid"})
@@ -54,7 +53,6 @@ class _Claim(BaseModel):
 
 
 WorkspaceId = Annotated[str, Field(pattern=r"^ws_[a-z2-7]{26}$")]
-# Not a closed set: a new plan or reason must not invalidate the lease on an older build.
 Label = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 
 
@@ -78,8 +76,7 @@ class NoAccessWorkspace(_Claim):
     why: Label
 
 
-def _readable(workspace: object) -> object:
-    """Read a workspace with an ``access`` or ``ceiling`` newer than this build as no access."""
+def _unknown_as_no_access(workspace: object) -> object:
     if not isinstance(workspace, dict):
         return workspace
     access, ceiling = workspace.get("access"), workspace.get("ceiling")
@@ -95,7 +92,7 @@ def _readable(workspace: object) -> object:
 WorkspaceClaim = Annotated[
     ReadWriteWorkspace | ReadOnlyWorkspace | NoAccessWorkspace,
     Field(discriminator="access"),
-    BeforeValidator(_readable),
+    BeforeValidator(_unknown_as_no_access),
 ]
 
 

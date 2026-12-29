@@ -148,12 +148,12 @@ def test_non_canonical_signature_spelling_is_invalid() -> None:
     )
 
 
-@pytest.mark.parametrize("signer", ["first", "second"])
-def test_either_pinned_key_verifies_its_own_lease(signer: str) -> None:
-    kid, seed = {
-        "first": (gen.PINNED_KID, gen.PINNED_SEED),
-        "second": (gen.OTHER_KID, gen.OTHER_SEED),
-    }[signer]
+@pytest.mark.parametrize(
+    ("kid", "seed"),
+    [(gen.PINNED_KID, gen.PINNED_SEED), (gen.OTHER_KID, gen.OTHER_SEED)],
+    ids=["first", "second"],
+)
+def test_either_pinned_key_verifies_its_own_lease(kid: str, seed: str) -> None:
     keys = KEYS | {gen.OTHER_KID: gen.public_point(gen.OTHER_SEED)}
     protected, payload = gen.encode_json(gen.header(kid=kid)), gen.encode_json(gen.claims())
     token = f"{protected}.{payload}.{gen.sign(f'{protected}.{payload}', seed)}"
