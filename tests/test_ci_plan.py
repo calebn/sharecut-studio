@@ -613,6 +613,18 @@ def test_risky_areas_name_what_needs_the_whole_suite_locally(
     assert cp.risky_areas(changed) == areas
 
 
+@pytest.mark.parametrize(
+    ("changed", "scope"),
+    [
+        (["docs/setup.md"], "docs"),
+        (["gui/web/src/App.tsx"], "web"),
+        (["gui/web/src/App.tsx", "docs/setup.md"], "web-docs"),
+    ],
+)
+def test_the_local_command_runs_the_subset_ci_runs(changed: list[str], scope: str) -> None:
+    assert cp.pr_tests(changed) == cp.subset_tests(scope)
+
+
 def test_every_smoke_spec_exists() -> None:
     for name in cp.SMOKE_SPECS:
         assert (ROOT / "gui" / "web" / "e2e" / name).is_file(), name

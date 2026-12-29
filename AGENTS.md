@@ -31,7 +31,7 @@ Follow **SOLID** and **DRY**, and add or update tests **in the same change** as 
 Before coding, state the outcome, acceptance proof, affected areas and non-goals, and hold to them through review and PR delivery
 ([contributing § Bound the outcome](docs/contributing.md#bound-the-outcome-before-coding)).
 
-- Run focused tests for changed behavior. CI runs a time-budgeted selection on a PR, without the coverage floor; the full suite runs at the nightly promotion ([docs/testing.md](docs/testing.md)).
+- Run focused tests for changed behavior. CI runs a selection of related tests on a PR, without the coverage floor; the full suite runs at the nightly promotion ([docs/testing.md](docs/testing.md)).
 - For any Python change, run `make lint-py`, `make format-py-check` and `make typecheck`.
 - Before adding or changing user-facing copy or controls on any surface (CLI help and user docs included), read
   [UI philosophy](docs/ui-philosophy.md) and [communication philosophy](docs/communication-philosophy.md). UI philosophy is binding and wins.
