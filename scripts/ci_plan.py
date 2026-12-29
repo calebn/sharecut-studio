@@ -746,8 +746,9 @@ def plan(
 
     Pull requests run the fast checks, the pytest files their diff reaches within a
     time budget and a browser smoke set (plus the compat reachability sweep for UI
-    paths); only a release PR runs the full suite, and the promotion run keeps the rest. Pushes to develop run the fast checks. Every
-    other event (nightly, manual dispatch) runs everything.
+    paths); only a release PR runs the full suite, and the promotion run keeps the
+    rest. Pushes to develop run the fast checks. Every other event (nightly, manual
+    dispatch) runs everything.
     """
     if event == PUSH:
         return CiPlan(gui=True, pytest="quick", e2e=())
@@ -969,8 +970,8 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     (naming a changed path, its dotted module or a script that imports a changed script,
     reading a changed docs or gui/web path, or walking the src tree) share
     `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change cannot crowd out a
-    narrow one. The promotion run keeps the full suite, so a missed or unaffordable link
-    costs a night, not a release.
+    narrow one. The promotion run keeps the full suite, so it still runs a test that was
+    missed or did not fit, before the release.
     """
     edited = {
         path
