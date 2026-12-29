@@ -4802,10 +4802,6 @@ button.sys-picker-option:focus-visible {
   min-inline-size: 0;
 }
 
-.sys-prepare .sys-start-pair {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-}
-
 .sys-prepare-sources,
 .sys-prepare-ready,
 .sys-prepare-aside,
@@ -8832,12 +8828,6 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
 .sys-inspector-dock > .sys-actions-reason {
   flex: 0 0 26%;
   overflow-wrap: anywhere;
-}
-
-@container sys-inspector (inline-size <= 16rem) {
-  .sys-inspector-slot:has(> .sys-inspector-note) {
-    flex-direction: column;
-  }
 }
 
 @container sys-inspector (inline-size <= 13rem) {
