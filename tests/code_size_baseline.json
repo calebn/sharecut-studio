@@ -64,7 +64,6 @@
     "timeline/hitRouting.ts": 1182
   },
   "python_functions": {
-    "edits/align_acoustic.py::acoustic_clip_offset": 127,
     "edits/cut_effects.py::complete_effect_receipts": 138,
     "edits/cut_effects.py::completed_audio_effects": 156,
     "edits/cut_placement.py::original_pause_support": 161,
@@ -105,7 +104,6 @@
     "cli/review.py::review_share_cmd": 14,
     "edits/acoustic_gap.py::_scan_window": 12,
     "edits/acoustic_gap.py::find_voiced_gap_runs": 11,
-    "edits/align_acoustic.py::acoustic_clip_offset": 11,
     "edits/audition_context.py::build_audition_context": 11,
     "edits/audition_visuals.py::_enrich_visuals": 12,
     "edits/breath_detect.py::_find_breath_in_window": 11,
