@@ -140,6 +140,100 @@ def _wav_peak_abs(path: Path) -> float | None:
 
 
 class _PlayStems(_PlayCache):
+    def _resolve_premix_transport(self, *, rerender: bool) -> TransportPath:
+        # Transport streaming must not rebuild on every GET; use rerender=True
+        # (CLI --rerender / ?rerender=1) when a rebuild is intentional.
+        busy = False
+        if rerender:
+            path, busy = self._ensure_premix(rerender=True)
+        else:
+            path = premix_path(self.project)
+            if not path.is_file():
+                raise CodedFileNotFoundError(
+                    "premix.wav not found; run render-preview or pipeline first",
+                    code="no_mix",
+                )
+        return TransportPath(
+            path=path.resolve(),
+            source="premix",
+            tier="premix",
+            render_busy=busy,
+        )
+
+    def _resolve_review_transport(self, normalized: str, track_id: str | None) -> TransportPath:
+        from podcast_mcp.services.collaboration import version_audio_path
+
+        if normalized.startswith("review:"):
+            version_id = normalized.split(":", 1)[1].strip()
+        else:
+            version_id = (track_id or "").strip() or (self.project.review.active_version_id or "")
+        if not version_id:
+            raise CodedValueError(
+                "review version id required (kind=review:<id>, track_id=, "
+                "or set review.active_version_id)",
+                code="review_version_required",
+            )
+        path = version_audio_path(self.project, version_id)
+        return TransportPath(
+            path=path,
+            source=f"review:{version_id}",
+            tier="review",
+        )
+
+    def _resolve_stem_transport(
+        self, track_id: str | None, *, rerender: bool, build_stem: bool
+    ) -> TransportPath:
+        if not track_id:
+            raise CodedValueError(
+                "track_id required for stem/processed transport",
+                code="transport_track_required",
+            )
+        if self.project.track_by_id(track_id) is None:
+            raise CodedKeyError(f"unknown track {track_id!r}", code="track_not_found")
+        busy = False
+        if rerender or build_stem:
+            try:
+                path = self.ensure_stem(track_id, lock_timeout=_PLAY_RENDER_LOCK_TIMEOUT_SEC)
+            # RenderBusyError, or the commit-lock timeout from ensure_stem's invalidation
+            # clear, which runs after its publish: then the stem on disk is the fresh one.
+            except Timeout as exc:
+                path = stem_path(self.project, track_id)
+                if not path.is_file():
+                    raise
+                busy = isinstance(exc, RenderBusyError)
+                log.info("render or project busy; streaming the existing %s stem", track_id)
+        else:
+            path = stem_path(self.project, track_id)
+            if not path.is_file():
+                raise CodedFileNotFoundError(
+                    f"processed stem missing for {track_id!r}; "
+                    "run assemble_timeline or pass build_stem=True",
+                    code="file_not_found",
+                )
+        return TransportPath(
+            path=path.resolve(),
+            source=f"processed:{track_id}",
+            tier="stem",
+            stem_is_fresh=stem_is_fresh(self.project, track_id, defaults=self._defaults),
+            render_busy=busy,
+        )
+
+    def _resolve_raw_transport(self, track_id: str | None, source_id: str | None) -> TransportPath:
+        if not track_id:
+            raise CodedValueError(
+                "track_id required for raw/track transport", code="transport_track_required"
+            )
+        path = recording_audio_path(self.project, track_id, source_id)
+        if not path.is_file():
+            raise CodedFileNotFoundError(
+                f"raw media for track {track_id} not found", code="file_not_found"
+            )
+        return TransportPath(
+            path=path.resolve(),
+            source=f"source:{source_id}" if source_id is not None else f"track:{track_id}",
+            tier="raw",
+        )
+
     @_with_workspace
     def resolve_transport_path(
         self,
@@ -167,99 +261,13 @@ class _PlayStems(_PlayCache):
                 code="transport_source_id_unsupported",
             )
         if normalized == "premix":
-            # Transport streaming must not rebuild on every GET; use rerender=True
-            # (CLI --rerender / ?rerender=1) when a rebuild is intentional.
-            busy = False
-            if rerender:
-                path, busy = self._ensure_premix(rerender=True)
-            else:
-                path = premix_path(self.project)
-                if not path.is_file():
-                    raise CodedFileNotFoundError(
-                        "premix.wav not found; run render-preview or pipeline first",
-                        code="no_mix",
-                    )
-            return TransportPath(
-                path=path.resolve(),
-                source="premix",
-                tier="premix",
-                render_busy=busy,
-            )
-
+            return self._resolve_premix_transport(rerender=rerender)
         if normalized == "review" or normalized.startswith("review:"):
-            from podcast_mcp.services.collaboration import version_audio_path
-
-            if normalized.startswith("review:"):
-                version_id = normalized.split(":", 1)[1].strip()
-            else:
-                version_id = (track_id or "").strip() or (
-                    self.project.review.active_version_id or ""
-                )
-            if not version_id:
-                raise CodedValueError(
-                    "review version id required (kind=review:<id>, track_id=, "
-                    "or set review.active_version_id)",
-                    code="review_version_required",
-                )
-            path = version_audio_path(self.project, version_id)
-            return TransportPath(
-                path=path,
-                source=f"review:{version_id}",
-                tier="review",
-            )
-
+            return self._resolve_review_transport(normalized, track_id)
         if normalized in ("stem", "processed", "fx"):
-            if not track_id:
-                raise CodedValueError(
-                    "track_id required for stem/processed transport",
-                    code="transport_track_required",
-                )
-            if self.project.track_by_id(track_id) is None:
-                raise CodedKeyError(f"unknown track {track_id!r}", code="track_not_found")
-            busy = False
-            if rerender or build_stem:
-                try:
-                    path = self.ensure_stem(track_id, lock_timeout=_PLAY_RENDER_LOCK_TIMEOUT_SEC)
-                # RenderBusyError, or the commit-lock timeout from ensure_stem's invalidation
-                # clear, which runs after its publish: then the stem on disk is the fresh one.
-                except Timeout as exc:
-                    path = stem_path(self.project, track_id)
-                    if not path.is_file():
-                        raise
-                    busy = isinstance(exc, RenderBusyError)
-                    log.info("render or project busy; streaming the existing %s stem", track_id)
-            else:
-                path = stem_path(self.project, track_id)
-                if not path.is_file():
-                    raise CodedFileNotFoundError(
-                        f"processed stem missing for {track_id!r}; "
-                        "run assemble_timeline or pass build_stem=True",
-                        code="file_not_found",
-                    )
-            return TransportPath(
-                path=path.resolve(),
-                source=f"processed:{track_id}",
-                tier="stem",
-                stem_is_fresh=stem_is_fresh(self.project, track_id, defaults=self._defaults),
-                render_busy=busy,
-            )
-
+            return self._resolve_stem_transport(track_id, rerender=rerender, build_stem=build_stem)
         if normalized in ("raw", "track"):
-            if not track_id:
-                raise CodedValueError(
-                    "track_id required for raw/track transport", code="transport_track_required"
-                )
-            path = recording_audio_path(self.project, track_id, source_id)
-            if not path.is_file():
-                raise CodedFileNotFoundError(
-                    f"raw media for track {track_id} not found", code="file_not_found"
-                )
-            return TransportPath(
-                path=path.resolve(),
-                source=f"source:{source_id}" if source_id is not None else f"track:{track_id}",
-                tier="raw",
-            )
-
+            return self._resolve_raw_transport(track_id, source_id)
         raise CodedValueError(
             f"unknown transport kind {kind!r}; "
             "use premix, review[:id], stem/processed, or raw/track",
