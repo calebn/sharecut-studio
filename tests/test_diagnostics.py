@@ -1727,3 +1727,55 @@ def test_ledger_reuses_pending_and_ambiguous_key_in_tombstone_window_30_to_37_da
     )
     assert decision.needs_probe is True
     assert decision.receipt is None
+
+
+def test_run_doctor_checks_handles_ffmpeg_pair_error_and_timebase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import MagicMock
+
+    from podcast_mcp.models import EpisodeProject
+    from podcast_mcp.services.support.doctor import run_doctor_checks
+    from podcast_mcp.util.binaries import FFmpegPairResolutionError
+
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
+    (tmp_path / "cache").mkdir()
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.doctor.FFmpegEngine",
+        MagicMock(side_effect=FFmpegPairResolutionError("no matching pair")),
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.engines.timebase_qc.timebase_qc_report",
+        MagicMock(
+            return_value={
+                "tracks": {
+                    "host": {
+                        "max_drift_sec": 0.25,
+                        "unmapped_words": 2,
+                        "zero_length_words": 1,
+                        "inverted_words": 3,
+                    }
+                },
+                "issues": ["clip gap exceeds tolerance"],
+            }
+        ),
+    )
+
+    ep = EpisodeProject.create("ep-tb", str(tmp_path / "ws"))
+    report = run_doctor_checks(ep)
+
+    ffmpeg_fail = [c for c in report.checks if c.message == "ffmpeg: no matching pair"]
+    tb_ok = [c for c in report.checks if c.message.startswith("timebase host:")]
+    tb_warn = [c for c in report.checks if c.message == "timebase: clip gap exceeds tolerance"]
+    assert len(ffmpeg_fail) == 1
+    assert ffmpeg_fail[0].status == "fail"
+    assert ffmpeg_fail[0].err is True
+    assert len(tb_ok) == 1
+    assert tb_ok[0].status == "ok"
+    assert (
+        tb_ok[0].message
+        == "timebase host: max_drift=0.2s, unmapped_words=2, zero_length_words=1, inverted_words=3"
+    )
+    assert len(tb_warn) == 1
+    assert tb_warn[0].status == "warn"
+    assert tb_warn[0].err is True

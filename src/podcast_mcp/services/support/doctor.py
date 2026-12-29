@@ -88,17 +88,7 @@ class DoctorReport:
         }
 
 
-def run_doctor_checks(
-    project: EpisodeProject | Path | None = None,
-    *,
-    deep: bool = False,
-) -> DoctorReport:
-    """Run the same health checks as `podcast doctor` (no I/O besides reads).
-
-    ``deep`` also hashes every segment's audio; without it the segment check only looks at
-    file presence and size, so the default CLI check and support bundle stay cheap.
-    """
-    report = DoctorReport()
+def _ffmpeg_and_encoder_checks() -> list[DoctorCheck]:
     try:
         engine = FFmpegEngine()
     except FFmpegPairResolutionError as exc:
@@ -106,39 +96,42 @@ def run_doctor_checks(
     else:
         ok, msg = engine.check_available()
     if ok:
-        report.checks.append(DoctorCheck("ok", f"ffmpeg ({engine.source}): {msg}"))
-        report.checks.append(
-            DoctorCheck("ok", f"video encoder: {probe_video_encoder_tier(engine).summary()}")
+        return [
+            DoctorCheck("ok", f"ffmpeg ({engine.source}): {msg}"),
+            DoctorCheck("ok", f"video encoder: {probe_video_encoder_tier(engine).summary()}"),
+        ]
+    return [
+        DoctorCheck(
+            "fail",
+            f"ffmpeg: {msg}",
+            err=True,
+            extra="  Fix: install a matching FFmpeg 9.0.2 or later 9.x pair; see docs/setup.md",
         )
-    else:
-        report.checks.append(
-            DoctorCheck(
-                "fail",
-                f"ffmpeg: {msg}",
-                err=True,
-                extra="  Fix: install a matching FFmpeg 9.0.2 or later 9.x pair; see docs/setup.md",
-            )
-        )
+    ]
 
+
+def _environment_checks() -> list[DoctorCheck]:
+    checks = _ffmpeg_and_encoder_checks()
     c = cache_dir()
     if os.access(c, os.W_OK):
-        report.checks.append(DoctorCheck("ok", f"cache writable: {c}"))
+        checks.append(DoctorCheck("ok", f"cache writable: {c}"))
     else:
-        report.checks.append(DoctorCheck("fail", f"cache not writable: {c}", err=True))
+        checks.append(DoctorCheck("fail", f"cache not writable: {c}", err=True))
 
     try:
         import podcast_mcp
 
-        report.checks.append(DoctorCheck("ok", f"podcast_mcp {podcast_mcp.__version__}"))
+        checks.append(DoctorCheck("ok", f"podcast_mcp {podcast_mcp.__version__}"))
     except ImportError as exc:
-        report.checks.append(DoctorCheck("fail", f"import: {exc}", err=True))
+        checks.append(DoctorCheck("fail", f"import: {exc}", err=True))
 
     try:
-        import faster_whisper  # noqa: F401
+        import faster_whisper
 
-        report.checks.append(DoctorCheck("ok", "faster-whisper installed"))
+        _ = faster_whisper
+        checks.append(DoctorCheck("ok", "faster-whisper installed"))
     except ImportError:
-        report.checks.append(
+        checks.append(
             DoctorCheck(
                 "warn",
                 "faster-whisper not importable (needed for transcribe)",
@@ -146,28 +139,32 @@ def run_doctor_checks(
             )
         )
 
-    report.checks.append(
+    checks.append(
         DoctorCheck("ok", f"hardware: {hardware_profile().summary(accelerator_preference())}")
     )
+    return checks
 
+
+def _whisper_and_vad_checks() -> list[DoctorCheck]:
+    checks: list[DoctorCheck] = []
     env_model = settings.raw("PODCAST_WHISPER_MODEL")
     if env_model and env_model.strip():
         try:
             validate_whisper_model(env_model)
         except ValueError as exc:
-            report.checks.append(DoctorCheck("warn", str(exc), err=True))
+            checks.append(DoctorCheck("warn", str(exc), err=True))
 
     preferred = resolve_whisper_model()
-    report.checks.append(DoctorCheck("ok", describe_placement(preferred)))
+    checks.append(DoctorCheck("ok", describe_placement(preferred)))
     whisper_problem = whisper_model_problem(preferred, memoize=True)
     if whisper_problem is None:
-        report.checks.append(DoctorCheck("ok", f"whisper model {preferred} cached"))
+        checks.append(DoctorCheck("ok", f"whisper model {preferred} cached"))
     elif isinstance(whisper_problem, WhisperPinMismatchError):
-        report.checks.append(
+        checks.append(
             DoctorCheck("fail", f"whisper model {preferred}: {whisper_problem}", err=True)
         )
     else:
-        report.checks.append(
+        checks.append(
             DoctorCheck(
                 "warn",
                 f"whisper model {preferred} not cached "
@@ -179,7 +176,7 @@ def run_doctor_checks(
 
     from podcast_mcp.engines.vad_silero import is_available as silero_available
 
-    report.checks.append(
+    checks.append(
         DoctorCheck("ok", "silero-vad: available (bundled with faster-whisper)")
         if silero_available()
         else DoctorCheck(
@@ -188,32 +185,50 @@ def run_doctor_checks(
             err=True,
         )
     )
+    return checks
 
+
+def _timebase_checks(project: EpisodeProject | Path | None) -> list[DoctorCheck]:
+    ep = _load_project(project)
+    if ep is None:
+        return []
+    from podcast_mcp.engines.timebase_qc import timebase_qc_report
+
+    checks: list[DoctorCheck] = []
+    tb = timebase_qc_report(ep)
+    for tid, info in tb["tracks"].items():
+        drift = float(info["max_drift_sec"])
+        extra = ""
+        if info.get("unmapped_words"):
+            extra = f", unmapped_words={info['unmapped_words']}"
+        if info.get("zero_length_words"):
+            extra += f", zero_length_words={info['zero_length_words']}"
+        if info.get("inverted_words"):
+            extra += f", inverted_words={info['inverted_words']}"
+        checks.append(DoctorCheck("ok", f"timebase {tid}: max_drift={drift:.1f}s{extra}"))
+    for issue in tb["issues"]:
+        checks.append(DoctorCheck("warn", f"timebase: {issue}", err=True))
+    return checks
+
+
+def run_doctor_checks(
+    project: EpisodeProject | Path | None = None,
+    *,
+    deep: bool = False,
+) -> DoctorReport:
+    """Run the same health checks as `podcast doctor` (no I/O besides reads).
+
+    ``deep`` also hashes every segment's audio; without it the segment check only looks at
+    file presence and size, so the default CLI check and support bundle stay cheap.
+    """
+    report = DoctorReport()
+    report.checks.extend(_environment_checks())
+    report.checks.extend(_whisper_and_vad_checks())
     report.checks.append(_debleed_kernel_check())
     report.checks.extend(_model_checks())
     report.checks.extend(_segment_library_checks(deep=deep))
     report.checks.extend(_kit_library_checks())
-
-    ep = _load_project(project)
-    if ep is not None:
-        from podcast_mcp.engines.timebase_qc import timebase_qc_report
-
-        tb = timebase_qc_report(ep)
-        for tid, info in tb["tracks"].items():
-            drift = float(info["max_drift_sec"])
-            extra = ""
-            if info.get("unmapped_words"):
-                extra = f", unmapped_words={info['unmapped_words']}"
-            if info.get("zero_length_words"):
-                extra += f", zero_length_words={info['zero_length_words']}"
-            if info.get("inverted_words"):
-                extra += f", inverted_words={info['inverted_words']}"
-            report.checks.append(
-                DoctorCheck("ok", f"timebase {tid}: max_drift={drift:.1f}s{extra}")
-            )
-        for issue in tb["issues"]:
-            report.checks.append(DoctorCheck("warn", f"timebase: {issue}", err=True))
-
+    report.checks.extend(_timebase_checks(project))
     return report
 
 
