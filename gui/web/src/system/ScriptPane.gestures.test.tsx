@@ -449,6 +449,15 @@ describe("ScriptPane touch", () => {
     ]);
   });
 
+  it("cancels the touchend of a lifted long press, so it cannot click a bar mounted under the finger", () => {
+    const { body } = setup();
+    fireEvent.pointerDown(word("small"), { ...FINGER, ...centre(12) });
+    advance(500);
+    fireEvent.pointerUp(body, { ...FINGER, ...centre(12) });
+    expect(fireEvent.touchEnd(stop(12))).toBe(false);
+    expect(fireEvent.touchEnd(body)).toBe(true);
+  });
+
   it("Esc puts the selection back while an end grip is dragged, and the rest of the drag does nothing", () => {
     layout();
     const { onSelect, container } = setup({ selection: words(12, 12) });
