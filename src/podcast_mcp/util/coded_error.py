@@ -75,6 +75,7 @@ _GUEST_MESSAGES = {
     "job_running": "Another job is already running for this episode. Wait for it to finish and try again.",
     "magic_link_invalid": "That sign-in link is invalid or has expired. Request a new one.",
     "media_tools_unavailable": "ShareCut can't process audio on this device yet.",
+    "missing_media": "A file of this episode is missing on the host's computer. Ask the host to check it.",
     "mix_out_of_date": "The mix is out of date. Ask the host to refresh it before playing this range.",
     "model_needed": "The host needs to download a model first; ask the host to open ShareCut Studio.",
     "move_busy_jobs": "This episode is busy with a run or export. Move it when that finishes.",

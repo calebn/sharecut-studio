@@ -7,11 +7,13 @@ import pytest
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.media_probe import (
+    audio_start_sec,
     has_several_audio_streams,
     probe_first_audio_duration_sec,
     probe_media,
 )
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
+from podcast_mcp.util.coded_error import CodedError
 
 
 @pytest.mark.parametrize("audio_duration", [None, 0, -1, float("nan"), float("inf")])
@@ -218,3 +220,19 @@ def test_has_several_audio_streams_probes_non_wave_media(
     assert has_several_audio_streams(multi) is True
     assert has_several_audio_streams(riff_avi) is False
     assert [p.name for p in probed] == ["multi.m4a", "clip.avi"]
+
+
+@pytest.mark.parametrize(
+    ("there", "code", "says"),
+    [(False, "missing_media", "is missing"), (True, "invalid_audio", "cannot probe")],
+)
+def test_a_missing_recording_is_not_called_unplayable(
+    tmp_path: Path, there: bool, code: str, says: str
+) -> None:
+    path = tmp_path / "guest.m4a"
+    if there:
+        path.write_bytes(b"not audio")
+    with pytest.raises(CodedError, match=says) as refused:
+        audio_start_sec(path)
+    assert refused.value.code == code
+    assert str(tmp_path) not in str(refused.value)
