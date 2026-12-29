@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
     onCantHear?: (id: string, reason: CantHearReason) => void;
   }[],
   hellos: vi.fn(),
+  link: "idle",
 }));
 
 /** `undefined`: the real `MESH_E2EE_ON`. */
@@ -66,6 +67,9 @@ vi.mock("./sfu", () => ({
   RecordSfu: class {
     constructor(opts: RecordSfuOpts) {
       fixture.sfus.push(opts);
+    }
+    get link() {
+      return fixture.link;
     }
     async start() {
       fixture.sfuCalls.push(["start"]);
@@ -217,6 +221,26 @@ it("opens the room through the media server when the room has one", () => {
   expect(result.current.remoteCount).toBe(1);
   unmount();
   expect(fixture.sfuCalls.at(-1)).toEqual(["dispose"]);
+});
+
+it("drops a rebuild's failure once the rebuilt connection works (#6557)", async () => {
+  vi.useFakeTimers();
+  const { result, unmount } = renderMonitor({
+    liveMedia: "sfu",
+    sendLive: () => true,
+  });
+  fixture.link = "failed";
+  act(() => at(fixture.sfus, 0).onStateChange?.());
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  act(() => at(fixture.sfus, 1).onError?.(new Error("no answer")));
+  expect(result.current.error).toBe("no answer");
+  await act(() => vi.advanceTimersByTimeAsync(24_000));
+  fixture.link = "connected";
+  act(() => at(fixture.sfus, 2).onStateChange?.());
+  expect(result.current.error).toBeNull();
+  unmount();
+  fixture.link = "idle";
+  vi.useRealTimers();
 });
 
 it("switches to browser to browser when the room says so", () => {

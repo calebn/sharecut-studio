@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { E2eeRefusedError } from "../e2ee/refused";
+import { emitRecordLive } from "./liveBus";
 import { type LiveOp, type LiveReply, LiveRequestError } from "./liveChannel";
+import { createLiveTransport } from "./liveTransport";
 import {
   CAMERA_TRACK,
   LAYER_FULL,
@@ -76,6 +78,12 @@ class FakePC {
   signalingState: RTCSignalingState = "stable";
   rollbacks = 0;
   ontrack: ((ev: unknown) => void) | null = null;
+  connectionState: RTCPeerConnectionState = "new";
+  onconnectionstatechange: (() => void) | null = null;
+  become(state: RTCPeerConnectionState) {
+    this.connectionState = state;
+    this.onconnectionstatechange?.();
+  }
   /** The codec the answer agrees for each kind of track sent. */
   agreed = { audio: "audio/opus", video: "video/VP8" };
   private nextMid = 0;
@@ -1087,5 +1095,182 @@ describe("RecordSfu", () => {
     expect(
       calls.filter(([, f]) => JSON.stringify(f).includes("p_cal")),
     ).toHaveLength(0);
+  });
+});
+
+describe("the room's media connection recovers (#6557)", () => {
+  /** The room: its peers, what was asked of it, and the code it refuses with. */
+  function room(published: Record<string, Record<string, number>> = {}) {
+    const peers: FakePC[] = [];
+    const asked: Array<Record<string, unknown>> = [];
+    const host = { refuse: null as string | null };
+    vi.stubGlobal(
+      "RTCPeerConnection",
+      class extends FakePC {
+        constructor(config: RTCConfiguration) {
+          super(config);
+          peers.push(this);
+        }
+      },
+    );
+    const onError = vi.fn();
+    const onRecovered = vi.fn();
+    const transport = createLiveTransport({
+      mode: "sfu",
+      localId: "p_me",
+      role: "guest",
+      localStream: micStream().stream,
+      send: vi.fn(),
+      sendLive: (payload) => {
+        asked.push(payload);
+        const reply = {
+          type: "Echo",
+          command_type: "Live",
+          op: payload.op,
+          request_id: payload.request_id,
+          ...(host.refuse
+            ? { error: { code: host.refuse, detail: "refused" } }
+            : payload.op === "publish"
+              ? { sdp_type: "answer", sdp: "srv-answer" }
+              : { published }),
+        };
+        queueMicrotask(() => emitRecordLive(reply as LiveReply));
+        return true;
+      },
+      onRemoteTrack: vi.fn(),
+      onRemoteGone: vi.fn(),
+      onRemoteVideo: vi.fn(),
+      onError,
+      onRecovered,
+    });
+    transport.start();
+    const pc = (i: number) => peers[i] as FakePC;
+    return { transport, peers, pc, asked, host, onError, onRecovered };
+  }
+
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  async function connected() {
+    const r = room();
+    await wait(0);
+    r.pc(0).become("connected");
+    return r;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("rebuilds a failed connection with a new peer id, publishing and listing again", async () => {
+    const r = await connected();
+    r.asked.length = 0;
+    r.pc(0).become("failed");
+    await wait(7_999);
+    expect(r.peers).toHaveLength(1);
+    await wait(1);
+    expect(r.peers).toHaveLength(2);
+    expect(r.pc(0).closed).toBe(true);
+    expect(r.asked.map((a) => a.op)).toEqual(["publish", "list"]);
+    r.pc(1).become("connected");
+    await wait(120_000);
+    expect(r.peers).toHaveLength(2);
+    expect(r.onRecovered).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    r.transport.dispose();
+  });
+
+  it("leaves a connection that is only disconnected for a moment", async () => {
+    const r = await connected();
+    r.pc(0).become("disconnected");
+    await wait(5_000);
+    r.pc(0).become("connected");
+    await wait(60_000);
+    expect(r.peers).toHaveLength(1);
+    r.pc(0).become("disconnected");
+    await wait(8_000);
+    expect(r.peers).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("spreads the room's rebuilds out at random", async () => {
+    vi.mocked(Math.random).mockReturnValue(0.999);
+    const r = await connected();
+    r.pc(0).become("failed");
+    await wait(15_900);
+    expect(r.peers).toHaveLength(1);
+    await wait(100);
+    expect(r.peers).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("rebuilds again, more slowly, while the rebuild's requests fail", async () => {
+    const r = await connected();
+    r.host.refuse = "live_media_unavailable";
+    r.pc(0).become("failed");
+    await wait(8_000);
+    expect(r.peers).toHaveLength(2);
+    await wait(15_999);
+    expect(r.peers).toHaveLength(2);
+    await wait(1);
+    expect(r.peers).toHaveLength(3);
+    await wait(30_000);
+    expect(r.peers).toHaveLength(4);
+    expect(r.onRecovered).not.toHaveBeenCalled();
+    r.host.refuse = null;
+    await wait(30_000);
+    r.pc(4).become("connected");
+    await wait(120_000);
+    expect(r.peers).toHaveLength(5);
+    expect(r.onRecovered).toHaveBeenCalledTimes(1);
+    r.transport.dispose();
+  });
+
+  it("rebuilds again when the new connection never connects", async () => {
+    const r = await connected();
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.pc(1).become("connecting");
+    await wait(16_000);
+    expect(r.peers).toHaveLength(3);
+    r.transport.dispose();
+  });
+
+  it("doesn't rebuild over a refusal that would only repeat", async () => {
+    const r = await connected();
+    r.host.refuse = "live_media_refused";
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.pc(1).become("connected");
+    await wait(120_000);
+    expect(r.peers).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("starts the wait over when the socket reconnect replaces the connection", async () => {
+    const r = await connected();
+    r.pc(0).become("disconnected");
+    r.transport.relink();
+    await wait(60_000);
+    expect(r.peers).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("leaves no connection or timer behind when the room closes mid-recovery", async () => {
+    const r = await connected();
+    r.host.refuse = "live_media_unavailable";
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.transport.dispose();
+    await wait(120_000);
+    expect(r.peers).toHaveLength(2);
+    expect(r.peers.every((p) => p.closed)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -3,11 +3,13 @@
  * (#6557): browser to browser (`RecordMesh`), or through the host's media
  * server (`RecordSfu`) when the host has one set up. The monitor drives both
  * the same way, so the audio graph, levels and camera tiles never know which.
+ * A media server connection that fails is replaced (`sfuTransport`).
  */
 
 import { alsoForVideo, directVideoKeys } from "../e2ee/directVideoKeys";
 import { LiveE2ee } from "../e2ee/liveE2ee";
 import { MESH_E2EE_ON } from "../e2ee/liveSetup";
+import { E2eeRefusedError } from "../e2ee/refused";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
 import type { RecordRole } from "../types";
 import { subscribeRecordLive } from "./liveBus";
@@ -32,6 +34,7 @@ import {
   RecordMesh,
 } from "./mesh";
 import type { LocalLiveVideo, RemoteVideoListener } from "./meshVideo";
+import { PairWatch, STALL_RETRY_BASE_MS } from "./pairRecovery";
 import { RecordSfu } from "./sfu";
 import { type SignalPayload, subscribeRecordSignal } from "./signalBus";
 
@@ -71,6 +74,8 @@ export type LiveTransportOpts = {
   onRemoteGone: (peerId: string) => void;
   onRemoteVideo: RemoteVideoListener;
   onError: (err: unknown) => void;
+  /** Media server only: a rebuilt connection is working. */
+  onRecovered?: () => void;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
@@ -178,6 +183,16 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
   };
 }
 
+/** A retry can't change these answers, so they never rebuild the connection. */
+const FINAL_LIVE_CODES = new Set(["live_media_off", "live_media_refused"]);
+
+/**
+ * The room through the media server. A connection that fails, or stays down as
+ * long as a mesh pair may (`PairWatch`), is replaced by a new one, as on a
+ * replaced room socket. Replacing it repeats, ever more slowly, until it
+ * connects with its requests answered. The random extra wait keeps a room
+ * whose connections dropped together from all asking the host at once.
+ */
 function sfuTransport(
   opts: LiveTransportOpts,
   sendLive: (payload: Record<string, unknown>) => boolean | undefined,
@@ -189,7 +204,11 @@ function sfuTransport(
   let peerIds: string[] | null = null;
   let iceServers = opts.iceServers;
   const sealed = liveCrypto(opts, true);
+  let recovering = false;
+  let disposed = false;
   const connect = () => {
+    // `started`: its first requests are all answered. `broken`: one failed.
+    const state = { started: false, broken: false };
     const channel = new LiveChannel({
       send: (payload) => {
         if (sendLive(payload) === false) {
@@ -207,9 +226,17 @@ function sfuTransport(
       onRemoteTrack: opts.onRemoteTrack,
       onRemoteGone: opts.onRemoteGone,
       onRemoteVideo: opts.onRemoteVideo,
+      onStateChange: () => review(),
       // A request that met a closed socket says nothing new: the room reopens
       // the media connection when it reconnects.
       onError: (err) => {
+        const final =
+          err instanceof E2eeRefusedError ||
+          (err instanceof LiveRequestError && FINAL_LIVE_CODES.has(err.code));
+        if (!final) {
+          state.broken = true;
+          review();
+        }
         if (
           !(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)
         ) {
@@ -217,12 +244,60 @@ function sfuTransport(
         }
       },
     });
-    return { channel, sfu };
+    return { channel, sfu, state };
   };
   let media = connect();
+  const watch = new PairWatch(
+    () => onStall(),
+    () => Math.random() * STALL_RETRY_BASE_MS,
+  );
+  const WATCHED = "media";
+  const down = () =>
+    media.sfu.link === "failed" || media.sfu.link === "disconnected";
+  const review = (): void => {
+    if (disposed) return;
+    const { link } = media.sfu;
+    const { started, broken } = media.state;
+    const working = link === "connected" || (recovering && link === "idle");
+    if (working && !(recovering && (!started || broken))) {
+      watch.forget(WATCHED);
+      if (recovering) opts.onRecovered?.();
+      recovering = false;
+    } else if (recovering || down()) {
+      watch.arm(WATCHED);
+    }
+  };
+  const begin = () => {
+    const { sfu, state } = media;
+    void sfu.start().then(() => {
+      state.started = true;
+      review();
+    });
+  };
   const close = () => {
     media.channel.dispose();
     media.sfu.dispose();
+  };
+  const replace = () => {
+    close();
+    media = connect();
+    media.sfu.setSendEnabled(sendEnabled);
+    media.sfu.setLocalVideo(localVideo);
+    media.sfu.setVideoWants(videoWants);
+    if (peerIds) media.sfu.syncPeers(peerIds);
+    begin();
+    sealed?.hello();
+  };
+  const onStall = () => {
+    const { started, broken } = media.state;
+    // Still asking the host, which may be slow: give it longer.
+    if (!started && !broken && !down()) {
+      watch.arm(WATCHED);
+      return;
+    }
+    recovering = true;
+    replace();
+    watch.arm(WATCHED);
   };
   let unsubscribe = (): void => undefined;
   return {
@@ -233,7 +308,7 @@ function sfuTransport(
           media.sfu.handleLiveTracks(msg);
         }
       });
-      void media.sfu.start();
+      begin();
     },
     setLocalStream: (stream) => {
       localStream = stream;
@@ -261,18 +336,16 @@ function sfuTransport(
       iceServers = servers ?? iceServers;
     },
     relink: () => {
-      close();
-      media = connect();
-      media.sfu.setSendEnabled(sendEnabled);
-      media.sfu.setLocalVideo(localVideo);
-      media.sfu.setVideoWants(videoWants);
-      if (peerIds) media.sfu.syncPeers(peerIds);
-      void media.sfu.start();
-      sealed?.hello();
+      // The wait belongs to the connection being replaced.
+      watch.forget(WATCHED);
+      replace();
+      review();
       return true;
     },
     getDiagnostics: () => undefined,
     dispose: () => {
+      disposed = true;
+      watch.forget(WATCHED);
       unsubscribe();
       sealed?.stopKeys();
       close();
