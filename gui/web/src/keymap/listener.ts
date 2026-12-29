@@ -49,6 +49,20 @@ function endsAfterCut(e: KeyboardEvent): void {
   setAfterCut(null);
 }
 
+/** F8 goes to the message on screen, and ? opens the shortcuts, from anywhere. */
+const KEPT_ON_A_CARD = new Set(["Escape", "F8", "?"]);
+
+/**
+ * Whether focus is on a card such as Speaker or Rename. The page behind it stays usable, so it
+ * isn't modal, but a key pressed on the card means the card and never the selected track.
+ */
+function inAnchoredCard(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(".ui-dialog-root--anchored") !== null
+  );
+}
+
 function handedOnEscape(e: KeyboardEvent): boolean {
   const handed = keymapHandoff();
   if (!handed?.length || isTypingTarget(e.target) || hasInlineConfirm()) {
@@ -142,6 +156,7 @@ export function useDawKeymapListener(): void {
       if (e.key === "Escape" && overlayOpen()) {
         if (!handedOnEscape(e) || !claimEscape(e)) return;
       }
+      if (!KEPT_ON_A_CARD.has(e.key) && inAnchoredCard(e.target)) return;
       const handedOn = keymapHandoff();
       if (handedOn?.length === 0) {
         return;
