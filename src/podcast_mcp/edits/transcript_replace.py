@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.transcript_correct import (
     build_phrase_replacement,
     correct_transcript_word,
@@ -168,6 +169,11 @@ def plan_transcript_replacement(
 
 
 def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplacementPlan) -> int:
+    with dropping_reworded_cuts(project):
+        return _replace_matches(project, plan)
+
+
+def _replace_matches(project: EpisodeProject, plan: TranscriptReplacementPlan) -> int:
     source = text_source_for_writer()
     grouped: dict[tuple[str, str | None], list[TranscriptReplacement]] = {}
     for match in plan.matches:

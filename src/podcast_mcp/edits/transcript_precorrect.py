@@ -20,6 +20,7 @@ from podcast_mcp.edits.glossary_plan import (
     learned_ids,
     plan_transcript,
 )
+from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
 from podcast_mcp.edits.transcript_reconcile import overlap_duplicate_report
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
@@ -442,13 +443,16 @@ def run_precorrect_transcript(
     ctx = context or load_transcript_context(project.workspace_path(), defaults=defaults)
     result = PrecorrectResult()
 
-    with resolve_progress_task(
-        "precorrect",
-        "Precorrecting transcript",
-        total=3,
-        prefer_parent=True,
-        progress=progress,
-    ) as task:
+    with (
+        dropping_reworded_cuts(project),
+        resolve_progress_task(
+            "precorrect",
+            "Precorrecting transcript",
+            total=3,
+            prefer_parent=True,
+            progress=progress,
+        ) as task,
+    ):
         glossary_report = run_glossary_pass(project, ctx, dry_run=dry_run, progress=None)
         task.advance(1, message="Glossary done")
 

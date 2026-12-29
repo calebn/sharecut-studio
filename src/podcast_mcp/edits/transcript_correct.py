@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
 
+from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.lane_words import lane_transcript
 from podcast_mcp.engines.off_record import heard_transcripts
@@ -39,7 +40,8 @@ def run_user_transcript_edit(
     """
     tr = lane_transcript(project, track_id, source_id)
     before = list(tr.words) if tr is not None else []
-    result = edit(project)
+    with dropping_reworded_cuts(project):
+        result = edit(project)
     after = lane_transcript(project, track_id, source_id)
     if after is not None and after.words != before:
         after.user_edited = True

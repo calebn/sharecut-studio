@@ -6,7 +6,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.glossary_plan import apply_glossary_plan
+from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
@@ -185,10 +187,15 @@ def apply_word_list(ws: ProjectWorkspace, p: dict[str, Any]) -> GlossaryApplyRes
             raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
         if not plan.count:
             return service.apply_result(plan, dry_run=False, applied=False)
+
+        def apply(live: EpisodeProject) -> None:
+            with dropping_reworded_cuts(live):
+                apply_glossary_plan(plan)
+
         ws.mutate(
             "before applying the word list",
             "after applying the word list",
-            lambda _project: apply_glossary_plan(plan),
+            apply,
             operation="apply_word_list",
             params={},
         )
