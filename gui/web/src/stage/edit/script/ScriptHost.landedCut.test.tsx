@@ -262,6 +262,7 @@ describe("words cut before the new transcript lands", () => {
     vi.mocked(loadHistoryPreview).mockResolvedValue({
       entry_id: "h0",
       already_here: false,
+      already_here_reason: null,
       project: state().project,
     } as never);
     vi.mocked(submitHistoryRestore).mockResolvedValue("h9" as HistoryEntryId);

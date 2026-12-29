@@ -4,13 +4,19 @@ when the show goes back to an older version (#6033, #6041)."""
 from __future__ import annotations
 
 import random
+import wave
 from collections.abc import Callable, Iterator
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
+from fastapi.testclient import TestClient
+from tests.hold_support import hold, host_reply
 from tests.pause_policy_public_helpers import RATE, write_wav
 from tests.pause_policy_public_helpers import room as room_sound
+from tests.test_atomic_media_import import _stage_http
 from tests.test_record_host_video import project_of, run_worker
 from tests.test_record_video_beside_audio import by_the_clock as by_the_clock
 from tests.test_record_video_beside_audio import land_audio, roll_back
@@ -19,10 +25,13 @@ from tests.test_record_video_missed_pause import room as room
 from tests.test_record_video_sync_sound import ack, voice
 from tests.video_guest_fixtures import VideoRoom
 
+from podcast_mcp.edits.camera_places import places_to_keep
 from podcast_mcp.engines.camera_frame import CameraFrame
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_segment_leads import LeadFile, rows_beside
-from podcast_mcp.engines.video_sync import CameraSyncMeasurement
+from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.ingest.consolidate import AlignmentResult, ConsolidateResult, SpeakerAlignment
 from podcast_mcp.models import (
     Camera,
@@ -41,12 +50,18 @@ from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService, HistoryService
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.handlers.history import restore_history
-from podcast_mcp.services.media import IngestService, list_cameras, place_camera
+from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
+from podcast_mcp.services.media import IngestService, copy_sound, list_cameras, place_camera
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
+from podcast_mcp.services.media.ingest_sources import earlier_outputs
 from podcast_mcp.services.record.upload import cached_record_upload_store
 from podcast_mcp.services.session_sync import sync_db_path
+from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress.task import CancelledProgress
+from podcast_mcp.util.project_state import project_or_render_lock_held, render_cancel_scope
 from podcast_mcp.util.workspace_admission import project_ref
 
 Edit = Callable[[EpisodeProject], None]
@@ -171,6 +186,154 @@ def file_of(tmp_path: Path, seconds: float, seed: int = 1) -> str:
     return str(path)
 
 
+def sound_of(path: Path) -> FloatArray:
+    with wave.open(str(path)) as file:
+        return np.frombuffer(file.readframes(file.getnframes()), dtype="<i2") / 32767.0
+
+
+def convert(old: Path, new: Path, *how: str) -> None:
+    process.run([FFmpegEngine().ffmpeg, "-v", "error", "-i", str(old), *how, str(new)], check=True)
+
+
+def played(path: Path) -> list[tuple[float, float]]:
+    """At each second of the show, the second of the camera's file beside that of the sound."""
+    project = ProjectWorkspace.open(path).project
+    out = []
+    for clip in project.clips:
+        for at in range(1, int(clip.source_end - clip.source_start)):
+            frame = SessionTimeline(project).camera_frame_at("wide", clip.timeline_start + at)
+            if isinstance(frame, CameraFrame):
+                out.append((clip.source_start + at, round(frame.pts_sec, 3)))
+    return out
+
+
+def swap(path: Path, new: Path, how: str) -> list[str]:
+    """Replace the host's audio in one of the ways there are. The cameras to sync again."""
+    if how == "tool":
+        now = EpisodeService(ProjectWorkspace.open(path)).set_track_media("host", str(new))
+        return now.cameras_to_sync
+    if how in ("file in the folder", "approved"):
+        (path.parent / "raw" / new.name).write_bytes(new.read_bytes())
+        payload: dict[str, object] = {"track_id": "host", "rel_path": f"raw/{new.name}"}
+        if how == "approved":
+            waiting = hold(DocumentSyncService.open(path), "SetTrackMedia", **payload)
+            host_reply(DocumentSyncService.open(path), "ApproveEdits", ids=[waiting])
+            [camera] = list_cameras(ProjectWorkspace.open(path).project, path.parent)
+            return [] if camera.files[0].synced else ["wide"]
+        return list(submit_host_command_result(path, "SetTrackMedia", payload)["cameras_to_sync"])
+    client = TestClient(create_app(served_project=None))
+    batch = "aa11bb22cc330001"
+    staged = _stage_http(client, path, batch_id=batch, filename=new.name, data=new.read_bytes())
+    item = {"stage_id": staged["stage_id"], "track_id": "host", "replace_existing": True}
+    [track] = submit_host_command_result(
+        path, "ImportMediaBatch", {"batch_id": batch, "items": [item]}
+    )["tracks"]
+    return list(track["cameras_to_sync"])
+
+
+@pytest.mark.parametrize("how", ["tool", "file in the folder", "dropped", "approved"])
+@pytest.mark.parametrize("cut", [0.3, -0.6])
+def test_a_copy_that_begins_elsewhere_keeps_the_picture_with_the_sound(
+    show: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: float, how: str
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    measure, held = copy_sound.copy_distance, []
+
+    def off_the_lock(*args: Any) -> float | None:
+        held.append(project_or_render_lock_held(ProjectWorkspace.open(show).project))
+        return measure(*args)
+
+    monkeypatch.setattr(copy_sound, "copy_distance", off_the_lock)
+    sound = sound_of(show.parent / "raw" / "host.wav")
+    frames = round(abs(cut) * RATE)
+    copy = tmp_path / "outside" / "copy.wav"
+    write_wav(copy, sound[frames:] if cut > 0 else np.concatenate([np.zeros(frames), sound]))
+    assert (swap(show, copy, how), held) == ([], [False])
+    now = played(show)
+    assert len(now) >= 7
+    assert [pts for _, pts in now] == pytest.approx([at + cut + 3.0 for at, _ in now], abs=0.002)
+    assert project_invariant_violations(ProjectWorkspace.open(show).project) == []
+
+
+def test_a_copy_by_an_encoder_is_heard_as_one(show: Path, tmp_path: Path) -> None:
+    write_wav(show.parent / "raw" / "host.wav", 200 * room_sound(12.0, seed=1))
+    put(show, "wide", "wide_file", "sound", -3.0)
+    copy = tmp_path / "host.mp3"
+    convert(show.parent / "raw" / "host.wav", copy)
+    assert swap(show, copy, "tool") == []
+    assert [pts - at for at, pts in played(show)] == pytest.approx([3.0] * 8, abs=0.03)
+
+
+@pytest.mark.parametrize("how", ["tool", "file in the folder", "dropped"])
+def test_another_sound_of_the_same_length_is_no_copy(show: Path, tmp_path: Path, how: str) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    before = pictures(show)
+    assert swap(show, Path(file_of(tmp_path, 12.0, seed=99)), how) == ["wide"]
+    assert pictures(show) == [None] * 10
+    # The track still keeps its cut, as with any file of that length.
+    assert len(ProjectWorkspace.open(show).project.clips) == 2
+    step(show, "undo")
+    assert pictures(show) == before
+
+
+@pytest.mark.parametrize("stop", [CancelledProgress(), TimeoutError(), RuntimeError("damaged")])
+def test_a_comparison_that_ends_early_leaves_the_camera_to_be_synced(
+    show: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: Exception
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+
+    def ends(*_: Any) -> None:
+        raise stop
+
+    monkeypatch.setattr(copy_sound, "copy_distance", ends)
+    copy = Path(file_of(tmp_path, 12.0))
+    assert swap(show, copy, "tool") == ["wide"]
+    assert ProjectWorkspace.open(show).project.track_by_id("host").media.path != "raw/host.wav"
+
+
+def test_a_cancel_stops_the_comparison_and_not_the_new_audio(show: Path, tmp_path: Path) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    with render_cancel_scope(lambda: True):
+        assert swap(show, Path(file_of(tmp_path, 12.0)), "tool") == ["wide"]
+
+
+def test_a_recording_that_is_gone_leaves_the_camera_to_be_synced(
+    show: Path, tmp_path: Path
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    (show.parent / "raw" / "host.wav").unlink()
+    assert swap(show, Path(file_of(tmp_path, 12.0)), "tool") == ["wide"]
+
+
+@pytest.mark.parametrize("cameras", [False, True])
+def test_audio_that_no_camera_follows_is_not_read_for_it(
+    show: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cameras: bool
+) -> None:
+    if not cameras:
+        edit(show, lambda project: setattr(project.timeline, "cameras", []))
+
+    def reads(*_: Any) -> None:
+        raise AssertionError("read")
+
+    monkeypatch.setattr(copy_sound, "compute_quick_fp", reads)
+    monkeypatch.setattr(copy_sound, "copy_distance", reads)
+    assert swap(show, Path(file_of(tmp_path, 12.0)), "file in the folder") == []
+
+
+def test_the_automatic_cut_goes_with_a_copy_that_begins_elsewhere(
+    show: Path, tmp_path: Path
+) -> None:
+    edit(show, lambda project: setattr(project.timeline.program.director, "enabled", True))
+    put(show, "wide", "wide_file", "sound", 1.0)
+    [shot] = ProjectWorkspace.open(show).project.timeline.program.shots
+    assert shot.start == pytest.approx(1.0, abs=0.05)
+    copy = tmp_path / "outside" / "copy.wav"
+    write_wav(copy, sound_of(show.parent / "raw" / "host.wav")[round(0.8 * RATE) :])
+    assert swap(show, copy, "tool") == []
+    [shot] = ProjectWorkspace.open(show).project.timeline.program.shots
+    assert shot.start == pytest.approx(0.2, abs=0.05)
+
+
 @pytest.mark.parametrize("way", WAYS)
 def test_a_cleaned_copy_leaves_the_camera_where_it_is(show: Path, tmp_path: Path, way: str) -> None:
     put(show, "wide", "wide_file", way, -3.0)
@@ -245,9 +408,14 @@ def test_an_older_version_keeps_the_place_that_a_camera_got_since(show: Path, wa
     go_back(show, then)
     assert pictures(show) == before
     here = HistoryService(ProjectWorkspace.open(show)).preview(entry_id=then, snapshot_id=None)
-    assert here.already_here
-    with pytest.raises(CodedValueError, match="already matches"):
+    reason = (
+        "Nothing else changed since this point, and wide keeps its newer place. "
+        "If that's off, sync it again or set its offset in Video, Cameras."
+    )
+    assert (here.already_here, here.already_here_reason) == (True, reason)
+    with pytest.raises(CodedValueError) as refused:
         go_back(show, then)
+    assert (str(refused.value), refused.value.code) == (reason, "history_already_here")
     step(show, "undo")
     assert pictures(show) == cut
     step(show, "redo")
@@ -442,6 +610,111 @@ def test_a_place_waits_for_a_recording_that_was_taken_back(
     assert project_invariant_violations(project_of(room)) == []
 
 
+def plays_another_file(room: VideoRoom) -> None:
+    """Let the person's track play a backup, long after the take."""
+    [track_id] = {
+        c.follows_track_id for c in project_of(room).timeline.cameras if c.id.startswith("cam_rec")
+    }
+
+    def add(project: EpisodeProject) -> None:
+        if project.source_by_id("backup") is None:
+            path = "raw/backup.wav"
+            project.sources.append(SourceRecording(id="backup", path=path, duration_sec=16.0))
+        project.timeline.clips.append(
+            Clip(
+                id="backup",
+                track_id=track_id,
+                source_id="backup",
+                source_start=0.0,
+                source_end=16.0,
+                timeline_start=1000.0,
+            )
+        )
+
+    edit(room.ws.path, add)
+
+
+@pytest.mark.usefixtures("by_the_clock")
+def test_an_offset_typed_against_another_file_leaves_the_held_place(
+    room: VideoRoom, tmp_path: Path
+) -> None:
+    two_cameras(room, tmp_path, "sound")
+    before = seen_by_second(room, {0: 0.0})
+    roll_back(room, 0)
+    plays_another_file(room)
+    path = room.ws.path
+    for camera in project_of(room).timeline.cameras:
+        for begins in (-8.0, -8.5):
+            put(path, camera.id, camera.media[0].id, "hand", begins)
+    lands_again(room, 0)
+    assert_same_picture(seen_by_second(room, {0: 0.0}), before, 2, 16)
+    rows = [row for c in project_of(room).timeline.cameras for row in c.media[0].sync]
+    assert {(row.lead_source_id, row.offset_sec) for row in rows if row.method == "manual"} == {
+        ("backup", 8.5)
+    }
+    assert len({row.id for row in rows}) == len(rows) == 4
+
+
+def test_a_place_of_its_own_never_takes_the_id_of_a_held_one() -> None:
+    held = CameraSync(
+        id="c_sync+1", lead_source_id="a0", offset_sec=1.0, method="manual", confidence=0.0
+    )
+    media = CameraMedia(id="c", source_id="c", left_sync=[held])
+    assert media.new_row_id("c_sync") == "c_sync_1"
+    # Nor does one made from another place, for a file that lands while that one is held.
+    placed = held.model_copy(update={"id": "c_sync", "lead_source_id": "a1"})
+    media.sync = [placed]
+    files = [LeadFile(f"a{n}", 60.0 * n, 60.0) for n in range(3)]
+    rows = rows_beside(media, (0.0, 90.0), None, files, {"a1", "a2"})
+    assert [(row.lead_source_id, row.id) for row in rows] == [("a1", "c_sync"), ("a2", "c_sync+2")]
+
+
+def test_a_kept_place_stays_apart_from_one_that_had_its_id(show: Path) -> None:
+    """An older version has the camera beside a recording that left, whose id was given anew."""
+    guest = CameraSync(
+        id="wide_file_sync",
+        lead_source_id="guest_src",
+        offset_sec=1.0,
+        method="manual",
+        confidence=0,
+    )
+    host = guest.model_copy(update={"lead_source_id": "host_src", "offset_sec": 3.0})
+    now = ProjectWorkspace.open(show).project
+    then = now.model_copy(deep=True)
+    then.sources.append(SourceRecording(id="guest_src", path="raw/guest.wav", duration_sec=12.0))
+    then.timeline.cameras[0].media[0].sync = [guest]
+    now.timeline.cameras[0].media[0].sync = [host]
+    kept = places_to_keep(then, now.timeline.cameras, now.sources)["wide_file"]
+    assert kept.sync == [guest, host.model_copy(update={"id": "wide_file_sync_1"})]
+
+
+@pytest.mark.usefixtures("by_the_clock")
+def test_an_older_version_takes_no_place_by_a_recording_that_begins_elsewhere(
+    room: VideoRoom, tmp_path: Path
+) -> None:
+    record_cameras(room, tmp_path, [(0, 16, 0)])
+    run_take(room, [], 16)
+    land(room, [(0, 16, 0)])
+    path, [own] = room.ws.path, project_of(room).timeline.cameras
+    add_camera(path, "wide", own.follows_track_id, 40.0)
+    then = head(path)
+    roll_back(room, 0)
+    project = project_of(room)
+    store = cached_record_upload_store(sync_db_path(project), workspace_ref=project_ref(project))
+    store.delete_segment(
+        session_id=room.sid, take_index=0, participant_id="p_host", segment_index=0
+    )
+    ack(room, voice(2, 16), 2, segment=0)
+    land_audio(room)
+    put(path, "wide", "wide_file", "sound", -7.0)
+    seen = seen_by_second(room, {0: 2.0})
+    assert seen["wide", 5.0] == 10.0
+    go_back(path, then)
+    now = seen_by_second(room, {0: 0.0})
+    assert not any(camera == "wide" for camera, _ in now) and now[own.id, 5.0] == 5.0
+    assert media_of(path, "wide").sync == []
+
+
 @pytest.mark.usefixtures("by_the_clock")
 def test_an_imported_camera_goes_on_over_the_files_that_replace_its_recording(
     room: VideoRoom, tmp_path: Path
@@ -496,8 +769,12 @@ def test_a_cleaned_copy_of_a_recorded_track_leaves_its_cameras_where_they_are(
 
     before = seen()
     assert len(before) == 16
+    source = project_of(room).source_by_id(project_of(room).clips[0].source_id)
+    assert source is not None
+    quieter = tmp_path / "quieter.wav"
+    convert(path.parent / source.path, quieter, "-af", "volume=0.5")
     now = EpisodeService(ProjectWorkspace.open(path)).set_track_media(
-        camera.follows_track_id, file_of(tmp_path, 16.0)
+        camera.follows_track_id, str(quieter)
     )
     assert (seen(), now.cameras_to_sync) == (before, [])
     now = EpisodeService(ProjectWorkspace.open(path)).set_track_media(
@@ -577,12 +854,23 @@ def walk(room: VideoRoom, tmp_path: Path, rng: random.Random, moves: int) -> Non
         assert project_invariant_violations(project_of(room)) == []
 
     for _ in range(moves):
-        move = rng.choice(("roll back", "replace", "go back", "edit"))
+        move = rng.choice(("roll back", "replace", "go back", "edit", "another file"))
         if move == "roll back":
             segment = rng.choice(sorted(landed(room)))
             roll_back(room, segment)
             check()
             lands_again(room, segment)
+        elif move == "another file":
+            away = sorted(landed(room))
+            for segment in away:
+                roll_back(room, segment)
+            plays_another_file(room)
+            for camera in project_of(room).timeline.cameras:
+                for typed in (-8.0, -8.5):
+                    put(path, camera.id, camera.media[0].id, "hand", typed)
+            for segment in away:
+                lands_again(room, segment)
+            edit(path, lambda p: setattr(p.timeline, "clips", [*filter(from_a_room, p.clips)]))
         elif move == "replace":
             begin = begins[old := rng.choice(sorted(landed(room)))]
             source = next(s for s in project_of(room).sources if s.id.endswith(f"-p_host-{old}"))
@@ -612,6 +900,10 @@ def walk(room: VideoRoom, tmp_path: Path, rng: random.Random, moves: int) -> Non
         assert project_of(room).timeline.cameras == cameras
 
 
+def from_a_room(clip: Clip) -> bool:
+    return clip.source_id != "backup"
+
+
 def landed(room: VideoRoom) -> set[int]:
     playing = {clip.source_id for clip in project_of(room).clips if clip.source_id}
     return {int(s.rsplit("-", 1)[1]) for s in playing if s.startswith(f"rec-{room.sid}")}
@@ -631,6 +923,29 @@ def consolidate(path: Path, name: str, *, trimmed: bool = False) -> list[str]:
         session_trimmed=trimmed,
     )
     return IngestService(ProjectWorkspace.open(path)).apply_consolidated_tracks(result).warnings
+
+
+def test_tracks_made_anew_are_compared_by_their_sound(show: Path) -> None:
+    raw = show.parent / "raw"
+    assert consolidate(show, "host.wav") == []
+    put(show, "wide", "wide_file", "sound", -3.0)
+    sound = sound_of(raw / "host.wav")
+    write_wav(raw / "host_2.wav", np.concatenate([np.zeros(2 * RATE), sound[: -2 * RATE]]))
+    assert consolidate(show, "host_2.wav") == []
+    now = played(show)
+    assert len(now) >= 8 and [pts for _, pts in now] == pytest.approx([a + 1.0 for a, _ in now])
+    write_wav(raw / "host_3.wav", room_sound(12.0, seed=77))
+    told = ["wide is not in sync any more. Sync it in Video, Cameras."]
+    assert consolidate(show, "host_3.wav") == told
+    assert media_of(show, "wide").sync == []
+
+
+def test_a_file_that_a_camera_follows_is_not_written_over(show: Path) -> None:
+    """The new one is compared with it, also where someone changed what is extracted."""
+    consolidate(show, "host.wav")
+    assert earlier_outputs(ProjectWorkspace.open(show).project) == {"raw/host.wav"}
+    put(show, "wide", "wide_file", "sound", -3.0)
+    assert earlier_outputs(ProjectWorkspace.open(show).project) == set()
 
 
 def test_tracks_made_anew_leave_a_camera_with_the_recording_it_followed(show: Path) -> None:
