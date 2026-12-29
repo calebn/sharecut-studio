@@ -416,6 +416,41 @@ def test_invalid_middle_file_leaves_zero_raw_zero_tracks_zero_history_and_retry_
     assert not staged_batch_dir(ws_root, retry_batch).exists()
 
 
+def test_a_new_track_is_named_after_a_file_whose_letters_its_id_cannot_hold(tmp_path: Path):
+    project_path = _empty_project(tmp_path, "ep_names")
+    wav = _make_wav(tmp_path / "a.wav", freq=440, duration_sec=1.0).read_bytes()
+    client = TestClient(create_app())
+    items = []
+    for name, track_id in (
+        ("سارة", "track"),
+        ("音频", "track_2"),
+        ("音频", "track_3"),
+        ("Sarah", "sarah"),
+    ):
+        staged = _stage_http(
+            client, project_path, batch_id="beefcafe_0002", filename=f"{name}.wav", data=wav
+        )
+        items.append({"stage_id": staged["stage_id"], "track_id": track_id, "label": name})
+    res = client.post(
+        f"/api/document/command?path={project_path}",
+        json={
+            "type": "ImportMediaBatch",
+            "client_id": "tab-host",
+            "role": "viewer",
+            "client_seq": 1,
+            "payload": {"batch_id": "beefcafe_0002", "items": items},
+        },
+    )
+    assert res.status_code == 200, res.text
+    tracks = ProjectWorkspace.open(project_path).project.tracks
+    assert [(t.speaker, t.media.path) for t in tracks] == [
+        ("سارة", "raw/سارة.wav"),
+        ("音频", "raw/音频.wav"),
+        ("音频 2", "raw/音频_2.wav"),
+        ("sarah", "raw/Sarah.wav"),
+    ]
+
+
 def test_cancel_and_path_traversal_guards_host_and_guest_editor(
     minimal_project: Path, sample_wav: Path
 ):
