@@ -338,10 +338,14 @@ def review_required(project: Any) -> bool:
     return ProjectWorkspace.open(project, adopt=False).project.meta.agent_review == "required"
 
 
+def _gives(argv: list[str], option: str) -> bool:
+    return any(arg.partition("=")[0] == option for arg in argv)
+
+
 def _writes_a_path(op: str, argv: list[str]) -> bool:
     if any(use.writes for use in PATHS.get(op, {}).values()):
         return True
-    return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
+    return op == "video.captions" and _gives(argv, "--file")
 
 
 #: These keep the files an assistant would replace themselves, which an older Studio does not.
@@ -358,6 +362,8 @@ def may_lose(op: str, argv: list[str]) -> bool:
         or op == "pipeline.run"
         or op in _KEEPS_FILES
         or _writes_a_path(op, argv)
+        # An older Studio opens the network listener at review off.
+        or (op == "review.deliver" and _gives(argv, "--lan-host"))
     )
 
 
