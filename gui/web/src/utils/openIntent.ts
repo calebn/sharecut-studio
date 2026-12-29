@@ -1,8 +1,8 @@
 /**
  * What Home asked of the project it is about to open: the stage a card named,
  * and whether to start processing the audio Home just imported. Edit's empty
- * Script also writes `autoRun` when it hands the episode to Prepare. `leftOut` has the
- * videos that Home could not import as audio, to say so where they go. One-shot and
+ * Script also writes `autoRun` when it hands the episode to Prepare. `notes` has the
+ * videos that Home could not import as audio, to say where they go, and which files were cut off. One-shot and
  * per tab (`sessionStorage`), keyed by project path: the studio takes each part
  * once after the project loads, so a reload or a later open never replays it.
  * Not project state (see `docs/persistence.md`).
@@ -12,24 +12,28 @@ import { getTab, removeTab, setTab } from "./tabStorage";
 
 const PREFIX = "sharecut.openIntent:";
 
-export type LeftOutVideos = {
+export type ImportNotes = {
   names: string[];
   /** This computer takes cameras, so they have a place to go. */
   cameras: boolean;
+  /** What to say of files that were cut off. */
+  cutOff?: string;
 };
 
 export type OpenIntent = {
   stage?: StageId;
   autoRun?: boolean;
   autoRoom?: boolean;
-  leftOut?: LeftOutVideos;
+  notes?: ImportNotes;
 };
 
-function leftOutOf(value: unknown): LeftOutVideos | undefined {
+function notesOf(value: unknown): ImportNotes | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { names, cameras } = value as Record<string, unknown>;
-  if (!Array.isArray(names) || names.length === 0) return undefined;
-  return { names: names.map(String), cameras: cameras === true };
+  const { names, cameras, cutOff } = value as Record<string, unknown>;
+  if (!Array.isArray(names)) return undefined;
+  const notes = { names: names.map(String), cameras: cameras === true };
+  if (typeof cutOff === "string") return { ...notes, cutOff };
+  return names.length > 0 ? notes : undefined;
 }
 
 function read(projectPath: string): OpenIntent {
@@ -37,7 +41,7 @@ function read(projectPath: string): OpenIntent {
     const raw = getTab(PREFIX + projectPath);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== "object") return {};
-    const { stage, autoRun, autoRoom, leftOut } = parsed as Record<
+    const { stage, autoRun, autoRoom, notes } = parsed as Record<
       string,
       unknown
     >;
@@ -45,7 +49,7 @@ function read(projectPath: string): OpenIntent {
       stage: STAGE_IDS.find((id) => id === stage),
       autoRun: autoRun === true ? true : undefined,
       autoRoom: autoRoom === true ? true : undefined,
-      leftOut: leftOutOf(leftOut),
+      notes: notesOf(notes),
     };
   } catch {
     return {};
@@ -57,7 +61,7 @@ function write(projectPath: string, intent: OpenIntent): void {
     intent.stage === undefined &&
     !intent.autoRun &&
     !intent.autoRoom &&
-    !intent.leftOut;
+    !intent.notes;
   if (empty) removeTab(PREFIX + projectPath);
   else setTab(PREFIX + projectPath, JSON.stringify(intent));
 }
@@ -95,12 +99,12 @@ export function takeAutoRoom(projectPath: string): boolean {
   return true;
 }
 
-/** The videos that Home left out of the import it opened this project with, once. */
-export function takeLeftOutVideos(projectPath: string): LeftOutVideos | null {
+/** What to say of the import that Home opened this project with, once. */
+export function takeImportNotes(projectPath: string): ImportNotes | null {
   const intent = read(projectPath);
-  if (!intent.leftOut) return null;
-  write(projectPath, { ...intent, leftOut: undefined });
-  return intent.leftOut;
+  if (!intent.notes) return null;
+  write(projectPath, { ...intent, notes: undefined });
+  return intent.notes;
 }
 
 /** The stage Home named, left in place: the Loading cover draws that stage's layout. */

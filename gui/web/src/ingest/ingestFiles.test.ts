@@ -5,6 +5,7 @@ import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
 import { answerQuestions } from "../test/ask";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import { ApiError } from "../utils/apiError";
 import { ingestFiles, ingestIntoNewProject } from "./ingestFiles";
 
 vi.mock("../api", async (importOriginal) => {
@@ -246,6 +247,51 @@ describe("ingestFiles", () => {
     expect(s.feedbackToast).toMatchObject({ undo: "e-new-1" });
     expect(s.selection).toEqual({ kind: "track", trackId: "good" });
     expect(s.ingestBusy).toBe(false);
+  });
+
+  it("says when a file looks cut off, here and for Home", async () => {
+    uploadMock.mockImplementation(async (_path, file, opts) => ({
+      ...stagedResponse(file, opts),
+      duration_sec: 125,
+      cut_off:
+        file.name === "whole.wav" ? null : { sec: 1440, whole_sec: 3600 },
+    }));
+    refreshMock.mockResolvedValue(minimalProject());
+    const half = new File(["RIFF"], "half.wav");
+    const line =
+      "half.wav looks cut off: it has 24:00 of 60:00. If you have a whole copy, import that instead.";
+
+    await ingestFiles([half], { kind: "new" });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      `Added half — ${line}`,
+    );
+
+    const whole = new File(["RIFF"], "whole.wav");
+    expect(await ingestIntoNewProject("/p", [whole, half])).toEqual({
+      added: 2,
+      cutOff: line,
+    });
+    expect(await ingestIntoNewProject("/p", [whole])).toEqual({ added: 1 });
+  });
+
+  it("takes its files off the host again when the import is refused, not when the answer is lost", async () => {
+    uploadMock.mockImplementation(async (_path, file, opts) =>
+      stagedResponse(file, opts),
+    );
+    refreshMock.mockResolvedValue(minimalProject());
+    const file = new File(["RIFF"], "a.wav");
+    const cancelled = async (error: Error) => {
+      cancelBatchMock.mockClear();
+      batchCommitMock.mockRejectedValue(error);
+      await ingestFiles([file], { kind: "new" });
+      const here = cancelBatchMock.mock.calls.length;
+      await ingestIntoNewProject("/p", [file]);
+      return [here, cancelBatchMock.mock.calls.length - here];
+    };
+    expect(await cancelled(new ApiError("full", "x", 507))).toEqual([1, 1]);
+    expect(await cancelled(new ApiError("no", "x", 409))).toEqual([1, 1]);
+    expect(await cancelled(new ApiError("late", null, 504))).toEqual([0, 0]);
+    expect(await cancelled(new TypeError("Failed to fetch"))).toEqual([0, 0]);
   });
 
   it("preserves unique track selection when importing duplicate filenames on host new-file picker", async () => {

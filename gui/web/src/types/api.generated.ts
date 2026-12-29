@@ -466,6 +466,12 @@ export interface Credit {
   href?: string | null;
 }
 
+/** How much a half-copied recording has, and how long it says it is. */
+export interface CutOff {
+  sec: number;
+  whole_sec: number;
+}
+
 /** Unreadable kit row in ``GET /api/kits``. */
 export interface DamagedKitRowResponse {
   id: string;
@@ -4505,6 +4511,7 @@ export interface UploadChunkStaged {
   filename: string;
   bytes: number;
   duration_sec: number;
+  cut_off: CutOff | null;
   sample_rate: number | null;
   channels: number | null;
 }

@@ -16,7 +16,9 @@ import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO, cast
+from typing import BinaryIO, NamedTuple, cast
+
+from typing_extensions import TypedDict
 
 PCM_SAMPLE_WIDTH_BYTES = 2
 WAV_HEADER_BYTES = 44
@@ -139,12 +141,33 @@ def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
         reader.close()
 
 
+_BYTE_RATE_OFFSET = 8  # nAvgBytesPerSec
 _BLOCK_ALIGN_OFFSET = 12  # nBlockAlign within the ``fmt `` body
 # PCM, IEEE float, A-law, mu-law, EXTENSIBLE: nBlockAlign is one frame of samples.
 _SAMPLE_FORMAT_TAGS = {struct.pack("<H", tag) for tag in (1, 3, 6, 7, _FORMAT_EXTENSIBLE)}
 
 
+# A recorder that streams writes no length, or about the largest there is, and says nothing by it.
+_LARGEST_SIZE, _NEAR = 1 << 31, 4096
+
 _ZERO_SKIP_CHUNK = 1 << 20  # 1 MiB (divisible by 8 to keep 8-byte RIFF alignment)
+
+
+class _WavAudio(NamedTuple):
+    """The ``data`` chunk of a WAV: the bytes the file holds and says it has, and those of one
+    frame and of one second."""
+
+    held: int
+    said: int
+    frame: int
+    rate: int = 0
+
+
+class CutOff(TypedDict):
+    """How much a half-copied recording has, and how long it says it is."""
+
+    sec: float
+    whole_sec: float
 
 
 def cut_off_audio(path: Path) -> bool:
@@ -152,16 +175,31 @@ def cut_off_audio(path: Path) -> bool:
     RIFF/RF64 WAVE whose chunks run out before ``data``, or whose ``data`` chunk holds less than
     one frame. ffmpeg finds no audio in any of these (a wrong chunk size before ``data`` reads
     the same as a cut), so callers treat the file as silent rather than decode it."""
+    audio = _wav_audio(path)
+    return audio is not None and audio.held < audio.frame
+
+
+def cut_off_wav(path: Path) -> CutOff | None:
+    """What a WAV with over a second missing has: ffmpeg gives some of them their whole length."""
+    audio = _wav_audio(path)
+    if audio is None or not audio.rate or -audio.said % _LARGEST_SIZE <= _NEAR:
+        return None
+    sec, whole_sec = audio.held / audio.rate, audio.said / audio.rate
+    return CutOff(sec=sec, whole_sec=whole_sec) if whole_sec - sec > 1.0 else None
+
+
+def _wav_audio(path: Path) -> _WavAudio | None:
+    """None for a file that is no WAV, or can't be read. All zero when its chunks run out."""
     try:
         with path.open("rb") as fh:
             end = fh.seek(0, 2)
             fh.seek(0)
             head = fh.read(12)
             if len(head) < 12:
-                return True
+                return _WavAudio(0, 0, 1)
             if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
-                return False
-            frame = 1
+                return None
+            frame, rate = 1, 0
             while len(chunk := fh.read(8)) == 8:
                 if chunk == b"\x00\x00\x00\x00\x00\x00\x00\x00":
                     # An uninitialized zero run reads as 8-byte size=0 chunks; skip aligned 1 MiB
@@ -175,15 +213,17 @@ def cut_off_audio(path: Path) -> bool:
                     continue
                 name, size = struct.unpack("<4sI", chunk)
                 if name == b"data":
-                    return end - fh.tell() < frame
+                    return _WavAudio(end - fh.tell(), size, frame, rate)
                 body = fh.read(min(size, _BLOCK_ALIGN_OFFSET + 2)) if name == b"fmt " else b""
+                if len(body) == _BLOCK_ALIGN_OFFSET + 2:
+                    rate = struct.unpack_from("<I", body, _BYTE_RATE_OFFSET)[0]
                 # Sample formats only: an ADPCM block is many frames, and ffmpeg decodes part of one.
                 if len(body) == _BLOCK_ALIGN_OFFSET + 2 and body[:2] in _SAMPLE_FORMAT_TAGS:
                     frame = max(1, struct.unpack_from("<H", body, _BLOCK_ALIGN_OFFSET)[0])
                 fh.seek(size + (size & 1) - len(body), 1)
-            return True
+            return _WavAudio(0, 0, 1)
     except OSError:
-        return False
+        return None
 
 
 def rendered_wav_is_complete(path: Path) -> bool:

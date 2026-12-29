@@ -48,7 +48,7 @@ import {
 } from "../../utils/homeScreenHint";
 import {
   takeAutoRun,
-  takeLeftOutVideos,
+  takeImportNotes,
   takeOpenStage,
 } from "../../utils/openIntent";
 import {
@@ -1047,7 +1047,7 @@ describe("HomeScreen", () => {
       const user = userEvent.setup();
       pickFiles.mockResolvedValue([new File(["x"], "Rosa.wav")]);
       create.mockResolvedValue({ project_path: EP, name: "Rosa" });
-      ingestInto.mockResolvedValue({ added: 1 });
+      ingestInto.mockResolvedValue({ added: 1, cutOff: "It is short." });
       loadCfg.mockResolvedValue(freshConfig());
       enqueueSetup.mockRejectedValue(new Error("queue unavailable"));
       render(<HomeScreen />);
@@ -1055,7 +1055,7 @@ describe("HomeScreen", () => {
         await screen.findByRole("button", { name: /^Import audio/ }),
       );
       expect(
-        await screen.findByText(/Audio was added to "Rosa"/),
+        await screen.findByText(/Audio was added to "Rosa".* It is short\.$/),
       ).toBeVisible();
       expect(assign).not.toHaveBeenCalled();
       expect(takeAutoRun(EP)).toBe(false);
@@ -3155,7 +3155,7 @@ describe("HomeScreen", () => {
         document.body.dispatchEvent(drop);
       });
       await waitFor(() =>
-        expect(takeLeftOutVideos(EP)).toEqual({
+        expect(takeImportNotes(EP)).toEqual({
           names: ["Ava.mp4"],
           cameras: true,
         }),

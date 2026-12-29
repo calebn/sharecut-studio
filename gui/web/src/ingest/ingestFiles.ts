@@ -1,4 +1,4 @@
-import { errorMessage } from "../utils/apiError";
+import { ApiError, errorMessage } from "../utils/apiError";
 /**
  * Single ingest path for drop / picker / Import command.
  * Stage all files off-lock, then commit ONE atomic ImportMediaBatch command.
@@ -14,7 +14,7 @@ import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
 import { newCommandId } from "../utils/documentClient";
-import type { LeftOutVideos } from "../utils/openIntent";
+import type { ImportNotes } from "../utils/openIntent";
 import { formatIngestDuration } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
 import { openStudioFor } from "../video/programShotActions";
@@ -24,6 +24,7 @@ import {
   type MediaBatchProgress,
   newMediaBatchId,
   replyImportBatchResult,
+  type StagedUploadEntry,
   stageFilesForBatch,
 } from "./mediaBatch";
 
@@ -115,6 +116,12 @@ async function cancelBatchBestEffort(
   } catch {}
 }
 
+/** The host answered no, so nothing uses its files. After a lost connection it may still. */
+const wasRefused = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.status !== null &&
+  (error.status < 500 || error.status === 507);
+
 export type NewProjectIngest = {
   /** Files that became tracks (all of them when committed, 0 on cancel/failure). */
   added: number;
@@ -122,6 +129,8 @@ export type NewProjectIngest = {
   cancelled?: boolean;
   /** What stopped the import; nothing was added. */
   failed?: unknown;
+  /** What to say of files that were cut off. */
+  cutOff?: string;
 };
 
 export type NewProjectIngestOptions = {
@@ -164,10 +173,12 @@ export async function ingestIntoNewProject(
       { batch_id: batchId, items },
       { commandId },
     );
-    return { added: files.length };
+    return { added: files.length, cutOff: cutOffLine(staged) || undefined };
   } catch (err: unknown) {
-    if (!committing) {
+    if (!committing || wasRefused(err)) {
       await cancelBatchBestEffort(projectPath, batchId);
+    }
+    if (!committing) {
       if (options?.signal?.aborted || isAbortError(err)) {
         return { added: 0, cancelled: true };
       }
@@ -225,13 +236,27 @@ function refusalLine(
 const openCameras = () =>
   openStudioFor({ tab: "cameras", shotId: null, cameraId: null });
 
-/** Home imported the audio of a drop. Says where its videos go, now that the show is open. */
-export function sayVideosLeftOut({ names, cameras }: LeftOutVideos): void {
+/** Which files were cut off, and by how much. Empty when none was. */
+function cutOffLine(staged: readonly StagedUploadEntry[]): string {
+  const cut = staged.filter((one) => one.cutOff);
+  const first = cut[0];
+  if (!first?.cutOff) return "";
+  const { sec, wholeSec } = first.cutOff;
+  const of = `${formatIngestDuration(sec)} of ${formatIngestDuration(wholeSec)}`;
+  return toastCopy("ingest.cutOff", cut.length, first.file.name, of);
+}
+
+/** Home imported the audio of a drop. Says what it left out or found cut off, now that the show is open. */
+export function sayImportNotes({ names, cameras, cutOff }: ImportNotes): void {
   const key = cameras ? "ingest.isVideo" : "ingest.notAudio";
+  const videos = names.length > 0 && toastCopy(key, names.length, names[0]);
   useDawStore
     .getState()
-    .announceStatus(toastCopy(key, names.length, names[0]), {
-      action: cameras ? { label: "Open Cameras", run: openCameras } : undefined,
+    .announceStatus([cutOff, videos].filter(Boolean).join(" "), {
+      action:
+        videos && cameras
+          ? { label: "Open Cameras", run: openCameras }
+          : undefined,
     });
 }
 
@@ -251,6 +276,7 @@ export async function ingestFiles(
   const videos = s.programSession ? refused.filter(isVideoFile) : [];
   const refusal = refusalLine(refused, videos);
   const skipped = refused.length > 0 ? ` — ${refusal}` : "";
+  let said = skipped;
   if (list.length === 0) {
     s.announceStatus(refusal, {
       tone: "error",
@@ -346,6 +372,8 @@ export async function ingestFiles(
       }
 
       committing = true;
+      const cutOff = cutOffLine(staged);
+      if (cutOff) said = ` — ${cutOff}${refusal && ` ${refusal}`}`;
       const latest = useDawStore.getState();
       const taken = new Set((latest.project?.tracks ?? []).map((t) => t.id));
       let items: ImportMediaBatchItemInput[];
@@ -386,24 +414,24 @@ export async function ingestFiles(
           announceImportResult(ingestTarget.id, {
             replaced: true,
             undo: undoHead,
-            skipped,
+            skipped: said,
           });
         } else {
           announceImportResult(focusId, {
             replaced: false,
             undo: undoHead,
-            skipped,
+            skipped: said,
           });
         }
       } else {
         useDawStore
           .getState()
-          .announceStatus(toastCopy("ingest.complete", skipped), {
+          .announceStatus(toastCopy("ingest.complete", said), {
             undo: undoHead,
           });
       }
     } catch (err) {
-      if (!committing) {
+      if (!committing || wasRefused(err)) {
         await cancelBatchBestEffort(projectPath, batchId);
       }
       if (useDawStore.getState().projectPath !== projectPath) return hasMedia;

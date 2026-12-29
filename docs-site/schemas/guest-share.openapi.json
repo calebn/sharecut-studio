@@ -5227,6 +5227,25 @@
         "title": "CrossfadeJoinsPayload",
         "type": "object"
       },
+      "CutOff": {
+        "description": "How much a half-copied recording has, and how long it says it is.",
+        "properties": {
+          "sec": {
+            "title": "Sec",
+            "type": "number"
+          },
+          "whole_sec": {
+            "title": "Whole Sec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sec",
+          "whole_sec"
+        ],
+        "title": "CutOff",
+        "type": "object"
+      },
       "CutRangeCommand": {
         "properties": {
           "causation_id": {
@@ -31268,6 +31287,16 @@
             "title": "Complete",
             "type": "boolean"
           },
+          "cut_off": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutOff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "duration_sec": {
             "title": "Duration Sec",
             "type": "number"
@@ -31303,6 +31332,7 @@
           "filename",
           "bytes",
           "duration_sec",
+          "cut_off",
           "sample_rate",
           "channels"
         ],

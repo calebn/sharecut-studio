@@ -9,6 +9,8 @@ export type MediaBatchProgress = {
 export type StagedUploadEntry = {
   file: File;
   stageId: string;
+  /** Its length and the length it should have, when the file is cut off. */
+  cutOff?: { sec: number; wholeSec: number };
 };
 
 /** Generate a backend-valid batch id matching `[a-fA-F0-9_-]{8,64}`. */
@@ -78,7 +80,14 @@ export async function stageFilesForBatch(
     if (!stageId) {
       throw new Error("upload did not complete");
     }
-    staged.push({ file, stageId });
+    const cutOff = uploaded.cut_off;
+    staged.push({
+      file,
+      stageId,
+      ...(cutOff && {
+        cutOff: { sec: cutOff.sec, wholeSec: cutOff.whole_sec },
+      }),
+    });
     completedBytes += weight;
     completedFiles += 1;
     emitProgress((completedBytes / totalBytes) * 100, completedFiles);

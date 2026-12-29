@@ -34,7 +34,7 @@ describe("useLandingStage", () => {
   it("says where the videos go that Home left out of its import", () => {
     open();
     const names = ["Ava.mp4"];
-    writeOpenIntent(PATH, { leftOut: { names, cameras: true } });
+    writeOpenIntent(PATH, { notes: { names, cameras: true } });
     const { unmount } = renderHook(() => useLandingStage());
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message:
@@ -45,11 +45,22 @@ describe("useLandingStage", () => {
     unmount();
 
     open();
-    writeOpenIntent(PATH, { leftOut: { names, cameras: false } });
+    writeOpenIntent(PATH, { notes: { names, cameras: false } });
     renderHook(() => useLandingStage());
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message:
         "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      action: null,
+    });
+  });
+
+  it("says which file of Home's import looks cut off", () => {
+    open();
+    const cutOff = "a.wav looks cut off.";
+    writeOpenIntent(PATH, { notes: { names: [], cameras: false, cutOff } });
+    renderHook(() => useLandingStage());
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      message: cutOff,
       action: null,
     });
   });

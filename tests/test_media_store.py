@@ -153,7 +153,7 @@ def test_sweep_stale_uploads_and_quota(minimal_project, monkeypatch, tmp_path):
         reserved=(),
     )
     assert pending_upload_bytes(root) >= 4
-    with pytest.raises(ValueError, match="quota"):
+    with pytest.raises(ValueError, match="Import fewer files"):
         write_upload_chunk(
             root,
             filename="a.wav",
@@ -294,7 +294,7 @@ def test_chunk_rejects_assembled_oversize(minimal_project, monkeypatch):
         reserved=(),
     )
     uid = str(first["upload_id"])
-    with pytest.raises(ValueError, match="exceeds"):
+    with pytest.raises(ValueError, match="over the limit"):
         write_upload_chunk(
             root,
             filename="big.wav",
@@ -533,7 +533,7 @@ def test_write_complete_rejects_empty_and_oversize(minimal_project, monkeypatch)
     root = ws.project.workspace_path()
     with pytest.raises(ValueError, match="empty"):
         write_complete_upload(root, filename="a.wav", data=b"", reserved=())
-    with pytest.raises(ValueError, match="exceeds"):
+    with pytest.raises(ValueError, match="over the limit"):
         write_complete_upload(root, filename="a.wav", data=b"x" * 16, reserved=())
 
 
@@ -600,6 +600,26 @@ def test_write_complete_names_a_late_mpeg_transport_stream(minimal_project, late
     raw = root / "raw"
     if raw.is_dir():
         assert list(raw.glob("late*")) == []
+
+
+def test_the_parts_of_a_long_file_leave_a_guest_room_for_edits(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    client, _view, _comment, edit_tok = _guest_share_client(
+        minimal_project, sample_wav, tmp_workspace, monkeypatch
+    )
+    counted: list[str] = []
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.review_share.rate_limit_share",
+        lambda _token, kind: counted.append(kind),
+    )
+    for parts in (1, 2):
+        client.post(
+            f"/api/review/{edit_tok}/daw/media/upload?filename=g.wav&total_chunks={parts}",
+            content=sample_wav.read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+    assert counted == ["mutate", "guest_video_upload"]
 
 
 def test_host_upload_of_a_late_mpeg_transport_stream_says_to_re_encode(
@@ -699,14 +719,14 @@ def test_write_upload_chunk_rejects_invalid_args(minimal_project, monkeypatch):
             total_chunks=0,
             reserved=(),
         )
-    with pytest.raises(ValueError, match="exceeds max"):
+    with pytest.raises(ValueError, match="over the limit"):
         write_upload_chunk(
             root,
             filename="a.wav",
             data=b"x",
             upload_id=None,
             chunk_index=0,
-            total_chunks=10_000,
+            total_chunks=10**10,
             reserved=(),
         )
     with pytest.raises(ValueError, match="chunk_index"):

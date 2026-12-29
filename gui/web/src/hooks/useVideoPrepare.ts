@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { pause } from "../utils/pause";
 
 const FIRST_POLL_MS = 1000;
 const MAX_POLL_MS = 4000;
@@ -59,18 +60,6 @@ function shareBuild(
   if (programSession?.hostPath === projectPath) {
     patchProgramSession({ previewBuild });
   }
-}
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    signal.addEventListener("abort", done);
-  });
 }
 
 /**

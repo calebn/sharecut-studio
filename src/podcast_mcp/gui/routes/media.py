@@ -32,6 +32,10 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
 from podcast_mcp.util.coded_error import GuardRefusal, guest_message_for_code
 from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
+
+#: A file sent in one request is read into memory, unlike one sent in chunks.
+_WHOLE_BODY_MAX = 512 * 1024 * 1024
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -49,7 +53,9 @@ async def upload_media(
     batch_id: str | None = Query(None),
 ) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending | JSONResponse:
     project_path = resolve_project(path, request)
-    limit = gui_media_chunk_max_bytes() if total_chunks > 1 else gui_media_max_bytes()
+    limit = gui_media_chunk_max_bytes()
+    if total_chunks == 1:
+        limit = min(gui_media_max_bytes(), _WHOLE_BODY_MAX)
     try:
         data = await read_body_capped(request, limit)
     except BodyTooLarge as exc:
@@ -74,6 +80,8 @@ async def upload_media(
                 raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
             except (Timeout, GuardRefusal):
                 raise
+            except ProjectWriteFailedError as exc:
+                raise coded_exception_error(exc.status, exc, code=exc.code) from exc
             except Exception as exc:
                 logger.warning("media upload failed", exc_info=exc)
                 raise coded_http_error(
