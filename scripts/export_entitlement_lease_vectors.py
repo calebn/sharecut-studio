@@ -158,7 +158,6 @@ def _sealed(
     now: int = IAT,
     access: tuple[str, ...] | None = None,
 ) -> Vector:
-    """Sign the two segments exactly as spelled."""
     return Vector(
         name=name,
         protected=protected,
@@ -241,9 +240,9 @@ def _claim_rules() -> list[Vector]:
     def one(name: str, state: str, entry: dict[str, object], *access: str) -> Vector:
         return _signed(name, state, body=claims(workspaces=[entry]), access=access)
 
-    writable = {"access": "read_write", "plan": "pro", "ceiling": "vault"}
-    lapsed = {"access": "read_only", "plan": "pro", "why": "lapsed"}
-    closed = {"access": "none", "why": "no_plan"}
+    writable: dict[str, object] = {"access": "read_write", "plan": "pro", "ceiling": "vault"}
+    lapsed: dict[str, object] = {"access": "read_only", "plan": "pro", "why": "lapsed"}
+    closed: dict[str, object] = {"access": "none", "why": "no_plan"}
     labels = (
         ("read_write plan", writable, "plan"),
         ("read_only plan", lapsed, "plan"),
@@ -325,12 +324,11 @@ def _time_order() -> list[Vector]:
 
 
 def _lease_of_length(name: str, state: str, length: int) -> Vector:
-    """A correctly signed lease whose compact token is exactly *length* characters."""
     empty = len(json.dumps(claims(pad=""), separators=(",", ":")))
     # Unpadded base64 never has a length of 1 mod 4, so a space in the header shifts it off.
     for space in (b"", b" ", b"  "):
         protected = encode_json(header(), prefix=space)
-        room = length - len(protected) - 88  # two dots and an 86 character signature
+        room = length - len(f"{protected}..{b64(bytes(64))}")
         if room % 4 != 1:
             break
     payload = encode_json(claims(pad="a" * (room * 3 // 4 - empty)))
@@ -340,14 +338,12 @@ def _lease_of_length(name: str, state: str, length: int) -> Vector:
 
 
 def _flip_unused_bit(segment: str) -> str:
-    """Spell the same bytes another way; *segment* must not be a multiple of four long."""
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     assert len(segment) % 4
     return segment[:-1] + alphabet[alphabet.index(segment[-1]) ^ 1]
 
 
 def _spellings(good: Vector) -> list[Vector]:
-    """Other spellings of a segment, each signed as spelled where the signature covers it."""
     protected = encode_json(header(), prefix=b" " * (len(good.protected) % 4 == 0))
     payload = encode_json(claims(pad="")) if len(good.payload) % 4 == 0 else good.payload
     standard = good.signature.translate(str.maketrans("-_", "+/"))
@@ -380,8 +376,7 @@ def _spellings(good: Vector) -> list[Vector]:
     ]
 
 
-def _raw_json() -> list[Vector]:
-    """Segments that a lenient JSON parser would read differently."""
+def _ambiguous_json() -> list[Vector]:
     head = json.dumps(header(), separators=(",", ":"))
     body = json.dumps(claims(), separators=(",", ":"))
 
@@ -535,7 +530,7 @@ def _cases() -> list[Vector]:
         *forged,
         *_signature_lengths(),
         *_spellings(good),
-        *_raw_json(),
+        *_ambiguous_json(),
         *_other_pinned_points(good),
         _signed("unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED),
         _signed("signed by another key under the pinned kid", "invalid", seed=OTHER_SEED),
