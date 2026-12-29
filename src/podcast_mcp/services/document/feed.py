@@ -57,6 +57,7 @@ from podcast_mcp.feed.writer import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
+from podcast_mcp.models.history import LISTING_OPERATION
 from podcast_mcp.models.timeline import ChapterMarker
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed_results import FeedFieldPinResult, FeedShowLinkResult
@@ -357,7 +358,12 @@ class FeedService:
             project.feed.pins = dict(self._pins_after(project, SetEdit(key=key, value=value), by))
             return FeedFieldPinResult(key=key, pinned=key in project.feed.pins)
 
-        return self.ws.mutate("before set listing field", "after set listing field", pin)
+        return self.ws.mutate(
+            "before set listing field",
+            "after set listing field",
+            pin,
+            operation=_listing_operation(key),
+        )
 
     def clear_field(self, key: str) -> FeedFieldPinResult:
         refuse_lone_surrogate(key)
@@ -366,7 +372,17 @@ class FeedService:
             project.feed.pins = cleared_pins(self._inputs(project), project.feed.pins, key)
             return FeedFieldPinResult(key=key, pinned=False)
 
-        return self.ws.mutate("before clear listing field", "after clear listing field", clear)
+        return self.ws.mutate(
+            "before clear listing field",
+            "after clear listing field",
+            clear,
+            operation=_listing_operation(key),
+        )
+
+
+def _listing_operation(key: str) -> str | None:
+    """None for the title, which an exported file is tagged with."""
+    return None if key == "item.title" else LISTING_OPERATION
 
 
 def _edit_show(show: ShowFile, key: str, value: Any, by: PinAuthor) -> None:

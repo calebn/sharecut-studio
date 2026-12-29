@@ -189,6 +189,7 @@ def test_a_track_with_audio_put_on_it_since_is_not_removed(show, path: str | Non
         ("SetFeedField", {"key": "item.notes", "value": "Mine"}, 1),
         ("SplitAtTime", {"at_time": 12, "track_id": "host"}, 1),
         ("AddChapter", {"time": 20, "title": "Rivers"}, 1),
+        ("ReorderTrack", {"track_id": "host", "index": 1}, 1),
         ("SetTrackMeta", {"track_id": "host", "label": "Commentary"}, 1),
         ("AddComment", {"body": "Nice", "timeline_start": 5, "author": "Mine"}, 0),
     ],

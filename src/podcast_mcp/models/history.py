@@ -24,7 +24,18 @@ an export noted down."""
 MERGED_HISTORY_LABEL = "after merging concurrent edits"
 """Label of the entry a save makes when it takes in what someone else saved meanwhile."""
 
-_UNEDITED_OPERATIONS = frozenset({"render_preview", "set_deliver_skip", EXPORT_FACTS_OPERATION})
+LISTING_OPERATION = "set_listing_field"
+"""On an edit of the podcast listing that no exported audio holds."""
+
+_UNEDITED_OPERATIONS = frozenset(
+    {
+        "render_preview",
+        "set_deliver_skip",
+        "reorder_track",
+        EXPORT_FACTS_OPERATION,
+        LISTING_OPERATION,
+    }
+)
 
 _NOT_EXPORTED = re.compile(
     r"after [\w-]+ comment(?: action| reply)?|after comment action done"
@@ -68,8 +79,8 @@ class HistoryEntry(BaseModel):
 
     @property
     def edits_the_episode(self) -> bool:
-        """Whether what an export holds changed: not by a comment or a social clip, nor by a
-        step the app took itself."""
+        """Whether what an export holds changed: not by a comment, a social clip, the
+        podcast listing or the order of the tracks, nor by a step the app took itself."""
         if self.operation is not None:
             return self.operation not in _UNEDITED_OPERATIONS
         return _NOT_EXPORTED.fullmatch(self.label) is None
