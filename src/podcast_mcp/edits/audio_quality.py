@@ -29,6 +29,7 @@ from podcast_mcp.engines.play_audit import fresh_stem_hash, stem_hash_matches
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.words_revision import set_word
@@ -207,15 +208,20 @@ def audio_diagnostics_report(
 ) -> dict[str, Any]:
     """Spectrogram + waveform PNGs plus astats/hum health for one track (or a time window).
 
-    When ``start_sec``/``end_sec`` are set, astats and hum run on the extracted
-    window (same segment as the PNGs), not the full stem. ``pngs=False`` skips
+    When ``start_sec`` or ``end_sec`` is set, astats and hum run on the extracted
+    window (same segment as the PNGs), not the full stem. A missing one is that end of the track.
+    A whole track says what was ``measured``: the ``track`` as it plays, an ``old_render`` of it,
+    or its ``recording``, which still holds what was cut. ``pngs=False`` skips
     spectrogram/waveform render (windowed numbers only). ``stage_plots`` can
     supply a private render directory while the report retains the final paths.
     ``prove_window_clock`` supplies internal evidence for aligning word bounds to the plot.
     """
     window: tuple[float, float] | None = None
     extract: _WindowExtract | None = None
-    if start_sec is not None and end_sec is not None:
+    if start_sec is not None or end_sec is not None:
+        first, last = _track_extent(project, track_id)
+        start_sec = first if start_sec is None else start_sec
+        end_sec = last if end_sec is None else end_sec
         if end_sec <= start_sec:
             raise CodedValueError(
                 "end_sec must be after start_sec. Pick an end_sec later than start_sec.",
@@ -298,7 +304,23 @@ def audio_diagnostics_report(
             "start": window[0],
             "end": window[1],
         }
+    else:
+        out["measured"] = _measured(project, track_id, defaults=defaults)
     return out
+
+
+def _track_extent(project: EpisodeProject, track_id: str) -> tuple[float, float]:
+    clips = [clip for clip in project.clips if clip.track_id == track_id]
+    if not clips:
+        return 0.0, timeline_duration_sec(project)
+    return min(c.timeline_start for c in clips), max(c.timeline_end for c in clips)
+
+
+def _measured(project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig) -> str:
+    if _processed_track_path(project, track_id) is None:
+        return "recording"
+    fresh = fresh_stem_hash(project, track_id, defaults=defaults)
+    return "track" if fresh else "old_render"
 
 
 def cleanup_analysis_report(

@@ -60,11 +60,15 @@ def test_parse_time_sec_formats() -> None:
     assert parse_time_sec("1:30") == 90.0
     assert parse_time_sec("0:01:05") == 65.0
     assert parse_time_sec("-3") == -3.0
+    assert parse_time_sec("75:00") == 4500.0
 
 
-def test_parse_time_sec_invalid() -> None:
+@pytest.mark.parametrize(
+    "typed", ["not-a-time", "1:-30", "0:60", "1:nan", "0:01,5", "1:75:00", "1::2", ""]
+)
+def test_parse_time_sec_invalid(typed: str) -> None:
     with pytest.raises(ValueError, match="invalid time"):
-        parse_time_sec("not-a-time")
+        parse_time_sec(typed)
 
 
 def test_follow_transcript_cli_help_describes_conservative_audio_behavior() -> None:

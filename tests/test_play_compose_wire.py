@@ -6952,7 +6952,10 @@ def test_an_unreadable_clock_time_exits_the_cli(tmp_path):
     args = ["play", "context", "--project", str(ws.path), "--start", "abc", "--end", "1"]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 1
-    assert result.output == "Error: invalid time: 'abc' (set PODCAST_DEBUG=1 for the traceback)\n"
+    assert (
+        result.output
+        == "Error: invalid time: 'abc'. Use 1:30 or 90. (set PODCAST_DEBUG=1 for the traceback)\n"
+    )
 
 
 def test_a_missing_project_is_reported_by_the_mcp_tool_and_the_cli(tmp_path):

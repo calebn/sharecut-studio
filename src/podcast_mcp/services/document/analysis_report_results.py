@@ -140,3 +140,4 @@ class AudioDiagnosticsReport(TypedDict):
     spectrogram_png: str
     waveform_png: str
     window: NotRequired[AudioDiagnosticsWindow]
+    measured: NotRequired[Literal["track", "old_render", "recording"]]

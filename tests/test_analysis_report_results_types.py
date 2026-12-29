@@ -162,7 +162,7 @@ def _shape(td: type) -> tuple[set[str], set[str]]:
         (
             AudioDiagnosticsReport,
             {"track_id", "astats", "hum", "spectrogram_png", "waveform_png"},
-            {"window"},
+            {"measured", "window"},
         ),
     ],
 )
