@@ -12,6 +12,8 @@ const restoredText = (removedSec: number) =>
 export const cropPlace = (cx: number, cy: number, zoom: number) =>
   `${Math.round(cx * 100)}% across, ${Math.round(cy * 100)}% down, zoom ${Number(zoom.toFixed(2))}x`;
 
+const DECIDED_ELSEWHERE = "Already decided in another window. Nothing changed.";
+
 type ToastEntry = string | ((...args: never[]) => string);
 
 /**
@@ -82,6 +84,7 @@ export const TOAST_COPY = {
     `Couldn't export ${subject}. Try Export again.`,
   "deliver.exporting": (subject: string) => `Exporting ${subject}…`,
   "deliver.groundedCopyAccepted": (count: number, notesPinned: boolean) => {
+    if (count === 0) return DECIDED_ELSEWHERE;
     const base = `Accepted ${count} ${plural(count, "proposal")}.`;
     return notesPinned ? `${base} Pinned show notes were kept.` : base;
   },
@@ -90,7 +93,9 @@ export const TOAST_COPY = {
       ? "All proposals match the transcript."
       : `${flagged} ${plural(flagged, "proposal")} need grounding review.`,
   "deliver.groundedCopyRejected": (count: number) =>
-    `Rejected ${count} ${plural(count, "proposal")}.`,
+    count === 0
+      ? DECIDED_ELSEWHERE
+      : `Rejected ${count} ${plural(count, "proposal")}.`,
   "deliver.undoNeedsEditor": "Undo needs Editor access",
   "ducking.lowering": "Lowering music under speech...",
   "ducking.queued":

@@ -633,8 +633,12 @@ class GroundedCopyService:
         accept_ids: Sequence[str] = (),
         reject_ids: Sequence[str] = (),
         allow_ungrounded: bool = False,
+        keep_rejected: bool = False,
     ) -> GroundedCopyDecideResult:
-        """Accept or reject pending proposals without overwriting pinned feed text."""
+        """Accept or reject proposals without overwriting pinned feed text.
+
+        ``keep_rejected`` is for a list read earlier: one rejected meanwhile stays rejected.
+        """
         accept_set = {i.strip() for i in accept_ids if i and i.strip()}
         reject_set = {i.strip() for i in reject_ids if i and i.strip()}
         overlap = accept_set & reject_set
@@ -673,10 +677,14 @@ class GroundedCopyService:
                         f"unknown proposal id(s): {missing}",
                         code="proposal_not_found",
                     )
+                rejected: set[str] = set()
+                if keep_rejected:
+                    rejected |= {n.id for n in doc.show_notes if n.status == "rejected"}
+                    rejected |= {c.id for c in doc.clip_copy if c.status == "rejected"}
                 next_notes, note_acc, note_rej = self._decide_show_notes(
                     bullets_where_they_play(self.ws.project, doc.show_notes),
-                    accept_set=accept_set,
-                    reject_set=reject_set,
+                    accept_set=accept_set - rejected,
+                    reject_set=reject_set - rejected,
                     utterances=utterances,
                     duration_sec=duration_sec,
                     allowed_names=allowed_names,
@@ -685,8 +693,8 @@ class GroundedCopyService:
                 )
                 next_clips, clip_objs, clip_acc, clip_rej = self._decide_clip_copy(
                     doc.clip_copy,
-                    accept_set=accept_set,
-                    reject_set=reject_set,
+                    accept_set=accept_set - rejected,
+                    reject_set=reject_set - rejected,
                     clips_by_id=clips_by_id,
                     utterances=utterances,
                     allowed_names=allowed_names,

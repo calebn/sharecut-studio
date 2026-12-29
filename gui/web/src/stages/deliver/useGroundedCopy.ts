@@ -144,10 +144,20 @@ export function useGroundedCopy(
     };
   }, [hostPath]);
 
-  const firstKey = useRef(refreshKey);
+  // A decision made in another window doesn't move the history, so coming back reads again.
+  const [returns, setReturns] = useState(0);
+  const waiting = view.path !== hostPath || view.load === "loading";
   useEffect(() => {
-    if (refreshKey === firstKey.current) return;
-    firstKey.current = refreshKey;
+    if (waiting) return; // The first read is on its way.
+    const back = () => setReturns((count) => count + 1);
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [waiting]);
+  const readFor = `${refreshKey ?? ""}|${returns}`;
+  const firstKey = useRef(readFor);
+  useEffect(() => {
+    if (readFor === firstKey.current) return;
+    firstKey.current = readFor;
     if (hostPath === null) return;
     const controller = new AbortController();
     const mine = ++latestRead.current;
@@ -159,7 +169,13 @@ export function useGroundedCopy(
           pathRef.current !== hostPath
         )
           return;
-        setView({ path: hostPath, load: "ready", data: next, problem: null });
+        setView((prev) => ({
+          path: hostPath,
+          load: "ready",
+          data: next,
+          // What went wrong with a decision stays until the person closes it.
+          problem: prev.load === "ready" ? prev.problem : null,
+        }));
       })
       .catch(() => {
         // Quiet refresh keeps the last good view visible.
@@ -167,7 +183,7 @@ export function useGroundedCopy(
     return () => {
       controller.abort();
     };
-  }, [refreshKey, hostPath]);
+  }, [readFor, hostPath]);
 
   const enqueue = useCallback(
     (task: () => Promise<void>) => {
