@@ -326,6 +326,12 @@ def _claim_rules() -> list[Vector]:
         cases.append(one(f"workspace id {flaw}", "invalid", entry))
         cases.append(_signed(f"sub {flaw}", "invalid", body=claims(sub=f"acct_{suffix}")))
     full = "a" * 26
+    newline = f"ws_{full}\n"
+    cases.append(one("workspace id with a newline", "invalid", {"id": newline} | closed))
+    cases.append(_signed("sub with a newline", "invalid", body=claims(sub=f"acct_{full}\n")))
+    for access, fields, member in (("read_write", writable, "plan"), ("no access", closed, "why")):
+        entry = workspace("b", **fields | {member: "pro\n"})
+        cases.append(one(f"{access} {member} with a newline", "invalid", entry))
     stray = {"id": f"x_ws_{full}"} | closed
     cases.append(one("workspace id with text before it", "invalid", stray))
     cases.append(_signed("sub with text before it", "invalid", body=claims(sub=f"x_acct_{full}")))
@@ -351,6 +357,7 @@ def _time_order() -> list[Vector]:
     early = {"exp": 100, "grace_until": 200}
     return [
         _signed("read before iat", "valid", now=IAT - 86_400),
+        _signed("read a year before iat", "valid", now=IAT - 365 * 86_400),
         _signed("iat at the epoch", "valid", body=claims(iat=0, **early), now=0),
         _signed("iat before the epoch", "invalid", body=claims(iat=-1, **early), now=0),
         _signed("exp equal to iat", "grace", body=claims(exp=IAT, grace_until=IAT + 5)),
@@ -358,11 +365,11 @@ def _time_order() -> list[Vector]:
     ]
 
 
-def _lease_of_length(name: str, state: str, length: int) -> Vector:
+def _lease_of_length(name: str, state: str, length: int, kid: str = PINNED_KID) -> Vector:
     empty = len(json.dumps(claims(pad=""), separators=(",", ":")))
     # Unpadded base64 never has a length of 1 mod 4, so a space in the header shifts it off.
     for space in (b"", b" ", b"  "):
-        protected = encode_json(header(), prefix=space)
+        protected = encode_json(header(kid=kid), prefix=space)
         room = length - len(f"{protected}..{b64(bytes(64))}")
         if room % 4 != 1:
             break
@@ -411,24 +418,240 @@ def _spellings(good: Vector) -> list[Vector]:
     ]
 
 
+_HEAD = json.dumps(header(), separators=(",", ":"))
+_BODY = json.dumps(claims(), separators=(",", ":"))
+
+
+def _raw(name: str, state: str, *, head: str | bytes = _HEAD, body: str | bytes = _BODY) -> Vector:
+    """A correctly signed lease whose JSON is given as written."""
+    protected, payload = (
+        b64(part.encode() if isinstance(part, str) else part) for part in (head, body)
+    )
+    return _sealed(name, state, protected, payload)
+
+
+def _with_claim(value: str) -> str:
+    """The claims with one more, ignored, member whose JSON is *value*."""
+    return f'{{"x":{value},{_BODY[1:]}'
+
+
 def _ambiguous_json() -> list[Vector]:
-    head = json.dumps(header(), separators=(",", ":"))
-    body = json.dumps(claims(), separators=(",", ":"))
-
-    def sealed(name: str, protected: str = head, payload: str = body) -> Vector:
-        return _sealed(name, "invalid", b64(protected.encode()), b64(payload.encode()))
-
     return [
-        sealed("duplicate header member", protected='{"alg":"none",' + head[1:]),
-        sealed("duplicate claim", payload='{"exp":0,' + body[1:]),
-        sealed("duplicate claim spelled with an escape", payload='{"\\u0065xp":0,' + body[1:]),
-        sealed(
-            "duplicate workspace member",
-            payload=body.replace('"access":"none"', '"access":"read_write","access":"none"'),
+        _raw("duplicate header member", "invalid", head='{"alg":"none",' + _HEAD[1:]),
+        _raw("duplicate claim", "invalid", body='{"exp":0,' + _BODY[1:]),
+        _raw(
+            "duplicate claim spelled with an escape", "invalid", body='{"\\u0065xp":0,' + _BODY[1:]
         ),
-        sealed("header not an object", protected="[]"),
-        sealed("payload not an object", payload="[]"),
-        sealed("payload with a BOM", payload="\ufeff" + body),
+        _raw(
+            "duplicate workspace member",
+            "invalid",
+            body=_BODY.replace('"access":"none"', '"access":"read_write","access":"none"'),
+        ),
+        _raw(
+            "duplicate member inside an ignored claim",
+            "invalid",
+            body=_with_claim('[{"a":1,"a":1}]'),
+        ),
+        _raw("header not an object", "invalid", head="[]"),
+        _raw("payload not an object", "invalid", body="[]"),
+        _raw("payload with a BOM", "invalid", body="\ufeff" + _BODY),
+    ]
+
+
+def _json_dialect() -> list[Vector]:
+    """Where JSON parsers are known to differ."""
+    refused = [
+        _raw(f"{constant} in an ignored claim", "invalid", body=_with_claim(constant))
+        for constant in ("NaN", "Infinity", "-Infinity")
+    ]
+    refused += [
+        _raw(f"exp written {flaw}", "invalid", body=_BODY.replace(f'"exp":{EXP}', f'"exp":{text}'))
+        for flaw, text in (
+            ("with a zero fraction", f"{EXP}.0"),
+            ("with an exponent", f"{EXP // 1000}e3"),
+            ("as a huge exponent", "1e999"),
+        )
+    ]
+    refused += [
+        _raw(name, "invalid", body=body)
+        for name, body in (
+            (
+                "NaN in a workspace member",
+                _BODY.replace('"why":"no_plan"', '"why":"no_plan","x":NaN'),
+            ),
+            ("number with a leading zero", _with_claim("01")),
+            ("raw tab inside a string", _with_claim('"\t"')),
+            ("form feed after the payload", _BODY + "\f"),
+            ("trailing comma", _BODY[:-1] + ",}"),
+            ("comment in the payload", "/**/" + _BODY),
+            ("second value after the payload", _BODY + "{}"),
+            (
+                "invalid UTF-8 in an ignored claim",
+                _with_claim('"?"').encode().replace(b"?", b"\xff"),
+            ),
+        )
+    ]
+    refused += [
+        _raw(name, "invalid", head=head)
+        for name, head in (
+            ("NaN as the kid", _HEAD.replace(f'"{PINNED_KID}"', "NaN")),
+            (
+                "invalid UTF-8 in the kid",
+                _HEAD.encode().replace(PINNED_KID.encode(), b"test-lease-\xff"),
+            ),
+        )
+    ]
+    accepted = [
+        _raw(name, "valid", body=body)
+        for name, body in (
+            ("huge exponents in ignored claims", _with_claim("[1e999,-1e999]")),
+            ("twenty digit integer in an ignored claim", _with_claim("1" * 20)),
+            ("ignored claim nested 64 deep", _with_claim("[" * 63 + "]" * 63)),
+            ("surrogate pair escape in an ignored claim", _with_claim('"\\ud83d\\ude00"')),
+            ("fraction in an ignored claim", _with_claim('{"exp":1.5e3}')),
+            ("__proto__ as an ignored member", _with_claim('{"__proto__":1}')),
+            ("JSON whitespace around the payload", f" \t\r\n{_BODY} \t\r\n"),
+        )
+    ]
+    return refused + accepted
+
+
+def _degrade_order() -> list[Vector]:
+    """An unknown access or ceiling is decided before the workspace's other members."""
+    writable = workspace("b", access="read_write", plan="creator", ceiling="hybrid")
+    ceiling: dict[str, object] = {"access": "read_write", "ceiling": "archive"}
+    access: dict[str, object] = {"access": "admin"}
+
+    def beside(name: str, state: str, *others: dict[str, object]) -> Vector:
+        body = claims(workspaces=[writable, *others])
+        degraded = ("read_write", *("none" for _ in others))
+        return _signed(name, state, body=body, access=degraded)
+
+    degraded = [
+        beside(name, "valid", workspace("c", **fields))
+        for name, fields in (
+            ("unknown ceiling with no plan", ceiling),
+            ("unknown ceiling with a malformed plan", ceiling | {"plan": "pro.v2"}),
+            ("unknown ceiling with a null plan", ceiling | {"plan": None}),
+            ("unknown ceiling with a plan that is not a string", ceiling | {"plan": 5}),
+            ("unknown ceiling with a malformed why", ceiling | {"why": "Past_Due"}),
+            ("empty ceiling", ceiling | {"ceiling": "", "plan": "pro"}),
+            ("unknown access with no plan", access),
+            ("unknown access with a malformed plan", access | {"plan": "pro.v2"}),
+            ("unknown access with a plan that is not a string", access | {"plan": 5}),
+            ("unknown access with a malformed why", access | {"why": None}),
+            ("unknown access with a ceiling that is not a string", access | {"ceiling": 5}),
+            ("empty access", {"access": ""}),
+        )
+    ]
+    checked = [
+        beside(name, "invalid", workspace("c", **fields))
+        for name, fields in (
+            ("null access beside an unknown ceiling", ceiling | {"access": None, "plan": "pro"}),
+            (
+                "read_only with an unknown ceiling and no plan",
+                {"access": "read_only", "why": "lapsed", "ceiling": "archive"},
+            ),
+            (
+                "read_only with an unknown ceiling and no why",
+                {"access": "read_only", "plan": "pro", "ceiling": "archive"},
+            ),
+            ("no access with an unknown ceiling and no why", {"access": "none", "ceiling": "x"}),
+        )
+    ]
+    unknown = workspace("c", **ceiling)
+    lapsed = workspace("c", access="read_only", plan="pro", why="lapsed")
+    return [
+        *degraded,
+        *checked,
+        beside("unknown ceiling without a workspace id", "invalid", dict(ceiling)),
+        beside(
+            "unknown ceiling with a short workspace id", "invalid", ceiling | {"id": "ws_short"}
+        ),
+        beside(
+            "unknown ceiling does not excuse the next workspace",
+            "invalid",
+            unknown,
+            workspace("d", access="none"),
+        ),
+        beside("two degraded workspaces with one id", "invalid", unknown, workspace("c", **access)),
+        beside("degraded and known workspaces with one id", "invalid", lapsed, unknown),
+    ]
+
+
+def _state_precedence() -> list[Vector]:
+    """Tokens with two defects, to pin which one names the state."""
+
+    def stranger(
+        name: str,
+        state: str,
+        head: Mapping[str, object] | None = None,
+        body: Mapping[str, object] | None = None,
+        now: int = IAT,
+    ) -> Vector:
+        head = header(kid=OTHER_KID, **(head or {}))
+        return _signed(name, state, head=head, body=body, seed=OTHER_SEED, now=now)
+
+    good = stranger("unknown kid", "unknown_key")
+    raw = unb64(good.signature)
+    edited = [
+        good.model_copy(update={"name": f"unknown kid with {flaw}", "state": state, **update})
+        for flaw, state, update in (
+            ("a padded signature", "invalid", {"signature": good.signature + "=="}),
+            (
+                "an unused signature bit set",
+                "invalid",
+                {"signature": _flip_unused_bit(good.signature)},
+            ),
+            ("a fourth part", "invalid", {"signature": good.signature + ".x"}),
+            ("an empty signature", "unknown_key", {"signature": ""}),
+            ("a 63 byte signature", "unknown_key", {"signature": b64(raw[:63])}),
+            ("a zero r", "unknown_key", {"signature": b64(bytes(32) + raw[32:])}),
+            ("a padded payload", "unknown_key", {"payload": good.payload + "="}),
+        )
+    ]
+    off_curve = {PINNED_KID: b64(b"\x04" * 65)}
+    pinned = _signed("valid", "valid")
+    unusable = [
+        pinned.model_copy(
+            update={
+                "name": f"unusable pinned key with {flaw}",
+                "state": state,
+                "access": (),
+                "signature": signature,
+                "public_points": off_curve,
+            }
+        )
+        for flaw, state, signature in (
+            ("a padded signature", "invalid", pinned.signature + "=="),
+            ("a 63 byte signature", "unknown_key", b64(unb64(pinned.signature)[:63])),
+        )
+    ]
+    return [
+        good,
+        *edited,
+        *unusable,
+        stranger("unknown kid with a wrong typ", "invalid", head={"typ": "JWT"}),
+        stranger("unknown kid with alg none", "invalid", head={"alg": "none"}),
+        stranger("unknown kid with an extra header field", "invalid", head={"crit": []}),
+        stranger("unknown kid with claims that are not valid", "unknown_key", body={}),
+        stranger("unknown kid past grace_until", "unknown_key", now=GRACE_UNTIL),
+        _lease_of_length(
+            "unknown kid with an over-long token", "invalid", LENGTH_CAP + 1, kid=OTHER_KID
+        ),
+        _signed(
+            "another key's signature past grace_until", "invalid", seed=OTHER_SEED, now=GRACE_UNTIL
+        ),
+        _signed(
+            "claims not valid and past grace_until",
+            "invalid",
+            body=claims(sub="x"),
+            now=GRACE_UNTIL,
+        ),
+        *(
+            _signed(f"kid {name}", "unknown_key", head=header(kid=kid))
+            for name, kid in (("empty", ""), ("named like an object property", "constructor"))
+        ),
     ]
 
 
@@ -568,8 +791,10 @@ def _cases() -> list[Vector]:
         *_signature_lengths(),
         *_spellings(good),
         *_ambiguous_json(),
+        *_json_dialect(),
+        *_degrade_order(),
         *_other_pinned_points(good),
-        _signed("unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED),
+        *_state_precedence(),
         _signed(
             "payload outside ASCII under an unknown kid",
             "invalid",

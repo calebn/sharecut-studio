@@ -1,15 +1,46 @@
 """Verify the ShareCut account service's entitlement lease, offline.
 
-A lease is a compact JWS (RFC 7515) signed with ES256. Its header is UTF-8 JSON with exactly
-``alg``, ``typ`` and ``kid``; the caller supplies the public keys it pins, by ``kid``, as 65-byte
-uncompressed P-256 points. So that an older build keeps working as the service grows, unknown
-claims and workspace members are ignored. A workspace reads as no access when its ``access`` is a
-string this build does not know, or when its ``access`` is ``read_write`` and its ``ceiling`` is a
-string this build does not know. A lease is a label that tells an offline host what to show. It is
-never a credential: hosted services ask the account service on every request.
+A lease is a label that tells an offline host what to show. It is never a credential: hosted
+services ask the account service on every request. The rules below and the shared vectors are the
+contract for every verifier. The first rule that applies decides the state.
 
-``cryptography`` is not available on iOS, so it is imported only when a lease is verified, and
-a host without it gets ``LeaseState.NO_VERIFIER``.
+1. ``absent``: there is no token, or it is empty.
+2. ``no_verifier``: the host cannot verify ES256.
+3. ``invalid``: the token is over 16384 characters, is not ASCII, or is not three parts split by
+   ``.``; the first part (the header) is not canonical, or is not a JSON object with exactly
+   ``alg`` (``"ES256"``), ``typ`` (``"sharecut-lease+jwt"``) and ``kid`` (any string); or the
+   third part (the signature) is not canonical.
+4. ``unknown_key``: the caller pins no key for ``kid``, or the pinned key is not a 65-byte
+   uncompressed point on P-256. The second part (the payload) has not been looked at yet.
+5. ``invalid``: the signature is not 64 bytes, ``r`` then ``s``, that verify ES256 (either ``s``)
+   over the first two parts as received; or the payload is not canonical, or is not a JSON object
+   of valid claims.
+6. ``valid`` when ``now < exp``, else ``grace`` when ``now < grace_until``, else ``expired``.
+
+A canonical part is unpadded base64url (RFC 4648 section 5): no padding, no other characters,
+unused bits zero.
+
+Header and payload are UTF-8 JSON as RFC 8259 defines it, so invalid UTF-8, a BOM, ``NaN`` and
+``Infinity`` are refused. So is an object, at any depth, that names a member twice once escapes
+are read. ``iat``, ``exp`` and ``grace_until`` are written without a fraction or exponent. Other
+numbers may be of any size, such as ``1e999``. A signer must not send a lone surrogate escape,
+JSON nested more than 64 deep or an integer of more than 4300 digits: verifiers may differ there.
+
+The claims are ``sub`` (``acct_`` and 26 of ``a-z2-7``), ``iat``, ``exp``, ``grace_until`` and the
+array ``workspaces``. The times are integers with ``0 <= iat <= exp <= grace_until < 10**10``,
+``exp - iat`` at most 30 days and ``grace_until - exp`` at most 14 days. Each workspace is an
+object with an ``id`` (``ws_`` and 26 of ``a-z2-7``) that no other workspace has, and an
+``access``: ``read_write`` with a ``plan`` and a ``ceiling`` (``hybrid`` or ``vault``),
+``read_only`` with a ``plan`` and a ``why``, or ``none`` with a ``why``. ``plan`` and ``why`` match
+``[a-z][a-z0-9_-]{0,31}`` in full. ``id``, ``sub`` and these patterns allow no trailing newline.
+
+So that an older build keeps working as the service grows, other claims and workspace members are
+ignored. A workspace reads as ``none`` when its ``access`` is a string this build does not know,
+or when its ``access`` is ``read_write`` and its ``ceiling`` is a string this build does not know.
+That is decided first: only the ``id`` of such a workspace is then checked, whatever its other
+members hold. A missing or non-string ``access``, or ``ceiling`` under ``read_write``, is invalid.
+
+``cryptography`` is not available on iOS, so it is imported only when a lease is verified.
 """
 
 from __future__ import annotations
@@ -158,9 +189,15 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return found
 
 
+def _no_constant(name: str) -> object:
+    raise ValueError(f"{name} is not JSON")
+
+
 def _json_object(raw: bytes) -> dict[str, object]:
     # Decoded here because json.loads would also guess UTF-16, UTF-32 or a BOM from bytes.
-    value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
+    value = json.loads(
+        raw.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=_no_constant
+    )
     if not isinstance(value, dict):
         raise ValueError("not a JSON object")
     return value
