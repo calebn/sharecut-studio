@@ -1,33 +1,29 @@
+"""CLI helpers for cut-speech confirmation prompts and ``--override-audio-checks``."""
+
 from __future__ import annotations
 
-import getpass
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, TypeVar
 
 import typer
 
-from podcast_mcp.edits.audio_check_override import audio_check_override
-from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
+from podcast_mcp.services.app import (
+    cli_actor_label,
+    cli_audio_check_override,
+    pending_cut_speech_message,
+)
 
 T = TypeVar("T")
-
-
-def _pending(result: object) -> dict[str, Any] | None:
-    if isinstance(result, CutSpeechConfirmation):
-        return result.model_dump(mode="json")
-    if isinstance(result, dict):
-        return result.get("needs_confirmation")
-    return None
 
 
 def require_cut_applied(run: Callable[[], T], *, what: str = "this cut") -> T:
     """Run ``run``; a held result prints its message and exits, naming ``what`` it would apply."""
     result = run()
-    pending = _pending(result)
-    if pending is None:
+    message = pending_cut_speech_message(result)
+    if message is None:
         return result
-    typer.echo(str(pending["message"]), err=True)
+    typer.echo(message, err=True)
     typer.echo(
         f"Nothing changed. To apply {what} as is, repeat the command with --override-audio-checks.",
         err=True,
@@ -47,11 +43,8 @@ def override_audio_checks_option() -> Any:
 
 
 def cli_actor() -> str:
-    try:
-        return f"cli:{getpass.getuser()}"
-    except (KeyError, OSError):
-        return "cli:unknown"
+    return cli_actor_label()
 
 
 def cli_override(enabled: bool) -> AbstractContextManager[Any]:
-    return audio_check_override(cli_actor(), "cli", enabled=enabled)
+    return cli_audio_check_override(enabled=enabled)
