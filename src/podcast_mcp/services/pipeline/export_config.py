@@ -15,12 +15,14 @@ from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms, mix
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.mastering import MasterQcLimits, MasterTarget
-from podcast_mcp.engines.play_audit import mix_gains
+from podcast_mcp.engines.play_audit import mastered_path, mix_gains
 from podcast_mcp.export.audio import ExportFormatSpec
 from podcast_mcp.export.episode import resolve_episode_audio_plan
 from podcast_mcp.export.render_record import (
+    ExportRenderEvidence,
     _typed_recipe,
     build_settings_evidence_record,
+    cached_file_sha256,
     inspect_export_currency,
 )
 from podcast_mcp.export.transcript import CaptionLimits, resolve_caption_limits
@@ -274,6 +276,14 @@ def _finite_number(value: object) -> float | None:
     )
 
 
+def _another_master(project: EpisodeProject, evidence: ExportRenderEvidence | None) -> bool:
+    """Whether a master made later, for a video or a clip, took the place of the exported one."""
+    if evidence is None:
+        return False
+    digest = cached_file_sha256(mastered_path(project))
+    return digest is not None and digest != evidence.mastered_sha256
+
+
 def deliver_export_status(
     ws: ProjectWorkspace,
     *,
@@ -327,6 +337,8 @@ def deliver_export_status(
         )
         tolerance = tol if tol is not None else default_tolerance
         measured = raw_qc.get("measured") if isinstance(raw_qc, Mapping) else None
+        if _another_master(project, evidence):
+            measured = None
         measured_lufs = (
             _finite_number(measured.get("integrated_lufs"))
             if isinstance(measured, Mapping)
