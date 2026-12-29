@@ -164,6 +164,8 @@ def _afftdn(params: Mapping[str, Any]) -> str:
     return _in_time("", late, _AFFTDN_DELAY_SEC)
 
 
+# The input is converted to 48 kHz float, so filters before arnndn stay float and are not
+# moved to integer samples.
 def _arnndn(params: Mapping[str, Any]) -> str:
     model = params.get("model") or str(require_rnnoise_model())
     late = f"asetnsamples=n=480:p=1,arnndn=m={escape_ffmpeg_filter_text(str(model))}"

@@ -107,6 +107,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     # relative to the file's level (voice reach, speech-3 to speech-21 dB) either missed
     # her words or admitted 40 s of audio with no word under it, and the offsets that held
     # the Zoom lab tracks within 1.3% of this fixed gate were not the ones that helped her.
+    # The intended replacement, not done yet, is to drop the other speaker's copy before
+    # gating (the leak paths of #1548), not to find a better level.
     (
         "src/podcast_mcp/engines/alignment_audit.py",
         "rms_threshold",

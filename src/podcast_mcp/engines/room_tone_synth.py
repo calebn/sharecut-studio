@@ -5,7 +5,7 @@ are placed and joined (``room_tone_tiles.py``): a listener finds a repeat of noi
 back within a few seconds (Agus et al. 2010; Rajendran et al. 2016), and the longer the gap,
 the more of it is repeat. A steady room is its spectrum and its level, so past
 ``SYNTH_MAX_REPLAY_SEC`` of replay the fill is noise synthesised to the spectrum and level of
-that clean stretch (the method gate fill and bleed fill use, ``gate_fill.synthesise_noise``),
+that clean stretch (the method gate fill uses, ``gate_fill.synthesise_noise``),
 which has no period inside its ``SYNTH_FILE_SEC`` file (a fill past ``SYNTH_MAX_FILL_SEC`` tiles it).
 
 Only a steady room is synthesised. A spectrum alone does not make a sound that is not

@@ -191,9 +191,9 @@ clip's own start and end fades. A fade-in follows `x`, `sin(pi x / 2)` or
 `(1 - cos(pi x)) / 2`, and a fade-out is its mirror
 (`tests/fixtures/gain_curve/fade_curve_cases.json` pins the values for render and browser).
 Equal power is a property of a pair, so a single `equal_power` edge only fades from or to
-silence along a quarter sine. A fade at a cut join, a blended join (which uses
-`render.crossfade_curve`), the micro-fades a timing map puts on its inner pieces and room-tone
-tiles stay linear. Live share links play the curve in the browser; pinned Viewer and
+silence along a quarter sine. A fade at a cut join, the micro-fades a timing map puts on its
+inner pieces and room-tone tiles stay linear; a blended join uses `render.crossfade_curve`
+(default `tri`, linear). Live share links play the curve in the browser; pinned Viewer and
 Commenter links play the published review mix, and host playback follows the rebuilt stems
 and premix.
 
@@ -379,8 +379,9 @@ and leaves `mastered.wav` and `master_qc.json` untouched. These targets are back
 they do not imply that every source can meet them or that the output has been auditioned.
 
 `export_deliverables` also writes `artifacts/export_qc.json`, one `ok` / `issues` gate over
-the master QC and transcript reconciliation staleness. Its `warnings` name a de-bleed or
-gate-fill file that a voice track should play but that is gone. See
+transcript reconciliation staleness, the master QC, timebase checks and alignment drift. Its
+`warnings` also name a de-bleed or gate-fill file that a voice track should play but that is
+gone. See
 [podcast-master-export](../.agents/skills/podcast-master-export/SKILL.md#final-ship-gate-export_qcjson)
 for the shape and what to do when `ok` is `false`.
 
@@ -414,12 +415,15 @@ rules; settings and reruns in [pipeline.md § Gate fill](pipeline.md#gate-fill))
 ### Extracted room-tone bed
 
 A track with no recorded bed has its fills picked from its own audio on every edit. An
-extracted bed makes one such pick durable: the longest clean stretch of the track's own
-original media (3 to 8 s), written to `raw/room-tone-extracted/`
-([`engines/room_tone_extract.py`](../src/podcast_mcp/engines/room_tone_extract.py)). Processed
-stems, generated padding, synthetic noise and other tracks are never a source. No bed is cut
-without the voice detector, and a bed that would not render is never registered. A recorded
-or assigned bed is never replaced; an extracted one is cut again only when its audio changed.
+extracted bed makes one such pick durable: a clean stretch of 3 to 8 s from the track's own
+original media, taken near the middle of its longest quiet run where possible, written to
+`raw/room-tone-extracted/`
+([`engines/room_tone_extract.py`](../src/podcast_mcp/engines/room_tone_extract.py)).
+Processed stems, generated padding, synthetic noise and other tracks are never a source. No
+bed is cut without the voice detector, and a bed that would not render is never registered.
+A recorded or assigned bed is never replaced; an extracted one is cut again only when its
+source file (path, size, modification time or content) or the extractor changed, or the bed
+file is gone.
 
 Use the track inspector's **Room tone** row, `extract_room_tone_bed_tool` /
 `clear_extracted_room_tone_bed_tool`, `podcast track room-tone extract|clear --project P
@@ -431,10 +435,10 @@ automatically until a successful Extract.
 
 A bedless reply carries a reason: `has_bed`, `already_extracted`, `source_changed`,
 `auto_extract_disabled`, `not_dialogue_track`, `missing_track`, `missing_media`,
-`voice_detector_missing`, `no_quiet_run`, `too_short`, `rejected`, `gated_live`,
-`digital_silence`, `bed_changed`, `unreadable_file`, `unsafe_path`, `access_denied` or
-`disk_full`. Clear can also answer `recorded_bed` or `no_bed`. Publishing a bed needs
-filesystem hard links.
+`missing_file`, `candidate_limit`, `window_unreadable`, `voice_detector_missing`,
+`no_quiet_run`, `too_short`, `rejected`, `gated_live`, `digital_silence`, `bed_changed`,
+`unreadable_file`, `unsafe_path`, `access_denied` or `disk_full`. Clear can also answer
+`recorded_bed` or `no_bed`. Publishing a bed needs filesystem hard links.
 
 A recorded bed replaces an extracted one when it lands. A later session's bed over a recorded
 or assigned one is held and the host is asked (see
@@ -443,13 +447,15 @@ and [using a session's room tone on request](recording-session.md#use-a-sessions
 
 **Not covered.** A tighten mute whose `filler_pad_mode: room_tone` finds no room tone still
 renders digital silence; that is our own edit, decided by its own setting. A gate hold under
-15 ms is unmeasured, as are AAC holds shorter than about one codec frame, so those holes stay
-silent. A 20 ms hold sits at the profile's resolution: the steady-run rule rejects it on some
-tracks (12 to 18 of 21 seeds measure it with 9 closures, 19 to 20 with 39), while a 30 ms
-hold is measured on every seed. A peer's bleed that fills most of every hold raises the median
-the holds are judged against, so it is read as part of the room. The credibility rule reads
-the speech level on a mono downmix, so on identical channels its margin is 27 dB rather than
-30.
+15 ms is unmeasured, as are AAC holds shorter than about one codec frame, so those holes
+stay silent. A 20 ms hold sits at the profile's resolution: the steady-run rule rejects it
+on some tracks (12 to 18 of 21 seeds measure it with 9 closures, 19 to 20 with 39), while a
+30 ms hold is measured on every seed. A peer's bleed that fills most of every hold raises
+the median the holds are judged against, so it is read as part of the room. The credibility
+rule reads the speech level on a mono downmix, so on identical channels its margin is 12 dB
+rather than 15. The room-tone sampler also picks the quiet runs that the comfort-noise
+fallback reads, on levels that keep the DC offset; the fill reads their spectrum with DC
+removed.
 
 ### Bleed room-floor preservation
 
@@ -478,7 +484,7 @@ offset (see § Evidence: scoring harness). Two kinds of truth were used:
 | Per-bin minimum of minimum statistics and quieter-half hangover | 5.2 dB | 10.6 dB | ≈ hangover |
 
 Every estimator runs high when the gate threshold sits far over the noise or the hold is
-short, because reverb and word tails fill its frames. The 30 dB credibility rule is the
+short, because reverb and word tails fill its frames. The 15 dB credibility rule is the
 backstop there. Minimum statistics reads 10 to 14 dB above the hangover on the gated lab
 tracks. In the product, with fixed ~0.26 s blocks, it read −56 to −62 dBFS. The per-bin
 minimum then always took the hangover (equal to 0.1 dB on all three tracks), so it was
@@ -548,11 +554,11 @@ residue. On those 4 the room-tone sampler finds no speech level over the floor f
 credibility rule, under every estimator. The fill's loop holds nothing under 20 Hz by
 construction.
 
-`tests/test_gate_fill.py` pins the clean, residue, short-hold (30 ms), bleed (−82 dBFS),
-ringing, 250 ms and AAC cases within 2 dB from 20 Hz up and 3 dB per band, with no DC. It
-also pins a −8 LSB DC offset under a 150 ms hold, a residue tail and a short hold, a
-dual-mono track and a track with pauses of its own. It pins the no-hold ringing case as
-silent.
+`tests/test_gate_fill.py` pins the clean, residue, short-hold (30 ms), bleed (−60 dBFS over
+a −82 dBFS room), ringing, 250 ms and AAC cases within 2 dB from 20 Hz up and 3 dB per band,
+with no DC. It also pins a −8 LSB DC offset under a 150 ms hold, a residue tail and a short
+hold, a dual-mono track and a track with pauses of its own. It pins the no-hold ringing case
+as silent.
 
 ### Evidence: lab tape
 
@@ -601,11 +607,13 @@ are sample-identical outside every track's holes.
 
 ## Gate overreach diagnostics
 
-`analyze_gate_overreach` inspects `agate` effects and compares retained words' onset, body and
-tail in the processed stem with the selected raw media. It reports added onset or tail loss
-and wholly missing words. Missing stems or raw evidence give `risk: unknown`; an enabled gate
-or de-bleed step is not evidence of safety. It detects excessive attenuation, but does not
-prove speaker ownership or complete speech preservation when ASR omitted a word.
+`analyze_gate_overreach` runs on a track with an unbypassed `agate` effect. For each retained
+(not suppressed) transcript word of 80 ms or more, it compares the onset with the middle of the
+word on the raw media and, where there is a processed stem, on the stem. It reports
+`clipped_onset` (raw media) and `processed_onset_chop` (stem), with risk `none`, `moderate` or
+`high`; `unknown` means the track has no transcript words. A `none` risk does not show that the
+gate is safe: tails and wholly missing words are not checked, and a word whose raw audio cannot
+be read is skipped without an issue. It does not prove speaker ownership.
 
 ## Effect presets (source of truth)
 
@@ -616,10 +624,9 @@ on top of it: it can add presets, or override a builtin only in a custom
 (`tests/test_effects_presets.py`).
 
 Analyze (`suggest_pipeline_tuning`) seeds its suggestions from the resolved presets. On an
-`agate` gate-overreach finding it proposes `effects.gate` with the threshold lowered by 6 dB,
-once per run however many tracks report it (the gate chain is global), in the per-project
-working set. Transcript-gate findings instead recommend reviewing the acoustic plan and
-speech boundaries.
+`agate` gate-overreach finding it proposes `effects.gate` with the threshold lowered by 6
+dB, once per run however many tracks report it (the gate chain is global), in the
+per-project working set.
 
 Analyze's `digital_silence` check flags a dialogue track whose source is mostly digital
 silence (half or more) as a likely gated stem worth transcribing with VAD on. Silence is
@@ -642,16 +649,16 @@ summary names the tracks left unchanged; `balance_tracks` still measures and gai
 Anything uncertain gets normal cleanup: this is conservative source evidence, not a claim that
 every audible defect is absent.
 
-A track qualifies only when every short window of its raw mono recording shows room and voice
-above digital silence with the room at least 35 dB under the voice, no mains hum, and the
-whole file has no clipping and a source noise floor 35 dB or more under the voice
+A track qualifies only when every short window of its raw mono recording shows room and
+voice above digital silence with the room at least 35 dB under the voice, no mains hum, and
+the whole file has no clipping and a source noise floor 35 dB or more under the voice
 ([`engines/cleanup_detection.py`](../src/podcast_mcp/engines/cleanup_detection.py)). Stereo,
-several audio streams, a different clip source, a transcript gate, an active gate fill with
-holes, an existing effects chain (bypassed effects too) and non-default compression all keep
-the normal behavior. The bypass never removes earlier filters and saves no clean-source
-marker. It does not change explicit denoise or gate presets, gate fill, bleed handling,
-mastering or mix headroom. A borderline source that was re-quantized can measure differently
-and keep cleanup rather than be assumed clean.
+several audio streams, a different clip source, an active gate fill with holes, an existing
+effects chain (bypassed effects too) and non-default compression all keep the normal
+behavior. The bypass never removes earlier filters and saves no clean-source marker. It does
+not change explicit denoise or gate presets, gate fill, bleed handling, mastering or mix
+headroom. A borderline source that was re-quantized can measure differently and keep cleanup
+rather than be assumed clean.
 
 ## Dynamics and cleanup calibration (`engines/dynamics_calibration.py`)
 
@@ -664,7 +671,8 @@ Cleanup and dynamics parameters follow each track's `LevelProfile` and speaker p
   threshold is used as given.
 - **Highpass**: `clean_audio` sets it to 0.78 times the speaker's low pitch, between 58 and
   110 Hz (80 Hz when unknown). That keeps a 75 Hz baritone fundamental under 1.5 dB of
-  attenuation and attenuates 60 Hz rumble under higher voices by more than 10 dB.
+  attenuation and cuts 60 Hz rumble by up to about 11 dB under the highest voices (110 Hz
+  cutoff).
 - **Gate and denoise** presets: `agate` sits 6 dB above the room and stays at least 12 dB
   under the voice, and is omitted when the contrast is too small, so quiet words are never
   chopped. `afftdn` takes the room level as its noise floor and is skipped when the voice is
@@ -757,9 +765,12 @@ a lab/holdout result. Track the release evidence in the [quality scorecard](qual
 
 ## RNNoise noise reduction (`noise_reduction_rnnoise`)
 
-An alternate to `afftdn` using FFmpeg's `arnndn` filter (a small recurrent-network denoiser),
-often better for room noise, HVAC hiss and fan noise that spectral subtraction handles less
-gracefully. It runs at 48 kHz. Needs a one-time model fetch:
+An alternate to `afftdn` using FFmpeg's `arnndn` filter (a small recurrent-network
+denoiser), often better for room noise, HVAC hiss and fan noise that spectral subtraction
+handles less gracefully. It runs at 48 kHz, and its input is padded with silence to whole
+480-sample frames so repeated renders are identical. The model's response to that padding is
+a silent or near-silent tail (about -66 dBFS on some builds), not a burst. Needs a one-time
+model fetch:
 
 ```bash
 podcast bootstrap --component rnnoise   # downloads GregorR/rnnoise-models' somnolent-hogwash.rnnn
@@ -808,44 +819,46 @@ plot cannot be annotated, `annotate_error` says why.
 
 Three checks make the context an agent's ears at edit boundaries:
 
-- **`speech_crosses_cut`**: voiced audio that continues across a clip edge at a join into the
-  removed material, on any dialogue track. It reads the raw source around the edge, not word
-  times, because Whisper placed the lab's `Um,` 490 ms after the voice onset and the forced
-  aligner 850 ms after it. It is a **clipped onset** or **clipped tail**; runs under 40 ms on
-  the removed side and remnants that die within 100 ms inside the clip are ignored, and a cut
-  breath is not flagged. Evidence gives the voice edge, `removed_ms`, `suggested_source_sec`
-  (60 ms of air before the voice edge), levels and the words either side. `session_join` says
-  whether every dialogue track has an edge there (a ripple) or only this one (a punch), and
-  `fix` is the one `trim_clip_edge_tool` call that restores the audio without desyncing the
-  episode. The other fix is `suggest_handoff_cut_tool`, to move the cut to a silence. The
-  suggestion is checked with the same audio checks the trim runs (with up to 160 ms more air):
-  `fix_check` is `passes` (with `nudged_ms` if moved), `held` (listen, then apply with
+- **`speech_crosses_cut`**: voiced audio that continues across a clip edge at a join into
+  the removed material, on any dialogue track. It reads the raw source around the edge, not
+  word times, because Whisper placed the lab's `Um,` 490 ms after the voice onset and the
+  forced aligner 850 ms after it. It is a **clipped onset** or **clipped tail**; runs under
+  40 ms on the removed side and remnants that die within 100 ms inside the clip are ignored,
+  and a cut breath is not flagged. Evidence gives the voice edge, `removed_ms`,
+  `suggested_source_sec` (60 ms of air beyond the voice edge: before an onset, after a
+  tail), levels and the words either side. `session_join` says whether every dialogue track
+  has an edge there (a ripple) or only this one (a punch), and `fix` is the one
+  `trim_clip_edge_tool` call that restores the audio without desyncing the episode. The
+  other fix is `suggest_handoff_cut_tool`, to move the cut to a silence. The suggestion is
+  checked with the same audio checks the trim runs (with up to 160 ms more air): `fix_check`
+  is `passes` (with `nudged_ms` if moved), `held` (listen, then apply with
   `override_audio_checks=true` or move the cut) or `unchecked` (audio unreadable).
-- **`echo_risk`**: one mic carries a delayed copy of another speaker at one consistent lag far
-  more often than chance. It runs on fresh stems over up to 600 s around the window, each read
-  against its own voice level
-  ([`engines/bleed_echo.py`](../src/podcast_mcp/engines/bleed_echo.py)). Chance peaks between
-  independent voices also cluster near 0 ms, which is where a same-room path sits, so every
-  pair is scored against its own **null**, the same two mics with one shifted by several
-  seconds. Measured on the lab tape under the earlier ±40 ms lag search: the same-room pair
-  audra→caleb has p ≤ 1.4e-6 on every 600 s span of the unedited run (ratios 2.4 to 5.9) and
-  p = 1.2e-24 on the 220 s agent timeline; the best remote pair with the count floors met is
-  caleb→lana at 100–700 s, ratio 1.83, p = 0.035; 16 time-shifted audra/caleb controls reach at
-  most ratio 1.92, p ≥ 0.039; six synthetic cases (independent harmonic voices, an open noise
-  floor, same-pitch voices, delayed copies at -15 and -24 dB) all classify correctly. One
-  summed correlation over all co-open frames was measured and rejected: on the lab tape it did
-  not separate the same-room pair from the remote one. Evidence carries the pair, `lag_ms`
-  (positive means B lags A), `drift_ppm` when the recorders' clocks run apart, `level_db`, the
-  counts and null rates, and examples with a `suggested_listen`. A track with neither a fresh
-  stem nor a freshly rendered window is skipped, and `limits` then has
-  `echo_check_needs_fresh_stems`. Act on it by listening or
+- **`echo_risk`**: one mic carries a delayed copy of another speaker at one consistent lag
+  far more often than chance. It runs on fresh stems over up to 600 s around the window,
+  each read against its own voice level
+  ([`engines/bleed_echo.py`](../src/podcast_mcp/engines/bleed_echo.py)). Chance peaks
+  between independent voices also cluster near 0 ms, which is where a same-room path sits,
+  so every pair is scored against its own **null**, the same two mics with one shifted by
+  several seconds. Measured on the lab tape under the earlier ±40 ms lag search: the
+  same-room pair audra→caleb has p ≤ 1.4e-6 on every 600 s span of the unedited run (ratios
+  2.4 to 5.9) and p = 1.2e-24 on the 220 s agent timeline; the best remote pair with the
+  count floors met is caleb→lana at 100–700 s, ratio 1.83, p = 0.035; 16 time-shifted
+  audra/caleb controls reach at most ratio 1.92, p ≥ 0.039; six synthetic cases (independent
+  harmonic voices, an open noise floor, same-pitch voices, delayed copies at -15 and -24 dB)
+  all classify correctly. One summed correlation over all co-open frames was measured and
+  rejected: on the lab tape it did not separate the same-room pair from the remote one.
+  Evidence carries the pair, `lag_ms` (positive means B lags A), `drift_ppm` when the
+  recorders' clocks run apart, `level_db`, the counts and null rates, and examples with a
+  `suggested_listen`. A track with neither a fresh stem nor a freshly rendered window is
+  skipped, and `limits` then has `echo_check_needs_fresh_stems`. Act on it by listening or
   reading the evidence, then gate the bleed mic to its own words
   ([podcast-mute-bleed](../.agents/skills/podcast-mute-bleed/SKILL.md)) or fix mic placement
   next session; never gate a track on the code alone. Reconcile runs the same test to tag
   acoustic bleed and pick the source mic
   ([transcript-reconcile.md](transcript-reconcile.md#bleed-pairs-the-source-wins-by-lag-not-by-loudness-774)),
-  and then also drops a co-open fallback reverse when the other direction holds; the audition
-  context does not. The lag here is the acoustic path; where the bleed mic's ASR copy lands
+  and then also drops a co-open fallback reverse when the other direction holds; the
+  audition context does so only among pairs it measures from freshly rendered windows, not
+  from stems. The lag here is the acoustic path; where the bleed mic's ASR copy lands
   relative to the source's words is a separate transcript-side lag (−150 ms on the lab tape,
   where the co-host's stream reaches the recording host over the network).
 - **`clip_skew`**: `pairs[].source_delta_sec` alone is not desync, because tracks aligned with

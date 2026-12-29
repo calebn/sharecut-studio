@@ -173,9 +173,9 @@ class FillLoop:
     noise_db: float | None
     # How the noise was read ("from 31.2 s of its own room"); None for a recorded bed.
     basis: str | None = None
-    # The power spectrum the loop was synthesised from (Hann periodogram bins of ``nfft``
-    # samples at ``sample_rate``), so another consumer can realise the same noise at its
-    # own rate (the bleed mute fill, #1734).
+    # The noise power spectrum (Hann periodogram bins of ``nfft`` samples at
+    # ``sample_rate``): the one a comfort-noise loop was synthesised from, or a recorded
+    # bed's measured one, None when the bed is shorter than one frame.
     psd: np.ndarray | None = None
     nfft: int = 0
     sample_rate: int = 0
@@ -483,7 +483,7 @@ def synthesise_noise(
 ) -> np.ndarray:
     """A seamless loop of Gaussian noise with power spectrum ``psd`` (random phase, one IFFT),
     with nothing under ``MIN_FILL_HZ``. It is at least ``length_sec`` long (``LOOP_SEC`` by
-    default, the loop gate and bleed fill read).
+    default, the loop gate fill reads).
 
     ``psd`` is read at ``source_rate`` (default ``sample_rate``). At another rate the same
     noise is realised: the band above the source's Nyquist is empty, and the level follows
@@ -559,10 +559,9 @@ def _quiet_run_noise(
 ) -> FillLoop | str:
     """Comfort noise read from ``runs``: stretches the caller knows hold no speech.
 
-    A bleed mute knows which stretches of the lane are a foreign copy or its owner's voice
-    (the gate plan), so the room is read from the rest. ``runs`` are trimmed
-    ``SPEECH_GUARD_SEC`` from each end, where a word's attack or tail still sits, and the
-    result must sit ``MIN_BELOW_SPEECH_DB`` under the track's speech, as any fill must.
+    The room is read from ``runs`` only. They are trimmed ``SPEECH_GUARD_SEC`` from each end,
+    where a word's attack or tail still sits, and the result must sit ``MIN_BELOW_SPEECH_DB``
+    under the track's speech, as any fill must.
     """
     read = track_floor(path)
     if not isinstance(read, LiveFloor) or read.floor.speech_db is None:
@@ -597,10 +596,9 @@ def measure_track_fill(
 ) -> FillLoop | str:
     """The fill the first source gives ``track``'s own room, or why it has none.
 
-    Read from the track's media with or without gate holes, so a bleed mute (#1734) can fill
-    a track whose recorder never gated it. Sources, in order: the recorded bed; ``quiet_runs``
-    (media-clock stretches the caller knows hold no speech, when given); then the same comfort
-    noise the recorder-gate fill reads. No source reads another track.
+    Read from the track's media with or without gate holes. Sources, in order: the recorded bed;
+    ``quiet_runs`` (media-clock stretches the caller knows hold no speech, when given); then the
+    same comfort noise the recorder-gate fill reads. No source reads another track.
     """
     assert track.media is not None
     path = resolve_under_workspace(project, track.media.path)

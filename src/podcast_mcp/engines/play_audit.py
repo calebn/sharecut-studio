@@ -550,15 +550,15 @@ def probe_wav_duration_sec(path: Path) -> float | None:
     ``services.record.landing_drift._wav_duration_s`` (PCM uploads it already validates)
     stay separate on purpose: they avoid a subprocess per file.
 
-    Successful probe metadata is shared through ``media_probe`` per resolved path
-    and ``file_revision`` (device, inode, size, mtime). Render status and freshness
-    checks on an unchanged stem spawn no ffprobe (#427). Stems, premix and master are swapped in whole (``render_atomic``), so a
-    publish always re-probes. Failures are not cached. Every caller (stems, premix,
-    master, the ingest WAVs in ``edits/align_acoustic``, the gate temp in
-    ``transcript_bleed_mute``) must write a new file or change its size or mtime: an
-    in-place rewrite that keeps both (possible with coarse filesystem timestamps) is
-    unsupported and keeps the old duration. ``duration_sec`` is the first audio
-    stream's extent; strict first-audio checks also require it known and unestimated.
+    Successful probe metadata is shared through ``media_probe`` per resolved path and
+    ``file_revision`` (device, inode, size, mtime). Render status and freshness checks on an
+    unchanged stem spawn no ffprobe (#427). Stems, premix and master are swapped in whole
+    (``render_atomic``), so a publish always re-probes. Failures are not cached. Every caller
+    (stems, premix, master, the ingest WAVs in ``edits/align_acoustic``) must write a new file
+    or change its size or mtime: an in-place rewrite that keeps both (possible with coarse
+    filesystem timestamps) is unsupported and keeps the old duration. ``duration_sec`` is the
+    first audio stream's extent; strict first-audio checks also require it known and
+    unestimated.
     """
     info = probe_media(path)
     return float(info.duration_sec) if info is not None else None

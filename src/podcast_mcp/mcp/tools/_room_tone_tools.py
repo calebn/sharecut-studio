@@ -7,12 +7,12 @@ from podcast_mcp.services.document_sync import submit_host_command_result
 def extract_room_tone_bed_tool(project_path: str, track_id: str) -> str:
     """Cut a room-tone bed for ``track_id`` from its own quiet stretch, in one undo step.
 
-    The bed is what later fills (tighten pads, gap fills, bleed mutes) use in place of comfort
-    noise. A track with a recorded or assigned bed, or whose audio is unchanged since the last
-    extraction, is left as it is. With no clean stretch the reply says why
-    (``extracted: false`` plus ``reason``). Undo restores the earlier bed state. A later
-    ``clear_extracted_room_tone_bed_tool`` keeps automatic extraction off for the track
-    until a successful explicit Extract.
+    The bed is what later fills (tighten pads and mutes, gap fills, gate fill) use in
+    place of comfort noise. A track with a recorded or assigned bed, or whose audio is
+    unchanged since the last extraction, is left as it is. With no clean stretch the reply
+    says why (``extracted: false`` plus ``reason``). Undo restores the earlier bed state.
+    A later ``clear_extracted_room_tone_bed_tool`` keeps automatic extraction off for the
+    track until a successful explicit Extract.
     """
     return to_json(
         submit_host_command_result(project_path, "ExtractRoomToneBed", {"track_id": track_id})
