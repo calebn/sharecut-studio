@@ -585,6 +585,16 @@ export const DragStaysUncommittedUntilRelease: Story = {
 export const EscapeCancelsDrag: Story = {
   ...gest,
   args: { selection: { kind: "words", anchor: 0, head: 1 } },
+  play: async ({ canvasElement }) => {
+    if (noLayout(canvasElement)) return;
+    const canvas = within(canvasElement);
+    dragBetween(
+      canvas.getByRole("button", { name: "small" }),
+      canvas.getByRole("button", { name: "sound" }),
+      true,
+    );
+    await userEvent.keyboard("{Escape}");
+  },
 };
 
 export const ShiftClickExtends: Story = {

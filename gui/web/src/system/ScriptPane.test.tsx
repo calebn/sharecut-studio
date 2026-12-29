@@ -1152,7 +1152,7 @@ async function show(
   return {
     canvasElement,
     args: Story.args as NonNullable<typeof stories.default.args> &
-      Record<string, any>,
+      Record<string, unknown>,
   };
 }
 
