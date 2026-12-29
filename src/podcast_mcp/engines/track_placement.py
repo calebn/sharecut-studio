@@ -360,6 +360,115 @@ def _stem_leaf_bounds(
     return clip.source_start - borrow_in, clip.source_end + borrow_out
 
 
+@dataclass
+class _PlacementEnv:
+    project: EpisodeProject
+    track: Track
+    sorted_clips: list[Clip]
+    pieces: list[int]
+    grid: TrackGrid | None
+    window: tuple[float, float] | None
+    clock_origin: float
+    origin_frame: int
+    mutes: MuteIndex
+    ignored_lookup: IgnoredWordRegions
+    removed_regions: dict[str, tuple[tuple[float, float], ...]] | None
+    mask_clocks: (
+        dict[tuple[str, int], tuple[BoundaryClock, int, int, tuple[FrameTransform, ...]]] | None
+    )
+    spans: list[tuple[float, float, tuple[float, float] | None]]
+    cells: list[tuple[int, int, int] | None]
+    borrow: list[float]
+    fades: list[tuple[float, float]]
+    source_paths: dict[Any, Any]
+    fill_paths: dict[str | None, Path]
+    stem_borrow: list[float] | None = None
+
+
+def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _PreparedClip:
+    timeline_start, timeline_end, source_bounds = env.spans[index]
+    if source_bounds is None:
+        return _PreparedClip(clip, None, piece=env.pieces[index])
+    borrow_in = env.borrow[index]
+    borrow_out = env.borrow[index + 1] if index + 1 < len(env.sorted_clips) else 0.0
+    src = _placement_source_path(env.project, env.track, clip, env.source_paths)
+    scale = clip.time_scale
+    lead, tail = borrow_in / scale, borrow_out / scale  # the borrows in source seconds
+    if env.grid and (cell := env.cells[index]):
+        start, end, source_origin = cell
+        source_start = env.grid.source_time(src, source_origin - env.grid.frame(lead))
+        count = source_frames(end - start, scale) + env.grid.frame(tail)
+        source_end = env.grid.source_time(src, source_origin + count)
+        placed_start = (start - env.origin_frame) / env.grid.rate
+        placed_end = (end - env.origin_frame) / env.grid.rate
+    else:
+        source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
+        placed_start = timeline_start - env.clock_origin
+        placed_end = timeline_end - env.clock_origin
+    fill = _cached_gate_fill(env.project, env.track, src, env.source_paths)
+    ignored = env.ignored_lookup.for_clip(clip)
+    fade_in_sec, fade_out_sec = env.fades[index]
+    if timeline_start > clip.timeline_start + 1e-4:
+        fade_in_sec = 0.0
+    if timeline_end < clip.timeline_end - 1e-4:
+        fade_out_sec = 0.0
+    leaf = SourceAudio(
+        path=src,
+        src_start=source_start,
+        src_end=source_end,
+        fade_in_sec=fade_in_sec,
+        fade_out_sec=fade_out_sec,
+        fade_in_curve=clip.fade_in_curve if fade_in_sec > 0 else FadeCurve.LINEAR,
+        fade_out_curve=clip.fade_out_curve if fade_out_sec > 0 else FadeCurve.LINEAR,
+        mute_spans=mute_spans_for_source_window(clip, source_start, source_end, extra=ignored),
+        fill_path=fill,
+        gain_db=clip.gain_db,
+        clip_id=clip.id,
+        piece=env.pieces[index],
+        source_id=clip.source_id,
+        reach_in=lead,
+        reach_out=tail,
+    )
+    stem_span = None
+    if env.window and any(region.fill is not None for region in clip.mute_regions):
+        if env.stem_borrow is None:
+            env.stem_borrow = _stem_borrows(env.project, env.sorted_clips, env.grid, env.mutes)
+        stem_span = _stem_leaf_bounds(clip, env.stem_borrow, index, env.grid, src)
+    tiles = _room_tone_under_mutes(
+        env.project,
+        env.track,
+        clip,
+        source_start,
+        source_end,
+        stem_span=stem_span,
+        grid=env.grid,
+        gain_db=clip.gain_db,
+        fill_paths=env.fill_paths,
+    )
+    body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
+    if env.removed_regions and clip.id in env.removed_regions:
+        windows = tuple(
+            (start, end)
+            for start, end in env.removed_regions[clip.id]
+            if start < source_end and end > source_start
+        )
+        if windows:
+            clock, first_frame, source_rate, transforms = (env.mask_clocks or {})[
+                clip.id, env.pieces[index]
+            ]
+            body = MaskAudio(
+                body, source_start, windows, clock, first_frame, source_rate, transforms
+            )
+    played = placed_end - placed_start + borrow_in + borrow_out
+    body = drift_body(body, scale, played, source_end - source_start)
+    return _PreparedClip(
+        clip,
+        _ClipContent(placed_start, placed_end, body),
+        borrow_in,
+        env.pieces[index],
+    )
+
+
 def placed_track_audio(
     project: EpisodeProject,
     track: Track,
@@ -375,101 +484,34 @@ def placed_track_audio(
     """Build the exact source, envelope and placement graph without rendering or saving."""
     micro_fade_ms = max(0, micro_fade_ms)
     sorted_clips, holes, pieces = expand_timed_pieces(sorted_clips, micro_fade_ms=micro_fade_ms)
-    prepared: list[_PreparedClip] = []
-    ignored_lookup = IgnoredWordRegions(project)
     clock_origin = window[0] if window else 0.0
     origin_frame = grid.frame(window[0]) if grid and window else 0
     mutes = MuteIndex(project)
     source_paths: dict[Any, Any] = {}
-    fill_paths: dict[str | None, Path] = {}
     spans, cells, blends, borrow = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
-    stem_borrow: list[float] | None = None
-    fades = played_fades(sorted_clips, blends, micro_fade_ms)
-    for index, clip in enumerate(sorted_clips):
-        timeline_start, timeline_end, source_bounds = spans[index]
-        if source_bounds is None:
-            prepared.append(_PreparedClip(clip, None, piece=pieces[index]))
-            continue
-        borrow_in = borrow[index]
-        borrow_out = borrow[index + 1] if index + 1 < len(sorted_clips) else 0.0
-        src, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
-        lead, tail = borrow_in / scale, borrow_out / scale  # the borrows in source seconds
-        if grid and (cell := cells[index]):
-            start, end, source_origin = cell
-            source_start = grid.source_time(src, source_origin - grid.frame(lead))
-            count = source_frames(end - start, scale) + grid.frame(tail)
-            source_end = grid.source_time(src, source_origin + count)
-            placed_start = (start - origin_frame) / grid.rate
-            placed_end = (end - origin_frame) / grid.rate
-        else:
-            source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
-            placed_start, placed_end = timeline_start - clock_origin, timeline_end - clock_origin
-        fill = _cached_gate_fill(project, track, src, source_paths)
-        ignored = ignored_lookup.for_clip(clip)
-        fade_in_sec, fade_out_sec = fades[index]
-        if timeline_start > clip.timeline_start + 1e-4:
-            fade_in_sec = 0.0
-        if timeline_end < clip.timeline_end - 1e-4:
-            fade_out_sec = 0.0
-        leaf = SourceAudio(
-            path=src,
-            src_start=source_start,
-            src_end=source_end,
-            fade_in_sec=fade_in_sec,
-            fade_out_sec=fade_out_sec,
-            fade_in_curve=clip.fade_in_curve if fade_in_sec > 0 else FadeCurve.LINEAR,
-            fade_out_curve=clip.fade_out_curve if fade_out_sec > 0 else FadeCurve.LINEAR,
-            mute_spans=mute_spans_for_source_window(clip, source_start, source_end, extra=ignored),
-            fill_path=fill,
-            gain_db=clip.gain_db,
-            clip_id=clip.id,
-            piece=pieces[index],
-            source_id=clip.source_id,
-            reach_in=lead,
-            reach_out=tail,
-        )
-        stem_span = None
-        if window and any(region.fill is not None for region in clip.mute_regions):
-            if stem_borrow is None:
-                stem_borrow = _stem_borrows(project, sorted_clips, grid, mutes)
-            stem_span = _stem_leaf_bounds(clip, stem_borrow, index, grid, src)
-        tiles = _room_tone_under_mutes(
-            project,
-            track,
-            clip,
-            source_start,
-            source_end,
-            stem_span=stem_span,
-            grid=grid,
-            gain_db=clip.gain_db,
-            fill_paths=fill_paths,
-        )
-        body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
-        if removed_regions and clip.id in removed_regions:
-            windows = tuple(
-                (start, end)
-                for start, end in removed_regions[clip.id]
-                if start < source_end and end > source_start
-            )
-            if windows:
-                clock, first_frame, source_rate, transforms = (mask_clocks or {})[
-                    clip.id, pieces[index]
-                ]
-                body = MaskAudio(
-                    body, source_start, windows, clock, first_frame, source_rate, transforms
-                )
-        played = placed_end - placed_start + borrow_in + borrow_out
-        body = drift_body(body, scale, played, source_end - source_start)
-        prepared.append(
-            _PreparedClip(
-                clip,
-                _ClipContent(placed_start, placed_end, body),
-                borrow_in,
-                pieces[index],
-            )
-        )
+    env = _PlacementEnv(
+        project=project,
+        track=track,
+        sorted_clips=sorted_clips,
+        pieces=pieces,
+        grid=grid,
+        window=window,
+        clock_origin=clock_origin,
+        origin_frame=origin_frame,
+        mutes=mutes,
+        ignored_lookup=IgnoredWordRegions(project),
+        removed_regions=removed_regions,
+        mask_clocks=mask_clocks,
+        spans=spans,
+        cells=cells,
+        borrow=borrow,
+        fades=played_fades(sorted_clips, blends, micro_fade_ms),
+        source_paths=source_paths,
+        fill_paths={},
+    )
+    prepared = [_prepare_placed_clip(env, index, clip) for index, clip in enumerate(sorted_clips)]
     if holes:
         prepared = _with_hole_fills(
             project,
