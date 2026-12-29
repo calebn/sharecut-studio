@@ -7,15 +7,18 @@ contract for every verifier. The first rule that applies decides the state.
 1. ``absent``: there is no token, or it is empty.
 2. ``no_verifier``: the host cannot verify ES256.
 3. ``invalid``: the token is over 16384 characters, is not ASCII, or is not three parts split by
-   ``.``; the first part (the header) is not canonical, or is not a JSON object with exactly
-   ``alg`` (``"ES256"``), ``typ`` (``"sharecut-lease+jwt"``) and ``kid`` (any string); or the
-   third part (the signature) is not canonical.
+   ``.``; the first part (the header) is over 512 characters, is not canonical, or is not a JSON
+   object with exactly ``alg`` (``"ES256"``), ``typ`` (``"sharecut-lease+jwt"``) and ``kid`` (any
+   string); or the third part (the signature) is not canonical.
 4. ``unknown_key``: the caller pins no key for ``kid``, or the pinned key is not a 65-byte
    uncompressed point on P-256. The second part (the payload) has not been looked at yet.
 5. ``invalid``: the signature is not 64 bytes, ``r`` then ``s``, that verify ES256 (either ``s``)
    over the first two parts as received; or the payload is not canonical, or is not a JSON object
    of valid claims.
 6. ``valid`` when ``now < exp``, else ``grace`` when ``now < grace_until``, else ``expired``.
+
+The header is read before any signature, so its length is checked before it is decoded: anyone
+can write one, and deeply nested JSON can overflow a small thread stack.
 
 A canonical part is unpadded base64url (RFC 4648 section 5): no padding, no other characters,
 unused bits zero.
@@ -57,6 +60,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_valida
 LEASE_ALG = "ES256"
 LEASE_TYP = "sharecut-lease+jwt"
 MAX_LEASE_CHARS = 16 * 1024
+MAX_HEADER_CHARS = 512
 MAX_LIFETIME_SECONDS = 30 * 86_400
 """Longest ``exp - iat``."""
 MAX_GRACE_SECONDS = 14 * 86_400
@@ -237,6 +241,8 @@ def check_lease(token: str | None, public_keys: Mapping[str, bytes], *, now: flo
         return invalid
     try:
         header_b64, payload_b64, signature_b64 = token.split(".")
+        if len(header_b64) > MAX_HEADER_CHARS:
+            return invalid
         kid = _header_kid(header_b64)
         signature = _b64d(signature_b64)
     except (ValueError, RecursionError):

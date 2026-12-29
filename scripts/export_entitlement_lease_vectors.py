@@ -40,6 +40,7 @@ IAT = 1_800_000_000
 EXP = IAT + 30 * 86_400
 GRACE_UNTIL = EXP + 14 * 86_400
 LENGTH_CAP = 16 * 1024
+HEADER_CAP = 512
 
 
 class Vector(BaseModel):
@@ -653,6 +654,26 @@ def _state_precedence() -> list[Vector]:
     ]
 
 
+def _header_lengths() -> list[Vector]:
+    """A header padded with spaces, which JSON allows, to sit on the header cap."""
+    compact = unb64(encode_json(header()))
+    size = HEADER_CAP * 3 // 4
+
+    def padded(name: str, state: str, length: int) -> Vector:
+        return _sealed(name, state, b64(compact.ljust(length)), encode_json(claims()))
+
+    return [
+        padded("header exactly at the header cap", "valid", size),
+        padded("header one byte over the header cap", "invalid", size + 1),
+        _sealed(
+            "deeply nested header over the header cap",
+            "invalid",
+            b64(b"[" * 11_000),
+            encode_json(claims()),
+        ),
+    ]
+
+
 def _signature_lengths() -> list[Vector]:
     good = _signed("65 byte signature with a zero before s", "invalid")
     raw = unb64(good.signature)
@@ -785,6 +806,7 @@ def _cases() -> list[Vector]:
         *_claim_rules(),
         _lease_of_length("exactly at the length cap", "valid", LENGTH_CAP),
         _lease_of_length("one character over the length cap", "invalid", LENGTH_CAP + 1),
+        *_header_lengths(),
         *forged,
         *_signature_lengths(),
         *_spellings(good),
