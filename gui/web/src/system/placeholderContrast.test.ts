@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { at } from "../test/at";
+import { SRC_ROOT, sourceFiles } from "../test/sourceFiles";
 import {
   contrastRatio,
   resolveToken,
@@ -146,6 +147,25 @@ describe("placeholder colour contrast (WCAG 1.4.3, issue 5078)", () => {
       ).toBeGreaterThanOrEqual(2);
     },
   );
+
+  it("paints every input and textarea placeholder with the role at full opacity, with no override", () => {
+    const rules = [...sourceFiles(SRC_ROOT, /\.css$/)].flatMap(
+      ({ rel, text }) =>
+        [
+          ...text
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .matchAll(
+              /([^{}]*::(?:-webkit-input-)?placeholder[^{]*)\{([^}]*)\}/g,
+            ),
+        ].map((m) => [rel, at(m, 2).replace(/\s+/g, " ").trim()]),
+    );
+    expect(rules).toEqual([
+      [
+        "styles/partials/base.css",
+        "color: var(--color-placeholder); opacity: 1;",
+      ],
+    ]);
+  });
 
   it("defines the same placeholder value in both light blocks", () => {
     expect(resolveToken(themeTokens("light-auto"), "--color-placeholder")).toBe(

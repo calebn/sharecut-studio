@@ -1966,6 +1966,22 @@ describe("AppHeader on a phone host folds its right side in every save state", (
     ).toBeVisible();
   });
 
+  it("keeps Invite and search in the header for a failed save at 600 px", () => {
+    mockWidth(600);
+    render(
+      <AppHeader
+        title="Episode 14"
+        save={FAILED}
+        onInvite={vi.fn()}
+        onPalette={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Invite" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
+  });
+
   it("keeps the right side with no phone shell at the same width", () => {
     delete document.documentElement.dataset.shell;
     render(
