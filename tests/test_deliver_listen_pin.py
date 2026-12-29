@@ -42,10 +42,12 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.document import DeliverService
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.pipeline import (
+    config_store,
     deliver_export_status,
     parse_export_target,
     read_export_settings,
 )
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import export_marker
 
@@ -498,3 +500,23 @@ def test_new_listen_link_republishes_when_the_matching_version_lost_its_audio(
     assert new["review_version_id"] != old["review_version_id"]
     client = TestClient(create_app())
     assert client.get(f"/api/review/{new['token']}/audio").status_code == 200
+
+
+def test_a_later_master_does_not_judge_the_exported_file(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    _seed_dialogue(ws, sample_wav)
+    qc = ws.project.artifacts_dir() / "master_qc.json"
+    exported = {"integrated_lufs": -16.0, "true_peak_db": -3.1}
+    write_json_atomic(qc, {"target_true_peak_db": -3.0, "measured": exported})
+    config_store().put(ws.path, config={"master": {"true_peak_db": -3.0}})
+    _record_current_export(ws, sample_wav)
+    assert deliver_export_status(ws)["master_qc"]["measured_true_peak_db"] == -3.1
+    # A video export after the limit was raised makes the master again.
+    config_store().put(ws.path, config={"master": {"true_peak_db": -1.0}})
+    later = {"integrated_lufs": -16.0, "true_peak_db": -1.1}
+    write_json_atomic(qc, {"target_true_peak_db": -1.0, "measured": later})
+    (ws.project.artifacts_dir() / "mastered.wav").write_bytes(b"another master")
+    status = deliver_export_status(ws)["master_qc"]
+    assert (status["measured_true_peak_db"], status["too_loud"]) == (None, False)
