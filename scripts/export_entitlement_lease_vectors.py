@@ -571,14 +571,11 @@ def _cases() -> list[Vector]:
         *_other_pinned_points(good),
         _signed("unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED),
         _signed(
-            "unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED
-        ).model_copy(
-            update={
-                "name": "payload outside ASCII under an unknown kid",
-                "payload": "é",
-                "state": "invalid",
-            }
-        ),
+            "payload outside ASCII under an unknown kid",
+            "invalid",
+            head=header(kid=OTHER_KID),
+            seed=OTHER_SEED,
+        ).model_copy(update={"payload": "é"}),
         _signed("signed by another key under the pinned kid", "invalid", seed=OTHER_SEED),
         *bad_headers,
         *bad_claims,
