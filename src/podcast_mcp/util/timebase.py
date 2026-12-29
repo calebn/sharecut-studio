@@ -27,7 +27,7 @@ def clock_label(sec: float | None) -> str:
     """``m:ss.s`` (``h:mm:ss.s`` past an hour) for people; ``?`` when unknown."""
     if sec is None:
         return "?"
-    s = max(0.0, float(sec))
+    s = round(max(0.0, float(sec)), 1)  # first, or 59.96 reads 0:60.0
     m = int(s // 60)
     rem = s - m * 60
     if m >= 60:

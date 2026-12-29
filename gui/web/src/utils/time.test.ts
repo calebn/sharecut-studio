@@ -78,6 +78,8 @@ describe("clockLabel", () => {
   it("matches server cut toasts (m:ss.s)", () => {
     expect(clockLabel(1.2)).toBe("0:01.2");
     expect(clockLabel(72.1)).toBe("1:12.1");
+    expect(clockLabel(59.96)).toBe("1:00.0");
+    expect(clockLabel(0.35)).toBe("0:00.3");
     expect(clockLabel(null)).toBe("?");
   });
 

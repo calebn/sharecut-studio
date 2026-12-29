@@ -40,6 +40,9 @@ from share_patches import patch_share
 def test_fmt_sec_and_human_op_and_tracks():
     assert clock_label(None) == "?"
     assert clock_label(-1) == "0:00.0"
+    assert clock_label(59.94) == "0:59.9"
+    assert clock_label(59.96) == "1:00.0"
+    assert clock_label(3599.9996) == "1:00:00.0"
     assert "1:01:00" in clock_label(3660) or clock_label(3660).startswith("1:")
     assert _human_op(None, None) == "snapshot"
     assert _human_op(None, "before cut") == "cut"
