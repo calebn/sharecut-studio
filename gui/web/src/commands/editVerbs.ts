@@ -43,6 +43,7 @@ import {
 import { useDawStore } from "../state/dawStore";
 import {
   inspectorOpenFor,
+  samePick,
   selectedClipIdsOf,
   selectedTrackIdsOf,
 } from "../state/selection";
@@ -607,8 +608,9 @@ async function removeMarker(
       if (!canManageProjects(s.projectPath))
         return disabled("Only the host can remove a chapter");
       await deleteChapter(s.projectPath, selection.time, selection.id);
+      if (!inProject(s)) return OK;
       const store = useDawStore.getState();
-      store.setSelection(null, null);
+      if (samePick(store.selection, selection)) store.setSelection(null, null);
       store.announceStatus(toastCopy("edit.recordRemoved", "Chapter"));
       return OK;
     }

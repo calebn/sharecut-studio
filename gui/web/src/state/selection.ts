@@ -17,6 +17,16 @@ function cached(
   return ids;
 }
 
+/** Whether two selections name one item: a click on it again makes a new object. */
+export function samePick(one: Selection, other: Selection): boolean {
+  if (one === other) return true;
+  if (!one || !("id" in one) || !other || !("id" in other)) return false;
+  const time = (pick: object) => ("time" in pick ? pick.time : undefined);
+  return (
+    one.kind === other.kind && one.id === other.id && time(one) === time(other)
+  );
+}
+
 /**
  * The clips `selection` holds: the primary clip and any added with Shift or
  * Mod. A view over the selection, stable for as long as the selection is.
