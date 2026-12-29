@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.edits.comment_versions import (
+    Version,
     anchor_reply_to_heard,
     anchor_to_heard,
     heard_episode,
@@ -23,11 +24,9 @@ from podcast_mcp.edits.comments import (
     set_action_item_done,
     update_comment,
 )
-from podcast_mcp.edits.timeline_moves import TimelineMove
 from podcast_mcp.models.editorial import RangeInterval, TimelineComment
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.project.history.episode_at import Past
-from podcast_mcp.project.history.moves import way_back
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -53,23 +52,21 @@ class CommentService:
     def __init__(self, ws: ProjectWorkspace) -> None:
         self.ws = ws
 
-    def _seen(
-        self, now: EpisodeProject, origin: PostOrigin
-    ) -> tuple[EpisodeProject, Sequence[TimelineMove]] | None:
-        """The episode that a post's times were read on; None when that is *now*.
+    def _seen(self, now: EpisodeProject, origin: PostOrigin) -> builtins.list[Version]:
+        """The episode that a post's times were read on; none when that is *now*.
 
-        A step that was undone and edited over has no clips left in History. Its seconds are those
-        of the show before it once the moves are applied that lead back there.
+        A step that was undone and edited over has no clips left in History. Its audio is looked
+        up in the steps that History still has, by the moves that lead to each.
         """
         if origin.times_head_id is not None:
             past = Past(self.ws.history(), now)
             seen = past.episode(origin.times_head_id)
             if seen is not None:
-                return None if seen is now else (seen, ())
-            back = way_back(now.history, origin.times_head_id)
-            if back is not None and (before := past.episode(back[0])) is not None:
-                return before, back[1]
-        return None if origin.heard is None else (heard_episode(now, origin.heard), ())
+                return [] if seen is now else [Version(lambda: seen)]
+            if versions := past.near_undone(origin.times_head_id):
+                return versions
+        heard = origin.heard
+        return [] if heard is None else [Version(lambda: heard_episode(now, heard))]
 
     def list(
         self,
@@ -121,8 +118,8 @@ class CommentService:
                 comment_id=comment_id,
                 review_version_id=review_version_id,
             )
-            if (seen := self._seen(p, origin)) is not None:
-                comment = anchor_to_heard(p, comment, *seen)
+            if seen := self._seen(p, origin):
+                comment = anchor_to_heard(p, comment, seen)
             if origin.receipt:
                 p.document_sync.guest_post_receipts[f"comment:{comment.id}"] = True
             return comment
@@ -220,8 +217,8 @@ class CommentService:
 
         def mutate(p: EpisodeProject) -> CommentReplyResult:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)
-            if (seen := self._seen(p, origin)) is not None:
-                anchor_reply_to_heard(p, get_comment(p, comment_id), reply, *seen)
+            if seen := self._seen(p, origin):
+                anchor_reply_to_heard(p, get_comment(p, comment_id), reply, seen)
             if origin.receipt:
                 p.document_sync.guest_post_receipts[f"reply:{reply.id}"] = True
             resolved = resolve_comment_from_anchors(p, get_comment(p, comment_id))

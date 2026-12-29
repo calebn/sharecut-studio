@@ -236,6 +236,23 @@ def time_after(at: float, moves: Sequence[TimelineMove]) -> float:
     return at
 
 
+def is_taken_out(at: float, moves: Sequence[TimelineMove]) -> bool:
+    """Whether what plays at a time is cut or replaced on the way of ``moves``."""
+    for move in moves:
+        if isinstance(move, CutOut):
+            gone = move.spans
+        elif isinstance(move, Swapped):
+            gone = ((move.start, move.end),)
+        elif isinstance(move, Opened) and move.duration < 0:
+            gone = ((move.at + move.duration, move.at),)
+        else:
+            gone = ()
+        if any(start - _EPS <= at < end - _EPS for start, end in gone):
+            return True
+        at = time_after(at, [move])
+    return False
+
+
 def ranges_after(ranges: Sequence[_Span], moves: Sequence[TimelineMove]) -> list[_Span]:
     """What is left of *ranges* with *moves*, in order: a part that something was put into or that
     was moved away is on its own then."""

@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
     resolve_point_anchors,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import CommentReply, CommentTimeMention, EpisodeProject
+from podcast_mcp.models import (
+    CommentReply,
+    CommentSourceAnchor,
+    CommentTimeMention,
+    EpisodeProject,
+)
 
 
 class _RemappedIntervalLike(Protocol):
@@ -52,6 +57,14 @@ def _mention_matches_text(
     return target[mention.char_start : mention.char_end] == mention.original_text
 
 
+class TypedTime(NamedTuple):
+    """Where a time typed in a text is, the audio that it names, and whether that was cut."""
+
+    sec: float
+    anchors: list[CommentSourceAnchor]
+    audio_removed: bool = False
+
+
 def extract_comment_time_mentions(
     project: EpisodeProject,
     body: str,
@@ -59,16 +72,23 @@ def extract_comment_time_mentions(
     timeline: SessionTimeline | None = None,
     reply_id: str | None = None,
     known: Sequence[CommentTimeMention] = (),
-    placed: Callable[[float], float] | None = None,
+    look_up: Callable[[float], TypedTime] | None = None,
 ) -> list[CommentTimeMention]:
     """Parse standalone timestamps in ``body`` and keep those backed by source audio.
 
     A time that the text had before its edit, one of ``known``, stays at the audio it names.
-    With ``placed`` they are times of another show, which it takes to those of ``project``.
+    With ``look_up`` they are times of another show, which it takes to those of ``project``.
     """
     if not body:
         return []
-    tl = timeline or SessionTimeline(project)
+    if look_up is None:
+        tl = timeline or SessionTimeline(project)
+
+        def look_up(sec: float) -> TypedTime:
+            return TypedTime(
+                sec, anchor_interval_to_sources(project, sec, None, track_ids=[], timeline=tl)
+            )
+
     mentions: list[CommentTimeMention] = []
     left = list(known)
     for match in _TIMESTAMP_RE.finditer(body):
@@ -78,17 +98,8 @@ def extract_comment_time_mentions(
             span = {"char_start": match.start(), "char_end": match.end()}
             mentions.append(same.model_copy(update=span))
             continue
-        sec = _match_seconds(match)
-        if placed is not None:
-            sec = placed(sec)
-        anchors = anchor_interval_to_sources(
-            project,
-            sec,
-            None,
-            track_ids=[],
-            timeline=tl,
-        )
-        if not anchors:
+        sec, anchors, removed = look_up(_match_seconds(match))
+        if not anchors and not removed:
             continue
         mentions.append(
             CommentTimeMention(
@@ -97,7 +108,7 @@ def extract_comment_time_mentions(
                 original_text=match.group(0),
                 reply_id=reply_id,
                 timeline_sec=sec,
-                audio_removed=False,
+                audio_removed=removed,
                 source_anchors=anchors,
             )
         )
