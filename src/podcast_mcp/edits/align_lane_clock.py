@@ -246,6 +246,86 @@ def unconfirmed_note(
     return "; ".join(notes) or None
 
 
+def _linked_group(result: AlignResult, clock: bleed_lag_session.SessionClock | None) -> set[str]:
+    """The largest set of lanes whose timing was measured against one another."""
+    links = [
+        {p.source_track_id, p.mic_track_id}
+        for p in (result.latency.pairs if result.latency else ())
+        if p.reason in ("consistent", "drifting")
+    ]
+    links += [{clock.reference, lane} for lane in clock.lanes] if clock else []
+    groups: list[set[str]] = []
+    for link in links:
+        joined = [group for group in groups if group & link]
+        groups = [group for group in groups if group not in joined]
+        groups.append(link.union(*joined))
+    return max(groups, key=len, default=set())
+
+
+def _off_lanes(
+    project: EpisodeProject,
+    result: AlignResult,
+    clock: bleed_lag_session.SessionClock,
+    settings: bleed_latency.LatencySettings,
+) -> dict[str, float]:
+    """Lanes a steady ``clock`` reads off the place this run leaves them, and by how much."""
+    placed = {(p.track_id, p.clip_id): p for p in result.plans}
+    references = clips_for_track(project, clock.reference)
+    base = next((p.offset_sec for p in result.plans if p.track_id == clock.reference), 0.0)
+    off: dict[str, float] = {}
+    for track, lane in clock.lanes.items():
+        for clip in clips_for_track(project, track):
+            plan = placed.get((track, clip.id))
+            if plan is None or plan.method == "manual" or plan.proposal or plan.skipped_reason:
+                continue
+            shift = _reference_shift_at(clip, references)
+            read = _lane_plan(plan, clip, lane, lane.segments(), shift, settings)
+            apart = abs(read.offset_sec - (plan.offset_sec - base))
+            if read.method == BLEED_LAG_METHOD and apart > settings.tolerance_sec:
+                off[track] = max(apart, off.get(track, 0.0))
+    return off
+
+
+def unverified_note(
+    project: EpisodeProject,
+    result: AlignResult,
+    clock: bleed_lag_session.SessionClock | None,
+    settings: bleed_latency.LatencySettings,
+) -> str | None:
+    """Names the lanes nothing measured, and those faint bleed reads off without moving them."""
+    group = _linked_group(result, clock)
+    flagged = {
+        t.track_id
+        for t in (result.latency.tracks if result.latency else ())
+        if t.decision != "keep"
+    }
+    unchecked = sorted(
+        {
+            p.track_id
+            for p in result.plans
+            if group
+            and p.track_id not in group | flagged
+            and p.method != "manual"
+            and p.room_offset_sec is None
+        }
+    )
+    notes = []
+    if unchecked:
+        notes.append(
+            f"{', '.join(unchecked)}: timing not checked, no sound shared with the other tracks "
+            "was clear enough to measure (listen where voices answer each other, and nudge if off)"
+        )
+    if clock and clock.steady:
+        off = _off_lanes(project, result, clock, settings)
+        if off:
+            notes.append(
+                f"{', '.join(sorted(off))} may be about {max(off.values()) * 1000:.0f} ms out of "
+                f"step with {clock.reference}, from faint bleed, so not applied (listen where "
+                "voices answer each other)"
+            )
+    return "; ".join(notes) or None
+
+
 def _lane_plan(
     plan: ClipAlignPlan,
     clip: Clip,
