@@ -10,6 +10,7 @@ from podcast_mcp.edits.timeline_moves import take_for_history
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
     MERGED_HISTORY_LABEL,
+    OWN_STEPS,
     HistoryEntry,
     HistoryNavigation,
     ProjectHistory,
@@ -144,11 +145,11 @@ def require_edit_head(
 
 
 def _behind_render_only(history: ProjectHistory, expected_head_id: str | None) -> bool:
-    """Whether only preview renders were recorded after ``expected_head_id``.
+    """Whether only the app's own steps were recorded after ``expected_head_id``.
 
     A preview render lands in history a while after the edit that caused it, so an undo
     that targets the edit (a toast's Undo) would otherwise refuse as "the project changed".
-    A render adds no edit of its own, so stepping back from the edit is what the caller meant."""
+    It adds no edit of its own, and neither does what an export noted down, so stepping back from the edit is what the caller meant."""
     if expected_head_id is None or history.head_id() == expected_head_id:
         return False
     ids = [entry.id for entry in history.entries]
@@ -157,7 +158,7 @@ def _behind_render_only(history: ProjectHistory, expected_head_id: str | None) -
     index = ids.index(expected_head_id)
     if history.cursor != len(ids) - 1:
         return False
-    return all(entry.operation == "render_preview" for entry in history.entries[index + 1 :])
+    return all(entry.operation in OWN_STEPS for entry in history.entries[index + 1 :])
 
 
 @dataclass
@@ -519,7 +520,7 @@ class HistoryManager:
         return sum(
             1
             for entry in history.entries[history.cursor + 1 :]
-            if entry.operation != "render_preview" and not entry.label.startswith("before ")
+            if entry.operation not in OWN_STEPS and not entry.label.startswith("before ")
         )
 
     def save_snapshot(
