@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.align_notes import STEPS_NOT_CORRECTED, rate_kept_note
-from podcast_mcp.engines import bleed_lag_segments, bleed_latency
+from podcast_mcp.engines import bleed_lag_segments, bleed_lag_session, bleed_latency
 from podcast_mcp.models.clip_timing import ClipTiming
 
 REFERENCE_METHOD = "reference"
@@ -86,6 +86,7 @@ class AlignResult:
     lag_segments: dict[str, bleed_lag_segments.LagSteps] = field(default_factory=dict)
     reference_note: str | None = None
     steps_note: str | None = None
+    lane_clock: bleed_lag_session.SessionClock | None = None
     drift_note: str | None = None
     lane_rates: dict[str, float] = field(default_factory=dict)
     _retained_timed_clips: frozenset[tuple[str, str]] = field(

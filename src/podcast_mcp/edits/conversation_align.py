@@ -365,8 +365,8 @@ def plan_with_steadier_reference(
             if plan.method == BLEED_LAG_METHOD:
                 plan.detail = f"{plan.detail}; {note}"
     unread = align_lane_clock.unconfirmed_note(result, clock)
-    unsure = align_lane_clock.unverified_note(project, result, clock, settings)
-    result.steps_note = "; ".join(filter(None, (result.steps_note, unread, unsure))) or None
+    result.steps_note = "; ".join(filter(None, (result.steps_note, unread))) or None
+    result.lane_clock = clock
     return result
 
 
@@ -678,9 +678,14 @@ def run_conversation_align(
     if not _realign(defaults):
         keep_cut_lanes(folded.view, result)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
+    before = folded.view.model_copy(update={"timeline": folded.view.timeline.model_copy(deep=True)})
     try:
         with words_come_back(project, {track.id for track in project.tracks}):
             apply_alignment_plans(folded.view, result, defaults=defaults)
+            unsure = align_lane_clock.unverified_note(
+                before, folded.view, result, result.lane_clock, _latency_settings(defaults)
+            )
+            result.steps_note = "; ".join(filter(None, (result.steps_note, unsure))) or None
             settle_split_lanes(folded, result)
             write_alignment_artifact(project, result)
     except Exception:
