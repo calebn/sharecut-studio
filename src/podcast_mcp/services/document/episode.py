@@ -9,6 +9,7 @@ from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.track_removal import forget_speech_suggestions, forget_track
+from podcast_mcp.edits.track_roles import take_back_the_mix
 from podcast_mcp.engines.alignment_key import ingest_pins_kept
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import schedule_room_tone_pool
@@ -388,9 +389,12 @@ class EpisodeService:
                 if label is not None:
                     track.label = label
                 if role is not None:
-                    if track.role == TrackRole.DIALOGUE and TrackRole(role) != track.role:
-                        forget_speech_suggestions(p, track_id)
-                    track.role = TrackRole(role)
+                    was, track.role = track.role, TrackRole(role)
+                    if TrackRole.DIALOGUE in {was, track.role} and was is not track.role:
+                        if was is TrackRole.DIALOGUE:
+                            forget_speech_suggestions(p, track_id)
+                        else:
+                            take_back_the_mix(p, track)
                 if speaker is not None:
                     before, track.speaker = track.speaker, speaker
                     follow_speaker_rename(p, track_id, before)
