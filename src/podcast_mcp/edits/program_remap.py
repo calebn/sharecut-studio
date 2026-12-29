@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from podcast_mcp.edits import interval_remap
+from podcast_mcp.edits.overlay_sound_levels import sound_levels_follow
 from podcast_mcp.edits.timeline_moves import (
     CutOut,
     Moved,
@@ -116,9 +117,17 @@ def moved_program(program: Program, move: TimelineMove) -> Program:
     return _with_part_moved(program, move)
 
 
-def move_project_program(project: EpisodeProject, move: TimelineMove) -> None:
-    """Note *move* on the project, and take its shots and overlays along."""
+def move_project_program(
+    project: EpisodeProject, move: TimelineMove, *, levels: bool = True
+) -> None:
+    """Note *move* on the project, and take its shots and overlays along.
+
+    The volume of b-roll's own sound goes with it, except with *levels* False, for a caller
+    that moves it itself.
+    """
     note_moves(project, move)
+    if levels:
+        sound_levels_follow(project, move)
     program = project.timeline.program
     if program.shots or program.overlays:
         project.timeline.program = moved_program(program, move)

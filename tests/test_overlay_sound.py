@@ -675,39 +675,97 @@ def test_b_roll_shares_one_sound_track_until_two_play_at_once(show: Path) -> Non
     assert _heard(show) == [(0.0, 1.5, 0.0), (0.5, 2.5, 0.5)]
 
 
+_DRAWN = {"p1": (2.5, 0.2), "p2": (3.2, 0.9), "p3": (3.8, 0.4), "p4": (4.5, 1.0)}
+
+
+def _draw(project: EpisodeProject) -> None:
+    """A volume curve on the sound track."""
+    points = [AutomationPoint(id=key, time=at, value=v) for key, (at, v) in _DRAWN.items()]
+    curve = AutomationEnvelope(track_id=TRACK, parameter="volume", points=points)
+    project.automation_envelopes.append(curve)
+
+
+def _curve(project: EpisodeProject) -> dict[str, tuple[float, float]]:
+    (curve,) = project.automation_envelopes
+    return {p.id: (round(p.time, 3), round(p.value, 3)) for p in curve.points}
+
+
 def test_a_volume_curve_on_the_sound_goes_with_a_cut(show: Path) -> None:
     _add(show)
-
-    def draw(project: EpisodeProject) -> None:
-        points = [AutomationPoint(id="p1", time=2.5, value=0.2)]
-        points.append(AutomationPoint(id="p2", time=4.0, value=1.0))
-        curve = AutomationEnvelope(track_id=TRACK, parameter="volume", points=points)
-        project.automation_envelopes.append(curve)
-
-    _by_hand(show, draw)
+    _by_hand(show, _draw)
     _cut(show, 0.5, 1.5)
-    (curve,) = load_project(show).automation_envelopes
-    assert [(p.time, p.value) for p in curve.points if p.id in {"p1", "p2"}] == [
-        (1.5, 0.2),
-        (3.0, 1.0),
-    ]
+    assert _curve(load_project(show)) == {
+        key: (round(at - 1.0, 3), value) for key, (at, value) in _DRAWN.items()
+    }
 
 
-def test_a_cut_of_a_pipeline_step_takes_the_sound_along(show: Path) -> None:
+@pytest.mark.parametrize(
+    ("cuts", "tracks"),
+    [
+        pytest.param([(3.0, 4.0)], None, id="a part of the b-roll"),
+        pytest.param([(1.0, 5.5)], None, id="all of it"),
+        pytest.param([(1.0, 5.5)], ["host", TRACK], id="all of it, by its track too"),
+        pytest.param([(3.5, 4.0), (1.0, 5.0)], None, id="one cut over another"),
+    ],
+)
+def test_restoring_a_cut_brings_the_drawn_volume_back(
+    show: Path, cuts: list[tuple[float, float]], tracks: list[str] | None
+) -> None:
+    """As it does on the track of a speaker."""
+    _add(show)
+    _by_hand(show, _draw)
+    for start, end in cuts:
+        _cut(show, start, end, **({} if tracks is None else {"track_ids": tracks}))
+    assert _curve(load_project(show)).keys() != _DRAWN.keys()
+    for _cut_again in cuts:
+        _restore_last_cut(show)
+    assert _heard(show) == [(2.0, 5.0, 0.0)]
+    assert _curve(load_project(show)) == _DRAWN
+
+
+def test_a_curve_that_was_cleared_after_a_cut_stays_cleared(show: Path) -> None:
+    _add(show)
+    _by_hand(show, _draw)
+    _cut(show, 3.0, 4.0)
+
+    def clear(project: EpisodeProject) -> None:
+        project.automation_envelopes = []
+
+    _by_hand(show, clear)
+    _restore_last_cut(show)
+    assert load_project(show).automation_envelopes == []
+
+
+def test_the_curve_under_someones_own_sound_stays_once_the_b_roll_is_gone(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _own_clip(show, 5.0, "lead")
+    _by_hand(show, _draw)
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    _cut(show, 0.5, 1.5)
+    assert _curve(load_project(show)) == _DRAWN
+
+
+@pytest.mark.parametrize("drawn_meanwhile", [False, True])
+def test_a_cut_of_a_pipeline_step_takes_the_sound_along(show: Path, drawn_meanwhile: bool) -> None:
     from podcast_mcp.config.defaults import load_defaults
     from podcast_mcp.edits.timeline_moves import take_moves, watching_moves
     from podcast_mcp.edits.timeline_ops import plan_ripple_delete, ripple_delete_range
 
     _add(show)
     project = load_project(show)
+    if not drawn_meanwhile:
+        _draw(project)
     base, work = project_merge_data(project), project.model_copy(deep=True)
     defaults = load_defaults()
     with watching_moves(work):
         removal = plan_ripple_delete(work, 0.5, 1.5, use_inaudible_opt=False, defaults=defaults)
         ripple_delete_range(work, removal, defaults=defaults, remap_anchors=True)
         moves = take_moves(work)
+    if drawn_meanwhile:
+        _draw(project)
     publish_step(project, base, work, moves)
     assert _sounds(project) == [(1.0, 4.0, 0.0)]
+    assert _curve(project) == {key: (round(at - 1.0, 3), v) for key, (at, v) in _DRAWN.items()}
 
 
 def test_the_sound_is_no_louder_than_the_talk(show: Path) -> None:
