@@ -35,6 +35,7 @@ import {
   splitSpeakersDoneCopy,
 } from "../../utils/speakerSplit";
 import { toastCopy } from "../../utils/toastCatalog";
+import { utteranceSeekSec } from "../../utils/transcript";
 import { type SplitProgress, sourceTracks } from "./prepareMappers";
 import type { SourceActions } from "./prepareTypes";
 import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
@@ -87,6 +88,9 @@ function without<T>(map: Keyed<T>, id: string): Keyed<T> {
   return Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
 }
 
+/** A name as the host saves it: on one line, without the spaces around it. */
+const oneLine = (name: string) => name.trim().replace(/\s+/g, " ");
+
 /** What the Source cards show and do that the project does not hold. */
 export function usePrepareSources(input: {
   projectPath: string;
@@ -102,6 +106,10 @@ export function usePrepareSources(input: {
   const { projectPath, tracks, activityJob, isPlaying, canIngest, mayManage } =
     input;
   const [names, setNames] = useState<Keyed<string>>({});
+  const latestNames = useRef(names);
+  latestNames.current = names;
+  const landed = useRef(new Set<string>());
+  const savingNames = useRef(new Map<string, number>());
   const [splitting, setSplitting] = useState<Keyed<ActiveSplitProgress>>({});
   const [splitFailed, setSplitFailed] = useState<Keyed<string>>({});
   const [previews, setPreviews] = useState<Keyed<StoredSplitPreview>>({});
@@ -197,34 +205,55 @@ export function usePrepareSources(input: {
     // The rename becomes the newest history entry, so a standing Undo would be refused as stale.
     const toast = useDawStore.getState().feedbackToast;
     if (toast?.undo) useDawStore.getState().dropFeedbackUndo(toast.id);
+    const saving = savingNames.current;
+    saving.set(trackId, (saving.get(trackId) ?? 0) + 1);
     void setTrackMetaCommand(path, trackId, {
       label: trimmed,
       speaker: trimmed,
-    }).catch((error: unknown) => {
-      useDawStore
-        .getState()
-        .announceStatus(
-          toastCopy("prepare.saveTrackNameFailed", errorMessage(error)),
-          {
-            tone: "error",
-          },
-        );
-    });
+    })
+      .catch((error: unknown) => {
+        useDawStore
+          .getState()
+          .announceStatus(
+            toastCopy("prepare.saveTrackNameFailed", errorMessage(error)),
+            {
+              tone: "error",
+            },
+          );
+      })
+      .finally(() => {
+        const left = (saving.get(trackId) ?? 1) - 1;
+        saving.set(trackId, left);
+        const saved = latest.current.tracks.find(({ id }) => id === trackId);
+        const draft = latestNames.current[trackId];
+        if (left > 0 || timers.current.has(trackId) || draft === undefined)
+          return;
+        if (saved?.speaker === oneLine(draft)) landed.current.add(trackId);
+      });
   }, []);
 
-  // A draft ends once the project holds what it says.
+  // A draft ends once the project holds what it says. While only a space sets them apart, as
+  // between two names, it stays until the project's name becomes another one.
   useEffect(() => {
-    setNames((current) => {
-      const settled = Object.keys(current).filter((id) => {
-        const track = tracks.find((candidate) => candidate.id === id);
-        return !track || (track.speaker ?? "") === current[id];
-      });
-      return settled.length === 0
-        ? current
-        : Object.fromEntries(
-            Object.entries(current).filter(([id]) => !settled.includes(id)),
-          );
+    const drafts = latestNames.current;
+    const settled = Object.keys(drafts).filter((id) => {
+      const track = tracks.find((candidate) => candidate.id === id);
+      const saved = track?.speaker ?? "";
+      if (!track || saved === drafts[id]) return true;
+      if (saved !== oneLine(drafts[id] ?? "")) return landed.current.has(id);
+      if (!timers.current.has(id) && !savingNames.current.get(id))
+        landed.current.add(id);
+      return false;
     });
+    if (settled.length === 0) return;
+    for (const id of settled) landed.current.delete(id);
+    setNames((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([id, name]) => !settled.includes(id) || name !== drafts[id],
+        ),
+      ),
+    );
   }, [tracks]);
 
   // Leaving Prepare saves a name still waiting for its timer.
@@ -264,10 +293,11 @@ export function usePrepareSources(input: {
       store.setIsPlaying(false);
       return;
     }
-    const first = store.project?.transcript?.utterances.find(
-      (row) => row.track_id === id,
-    );
-    const start = first?.timeline_start ?? first?.start ?? 0;
+    const start =
+      store.project?.transcript?.utterances
+        .filter((row) => row.track_id === id)
+        .map(utteranceSeekSec)
+        .find((sec) => sec !== null) ?? 0;
     const preview = startSoloSpanPreview({
       trackId: id,
       start,
@@ -608,6 +638,7 @@ export function usePrepareSources(input: {
       if (toast?.undo && toast.undo === splitUndos.current.get(id)) {
         useDawStore.getState().dropFeedbackUndo(toast.id);
       }
+      landed.current.delete(id);
       setNames((current) => ({ ...current, [id]: name }));
       window.clearTimeout(timers.current.get(id)?.timer);
       timers.current.set(id, {
