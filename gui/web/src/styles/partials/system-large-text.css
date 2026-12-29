@@ -1,0 +1,11 @@
+/* Layouts that stack when large text leaves no room side by side. */
+
+.sys-prepare .sys-start-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+@container sys-inspector (inline-size <= 16rem) {
+  .sys-inspector-slot:has(> .sys-inspector-note) {
+    flex-direction: column;
+  }
+}
