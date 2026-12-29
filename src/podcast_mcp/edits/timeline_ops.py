@@ -29,6 +29,7 @@ from podcast_mcp.edits.envelope_ripple import (
     move_levels,
     paste_levels,
 )
+from podcast_mcp.edits.handed_words import words_follow_moves
 from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
 from podcast_mcp.edits.join_modes import (
     auto_join_fade_cap_ms,
@@ -112,7 +113,6 @@ from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
     apply_source_transcript_removes,
     timeline_removes_by_transcript,
-    words_come_back,
     words_follow_clips,
 )
 from podcast_mcp.models import (
@@ -1203,7 +1203,7 @@ def move_clips(
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         before[cid] = (clip.track_id, clip.timeline_start, clip.timeline_end)
     joined = {str(c["track_id"]) for c in clips if c["track_id"] != before[str(c["clip_id"])][0]}
-    with words_come_back(project, joined):
+    with words_follow_moves(project, clips, joined):
         moved = move_clips_bounds(project, clips)
     sync_comment_anchors(project)
     track_ids = sorted({c.track_id for c in moved} | {t for t, _, _ in before.values()})

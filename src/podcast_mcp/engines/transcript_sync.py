@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import islice
@@ -277,6 +277,22 @@ def word_shares(project: EpisodeProject, track_ids: set[str]) -> WordShares:
         for ordinal, word in [*tr.active_words_with_ordinals(), *archived]:
             shares[(tr.track_id, tr.source_id), ordinal] = _heard_share(word, heard)
     return shares
+
+
+def all_words(transcript: Transcript) -> list[tuple[TranscriptWord, bool]]:
+    """Every word in order, with whether a cut took it."""
+    entries = [(ordinal, word, False) for ordinal, word in transcript.active_words_with_ordinals()]
+    entries += [(entry.ordinal, entry.word, True) for entry in transcript.archived_words]
+    return [(word, cut) for _, word, cut in sorted(entries, key=lambda entry: entry[0])]
+
+
+def set_all_words(transcript: Transcript, words: Sequence[tuple[TranscriptWord, bool]]) -> None:
+    set_words(transcript, [word for word, cut in words if not cut])
+    transcript.archived_words = [
+        ArchivedTranscriptWord(ordinal=ordinal, word=word)
+        for ordinal, (word, cut) in enumerate(words)
+        if cut
+    ]
 
 
 def archive_unplayed_words(project: EpisodeProject, keys: Collection[TranscriptKey]) -> None:

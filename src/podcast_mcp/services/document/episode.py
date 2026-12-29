@@ -7,6 +7,7 @@ from pathlib import Path
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.audio_replacement import replace_track_audio
+from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.track_removal import forget_speech_suggestions, forget_track
 from podcast_mcp.engines.alignment_key import ingest_pins_kept
 from podcast_mcp.engines.render_invalidations import record_invalidation
@@ -17,6 +18,7 @@ from podcast_mcp.engines.track_media import (
     apply_full_span_media_asset,
     refresh_timeline_duration,
 )
+from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.models import (
     FADER_MAX_DB,
     FADER_MIN_DB,
@@ -107,6 +109,11 @@ def _refuse_taken_id(project: EpisodeProject, track_id: str) -> None:
         )
 
 
+def _one_line(name: str | None) -> str | None:
+    """A track's name as it is shown and exported: no line breaks, and no spaces around it."""
+    return None if name is None else " ".join(name.split())
+
+
 def _validate_track_names(*, label: str | None, speaker: str | None) -> None:
     for field, value in (("track label", label), ("speaker name", speaker)):
         if value is not None and not is_utf8(value):
@@ -191,6 +198,7 @@ class EpisodeService:
         track_id = slug_track_id(track_id)
         _refuse_taken_id(self.ws.project, track_id)
         _validate_track_names(label=label, speaker=speaker)
+        label, speaker = _one_line(label), _one_line(speaker)
         with operation(project_ref(self.ws.project)):
             audio, store, media, copied = stage_external_audio_for_commit(
                 Path(self.ws.project.workspace_dir),
@@ -257,6 +265,7 @@ class EpisodeService:
         track_id = slug_track_id(track_id)
         _refuse_taken_id(self.ws.project, track_id)
         _validate_track_names(label=label, speaker=speaker)
+        label, speaker = _one_line(label), _one_line(speaker)
 
         def mutate(p: EpisodeProject) -> None:
             p.tracks.append(
@@ -368,6 +377,7 @@ class EpisodeService:
                 code="missing_argument",
             )
         _validate_track_names(label=label, speaker=speaker)
+        label, speaker = _one_line(label), _one_line(speaker)
         ALIGN_GATE.restamp(self.ws.project)
 
         def mutate(p: EpisodeProject) -> None:
@@ -472,10 +482,12 @@ class EpisodeService:
         label = track.label or None
 
         def mutate(p: EpisodeProject) -> None:
+            handed = hand_words_on(p, track_id)
             forget_track(p, track_id)
             p.tracks = [t for t in p.tracks if t.id != track_id]
             p.clips = [c for c in p.clips if c.track_id != track_id]
             p.transcripts = [t for t in p.transcripts if t.track_id != track_id]
+            archive_unplayed_words(p, handed)
             p.processing_chains = [c for c in p.processing_chains if c.track_id != track_id]
             p.automation_envelopes = [e for e in p.automation_envelopes if e.track_id != track_id]
             refresh_timeline_duration(p)

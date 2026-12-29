@@ -5,11 +5,18 @@ from __future__ import annotations
 import pytest
 
 from hold_support import hold, host
+from late_view import Show
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.edits.edit_log import apply_restores, plan_restores
+from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.timeline_ops import move_clips
 from podcast_mcp.edits.track_removal import forget_track
+from podcast_mcp.engines.clips_ops import pin_clip_source_id
+from podcast_mcp.engines.transcript_sync import all_words, archive_unplayed_words, set_all_words
+from podcast_mcp.export.transcript import timeline_word_runs
 from podcast_mcp.models import (
     AppliedEditRecord,
     ChapterMarker,
@@ -17,7 +24,12 @@ from podcast_mcp.models import (
     EditDecisionType,
     EditMode,
     EpisodeProject,
+    MediaAsset,
     ReinsertClips,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
 )
 from podcast_mcp.models.editorial import (
     CommandProposal,
@@ -34,6 +46,10 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document import EditService, EpisodeService, HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from ripple_restore_helpers import build, cut, workspace
+from test_speaker_split_restore import _split
+from test_speaker_split_restore import project as room
+
+__all__ = ["room"]
 
 
 @pytest.fixture(autouse=True)
@@ -359,3 +375,256 @@ def test_cuts_that_an_earlier_item_applied_count_as_approved(tmp_path, monkeypat
     ws.save()
     result = host(svc, "ApproveEdits", ids=[auto, "host-cut"], hold_blocked=True)
     assert set(result["approved_ids"]) == {auto, "host-cut"}
+
+
+def _talking(minimal_project) -> Show:
+    """Host says a word in each of three clips; ``extra`` is an empty lane."""
+    show = Show(minimal_project)
+    show.send("AddTrack", {"track_id": "extra", "label": "Extra", "role": "dialogue"})
+    said = [("one", 2.0), ("two", 8.0), ("cee", 62.0), ("eee", 102.0)]
+
+    def talk(project: EpisodeProject) -> None:
+        words = [TranscriptWord(text=text, start=at, end=at + 0.4) for text, at in said]
+        project.transcripts = [Transcript(track_id="host", words=words)]
+
+    show.sync.ws.mutate("before talk", "after talk", talk)
+    return show
+
+
+def _drag(show: Show, clip_id: str, lane: str) -> None:
+    clip = next(clip for clip in show.sync.ws.project.clips if clip.id == clip_id)
+    move = {"clip_id": clip_id, "timeline_start": clip.timeline_start, "track_id": lane}
+    show.send("MoveClips", {"clips": [move]})
+
+
+def _heard(project: EpisodeProject) -> list[tuple[str, str]]:
+    return [(lane, word.text) for lane, words in timeline_word_runs(project) for word in words]
+
+
+@pytest.mark.parametrize("gone", ["removed", "given another recording"])
+@pytest.mark.parametrize(
+    "lanes",
+    [{"d": "extra"}, {"c": "extra"}, {"d": "guest", "c": "extra"}, {"d": "extra", "c": "extra"}],
+)
+def test_dragged_clips_keep_their_words_without_their_old_lane(
+    minimal_project, lanes: dict[str, str], gone: str
+) -> None:
+    show = _talking(minimal_project)
+    for clip_id, lane in lanes.items():
+        _drag(show, clip_id, lane)
+    before = _heard(show.sync.ws.project)
+    if gone == "removed":
+        show.send("RemoveTrack", {"track_id": "host"})
+    else:
+        other = MediaAsset(path="raw/other.wav", duration_sec=30.0)
+
+        def replace(project: EpisodeProject) -> None:
+            project.transcripts[0].archived_words = []
+            replace_track_audio(project, project.track_by_id("host"), other)
+            project.transcripts = [t for t in project.transcripts if t.track_id != "host"]
+
+        show.sync.ws.mutate("before replace", "after replace", replace)
+    project = show.sync.ws.project
+    said = {"d": ["one", "two"], "c": ["cee"], "e": ["eee"]}
+    expected = [
+        (lane, text)
+        for clip_id, lane in sorted(lanes.items(), reverse=True)
+        for text in said[clip_id]
+    ]
+    assert _heard(project) == expected
+    assert [pair[1] for pair in before if pair[1] in {text for _, text in expected}] == [
+        text for _, text in expected
+    ]
+    kept = {(t.track_id, word.text) for t in project.transcripts for word in t.words}
+    assert kept == set(expected)
+
+
+def _replace(show: Show, path: str, sec: float) -> None:
+    def replace(project: EpisodeProject) -> None:
+        host = project.track_by_id("host")
+        assert host is not None
+        replace_track_audio(project, host, MediaAsset(path=path, duration_sec=sec))
+
+    show.sync.ws.mutate("before replace", "after replace", replace)
+
+
+def test_a_handed_clip_dragged_on_says_its_words_once(minimal_project) -> None:
+    show = _talking(minimal_project)
+    show.send("AddTrack", {"track_id": "third", "label": "Third", "role": "dialogue"})
+    _drag(show, "d", "guest")
+    _drag(show, "c", "extra")
+    show.send("RemoveTrack", {"track_id": "host"})
+    _drag(show, "c", "third")
+    assert [text for _, text in _heard(show.sync.ws.project)] == ["one", "two", "cee"]
+
+
+def test_a_corrected_word_goes_along_with_its_clip(minimal_project) -> None:
+    show = _talking(minimal_project)
+    show.send("AddTrack", {"track_id": "third", "label": "Third", "role": "dialogue"})
+    _drag(show, "c", "extra")
+    _drag(show, "d", "guest")
+    show.send("RemoveTrack", {"track_id": "host"})
+    for transcript in show.sync.ws.project.transcripts:
+        if transcript.track_id == "guest":
+            transcript.words[0].text = "Wazzu"
+    _drag(show, "d", "third")
+    project = show.sync.ws.project
+    assert _heard(project) == [("third", "Wazzu"), ("third", "two"), ("extra", "cee")]
+    assert [w.text for t in project.transcripts for w in t.words] == ["cee", "Wazzu", "two"]
+
+
+def _handed(minimal_project) -> Show:
+    """One and two are heard on guest, cee on extra, and host, where they were said, is gone."""
+    show = _talking(minimal_project)
+    show.send("AddTrack", {"track_id": "third", "label": "Third", "role": "dialogue"})
+    _drag(show, "c", "extra")
+    _drag(show, "d", "guest")
+    show.send("RemoveTrack", {"track_id": "host"})
+    return show
+
+
+def _touch_up(show: Show, lane: str, text: str) -> None:
+    """Correct and mute a word where it's heard."""
+
+    def touch_up(project: EpisodeProject) -> None:
+        said = next(t for t in project.transcripts if t.track_id == lane)
+        word = next(word for word in said.words if word.text == text)
+        word.text, word.ignored = f"{text}!", True
+
+    show.sync.ws.mutate("before touch up", "after touch up", touch_up)
+
+
+def _touched(show: Show) -> set[tuple[str, str]]:
+    project = show.sync.ws.project
+    words = [(t.track_id, w) for t in project.transcripts for w in t.words]
+    assert sorted(w.text.strip("!") for _, w in words) == ["cee", "one", "two"]
+    assert all(w.ignored == w.text.endswith("!") for _, w in words)
+    return {(lane, w.text) for lane, w in words if w.ignored}
+
+
+def test_a_touched_up_word_replaces_the_copy_where_its_clip_goes(minimal_project) -> None:
+    show = _handed(minimal_project)
+    _touch_up(show, "extra", "cee")
+    _drag(show, "c", "guest")
+    assert _touched(show) == {("guest", "cee!")}
+    _drag(show, "d", "third")
+    _touch_up(show, "third", "one")
+    _drag(show, "d", "guest")
+    assert _touched(show) == {("guest", "cee!"), ("guest", "one!")}
+
+
+@pytest.mark.parametrize("lanes", [{"c": "third", "d": "third"}, {"c": "guest", "d": "extra"}])
+def test_touched_up_words_go_along_when_clips_move_together(
+    minimal_project, lanes: dict[str, str]
+) -> None:
+    show = _handed(minimal_project)
+    _touch_up(show, "extra", "cee")
+    _touch_up(show, "guest", "one")
+    at = {clip.id: clip.timeline_start for clip in show.sync.ws.project.clips}
+    moves = [{"clip_id": c, "timeline_start": at[c], "track_id": t} for c, t in lanes.items()]
+    show.send("MoveClips", {"clips": moves})
+    assert _touched(show) == {(lanes["c"], "cee!"), (lanes["d"], "one!")}
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_two_copies_that_move_together_keep_their_own_words(minimal_project, swap: bool) -> None:
+    show = _handed(minimal_project)
+    show.send("AddTrack", {"track_id": "fourth", "label": "Fourth", "role": "dialogue"})
+    show.send("DuplicateSegment", {"source_start": 60.0, "source_end": 65.0, "insert_at": 130.0})
+    clips = show.sync.ws.project.clips
+    copy = next(clip for clip in clips if clip.track_id == "extra" and clip.id != "c")
+    _drag(show, copy.id, "third")
+    _touch_up(show, "extra", "cee")
+    at = {clip.id: clip.timeline_start for clip in show.sync.ws.project.clips}
+    lanes = {"c": "third", copy.id: "extra" if swap else "fourth"}
+    moves = [{"clip_id": c, "timeline_start": at[c], "track_id": t} for c, t in lanes.items()]
+    show.send("MoveClips", {"clips": moves})
+    said = {t.track_id: [w.text for w in t.words] for t in show.sync.ws.project.transcripts}
+    assert said["third"] == ["cee!"]
+    assert said[lanes[copy.id]] == ["cee"]
+
+
+def test_a_trimmed_word_survives_another_speakers_clip_on_its_lane(room) -> None:
+    _split(room)
+    for lane in ("extra", "third"):
+        room.tracks.append(Track(id=lane, label=lane, role=TrackRole.DIALOGUE))
+    ids = {clip.track_id: clip.id for clip in room.clips}
+
+    def drag(clip_id: str, lane: str, at: float) -> None:
+        move = {"clip_id": clip_id, "track_id": lane, "timeline_start": at}
+        move_clips(room, [move], defaults=load_defaults())
+
+    for lane, to in {"room": "extra", "room_ben": "third"}.items():
+        drag(ids[lane], to, 0.0)
+        handed = hand_words_on(room, lane)
+        forget_track(room, lane)
+        room.tracks = [track for track in room.tracks if track.id != lane]
+        room.transcripts = [t for t in room.transcripts if t.track_id != lane]
+        archive_unplayed_words(room, handed)
+    ann = next(t for t in room.transcripts if t.track_id == "extra")
+    set_all_words(ann, [(word, word.text == "ate") for word in ann.words if word.text[0] == "a"])
+    clip = next(clip for clip in room.clips if clip.id == ids["room"])
+    ate = ann.archived_words[0].word
+    clip.source_end = ate.start - 0.1
+    drag(ids["room_ben"], "extra", 40.0)
+    drag(ids["room_ben"], "third", 0.0)
+    assert "ate" in [word.text for word, _ in all_words(ann)]
+
+
+def test_a_handed_clip_keeps_its_words_on_a_music_lane(minimal_project) -> None:
+    show = _handed(minimal_project)
+    show.send("AddTrack", {"track_id": "bed", "label": "Bed", "role": "music"})
+    _drag(show, "c", "bed")
+    assert sorted(text for _, text in _heard(show.sync.ws.project)) == ["cee", "one", "two"]
+
+
+def test_a_clip_keeps_its_words_when_its_recording_comes_back_untranscribed(
+    minimal_project,
+) -> None:
+    show = _talking(minimal_project)
+    show.send("AddTrack", {"track_id": "third", "label": "Third", "role": "dialogue"})
+    _drag(show, "c", "extra")
+    show.send("RemoveTrack", {"track_id": "host"})
+    media = MediaAsset(path="raw/host.wav", duration_sec=400.0)
+    show.sync.ws.project.tracks.append(
+        Track(id="again", label="Again", role=TrackRole.DIALOGUE, media=media)
+    )
+    _drag(show, "c", "third")
+    assert [text for _, text in _heard(show.sync.ws.project)] == ["cee"]
+
+
+def test_words_are_said_once_after_a_cleaned_copy_and_back(minimal_project) -> None:
+    show = _talking(minimal_project)
+    _drag(show, "c", "extra")
+    said = [("host", "one"), ("host", "two"), ("extra", "cee"), ("host", "eee")]
+    for path in ("raw/clean.wav", "raw/host.wav"):
+        _replace(show, path, 400.0)
+        project = show.sync.ws.project
+        assert _heard(project) == said
+        assert [w.text for t in project.transcripts for w in t.words].count("cee") == 1
+
+
+def test_two_split_speakers_on_one_lane_both_keep_their_words(room) -> None:
+    _split(room)
+    room.tracks.append(Track(id="extra", label="Extra", role=TrackRole.DIALOGUE))
+    texts = ["ann", "ate", "ben", "bit"]
+    for lane in ("room", "room_ben"):
+        clip = next(clip for clip in room.clips if clip.track_id == lane)
+        pin_clip_source_id(room, clip)
+        clip.track_id = "extra"
+    for lane in ("room", "room_ben"):
+        handed = hand_words_on(room, lane)
+        assert handed == {("extra", room.clips[0].source_id)}
+        forget_track(room, lane)
+        room.tracks = [track for track in room.tracks if track.id != lane]
+        room.transcripts = [t for t in room.transcripts if t.track_id != lane]
+    (left,) = room.transcripts
+    assert [word.text for word in left.words] == texts
+
+
+def test_a_track_name_is_one_line(minimal_project) -> None:
+    show = Show(minimal_project)
+    show.send("SetTrackMeta", {"track_id": "guest", "speaker": " Ann\nMary ", "label": " \t"})
+    guest = show.sync.ws.project.track_by_id("guest")
+    assert guest is not None
+    assert (guest.speaker, guest.label) == ("Ann Mary", "")
