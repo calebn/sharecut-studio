@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 from audibility_floors import floors_at
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import audio_quality
 from podcast_mcp.engines import audio_audit
 from podcast_mcp.engines.bleed_echo import EchoPairProfile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
@@ -549,7 +550,15 @@ def test_audio_diagnostics_full_stem_wire(diag_ws):
     reports = _surfaces(diag_ws, "audio_diagnostics", track_id="host")
     assert reports[0] == reports[1] == reports[2]
     report = reports[0]
-    assert set(report) == {"track_id", "astats", "hum", "spectrogram_png", "waveform_png"}
+    assert set(report) == {
+        "track_id",
+        "astats",
+        "hum",
+        "spectrogram_png",
+        "waveform_png",
+        "measured",
+    }
+    assert report["measured"] == "recording"
     assert report["track_id"] == "host"
     assert report["spectrogram_png"] == "<ws>/artifacts/diagnostics/host/spectrogram.png"
     assert report["waveform_png"] == "<ws>/artifacts/diagnostics/host/waveform.png"
@@ -570,6 +579,24 @@ def test_audio_diagnostics_windowed_wire(diag_ws):
     assert report["waveform_png"] == "<ws>/artifacts/diagnostics/host/waveform_0.500_1.500.png"
     _assert_astats(report["astats"])
     assert report["hum"] == {"hum_detected": False, "reason": "clip too short to analyze"}
+
+
+@pytest.mark.parametrize("given", [{"start_sec": 0.5}, {"end_sec": 1.5}])
+def test_one_end_of_a_window_goes_to_that_end_of_the_track(diag_ws, given):
+    report = AnalysisService(diag_ws).audio_diagnostics(track_id="host", **given)
+    end = diag_ws.project.track_by_id("host").media.duration_sec
+    window = {"start": given.get("start_sec", 0.0), "end": given.get("end_sec", end)}
+    assert report["window"] == {"clock": "timeline", "unit": "sec", **window}
+
+
+@pytest.mark.parametrize(("fresh", "measured"), [("abc", "track"), (None, "old_render")])
+def test_a_whole_track_says_whether_its_render_is_current(diag_ws, monkeypatch, fresh, measured):
+    stem = Path(diag_ws.project.track_by_id("host").media.path)
+    stem = stem if stem.is_absolute() else diag_ws.path.parent / stem
+    monkeypatch.setattr(audio_quality, "_processed_track_path", lambda *_: stem)
+    monkeypatch.setattr(audio_quality, "fresh_stem_hash", lambda *_, **__: fresh)
+    report = AnalysisService(diag_ws).audio_diagnostics(track_id="host")
+    assert report["measured"] == measured
 
 
 def test_audio_diagnostics_range_error(diag_ws):
