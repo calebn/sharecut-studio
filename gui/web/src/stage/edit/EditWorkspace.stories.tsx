@@ -451,7 +451,7 @@ export const PhoneRangeHint: Story = {
   },
 };
 
-/** The range tip on a tablet, where arming opens no sheet over the corner. e2e/coach-tips-real-app.spec.ts checks the tip at a tablet width. */
+/** The range tip on a tablet, where arming opens no sheet over the corner. */
 export const TabletRangeHint: Story = {
   globals: { viewport: { value: "tablet", isRotated: false } },
   parameters: { episode: { state: phoneCoachState } },

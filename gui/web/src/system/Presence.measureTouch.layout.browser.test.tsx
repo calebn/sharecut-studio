@@ -1,6 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, page } from "vitest/browser";
+import { toRunner } from "../test/cdpPointer";
 import { MARKER_ROW_HEIGHT } from "../utils/layout";
 import { Presence, type PresencePerson } from "./Presence";
 import { coveredTicks, presenceFlags, presenceHitPx } from "./presenceMath";
@@ -126,13 +127,8 @@ describe("Presence flags on the ruler", () => {
     const onGoTo = vi.fn();
     await show({ onGoTo });
     const box = all("button.sys-presence-hit")[0]!.getBoundingClientRect();
-    // CDP takes top-page coordinates; the test page is a (scaled) iframe.
-    const frame = window.frameElement?.getBoundingClientRect();
-    const scale = frame ? frame.width / window.innerWidth : 1;
-    const point = (dx: number) => ({
-      x: (frame?.x ?? 0) + (box.x + box.width / 2 + dx) * scale,
-      y: (frame?.y ?? 0) + (box.y + box.height / 2) * scale,
-    });
+    const point = (dx: number) =>
+      toRunner({ x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 });
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", dx: number) =>
       cdp().send("Input.dispatchTouchEvent", {
         type,

@@ -179,8 +179,6 @@ export const NearEdge: Story = {
   args: { targets: [CLIP, SEAM, COMMENT, SUGGESTION], at: { x: 24, y: 256 } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The jsdom run has no layout; the clamp inside the 16 px gutter is
-    // measured in TargetChooser.layout.browser.test.tsx.
     await expect(await canvas.findByRole("menu")).toBeVisible();
     await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
   },
@@ -220,7 +218,6 @@ export const PhoneEdge: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const canvas = within(canvasElement);
-    // The 16 px gutter is measured in TargetChooser.layout.browser.test.tsx.
     await expect(await canvas.findByRole("menu")).toBeVisible();
     await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
   },

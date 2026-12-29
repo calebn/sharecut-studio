@@ -8,7 +8,7 @@
 export type Point = { x: number; y: number };
 
 /** `cdp()` from `vitest/browser`, passed in: importing it here would load browser types into the app project. */
-export type Cdp = {
+type Cdp = {
   send: (
     method: "Input.dispatchMouseEvent" | "Input.dispatchTouchEvent",
     params: never,
@@ -21,7 +21,7 @@ export function centreOf(el: Element): Point {
 }
 
 /** CDP speaks in the runner page's pixels; the test frame may be offset and scaled in it. */
-function toRunner({ x, y }: Point): Point {
+export function toRunner({ x, y }: Point): Point {
   const frame = window.frameElement;
   if (!frame) return { x, y };
   const box = frame.getBoundingClientRect();
