@@ -36,7 +36,6 @@
     "services/jobs/manager.py": 888,
     "services/media/ingest.py": 941,
     "services/media/proxy_variants.py": 892,
-    "services/pipeline/export_variant.py": 1025,
     "services/record/service.py": 1258,
     "util/model_manifest.py": 889,
     "util/process.py": 885
@@ -104,7 +103,6 @@
     "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
     "services/media/proxy_variants.py::_ensure": 147,
     "services/media/proxy_variants.py::_prepare": 121,
-    "services/pipeline/export_variant.py::export_variant_bundle": 145,
     "services/record/reducer.py::apply_record_command": 156,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
     "services/session_sync/viewer.py::publish_viewer_snapshot": 127,

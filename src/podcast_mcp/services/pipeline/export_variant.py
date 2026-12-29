@@ -3,16 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import asdict, dataclass
-from enum import StrEnum
+from dataclasses import asdict
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
-
-from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, FFmpegEngine
@@ -33,18 +29,13 @@ from podcast_mcp.engines.play_audit import (
     track_render_hash,
 )
 from podcast_mcp.export.audio import (
-    AUDIO_EXPORT_MEDIA,
-    EXPORT_PRESETS,
-    ExportFormatSpec,
-    export_wav_enabled,
     render_audio_formats,
-    resolve_export_formats,
 )
 from podcast_mcp.export.episode import refuse_when_all_is_cut
 from podcast_mcp.export.held_audio import records_premix_audio
 from podcast_mcp.feed.audio_tags import audio_tags
-from podcast_mcp.models import EpisodeProject, TimelineComment
-from podcast_mcp.services.pipeline.service_results import VariantJobResult
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.pipeline.service_results import VariantJobResult as VariantJobResult
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
@@ -55,357 +46,44 @@ from podcast_mcp.util.project_state import FileRevision, file_revision
 from podcast_mcp.util.tracks import stem_path
 from podcast_mcp.util.wav import rendered_wav_is_complete
 
-from .export_config import ExportSettingsEvidence, export_settings_evidence, require_source_config
+from .export_config import ExportSettingsEvidence as ExportSettingsEvidence
+from .export_config import export_settings_evidence, require_source_config
+from .export_variant_formats import _parse_variant_format as _parse_variant_format
+from .export_variant_formats import _resolve_formats
+from .export_variant_formats import master_target_for as master_target_for
 from .export_variant_receipt import AdmittedBundle, InvalidReceipt, _finite, admit_bundle
 from .export_variant_refusal import failed_qc
+from .export_variant_types import (
+    _BUNDLE_ID,
+    _PARTIAL,
+    ENCODING_SEMANTICS_REV,
+    RECEIPT_SCHEMA,
+    VARIANT_SEMANTICS_REV,
+    NamedExportSettings,
+    VariantExportResult,
+    VariantFile,
+    VariantFileRecord,
+    VariantProjectCheckpoint,
+    VariantQc,
+    VariantReceipt,
+    _format_record,
+    _master_target_record,
+    _qc_limits_record,
+    _SourceCertificate,
+    _VariantRequest,
+    _VariantValidationError,
+)
+from .export_variant_types import TARGET_INTEGRATED_LUFS as TARGET_INTEGRATED_LUFS
+from .export_variant_types import ExportTarget as ExportTarget
+from .export_variant_types import MasterQcLimitsRecord as MasterQcLimitsRecord
+from .export_variant_types import MasterTargetRecord as MasterTargetRecord
+from .export_variant_types import VariantFormatRecord as VariantFormatRecord
+from .export_variant_types import VariantQcRecord as VariantQcRecord
+from .export_variant_types import VariantSourceRecord as VariantSourceRecord
+from .export_variant_types import _SourcePayload as _SourcePayload
 
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
-
-
-class _VariantValidationError(ValueError):
-    pass
-
-
-class MasterTargetRecord(TypedDict):
-    integrated_lufs: float
-    true_peak_db: float
-    lra: float
-
-
-class MasterQcLimitsRecord(TypedDict):
-    lufs_tolerance_lu: float
-    true_peak_tolerance_db: float
-
-
-class VariantFormatRecord(TypedDict):
-    ext: str
-    codec: str | None
-    format: str | None
-    bitrate_kbps: int | None
-    sample_rate: int | None
-    channels: int | None
-    extra_args: list[str]
-
-
-class VariantFileRecord(TypedDict):
-    sha256: str
-    size: int
-
-
-class VariantQcRecord(TypedDict):
-    target: MasterTargetRecord
-    limits: MasterQcLimitsRecord
-    measured: dict[str, float | None]
-    input_stats: dict[str, float] | None
-    plan: str
-    normalization_type: str | None
-    limiter: dict[str, int | float | bool] | None
-    issues: list[str]
-    within_tolerance: bool
-
-
-class VariantSourceRecord(TypedDict):
-    kind: str
-    premix_sha256: str
-    master_source: str
-    mix_hash: str
-    mix_gains: list[list[str | float]]
-    stem_state: list[list[str | int]]
-    premix_revision: list[int]
-
-
-class VariantReceipt(TypedDict):
-    schema: int
-    identity: str
-    target: str
-    master_target: MasterTargetRecord
-    qc_limits: MasterQcLimitsRecord
-    source_digest: str
-    source: VariantSourceRecord
-    master_semantics_rev: int
-    variant_semantics_rev: int
-    encoding_semantics_rev: int
-    formats: list[VariantFormatRecord]
-    metadata: dict[str, str]
-    edit_head_id: str | None
-    qc: VariantQcRecord
-    files: dict[str, VariantFileRecord]
-
-
-class ExportTarget(StrEnum):
-    BROADCAST = "broadcast"
-    PODCAST = "podcast"
-    STREAMING = "streaming"
-
-
-TARGET_INTEGRATED_LUFS: Mapping[ExportTarget, float] = MappingProxyType(
-    {
-        ExportTarget.BROADCAST: -23.0,
-        ExportTarget.PODCAST: -16.0,
-        ExportTarget.STREAMING: -14.0,
-    }
-)
-
-VARIANT_SEMANTICS_REV = 1
-ENCODING_SEMANTICS_REV = 1
-RECEIPT_SCHEMA = 1
-_BUNDLE_ID = re.compile(r"[0-9a-f]{64}\Z")
-_EXT = re.compile(r"[a-z0-9]{1,8}\Z")
-_PARTIAL = ".partial-"
-_FORMAT_FIELDS = {
-    "ext",
-    "extension",
-    "codec",
-    "format",
-    "bitrate_kbps",
-    "sample_rate",
-    "channels",
-    "extra_args",
-}
-_MP3_SAMPLE_RATES = frozenset({44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000})
-_MP3_CHANNEL_COUNTS = frozenset({1, 2})
-
-
-@dataclass(frozen=True)
-class VariantQc:
-    target: MasterTarget
-    limits: MasterQcLimits
-    measured: Mapping[str, float | None]
-    input_stats: Mapping[str, float] | None
-    plan: str
-    normalization_type: str | None
-    limiter: Mapping[str, Any] | None
-    issues: tuple[str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "measured", MappingProxyType(dict(self.measured)))
-        if self.input_stats is not None:
-            object.__setattr__(self, "input_stats", MappingProxyType(dict(self.input_stats)))
-        if self.limiter is not None:
-            object.__setattr__(self, "limiter", MappingProxyType(dict(self.limiter)))
-
-    @property
-    def within_tolerance(self) -> bool:
-        return not self.issues
-
-    def to_record(self) -> VariantQcRecord:
-        return {
-            "target": _master_target_record(self.target),
-            "limits": _qc_limits_record(self.limits),
-            "measured": dict(self.measured),
-            "input_stats": dict(self.input_stats) if self.input_stats is not None else None,
-            "plan": self.plan,
-            "normalization_type": self.normalization_type,
-            "limiter": dict(self.limiter) if self.limiter is not None else None,
-            "issues": list(self.issues),
-            "within_tolerance": self.within_tolerance,
-        }
-
-
-@dataclass(frozen=True)
-class VariantExportResult:
-    file_ids: tuple[str, ...]
-    target: ExportTarget
-    master: VariantQc
-    edit_head_id: str | None
-    applied_settings: ExportSettingsEvidence | None = None
-
-    def job_result(self) -> VariantJobResult:
-        from .export_config import variant_job_result
-
-        return variant_job_result(self)
-
-
-@dataclass(frozen=True)
-class VariantFile:
-    file_id: str
-    name: str
-    format: str
-    target: ExportTarget
-    source_digest: str
-    size: int
-    content_sha256: str
-    path: Path
-    tags_current: bool
-    """Whether the title and show name in the file are the project's."""
-
-
-class _SourcePayload(TypedDict):
-    source_contract_rev: int
-    source: str
-    premix_sha256: str
-    premix_revision: FileRevision
-    master_source: str
-    mix_hash: str
-    mix_gains: list[tuple[str, float]]
-    stems: list[tuple[str, str, FileRevision]]
-
-
-@dataclass(frozen=True)
-class _SourceCertificate:
-    digest: str
-    premix_sha256: str
-    master_source: str
-    mix_hash: str
-    mix_gains: tuple[tuple[str, float], ...]
-    stem_state: tuple[tuple[str, str, FileRevision], ...]
-    premix_revision: FileRevision
-
-
-@dataclass(frozen=True)
-class NamedExportSettings:
-    master_target: MasterTarget
-    limits: MasterQcLimits
-    formats: tuple[ExportFormatSpec, ...]
-
-
-@dataclass(frozen=True)
-class _VariantRequest:
-    target: ExportTarget
-    master_target: MasterTarget
-    limits: MasterQcLimits
-    formats: tuple[ExportFormatSpec, ...]
-    metadata: tuple[tuple[str, str], ...]
-    identity: str
-
-
-@dataclass(frozen=True)
-class VariantProjectCheckpoint:
-    edit_head_id: str
-    other_state: Mapping[str, Any]
-    comments: tuple[TimelineComment, ...]
-    guest_post_receipts: dict[str, bool]
-
-
-def _master_target_record(target: MasterTarget) -> MasterTargetRecord:
-    return {
-        "integrated_lufs": target.integrated_lufs,
-        "true_peak_db": target.true_peak_db,
-        "lra": target.lra,
-    }
-
-
-def _qc_limits_record(limits: MasterQcLimits) -> MasterQcLimitsRecord:
-    return {
-        "lufs_tolerance_lu": limits.lufs_tolerance_lu,
-        "true_peak_tolerance_db": limits.true_peak_tolerance_db,
-    }
-
-
-def master_target_for(choice: ExportTarget, defaults: EffectiveConfig) -> MasterTarget:
-    configured = MasterTarget.from_defaults(defaults)
-    return MasterTarget(TARGET_INTEGRATED_LUFS[choice], configured.true_peak_db, configured.lra)
-
-
-def _format_record(spec: ExportFormatSpec) -> VariantFormatRecord:
-    return {
-        "ext": spec.ext,
-        "codec": spec.codec,
-        "format": spec.format,
-        "bitrate_kbps": spec.bitrate_kbps,
-        "sample_rate": spec.sample_rate,
-        "channels": spec.channels,
-        "extra_args": list(spec.extra_args),
-    }
-
-
-def _positive_integer(raw: Any, field: str, low: int, high: int) -> int | None:
-    if raw is None:
-        return None
-    if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
-        raise _VariantValidationError(f"variant {field} must be an integer from {low} to {high}")
-    return raw
-
-
-def _parse_variant_format(raw: Mapping[str, Any]) -> ExportFormatSpec:
-    if set(raw) - _FORMAT_FIELDS:
-        raise _VariantValidationError("variant format contains unsupported fields")
-    ext = raw.get("ext", raw.get("extension"))
-    if not isinstance(ext, str) or not _EXT.fullmatch(ext.lower().lstrip(".")):
-        raise _VariantValidationError("Choose a supported audio format with a safe extension")
-    ext = ext.lower().lstrip(".")
-    if "ext" in raw and "extension" in raw and raw["ext"] != raw["extension"]:
-        raise _VariantValidationError("variant format has conflicting extensions")
-    extra = raw.get("extra_args")
-    if extra not in (None, [], (), ""):
-        raise _VariantValidationError("variant exports do not accept extra FFmpeg arguments")
-    codec, muxer = raw.get("codec"), raw.get("format")
-    bitrate = _positive_integer(raw.get("bitrate_kbps"), "bitrate_kbps", 8, 512)
-    sample_rate = _positive_integer(raw.get("sample_rate"), "sample_rate", 8000, 192000)
-    channels = _positive_integer(raw.get("channels"), "channels", 1, 8)
-    if ext == "wav":
-        if any(value is not None for value in (codec, muxer, bitrate, sample_rate, channels)):
-            raise _VariantValidationError(
-                "variant WAV is a plain copy and does not accept encoder options"
-            )
-        return ExportFormatSpec(ext="wav")
-    if ext == "mp3":
-        if codec not in (None, "libmp3lame") or muxer not in (None, "mp3"):
-            raise _VariantValidationError(
-                "MP3 variants require the libmp3lame encoder and mp3 muxer"
-            )
-        if (sample_rate is not None and sample_rate not in _MP3_SAMPLE_RATES) or (
-            channels is not None and channels not in _MP3_CHANNEL_COUNTS
-        ):
-            raise _VariantValidationError(
-                "MP3 variants require a libmp3lame-supported sample rate and channel count"
-            )
-        return ExportFormatSpec(
-            ext="mp3",
-            codec="libmp3lame",
-            format="mp3",
-            bitrate_kbps=bitrate or 128,
-            sample_rate=sample_rate,
-            channels=channels,
-        )
-    if ext == "flac":
-        if codec not in (None, "flac") or muxer not in (None, "flac") or bitrate is not None:
-            raise _VariantValidationError("FLAC variants require the flac encoder and muxer")
-        return ExportFormatSpec(
-            ext="flac", codec="flac", format="flac", sample_rate=sample_rate, channels=channels
-        )
-    if ext == "m4a":
-        preset = EXPORT_PRESETS["m4a"]
-        if any(value is not None for value in (sample_rate, channels)):
-            raise _VariantValidationError("M4A variants use the tested AAC delivery settings")
-        if codec not in (None, preset.codec) or muxer not in (None, preset.format):
-            raise _VariantValidationError("M4A variants require the AAC encoder and ipod muxer")
-        if bitrate not in (None, preset.bitrate_kbps):
-            raise _VariantValidationError("M4A variants use the tested AAC bitrate")
-        return preset
-    if ext not in AUDIO_EXPORT_MEDIA:
-        raise _VariantValidationError("variant format is not a supported audio extension")
-    raise _VariantValidationError(f"{ext} is not an enabled variant format")
-
-
-def _resolve_formats(
-    defaults: EffectiveConfig, formats: list[dict[str, Any]] | None
-) -> tuple[ExportFormatSpec, ...]:
-    export_cfg = dict(defaults.get("export") or {})
-    if formats is not None:
-        export_cfg["formats"] = formats
-    if "formats" in export_cfg:
-        raw_formats = [] if export_cfg["formats"] is None else export_cfg["formats"]
-        if not isinstance(raw_formats, list) or any(
-            not isinstance(item, Mapping) for item in raw_formats
-        ):
-            raise _VariantValidationError("variant formats must be a list of records")
-        explicit_specs = [_parse_variant_format(item) for item in raw_formats]
-    else:
-        explicit_specs = [
-            _parse_variant_format(_format_record(item))
-            for item in resolve_export_formats(export_cfg)
-        ]
-    extensions = [spec.ext for spec in explicit_specs]
-    if len(extensions) != len(set(extensions)):
-        raise _VariantValidationError("variant formats must select unique audio extensions")
-    specs = list(explicit_specs)
-    if export_wav_enabled(export_cfg) and "wav" not in extensions:
-        specs.insert(0, ExportFormatSpec(ext="wav"))
-    if not specs:
-        raise _VariantValidationError("variant formats must select at least one audio extension")
-    return tuple(specs)
 
 
 def _sha256_file(path: Path) -> tuple[str, int, FileRevision]:
@@ -821,6 +499,121 @@ def _result(bundle: AdmittedBundle, edit_head_id: str | None) -> VariantExportRe
     )
 
 
+def _load_cached_variant(
+    root: Path,
+    request: _VariantRequest,
+    source: _SourceCertificate,
+    commit_guard: Callable[[str, str], AbstractContextManager[str]],
+) -> VariantExportResult:
+    """Admit a cached variant bundle and return it under the commit guard."""
+    try:
+        bundle = _load_bundle(root, request.identity, expected_identity=request.identity)
+    except ValueError as exc:
+        raise _variant_error(
+            "A saved variant bundle is damaged and was not replaced. Contact the host for help.",
+            "export_variant_cache_corrupt",
+        ) from exc
+    with commit_guard(source.digest, request.identity) as admitted_edit_head_id:
+        return _result(bundle, admitted_edit_head_id)
+
+
+def _master_staged_variant(
+    owned: OwnedStage,
+    stage: Path,
+    project: EpisodeProject,
+    engine: FFmpegEngine,
+    request: _VariantRequest,
+    *,
+    cancel_check: Callable[[], bool] | None,
+) -> tuple[Path, VariantQc]:
+    """Master premix audio into stage/master.wav and enforce loudness QC."""
+    raise_if_cancel_requested(cancel_check, "Export cancelled")
+    owned.verify()
+    master_path = stage / "master.wav"
+    master_result = engine.master_loudness(
+        premix_path(project),
+        master_path,
+        integrated_lufs=request.master_target.integrated_lufs,
+        true_peak_db=request.master_target.true_peak_db,
+        lra=request.master_target.lra,
+    )
+    raise_if_cancel_requested(cancel_check, "Export cancelled")
+    owned.verify()
+    if master_path.is_symlink() or not rendered_wav_is_complete(master_path):
+        raise _variant_error(
+            "The mastered audio is incomplete. No variant was published.",
+            "export_variant_unmeasured",
+        )
+    measured = engine.measure_loudness_full(master_path)
+    qc = _qc_from_measurement(measured, master_result, request.master_target, request.limits)
+    if qc.issues:
+        raise failed_qc(qc, request.master_target)
+    return master_path, qc
+
+
+def _encode_and_stage_bundle(
+    owned: OwnedStage,
+    stage: Path,
+    master_path: Path,
+    engine: FFmpegEngine,
+    qc: VariantQc,
+    request: _VariantRequest,
+    source: _SourceCertificate,
+    defaults: EffectiveConfig,
+    *,
+    generation_edit_head_id: str,
+    cancel_check: Callable[[], bool] | None,
+) -> AdmittedBundle:
+    """Render requested audio formats, write receipt/QC JSON, fsync, and admit stage."""
+    raise_if_cancel_requested(cancel_check, "Export cancelled")
+    outputs = [(spec, stage / f"audio.{spec.ext}") for spec in request.formats]
+    try:
+        render_audio_formats(
+            engine,
+            master_path,
+            outputs,
+            metadata=dict(request.metadata),
+            max_workers=(defaults.get("performance") or {}).get("max_workers"),
+            cancel_check=cancel_check,
+        )
+        raise_if_cancel_requested(cancel_check, "Export cancelled")
+        owned.verify()
+        write_json_atomic(stage / "master_qc.json", cast(dict[str, Any], qc.to_record()))
+        for _, path in outputs:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+                raise _VariantValidationError("invalid encoder output")
+        files: dict[str, VariantFileRecord] = {
+            name: _file_record(stage / name)
+            for name in [
+                "master.wav",
+                "master_qc.json",
+                *[path.name for _, path in outputs],
+            ]
+        }
+        receipt = _receipt(request, source, generation_edit_head_id, qc, files)
+        write_json_atomic(stage / "receipt.json", cast(dict[str, Any], receipt))
+        expected_names = {
+            "master.wav",
+            "master_qc.json",
+            "receipt.json",
+            *[p.name for _, p in outputs],
+        }
+        if {path.name for path in stage.iterdir()} != expected_names:
+            raise _VariantValidationError("staging bundle has unexpected files")
+        for path in stage.iterdir():
+            if path.is_symlink() or not path.is_file():
+                raise _VariantValidationError("staging bundle contains unsafe output")
+            _fsync_file(path)
+        return _validate_bundle(stage, request.identity, expected_identity=request.identity)
+    except (CodedValueError, CancelledProgress):
+        raise
+    except (ValueError, OSError, RuntimeError, SubprocessError) as exc:
+        raise _variant_error(
+            "The mastered or encoded variant output is incomplete or invalid. No variant was published.",
+            "export_variant_unmeasured",
+        ) from exc
+
+
 @records_premix_audio
 def export_variant_bundle(
     project: EpisodeProject,
@@ -851,15 +644,7 @@ def export_variant_bundle(
         ) from exc
     final = root / request.identity
     if final.exists() or final.is_symlink():
-        try:
-            bundle = _load_bundle(root, request.identity, expected_identity=request.identity)
-        except ValueError as exc:
-            raise _variant_error(
-                "A saved variant bundle is damaged and was not replaced. Contact the host for help.",
-                "export_variant_cache_corrupt",
-            ) from exc
-        with commit_guard(source.digest, request.identity) as admitted_edit_head_id:
-            return _result(bundle, admitted_edit_head_id)
+        return _load_cached_variant(root, request, source, commit_guard)
 
     try:
         owned = OwnedStage(root)
@@ -871,78 +656,21 @@ def export_variant_bundle(
     try:
         stage = owned.path
         try:
-            raise_if_cancel_requested(cancel_check, "Export cancelled")
-            owned.verify()
-            master_path = stage / "master.wav"
-            master_result = engine.master_loudness(
-                premix_path(project),
+            master_path, qc = _master_staged_variant(
+                owned, stage, project, engine, request, cancel_check=cancel_check
+            )
+            bundle = _encode_and_stage_bundle(
+                owned,
+                stage,
                 master_path,
-                integrated_lufs=request.master_target.integrated_lufs,
-                true_peak_db=request.master_target.true_peak_db,
-                lra=request.master_target.lra,
+                engine,
+                qc,
+                request,
+                source,
+                defaults,
+                generation_edit_head_id=generation_edit_head_id,
+                cancel_check=cancel_check,
             )
-            raise_if_cancel_requested(cancel_check, "Export cancelled")
-            owned.verify()
-            if master_path.is_symlink() or not rendered_wav_is_complete(master_path):
-                raise _variant_error(
-                    "The mastered audio is incomplete. No variant was published.",
-                    "export_variant_unmeasured",
-                )
-            measured = engine.measure_loudness_full(master_path)
-            qc = _qc_from_measurement(
-                measured, master_result, request.master_target, request.limits
-            )
-            if qc.issues:
-                raise failed_qc(qc, request.master_target)
-            raise_if_cancel_requested(cancel_check, "Export cancelled")
-            outputs = [(spec, stage / f"audio.{spec.ext}") for spec in request.formats]
-            try:
-                render_audio_formats(
-                    engine,
-                    master_path,
-                    outputs,
-                    metadata=dict(request.metadata),
-                    max_workers=(defaults.get("performance") or {}).get("max_workers"),
-                    cancel_check=cancel_check,
-                )
-                raise_if_cancel_requested(cancel_check, "Export cancelled")
-                owned.verify()
-                write_json_atomic(stage / "master_qc.json", cast(dict[str, Any], qc.to_record()))
-                for _, path in outputs:
-                    if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
-                        raise _VariantValidationError("invalid encoder output")
-                files: dict[str, VariantFileRecord] = {
-                    name: _file_record(stage / name)
-                    for name in [
-                        "master.wav",
-                        "master_qc.json",
-                        *[path.name for _, path in outputs],
-                    ]
-                }
-                receipt = _receipt(request, source, generation_edit_head_id, qc, files)
-                write_json_atomic(stage / "receipt.json", cast(dict[str, Any], receipt))
-                expected_names = {
-                    "master.wav",
-                    "master_qc.json",
-                    "receipt.json",
-                    *[p.name for _, p in outputs],
-                }
-                if {path.name for path in stage.iterdir()} != expected_names:
-                    raise _VariantValidationError("staging bundle has unexpected files")
-                for path in stage.iterdir():
-                    if path.is_symlink() or not path.is_file():
-                        raise _VariantValidationError("staging bundle contains unsafe output")
-                    _fsync_file(path)
-                bundle = _validate_bundle(
-                    stage, request.identity, expected_identity=request.identity
-                )
-            except (CodedValueError, CancelledProgress):
-                raise
-            except (ValueError, OSError, RuntimeError, SubprocessError) as exc:
-                raise _variant_error(
-                    "The mastered or encoded variant output is incomplete or invalid. No variant was published.",
-                    "export_variant_unmeasured",
-                ) from exc
         except (CodedValueError, CancelledProgress):
             raise
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:

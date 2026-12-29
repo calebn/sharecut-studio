@@ -820,3 +820,19 @@ def test_a_mix_with_too_wide_a_range_says_what_to_do(minimal_project, sample_wav
     with pytest.raises(CodedValueError, match="too far apart") as caught:
         PipelineService(workspace).export_variant(ExportTarget.PODCAST)
     assert caught.value.code == "export_variant_qc_failed"
+
+
+def test_export_variant_reexports_types_and_format_helpers():
+    from podcast_mcp.services.pipeline import export_variant, export_variant_formats
+    from podcast_mcp.services.pipeline import export_variant_types as types
+
+    assert export_variant.ExportTarget is types.ExportTarget
+    assert export_variant.TARGET_INTEGRATED_LUFS is types.TARGET_INTEGRATED_LUFS
+    assert export_variant.VariantExportResult is types.VariantExportResult
+    assert export_variant.VariantFile is types.VariantFile
+    assert export_variant.VariantQc is types.VariantQc
+    assert export_variant.NamedExportSettings is types.NamedExportSettings
+    assert export_variant.VariantProjectCheckpoint is types.VariantProjectCheckpoint
+    assert export_variant.master_target_for is export_variant_formats.master_target_for
+    assert export_variant._parse_variant_format is export_variant_formats._parse_variant_format
+    assert export_variant._resolve_formats is export_variant_formats._resolve_formats
