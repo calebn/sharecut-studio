@@ -58,7 +58,6 @@
     "system/MarkerLane.tsx": 901,
     "system/Player.tsx": 856,
     "timeline/PendingEditOverlayView.tsx": 872,
-    "timeline/TimelineView.tsx": 1142,
     "timeline/hitRouting.ts": 1182
   },
   "python_functions": {

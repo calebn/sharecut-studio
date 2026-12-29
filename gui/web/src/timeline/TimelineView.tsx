@@ -1,40 +1,18 @@
 import {
-  type CSSProperties,
   memo,
   type ReactNode,
-  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useInsertionEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
-import { shallow } from "zustand/shallow";
 import { runPointerCommand } from "../commands/pointer";
-import { timesHead } from "../document/timesHead";
 import { clipBleedSession } from "../edit/clipBleedSession";
-import {
-  allClipsFromTracks,
-  type ClipMoveGesture,
-  type ClipMoveItem,
-  type ClipMovePointerInfo,
-  type ClipSelectMods,
-  computeClipMoves,
-  heldAtStart,
-  IDLE_LANE_PREVIEW,
-  laneMovePreviewsByTrack,
-  moveSnapTicks,
-  movesDifferFromClips,
-  snapMoveDeltaSec,
-  trackIdFromPoint,
-} from "../edit/clipMove";
-import { cancelClipPlacement, useClipPlacement } from "../edit/clipPlacement";
+import type { ClipMovePointerInfo, ClipSelectMods } from "../edit/clipMove";
+import { cancelClipPlacement } from "../edit/clipPlacement";
 import { resolveTranscriptLaneTarget } from "../edit/rangeSelection";
-import { useShortTouchScreen } from "../hooks/useShortTouchScreen";
-import { presenceColorVar } from "../presence/colors";
 import { useProsodyOverlayViews } from "../prosody/useProsodyOverlay";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -43,96 +21,41 @@ import { selectedClipIdsOf, selectedTrackIdsOf } from "../state/selection";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import type { DawState } from "../state/types";
 import { pickDaw, useDaw } from "../state/useDaw";
-import { useRem } from "../system/useRem";
 import type { ProsodyOverlayTrack } from "../types/prosody";
-import { useResizeObserver } from "../ui/useResizeObserver";
-import { bladeTrackIds, dialogueTrackIds } from "../utils/bladeTracks";
 import { pendingEditTrackIds } from "../utils/edits";
-import { EMPTY_ARR, EMPTY_CLIPS, EMPTY_OBJ } from "../utils/empty";
-import {
-  COMPACT_LANE_HEIGHT,
-  LANE_HEIGHT,
-  markerRowHeight,
-  RULER_HEIGHT,
-} from "../utils/layout";
+import { EMPTY_ARR } from "../utils/empty";
 import { isPlayheadOffscreen } from "../utils/timelineFollow";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
 import {
   domToLogicalScrollLeft,
-  measureTimelineColumns,
   timelineHeaderEl,
 } from "../utils/timelineViewport";
 import { useStableCallback } from "../utils/useStableCallback";
-import { noteZoomPointerClientX } from "../utils/zoomPointer";
 import {
   getRasterBackend,
+  type RasterBackendState,
   subscribeRasterBackend,
 } from "../waveform/rasterClient";
-import { WaveformStatusSync } from "../waveform/WaveformStatusSync";
-import { AuditionOverlay } from "./AuditionOverlay";
-import { CommentPlaybackBubble } from "./CommentPlaybackBubble";
-import { CommentSelectionOverlay } from "./CommentSelectionOverlay";
-import { clippingFlags } from "./clippingFlags";
-import { FixedPlayheadNeedle } from "./FixedPlayheadNeedle";
 import { selectFollowColorIndex } from "./followTarget";
-import { HitRouterProvider } from "./hitRouterContext";
-import { chapterMarkerId } from "./laneMarkers";
 import {
   appliedRecordTrackIds,
   envelopeTrackIds,
   useByTrack,
 } from "./laneOverlaySlices";
-import { LiveMarkerLane } from "./MarkerLaneHost";
-import { PictureLanes } from "./PictureLanes";
-import { Playhead } from "./Playhead";
-import { ProsodyStatusAnnouncer } from "./ProsodyStatusAnnouncer";
-import { PrecisionLayer } from "./precision/PrecisionLayer";
-import { RecordingOverlay, RecordingScrollExtent } from "./RecordingOverlay";
+import { seekOnTimeline, selectOnTimeline } from "./selectOnTimeline";
 import {
-  seekOnTimeline,
-  selectChapterOnTimeline,
-  selectClippingOnTimeline,
-  selectCommentOnTimeline,
-  selectOnTimeline,
-  selectSocialOnTimeline,
-} from "./selectOnTimeline";
-import {
-  clearShortLanes,
-  fitDrawnLaneHeight,
-  useShortLaneRefit,
-} from "./shortLaneFit";
-import { snapActive } from "./snapOverlay";
-import {
-  FollowPlayheadChip,
-  SplitGuide,
-  TimelineFollowPill,
-} from "./TimelineLeaves";
-import { TimelinePhysicalOverlays } from "./TimelinePhysicalOverlays";
-import { TimelinePresence } from "./TimelinePresence";
-import { TimelineRuler } from "./TimelineRuler";
-import { TimelineSkeleton } from "./TimelineSkeleton";
-import { TrackLane } from "./TrackLane";
-import {
-  type LaneFit,
-  markerLaneHeight,
-  markerRows,
-  shortTouchFit,
-  TimelineGestureProvider,
-  TimelineMetricsProvider,
-  useGestureStable,
-} from "./timelineMetrics";
+  TimelineLoadingShell,
+  TimelineStageContent,
+} from "./TimelineStageContent";
 import { attachTimelineZoomGestures } from "./timelineZoomGestures";
 import { useActiveLane } from "./useActiveLane";
-import {
-  FixedPlayheadRecenter,
-  TimelineScrollSync,
-  useFixedPlayheadScroll,
-} from "./useFixedPlayheadScroll";
+import { useFixedPlayheadScroll } from "./useFixedPlayheadScroll";
 import { useRangeGesture } from "./useRangeGesture";
-import { useShotLaneHeight } from "./useShotLaneHeight";
 import { useSplitAtPointer } from "./useSplitAtPointer";
-import { revealPlayhead, TimelineFollow } from "./useTimelineFollow";
+import { useTimelineClipMove } from "./useTimelineClipMove";
+import { revealPlayhead } from "./useTimelineFollow";
 import { useTimelineHitRouting } from "./useTimelineHitRouting";
+import { useTimelineLayoutMeasure } from "./useTimelineLayoutMeasure";
 import { useTouchPress } from "./useTouchPress";
 
 type Props = {
@@ -151,7 +74,6 @@ const selectTimelineViewFields = pickDaw(
   "userZoomed",
   "setTimelineFocused",
   "layers",
-  "fitToWindow",
   "sessionRegion",
   "lastAgentQuery",
   "isPlaying",
@@ -194,7 +116,6 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     userZoomed,
     setTimelineFocused,
     layers,
-    fitToWindow,
     sessionRegion,
     lastAgentQuery,
     isPlaying,
@@ -213,7 +134,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const waveformBackend = useSyncExternalStore(
     subscribeRasterBackend,
     getRasterBackend,
-    () => "none",
+    (): RasterBackendState => "none",
   );
   const project = useDaw(selectTimelineProject);
   const scriptProject = useDawStore((state) =>
@@ -246,26 +167,40 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
-  const {
-    hitRootRef,
-    hitRouter,
-    chooser,
-    create,
-    detent,
-    choiceHint,
-    preHoldRing,
-  } = useTimelineHitRouting();
-  const touchPress = useTouchPress(hitRouter);
+  const hitRouting = useTimelineHitRouting();
+  const touchPress = useTouchPress(hitRouting.hitRouter);
   const applyZoomAtRef = useRef<(nextZoom: number, clientX: number) => void>(
     () => undefined,
   );
-  // One measurement of the scroller drives the fit, the lead pads, the fixed
-  // line, the center math and the stage edges, so they cannot disagree.
-  const [columns, setColumns] = useState({
-    headerOffsetPx: 0,
-    timeViewportPx: 0,
+
+  const clipMove = useTimelineClipMove({
+    projectTracks: project?.tracks,
+    projectClipTracks: project?.clips.tracks,
+    zoomPxPerSec,
   });
-  const { timeViewportPx, headerOffsetPx } = columns;
+
+  const runMeasureRef = useRef<() => void>(() => undefined);
+  const measure = useStableCallback(() => runMeasureRef.current());
+  const layoutMeasure = useTimelineLayoutMeasure({
+    areaRef,
+    scrollRef,
+    project,
+    selection,
+    fixedPlayhead,
+    pointerKind,
+    laneHeightMode,
+    laneHeightPx,
+    userZoomed,
+    followingClientId,
+    setTimelineViewportWidth,
+    moving: clipMove.moving,
+    measure,
+  });
+  useInsertionEffect(() => {
+    runMeasureRef.current = layoutMeasure.runMeasure;
+  });
+  const { timeViewportPx, headerOffsetPx } = layoutMeasure.columns;
+
   const scroll = useFixedPlayheadScroll({
     scrollRef,
     fixedPlayhead,
@@ -276,114 +211,9 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   });
   const {
     leadPx,
-    endLeadPx,
     canvas: { widthPx: width, durationSec: canvasSec },
     writeScroll,
   } = scroll;
-  const placement = useClipPlacement();
-  const [dragMovePlacements, setMovePlacements] = useState<
-    ClipMoveItem[] | null
-  >(null);
-  const movePlacements =
-    dragMovePlacements ??
-    (placement.kind !== "idle" ? placement.placements : null);
-  const canMoveClips = canApplyPass12(
-    projectPath,
-    guestMode,
-    shareCapabilities,
-  );
-  const projectClipTracks = project?.clips.tracks;
-  const allClips = useMemo(
-    () =>
-      projectClipTracks ? allClipsFromTracks(projectClipTracks) : EMPTY_CLIPS,
-    [projectClipTracks],
-  );
-  const hasMovePlacements = Boolean(movePlacements?.length);
-  const projectTracks = project?.tracks;
-  const movePreviewIndex = useMemo(
-    () =>
-      hasMovePlacements && projectTracks
-        ? {
-            clipById: new Map(allClips.map((c) => [c.id, c])),
-            trackIndex: new Map(projectTracks.map((t, i) => [t.id, i])),
-          }
-        : null,
-    [hasMovePlacements, allClips, projectTracks],
-  );
-  const lanePreviewsByTrack = useMemo(
-    () =>
-      projectTracks
-        ? laneMovePreviewsByTrack({
-            allClips,
-            tracks: projectTracks,
-            placements: movePlacements,
-            clipById: movePreviewIndex?.clipById,
-            trackIndex: movePreviewIndex?.trackIndex,
-          })
-        : EMPTY_OBJ,
-    [projectTracks, allClips, movePlacements, movePreviewIndex],
-  );
-  const trackIds = project?.tracks.map((t) => t.id) ?? [];
-  const bodyOwnerRef = useRef<string | null>(null);
-  const moveGestureRef = useRef<ClipMoveGesture | null>(null);
-
-  const resolveMove = (
-    anchorId: string,
-    info: ClipMovePointerInfo,
-    phase: "preview" | "commit",
-  ): ClipMoveItem[] => {
-    if (!moveGestureRef.current) {
-      const selectedNow = selectedClipIdsOf(useDawStore.getState().selection);
-      moveGestureRef.current = {
-        anchorId,
-        movingIds: selectedNow.includes(anchorId)
-          ? [...selectedNow]
-          : [anchorId],
-        clips: allClips,
-        trackIds,
-        headId: timesHead(),
-      };
-    }
-    const snap = moveGestureRef.current;
-    if (snap.anchorId !== anchorId) return [];
-    const anchor = snap.clips.find((c) => c.id === anchorId);
-    if (!anchor) return [];
-    // Commit to the ghost's lane, not a fresh hit-test: an update landing
-    // under a still pointer must not change where the clip drops.
-    const destTrackId =
-      (phase === "commit" ? snap.destTrackId : undefined) ??
-      trackIdFromPoint(info.clientX, info.clientY) ??
-      anchor.track_id;
-    snap.destTrackId = destTrackId;
-    const ticks = snapActive(useDawStore.getState().snapEnabled, info.altKey)
-      ? moveSnapTicks({
-          clips: snap.clips,
-          movingIds: new Set(snap.movingIds),
-          playheadSec: useDawStore.getState().playheadSec,
-          extraTicks: info.extraTicks,
-        })
-      : [];
-    const deltaSec = snapMoveDeltaSec({
-      anchorStart: anchor.timeline_start,
-      anchorEnd: anchor.timeline_end,
-      deltaSec: info.deltaSec,
-      ticks,
-      zoomPxPerSec,
-    });
-    return computeClipMoves({
-      clips: snap.clips,
-      trackIds: snap.trackIds,
-      movingIds: snap.movingIds,
-      anchorId,
-      destTrackId,
-      deltaSec,
-    });
-  };
-
-  const endMoveGesture = () => {
-    moveGestureRef.current = null;
-    setMovePlacements(null);
-  };
 
   useEffect(() => {
     timelineViewportRegistry.setTimelineElement(scrollRef.current);
@@ -444,206 +274,6 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     );
   }, [hasProject, setTimelineFocused]);
 
-  // Fit-to-window lanes: few tracks grow to fill the stage. The stage height
-  // lives in a ref; state changes only when the whole-px lane height does, so
-  // a vertical resize (e.g. the tabs splitter) does not re-render every clip.
-  const chapters = project?.chapters ?? EMPTY_ARR;
-  const socialClips = project?.social_clips ?? EMPTY_ARR;
-  const comments = project?.comments ?? EMPTY_ARR;
-  const clipFlags = useMemo(
-    () =>
-      projectClipTracks && projectTracks
-        ? clippingFlags(projectClipTracks, projectTracks)
-        : EMPTY_ARR,
-    [projectClipTracks, projectTracks],
-  );
-  const selectedMarkerId =
-    selection?.kind === "chapter"
-      ? chapterMarkerId({ time: selection.time, title: selection.id })
-      : selection?.kind === "social" || selection?.kind === "comment"
-        ? selection.id
-        : null;
-  const selectedMarkerIds = useMemo(
-    () => (selectedMarkerId ? [selectedMarkerId] : EMPTY_ARR),
-    [selectedMarkerId],
-  );
-  const liveRows = useMemo(
-    () =>
-      markerRows({
-        chapters,
-        socialClips,
-        comments,
-        clippingFlags: clipFlags,
-      }),
-    [chapters, socialClips, comments, clipFlags],
-  );
-  const remPx = useRem(scrollRef);
-  const shortTouchScreen = useShortTouchScreen();
-  const touchLanes = fixedPlayhead || pointerKind === "coarse";
-  const shortRemPx = shortTouchScreen ? remPx : null;
-  const laneFit = useMemo<LaneFit>(
-    () =>
-      shortRemPx != null
-        ? shortTouchFit(shortRemPx)
-        : { kind: touchLanes ? "touch" : "pointer" },
-    [shortRemPx, touchLanes],
-  );
-  const markerRowHeightPx = markerRowHeight(remPx);
-  const shotLaneHeightPx = useShotLaneHeight(remPx, shortTouchScreen);
-  // Everything between the ruler and the tracks: camera shots, then markers.
-  const liveMarkerLaneHeightPx =
-    shotLaneHeightPx + markerLaneHeight(liveRows, remPx);
-  const trackCount = project?.tracks.length ?? 0;
-  const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
-  const fittedLaneHeightRef = useRef(LANE_HEIGHT);
-  const stageHeightRef = useRef(0);
-  const fitInputsRef = useRef({
-    trackCount,
-    markerLaneHeightPx: liveMarkerLaneHeightPx,
-    mode: laneHeightMode,
-    fixedPx: laneHeightPx,
-    fit: laneFit,
-  });
-  const refitLanes = useCallback(() => {
-    const inputs = fitInputsRef.current;
-    const next = fitDrawnLaneHeight(
-      scrollRef.current,
-      inputs,
-      stageHeightRef.current,
-    );
-    useDawStore.getState().setDrawnLaneHeightPx(next);
-    if (next !== fittedLaneHeightRef.current) {
-      fittedLaneHeightRef.current = next;
-      setFittedLaneHeight(next);
-    }
-  }, []);
-
-  // Tracks, marker rows, or the height mode/preference changed without a
-  // resize: re-resolve from the last measured stage. Declared before the
-  // observer so its inputs are current.
-  useLayoutEffect(() => {
-    fitInputsRef.current = {
-      trackCount,
-      markerLaneHeightPx: liveMarkerLaneHeightPx,
-      mode: laneHeightMode,
-      fixedPx: laneHeightPx,
-      fit: laneFit,
-    };
-    refitLanes();
-  }, [
-    trackCount,
-    liveMarkerLaneHeightPx,
-    laneHeightMode,
-    laneHeightPx,
-    laneFit,
-    refitLanes,
-  ]);
-
-  // Lane geometry as drawn: held still while a move / trim / fade / envelope
-  // drag is active (children hold via useHoldTimelineMetrics, or the envelope
-  // drag's pointerdown via useTimelineGestureHold).
-  const liveLayout = useMemo(
-    () => ({
-      laneHeight: fittedLaneHeight,
-      markerLaneHeightPx: liveMarkerLaneHeightPx,
-      shotLaneHeightPx,
-    }),
-    [fittedLaneHeight, liveMarkerLaneHeightPx, shotLaneHeightPx],
-  );
-  const { value: layout, hold: holdLayout } = useGestureStable(liveLayout);
-  const { laneHeight, markerLaneHeightPx } = layout;
-  const moving = movePlacements != null;
-  useEffect(() => (moving ? holdLayout() : undefined), [moving, holdLayout]);
-
-  // The last fit (time viewport, session length). An effect re-run for any
-  // other project change (comments, render status…) must not refit, which
-  // would abort waveform work and rewrite a fixed playhead's scroll.
-  const fittedRef = useRef<{ widthPx: number; sessionSec: number } | null>(
-    null,
-  );
-  // One observer (ui/useResizeObserver) on the scroller and its header
-  // column, used only as a trigger: every measurement reads the element
-  // (clientWidth), the same source as fit commands, zoom anchoring and
-  // presence. The time viewport drives the fit, the lead pads and the fixed
-  // line; the height the lanes.
-  const measure = useStableCallback(() => {
-    const el = scrollRef.current;
-    if (!el || !project) {
-      return;
-    }
-    const sessionSec = project.timeline_duration_sec;
-    const { scrollbarInlinePx, scrollbarBlockPx, ...next } =
-      measureTimelineColumns(el);
-    setColumns((prev) => (shallow(prev, next) ? prev : next));
-    // Only the stage edges read the scrollbar insets: write them straight
-    // to the area, so a scrollbar coming or going moves the edges in this
-    // frame without re-rendering the timeline.
-    const areaStyle = areaRef.current?.style;
-    areaStyle?.setProperty(
-      "--timeline-scrollbar-inline",
-      `${scrollbarInlinePx}px`,
-    );
-    areaStyle?.setProperty(
-      "--timeline-scrollbar-block",
-      `${scrollbarBlockPx}px`,
-    );
-    const timeWidth = next.timeViewportPx;
-    setTimelineViewportWidth(timeWidth);
-    stageHeightRef.current = el.clientHeight;
-    // Fixed mode ignores the stage height; the layout effect above
-    // re-resolves when the mode or fixed px changes.
-    const { mode, fit } = fitInputsRef.current;
-    if (mode === "fit" || fit.kind === "touchShort") {
-      refitLanes();
-    }
-    if (useDawStore.getState().followingClientId) {
-      return;
-    }
-    // A hidden timeline still has the store fit the estimated width: refit once shown.
-    if (timeWidth <= 0) fittedRef.current = null;
-    const fitted = fittedRef.current;
-    if (
-      !userZoomed &&
-      timeWidth > 0 &&
-      (fitted?.widthPx !== timeWidth || fitted.sessionSec !== sessionSec)
-    ) {
-      fittedRef.current = { widthPx: timeWidth, sessionSec };
-      fitToWindow(timeWidth);
-    }
-  });
-  // First measure in a layout effect so the first frame is already fitted;
-  // re-measure when the fit inputs change without a resize.
-  useLayoutEffect(() => {
-    measure();
-  }, [
-    measure,
-    project,
-    userZoomed,
-    fitToWindow,
-    followingClientId,
-    refitLanes,
-    setTimelineViewportWidth,
-  ]);
-  useShortLaneRefit(scrollRef, refitLanes);
-  useResizeObserver(
-    [scrollRef, () => timelineHeaderEl(scrollRef.current)],
-    measure,
-    project != null,
-  );
-
-  // Unmounting (shell switch, project close) drops the measured width and
-  // drawn lane height, so the next timeline's first render uses the shell
-  // estimate and a height step falls back to the saved fixed px.
-  useLayoutEffect(
-    () => () => {
-      clearShortLanes(scrollRef.current);
-      const s = useDawStore.getState();
-      s.resetTimelineViewportWidth();
-      s.setDrawnLaneHeightPx(null);
-    },
-    [],
-  );
-
   useEffect(() => {
     const el = scrollRef.current;
     // Run when sessionRegion changes — not on zoom ticks (pointer anchor).
@@ -670,13 +300,6 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     writeScroll,
   ]);
 
-  // Stable context value: a new object would re-render the headers column and
-  // every metrics reader too.
-  const metrics = useMemo(
-    () => ({ laneHeight, markerLaneHeight: markerLaneHeightPx }),
-    [laneHeight, markerLaneHeightPx],
-  );
-
   const sessionSec = project?.timeline_duration_sec ?? 0;
   const seekFromRuler = useStableCallback((sec: number) => {
     seekOnTimeline(sec);
@@ -698,18 +321,14 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     lanesRef,
     zoomPxPerSec,
     canvasSec,
-    () => bodyOwnerRef.current === null,
+    clipMove.isBodyFree,
   );
-  const onClipBodyStart = useStableCallback((clipId: string) => {
-    if (bodyOwnerRef.current !== null || rangeGesture.hasActiveGesture())
-      return false;
-    cancelClipPlacement();
-    bodyOwnerRef.current = clipId;
-    return true;
-  });
-  const onClipBodyEnd = useStableCallback((clipId: string) => {
-    if (bodyOwnerRef.current === clipId) bodyOwnerRef.current = null;
-  });
+  const onClipBodyStart = useStableCallback((clipId: string) =>
+    clipMove.startBody(clipId, rangeGesture.hasActiveGesture()),
+  );
+  const onClipBodyEnd = useStableCallback((clipId: string) =>
+    clipMove.endBody(clipId),
+  );
   const onSeek = useStableCallback((clientX: number, target: HTMLElement) => {
     const sec = clientXToTimelineSec(
       clientX,
@@ -760,33 +379,16 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     selectOnTimeline({ kind: "appliedMute", id, trackId }),
   );
   const onClipMovePreview = useStableCallback(
-    (clipId: string, info: ClipMovePointerInfo) => {
-      if (bodyOwnerRef.current !== clipId) return false;
-      const moves = resolveMove(clipId, info, "preview");
-      setMovePlacements(moves);
-      return heldAtStart(moveGestureRef.current, moves, info.deltaSec);
-    },
+    (clipId: string, info: ClipMovePointerInfo) =>
+      clipMove.previewMove(clipId, info),
   );
   const onClipMoveCommit = useStableCallback(
-    (clipId: string, info: ClipMovePointerInfo) => {
-      if (moveGestureRef.current && moveGestureRef.current.anchorId !== clipId)
-        return;
-      const moves = resolveMove(clipId, info, "commit");
-      const seen = moveGestureRef.current;
-      endMoveGesture();
-      // Against the drag's own view: an edit that landed meanwhile is no drag.
-      if (!seen || !movesDifferFromClips(seen.clips, moves, zoomPxPerSec)) {
-        return;
-      }
-      runPointerCommand("edit.moveClips", {
-        clips: moves,
-        timesHeadId: seen.headId,
-      });
-    },
+    (clipId: string, info: ClipMovePointerInfo) =>
+      clipMove.commitMove(clipId, info),
   );
-  const onClipMoveCancel = useStableCallback((clipId: string) => {
-    if (moveGestureRef.current?.anchorId === clipId) endMoveGesture();
-  });
+  const onClipMoveCancel = useStableCallback((clipId: string) =>
+    clipMove.cancelMove(clipId),
+  );
 
   // Per-track slices: a lane's own array keeps its identity across renders
   // when nothing on that track changed, so TrackLane's memo bails out for
@@ -813,324 +415,77 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     appliedRecordTrackIds,
   );
 
-  const scrollLeaves = (
-    <>
-      <TimelineScrollSync binding={scroll.binding} />
-      <FixedPlayheadRecenter binding={scroll.binding} />
-      <TimelineFollow binding={scroll.binding} sessionSec={sessionSec} />
-    </>
-  );
-
   if (!project) {
     return (
-      <div
-        ref={areaRef}
-        className={`timeline-area${fixedPlayhead ? " timeline-area--fixed-playhead" : ""}${headerSlot ? "" : " timeline-area--headers-outside"}`}
-        role="group"
-        aria-busy="true"
-        aria-label="Loading timeline"
-      >
-        <div className="timeline-scroll" ref={scrollRef}>
-          <div
-            className={
-              headerSlot
-                ? "timeline-lock-inner timeline-lock-inner--headers"
-                : "timeline-lock-inner"
-            }
-          >
-            {headerSlot}
-            <div className="timeline-time" style={{ minInlineSize: "100%" }}>
-              <TimelineSkeleton />
-            </div>
-          </div>
-        </div>
-        {scrollLeaves}
-      </div>
+      <TimelineLoadingShell
+        areaRef={areaRef}
+        scrollRef={scrollRef}
+        fixedPlayhead={fixedPlayhead}
+        headerSlot={headerSlot}
+        scrollBinding={scroll.binding}
+        sessionSec={sessionSec}
+      />
     );
   }
 
-  const laneStackHeight =
-    markerLaneHeightPx + project.tracks.length * laneHeight;
-
-  const onTimelinePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    noteZoomPointerClientX(e.clientX);
-  };
-
-  const lockClass = headerSlot
-    ? "timeline-lock-inner timeline-lock-inner--headers"
-    : "timeline-lock-inner";
-  const selectedCommentId = selection?.kind === "comment" ? selection.id : null;
-
   return (
-    <TimelineMetricsProvider value={metrics}>
-      <TimelineGestureProvider value={holdLayout}>
-        <HitRouterProvider value={hitRouter}>
-          <div
-            ref={areaRef}
-            className={`timeline-area${fixedPlayhead ? " timeline-area--fixed-playhead" : ""}`}
-            data-following={followingClientId ? "" : undefined}
-            data-playing={isPlaying}
-            data-pointer-kind={pointerKind}
-            data-waveform-backend={waveformBackend}
-            data-lane-density={
-              laneHeight < COMPACT_LANE_HEIGHT ? "compact" : undefined
-            }
-            style={
-              {
-                // Timeline px geometry from utils/layout.ts; timeline.css reads it.
-                "--ruler-height": `${RULER_HEIGHT}px`,
-                "--marker-row-height": `${markerRowHeightPx}px`,
-                "--lane-height": `${laneHeight}px`,
-                "--marker-lane-height": `${markerLaneHeightPx}px`,
-                // The stage edges start past the header column (this changes
-                // only when the header resizes). measure() writes the scrollbar
-                // insets directly.
-                "--timeline-header-offset": `${headerOffsetPx}px`,
-                // Only fixed-playhead CSS reads these; keep them off other
-                // views so a resize there restyles nothing.
-                ...(fixedPlayhead
-                  ? {
-                      "--timeline-lead": `${leadPx}px`,
-                      "--timeline-lead-end": `${endLeadPx}px`,
-                    }
-                  : {}),
-                ...(followingClientId
-                  ? {
-                      "--presence-color": presenceColorVar(followColorIndex),
-                    }
-                  : {}),
-              } as CSSProperties
-            }
-          >
-            <WaveformStatusSync />
-            {layers.showProsody ? (
-              <ProsodyStatusAnnouncer overlay={prosodyLatest} />
-            ) : null}
-            {fixedPlayhead ? (
-              <FixedPlayheadNeedle
-                headerOffsetPx={headerOffsetPx}
-                timeViewportPx={timeViewportPx}
-              >
-                <FollowPlayheadChip />
-              </FixedPlayheadNeedle>
-            ) : null}
-            <div
-              className="timeline-scroll"
-              ref={scrollRef}
-              tabIndex={fixedPlayhead ? undefined : -1}
-              onScroll={scroll.onScroll}
-              onPointerMove={onTimelinePointerMove}
-            >
-              <div className={lockClass}>
-                {headerSlot}
-                <div className="timeline-time" style={{ width }}>
-                  <RecordingOverlay
-                    zoomPxPerSec={zoomPxPerSec}
-                    trailingPadPx={endLeadPx}
-                  />
-                  <TimelineRuler
-                    canvasWidthPx={width}
-                    viewportPx={timeViewportPx}
-                    sessionSec={sessionSec}
-                    zoomPxPerSec={zoomPxPerSec}
-                    fixedPlayhead={fixedPlayhead}
-                    onSeek={seekFromRuler}
-                    onFit={fitFromRuler}
-                  />
-                  <PictureLanes
-                    heightPx={layout.shotLaneHeightPx}
-                    width={width}
-                    pxPerSec={zoomPxPerSec}
-                    endSec={sessionSec}
-                  />
-                  <div
-                    ref={hitRootRef}
-                    className="timeline-hit-root"
-                    data-touch-press=""
-                    style={{ position: "relative", width }}
-                    {...touchPress}
-                  >
-                    <LiveMarkerLane
-                      chapters={chapters}
-                      socialClips={socialClips}
-                      comments={comments}
-                      selected={selectedMarkerIds}
-                      zoomPxPerSec={zoomPxPerSec}
-                      width={width}
-                      duration={sessionSec}
-                      onSelectChapter={selectChapterOnTimeline}
-                      onSelectSocial={selectSocialOnTimeline}
-                      onSelectComment={selectCommentOnTimeline}
-                      clippingFlags={clipFlags}
-                      onSelectClipping={selectClippingOnTimeline}
-                    />
-                    <div
-                      ref={lanesRef}
-                      onPointerDownCapture={(e) => {
-                        split.onPointerDownCapture(e);
-                        rangeGesture.captureDown(e);
-                      }}
-                      onPointerMoveCapture={rangeGesture.captureMove}
-                      onPointerUpCapture={rangeGesture.captureUp}
-                      onPointerCancelCapture={rangeGesture.captureCancel}
-                      onLostPointerCaptureCapture={
-                        rangeGesture.captureLostCapture
-                      }
-                      onClickCapture={(e) => {
-                        if (!split.onClickCapture(e))
-                          rangeGesture.captureClick(e);
-                      }}
-                      data-range-armed={rangeArmed || undefined}
-                      className={
-                        movePlacements ? "timeline-clip-moving" : undefined
-                      }
-                      style={{ position: "relative" }}
-                      onPointerMove={split.onPointerMove}
-                      onPointerLeave={split.onPointerLeave}
-                    >
-                      {sessionRegion && (
-                        <AuditionOverlay
-                          className="range-overlay"
-                          startSec={sessionRegion.start_sec}
-                          endSec={sessionRegion.end_sec}
-                          zoomPxPerSec={zoomPxPerSec}
-                          height={laneStackHeight - markerLaneHeightPx}
-                          label={
-                            lastAgentQuery
-                              ? `Agent range · ${lastAgentQuery}`
-                              : "Agent range"
-                          }
-                        />
-                      )}
-                      {selection?.kind === "comment" &&
-                        (() => {
-                          const selectedComment = comments.find(
-                            (c) => c.id === selection.id,
-                          );
-                          return selectedComment ? (
-                            <CommentSelectionOverlay
-                              comment={selectedComment}
-                              zoomPxPerSec={zoomPxPerSec}
-                              height={laneStackHeight - markerLaneHeightPx}
-                            />
-                          ) : null;
-                        })()}
-                      {!fixedPlayhead ? (
-                        <Playhead
-                          height={laneStackHeight - markerLaneHeightPx}
-                        />
-                      ) : null}
-                      <CommentPlaybackBubble
-                        comments={comments}
-                        zoomPxPerSec={zoomPxPerSec}
-                        selectedCommentId={selectedCommentId}
-                        visible={isPlaying}
-                        onSelect={selectCommentOnTimeline}
-                      />
-                      <SplitGuide
-                        tracks={project.tracks}
-                        cutTrackIds={bladeTrackIds(
-                          selectedTrackIds,
-                          dialogueTrackIds(project.tracks),
-                        )}
-                        zoomPxPerSec={zoomPxPerSec}
-                      />
-                      {project.tracks.map((track, idx) => {
-                        const laneClips =
-                          project.clips.tracks[track.id] ?? EMPTY_CLIPS;
-                        const lanePreview =
-                          lanePreviewsByTrack[track.id] ?? IDLE_LANE_PREVIEW;
-                        return (
-                          <TrackLane
-                            key={track.id}
-                            track={track}
-                            trackIndex={idx}
-                            clips={laneClips}
-                            width={width}
-                            laneHeight={laneHeight}
-                            zoomPxPerSec={zoomPxPerSec}
-                            projectPath={projectPath}
-                            selection={laneSelection}
-                            showLevels={layers.showLevels}
-                            envelopes={envelopeSlices[track.id] ?? EMPTY_ARR}
-                            appliedRecords={
-                              appliedRecordSlices[track.id] ?? EMPTY_ARR
-                            }
-                            pendingEdits={
-                              pendingEditSlices[track.id] ?? EMPTY_ARR
-                            }
-                            onRangeGesture={rangeGesture.gesture}
-                            onSeek={onSeek}
-                            canMoveClips={canMoveClips}
-                            tabStop={track.id === activeLaneId}
-                            onLaneFocus={onLaneFocus}
-                            selectedClipIds={selectedClipIds}
-                            previewStartById={lanePreview.previewStartById}
-                            hideClipIds={lanePreview.hideIds}
-                            moveGhosts={lanePreview.ghosts}
-                            onClipMovePreview={onClipMovePreview}
-                            onClipMoveCommit={onClipMoveCommit}
-                            onClipMoveCancel={onClipMoveCancel}
-                            onClipBodyStart={onClipBodyStart}
-                            onClipBodyEnd={onClipBodyEnd}
-                            bleedInspection={
-                              bleedInspection?.occurrence.trackId === track.id
-                                ? bleedInspection
-                                : null
-                            }
-                            onSelectBleed={onSelectBleed}
-                            onSelectClip={onSelectClip}
-                            onSelectPending={onSelectPending}
-                            onSelectSeam={onSelectSeam}
-                            onSelectAppliedMute={onSelectAppliedMute}
-                            prosody={prosodyByTrack.get(track.id) ?? null}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <TimelinePresence
-                    canvasWidthPx={width}
-                    viewportPx={timeViewportPx}
-                    zoomPxPerSec={zoomPxPerSec}
-                    laneHeight={laneHeight}
-                    markerLaneHeightPx={markerLaneHeightPx}
-                    followingClientId={followingClientId}
-                  />
-                </div>
-                <RecordingScrollExtent
-                  zoomPxPerSec={zoomPxPerSec}
-                  timelineWidthPx={width}
-                />
-              </div>
-            </div>
-            {scrollLeaves}
-            {/* After the scroller on purpose: at the lane floor's z, tree order
-              paints the edges over it, and clips and markers stay above. */}
-            <TimelinePhysicalOverlays
-              scrollerRef={scrollRef}
-              lanesRef={lanesRef}
-              chooser={chooser}
-              create={create}
-              detent={detent}
-              router={hitRouter}
-              phone={fixedPlayhead}
-            />
-            {preHoldRing}
-            {choiceHint}
-            <PrecisionLayer />
-            {fixedPlayhead ? null : (
-              <TimelineFollowPill
-                timeViewportPx={timeViewportPx}
-                scrollRef={scrollRef}
-              />
-            )}
-            <div className="timeline-edge timeline-edge--start" aria-hidden />
-            <div className="timeline-edge timeline-edge--end" aria-hidden />
-          </div>
-        </HitRouterProvider>
-      </TimelineGestureProvider>
-    </TimelineMetricsProvider>
+    <TimelineStageContent
+      project={project}
+      projectPath={projectPath}
+      fixedPlayhead={fixedPlayhead}
+      headerSlot={headerSlot}
+      areaRef={areaRef}
+      scrollRef={scrollRef}
+      lanesRef={lanesRef}
+      hitRouting={hitRouting}
+      touchPress={touchPress}
+      layoutMeasure={layoutMeasure}
+      scroll={scroll}
+      zoomPxPerSec={zoomPxPerSec}
+      sessionSec={sessionSec}
+      followingClientId={followingClientId}
+      followColorIndex={followColorIndex}
+      isPlaying={isPlaying}
+      pointerKind={pointerKind}
+      waveformBackend={waveformBackend}
+      showLevels={layers.showLevels}
+      showProsody={layers.showProsody}
+      prosodyLatest={prosodyLatest}
+      prosodyByTrack={prosodyByTrack}
+      selection={selection}
+      laneSelection={laneSelection}
+      rangeArmed={rangeArmed}
+      moving={clipMove.moving}
+      sessionRegion={sessionRegion}
+      lastAgentQuery={lastAgentQuery}
+      selectedTrackIds={selectedTrackIds}
+      selectedClipIds={selectedClipIds}
+      activeLaneId={activeLaneId}
+      onLaneFocus={onLaneFocus}
+      envelopeSlices={envelopeSlices}
+      appliedRecordSlices={appliedRecordSlices}
+      pendingEditSlices={pendingEditSlices}
+      lanePreviewsByTrack={clipMove.lanePreviewsByTrack}
+      canMoveClips={canApplyPass12(projectPath, guestMode, shareCapabilities)}
+      bleedInspection={bleedInspection}
+      split={split}
+      rangeGesture={rangeGesture}
+      handlers={{
+        seekFromRuler,
+        fitFromRuler,
+        onSeek,
+        onClipBodyStart,
+        onClipBodyEnd,
+        onClipMovePreview,
+        onClipMoveCommit,
+        onClipMoveCancel,
+        onSelectBleed,
+        onSelectClip,
+        onSelectPending,
+        onSelectSeam,
+        onSelectAppliedMute,
+      }}
+    />
   );
 }
 

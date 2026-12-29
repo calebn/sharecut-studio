@@ -25,14 +25,7 @@ const COMMAND_OWNED_SETTERS: Record<string, string> = {
   setEditSurface: "stage.edit",
 };
 
-const WAIVERS: { file: string; setter: string; reason: string }[] = [
-  {
-    file: "timeline/TimelineView.tsx",
-    setter: "fitToWindow",
-    reason:
-      "the first layout fits the session to the stage on its own; no press asked for it, so there is no follow to break",
-  },
-];
+const WAIVERS: { file: string; setter: string; reason: string }[] = [];
 
 function withoutCommentsAndStrings(text: string): string {
   return text
