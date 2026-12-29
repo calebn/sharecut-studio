@@ -240,7 +240,12 @@ def test_named_cli_proposes_and_approves_social_clips(seeded_clip_project: str) 
     ]
 
     approved = invoke("approve", "--ids", f" {ids[0]}, ,{ids[1]} ")
-    assert approved.stdout == "Approved clips.\n"
+    assert approved.stdout == "Approved 2 clip(s).\n"
+    for command in ("approve", "export"):
+        typo = runner.invoke(
+            app, ["clips", command, "--ids", f"{ids[0]},nope", "--project", seeded_clip_project]
+        )
+        assert (typo.exit_code, typo.stderr) == (1, "No clip has the id nope.\n")
     saved = load_project(Path(seeded_clip_project))
     assert [c.id for c in saved.social_clip_candidates] == ids
     assert all(c.approved and not c.review_required for c in saved.social_clip_candidates)

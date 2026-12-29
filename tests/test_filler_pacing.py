@@ -946,7 +946,7 @@ def test_clips_cli_approve_and_export_paths(minimal_project):
 
     result = runner.invoke(clips_app, ["approve", "--project", project_path, "--ids", "a,b"])
     assert result.exit_code == 0, result.output
-    assert result.stdout == "Approved clips.\n"
+    assert result.stdout == "Approved 2 clip(s).\n"
     saved = load_project(minimal_project)
     assert all(clip.approved and not clip.review_required for clip in saved.social_clip_candidates)
     rows = DocumentSyncService.open(minimal_project).store.commands_after(0)

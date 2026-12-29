@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -187,6 +189,14 @@ def edit_search_cmd(
     typer.echo(json.dumps([m.__dict__ for m in matches], indent=2))
 
 
+def _cut_reply(result: Mapping[str, Any], what: str) -> str:
+    """What a cut command did: most only suggest the cut, for the host to approve."""
+    if result.get("status") == "applied":
+        return f"Cut {what}"
+    ids = ",".join(result.get("edit_ids", ()))
+    return f"Suggested cutting {what}. Approve with: podcast edit approve --ids {ids}"
+
+
 @edit_app.command("cut-range")
 def edit_cut_range_cmd(
     project: Path = typer.Option(..., "--project"),
@@ -197,7 +207,7 @@ def edit_cut_range_cmd(
     review: bool = typer.Option(True, "--review/--no-review"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
-    cli_submit(
+    result = cli_submit(
         project,
         "StageTimeRangeCut",
         {
@@ -209,7 +219,7 @@ def edit_cut_range_cmd(
             "use_inaudible_opt": inaudible_opt,
         },
     )
-    typer.echo(f"Cut {track} {start}-{end}s")
+    typer.echo(_cut_reply(result, f"{track} {start}-{end}s"))
 
 
 @edit_app.command("cut-text")
@@ -231,7 +241,8 @@ def edit_cut_text_cmd(
             "use_inaudible_opt": inaudible_opt,
         },
     )
-    typer.echo(f"Created {len(result['edits'])} cut(s)")
+    count = len(result["edits"])
+    typer.echo(_cut_reply(result, f"{count} match(es)") if count else "Nothing to cut")
 
 
 @edit_app.command("cut-utterance")
@@ -240,12 +251,12 @@ def edit_cut_utterance_cmd(
     index: int = typer.Option(..., "--index"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
-    cli_submit(
+    result = cli_submit(
         project,
         "StageUtteranceCut",
         {"utterance_index": index, "review_required": True, "use_inaudible_opt": inaudible_opt},
     )
-    typer.echo(f"Cut utterance {index}")
+    typer.echo(_cut_reply(result, f"utterance {index}"))
 
 
 @edit_app.command("approve")

@@ -45,14 +45,14 @@ def list_social_clips_tool(
 
 def approve_social_clips_tool(project_path: str, ids: list[str]) -> str:
     """Approve social clips by id. Host only: an agent call is refused."""
-    submit_host_command_result(project_path, "ApproveSocialClips", {"ids": ids})
-    return f"Approved {len(ids)} clip(s)"
+    result = submit_host_command_result(project_path, "ApproveSocialClips", {"ids": ids})
+    return f"Approved {result.get('approved', len(ids))} clip(s)"
 
 
 def reject_social_clips_tool(project_path: str, ids: list[str]) -> str:
     """Reject social clips by id. An agent call is held for host approval by default (agent review off applies it)."""
-    submit_host_command_result(project_path, "RejectSocialClips", {"ids": ids})
-    return f"Rejected {len(ids)} clip(s)"
+    result = submit_host_command_result(project_path, "RejectSocialClips", {"ids": ids})
+    return f"Rejected {result.get('rejected', len(ids))} clip(s)"
 
 
 def social_clip_report_tool(project_path: str) -> str:

@@ -556,7 +556,12 @@ def review_invite_share_cmd(
     ),
 ) -> None:
     """Add an email to a Restricted share ACL (does not rotate the coolname)."""
-    typer.echo(json.dumps(invite_share_acl(token, email=email, role=role), indent=2))
+    try:
+        invited = invite_share_acl(token, email=email, role=role)
+    except CodedError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(invited, indent=2))
 
 
 def review_revoke_invite_cmd(

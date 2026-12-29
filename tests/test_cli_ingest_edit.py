@@ -537,7 +537,7 @@ def test_edit_cut_range_and_utterance(minimal_project):
         ],
     )
     assert r1.exit_code == 0
-    assert "Cut host" in r1.stdout
+    assert r1.stdout.startswith("Suggested cutting host 0.1-0.2s. Approve with: ")
     r2 = runner.invoke(
         app,
         [
@@ -550,7 +550,7 @@ def test_edit_cut_range_and_utterance(minimal_project):
         ],
     )
     assert r2.exit_code == 0
-    assert "Cut utterance 0" in r2.stdout
+    assert r2.stdout.startswith("Suggested cutting utterance 0. Approve with: ")
 
 
 def test_edit_approve_reject_list(minimal_project):
