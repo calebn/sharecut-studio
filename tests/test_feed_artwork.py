@@ -9,21 +9,28 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.feed.artwork import artwork_problem, picture_size
+from podcast_mcp.feed.artwork import artwork_problem, cover_file_name
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.app.recent_projects import duplicate_project
+from podcast_mcp.services.document.export_files import ARCHIVE_KINDS, ExportFilesService
 from test_feed_write import _complete, _export, _service, episode, store  # noqa: F401
 
 
-def _png(width: int, height: int, rest: bytes = b"") -> bytes:
-    return b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height) + rest
+def _png(width: int, height: int, rest: bytes = b"", colors: int = 2, clear: bytes = b"") -> bytes:
+    size = struct.pack(">IIBB", width, height, 8, colors)
+    return (
+        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + size + clear + b"IDAT" + rest + b"\0\0\0\0IEND\xaeB`\x82"
+    )
 
 
-def _jpeg(width: int, height: int) -> bytes:
+def _jpeg(width: int, height: int, colors: int = 3) -> bytes:
     app = b"\xff\xe1" + struct.pack(">H", 2002) + b"\xff\xc0" * 1000
-    frame = b"\xff\xff\xc2" + struct.pack(">HBHH", 17, 8, height, width) + b"\0" * 10
-    return b"\xff\xd8" + app + frame
+    frame = (
+        b"\xff\xff\xc2" + struct.pack(">HBHH", 17, 8, height, width) + bytes([colors]) + b"\0" * 9
+    )
+    return b"\xff\xd8" + app + frame + b"\xff\xd9"
 
 
 def _write(project: Path) -> None:
@@ -57,6 +64,8 @@ def test_a_new_picture_under_the_same_name_makes_the_feed_stale(
         (_png(300, 120), "The artwork is 300 by 120 pixels."),
         (b"not a picture", "cover.png can't be read as a picture."),
         (_png(1400, 1400), None),
+        (_png(1400, 1400, colors=6), "The artwork has a transparent layer."),
+        (_png(1400, 1400, colors=3, clear=b"tRNS"), "The artwork has a transparent layer."),
     ],
 )
 def test_a_picture_that_apps_refuse_gets_a_warning(
@@ -78,16 +87,69 @@ def test_a_picture_that_apps_refuse_gets_a_warning(
         assert found[0].message.startswith(says)
 
 
-def test_picture_sizes_come_from_the_header(tmp_path: Path) -> None:
+def test_a_picture_is_judged_by_its_header_and_its_end(tmp_path: Path) -> None:
     art = tmp_path / "art.jpg"
-    art.write_bytes(_jpeg(3000, 2999))
-    assert picture_size(art) == (3000, 2999)
-    art.write_bytes(_jpeg(3000, 3000))
-    assert artwork_problem(art) is None
-    for broken in (_jpeg(3000, 3000)[:1500], b"\xff\xd8", b"\xff\xd8\xff\xe0\0\0", b""):
-        art.write_bytes(broken)
-        assert picture_size(art) is None
-    assert picture_size(tmp_path / "gone.png") is None
+
+    def problem(picture: bytes) -> str:
+        art.write_bytes(picture)
+        return artwork_problem(art) or ""
+
+    assert problem(_jpeg(3000, 3000)) == ""
+    assert problem(_png(3000, 3000, b"tRNS", colors=3)) == ""
+    for after in (b"more", b"a phone's film" * 20_000):
+        assert problem(_jpeg(3000, 3000) + after) == problem(_png(3000, 3000) + after) == ""
+    assert "3000 by 2999 pixels" in problem(_jpeg(3000, 2999))
+    assert "print (CMYK)" in problem(_jpeg(3000, 3000, colors=4))
+    small_in_header = b"\xff\xd8\xff\xe1\0\x04\xff\xd9" + _jpeg(3000, 3000)[2:-2]
+    assert problem(small_in_header + b"\xff\xd9") == ""
+    cut_off = (small_in_header, _jpeg(3000, 3000)[:-2], _png(3000, 3000)[:-8])
+    for broken in (*cut_off, _jpeg(3000, 3000)[:1500], b"\xff\xd8", b"\xff\xd8\xff\xe0\0\0", b""):
+        assert "can't be read as a picture" in problem(broken)
+    assert "can't be read" in (artwork_problem(tmp_path / "gone.png") or "")
+
+
+def test_the_copy_is_named_for_what_it_holds(tmp_path: Path) -> None:
+    for name, picture, ending in (
+        ("a.jpg", _png(1400, 1400), ".png"),
+        ("a.png", _jpeg(1400, 1400), ".jpg"),
+        ("a.jpeg", b"?", ".jpg"),
+    ):
+        (tmp_path / name).write_bytes(picture)
+        assert cover_file_name("Ep", str(tmp_path / name)) == f"Ep.cover{ending}"
+
+
+def test_the_cover_goes_with_the_feed_when_its_files_are_downloaded(
+    episode: Path,  # noqa: F811
+    store,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    _complete(store)
+    _export(episode, mp3=b"m")
+
+    def covers() -> list[tuple[str, str, bool]]:
+        files = ExportFilesService(ProjectWorkspace.open(episode)).list()
+        return [(f.id, f.kind, f.current) for f in files if f.label == "Cover picture"]
+
+    stem = sanitize_export_stem(load_project(episode).name)
+    folder = load_project(episode).export_dir()
+    assert covers() == []
+    for name, picture in (("a.png", _png(1400, 1400)), ("a.jpg", _jpeg(1400, 1400))):
+        (tmp_path / name).write_bytes(picture)
+        _service(episode).set("channel.image", str(tmp_path / name), "person")
+        _write(episode)
+        ending = name[1:]
+        assert covers() == [(f"{stem}.cover{ending}", "feed", True)]
+        assert [path.suffix for path in folder.glob("*.cover.*")] == [ending]
+    assert "feed" in ARCHIVE_KINDS
+    # The show's own picture may be the copy an older version named by its ending.
+    own = folder / f"{stem}.cover.jpg"
+    own.write_bytes(_png(1400, 1400))
+    _service(episode).set("channel.image", str(own), "person")
+    _write(episode)
+    assert sorted(path.suffix for path in folder.glob("*.cover.*")) == [".jpg", ".png"]
+    _service(episode).set("channel.image", "https://example.com/a.jpg", "person")
+    _write(episode)
+    assert covers() == []
 
 
 def test_a_duplicate_takes_its_own_episode_number(

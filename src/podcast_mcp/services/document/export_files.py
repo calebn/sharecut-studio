@@ -41,7 +41,7 @@ from podcast_mcp.export.transcript import (
     TRANSCRIPT_MIME,
     format_clock,
 )
-from podcast_mcp.feed.inputs import feed_path
+from podcast_mcp.feed.inputs import feed_cover, feed_path
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed import FeedService
@@ -84,6 +84,7 @@ _TRANSCRIPT_LABELS = {
 _JSON_CHAPTERS_MEDIA = "application/json"
 _CHAPTERS_EXTENSION = "chapters.json"
 _FEED_MEDIA = "application/rss+xml"
+_COVER_MEDIA = {".jpg": "image/jpeg", ".png": "image/png"}
 _VIDEO_MEDIA = "video/mp4"
 #: What the video studio writes: the show, and the edit as a file for another video editor.
 _VIDEO_EXPORT_MEDIA = {
@@ -300,6 +301,9 @@ class ExportFilesService:
         )
         wanted.append((f"{stem}.chapters.json", "chapters", _JSON_CHAPTERS_MEDIA, None))
         wanted.append((feed_path(project).name, "feed", _FEED_MEDIA, None))
+        if (cover := feed_cover(project)) is not None:
+            wanted.append((cover.name, "feed", _COVER_MEDIA[cover.suffix], None))
+            labels[cover.name] = "Cover picture"
         found = [
             found
             for relative, kind, media_type, format in wanted
