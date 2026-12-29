@@ -124,12 +124,22 @@ export function copyForCameraStatus(
   return CAMERA_DENIED_COPY;
 }
 
+/** What the recording is made in. A page that asks for nothing gets 640 by 480 of any camera. */
+export const CAMERA_PICTURE = {
+  width: { ideal: 1920 },
+  height: { ideal: 1080 },
+  frameRate: { ideal: 30 },
+} as const;
+
 export function cameraVideoConstraints(
   deviceId?: string,
 ): MediaStreamConstraints {
   return {
     audio: false,
-    video: deviceId ? { deviceId: { exact: deviceId } } : true,
+    video: {
+      ...CAMERA_PICTURE,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    },
   };
 }
 

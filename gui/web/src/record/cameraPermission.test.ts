@@ -88,10 +88,15 @@ describe("cameraPermission helpers", () => {
   });
 
   it("builds video-only constraints and stops tracks safely", () => {
-    expect(cameraVideoConstraints()).toEqual({ audio: false, video: true });
+    const picture = {
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      frameRate: { ideal: 30 },
+    };
+    expect(cameraVideoConstraints()).toEqual({ audio: false, video: picture });
     expect(cameraVideoConstraints("cam-1")).toEqual({
       audio: false,
-      video: { deviceId: { exact: "cam-1" } },
+      video: { ...picture, deviceId: { exact: "cam-1" } },
     });
 
     const stopA = vi.fn();
