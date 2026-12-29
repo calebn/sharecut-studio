@@ -739,6 +739,7 @@ export interface DocumentHistoryWireResponse {
   can_undo: boolean;
   can_redo: boolean;
   groups: Array<Record<string, unknown>>;
+  entries?: Array<Record<string, unknown>> | null;
 }
 
 /** Projected patch document state snapshot (e.g., ``detail``). */

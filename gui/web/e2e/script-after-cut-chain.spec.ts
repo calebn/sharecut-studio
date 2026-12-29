@@ -43,8 +43,12 @@ const focusInScript = (page: Page) =>
     () => document.activeElement?.closest(".sys-script-body") != null,
   );
 
-async function holdAppliedWordCut(page: Page) {
-  const reply = deferred();
+/** Holds each applied Cut's HTTP reply until `gate()`'s promise resolves. */
+async function routeAppliedWordCut(
+  page: Page,
+  gate: () => Promise<void> | undefined,
+  onHeld: () => void = () => undefined,
+) {
   await page.route(
     (url) => url.pathname === "/api/document/command",
     async (route) => {
@@ -58,7 +62,9 @@ async function holdAppliedWordCut(page: Page) {
       }
       try {
         const response = await route.fetch();
-        await reply.promise;
+        const held = gate();
+        onHeld();
+        await held;
         await route.fulfill({ response });
       } catch (error) {
         if (isRouteTeardownError(page, error)) {
@@ -69,65 +75,99 @@ async function holdAppliedWordCut(page: Page) {
       }
     },
   );
+}
+
+async function holdAppliedWordCut(page: Page) {
+  const reply = deferred();
+  await routeAppliedWordCut(page, () => reply.promise);
   return reply;
+}
+
+/** Queues what the host socket sends while held, so no frame applies the Cut. */
+async function routeHostSocket(page: Page) {
+  let queued: (() => void)[] | undefined;
+  await page.routeWebSocket(
+    (url) => url.pathname === "/api/host/ws",
+    (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (queued) queued.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    },
+  );
+  return {
+    hold() {
+      queued ??= [];
+    },
+    release() {
+      const held = queued ?? [];
+      queued = undefined;
+      for (const send of held) send();
+    },
+  };
 }
 
 async function walkChain(page: Page, settled: boolean) {
   await servePendingEditsCleared(page);
-  let allowDetail: ReturnType<typeof deferred<void>> | undefined;
-  let detailHeld = false;
+  let allowReply: ReturnType<typeof deferred<void>> | undefined;
+  let replyHeld = false;
+  const socket = settled ? null : await routeHostSocket(page);
   if (!settled) {
-    await page.route(
-      /\/api\/document\/state\?.*phase=detail/,
-      async (route) => {
-        const current = allowDetail;
-        if (current) {
-          detailHeld = true;
-          await current.promise;
-        }
-        await route.continue();
+    await routeAppliedWordCut(
+      page,
+      () => allowReply?.promise,
+      () => {
+        replyHeld = true;
       },
     );
   }
-  const releaseDetail = () => {
-    allowDetail?.resolve();
-    allowDetail = undefined;
+  const releaseCut = () => {
+    allowReply?.resolve();
+    allowReply = undefined;
+    socket?.release();
   };
   const cut = async (waitForNextTab: boolean) => {
     if (!settled && waitForNextTab) {
-      allowDetail = deferred();
-      detailHeld = false;
+      allowReply = deferred();
+      replyHeld = false;
+      socket!.hold();
     }
     await page.keyboard.press("Backspace");
   };
 
   await openProject(page, projectPath);
   const body = await openScript(page);
-  const first = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ }).first();
-  await selectWord(page, first);
+  const words = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ });
+  await selectWord(page, words.first());
   const picked = page.locator(SCRIPT_SELECTED);
+  const remaining = (await words.count()) - 1;
+  expect(remaining).toBeGreaterThan(1);
   try {
     await cut(true);
-    const toast = page.locator(".ui-toast-message");
-    await expect(toast).toContainText(/Cut .* · \d+ more/);
-    const remaining = Number(/(\d+) more/.exec(await toast.innerText())![1]);
-    expect(remaining).toBeGreaterThan(1);
+    if (settled) {
+      await expect(page.locator(".ui-toast-message")).toContainText(
+        new RegExp(`Cut .* · ${remaining} more`),
+      );
+    }
 
     for (let left = remaining; left > 0; left -= 1) {
       if (settled) await expect.poll(() => focusInScript(page)).toBe(true);
-      else await expect.poll(() => detailHeld).toBe(true);
+      else await expect.poll(() => replyHeld).toBe(true);
       await page.keyboard.press("Tab");
       if (!settled) {
-        await expect(picked).toHaveCount(0);
-        releaseDetail();
+        // Neither the reply nor a socket frame has applied the Cut.
+        await expect(words).toHaveCount(left + 1);
+        releaseCut();
       }
+      await expect(words).toHaveCount(left);
       await expect(picked).toHaveCount(1);
       await expect(picked).toHaveText("the");
       await cut(left > 1);
-      await expect(picked).toHaveCount(0);
+      if (settled || left === 1) await expect(picked).toHaveCount(0);
     }
   } finally {
-    releaseDetail();
+    releaseCut();
   }
 
   await expect.poll(() => focusInScript(page)).toBe(true);
@@ -142,7 +182,7 @@ test("Tab then Backspace walks every remaining occurrence with focus kept in the
   await walkChain(page, true);
 });
 
-test("a Tab pressed while the cut's transcript refresh is still loading waits for it", async ({
+test("a Tab pressed while the Cut is still being applied waits for it", async ({
   page,
 }) => {
   await walkChain(page, false);

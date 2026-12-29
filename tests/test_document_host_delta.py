@@ -19,16 +19,20 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
 
 from actors import HOST_PERSON
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.engines.transcript_sync import rebuild_combined
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     MediaAsset,
+    SessionSuggestion,
     SourceRecording,
+    StagedTake,
     Track,
     TrackRole,
     Transcript,
@@ -37,17 +41,22 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import transcript_words
+from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.review_shares import create_share
+from podcast_mcp.services.collaboration.share_capabilities import ALL_CAPABILITIES
 from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
-from podcast_mcp.services.document_sync.word_views import word_views
+from podcast_mcp.services.document_sync.word_views import word_views, words_inputs
 from podcast_mcp.services.session_sync.hub import get_hub
 
 FIXTURE = Path(__file__).parent / "fixtures" / "document_delta" / "host_cuts.json"
 SESSIONS = FIXTURE.with_name("host_sessions.json")
 SESSION_NAMES = ("cut_undo_cut", "cut_cut_correct_cut")
+HTTP = FIXTURE.with_name("host_http.json")
 CUTS: dict[str, tuple[list[tuple[float, float]], list[str], bool]] = {
     "early": ([(1.0, 1.5)], ["host"], False),
     "late": ([(17.0, 17.5)], ["host"], False),
@@ -219,9 +228,84 @@ def record_session(name: str, workspace: Path) -> dict[str, Any]:
     }
 
 
+class Route:
+    """The host's document routes, each reply checked against the service's own dict."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.client = TestClient(create_app())
+        self.seq = 0
+
+    def state(self, phase: str) -> dict[str, Any]:
+        route = "comments" if phase == "comments" else "state"
+        response = self.client.get(
+            f"/api/document/{route}", params={"path": str(self.path), "phase": phase}
+        )
+        assert response.status_code == 200, response.text
+        service = DocumentSyncService.open(self.path).document_snapshot(projection=phase)
+        _same(response.json(), service)
+        return response.json()
+
+    def send(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self.seq += 1
+        body = {
+            "command_id": f"{self.seq:032x}",
+            "client_id": "host-delta",
+            "client_seq": self.seq,
+            "role": "viewer",
+            "type": kind,
+            "payload": payload,
+        }
+        real = DocumentSyncService.submit
+        returned: list[Any] = []
+
+        def kept(svc: DocumentSyncService, *args: Any, **kwargs: Any) -> Any:
+            returned.append(real(svc, *args, **kwargs))
+            return returned[-1]
+
+        with patch.object(DocumentSyncService, "submit", kept):
+            response = self.client.post(
+                "/api/document/command", params={"path": str(self.path)}, json=body
+            )
+        assert response.status_code == 200, response.text
+        _same(response.json()["snapshot"], returned[-1]["snapshot"])
+        return response.json()["snapshot"]
+
+
+def _same(wire: dict[str, Any], service: Any) -> None:
+    """The response model drops no key. ``history.snapshots`` it never carried."""
+    expected = json.loads(json.dumps(service))
+    if "history" in expected:
+        del expected["history"]["snapshots"]
+    assert wire == expected
+
+
+def record_http(name: str, workspace: Path) -> dict[str, Any]:
+    """A page booted from the shell and detail reads, then fed the command replies."""
+    path = build(workspace)
+    route = Route(path)
+    before = [route.state("shell"), route.state("detail")]
+    steps: list[dict[str, Any]] = []
+    for step in ("marker", "cut", "undo", "marker", "cut", "undo", "cut"):
+        at = float(len(steps) + 1)
+        if step == "marker":
+            reply = route.send("AddChapter", {"time": at, "title": f"m{len(steps)}"})
+        elif step == "cut":
+            sent = cut(path, [(at, at + 0.25)], ["host"], 1)
+            reply = route.send(sent.type, sent.payload)
+        else:
+            head = load_project(path).history.head_id()
+            reply = route.send("UndoHistory", {"expected_head_id": head})
+        steps.append({"reply": reply, "detail": route.state("detail")})
+        route.state("comments")
+    return {"before": before, "steps": steps, "after": route.state("full")}
+
+
 def _recorded(name: str, root: Path) -> dict[str, Any]:
     snapshot_cache.__init__()
     word_views.clear()
+    if name == "http":
+        return _stable(record_http(name, root / name), root / name)
     make = record_session if name in SESSION_NAMES else record
     return _stable(make(name, root / name), root / name)
 
@@ -230,6 +314,36 @@ def _recorded(name: str, root: Path) -> dict[str, Any]:
 def test_a_recorded_session_stays_true(name, tmp_path):
     recorded = json.loads(SESSIONS.read_text(encoding="utf-8"))[name]
     assert _recorded(name, tmp_path) == recorded
+
+
+def test_the_http_routes_carry_what_the_service_returns(tmp_path):
+    recorded = json.loads(HTTP.read_text(encoding="utf-8"))
+
+    case = _recorded("http", tmp_path)
+
+    assert case == recorded
+    assert all(step["detail"]["history"]["entries"] for step in case["steps"])
+
+
+def test_guest_reads_over_http_gain_no_host_key(tmp_path):
+    path = build(tmp_path / "shared")
+    premix = path.parent / "artifacts" / "premix.wav"
+    premix.parent.mkdir(exist_ok=True)
+    _silence(premix)
+    version = ReviewService(ProjectWorkspace.open(path)).publish(label="shared")
+    token = create_share(
+        load_project(path),
+        review_version_id=version["id"],
+        capabilities=list(ALL_CAPABILITIES),
+    )["token"]
+    client = TestClient(create_app())
+    Route(path).send("AddChapter", {"time": 1.0, "title": "A"})
+
+    for phase in ("shell", "detail", "full"):
+        body = client.get(f"/api/review/{token}/daw/document/state", params={"phase": phase}).json()
+
+        assert body["history"]["entries"] == []
+        assert "edit_boundaries" not in body.get("patch", {})
 
 
 def _ops(reply: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -383,6 +497,27 @@ def test_a_warm_cut_on_one_lane_hashes_one_recording(tmp_path):
     assert len(hashed) == 1
 
 
+def test_a_pending_take_is_one_of_the_word_inputs(tmp_path):
+    ws = ProjectWorkspace.open(build(tmp_path / "staged"))
+    take = StagedTake(
+        take_index=0,
+        track_id="host",
+        track_label="host",
+        segment_index=0,
+        source_id="rec-0123456789ab-1-host",
+        offset_s=0,
+        duration_s=5,
+    )
+    staged = SessionSuggestion(
+        id="s1", kind="insert", session_id="x", session_number=1, at_sec=1, takes=[take]
+    )
+    ws.project.editorial.session_suggestions = [staged]
+    pending = words_inputs(ws)
+    staged.status = "skipped"
+
+    assert words_inputs(ws) != pending
+
+
 def test_detail_sends_history_entries_once(tmp_path):
     svc = DocumentSyncService.open(build(tmp_path / "once"))
     svc.submit(command("AddChapter", {"time": 0, "title": "A"}), actor=HOST_PERSON)
@@ -429,5 +564,6 @@ if __name__ == "__main__" and sys.argv[1:] == ["--write"]:
     with tempfile.TemporaryDirectory() as root:
         cases = {name: _recorded(name, Path(root)) for name in CUTS}
         sessions = {name: _recorded(name, Path(root)) for name in SESSION_NAMES}
-    for fixture, recorded in ((FIXTURE, cases), (SESSIONS, sessions)):
+        http = _recorded("http", Path(root))
+    for fixture, recorded in ((FIXTURE, cases), (SESSIONS, sessions), (HTTP, http)):
         fixture.write_text(json.dumps(recorded, separators=(",", ":")) + "\n", encoding="utf-8")

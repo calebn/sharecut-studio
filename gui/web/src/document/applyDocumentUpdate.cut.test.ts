@@ -100,3 +100,41 @@ describe("host commands applied one after another", () => {
     },
   );
 });
+
+const http = JSON.parse(
+  readFileSync(
+    resolve(
+      process.cwd(),
+      "../../tests/fixtures/document_delta/host_http.json",
+    ),
+    "utf8",
+  ),
+) as {
+  before: DocumentSnapshot[];
+  steps: { reply: DocumentSnapshot; detail: DocumentSnapshot }[];
+  after: DocumentSnapshot;
+};
+
+describe("a host page fed from the HTTP routes", () => {
+  it("applies a marker and a Cut after Undo without a full load", async () => {
+    let step = 0;
+    vi.mocked(loadDocumentState).mockReset();
+    vi.mocked(loadDocumentState).mockImplementation(async (_path, phase) => {
+      if (phase !== "detail") return new Promise<never>(() => {});
+      return structuredClone(http.steps[step]!.detail) as never;
+    });
+    open("/tmp/http.json", ...http.before);
+    for (; step < http.steps.length; step += 1) {
+      applyDocumentSnapshot(structuredClone(http.steps[step]!.reply));
+      await new Promise((done) => setTimeout(done));
+    }
+    const applied = JSON.parse(JSON.stringify(useDawStore.getState().project));
+    expect(
+      vi.mocked(loadDocumentState).mock.calls.map((call) => call[1]),
+    ).not.toContain("full");
+    const reloaded = open("/tmp/http.fresh.json", http.after);
+    expect(applied.transcript).toEqual(reloaded.transcript);
+    expect(applied.edit_boundaries).toEqual(reloaded.edit_boundaries);
+    expect(applied.history.entries).toEqual(reloaded.history.entries);
+  });
+});
