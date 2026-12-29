@@ -11,5 +11,6 @@
   "release_manifest_url": null,
   "bootstrap_cdn_base": null,
   "updater_endpoint": null,
-  "updater_public_key": null
+  "updater_public_key": null,
+  "entitlement_keys": null
 }

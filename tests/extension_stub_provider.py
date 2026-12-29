@@ -1,8 +1,8 @@
 """Public stand-in for a provider extension, for the extension composition matrix.
 
 The real provider is not in this repository. This stub contributes the same kinds
-of surface an account provider does (a feature, a router, middleware, a CLI command
-and an MCP tool) so `tests/test_extension_matrix.py` can load it next to
+of surface an account provider does (a feature, a lease source, a router, middleware, a CLI
+command and an MCP tool) so `tests/test_extension_matrix.py` can load it next to
 `collaboration` and check that nothing registers twice.
 """
 
@@ -45,6 +45,13 @@ def _stub_account_cmd() -> None:
     """Show the stub provider's account state."""
 
 
+class StubLeaseSource:
+    """Nobody is signed in to the stub."""
+
+    def token(self) -> str | None:
+        return None
+
+
 class StubAccountProvider:
     """Account provider stand-in. With ``claims_share`` it also contributes ``share.routes``."""
 
@@ -70,6 +77,7 @@ class StubAccountProvider:
         registry.add_cli_registrar(_register_cli, source=self.name, feature_id=None)
         registry.add_mcp_registrar(_register_mcp, source=self.name, feature_id=None)
         registry.add(FEATURE_ONLINE_ACCOUNT, source=self.name)
+        registry.add_lease_source(StubLeaseSource(), source=self.name)
         if self.claims_share:
             registry.add(FEATURE_SHARE_ROUTES, source=self.name)
 

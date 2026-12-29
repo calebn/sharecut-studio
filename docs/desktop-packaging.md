@@ -67,6 +67,14 @@ passed on its command line. Signed-build proof (cold launch, launch while runnin
 update over an installed copy, Windows registry and Launch Services checks) belongs to
 the Mac and Windows lane.
 
+The optional `entitlement_keys` (`null` in both checked-in profiles) pins the public keys
+that verify account [entitlement leases](extensions.md#entitlement-lease): an object from key
+id (`prod-lease-1`, `dev-lease-1`) to the 65-byte uncompressed P-256 point in unpadded
+base64url. A `dev-lease-N` key is refused unless `bundle_identifier` ends in `.dev`, so a
+production build never trusts one. The host passes the keys to the sidecar as
+`PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS` and removes an inherited value when the profile pins
+none. A packaged CLI call does not receive it, so it verifies no lease.
+
 ```bash
 podcast config check --mode distributor --distribution-profile ./distribution.json
 PODCAST_DISTRIBUTION_PROFILE=./distribution.json make desktop-build

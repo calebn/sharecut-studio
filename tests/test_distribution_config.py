@@ -23,6 +23,7 @@ from podcast_mcp.config.distribution import (
     icon_name,
     load_distribution_profile,
     macos_document_types_plist,
+    pinned_lease_keys,
     runtime_distribution_metadata,
     tauri_distribution_overlay,
 )
@@ -918,3 +919,92 @@ def test_rust_host_and_web_app_agree_on_the_open_project_hand_off() -> None:
         assert rust_match is not None, rust_name
         assert web_match is not None, web_name
         assert rust_match.group(1) == web_match.group(1), rust_name
+
+
+def _lease_point(fill: int) -> str:
+    return base64.urlsafe_b64encode(b"\x04" + bytes([fill]) * 64).rstrip(b"=").decode()
+
+
+def _lease_keys(*kids: str) -> dict[str, str]:
+    return {kid: _lease_point(index) for index, kid in enumerate(kids, start=1)}
+
+
+def _distribution_schema() -> dict[str, object]:
+    path = ROOT / "contracts" / "distribution-profile.schema.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("bundle", "keys"),
+    [
+        ("test.example.studio", None),
+        ("test.example.studio", _lease_keys("prod-lease-1", "prod-lease-2")),
+        ("test.example.studio.dev", _lease_keys("dev-lease-1", "prod-lease-12")),
+    ],
+)
+def test_entitlement_keys_are_accepted(bundle: str, keys: dict[str, str] | None) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    raw = _valid_profile() | {"bundle_identifier": bundle, "entitlement_keys": keys}
+
+    assert distribution_profile_from_mapping(raw).entitlement_keys == keys
+    jsonschema.validate(raw, _distribution_schema())
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        _lease_keys("dev-lease-1"),
+        _lease_keys("prod-lease-1", "dev-lease-1"),
+        _lease_keys("test-lease-1"),
+        _lease_keys("prod-lease-0"),
+        {},
+        [],
+        {"prod-lease-1": None},
+        {"prod-lease-1": _lease_point(1) + "="},
+        {"prod-lease-1": _lease_point(1)[:-4]},
+        {"prod-lease-1": "A" + _lease_point(1)[1:]},
+    ],
+    ids=[
+        "dev key in production",
+        "dev key beside a production key",
+        "test kid",
+        "kid zero",
+        "empty",
+        "list",
+        "null point",
+        "padded",
+        "short",
+        "not uncompressed",
+    ],
+)
+def test_entitlement_keys_are_refused(keys: object) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    raw = _valid_profile() | {"entitlement_keys": keys}
+
+    with pytest.raises(DistributionProfileError, match="entitlement_keys"):
+        distribution_profile_from_mapping(raw)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(raw, _distribution_schema())
+
+
+def test_the_production_profile_refuses_a_dev_key() -> None:
+    path = ROOT / "config" / "distribution.production.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+
+    with pytest.raises(DistributionProfileError, match="dev key"):
+        distribution_profile_from_mapping(raw | {"entitlement_keys": _lease_keys("dev-lease-1")})
+
+
+def test_pinned_lease_keys_come_from_the_desktop_host() -> None:
+    environ = {"PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS": json.dumps(_lease_keys("prod-lease-1"))}
+
+    assert pinned_lease_keys(environ) == {"prod-lease-1": b"\x04" + b"\x01" * 64}
+
+
+@pytest.mark.parametrize(
+    "value", [None, "", "null", "{", "[]", '{"prod-lease-1": "x"}', "[" * 100_000]
+)
+def test_no_key_is_pinned_without_a_valid_value(value: str | None) -> None:
+    environ = {} if value is None else {"PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS": value}
+
+    assert pinned_lease_keys(environ) == {}

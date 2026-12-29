@@ -34,6 +34,10 @@ def storage_status_tool(project_path: str) -> str:
     Returns ``{stored_mode, effective_mode, target, byo_profile, workspace_id, warnings, reason,
     files}``. ``reason`` is null, or why it works as less than it asks for:
     ``storage_secrets_not_private``, ``storage_profile_missing`` or ``storage_hosted_unavailable``.
+    With an account provider installed, a hosted project can instead give
+    ``storage_sign_in_required``, ``storage_lease_expired``, ``storage_lease_unknown_key``,
+    ``storage_lease_invalid``, ``storage_lease_no_verifier``, ``storage_workspace_not_member``,
+    ``storage_no_access`` or ``storage_read_only``.
     ``files`` puts each original, camera video too, in exactly one of ``here``, ``copied``, ``changed``,
     ``failed``, ``cloud_only``, ``missing`` and ``outside`` (each ``{count, bytes}``).
     ``kept_for_picture`` counts the copied ones that can't be freed yet, because the app makes the

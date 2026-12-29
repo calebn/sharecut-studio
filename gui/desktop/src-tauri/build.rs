@@ -78,6 +78,10 @@ fn generate_distribution_constants() {
     if (updater_endpoint == "None") != (updater_public_key == "None") {
         panic!("distribution profile updater_endpoint and updater_public_key must be set together");
     }
+    let entitlement_keys = match &profile["entitlement_keys"] {
+        serde_json::Value::Null => "None".to_string(),
+        keys => format!("Some({:?})", keys.to_string()),
+    };
     let generated = format!(
         "pub const PRODUCT_NAME: &str = {:?};\n\
          pub const BUNDLE_IDENTIFIER: &str = {:?};\n\
@@ -89,7 +93,8 @@ fn generate_distribution_constants() {
          pub const RELEASE_MANIFEST_URL: Option<&str> = {};\n\
          pub const BOOTSTRAP_CDN_BASE: Option<&str> = {};\n\
          pub const UPDATER_ENDPOINT: Option<&str> = {};\n\
-         pub const UPDATER_PUBLIC_KEY: Option<&str> = {};\n",
+         pub const UPDATER_PUBLIC_KEY: Option<&str> = {};\n\
+         pub const ENTITLEMENT_KEYS: Option<&str> = {};\n",
         string_field(&profile, "product_name"),
         string_field(&profile, "bundle_identifier"),
         string_array(&profile, "deep_link_schemes"),
@@ -101,6 +106,7 @@ fn generate_distribution_constants() {
         optional_string(&profile, "bootstrap_cdn_base"),
         updater_endpoint,
         updater_public_key,
+        entitlement_keys,
     );
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("distribution.rs");
     fs::write(out, generated).expect("write generated distribution constants");

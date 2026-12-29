@@ -29,7 +29,7 @@ _RANK = {
 class ProjectStorage(BaseModel):
     """What the user chose. The account's entitlement is never written here.
 
-    ``byo_profile`` names a profile kept in settings and the keychain; no credential field exists,
+    ``byo_profile`` names a profile kept in this computer's config folder; no credential field exists,
     and an unknown key is refused.
     """
 

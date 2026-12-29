@@ -21,6 +21,7 @@ from tests.extension_stub_provider import (
     STUB_PATH,
     StubAccountMiddleware,
     StubEntryPoint,
+    StubLeaseSource,
 )
 
 from podcast_mcp.extensions import loader
@@ -84,6 +85,7 @@ def test_each_feature_id_is_contributed_once_per_source(extensions_mode: str) ->
     if _has_stub(extensions_mode):
         expected.add(FEATURE_ONLINE_ACCOUNT)
     assert set(ids) == expected
+    assert isinstance(registry.lease_source, StubLeaseSource) is _has_stub(extensions_mode)
     assert FEATURE_EXTENSION_STATUS_0 not in ids
     for feature_id in ids:
         sources = [c.source for c in registry.get(feature_id)]
