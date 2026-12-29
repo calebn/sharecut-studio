@@ -24,7 +24,6 @@ export class PairWatch {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly attempts = new Map<string, number>();
   private readonly onStalled: (peerId: string) => void;
-
   private readonly jitterMs: () => number;
 
   constructor(

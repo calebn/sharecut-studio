@@ -1099,7 +1099,6 @@ describe("RecordSfu", () => {
 });
 
 describe("the room's media connection recovers (#6557)", () => {
-  /** The room: its peers, what was asked of it, and the code it refuses with. */
   function room(published: Record<string, Record<string, number>> = {}) {
     const peers: FakePC[] = [];
     const asked: Array<Record<string, unknown>> = [];
