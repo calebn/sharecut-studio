@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import type { DrawerDetent } from "../ui/BottomSheet";
+import { Button } from "../ui/Button";
 import { Sheet } from "./Sheet";
 
 /**
@@ -294,5 +295,39 @@ describe("the host Room's Comments sheet header at large text (#4660)", () => {
     expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       chrome.getBoundingClientRect().bottom - 1,
     );
+  });
+});
+
+describe("a phone Sheet's footer on a fine pointer", () => {
+  it("is a full-width primary at least 48 px tall, at the foot", async () => {
+    await page.viewport(360, 800);
+    document.documentElement.setAttribute("data-shell", "phone");
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    root.render(
+      <Sheet
+        form="bottom"
+        title="Mix"
+        open
+        onClose={() => {}}
+        footer={<Button variant="primary">Done</Button>}
+      >
+        <p>Rows</p>
+      </Sheet>,
+    );
+    await expect
+      .poll(() => document.querySelector(".sys-sheet-footer button"))
+      .not.toBeNull();
+    await document.fonts.ready;
+    await frame();
+    const sheet = document
+      .querySelector('[role="dialog"]')!
+      .getBoundingClientRect();
+    const done = document
+      .querySelector(".sys-sheet-footer button")!
+      .getBoundingClientRect();
+    expect(done.height).toBeGreaterThanOrEqual(47.5);
+    expect(done.width).toBeGreaterThan(sheet.width - 48);
+    expect(done.top).toBeGreaterThan(sheet.top + sheet.height / 2);
   });
 });
