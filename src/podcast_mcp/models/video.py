@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from fractions import Fraction
 from functools import cache
@@ -263,6 +263,15 @@ class CameraSync(SparseModel):
     def unsynced(self) -> bool:
         return not self.usable
 
+    @property
+    def found(self) -> bool:
+        """Whether the sound or a person gave this place, which the room's clock can't."""
+        return self.usable and self.method != "ledger"
+
+
+#: What the id of a row that was made from another one ends in.
+_MADE_FROM = re.compile(r"\+\d+$")
+
 
 class CameraMedia(SparseModel):
     id: EntityId
@@ -270,6 +279,8 @@ class CameraMedia(SparseModel):
     kind: MediaKind = "file"
     label: str | None = None
     sync: list[CameraSync] = Field(default_factory=list)
+    #: Rows for recordings that are not in the project now. Each counts again once its own is back.
+    left_sync: list[CameraSync] = Field(default_factory=list)
 
     @property
     def landed_row_id(self) -> str:
@@ -280,6 +291,22 @@ class CameraMedia(SparseModel):
     def landed_sync(self) -> list[CameraSync]:
         """The rows that landing made. They put the file at one place, by several recordings."""
         return [row for row in self.sync if row.id.startswith(self.landed_row_id)]
+
+    def same_place(self, one: CameraSync, other: CameraSync) -> bool:
+        """Whether two rows say the same by two recordings: one was made from the other."""
+        landed = self.landed_row_id
+        if one.id.startswith(landed) or other.id.startswith(landed):
+            return one.id.startswith(landed) and other.id.startswith(landed)
+        return _MADE_FROM.sub("", one.id) == _MADE_FROM.sub("", other.id)
+
+    def id_beside(self, row: CameraSync, taken: Collection[str]) -> str:
+        """An id for a row made from *row*, or that takes its place."""
+        if self.kind == "segment" or row.id.startswith(self.landed_row_id):
+            first, mark = self.landed_row_id, "_"
+        else:
+            first, mark = _MADE_FROM.sub("", row.id), "+"
+        ids = itertools.chain([first], (f"{first}{mark}{n}" for n in itertools.count(1)))
+        return next(row_id for row_id in ids if row_id not in taken)
 
     def sync_for(self, lead_source_id: str) -> CameraSync | None:
         return next((row for row in self.sync if row.lead_source_id == lead_source_id), None)

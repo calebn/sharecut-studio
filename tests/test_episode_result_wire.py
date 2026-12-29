@@ -30,7 +30,7 @@ def test_mcp_tools_return_the_documented_keys_in_order(minimal_project, sample_w
     assert labelled == {"track_id": "b", "label": "Bee", "role": "music"}
 
     media = tools.track_set_media_tool(p, "a", str(sample_wav))
-    assert _keys(media) == ["track_id", "media_path", "duration_sec", "note"]
+    assert _keys(media) == ["track_id", "media_path", "duration_sec", "note", "cameras_to_sync"]
     assert media["track_id"] == "a"
     assert media["duration_sec"] == 2.0 and media["note"] is None
 

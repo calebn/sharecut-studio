@@ -300,6 +300,7 @@ class EpisodeService:
                 locked=not dispatch_system,
             )
             rev_before = project_file_revision(self.ws.project)
+            out_of_sync: list[str] = []
 
             def mutate(p: EpisodeProject) -> None:
                 track = p.track_by_id(track_id)
@@ -307,7 +308,7 @@ class EpisodeService:
                     raise unknown_track(track_id)
                 if copied:
                     refuse_reserved_name(p, store)
-                replace_track_audio(p, track, media)
+                out_of_sync[:] = replace_track_audio(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
             try:
@@ -353,6 +354,7 @@ class EpisodeService:
                 media_path=track.media.path,
                 duration_sec=track.media.duration_sec,
                 note=note,
+                cameras_to_sync=out_of_sync,
             )
 
     def set_track_meta(

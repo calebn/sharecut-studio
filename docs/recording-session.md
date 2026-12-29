@@ -1573,11 +1573,14 @@ person it was recorded beside, so its picture runs on over the join
   between them (up to 0.04 s, as starts are said in milliseconds), the picture rolls on, also over the moment
   without sound while a microphone is changed, and the automatic cut doesn't change the angle there.
 - **Taken back.** A recording that leaves the project takes its rows with it. With **Replace** the new audio
-  file first gets its rows from those of the old one, so what the sound said stays. A segment whose only audio
-  file is taken back (a stale upload that is rolled back) has no row and no picture until one lands again,
-  which puts it where the take's clock has it: a place found by sound or typed is lost, and an imported camera
-  that followed the file has to be synced again. The person's other segments land meanwhile. In auto, the
-  picture is cut again where a segment lost or got a row.
+  files first get their rows from those of the old one, so what the sound said stays. A segment whose only audio
+  file is taken back (a stale upload that is rolled back) has no row and no picture until one lands again. A place
+  that the sound, a timecode or a person gave it is held meanwhile (`CameraMedia.left_sync`), and the audio file
+  that lands gets it. Without one it goes where the take's clock has it. The person's other segments land
+  meanwhile. In auto, the picture is cut again where a segment lost or got a row. Discarding the take holds nothing.
+- **An imported camera** that is in sync with one of the person's audio files is treated the same: its place
+  waits for a file that was taken back, and it gets a row for each file of the take that lands beside it. A typed
+  offset moves all of them.
 - **Not mended.** Video that landed before this keeps its one row until another file of that take lands. A
   repair on open would be a change nobody made, which clears what could be redone.
 

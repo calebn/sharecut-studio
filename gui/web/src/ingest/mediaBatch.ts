@@ -101,15 +101,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** Extract `focus_track_id` and `replaced_track_id` from an `ImportMediaBatch` reply. */
+/** What an `ImportMediaBatch` reply says of its tracks. */
 export function replyImportBatchResult(reply: Record<string, unknown>): {
   focusTrackId: string | null;
   replacedTrackId: string | null;
+  /** The cameras that were in sync with a replaced recording and aren't with the new one. */
+  camerasToSync: string[];
 } {
   const command = isRecord(reply.command) ? reply.command : null;
   const payload = command && isRecord(command.payload) ? command.payload : null;
   const result = payload && isRecord(payload.result) ? payload.result : null;
+  const tracks = Array.isArray(result?.tracks) ? result.tracks : [];
   return {
+    camerasToSync: tracks
+      .filter(isRecord)
+      .flatMap((track) =>
+        Array.isArray(track.cameras_to_sync) ? track.cameras_to_sync : [],
+      )
+      .filter((name): name is string => typeof name === "string"),
     focusTrackId:
       result && typeof result.focus_track_id === "string"
         ? result.focus_track_id

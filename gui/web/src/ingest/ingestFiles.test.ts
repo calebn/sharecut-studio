@@ -527,6 +527,47 @@ describe("ingestFiles", () => {
       );
     });
 
+    it("says which camera has to be synced again, with a way there", async () => {
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
+      refreshMock.mockResolvedValue(minimalProject());
+      batchCommitMock.mockResolvedValueOnce({
+        history_head_id: "e-swap",
+        command: {
+          payload: {
+            result: {
+              focus_track_id: "guest",
+              tracks: [{ track_id: "guest", cameras_to_sync: ["Wide"] }],
+            },
+          },
+        },
+      });
+      const patchProgramSession = vi.fn();
+      useDawStore.setState({
+        programSession: emptyProgramSession("/tmp/test/episode.sharecut"),
+        patchProgramSession,
+      });
+      await ingestFiles([new File(["a"], "other.wav")], {
+        kind: "track",
+        id: "guest",
+      });
+      const toast = useDawStore.getState().feedbackToast;
+      expect(useDawStore.getState().statusAnnouncement).toMatch(
+        /^Replaced Guest.*[^.]\. Wide isn't in sync any more\. Sync it in Video, Cameras\.$/,
+      );
+      expect(toast).toMatchObject({
+        undo: "e-swap",
+        action: { label: "Open Cameras" },
+      });
+      toast?.action?.run();
+      expect(patchProgramSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studioIntent: { tab: "cameras", shotId: null, cameraId: null },
+        }),
+      );
+    });
+
     it("keeps same-track replacements in drop order when the later upload is ready first", async () => {
       let finishFirst!: (value: api.MediaUploadResult) => void;
       let finishSecond!: (value: api.MediaUploadResult) => void;

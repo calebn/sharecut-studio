@@ -208,6 +208,15 @@ describe("toastCatalog", () => {
     expect(toastCopy("ingest.importing", 3, " — note")).toBe(
       "Importing 3 files… — note",
     );
+    expect(toastCopy("ingest.camerasToSync", ["Wide"])).toBe(
+      "Wide isn't in sync any more. Sync it in Video, Cameras.",
+    );
+    expect(toastCopy("ingest.camerasToSync", ["Wide", "Side"])).toBe(
+      "Wide and Side aren't in sync any more. Sync them in Video, Cameras.",
+    );
+    expect(toastCopy("ingest.camerasToSync", ["A", "B", "C"])).toBe(
+      "3 cameras aren't in sync any more. Sync them in Video, Cameras.",
+    );
     expect(toastCopy("ingest.importedTrack", false, "Host", "0:42")).toBe(
       "Added Host · 0:42",
     );

@@ -100,6 +100,7 @@ const PREVIEW = {
   cleared_undone: 2,
   comments_removed: 3,
   recordings_removed: 1,
+  camera_places_kept: 2,
   already_here: false,
   view: { chapters: [] } as never,
 };
@@ -173,6 +174,9 @@ describe("History go back", () => {
       screen.getByText(
         "1 recording made since then leaves the episode. You can add it again in Record.",
       ),
+    ).toBeVisible();
+    expect(
+      screen.getByText("2 camera files synced since then stay in sync."),
     ).toBeVisible();
     expect(screen.getByText("What's different")).toBeTruthy();
     expect(

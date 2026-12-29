@@ -131,7 +131,11 @@ def drop_take_media(
             if not kept_media:
                 emptied.add(cam.id)
     project.sources = [src for src in project.sources if src.id not in gone]
-    drop_lost_leads(project)
+    drop_lost_leads(project, may_return=False)
+    for media in (media for cam in project.timeline.cameras for media in cam.media):
+        media.left_sync = [
+            row for row in media.left_sync if not row.lead_source_id.startswith(source_prefix)
+        ]
     named: set[str] = set()
     for shot in project.timeline.program.shots:
         named.add(shot.cam)

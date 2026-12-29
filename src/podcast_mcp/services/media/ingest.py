@@ -56,7 +56,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.irreversible import Effect
-from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_listen import drift_window, suggest_reach_sec
 from podcast_mcp.services.media.ingest_results import (
@@ -66,7 +65,12 @@ from podcast_mcp.services.media.ingest_results import (
     VerifyPayload,
     VerifySegment,
 )
-from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
+from podcast_mcp.services.media.ingest_sources import (
+    CamerasBefore,
+    consolidated_sources,
+    earlier_outputs,
+    kept_sources,
+)
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.video_sound_file import (
     video_wavs,
@@ -434,7 +438,7 @@ class IngestService:
             from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
 
             ws_path = p.workspace_path().resolve()
-            kept = with_remote_copy(p.sources)
+            kept, cameras = kept_sources(p), CamerasBefore.of(p)
             p.timeline.tracks = []
             p.timeline.clips = []
             align_meta: dict[str, SpeakerIngestAlignment] = {}
@@ -483,6 +487,7 @@ class IngestService:
                     set_track_clips(p, tid, clips)
                 refresh_timeline_duration(p)
             p.sources.extend(kept)
+            warnings.extend(cameras.follow(p, trimmed=result.session_trimmed))
             p.meta.ingest_alignment = align_meta or None
 
         from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation

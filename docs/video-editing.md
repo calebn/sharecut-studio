@@ -422,6 +422,19 @@ it is lined up again, and one moved between the lanes of a split microphone stay
 A recorded part whose take no lane plays keeps its sync until the camera is moved. One clip of the
 take on another track is no such move while the followed track plays another audio file of it.
 
+**When the recording is another file.** A place that the sound, a timecode or a person gave stays as long as
+the camera file and the recording it follows are the same (`edits/camera_places.py`):
+
+- A cleaned or converted copy of a track's audio ([daw-editing.md](daw-editing.md), same length, give or take a
+  second) counts the same seconds, so every camera beside the old file gets a row for the new one.
+- Any other file is another recording. Its cameras need a sync, and the line about the import names them, with
+  **Open Cameras**. For assistants `cameras_to_sync` does.
+- `ingest consolidate` keeps the camera files. A recording that it only extracted again, with the same length, keeps
+  its cameras. It names those that have to be synced again.
+- Going back to an older version keeps a place that was found since then, where that version has none or has the
+  file where the room's clock put it. The preview says how many. A place by sound, timecode or hand that the
+  older version had comes back. Undo and Redo change nothing of what they bring back.
+
 A file's time runs from the start of the file, on the clock inside it
 (`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts
 after the file's sound counts from the same start, so the two stay together.

@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TypeVar
 
+from podcast_mcp.edits.camera_places import (
+    cameras_to_sync,
+    carry_places,
+    places_before,
+    set_aside_places,
+)
 from podcast_mcp.edits.extracted_bed import clear_extracted_bed
 from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.insert_anchor import let_go_of_track
@@ -52,7 +58,7 @@ _SAME_LENGTH_S = 1.0
 """How far the lengths of a recording and a cleaned copy of it may be apart."""
 
 
-def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset) -> None:
+def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset) -> list[str]:
     """Attach *media* to *track*, in place of the file it played.
 
     A file as long as the old one is a copy of it, cleaned for example: the track keeps its
@@ -60,7 +66,11 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     audio. Any other file is another recording, so the track starts over with one full-span
     clip, and what was found in the old one leaves with it. So does a track whose clips name
     several recordings of their own.
+
+    A camera in step with the old file is in step with its copy too. With another recording it has
+    to be synced again: the names of those cameras are returned.
     """
+    cameras = places_before(project, track.id)
     own = project.equivalent_source_ids(track.id, None) | {None}
     clips = clips_for_track(project, track.id)
     handed = hand_words_on(project, track.id)
@@ -73,7 +83,8 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
             project.transcripts = [t for t in project.transcripts if t.key != (track.id, None)]
         apply_full_span_media_asset(project, track, media)
         archive_unplayed_words(project, handed)
-        return
+        set_aside_places(project, cameras)
+        return cameras_to_sync(project, cameras)
     end = float(media.duration_sec or 0.0)
     track.media = media
     set_track_clips(project, track.id, [_playing(clip, own, end) for clip in clips])
@@ -95,6 +106,9 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     if handed:
         own_words = {t.key for t in project.transcripts if t.track_id == track.id}
         archive_unplayed_words(project, handed | own_words)
+    carry_places(project, cameras, media.path)
+    set_aside_places(project, cameras)
+    return cameras_to_sync(project, cameras)
 
 
 def _forget_old_recording(project: EpisodeProject, track_id: str) -> None:
