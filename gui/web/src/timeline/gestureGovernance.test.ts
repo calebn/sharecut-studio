@@ -84,7 +84,7 @@ const POINTER_ALLOWLIST: { file: string; marker: string; reason: string }[] = [
       "the shared portaled timeline coach tip only stops presses reaching the lanes",
   },
   {
-    file: "timeline/TimelineView.tsx",
+    file: "timeline/TimelineStageContent.tsx",
     marker: "ref={lanesRef}",
     reason:
       "the lanes' capture for an armed Select range, the one mode that owns its touches",
