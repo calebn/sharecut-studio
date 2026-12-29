@@ -44,8 +44,9 @@ def history_redo(
 ) -> str:
     """Redo the last undone project mutation; host only by default (an agent is refused; with agent review off it may redo only its own head step).
 
-    expected_head_id guards it like history_undo (error_code history_stale), and rerender
-    behaves the same way.
+    expected_head_id refuses with error_code history_stale unless it is still head_id;
+    unlike history_undo, redo does not accept an id that preview renders came after.
+    rerender behaves like history_undo's.
     """
     return to_json(
         submit_host_history_command(
@@ -83,9 +84,9 @@ def history_diff_tool(
     """Diff two history indices, showing what changed between them.
 
     Without indices, the current entry is compared with the one before it. An empty history
-    gives an empty diff; a single entry refuses with history_index_out_of_range. Clips and
-    pending edit decisions are reported as added, removed or changed; a re-proposed Tighten
-    hit keeps its id, so moved edges show under changed. summary lists the changes in words.
+    gives an empty diff; with the cursor on the first entry (always so with a single entry)
+    that default refuses with history_index_out_of_range. Clips and pending edit decisions are
+    reported as added, removed or changed; a re-proposed Tighten hit keeps its id, so moved edges show under changed. summary lists the changes in words.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).diff(from_index=from_index, to_index=to_index).model_dump())

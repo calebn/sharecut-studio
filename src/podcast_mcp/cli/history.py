@@ -64,9 +64,9 @@ def history_diff(
 
 
 _EXPECTED_HEAD_HELP = (
-    "Refuse (code history_stale) unless this history entry id is still the latest "
-    "(history-status head_id). Undo and restore also accept it when only preview renders "
-    "came after it"
+    "Refuse (code history_stale) unless this history entry id is still history-status "
+    "head_id. With the cursor at the latest entry, undo and restore also accept it when "
+    "only preview renders came after it; redo never does"
 )
 
 
