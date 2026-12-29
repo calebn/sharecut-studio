@@ -117,7 +117,6 @@ _UNUSABLE_LEASE: dict[LeaseState, tuple[str, str]] = {
 
 
 def _hosted_refusal(lease_source: LeaseSource, workspace_id: str | None) -> tuple[str, str]:
-    """Why a hosted project works as Local. A lease only names the reason: nothing uploads yet."""
     try:
         token = lease_source.token()
     except Exception:
