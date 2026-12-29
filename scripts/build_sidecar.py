@@ -222,7 +222,6 @@ def require_rustc() -> str:
 
 
 def launcher_build_env() -> dict[str, str]:
-    """The rustc environment, carrying the lease keys that build.rs gives the desktop host."""
     sys.path.insert(0, str(ROOT / "src"))
     from podcast_mcp.config.distribution import load_distribution_profile
 
