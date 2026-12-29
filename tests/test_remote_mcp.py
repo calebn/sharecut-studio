@@ -760,10 +760,10 @@ def test_guest_tool_refusal_returns_message_and_code(
     _raising_tool(monkeypatch, CodedKeyError("comment not found: c9", code="comment_not_found"))
 
     text, structured = _tool_error(_call(share["token"], "guest_get_project", {}))
-    assert text == GENERIC_GUEST_MESSAGE
+    assert text == "That comment was deleted. Add a new comment instead."
     assert structured == {
         "ok": False,
-        "error": GENERIC_GUEST_MESSAGE,
+        "error": "That comment was deleted. Add a new comment instead.",
         "error_code": "comment_not_found",
     }
 
@@ -867,7 +867,7 @@ def test_guest_unknown_comment_is_a_refusal_not_method_not_found(
         {"comment_id": "no-such-comment", "body": "hi", "author": "guest"},
     )
     text, structured = _tool_error(out)
-    assert text == GENERIC_GUEST_MESSAGE
+    assert text == "That comment was deleted. Add a new comment instead."
     assert structured is not None
     assert structured["error_code"] == "comment_not_found"
 
@@ -1017,7 +1017,7 @@ def test_guest_pending_preview_unknown_edit_is_a_refusal(
     text, structured = _tool_error(
         _call(share["token"], "guest_pending_preview", {"edit_id": "missing"})
     )
-    assert text == GENERIC_GUEST_MESSAGE
+    assert text == "That suggestion is no longer waiting. Look at the list again."
     assert structured is not None
     assert structured["error_code"] == "edit_not_found"
 
