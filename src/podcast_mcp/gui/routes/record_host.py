@@ -39,6 +39,7 @@ from podcast_mcp.gui.routes.record_upload_http import (
     UploadKindParam,
     ingest_record_upload_request,
 )
+from podcast_mcp.gui.routes.record_video_upload import wake_video_landing
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
@@ -239,6 +240,7 @@ def post_record_session_land(
         raise coded_http_error(409, str(exc), code=exc.code) from exc
     except (RecordLandingError, CodedValueError, ValueError) as exc:
         raise coded_exception_error(400, exc, code="record_landing_refused") from exc
+    wake_video_landing(request)  # The camera of a take that was undone waits for its sound.
     return dict(out)
 
 

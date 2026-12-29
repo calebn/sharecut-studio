@@ -69,7 +69,8 @@ TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
-    _S.LANDED: frozenset(),
+    # Only when the host adds an undone take again (``stage_undone_video``).
+    _S.LANDED: frozenset({_S.STAGED}),
     _S.REFUSED: frozenset(),
     _S.DISCARDED: frozenset(),
 }

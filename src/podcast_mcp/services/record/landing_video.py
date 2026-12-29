@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 
 from podcast_mcp.edits.cut_replay import forget_source
 from podcast_mcp.models import EpisodeProject
@@ -55,6 +56,43 @@ def record_landed_video(workspace: ProjectWorkspace, session_id: str, take: int)
             VideoSegmentState.LANDED,
             media_id=media_id,
         )
+
+
+def stage_undone_video(
+    project: EpisodeProject, session_id: str, takes: Collection[tuple[str, int]]
+) -> None:
+    """Let the cameras of undone ``(participant, take)`` that the host added again land too.
+
+    Undo took them out with the sound, and their rows still say landed.
+    """
+    if not takes:
+        return
+    try:
+        _stage_undone_video(project, session_id, takes)
+    except Exception:
+        log.warning("could not add the camera of an undone take again session=%s", session_id)
+
+
+def _stage_undone_video(
+    project: EpisodeProject, session_id: str, takes: Collection[tuple[str, int]]
+) -> None:
+    store = cached_video_segment_store(sync_db_path(project), workspace_ref=project_ref(project))
+    for participant_id in sorted({participant for participant, _take in takes}):
+        for row in store.rows_for_participant(session_id, participant_id):
+            if (
+                row.state is VideoSegmentState.LANDED
+                and (participant_id, row.take_index) in takes
+                and find_landed_segment(
+                    project,
+                    take_id=video_take_id(session_id, row.take_index, participant_id),
+                    segment_index=row.segment_index,
+                    sha256=row.sha256,
+                )
+                is None
+            ):
+                store.transition(
+                    row.key, row.sha256, VideoSegmentState.LANDED, VideoSegmentState.STAGED
+                )
 
 
 def mark_video_discarded(project: EpisodeProject, session_id: str, take: int) -> None:

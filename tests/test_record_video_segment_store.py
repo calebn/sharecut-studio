@@ -439,7 +439,7 @@ _ALLOWED = {
     _S.LAND_FAILED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
     _S.FAILED: {_S.REFUSED, _S.DISCARDED},
     _S.EXPIRED: {_S.REFUSED, _S.DISCARDED},
-    _S.LANDED: set(),
+    _S.LANDED: {_S.STAGED},
     _S.REFUSED: set(),
     _S.DISCARDED: set(),
 }
@@ -611,6 +611,18 @@ def test_an_open_row_can_be_refused_or_discarded(
         _key(1), _sha("a"), VideoSegmentState.OPEN, VideoSegmentState.DISCARDED
     )
     assert discarded.applied
+
+
+def test_a_take_discarded_while_its_camera_lands_again_keeps_the_file_for_undo(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(0, take=1))
+    _walk(store, _key(0, take=1), _sha("a"), VideoSegmentState.LANDED)
+    assert store.transition(
+        _key(0, take=1), _sha("a"), VideoSegmentState.LANDED, VideoSegmentState.STAGED
+    ).applied
+    assert store.mark_take_discarded(SESSION, 1) == 1
+    assert store.rows_owing_purge(SESSION) == []
 
 
 def test_mark_take_discarded_moves_every_row_of_that_take_including_landed(

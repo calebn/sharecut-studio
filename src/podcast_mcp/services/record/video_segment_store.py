@@ -633,7 +633,7 @@ class VideoSegmentStore:
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET state = 'discarded', reason = NULL, "
                 "retry_after_ns = 0, updated_ns = ?, "
-                "purge_owed = CASE WHEN state = 'landed' THEN purge_owed ELSE 1 END WHERE session_id = ? AND take_index = ? "
+                "purge_owed = CASE WHEN landed_ns IS NOT NULL THEN purge_owed ELSE 1 END WHERE session_id = ? AND take_index = ? "
                 "AND state NOT IN ('discarded', 'refused')",
                 (now, sid, take),
             )

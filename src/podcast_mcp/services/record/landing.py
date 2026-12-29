@@ -49,6 +49,7 @@ from podcast_mcp.services.record.landing_video import (
     drop_take_tracks,
     mark_video_discarded,
     record_landed_video,
+    stage_undone_video,
 )
 from podcast_mcp.services.record.live_comments import (
     LIVE_COMMENT_ID_PREFIX,
@@ -60,6 +61,7 @@ from podcast_mcp.services.record.recovery_results import (
     SessionLandResult,
 )
 from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record.undone_takes import landed_source_missing
 from podcast_mcp.services.record.upload import (
     parse_participant_id,
     parse_upload_index,
@@ -152,6 +154,7 @@ class RecordLandingService(LandingCommit):
                 raise FileNotFoundError(f"record session not found: {self.session_id}")
             if state is not None and state[0].state in ("recording", "paused"):
                 raise RecordTakeOpenError
+            undone = self._takes_taken_out() if mode == "skip" else set()
             try:
                 landed = self.land(
                     align=align,
@@ -160,6 +163,11 @@ class RecordLandingService(LandingCommit):
                     participant_id=pid_filter,
                     take_index=take_filter,
                     undone=mode == "skip",
+                )
+                stage_undone_video(
+                    self.workspace.project,
+                    self.session_id,
+                    undone - self._takes_taken_out(),
                 )
             except SessionSuggestionClosedError:
                 if mode != "skip":
@@ -178,6 +186,17 @@ class RecordLandingService(LandingCommit):
                 }
             conflicts = self._collect_conflicts(participant_id=pid_filter, take_index=take_filter)
             return {**landed, "conflicts": conflicts}
+
+    def _takes_taken_out(self) -> set[tuple[str, int]]:
+        """``(participant, take)`` of each that landed and has no sound in the project now."""
+        roles = {p.participant_id: p.role for p in self._snapshot().participants}
+        landed: dict[tuple[str, int], bool] = {}
+        for row in self._upload.status(session_id=self.session_id)["segments"]:
+            if row.get("landed"):
+                key = (str(row["participant_id"]), int(row["take_index"]))
+                out = landed_source_missing(self.workspace.project, self.session_id, row, roles)
+                landed[key] = landed.get(key, True) and out
+        return {key for key, out in landed.items() if out}
 
     def _collect_conflicts(
         self,
