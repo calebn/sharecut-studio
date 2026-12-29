@@ -193,13 +193,19 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   useEffect(() => {
     wantedSettings.current = reloadExportSettings();
   }, [reloadExportSettings]);
+  const tracks = project?.tracks ?? [];
+  const allCut =
+    tracks.some((track) => track.timeline_empty) &&
+    tracks.every((track) => track.timeline_empty || !track.has_source_audio);
   const exportBlockedReason =
     exportCmd.whenReason ??
     (draft.pending > 0 || waiting > 0
       ? "Saving your changes first."
       : unsaved
         ? "Some chapter or clip changes are not saved."
-        : undefined);
+        : allCut
+          ? "Everything is cut. Restore a cut first."
+          : undefined);
   const chosenFormats = exportFlow.selected;
   const episodeSettings = useMemo(
     () => ({

@@ -1378,10 +1378,11 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
 
 @with_render_lock
 def export_deliverables(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+    from podcast_mcp.export.episode import export_episode_deliverables, refuse_when_all_is_cut
+
+    refuse_when_all_is_cut(project)
     mastered = ensure_current_master(project, defaults)
     eng = ffmpeg()
-    from podcast_mcp.export.episode import export_episode_deliverables
-
     with resolve_progress_task(
         "export_deliverables",
         "Exporting deliverables",

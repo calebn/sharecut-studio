@@ -37,6 +37,7 @@ from podcast_mcp.export.transcript import (
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import remove_partials, render_atomic_all
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.progress import raise_if_cancel_requested
 
@@ -133,6 +134,19 @@ def _sidecar_contents(
     if project.chapters:
         sidecars[chapters_path] = render_chapters_json(project.chapters)
     return sidecars
+
+
+def refuse_when_all_is_cut(project: EpisodeProject) -> None:
+    """An episode whose every lane was emptied would export as silence of its old length."""
+    if any(clip.source_end > clip.source_start for clip in project.clips):
+        return
+    plays_whole = any(track.media and not track.timeline_empty for track in project.tracks)
+    if not plays_whole and any(track.timeline_empty for track in project.tracks):
+        raise CodedValueError(
+            "Everything in this episode is cut, so there is nothing to export. "
+            "Undo or restore a cut first.",
+            code="nothing_to_export",
+        )
 
 
 @with_export_marker

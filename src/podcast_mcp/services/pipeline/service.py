@@ -16,7 +16,7 @@ from podcast_mcp.edits.envelopes import apply_envelopes as apply_domain_envelope
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
-from podcast_mcp.export.episode import episode_destinations
+from podcast_mcp.export.episode import episode_destinations, refuse_when_all_is_cut
 from podcast_mcp.export.names import (
     next_part_number,
     part_export_stem,
@@ -534,6 +534,7 @@ class PipelineService:
                 # edits and published hashes for them meanwhile (#482).
                 self.ws.checkpoint()
                 self.check_export_replaces(defaults, replaceable)
+                refuse_when_all_is_cut(self.ws.project)
                 edit_head_id = self.ws.project.history.edit_head_id()
                 raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
                 prog.set_phase("master", "Preparing mastered WAV…")
@@ -602,6 +603,7 @@ class PipelineService:
                     ) from exc
                 self.ws.checkpoint()
                 project = self.ws.project
+                refuse_when_all_is_cut(project)
                 validate_part_range(start_s, end_s, timeline_duration_sec(project))
                 if name is not None:
                     name = validate_part_name(name, project.name)
