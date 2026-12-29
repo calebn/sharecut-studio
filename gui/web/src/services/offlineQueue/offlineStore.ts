@@ -3,61 +3,48 @@
 import {
   idbGet,
   idbSet,
-  idbTransactionFailure,
   openDb,
   STORE,
   updateStoredList,
 } from "../../state/idbKv";
-import { clearOutbox } from "../../state/outboxStore";
 import {
   reportStorageFailure,
   reportStorageOk,
 } from "../../state/storageHealth";
-import { isLinkEnded } from "../../utils/linkEnded";
+import {
+  type DismissalResult,
+  type OfflineAttentionData,
+  type OfflineConflict,
+  type OfflineSnapshot,
+  outcomeIdentity,
+  parseCommandList,
+  parseConflictList,
+  parseQueuedCommand,
+  type QueueAdmission,
+  type QueuedCommand,
+  type RecordParticipantLease,
+} from "./offlineStoreTypes";
 import { chainQueuedEnvelopeBaseline } from "./queuedEnvelopeBaseline";
 
-export interface QueuedCommand {
-  client_id: string;
-  command_id: string;
-  client_seq: number;
-  type: string;
-  payload: Record<string, unknown>;
-  source_anchor?: { clip_id?: string; source_sec: number; track_id?: string };
-  structural_mode?: "propose" | "apply";
-  created_at: number;
-}
-
-/** What admitting a command to a persisted queue found: stored, and whether older rows precede it. */
-export interface QueueAdmission {
-  persisted: boolean;
-  hadPredecessor: boolean;
-}
-
-export type OfflineConflict =
-  | {
-      command: QueuedCommand;
-      kind: "refused";
-      reason: string;
-      code?: string;
-      recovery: "edit-and-resubmit";
-      dismissed?: boolean;
-      /** The project file itself is missing or damaged, so nothing can be saved until it is back. */
-      blocksSave?: boolean;
-    }
-  | {
-      command: QueuedCommand;
-      kind: "unknown";
-      reason: string;
-      recovery: "retry-same-command" | "inspect-history";
-      dismissed?: boolean;
-    };
-
-/** Persisted guest snapshot for offline reload (project + optional proxy manifest). */
-export interface OfflineSnapshot {
-  project?: unknown;
-  manifest?: unknown;
-  saved_at: number;
-}
+export {
+  clearOfflineSnapshot,
+  clearRecordParticipant,
+  loadOfflineSnapshot,
+  loadRecordParticipant,
+  mergeOfflineSnapshot,
+  retireOfflineSnapshot,
+  saveOfflineSnapshot,
+  saveRecordParticipant,
+} from "./offlineSnapshotStore";
+export type {
+  DismissalResult,
+  OfflineAttentionData,
+  OfflineConflict,
+  OfflineSnapshot,
+  QueueAdmission,
+  QueuedCommand,
+  RecordParticipantLease,
+};
 
 function queueKey(token: string): string {
   return `queue:${token}`;
@@ -65,10 +52,6 @@ function queueKey(token: string): string {
 
 function hostQueueKey(projectPath: string): string {
   return `host-queue:${projectPath}`;
-}
-
-function snapKey(token: string): string {
-  return `snap:${token}`;
 }
 
 function conflictKey(token: string): string {
@@ -102,127 +85,6 @@ async function withHostQueueLock<T>(
     }
   }
 }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseQueuedCommand(value: unknown): QueuedCommand {
-  if (
-    !isRecord(value) ||
-    typeof value.client_id !== "string" ||
-    value.client_id.length === 0 ||
-    typeof value.command_id !== "string" ||
-    value.command_id.length === 0 ||
-    typeof value.type !== "string" ||
-    value.type.length === 0 ||
-    typeof value.client_seq !== "number" ||
-    !Number.isSafeInteger(value.client_seq) ||
-    value.client_seq <= 0 ||
-    !isRecord(value.payload) ||
-    typeof value.created_at !== "number" ||
-    !Number.isFinite(value.created_at) ||
-    (value.structural_mode !== undefined &&
-      value.structural_mode !== "propose" &&
-      value.structural_mode !== "apply")
-  )
-    throw new Error("Invalid saved command");
-  let source_anchor: QueuedCommand["source_anchor"];
-  if (value.source_anchor !== undefined) {
-    const anchor = value.source_anchor;
-    if (
-      !isRecord(anchor) ||
-      typeof anchor.source_sec !== "number" ||
-      !Number.isFinite(anchor.source_sec) ||
-      (anchor.clip_id !== undefined && typeof anchor.clip_id !== "string") ||
-      (anchor.track_id !== undefined && typeof anchor.track_id !== "string")
-    )
-      throw new Error("Invalid saved command anchor");
-    source_anchor = {
-      source_sec: anchor.source_sec,
-      ...(anchor.clip_id === undefined ? {} : { clip_id: anchor.clip_id }),
-      ...(anchor.track_id === undefined ? {} : { track_id: anchor.track_id }),
-    };
-  }
-  return {
-    client_id: value.client_id,
-    command_id: value.command_id,
-    client_seq: value.client_seq,
-    type: value.type,
-    payload: value.payload,
-    created_at: value.created_at,
-    ...(value.structural_mode === undefined
-      ? {}
-      : { structural_mode: value.structural_mode }),
-    ...(source_anchor === undefined ? {} : { source_anchor }),
-  };
-}
-
-function parseCommandList(value: unknown): QueuedCommand[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("Invalid saved command list");
-  return Array.from(value, parseQueuedCommand);
-}
-
-function parseConflictList(value: unknown): OfflineConflict[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("Invalid saved conflict list");
-  return Array.from(value, (conflict: unknown) => {
-    if (!isRecord(conflict) || typeof conflict.reason !== "string") {
-      throw new Error("Invalid saved conflict");
-    }
-    if (
-      conflict.dismissed !== undefined &&
-      typeof conflict.dismissed !== "boolean"
-    ) {
-      throw new Error("Invalid saved conflict dismissal");
-    }
-    const command = parseQueuedCommand(conflict.command);
-    const kind = conflict.kind;
-    if (kind === "refused") {
-      if (conflict.recovery !== "edit-and-resubmit") {
-        throw new Error("Invalid saved conflict outcome");
-      }
-      return {
-        command,
-        reason: conflict.reason,
-        kind,
-        recovery: "edit-and-resubmit",
-        ...(typeof conflict.code === "string" && conflict.code
-          ? { code: conflict.code }
-          : {}),
-        ...(typeof conflict.dismissed === "boolean"
-          ? { dismissed: conflict.dismissed }
-          : {}),
-        ...(conflict.blocksSave === true ? { blocksSave: true } : {}),
-      };
-    }
-    if (kind === "unknown") {
-      const recovery = conflict.recovery;
-      if (recovery !== "retry-same-command" && recovery !== "inspect-history") {
-        throw new Error("Invalid saved conflict outcome");
-      }
-      return {
-        command,
-        reason: conflict.reason,
-        kind,
-        recovery,
-        ...(typeof conflict.dismissed === "boolean"
-          ? { dismissed: conflict.dismissed }
-          : {}),
-      };
-    }
-    throw new Error("Invalid saved conflict outcome");
-  });
-}
-
-export type OfflineAttentionData = {
-  pending: number;
-  conflicts: OfflineConflict[];
-  queuedCommandIds?: readonly string[];
-};
-
-export type DismissalResult = OfflineAttentionData;
 
 async function readOfflineAttention(
   queueKeyValue: string,
@@ -401,140 +263,6 @@ function updateHostQueue<Result>(
       return { items: next.queue, result: next.result };
     },
     onPersistenceFailure,
-  );
-}
-
-/** Snapshot writes that have begun, per link, so ending the link can wait for them. */
-const snapshotWrites = new Map<string, Set<Promise<unknown>>>();
-
-function trackSnapshotWrite<T>(token: string, write: Promise<T>): Promise<T> {
-  const open = snapshotWrites.get(token) ?? new Set<Promise<unknown>>();
-  snapshotWrites.set(token, open);
-  const settled = write.then(
-    () => undefined,
-    () => undefined,
-  );
-  open.add(settled);
-  void settled.then(() => {
-    open.delete(settled);
-    if (open.size === 0) snapshotWrites.delete(token);
-  });
-  return write;
-}
-
-export function saveOfflineSnapshot(
-  token: string,
-  snapshot: OfflineSnapshot,
-): Promise<void> {
-  // A link that ended keeps no saved copy: nothing may bring it back.
-  if (isLinkEnded(token)) return Promise.resolve();
-  return trackSnapshotWrite(token, idbSet(snapKey(token), snapshot));
-}
-
-/**
- * The link ended: let the writes that had already begun finish, then delete the
- * saved copy and the kept and returned posts, whose words the cover has already
- * handed back. Never rejects; a failed delete leaves them for the dead-link
- * answer to clear on the next open.
- */
-export async function retireOfflineSnapshot(token: string): Promise<void> {
-  try {
-    while (snapshotWrites.has(token)) {
-      await Promise.all([...(snapshotWrites.get(token) ?? [])]);
-    }
-    await Promise.all([clearOfflineSnapshot(token), clearOutbox(token)]);
-  } catch {
-    // Nothing more can be done for a store that will not answer.
-  }
-}
-
-export async function loadOfflineSnapshot(
-  token: string,
-): Promise<OfflineSnapshot | undefined> {
-  return idbGet<OfflineSnapshot>(snapKey(token));
-}
-
-export async function clearOfflineSnapshot(token: string): Promise<void> {
-  if (typeof indexedDB === "undefined") {
-    return;
-  }
-  const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(snapKey(token));
-      tx.oncomplete = () => resolve();
-      tx.onabort = () =>
-        reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-/** Merge patch into the existing offline snapshot (keeps prior project/manifest). */
-export async function mergeOfflineSnapshot(
-  token: string,
-  patch: Omit<Partial<OfflineSnapshot>, "saved_at">,
-  {
-    matchesSavedProject,
-  }: { matchesSavedProject?: (project: unknown) => boolean } = {},
-): Promise<boolean> {
-  if (isLinkEnded(token)) return false;
-  return trackSnapshotWrite(
-    token,
-    (async () => {
-      const db = await openDb();
-      try {
-        return await new Promise<boolean>((resolve, reject) => {
-          let written = false;
-          const tx = db.transaction(STORE, "readwrite");
-          const store = tx.objectStore(STORE);
-          const key = snapKey(token);
-          const read = store.get(key);
-          read.onsuccess = () => {
-            if (isLinkEnded(token)) return;
-            const previous = read.result as OfflineSnapshot | undefined;
-            if (
-              matchesSavedProject &&
-              previous?.project !== undefined &&
-              !matchesSavedProject(previous.project)
-            )
-              return;
-            try {
-              store.put(
-                {
-                  ...previous,
-                  ...patch,
-                  // The playback path can seed a copy, but a prior live snapshot owns its project and date.
-                  ...(matchesSavedProject && previous?.project !== undefined
-                    ? { project: previous.project }
-                    : {}),
-                  saved_at: matchesSavedProject
-                    ? (previous?.saved_at ?? 0)
-                    : Date.now(),
-                },
-                key,
-              );
-              written = true;
-            } catch (error) {
-              // put throws at once when the device is full; an error out of this callback would be uncaught.
-              reject(error);
-              try {
-                tx.abort();
-              } catch {}
-            }
-          };
-          tx.oncomplete = () => resolve(written);
-          tx.onabort = () =>
-            reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-          tx.onerror = (event) => reject(idbTransactionFailure(event, tx));
-        });
-      } finally {
-        db.close();
-      }
-    })(),
   );
 }
 
@@ -758,18 +486,6 @@ export function clearHostConflicts(projectPath: string): Promise<void> {
   return clearConflictList(hostConflictKey(projectPath));
 }
 
-function outcomeIdentity(conflict: OfflineConflict): string {
-  const { command } = conflict;
-  return JSON.stringify([
-    command.command_id,
-    command.client_id,
-    command.client_seq,
-    conflict.kind,
-    conflict.reason,
-    conflict.recovery,
-  ]);
-}
-
 function dismissOfflineOutcomes(
   queueKeyValue: string,
   conflictKeyValue: string,
@@ -922,54 +638,4 @@ export function removeHostConflictsWhere(
   superseded: (conflict: OfflineConflict) => boolean,
 ): Promise<void> {
   return removeFromConflictList(hostConflictKey(projectPath), superseded);
-}
-
-function recordParticipantKey(token: string): string {
-  return `record:${token}:participant`;
-}
-
-export type RecordParticipantLease = {
-  participant_id: string;
-  lease: string;
-  issuedAt?: number;
-  /** The host removed this participant: a link that has since ended still says so. */
-  removed?: true;
-  /** And accepts no more recordings from them. */
-  refused?: true;
-};
-
-export async function saveRecordParticipant(
-  token: string,
-  value: RecordParticipantLease,
-): Promise<void> {
-  await idbSet(recordParticipantKey(token), value);
-}
-
-export async function loadRecordParticipant(
-  token: string,
-): Promise<RecordParticipantLease | undefined> {
-  return idbGet<RecordParticipantLease>(recordParticipantKey(token));
-}
-
-export async function clearRecordParticipant(token: string): Promise<void> {
-  if (typeof indexedDB === "undefined") {
-    return;
-  }
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).delete(recordParticipantKey(token));
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
-  });
 }
