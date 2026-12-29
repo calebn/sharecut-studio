@@ -102,6 +102,51 @@ def test_orphans_behind_a_linked_snapshot_folder_are_not_deleted(tmp_path: Path)
     assert stranger.exists()
 
 
+@pytest.mark.parametrize("name", ["episode (Ana's conflicted copy).sharecut", "Backup.SHARECUT"])
+def test_the_words_of_a_second_project_file_stay(tmp_path: Path, name: str) -> None:
+    """A synced folder keeps the other computer's save as a copy: it can hold the only edits."""
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 1)
+    copy = workspace / name
+    copy.write_bytes(ws.path.read_bytes())
+    needed = referenced_hashes(copy.read_bytes()) & _blobs(workspace)
+    ws.undo()
+    _edit(ws, 2)
+    named = {Path(e.snapshot_file).name for e in ws.project.history.entries}
+    folder = workspace / "history" / "snapshots"
+    [left, *others] = [path for path in folder.glob("*.json") if path.name not in named]
+    for path in others:  # the other computer's snapshots have not arrived
+        path.unlink()
+    left.write_text("{}")
+    snapshots = {p.name for p in folder.glob("*.json")}
+    _age(workspace)
+    _sweep(ws)
+    assert needed <= _blobs(workspace)
+    assert {p.name for p in (workspace / "history" / "snapshots").glob("*.json")} == snapshots
+    copy.unlink()
+    _sweep(ws)
+    assert not needed <= _blobs(workspace)
+
+
+@pytest.mark.parametrize("away", ["moved off", "dangling link"])
+def test_a_second_project_file_that_is_away_stops_the_sweep(tmp_path: Path, away: str) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 1)
+    ws.undo()
+    _edit(ws, 2)
+    if away == "moved off":  # what iCloud leaves in place of the file
+        (workspace / ".episode 2.sharecut.icloud").write_bytes(b"bplist00")
+    else:
+        (workspace / "episode 2.sharecut").symlink_to(tmp_path / "away" / "episode.sharecut")
+    before = _blobs(workspace)
+    _age(workspace)
+    with pytest.raises(ObjectUnavailableError):
+        _sweep(ws)
+    assert _blobs(workspace) == before
+
+
 def test_an_object_newer_than_the_grace_survives(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     workspace = ws.path.parent
