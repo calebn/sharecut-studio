@@ -49,6 +49,7 @@ from podcast_mcp.services.document.media_import import (
     rollback_uncommitted_raw_files,
     stage_external_audio_for_commit,
 )
+from podcast_mcp.services.document.speaker_rename import follow_speaker_rename
 from podcast_mcp.services.media import reserved_raw_paths, schedule_track_waveforms
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_file_revision
@@ -381,7 +382,8 @@ class EpisodeService:
                         forget_speech_suggestions(p, track_id)
                     track.role = TrackRole(role)
                 if speaker is not None:
-                    track.speaker = speaker
+                    before, track.speaker = track.speaker, speaker
+                    follow_speaker_rename(p, track_id, before)
             if speaker is not None and p.combined_transcript is not None and not p.transcripts:
                 for utterance in p.combined_transcript.utterances:
                     if utterance.track_id == track_id:
