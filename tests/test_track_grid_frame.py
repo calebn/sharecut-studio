@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from podcast_mcp.engines import audio, timeline_render
+from podcast_mcp.engines import audio
+from podcast_mcp.engines import track_grid as track_grid_module
 from podcast_mcp.engines.audio import delay_frames
-from podcast_mcp.engines.timeline_render import TrackGrid
+from podcast_mcp.engines.track_grid import TrackGrid
 
 
 @pytest.mark.parametrize("rate", [44_100, 48_000, 96_000])
@@ -27,7 +28,7 @@ def test_frame_takes_its_rounding_from_delay_frames(monkeypatch):
         calls.append((seconds, rate))
         return 7
 
-    monkeypatch.setattr(timeline_render, "delay_frames", spy)
+    monkeypatch.setattr(track_grid_module, "delay_frames", spy)
     assert TrackGrid(48_000, {}).frame(0.25) == 7
     assert calls == [(0.25, 48_000)]
 

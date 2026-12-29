@@ -133,7 +133,7 @@ def test_the_vad_window_crossing_a_step_reads_each_piece_with_its_own_shift() ->
 
     with (
         patch("podcast_mcp.services.media.ingest.vad_speech_intervals", fake_vad),
-        patch("podcast_mcp.engines.timeline_render.resolve_clip_audio_path", lambda *a: "x"),
+        patch("podcast_mcp.engines.clip_sources.resolve_clip_audio_path", lambda *a: "x"),
     ):
         intervals = _timeline_vad_intervals(
             project, track, window_start_sec=118.0, window_end_sec=125.0

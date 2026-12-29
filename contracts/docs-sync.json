@@ -349,6 +349,7 @@
         "include": [
           "src/podcast_mcp/edits/join_modes.py",
           "src/podcast_mcp/engines/timeline_render.py",
+          "src/podcast_mcp/engines/track_placement.py",
           "src/podcast_mcp/services/pipeline/preview.py",
           "contracts/join-length-limits.json",
           "gui/web/src/edit/joinRender.ts",

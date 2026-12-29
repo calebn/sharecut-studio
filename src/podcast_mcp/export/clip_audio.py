@@ -19,8 +19,8 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.timeline_render import played_fades
 from podcast_mcp.engines.track_media import full_span_clip
+from podcast_mcp.engines.track_placement import played_fades
 from podcast_mcp.models import Clip, EpisodeProject, SocialClipCandidate, Track, TrackRole
 from podcast_mcp.util.hashing import short_digest
 

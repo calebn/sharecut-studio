@@ -231,7 +231,7 @@ def build_track_rms_caches(
     ``share_recording_reads`` reads the raw tracks' recordings with :func:`recording_samples`.
     """
     from podcast_mcp.engines import track_evidence
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 
     identity = None
     if track_ids is None and window is None:

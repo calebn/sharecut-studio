@@ -24,7 +24,8 @@ from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_med
 from podcast_mcp.engines.mute_regions import ignored_word_regions, mute_regions_payload
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
-from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
+from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV
+from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.engines.varispeed import timing_hash_payload
 from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, FadeCurve, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
@@ -310,7 +311,7 @@ class RenderDependencies:
 def _selected_media_identity(
     project: EpisodeProject, track: Track | None, clip: Clip | None = None, *, stable: bool = False
 ) -> dict[str, Any]:
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
     from podcast_mcp.util.tracks import track_audio_path
 
     if track is None:

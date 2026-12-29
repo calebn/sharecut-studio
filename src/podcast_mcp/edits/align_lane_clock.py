@@ -32,6 +32,7 @@ from podcast_mcp.edits.align_plan import (
 from podcast_mcp.edits.align_timing import _same_steps, _timing_for
 from podcast_mcp.engines import bleed_lag_path, bleed_lag_segments, bleed_lag_session, bleed_latency
 from podcast_mcp.engines.bleed_lag_wave import whitened
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.envelope_lag import PEER_OPEN_DB, stream_level_and_peak_db
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -40,7 +41,6 @@ from podcast_mcp.engines.level_profile import (
     LevelProfile,
     track_profile,
 )
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track

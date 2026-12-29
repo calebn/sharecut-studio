@@ -231,11 +231,12 @@ def test_v2_12_to_v2_13_migration_strips_legacy_bleed_fields_on_load(tmp_path: P
 
 def test_primary_source_id_clips_use_debleed_and_secondary_sources_bypass(tmp_path: Path) -> None:
     """J1/J2 clips with primary ``clip.source_id`` must render through de-bleed; secondary sources bypass."""
+    from podcast_mcp.engines.clip_sources import _placement_source_path
     from podcast_mcp.engines.debleed_pipeline import (
         _track_timeline_offset_sec,
     )
     from podcast_mcp.engines.dragged_clips import is_primary_track_clip
-    from podcast_mcp.engines.timeline_render import _placement_source_path, restore_applies
+    from podcast_mcp.engines.timeline_render import restore_applies
     from podcast_mcp.models import ClipBleedRestore, SourceRecording
     from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
@@ -378,7 +379,7 @@ def test_primary_source_id_clips_use_debleed_and_secondary_sources_bypass(tmp_pa
     assert secondary_only_spans == []
 
     # R2-B2: gate_fill_paths must still match primary debleed & restored derivatives, and skip secondary.
-    from podcast_mcp.engines.timeline_render import gate_fill_paths
+    from podcast_mcp.engines.clip_sources import gate_fill_paths
 
     fill_rel = "artifacts/gate_fill/host.flac"
     fill_abs = Path(project.workspace_dir) / fill_rel
@@ -403,7 +404,8 @@ def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch
     """#2359: ``resolve_effective_source_path`` short-circuits when de-bleed is inactive, and
     ``track_grid`` / ``placed_track_audio`` cache effective & gate-fill paths per ``source_id``
     while keeping per-clip ``bleed_restore`` regions distinct."""
-    from podcast_mcp.engines import debleed_pipeline, timeline_render
+    from podcast_mcp.engines import clip_sources, debleed_pipeline, track_placement
+    from podcast_mcp.engines import track_grid as track_grid_module
     from podcast_mcp.engines.audio import sources
     from podcast_mcp.models import ClipBleedRestore
     from podcast_mcp.models.timeline import SourceSpan
@@ -451,7 +453,7 @@ def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch
     eff_calls = 0
     gf_calls = 0
     real_eff = debleed_pipeline.resolve_effective_source_path
-    real_gf = timeline_render.gate_fill_paths
+    real_gf = clip_sources.gate_fill_paths
 
     def spy_eff(proj, trk, clp, raw):
         nonlocal eff_calls
@@ -464,10 +466,10 @@ def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch
         return real_gf(proj, trk, paths)
 
     monkeypatch.setattr(debleed_pipeline, "resolve_effective_source_path", spy_eff)
-    monkeypatch.setattr(timeline_render, "gate_fill_paths", spy_gf)
+    monkeypatch.setattr(clip_sources, "gate_fill_paths", spy_gf)
 
-    grid = timeline_render.track_grid(project, host_track, clips)
-    placed = timeline_render.placed_track_audio(project, host_track, clips, grid=grid)
+    grid = track_grid_module.track_grid(project, host_track, clips)
+    placed = track_placement.placed_track_audio(project, host_track, clips, grid=grid)
 
     # Without caching: 4 clips * (track_grid + _spans_and_borrow + placed_track_audio) = 12 eff
     # calls and 8 gf calls. With caching: 1 shared + 1 restore per pass = 4 eff, 4 gf total.

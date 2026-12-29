@@ -4,11 +4,9 @@ from pathlib import Path
 
 from podcast_mcp.engines.audio import CrossfadeAudio, postorder
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
-    render_track_from_timeline,
-    track_grid,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline
+from podcast_mcp.engines.track_grid import track_grid
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

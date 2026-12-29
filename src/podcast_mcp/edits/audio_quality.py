@@ -20,6 +20,7 @@ from podcast_mcp.engines.audio_audit import (
     list_low_audibility_words,
     recommend_boundary_fades,
 )
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import requested_word_keys, transcript_word_key, word_key
 from podcast_mcp.engines.mastering import LOUDNESS_GATE_FLOOR_LUFS, LOUDNESS_GATE_SEC
@@ -28,7 +29,6 @@ from podcast_mcp.engines.play_audit import fresh_stem_hash, stem_hash_matches
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.words_revision import set_word

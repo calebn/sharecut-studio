@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines import clip_sources, timeline_render
 from podcast_mcp.engines import source_proxy_audio as proxy
-from podcast_mcp.engines import timeline_render
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import (
     Clip,
@@ -294,7 +294,7 @@ def test_prepared_baseline_keeps_default_command_and_pcm(
     project.clips = []
     _write(tmp_path / "fill.wav", 200)
     fill = tmp_path / "fill.wav" if filled else None
-    monkeypatch.setattr(timeline_render, "current_gate_fill_path", lambda *_: fill)
+    monkeypatch.setattr(clip_sources, "current_gate_fill_path", lambda *_: fill)
     captured = proxy.capture_source_proxy_inputs(
         project, proxy.SourceProxySelection(legacy=("origin",)), engine, defaults=load_defaults()
     ).legacy["origin"]
@@ -348,12 +348,12 @@ def test_effective_fill_changes_identity(capture_project, tmp_path, monkeypatch,
     project.clips[0].bleed_restore.source_sha256 = sha256_file(tmp_path / "primary.wav")
     fill = tmp_path / "fill.wav"
     _write(fill, 200)
-    monkeypatch.setattr(timeline_render, "current_gate_fill_path", lambda *_: fill)
+    monkeypatch.setattr(clip_sources, "current_gate_fill_path", lambda *_: fill)
     original = _capture(project, engine).input_hash
     if change == "fill_content":
         _write(fill, 300)
     else:
-        monkeypatch.setattr(timeline_render, "current_gate_fill_path", lambda *_: None)
+        monkeypatch.setattr(clip_sources, "current_gate_fill_path", lambda *_: None)
     assert _capture(project, engine).input_hash != original
 
 

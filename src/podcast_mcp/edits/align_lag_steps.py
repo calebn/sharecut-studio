@@ -16,6 +16,7 @@ import numpy as np
 
 from podcast_mcp.edits import align_drift
 from podcast_mcp.engines import bleed_lag_segments, bleed_latency
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.envelope_lag import (
     LEVEL_FLOOR_DB,
@@ -23,7 +24,6 @@ from podcast_mcp.engines.envelope_lag import (
     stream_level_and_peak_db,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.dsp import db_to_amplitude
 from podcast_mcp.util.process import CalledProcessError

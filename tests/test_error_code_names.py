@@ -14,8 +14,8 @@ def test_data_inconsistency_codes_are_not_a_missing_target() -> None:
 
 
 def test_a_clip_with_an_unlisted_source_is_a_data_inconsistency_not_a_missing_target() -> None:
-    from podcast_mcp.engines.timeline_render import _source_audio_path
     from podcast_mcp.models import EpisodeProject, Track, TrackRole
+    from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
     project = EpisodeProject.create("t", "/tmp/ws")
     track = Track(id="host", role=TrackRole.DIALOGUE, label="Host")

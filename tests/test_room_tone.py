@@ -643,7 +643,7 @@ def test_the_same_pad_position_tiles_the_bed_the_same_way(
 def _mute_fill_tiles(
     tmp_path: Path, mute: tuple[float, float], fill: tuple[float, float]
 ) -> list[tuple[float, SourceAudio]]:
-    from podcast_mcp.engines.timeline_render import _room_tone_under_mutes
+    from podcast_mcp.engines.room_tone_layout import _room_tone_under_mutes
 
     project = _project(tmp_path, host=_host_audio())
     track = project.track_by_id("host")

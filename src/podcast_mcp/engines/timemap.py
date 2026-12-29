@@ -7,9 +7,9 @@ from itertools import accumulate
 from pathlib import Path
 from typing import NamedTuple
 
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.media_identity import same_recording

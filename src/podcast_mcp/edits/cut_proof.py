@@ -24,7 +24,6 @@ from podcast_mcp.engines.play_audit import (
     stem_path,
     track_render_hash,
 )
-from podcast_mcp.engines.timeline_render import _source_audio_path
 from podcast_mcp.engines.windowed_rms import (
     TimelineWindow,
     WindowedTrackRmsCache,
@@ -37,6 +36,7 @@ from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
 _LOG = logging.getLogger(__name__)
 

@@ -1,0 +1,542 @@
+"""Place a track's clips, fades, blends and hole fills into its audio graph."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig, join_micro_fade_ms
+from podcast_mcp.engines.audio import (
+    At,
+    Audio,
+    BoundaryClock,
+    CrossfadeAudio,
+    FrameTransform,
+    MaskAudio,
+    MixAudio,
+    RequestedExtent,
+    SequenceAudio,
+    SourceAudio,
+    duration,
+)
+from podcast_mcp.engines.clip_sources import _cached_gate_fill, _placement_source_path
+from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC, MuteIndex, crossfade_borrow_sec
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
+from podcast_mcp.engines.ranges import SPAN_EPS_S
+from podcast_mcp.engines.room_tone_layout import _hole_room_tone, _room_tone_under_mutes
+from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
+from podcast_mcp.engines.timed_pieces import TimingHole, expand_timed_pieces
+from podcast_mcp.engines.track_grid import TrackGrid
+from podcast_mcp.engines.varispeed import drift_body, source_frames
+from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _segment_fade_in(prev: Clip | None, clip: Clip, *, first: bool, blended: bool) -> float:
+    # A cut is per join: a track's first clip has no join, so a leftover cut
+    # mode (e.g. after its left neighbour was deleted) keeps its fade-in.
+    if not first or (prev is not None and clip.join_in_mode == ClipJoinMode.CUT):
+        return 0.0
+    if blended:
+        return 0.0
+    return clip.fade_in_ms / 1000.0
+
+
+def edges_facing_gaps(clips: list[Clip]) -> tuple[list[bool], list[bool]]:
+    """Which edges of a lane's start-sorted clips face a short gap rather than another clip.
+
+    Render plays a gap as the silence the timeline shows (#2496). A gap no longer than the
+    join tolerance used to be closed on render, so its two edges played as a cut; now that
+    it stays open, each edge that meets it gets a declick fade whatever its join says. An
+    edge faces a gap when no earlier clip reaches the clip's start; the edge facing it from
+    the left is the end of the clip that reached furthest. A longer gap keeps each edge's
+    own fade, as it always has, and the pieces a timing map cuts one clip into keep the
+    fades that cut gave them.
+    """
+    gap_in = [False] * len(clips)
+    gap_out = [False] * len(clips)
+    reach_index: int | None = None
+    for index, clip in enumerate(clips):
+        if reach_index is not None:
+            reach = clips[reach_index]
+            gap = clip.timeline_start - reach.timeline_end
+            if SPAN_EPS_S < gap <= JOIN_GAP_TOLERANCE_SEC + SPAN_EPS_S and reach.id != clip.id:
+                gap_in[index] = True
+                gap_out[reach_index] = True
+        if reach_index is None or clip.timeline_end > clips[reach_index].timeline_end:
+            reach_index = index
+    return gap_in, gap_out
+
+
+def _gap_edge_fade(stored_ms: int, clip: Clip, micro_fade_ms: int) -> float:
+    """An edge facing a gap keeps its own fade, but never less than the declick fade."""
+    declick = min(micro_fade_ms / 1000.0, (clip.timeline_end - clip.timeline_start) / 2)
+    return max(stored_ms / 1000.0, declick)
+
+
+def _segment_fade_out(clip: Clip, nxt: Clip | None, *, last: bool, blended: bool) -> float:
+    # A cut is per join: the next clip's cut drops this clip's fade-out.
+    if not last or (nxt is not None and nxt.join_in_mode == ClipJoinMode.CUT):
+        return 0.0
+    if blended:
+        return 0.0
+    return clip.fade_out_ms / 1000.0
+
+
+def played_fades(
+    clips: list[Clip], blends: Sequence[float], micro_fade_ms: int
+) -> list[tuple[float, float]]:
+    """The fades, in seconds, that a lane's start-sorted clips play, before they are cut to fit.
+
+    None at a blended seam or a cut join, the declick at least where an edge faces a short
+    gap, else the stored fade. ``blends`` is what each clip borrows to blend with the one before.
+    """
+    gap_in, gap_out = edges_facing_gaps(clips)
+    blended = [blend > 0 for blend in (*blends, 0.0)]
+    neighbours = [None, *clips, None]
+    return [
+        (
+            _gap_edge_fade(clip.fade_in_ms, clip, micro_fade_ms)
+            if gap_in[i]
+            else _segment_fade_in(neighbours[i], clip, first=True, blended=blended[i]),
+            _gap_edge_fade(clip.fade_out_ms, clip, micro_fade_ms)
+            if gap_out[i]
+            else _segment_fade_out(clip, neighbours[i + 2], last=True, blended=blended[i + 1]),
+        )
+        for i, clip in enumerate(clips)
+    ]
+
+
+@dataclass(frozen=True)
+class _ClipContent:
+    timeline_start: float
+    timeline_end: float
+    body: Audio | None  # None: silence a timing hole leaves, which plays nothing
+
+
+@dataclass(frozen=True)
+class _PreparedClip:
+    clip: Clip
+    content: _ClipContent | None
+    borrow_in: float = 0.0
+    piece: int = 0
+
+
+@dataclass
+class _Component:
+    start: float  # frames on a track grid, else seconds
+    audio: Audio
+    end: float  # same units as start
+    declared_end: float = 0.0
+
+
+@dataclass(frozen=True)
+class _PlacedTrack:
+    audio: Audio
+    extent: RequestedExtent | None
+    bodies: tuple[tuple[tuple[str, int], Audio], ...] = ()
+
+
+def _place_clips(
+    prepared: list[_PreparedClip],
+    *,
+    window_length: float | None = None,
+    rate: int | None = None,
+) -> _PlacedTrack:
+    """Lay the prepared clips out in components and mix them.
+
+    Every clip plays where the timeline puts it, so a gap between two clips renders as the
+    silence the timeline shows, however short it is (#2496). Only an explicit tighten edit
+    closes a gap. Clips that touch chain into one component, and a blending crossfade
+    overlaps its two bodies on the seam, which adds and removes no time. A blend whose
+    clips overlap on the timeline also spans that overlap, so the lane keeps its clock (#4885).
+
+    With ``rate`` (a track grid) every position and length below is a whole number of
+    frames, so the microsecond residual of ``duration()`` cannot accumulate and move a
+    later component one sample (#2456). Without it they are float seconds, and a clip
+    within a microsecond of the end before it still chains onto it.
+    """
+    scale = rate or 1
+    join_epsilon = 0.0 if rate else 1e-6
+
+    def to_units(seconds: float) -> float:
+        return float(round(seconds * scale)) if rate else seconds
+
+    components: list[_Component] = []
+    silent_tail = 0.0
+    previous_component: int | None = None
+    before_hole: int | None = None
+    for item in prepared:
+        content = item.content
+        if content is None:
+            previous_component = None
+            before_hole = None
+            continue
+        hole = item.piece < 0
+        after_hole = before_hole
+        before_hole = previous_component if hole else None
+        body = content.body
+        if body is None:
+            previous_component = None
+            silent_tail = max(silent_tail, to_units(content.timeline_end))
+            continue
+        anchored_hole = hole and rate is not None and isinstance(body, MixAudio) and bool(body.tail)
+        body_duration = to_units(duration(body))
+        blend_into = previous_component
+        if item.borrow_in > 0 and after_hole is not None:
+            blend_into = after_hole
+        if item.borrow_in > 0 and blend_into is not None:
+            left = components[blend_into]
+            shared = max(0.0, left.declared_end - to_units(content.timeline_start))
+            overlap_sec = 2 * item.borrow_in
+            overlap_units = to_units(overlap_sec)
+            if shared > join_epsilon:
+                overlap_units += shared
+                overlap_sec = overlap_units / scale
+            left.audio = CrossfadeAudio(left.audio, body, overlap_sec)
+            left.end += body_duration - overlap_units
+            left.declared_end = max(left.declared_end, to_units(content.timeline_end))
+            previous_component = blend_into
+            continue
+        start = max(0.0, to_units(content.timeline_start))
+        if (
+            previous_component is not None
+            and not anchored_hole
+            and abs(start - components[previous_component].end) <= join_epsilon
+        ):
+            left = components[previous_component]
+            left.audio = SequenceAudio(left.audio, (body,))
+            left.end += body_duration
+            left.declared_end = to_units(content.timeline_end)
+        else:
+            components.append(
+                _Component(start, body, start + body_duration, to_units(content.timeline_end))
+            )
+            # FFmpeg can produce one fewer sample than the planned extent
+            # of a tiled fill. Keep the next shell at its own grid position.
+            previous_component = None if anchored_hole else len(components) - 1
+    if not components:
+        raise CodedValueError(
+            "no clips to render. Add a clip to the track first.", code="missing_argument"
+        )
+    ats = [At(component.start / scale, component.audio) for component in components]
+    extent = None
+    if window_length is not None:
+        extent = RequestedExtent(to_units(window_length) / scale)
+    elif silent_tail > max(component.end for component in components):
+        extent = RequestedExtent(silent_tail / scale)
+    return _PlacedTrack(
+        MixAudio(ats[0], tuple(ats[1:])),
+        extent,
+        tuple(
+            ((item.clip.id, item.piece), item.content.body)
+            for item in prepared
+            if item.content is not None and item.content.body is not None and item.piece >= 0
+        ),
+    )
+
+
+def shell_micro_fade_ms(clips: list[Clip], defaults: EffectiveConfig) -> int:
+    """The declick fade of a mapped clip's piece joins; defaults are read only when a clip is mapped."""
+    if any(clip.timing is not None for clip in clips):
+        return max(0, join_micro_fade_ms(defaults))
+    return DEFAULT_MICRO_FADE_MS
+
+
+def _spans_and_borrow(
+    project: EpisodeProject,
+    track: Track,
+    sorted_clips: list[Clip],
+    grid: TrackGrid | None,
+    window: tuple[float, float] | None,
+    origin_frame: int,
+    mutes: MuteIndex,
+    source_paths: dict[Any, Any],
+) -> tuple[
+    list[tuple[float, float, tuple[float, float] | None]],
+    list[tuple[int, int, int] | None],
+    list[float],
+    list[float],
+]:
+    """Each clip's span in the window (or whole), its grid cell, and the blends and borrows."""
+    spans: list[tuple[float, float, tuple[float, float] | None]] = []
+    cells: list[tuple[int, int, int] | None] = []
+    for clip in sorted_clips:
+        if grid is None:
+            timeline_start = max(window[0], clip.timeline_start) if window else clip.timeline_start
+            timeline_end = min(window[1], clip.timeline_end) if window else clip.timeline_end
+            spans.append(
+                (
+                    timeline_start,
+                    timeline_end,
+                    clip_timeline_overlap_to_source(clip, timeline_start, timeline_end)
+                    if window
+                    else (clip.source_start, clip.source_end),
+                )
+            )
+            continue
+        first, last = grid.frame(clip.timeline_start), grid.frame(clip.timeline_end)
+        start, end = first, last
+        if window:
+            start, end = max(first, origin_frame), min(last, grid.frame(window[1]))
+        if end <= start:
+            spans.append((start / grid.rate, end / grid.rate, None))
+            cells.append(None)
+            continue
+        path, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
+        source_origin = grid.source_frame(path, clip.source_start)
+        source_origin += source_frames(start - first, scale)
+        cells.append((start, end, source_origin))
+        bounds = (
+            grid.source_time(path, source_origin),
+            grid.source_time(path, source_origin + source_frames(end - start, scale)),
+        )
+        spans.append((start / grid.rate, end / grid.rate, bounds))
+    timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
+    blends, borrow = _crossfade_borrows(project, sorted_clips, timeline_spans, grid, mutes)
+    return spans, cells, blends, borrow
+
+
+def _crossfade_borrows(
+    project: EpisodeProject,
+    clips: list[Clip],
+    spans: list[tuple[float, float] | None],
+    grid: TrackGrid | None,
+    mutes: MuteIndex,
+) -> tuple[list[float], list[float]]:
+    blends = [0.0] * len(clips)
+    borrow = [0.0] * len(clips)
+    for index in range(1, len(clips)):
+        left, right = clips[index - 1], clips[index]
+        blends[index] = crossfade_borrow_sec(project, left, right, mutes)
+        left_span, right_span = spans[index - 1], spans[index]
+        if (
+            blends[index] > 0
+            and left_span is not None
+            and right_span is not None
+            and left_span[1] >= left.timeline_end - 1e-4
+            and right_span[0] <= right.timeline_start + 1e-4
+        ):
+            borrow[index] = min(
+                blends[index], left_span[1] - left_span[0], right_span[1] - right_span[0]
+            )
+            if grid:
+                borrow[index] = grid.frame(borrow[index]) / grid.rate
+    return blends, borrow
+
+
+def _stem_borrows(
+    project: EpisodeProject, clips: list[Clip], grid: TrackGrid | None, mutes: MuteIndex
+) -> list[float]:
+    """Borrow lengths on the full timeline, without seeking any clip's recording."""
+    spans: list[tuple[float, float] | None] = []
+    for clip in clips:
+        if grid is None:
+            spans.append((clip.timeline_start, clip.timeline_end))
+        else:
+            start, end = grid.frame(clip.timeline_start), grid.frame(clip.timeline_end)
+            spans.append((start / grid.rate, end / grid.rate) if end > start else None)
+    _, borrow = _crossfade_borrows(project, clips, spans, grid, mutes)
+    return borrow
+
+
+def _stem_leaf_bounds(
+    clip: Clip,
+    borrow: list[float],
+    index: int,
+    grid: TrackGrid | None,
+    src: Path,
+) -> tuple[float, float]:
+    """The source range clip ``index`` plays in the whole stem, borrowed blends included."""
+    scale, borrow_in = clip.time_scale, borrow[index] / clip.time_scale
+    borrow_out = (borrow[index + 1] if index + 1 < len(borrow) else 0.0) / scale
+    if grid is not None:
+        origin = grid.source_frame(src, clip.source_start)
+        frames = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
+        end = origin + source_frames(frames, scale) + grid.frame(borrow_out)
+        return grid.source_time(src, origin - grid.frame(borrow_in)), grid.source_time(src, end)
+    return clip.source_start - borrow_in, clip.source_end + borrow_out
+
+
+def placed_track_audio(
+    project: EpisodeProject,
+    track: Track,
+    sorted_clips: list[Clip],
+    *,
+    grid: TrackGrid | None,
+    window: tuple[float, float] | None = None,
+    removed_regions: dict[str, tuple[tuple[float, float], ...]] | None = None,
+    mask_clocks: dict[tuple[str, int], tuple[BoundaryClock, int, int, tuple[FrameTransform, ...]]]
+    | None = None,
+    micro_fade_ms: int = DEFAULT_MICRO_FADE_MS,
+) -> _PlacedTrack:
+    """Build the exact source, envelope and placement graph without rendering or saving."""
+    micro_fade_ms = max(0, micro_fade_ms)
+    sorted_clips, holes, pieces = expand_timed_pieces(sorted_clips, micro_fade_ms=micro_fade_ms)
+    prepared: list[_PreparedClip] = []
+    ignored_lookup = IgnoredWordRegions(project)
+    clock_origin = window[0] if window else 0.0
+    origin_frame = grid.frame(window[0]) if grid and window else 0
+    mutes = MuteIndex(project)
+    source_paths: dict[Any, Any] = {}
+    fill_paths: dict[str | None, Path] = {}
+    spans, cells, blends, borrow = _spans_and_borrow(
+        project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
+    )
+    stem_borrow: list[float] | None = None
+    fades = played_fades(sorted_clips, blends, micro_fade_ms)
+    for index, clip in enumerate(sorted_clips):
+        timeline_start, timeline_end, source_bounds = spans[index]
+        if source_bounds is None:
+            prepared.append(_PreparedClip(clip, None, piece=pieces[index]))
+            continue
+        borrow_in = borrow[index]
+        borrow_out = borrow[index + 1] if index + 1 < len(sorted_clips) else 0.0
+        src, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
+        lead, tail = borrow_in / scale, borrow_out / scale  # the borrows in source seconds
+        if grid and (cell := cells[index]):
+            start, end, source_origin = cell
+            source_start = grid.source_time(src, source_origin - grid.frame(lead))
+            count = source_frames(end - start, scale) + grid.frame(tail)
+            source_end = grid.source_time(src, source_origin + count)
+            placed_start = (start - origin_frame) / grid.rate
+            placed_end = (end - origin_frame) / grid.rate
+        else:
+            source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
+            placed_start, placed_end = timeline_start - clock_origin, timeline_end - clock_origin
+        fill = _cached_gate_fill(project, track, src, source_paths)
+        ignored = ignored_lookup.for_clip(clip)
+        fade_in_sec, fade_out_sec = fades[index]
+        if timeline_start > clip.timeline_start + 1e-4:
+            fade_in_sec = 0.0
+        if timeline_end < clip.timeline_end - 1e-4:
+            fade_out_sec = 0.0
+        leaf = SourceAudio(
+            path=src,
+            src_start=source_start,
+            src_end=source_end,
+            fade_in_sec=fade_in_sec,
+            fade_out_sec=fade_out_sec,
+            fade_in_curve=clip.fade_in_curve if fade_in_sec > 0 else FadeCurve.LINEAR,
+            fade_out_curve=clip.fade_out_curve if fade_out_sec > 0 else FadeCurve.LINEAR,
+            mute_spans=mute_spans_for_source_window(clip, source_start, source_end, extra=ignored),
+            fill_path=fill,
+            gain_db=clip.gain_db,
+            clip_id=clip.id,
+            piece=pieces[index],
+            source_id=clip.source_id,
+            reach_in=lead,
+            reach_out=tail,
+        )
+        stem_span = None
+        if window and any(region.fill is not None for region in clip.mute_regions):
+            if stem_borrow is None:
+                stem_borrow = _stem_borrows(project, sorted_clips, grid, mutes)
+            stem_span = _stem_leaf_bounds(clip, stem_borrow, index, grid, src)
+        tiles = _room_tone_under_mutes(
+            project,
+            track,
+            clip,
+            source_start,
+            source_end,
+            stem_span=stem_span,
+            grid=grid,
+            gain_db=clip.gain_db,
+            fill_paths=fill_paths,
+        )
+        body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
+        if removed_regions and clip.id in removed_regions:
+            windows = tuple(
+                (start, end)
+                for start, end in removed_regions[clip.id]
+                if start < source_end and end > source_start
+            )
+            if windows:
+                clock, first_frame, source_rate, transforms = (mask_clocks or {})[
+                    clip.id, pieces[index]
+                ]
+                body = MaskAudio(
+                    body, source_start, windows, clock, first_frame, source_rate, transforms
+                )
+        played = placed_end - placed_start + borrow_in + borrow_out
+        body = drift_body(body, scale, played, source_end - source_start)
+        prepared.append(
+            _PreparedClip(
+                clip,
+                _ClipContent(placed_start, placed_end, body),
+                borrow_in,
+                pieces[index],
+            )
+        )
+    if holes:
+        prepared = _with_hole_fills(
+            project,
+            track,
+            prepared,
+            holes,
+            grid=grid,
+            window=window,
+            origin_frame=origin_frame,
+            micro_fade_ms=micro_fade_ms,
+        )
+    window_length = window and (
+        (grid.frame(window[1]) - origin_frame) / grid.rate if grid else window[1] - window[0]
+    )
+    return _place_clips(prepared, window_length=window_length, rate=grid.rate if grid else None)
+
+
+def _with_hole_fills(
+    project: EpisodeProject,
+    track: Track,
+    prepared: list[_PreparedClip],
+    holes: dict[int, TimingHole],
+    *,
+    grid: TrackGrid | None,
+    window: tuple[float, float] | None,
+    origin_frame: int,
+    micro_fade_ms: int,
+) -> list[_PreparedClip]:
+    out: list[_PreparedClip] = []
+    origin_sec = window[0] if window else 0.0
+    for index, item in enumerate(prepared):
+        out.append(item)
+        hole = holes.get(index)
+        if hole is None:
+            continue
+        if grid is not None:
+            whole_first, whole_last = grid.frame(hole.start), grid.frame(hole.end)
+            first, last = whole_first, whole_last
+            if window:
+                first, last = max(first, origin_frame), min(last, grid.frame(window[1]))
+            gap_sec, skip_sec = (
+                (whole_last - whole_first) / grid.rate,
+                (first - whole_first) / grid.rate,
+            )
+            placed_start, placed_end = (
+                (first - origin_frame) / grid.rate,
+                (last - origin_frame) / grid.rate,
+            )
+        else:
+            start, end = hole.start, hole.end
+            if window:
+                start, end = max(start, window[0]), min(end, window[1])
+            gap_sec, skip_sec = hole.end - hole.start, start - hole.start
+            placed_start, placed_end = start - origin_sec, end - origin_sec
+        if placed_end <= placed_start:
+            continue
+        body = _hole_room_tone(
+            project,
+            track,
+            hole,
+            gap_sec=gap_sec,
+            skip_sec=skip_sec,
+            length_sec=placed_end - placed_start,
+            micro_fade_ms=micro_fade_ms,
+            grid=grid,
+        )
+        out.append(
+            _PreparedClip(hole.parent, _ClipContent(placed_start, placed_end, body), piece=-1)
+        )
+    return out

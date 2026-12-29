@@ -264,7 +264,7 @@ def test_a_synthesised_pad_renders_at_the_beds_level_without_repeating(tmp_path:
 
 
 def test_a_synthesised_mute_fill_resolves_and_renders(tmp_path: Path) -> None:
-    from podcast_mcp.engines.timeline_render import _room_tone_under_mutes
+    from podcast_mcp.engines.room_tone_layout import _room_tone_under_mutes
     from podcast_mcp.models import ClipMuteRegion
 
     project = _project_with_bed(tmp_path, _bed(3.0))

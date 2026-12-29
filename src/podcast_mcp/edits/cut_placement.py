@@ -19,6 +19,7 @@ from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.engines.clip_origin import origin_resolver
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import uses_crossfade_join
 from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
@@ -29,7 +30,6 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
 )
 from podcast_mcp.engines.split_lanes import is_sibling_copy, split_siblings, without_given
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.models import (
     Clip,

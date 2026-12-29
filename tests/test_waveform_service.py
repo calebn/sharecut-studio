@@ -1249,7 +1249,7 @@ def test_status_survives_gc_error(tmp_path, monkeypatch):
 
 
 def test_source_ref_resolves_like_clip_render(tmp_path):
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 
     project = load_project(waveform_project(tmp_path))
     clip = next(c for c in project.clips if c.source_id == "s_host")

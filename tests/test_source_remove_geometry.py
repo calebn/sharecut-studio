@@ -26,7 +26,7 @@ from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.audio import PlacedSource, SourceAudio, sources
-from podcast_mcp.engines.timeline_render import placed_track_audio
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

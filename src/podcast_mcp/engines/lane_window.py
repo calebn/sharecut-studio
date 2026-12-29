@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 
 from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
@@ -19,7 +20,6 @@ from podcast_mcp.engines.mute_regions import (
 )
 from podcast_mcp.engines.sample_grid import Piece, lay_out, stretch
 from podcast_mcp.engines.split_lanes import given_spans
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.batch_scope import frozen, scoped, scoped_get

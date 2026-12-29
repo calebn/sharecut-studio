@@ -27,7 +27,7 @@ function rows(c: FixtureCase): ClipRow[] {
   }));
 }
 
-describe("render clock pinned to timeline_render._place_clips (#1888)", () => {
+describe("render clock pinned to track_placement._place_clips (#1888)", () => {
   it.each(CASES)("places every clip where the render does: $name", (c) => {
     const { placed } = placeLikeRender(rows(c));
     placed.forEach((clip, index) => {

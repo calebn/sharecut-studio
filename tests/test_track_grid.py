@@ -9,15 +9,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import timeline_render
+from podcast_mcp.engines import clip_sources
+from podcast_mcp.engines import track_grid as track_grid_module
 from podcast_mcp.engines.audio import sources
 from podcast_mcp.engines.ffmpeg import FFmpegEngine, LateMpegAudioError
 from podcast_mcp.engines.media_seek import MediaSeek
-from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
-    render_track_from_timeline,
-    track_grid,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline
+from podcast_mcp.engines.track_grid import track_grid
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipMuteRegion,
@@ -215,7 +214,7 @@ def test_an_unreadable_audio_start_propagates_instead_of_returning_none(
     def late(_path: Path) -> float:
         raise LateMpegAudioError
 
-    monkeypatch.setattr(timeline_render, "audio_start_sec", late)
+    monkeypatch.setattr(track_grid_module, "audio_start_sec", late)
     with pytest.raises(LateMpegAudioError):
         track_grid(project, project.tracks[0], clips)
 
@@ -244,13 +243,13 @@ def test_grid_resolves_each_recording_once_per_render(
     project = _project(tmp_path, {"host": 48_000, "alternate": 48_000})
     clips = _joined_clips([None, "alternate"])
     resolved = []
-    resolve = timeline_render.resolve_clip_audio_path
+    resolve = clip_sources.resolve_clip_audio_path
 
     def observe(project: EpisodeProject, track: Track, clip: Clip) -> Path:
         resolved.append(clip.source_id)
         return resolve(project, track, clip)
 
-    monkeypatch.setattr(timeline_render, "resolve_clip_audio_path", observe)
+    monkeypatch.setattr(clip_sources, "resolve_clip_audio_path", observe)
     grid = track_grid(project, project.tracks[0], clips, engine, window=(0.25, 0.5))
     assert grid is not None
     assert set(grid.seeks) == {tmp_path / "raw" / "host.wav"}
@@ -271,14 +270,14 @@ def test_grid_resolves_each_mute_fill_once_per_render(
             )
         ]
     calls = []
-    resolve = timeline_render._source_audio_path
+    resolve = clip_sources._source_audio_path
 
     def observe(project, track, source_id, *, owner):
         if owner.endswith(" fill"):
             calls.append(source_id)
         return resolve(project, track, source_id, owner=owner)
 
-    monkeypatch.setattr(timeline_render, "_source_audio_path", observe)
+    monkeypatch.setattr(clip_sources, "_source_audio_path", observe)
     track = project.tracks[0]
     window = (clips[0].timeline_start + 0.1, clips[0].timeline_end - 0.1)
     grid = track_grid(project, track, clips, engine, window=window)

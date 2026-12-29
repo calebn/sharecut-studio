@@ -688,7 +688,10 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # track_evidence calls probe_media / probe_first_audio_duration_sec / audio_start_sec, so
 # recorded samples and keys are unchanged.
 # #1449: a fade plays up to its whole clip, so revision 4 evaluates recorded evidence again.
-EVIDENCE_CODE_PIN = "2bedfb92d63c3b2d"
+# #6492: resolve_clip_audio_path and the sample grid moved out of timeline_render; ungated_audio
+# imports it from clip_sources and a media_seek docstring names track_grid. Recorded samples and
+# keys are unchanged.
+EVIDENCE_CODE_PIN = "0ee9b09f837c109d"
 EVIDENCE_RECORD_REV_PIN = 4
 
 
@@ -721,7 +724,11 @@ TREE_AND_CONFIG_MODULES = (
     "gate_fill.py",
     "models/whisper.py",
     "mute_regions.py",
+    "clip_sources.py",
+    "room_tone_layout.py",
     "timeline_render.py",
+    "track_grid.py",
+    "track_placement.py",
     "timed_pieces.py",
     "varispeed.py",
 )
