@@ -5,6 +5,21 @@ import {
 } from "./commentTimeMentions";
 
 describe("splitCommentText", () => {
+  it("finds a time after an emoji, which the host counts as one character", () => {
+    const mention = {
+      char_start: 6,
+      char_end: 10,
+      original_text: "0:05",
+      timeline_sec: 5,
+      audio_removed: false,
+    };
+    expect(splitCommentText("😂 cut 0:05!", [mention])).toEqual([
+      { kind: "text", text: "😂 cut " },
+      { kind: "mention", mention },
+      { kind: "text", text: "!" },
+    ]);
+  });
+
   it("splits plain text and verified mentions sorted by char_start", () => {
     const text = "Compare 1:05 with 0:12 here";
     const parts = splitCommentText(text, [
