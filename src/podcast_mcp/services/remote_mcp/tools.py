@@ -737,7 +737,7 @@ def _call_tool_impl(name: str, arguments: dict[str, Any] | None = None) -> Any:
     # required argument on a disallowed tool.
     _require_tool(name)
     if (rule := rule_for_tool(name)) in REFUSING_RULES:
-        refuse_on_assistant_link(_fresh_share_row(get_remote_mcp_context()), rule)
+        refuse_on_assistant_link(fresh_share_row(get_remote_mcp_context()), rule)
     result = handler(**_validated_arguments(name, handler, arguments or {}))
     if isinstance(result, (dict, list)):
         return result

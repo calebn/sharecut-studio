@@ -187,6 +187,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "deliver_listen",
             "paused",
             "paused_at",
+            "minted_by",
         }
     )
 
@@ -309,6 +310,8 @@ def test_typeddict_required_and_optional_keys() -> None:
             "tracked",
             "older",
             "warnings",
+            "minted_by",
+            "link_hidden",
         }
     )
 
