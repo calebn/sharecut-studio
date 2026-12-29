@@ -776,11 +776,3 @@ def _cut_transcript_source_range(
         source_aware=True,
         defaults=defaults,
     )
-
-
-def format_transcript_timestamps(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
-    combined = derive_combined_transcript(project, defaults=defaults)
-    return "\n".join(
-        f"[{i}] {u.start:.2f}-{u.end:.2f}s {u.speaker} ({u.track_id}): {u.text}"
-        for i, u in enumerate(combined.utterances)
-    )

@@ -27,7 +27,7 @@ from podcast_mcp.edits.transcript_correct import (
     text_source_for_writer,
     verify_words,
 )
-from podcast_mcp.edits.transcript_cuts import format_transcript_timestamps
+from podcast_mcp.edits.transcript_lines import format_transcript_timestamps
 from podcast_mcp.edits.transcript_replace import (
     TranscriptReplacementMatch as TranscriptReplacementMatch,
 )

@@ -11,7 +11,7 @@ A host agent's edits in this table are credited to the agent and, by default (`a
 | Tool | Purpose |
 |------|---------|
 | `build_edit_context` | Compact transcript + pending edits for the LLM |
-| `get_transcript` | `format=json` or `format=timestamps` |
+| `get_transcript` | `format=json` (recording times) or `format=timestamps`: one line per turn, in playing order, with when the episode plays it, as the timeline tools take it. Where the time in its own recording is another one, that follows (`recording 6.00-6.40s`), for the tools that cut by it, such as `cut_time_range_tool`. A turn that no longer plays says `not in the episode` |
 | `search_transcript_tool` | Find spans by text |
 | `cut_time_range_tool` | Remove a time range. The reply keeps `track_id`, `start` and `end` and adds `status` (`pending_host_approval` by default, `applied` when the host lets assistants apply directly) and `edit_ids` |
 | `cut_text_match_tool` | Remove the words of a phrase, not the rest of the turn that they are said in ([which words](#edits-by-text)). The reply is `{edits, status, edit_ids}`: `edits` are the cuts this call staged (every match with `match_all`), as the command saw them, each with `applied`; `status` is `pending_host_approval` while any listed cut waits (the default) and `applied` when the host lets assistants apply directly (a query with no match returns `{edits: [], unchanged: true}` and no `status`) |

@@ -64,7 +64,11 @@ def get_transcript(
     combined: bool = False,
     format: str = "json",
 ) -> str:
-    """Fetch the transcript, combined or per-track, in text or JSON format."""
+    """Fetch the transcript, combined or per-track, in text or JSON format.
+
+    ``format="timestamps"`` gives one line per turn in playing order, with when the episode plays
+    it, and the time in its own recording where that differs. JSON holds recording times only.
+    """
     ws = ProjectWorkspace.open(project_path)
     return TranscriptService(ws).get(combined=combined, format=format)
 

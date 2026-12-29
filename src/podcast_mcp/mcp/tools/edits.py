@@ -106,7 +106,7 @@ def cut_time_range_tool(
     reason: str = NL_RANGE_REASON,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a cut of a time range on a track.
+    """Stage a cut of a time range on a track, in seconds of its recording.
 
     The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
     ``applied``) and ``edit_ids``.
@@ -202,7 +202,7 @@ def apply_edit_plan_tool(
     edits: JsonObjectList,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage cuts from an edit-plan list, freshly assessed.
+    """Stage cuts from an edit-plan list, freshly assessed, in seconds of each track's recording.
 
     An agent's entries wait for the host, unless the host lets assistants apply directly: then an
     entry applies in the same step unless it asks for review. The reply says which in ``status``.
