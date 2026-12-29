@@ -900,7 +900,8 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Import audio…",
     keywords: ["add file", "upload", "recording", "replace", "solo"],
     when: "canIngestMedia",
-    notes: "Mod+I: Menu or drop on arrange; selected lane or new tracks",
+    notes:
+      "Mod+I: Menu or drop on arrange; the selected track when it has no audio yet, or new tracks",
   },
   "transcript.adjustTiming": {
     id: "transcript.adjustTiming",
