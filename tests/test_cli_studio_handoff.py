@@ -356,6 +356,16 @@ def test_relative_paths_resolve_against_the_callers_directory(
     assert studio.commands[0][3] == str(studio.project)
 
 
+def test_a_text_file_is_read_from_the_callers_directory(studio: StudioRun, tmp_path: Path) -> None:
+    (tmp_path / "title.txt").write_text("From the file", encoding="utf-8")
+    result = podcast(
+        "feed", "set", "item.title", "@title.txt", "--project", str(studio.project), cwd=tmp_path
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    assert "From the file" in result.stdout
+    assert studio.commands[0][3] == f"@{tmp_path.resolve() / 'title.txt'}"
+
+
 def test_two_commands_at_once_both_land(studio: StudioRun) -> None:
     first = threading.Thread(target=comment_add, args=(studio.project, "one"))
     second = threading.Thread(target=comment_add, args=(studio.project, "two"))
@@ -1017,6 +1027,26 @@ def test_plan_makes_paths_absolute_and_keeps_everything_else(tmp_path: Path) -> 
     assert plan.project == tmp_path / "ep" / "episode.sharecut"
     assert plan.argv[:5] == ["--no-progress", "comment", "add", "--project", str(plan.project)]
     assert plan.argv[5:] == ["--body=x", "--author", "a", "--start", "-1.5"]
+
+
+def test_plan_makes_an_at_file_absolute_and_leaves_other_text(tmp_path: Path) -> None:
+    tmp_path = tmp_path.resolve()
+    root = typer.main.get_command(cli_app)
+    doc = ["doc", "submit", "SetX", "--project", "/p.sharecut"]
+    for given, planned in (
+        (["--payload", "@p.json"], ["--payload", f"@{tmp_path / 'p.json'}"]),
+        (["--payload=@p.json"], [f"--payload=@{tmp_path / 'p.json'}"]),
+        (["--payload", "{}"], ["--payload", "{}"]),
+    ):
+        plan = plan_handoff(root, [*doc, *given], tmp_path)
+        assert plan is not None
+        assert plan.argv[5:] == planned
+        again = plan_handoff(root, plan.argv, Path("/"))
+        assert again is not None and again.argv == plan.argv
+    body = ["--body", "@maya says hi", "--author", "a", "--start", "1"]
+    plan = plan_handoff(root, ["comment", "add", "--project", "/p.sharecut", *body], tmp_path)
+    assert plan is not None
+    assert plan.argv[4:] == body
 
 
 @pytest.mark.parametrize(
