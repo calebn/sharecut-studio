@@ -27,7 +27,7 @@ is built yet. Paid users can always choose between a local and a cloud project.
 
 | Item | Cost | When it matters |
 | --- | --- | --- |
-| Workers Paid | $5 a month | Planned for. The free plan's 10 ms CPU limit is too low if the mover or broker hashes |
+| Workers Paid | $5 a month | Not needed to move parts without hashing. Needed to hash in a Worker or above free volume |
 | WorkOS custom domain | $99 a month | Before passkeys in production. Passkeys are tied to the domain |
 | Stripe meter access for new accounts | none | Stripe points new integrations to Metronome. Meters is the choice here |
 | Tax code, annual billing, vault without a plan | none | Before billing is built |
@@ -42,40 +42,40 @@ Network secrets add authorization headers. Send a placeholder such as
 | Service | Works through the proxy |
 | --- | --- |
 | Cloudflare API, WorkOS, Stripe sandbox | yes, read requests checked |
-| R2 and B2 S3 endpoints | no. An AWS-type secret signs only `amazonaws.com` hosts |
+| R2 and B2 S3 endpoints | yes, with bucket-subdomain URLs and environment keys |
 
-R2 and B2 therefore need keys in environment variables: `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`, `B2_KEY_ID`, `B2_APP_KEY`, plus `R2_ACCOUNT_ID`. Use
-single-bucket development keys. A new session picks them up. Never print or
+R2 and B2 use `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+`B2_KEY_ID` and `B2_APP_KEY`. Use single-bucket development keys. Never print or
 commit them.
 
-## Next: live storage checks
+The environment also has AWS-type Network secrets for the R2 and B2 hosts. They
+cannot sign those hosts, so every path-style request there, presigned or not,
+fails with 502 `injection failed`. Use virtual-hosted addressing
+(`<bucket>.<endpoint>`), or remove those two secrets. ListBuckets stays blocked
+on R2 while the secret exists.
+
+## Live storage checks
+
+Run on 2026-12-29. Results are in [r2.md](r2.md), [b2.md](b2.md) and
+[worker.md](worker.md). To repeat them:
 
 ```bash
-pip install boto3
+pip install boto3 websocket-client
 python3 docs/cloud-accounts/live_storage_check.py r2
 python3 docs/cloud-accounts/live_storage_check.py b2
+python3 docs/cloud-accounts/live_temp_credentials_check.py
+CLOUDFLARE_API_TOKEN=dummy python3 docs/cloud-accounts/live_mover_check.py
 ```
 
-The script covers upload, download, ranged download, presigned PUT and GET,
-presigned multipart with ListParts, abort, URL expiry, a short body, a wrong
-checksum and a create-only write. It writes only under `live-check/` and removes
-it. `INFO` lines record provider behaviour that decides the upload code. Put the
-results in [b2.md](b2.md) and [r2.md](r2.md).
-
-Against a local S3 emulator (moto) the script runs to the end, but the
-short-body and expiry checks fail there because the emulator does not verify
-signatures. It has not run against R2 or B2.
-
-Still manual after the script: R2 temporary credentials, B2 prefix-scoped keys,
-lifecycle rules, and the deployed Worker tests. Each file lists its own.
+The last one deploys to the dev account and needs the Cloudflare API token; the
+placeholder works only in a Claude cloud session. Still open: B2 lifecycle
+result, R2 bucket CORS, and B2 egress billing through a Worker.
 
 ## Build order
 
-1. Live storage checks.
-2. Account service skeleton and sign-in against WorkOS staging.
-3. Desktop and iOS sign-in.
-4. Storage broker Worker, then buckets, lifecycle and the vault.
-5. Billing in the Stripe sandbox, then the account and storage screens.
+1. Account service skeleton and sign-in against WorkOS staging.
+2. Desktop and iOS sign-in.
+3. Storage broker Worker, then buckets, lifecycle and the vault.
+4. Billing in the Stripe sandbox, then the account and storage screens.
 
 A deployed webhook endpoint and its signing secret are still needed for billing.

@@ -25,7 +25,7 @@ import uuid
 
 import boto3
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 PART = 5 * 1024 * 1024
 
@@ -71,6 +71,8 @@ def run(name: str) -> int:
             signature_version="s3v4",
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
+            # Bucket subdomains. Claude cloud sessions fail on path-style R2 and B2 URLs.
+            s3={"addressing_style": "path" if "S3_ENDPOINT" in os.environ else "virtual"},
         ),
     )
     prefix = f"live-check/{uuid.uuid4().hex}/"
@@ -91,6 +93,9 @@ def run(name: str) -> int:
         except ClientError as exc:
             status = exc.response["ResponseMetadata"]["HTTPStatusCode"]
             return f"{status} {exc.response['Error'].get('Code', '')}".rstrip()
+        except BotoCoreError as exc:
+            # B2 can drop the connection instead of answering a header it refuses.
+            return type(exc).__name__
 
     def sign(op: str, expires: int = 900, **params) -> str:
         return s3.generate_presigned_url(op, Params={"Bucket": bucket, **params}, ExpiresIn=expires)
@@ -161,7 +166,8 @@ def run(name: str) -> int:
         url = sign("get_object", expires=1, Key=small)
         time.sleep(3)
         status, _, _ = http("GET", url)
-        check("expired URL refused", status == 403, str(status))
+        # R2 answers 403 and B2 answers 401.
+        check("expired URL refused", status in (401, 403), str(status))
     except Exception as exc:
         # The message can carry the endpoint, which holds the R2 account id.
         detail = type(exc).__name__
