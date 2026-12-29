@@ -77,7 +77,7 @@ from podcast_mcp.services.document_sync.handlers.comments import (
 )
 from podcast_mcp.services.document_sync.own_items import authorize_own_targets
 from podcast_mcp.services.document_sync.page_views import page_views
-from podcast_mcp.services.document_sync.policy import Gate, apply_scoped_sharing_gate, open_gate
+from podcast_mcp.services.document_sync.policy import Gate, open_submit_gate
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
@@ -868,24 +868,9 @@ class DocumentSyncService:
         wait_for_room_tone: bool = True,
         credit: str | None = None,
     ) -> sr.DocumentSubmitResult:
-        gate = apply_scoped_sharing_gate(
-            open_gate(
-                actor,
-                command.type,
-                intent,
-                share_checked_comment=trusted_context.share_checked_comment,
-                project=self.ws.project,
-            ),
-            command.type,
-            command.payload,
-            actor,
-            self.ws.path,
+        gate, trusted_context = open_submit_gate(
+            actor, command, intent, trusted_context, self.ws, credit
         )
-        gate = replace(gate, edit_author=credit) if credit else gate
-        if gate.follows_agent_review:
-            trusted_context = replace(
-                trusted_context, boundary_intent=PROGRAMMATIC_COMMAND.boundary_intent
-            )
         held, held_gate = proposals.hold_rewrite(command, gate)
         if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (

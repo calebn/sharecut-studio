@@ -189,9 +189,7 @@ def test_studio_answers_an_assistant_that_names_itself_without_a_persons_token(
     agent = {AGENT_HEADER: "claude-code"}
 
     listed = client.get("/api/shares", headers=agent, params={"path": path})
-    repeated = client.post(
-        "/api/shares", headers=agent, json={"path": path, "listen": True}
-    )
+    repeated = client.post("/api/shares", headers=agent, json={"path": path, "listen": True})
 
     assert listed.status_code == 200, listed.text
     assert repeated.status_code == 200, repeated.text

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.models import EpisodeProject
@@ -29,7 +29,15 @@ from podcast_mcp.services.document_sync.capabilities import (
     STRUCTURAL_COMMANDS,
     authorize_document_command,
 )
+from podcast_mcp.services.document_sync.commands import (
+    PROGRAMMATIC_COMMAND,
+    DocumentCommand,
+    TrustedCommandContext,
+)
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.app import ProjectWorkspace
 
 AUTHORED_COMMANDS: frozenset[str] = frozenset(
     {
@@ -198,6 +206,36 @@ def apply_scoped_sharing_gate(
         scoped_approval_port=port_num,
         scoped_approval_actor_slug=actor.slug,
     )
+
+
+def open_submit_gate(
+    actor: SubmitActor,
+    command: DocumentCommand,
+    intent: Intent | None,
+    trusted_context: TrustedCommandContext,
+    ws: ProjectWorkspace,
+    credit: str | None,
+) -> tuple[Gate, TrustedCommandContext]:
+    """The gate one submit runs under, and the context its write gets."""
+    gate = apply_scoped_sharing_gate(
+        open_gate(
+            actor,
+            command.type,
+            intent,
+            share_checked_comment=trusted_context.share_checked_comment,
+            project=ws.project,
+        ),
+        command.type,
+        command.payload,
+        actor,
+        ws.path,
+    )
+    gate = replace(gate, edit_author=credit) if credit else gate
+    if gate.follows_agent_review:
+        trusted_context = replace(
+            trusted_context, boundary_intent=PROGRAMMATIC_COMMAND.boundary_intent
+        )
+    return gate, trusted_context
 
 
 def structural_mode(gate: Gate) -> StructuralMutationMode:
