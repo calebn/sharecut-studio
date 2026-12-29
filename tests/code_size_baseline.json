@@ -102,7 +102,6 @@
     "services/media/proxy_variants.py::_prepare": 121,
     "services/record/reducer.py::apply_record_command": 156,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
-    "services/session_sync/viewer.py::publish_viewer_snapshot": 127,
     "util/atomic_render.py::render_atomic_replace_all": 129,
     "util/registry_backup_windows.py::_WindowsAPI.__init__": 157
   },
