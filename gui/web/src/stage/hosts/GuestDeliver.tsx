@@ -25,11 +25,12 @@ import { Button, InlineError } from "../../ui";
 import { isChapterRefusal } from "../../utils/apiError";
 import { canEditStage } from "../../utils/can";
 import { useStageScroll } from "../useStageScroll";
+import { DeliverSavingStatus } from "./DeliverSavingStatus";
 import {
   type DeliverPage,
+  pageKey,
   patchDeliverDraft,
   sendDeliverEdit,
-  useDeliverDraft,
 } from "./deliverDraft";
 import { playFrom, runFix, saveChapterOp } from "./deliverHostOps";
 import {
@@ -44,6 +45,7 @@ import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { useDeliverFiles } from "./useDeliverFiles";
+import { useDeliverSaving } from "./useDeliverSaving";
 import { useGuestExport } from "./useGuestExport";
 import { useTypingHold } from "./useTypingHold";
 
@@ -105,8 +107,10 @@ export function GuestDeliver({ loadFailure }: Props) {
     access: feedAccessOf(role),
     refreshKey: project?.history.head_id,
   });
-  const draft = useDeliverDraft(canDownload ? projectPath : null);
-  const seedKey = `${state === "ready"}|${draft.epoch}`;
+  const { draft, unsaved, waiting, settling } = useDeliverSaving(
+    canDownload ? projectPath : null,
+  );
+  const seedKey = pageKey(state === "ready", draft.epoch);
   const docChapters = project?.chapters;
   const seed = useMemo<DeliverPage>(
     () => ({
@@ -125,12 +129,11 @@ export function GuestDeliver({ loadFailure }: Props) {
   }, [projectPath, state, draft.page, seedKey, seed]);
   const { typing, handlers: typingHandlers } = useTypingHold(page.key);
   useEffect(() => {
-    if (!projectPath || draft.pending > 0 || typing || state !== "ready")
-      return;
+    if (!projectPath || settling || typing || state !== "ready") return;
     if (!sameChapters(page.chapters, chaptersOf(docChapters ?? []))) {
       patchDeliverDraft(projectPath, (d) => ({ epoch: d.epoch + 1 }));
     }
-  }, [projectPath, page.chapters, docChapters, draft.pending, typing, state]);
+  }, [projectPath, page.chapters, docChapters, settling, typing, state]);
 
   const exportAllowed = files.guestRender === true;
   const exportOff = files.guestRender === false;
@@ -345,6 +348,11 @@ export function GuestDeliver({ loadFailure }: Props) {
     >
       {state === "ready" && projectPath ? (
         <div className="stage-host-deliver" {...typingHandlers}>
+          <DeliverSavingStatus
+            projectPath={projectPath}
+            unsaved={unsaved}
+            waiting={waiting}
+          />
           <DeliverStageBody
             key={`${projectPath}|${page.key}`}
             projectPath={projectPath}

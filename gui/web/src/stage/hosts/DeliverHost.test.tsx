@@ -1735,5 +1735,76 @@ describe("Deliver host Find clips", () => {
       ).toBeEnabled(),
     );
     expect(await screen.findByDisplayValue("A line")).toBeInTheDocument();
+    expect(useDawStore.getState().statusAnnouncement).toContain("Find clips");
+    expect(screen.queryByText("Could not save your changes")).toBeNull();
+  });
+
+  it("says so when a removed clip can't come back, and shows the saved version", async () => {
+    seedDeliverView("clips");
+    const second = {
+      ...CLIP,
+      id: "s2",
+      start: 100,
+      end: 130,
+      title_suggestion: "Second",
+    };
+    server.held.social_clips = [CLIP, second];
+    setProject(projectAt("h1", { social_clips: [CLIP, second] }));
+    render(<DeliverStage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for A line" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Remove" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Use clip Second" }),
+    );
+    await waitFor(() => expect(wire.post).toHaveBeenCalledTimes(2));
+    wire.post.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      failure: new ApiError("stale", "history_stale", 409),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(useDawStore.getState().statusAnnouncement).toContain("Can't undo"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("A line")).toBeNull(),
+    );
+    expect(screen.getByDisplayValue("Second")).toBeInTheDocument();
+    expect(screen.queryByText("Could not save your changes")).toBeNull();
+  });
+
+  it("keeps another edit that is not saved when a removed clip can't come back", async () => {
+    seedDeliverView("clips");
+    const second = { ...CLIP, id: "s2", title_suggestion: "Second" };
+    server.held.social_clips = [CLIP, second];
+    setProject(projectAt("h1", { social_clips: [CLIP, second] }));
+    render(<DeliverStage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for A line" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Remove" }),
+    );
+    await waitFor(() => expect(wire.post).toHaveBeenCalledTimes(1));
+    network.mode = "refusing";
+    const title = screen.getByDisplayValue("Second");
+    fireEvent.change(title, { target: { value: "Renamed" } });
+    fireEvent.blur(title);
+    await screen.findByText("Could not save your changes");
+    wire.post.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      failure: new ApiError("stale", "history_stale", 409),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("A line")).toBeNull(),
+    );
+    expect(screen.getByDisplayValue("Renamed")).toBeInTheDocument();
+    expect(screen.getByText("Could not save your changes")).toBeInTheDocument();
   });
 });

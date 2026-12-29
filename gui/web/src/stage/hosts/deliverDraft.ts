@@ -3,6 +3,8 @@ import type { Chapter, Clip } from "../../stages/deliver/deliverLogic";
 
 export type DeliverPage = { key: string; chapters: Chapter[]; clips: Clip[] };
 
+export const pageKey = (ready: boolean, epoch: number) => `${ready}|${epoch}`;
+
 type DeliverDraft = {
   page: DeliverPage | null;
   epoch: number;

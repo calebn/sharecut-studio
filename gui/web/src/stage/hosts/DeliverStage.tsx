@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { proposeSocialClips, undoHistory } from "../../api";
 import { runPointerCommand } from "../../commands/pointer";
+import { announceFailure } from "../../commands/refusal";
 import {
   type DocumentScope,
   documentScope,
@@ -15,7 +16,6 @@ import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { useSystemShareUrl } from "../../hooks/useSystemShareUrl";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { hostFileAccess } from "../../services/hostFileAccess";
-import { useOfflineAttention } from "../../services/offlineQueue/offlineAttention";
 import { canApplyPass12 } from "../../shareMode";
 import { DawSession } from "../../stages/deliver/DawSession";
 import type { NamedExportFiles } from "../../stages/deliver/deliverFiles";
@@ -31,23 +31,27 @@ import type { OptionalOutputId } from "../../stages/deliver/outputLogic";
 import { shareCopyKey, shareRowsOf } from "../../stages/deliver/shareLogic";
 import { useDeliverExportStatus } from "../../stages/deliver/useDeliverExportStatus";
 import { useDawStore } from "../../state/dawStore";
-import { StatusRow } from "../../system/StatusRow";
 import { lowConfidenceStops } from "../../transcript/lowConfidence";
 import type { LoudnessId } from "../../types/pipeline";
 import type { HistoryEntryId } from "../../types/project";
 import { useCommand } from "../../ui/useCommand";
-import { isChapterRefusal } from "../../utils/apiError";
+import {
+  ApiError,
+  HISTORY_REFUSAL_CODES,
+  isChapterRefusal,
+} from "../../utils/apiError";
 import { shownTitle } from "../../utils/clipTitle";
 import { toastCopy } from "../../utils/toastCatalog";
 import { mediaSignature } from "../../waveform/mediaRef";
 import { ListenLinkRow } from "../frame/invite/ListenLinkRow";
 import { useBounceRun } from "./bounceRunnerContext";
 import { DeliverFeedScope } from "./DeliverFeedScope";
+import { DeliverSavingStatus } from "./DeliverSavingStatus";
 import {
   type DeliverPage,
+  pageKey,
   patchDeliverDraft,
   sendDeliverEdit,
-  useDeliverDraft,
 } from "./deliverDraft";
 import {
   exportOptionsOf,
@@ -81,6 +85,7 @@ import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { useShareFlow } from "./shareFlowContext";
 import { namedExportFiles, useDeliverFiles } from "./useDeliverFiles";
+import { useDeliverSaving } from "./useDeliverSaving";
 import { useEpisodePeaks } from "./useEpisodePeaks";
 import { useStallAnnouncement } from "./useStallAnnouncement";
 import { useTranscriptFlow } from "./useTranscriptFlow";
@@ -98,15 +103,6 @@ const HOST_SKIPPABLE: readonly OptionalOutputId[] = [
   "feed",
   "clips",
 ];
-
-const DELIVER_COMMANDS = new Set([
-  "AddChapter",
-  "UpdateChapter",
-  "DeleteChapter",
-  "UpdateSocialClip",
-  "UpdateSocialClipDetails",
-  "DeleteSocialClip",
-]);
 
 function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const {
@@ -178,11 +174,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     }
     prevListenBlocked.current = listenBlocked;
   }, [listenBlocked, inviteOpen]);
-  const offline = useOfflineAttention(projectPath);
   const state = hostStateOf(project, loadFailure);
 
-  const draft = useDeliverDraft(projectPath);
-  const seedKey = `${state === "ready"}|${draft.epoch}`;
+  const { draft, unsaved, waiting, settling } = useDeliverSaving(projectPath);
+  const seedKey = pageKey(state === "ready", draft.epoch);
   const docChapters = project?.chapters;
   const docClips = project?.social_clips;
   const seed = useMemo(
@@ -194,29 +189,13 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     [seedKey, docChapters, docClips],
   );
   const page = draft.page?.key === seedKey ? draft.page : seed;
-  const refused = offline.conflicts.filter(
-    (c) =>
-      c.kind === "refused" &&
-      !c.dismissed &&
-      DELIVER_COMMANDS.has(c.command.type) &&
-      c.command.created_at >= draft.since &&
-      c.command.created_at > draft.ackedAt,
-  );
-  const unsaved = draft.unsaved || refused.length > 0;
-  const settling =
-    draft.pending > 0 ||
-    unsaved ||
-    !offline.loaded ||
-    offline.pending > 0 ||
-    offline.settling;
-
   const wantedSettings = useRef<number | null>(null);
   useEffect(() => {
     wantedSettings.current = reloadExportSettings();
   }, [reloadExportSettings]);
   const exportBlockedReason =
     exportCmd.whenReason ??
-    (draft.pending > 0 || offline.pending > 0
+    (draft.pending > 0 || waiting > 0
       ? "Saving your changes first."
       : unsaved
         ? "Some chapter or clip changes are not saved."
@@ -347,9 +326,8 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       setDeliverView({ open: "episode", rowFocus: deliverView.rowFocus + 1 });
   }, []);
   useEffect(() => {
-    if (exportRequested && (unsaved || offline.pending > 0))
-      setExportRequested(false);
-  }, [exportRequested, unsaved, offline.pending, setExportRequested]);
+    if (exportRequested && (unsaved || waiting > 0)) setExportRequested(false);
+  }, [exportRequested, unsaved, waiting, setExportRequested]);
   useEffect(() => {
     if (
       !exportRequested ||
@@ -438,10 +416,27 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       const removal = removedAt.current.get(clip.id);
       removedAt.current.delete(clip.id);
       if (!removal) throw new Error("The removal has no history entry.");
-      await undoHistory(path, {
-        expectedHeadId: removal.head,
-        scope: removal.scope,
-      });
+      try {
+        await undoHistory(path, {
+          expectedHeadId: removal.head,
+          scope: removal.scope,
+        });
+      } catch (err) {
+        if (!(err instanceof ApiError && HISTORY_REFUSAL_CODES.has(err.code)))
+          throw err;
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("feedback.undoStale"), { tone: "error" });
+        // Take the clip off the page again, and nothing else: other edits may be unsaved.
+        patchDeliverDraft(path, (d) => ({
+          epoch: d.epoch + 1,
+          page: d.page && {
+            ...d.page,
+            key: pageKey(true, d.epoch + 1),
+            clips: d.page.clips.filter((c) => c.id !== clip.id),
+          },
+        }));
+      }
     });
   };
 
@@ -452,6 +447,8 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     sendDeliverEdit(projectPath, async (path) => {
       try {
         await proposeSocialClips(path);
+      } catch (err) {
+        announceFailure("Find clips", err);
       } finally {
         setFindingClips(false);
       }
@@ -509,35 +506,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   return (
     <HostBody stage="deliver" shell={shell} state={state} failure={loadFailure}>
       <div className="stage-host-deliver" {...typingHandlers}>
-        {unsaved ? (
-          <div className="stage-host-status" role="alert">
-            <StatusRow
-              density="alert"
-              state="failed"
-              title="Could not save your changes"
-              detail="They are still on this page, but not in the project."
-              action={{
-                label: "Show the saved version",
-                onAction: () =>
-                  projectPath &&
-                  patchDeliverDraft(projectPath, (d) => ({
-                    unsaved: false,
-                    epoch: d.epoch + 1,
-                    ackedAt: Date.now(),
-                  })),
-              }}
-            />
-          </div>
-        ) : offline.pending > 0 ? (
-          <div className="stage-host-status" role="status">
-            <StatusRow
-              density="alert"
-              state="queued"
-              title="Not saved yet"
-              detail={`${offline.pending} waiting to send. Kept on this device.`}
-            />
-          </div>
-        ) : null}
+        <DeliverSavingStatus
+          projectPath={projectPath}
+          unsaved={unsaved}
+          waiting={waiting}
+        />
         <DeliverFeedScope
           key={projectPath ?? ""}
           projectPath={projectPath}
