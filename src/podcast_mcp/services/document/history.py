@@ -81,12 +81,14 @@ _RECORDING = re.compile(r"^rec-(?P<session>[0-9a-f]{12})-\d+-[^-]+")
 
 
 def _places_kept(project: EpisodeProject, target: HistoryTarget) -> int:
+    """How many camera files stay in sync by a place they got since ``target``."""
     if not project.timeline.cameras:
         return 0
     then = project.model_copy()
     then.timeline = TimelineSection.model_validate(target.snapshot.timeline)
     then.sources = [SourceRecording.model_validate(row) for row in target.snapshot.sources]
-    return len(places_to_keep(then, project.timeline.cameras, project.sources))
+    kept = places_to_keep(then, project.timeline.cameras, project.sources)
+    return sum(any(row.found for row in place.sync) for place in kept.values())
 
 
 def _comment_ids(review: dict[str, Any]) -> set[str]:

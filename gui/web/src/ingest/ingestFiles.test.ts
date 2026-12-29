@@ -560,7 +560,7 @@ describe("ingestFiles", () => {
         undo: "e-swap",
         action: { label: "Open Cameras" },
       });
-      toast?.action?.run();
+      void toast?.action?.run();
       expect(patchProgramSession).toHaveBeenCalledWith(
         expect.objectContaining({
           studioIntent: { tab: "cameras", shotId: null, cameraId: null },
