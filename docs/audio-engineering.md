@@ -851,9 +851,9 @@ Three checks let an agent judge edit boundaries without hearing them:
   recorders' clocks run apart, `level_db`, the counts and null rates, and examples with a
   `suggested_listen`. A track with neither a fresh stem nor a freshly rendered window is
   skipped, and `limits` then has `echo_check_needs_fresh_stems`. Act on it by listening or
-  reading the evidence, then gate the bleed mic to its own words
+  reading the evidence, then run or check de-bleed on the bleed mic
   ([podcast-mute-bleed](../.agents/skills/podcast-mute-bleed/SKILL.md)) or fix mic placement
-  next session; never gate a track on the code alone. Reconcile runs the same test to tag
+  next session; never change a track on the code alone. Reconcile runs the same test to tag
   acoustic bleed and pick the source mic
   ([transcript-reconcile.md](transcript-reconcile.md#bleed-pairs-the-source-wins-by-lag-not-by-loudness-774)),
   and then also drops a co-open fallback reverse when the other direction holds; the
