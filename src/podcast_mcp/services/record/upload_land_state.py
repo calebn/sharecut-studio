@@ -1,4 +1,4 @@
-"""What landing records about an acked upload, with each id checked first."""
+"""Landing-record methods of ``RecordUploadService``. Each parses its ids, then calls the store."""
 
 from __future__ import annotations
 
