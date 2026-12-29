@@ -317,7 +317,11 @@ def _best_before(cost: np.ndarray, hold: int, smallest: int) -> np.ndarray:
         out[..., :-smallest] = shorter[..., smallest:]
         width = min(hold, size) - smallest + 1
         if width > 0:
-            longer = _trailing(np.minimum, cost, width)
+            longer = (
+                np.minimum.accumulate(cost, axis=-1)
+                if width >= size - smallest
+                else _trailing(np.minimum, cost, width)
+            )
             np.minimum(out[..., smallest:], longer[..., :-smallest], out=out[..., smallest:])
     return out
 
@@ -432,7 +436,7 @@ def _cheapest(
     cost = _slid(fit, slides, 0)
     for b in range(1, fit.shape[0]):
         came = np.minimum(cost, _best_before(cost, int(holds[b]), smallest) + step_cost)
-        cost = came + _slid(fit, slides, b)
+        cost = came + _slid(fit, slides, b) if fit[b].any() else came
     return cost.min(axis=-1)
 
 
