@@ -1,6 +1,6 @@
 # Worker mover findings (checked 2026-12-29)
 
-**Decision:** Yes, a Worker can move 64 MiB parts if it streams. Use a Queue consumer, one part per message, `R2.get(range)` piped through `FixedLengthStream(length)` into a presigned B2 UploadPart with `UNSIGNED-PAYLOAD`. Plan on **Workers Paid, $5/month minimum, a new charge that needs owner approval.** Not yet run.
+**Decision:** Yes, a Worker can move 64 MiB parts if it streams. Use a Queue consumer, one part per message, `R2.get(range)` piped through `FixedLengthStream(length)` into a presigned B2 UploadPart with `UNSIGNED-PAYLOAD`. Tested on the Free plan; Workers Paid ($5/month, needs owner approval) is only needed to hash or for more volume.
 
 ## Limits (documented)
 | | Free | Paid |
@@ -29,9 +29,26 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 ## Effect on the design
 - The guest inbox protocol is audio only (WAV keeper, at most 512 MiB, 2,880,000-byte parts, separate objects). No video staging protocol exists yet. Video staged as 16 MiB objects needs four R2 reads into one `FixedLengthStream` per 64 MiB B2 part.
 
-## Still to verify with keys (needs a deploy, so owner go-ahead)
-1. Deploy the consumer on Free. Move one 64 MiB and one 1 GiB object with no hashing. Record outcome, CPU ms and wall time from Workers logs; note any `exceededCpu` or `exceededMemory`.
-2. Same with `DigestStream('SHA-256')`. Compare the digest with a local one after download.
-3. `wrangler tail` while B2 receives: `Content-Length` present, no chunked encoding, B2 size equals R2 size.
-4. 20 parts concurrently (`max_concurrency`), then kill one midway: retry leaves one correct part and Complete succeeds.
-5. If 1 or 2 fails on Free, ask for the $5/month approval and rerun on Paid.
+## Measured on the Free plan (2026-12-29)
+
+`live_mover_check.py` deploys `mover_spike.mjs` with a queue, moves 16 parts of
+64 MiB from R2 to presigned B2 part URLs, and deletes the Worker and queue.
+
+| Worker does | Parts that landed | CPU per part | Outcome |
+| --- | --- | --- | --- |
+| Stream only | 16/16 in each of 4 runs | 1 to 2 ms | all `ok` |
+| Stream and SHA-256 | 13, 2, 0 and 1 of 16 | 49 ms and up | mostly `exceededCpu` |
+
+- Part sizes and MD5 matched on B2. A 1 GiB object completed from 16 parts.
+- Wall time per part was 2 to 11 s; 1 GiB took 29 to 66 s end to end.
+- Sending the same part number again replaces it.
+- A queue consumer needs the account to have a workers.dev subdomain.
+  `sharecut-dev` was registered for this; the Worker had no public URL.
+
+**Recommendation:** do not hash in the mover or broker. Let the stores verify
+(B2 signed `Content-MD5`, R2 signed `x-amz-checksum-sha256`). Then the $5 a month
+Workers Paid plan is not needed for development. Free limits still cap
+production: 10,000 queue operations a day is about 3,300 parts, or 200 GiB a day
+at 64 MiB parts, and messages are kept 24 h.
+
+Not verified: a killed invocation retried by the queue (`max_retries` was 0).
