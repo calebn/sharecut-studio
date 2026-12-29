@@ -274,7 +274,10 @@ export async function runDeleteClips(
         };
     if (!inProject(s)) return { status: "ok" };
     const store = useDawStore.getState();
-    store.setSelection(null, null);
+    // Another clip may have been picked, or added, while these were being deleted.
+    const picked = selectedClipIdsOf(store.selection);
+    if (picked.length > 0 && picked.every((id) => clipIds.includes(id)))
+      store.setSelection(null, null);
     store.announceStatus(
       toastCopy("edit.clipsDeleted", ripple, clipIds.length),
       {

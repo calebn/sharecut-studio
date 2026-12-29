@@ -1,10 +1,12 @@
 import { deleteComment, deleteSocialClip } from "../api";
 import { canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { samePick } from "../state/selection";
 import type { HistoryEntryId } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
 import { editOverlay } from "../video/overlayEdits";
+import { inProject } from "./envelopes";
 import type { ExecuteResult } from "./types";
 
 const OK: ExecuteResult = { status: "ok" };
@@ -23,8 +25,9 @@ async function removeRecord(
   if (!canManageProjects(s.projectPath)) return disabled(hostReason);
   try {
     const undo = await remove(s.projectPath, id);
+    if (!inProject(s)) return OK;
     const store = useDawStore.getState();
-    store.setSelection(null, null);
+    if (samePick(store.selection, s.selection)) store.setSelection(null, null);
     store.announceStatus(toastCopy("edit.recordRemoved", noun), {
       undo,
       kind: "delete",
