@@ -43,8 +43,8 @@ from podcast_mcp.engines.split_lanes import (
     word_owner,
 )
 from podcast_mcp.engines.track_ids import slug_track_id
+from podcast_mcp.engines.transcript_sync import all_words, set_all_words
 from podcast_mcp.models import (
-    ArchivedTranscriptWord,
     Clip,
     ClipMuteRegion,
     EditDecision,
@@ -64,7 +64,6 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
-from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
@@ -466,22 +465,6 @@ def _turn_records(attribution: SpeakerAttribution, lanes: list[str]) -> list[Spe
     ]
 
 
-def _all_words(transcript: Transcript) -> list[tuple[TranscriptWord, bool]]:
-    """Every word in order, with whether a cut took it."""
-    entries = [(ordinal, word, False) for ordinal, word in transcript.active_words_with_ordinals()]
-    entries += [(entry.ordinal, entry.word, True) for entry in transcript.archived_words]
-    return [(word, cut) for _, word, cut in sorted(entries, key=lambda entry: entry[0])]
-
-
-def _set_all_words(transcript: Transcript, words: Sequence[tuple[TranscriptWord, bool]]) -> None:
-    set_words(transcript, [word for word, cut in words if not cut])
-    transcript.archived_words = [
-        ArchivedTranscriptWord(ordinal=ordinal, word=word)
-        for ordinal, (word, cut) in enumerate(words)
-        if cut
-    ]
-
-
 def _midpoint(word: TranscriptWord) -> float:
     return (word.start + max(word.end, word.start)) / 2.0
 
@@ -507,15 +490,15 @@ def _transfer_transcript_words(
     staying: list[tuple[TranscriptWord, bool]] = []
     plays = _source_spans(own_clips(project, to_lane))
     has = merge_intervals([*plays, *_source_spans(_cut_clips(project, to_lane))])
-    for word, cut in _all_words(from_transcript):
+    for word, cut in all_words(from_transcript):
         at = _midpoint(word)
         if start <= at < end and (not cut or covers(has, at)):
             moving.append((word, cut and not covers(plays, at)))
         else:
             staying.append((word, cut))
-    _set_all_words(from_transcript, staying)
-    _set_all_words(
-        to_transcript, sorted([*_all_words(to_transcript), *moving], key=lambda w: w[0].start)
+    set_all_words(from_transcript, staying)
+    set_all_words(
+        to_transcript, sorted([*all_words(to_transcript), *moving], key=lambda w: w[0].start)
     )
     return sum(not cut for _, cut in moving)
 
@@ -623,9 +606,9 @@ def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: s
         return
     owner = word_owner(project, split)
     by_lane: dict[str, list[tuple[TranscriptWord, bool]]] = {lane: [] for lane in split.lanes}
-    for word, cut in _all_words(original):
+    for word, cut in all_words(original):
         by_lane[owner(_midpoint(word))].append((word, cut))
-    _set_all_words(original, by_lane[track_id])
+    set_all_words(original, by_lane[track_id])
     for lane in split.lanes:
         if lane == track_id:
             continue
@@ -633,7 +616,7 @@ def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: s
             {**original.model_dump(exclude={"words", "archived_words"}), "track_id": lane}
         )
         words = [(word.model_copy(deep=True), cut) for word, cut in by_lane[lane]]
-        _set_all_words(transcript, words)
+        set_all_words(transcript, words)
         project.transcripts.append(transcript)
     share_social_clips(project, split, {track_id})
 

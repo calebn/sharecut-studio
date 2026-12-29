@@ -6,6 +6,7 @@ from collections.abc import Collection
 from typing import TypeVar
 
 from podcast_mcp.edits.extracted_bed import clear_extracted_bed
+from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.insert_anchor import let_go_of_track
 from podcast_mcp.engines.alignment_key import forget_ingest_alignment
 from podcast_mcp.engines.clips_ops import (
@@ -18,6 +19,7 @@ from podcast_mcp.engines.track_media import (
     refresh_timeline_duration,
     register_media_sources,
 )
+from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -59,10 +61,12 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     """
     own = project.equivalent_source_ids(track.id, None) | {None}
     clips = clips_for_track(project, track.id)
+    handed = hand_words_on(project, track.id)
     if not _is_copy(project, track, clips, own, media):
         if track.media is not None or clips:
             _forget_old_recording(project, track.id)
         apply_full_span_media_asset(project, track, media)
+        archive_unplayed_words(project, handed)
         return
     end = float(media.duration_sec or 0.0)
     track.media = media
@@ -82,6 +86,9 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
             ]
     refresh_timeline_duration(project)
     register_media_sources(project)
+    if handed:
+        own_words = {t.key for t in project.transcripts if t.track_id == track.id}
+        archive_unplayed_words(project, handed | own_words)
 
 
 def _forget_old_recording(project: EpisodeProject, track_id: str) -> None:

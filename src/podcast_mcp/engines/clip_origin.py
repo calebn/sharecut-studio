@@ -81,15 +81,30 @@ def lane_player(project: EpisodeProject, origin: ClipOrigin | None = None) -> La
     """Whether a clip plays a track's recording, for many clips of one project state.
 
     A clip moved to another lane keeps playing the lane it came from: its source is
-    that lane's media, or a take with a transcript on that lane. Build a new one after a
-    mutation, as with :func:`origin_resolver`, whose answers *origin* shares.
+    that lane's media, or a take with a transcript on that lane. A lane that has the words of
+    the recording itself reads its own, so nobody's words are read twice. Build a new one after
+    a mutation, as with :func:`origin_resolver`, whose answers *origin* shares.
     """
     origin = origin or origin_resolver(project)
     takes = {(tr.track_id, tr.source_id) for tr in project.transcripts}
+    first: dict[str, str] = {}
+    for tr in project.transcripts:
+        if tr.source_id is not None:
+            first.setdefault(tr.source_id, tr.track_id)
+
+    known: dict[tuple[str, str], bool] = {}
+
+    def has_words(track_id: str, source_id: str) -> bool:
+        if (key := (track_id, source_id)) not in known:
+            known[key] = project.transcript_for_source(track_id, source_id) is not None
+        return known[key]
 
     def plays(clip: Clip, track_id: str) -> bool:
-        return origin(clip) == track_id or (
-            clip.source_id is not None and (track_id, clip.source_id) in takes
-        )
+        if clip.source_id is None or (clip.track_id, clip.source_id) in takes:
+            return clip.track_id == track_id
+        made_on = origin(clip)
+        if made_on != clip.track_id and has_words(made_on, clip.source_id):
+            return made_on == track_id
+        return track_id in (made_on, first.get(clip.source_id))
 
     return plays
