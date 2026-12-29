@@ -1236,3 +1236,70 @@ describe("ScriptHost Find", () => {
     expect(replacedCount).toBe(7);
   });
 });
+
+describe("ScriptHost Find after the current match is gone", () => {
+  it("Next goes on from the match that was cut", async () => {
+    const all = Array.from({ length: 9 }, (_, i) =>
+      scriptWord("go", i, i + 1, {
+        timeline_start: i + 1,
+        timeline_end: i + 1.4,
+      }),
+    );
+    seedScript({ utterances: [scriptUtterance("host", "Maya", all)] });
+    await openFind();
+    await userEvent.type(findField(), "go");
+    for (let i = 0; i < 4; i++) await userEvent.keyboard("{Enter}");
+    expect(bar()).toHaveTextContent("5 of 9");
+    updateWords([], true);
+    updateWords(
+      [1, 2, 3, 4, 6, 7, 8, 9].map((start, i) =>
+        scriptWord("go", i, start, {
+          timeline_start: i + 1,
+          timeline_end: i + 1.4,
+        }),
+      ),
+    );
+    expect(bar()).toHaveTextContent("8 matches");
+    await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(bar()).toHaveTextContent("5 of 8");
+  });
+
+  it("Previous goes back from the match that was cut, and Next wraps after the last", async () => {
+    const all = (starts: number[]) =>
+      starts.map((start) => scriptWord("go", start, start));
+    seedScript({
+      utterances: [scriptUtterance("host", "Maya", all([1, 2, 3]))],
+    });
+    await openFind();
+    await userEvent.type(findField(), "go");
+    await userEvent.keyboard("{Enter}{Enter}");
+    expect(bar()).toHaveTextContent("3 of 3");
+    updateWords(all([1, 2]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Previous match" }),
+    );
+    expect(bar()).toHaveTextContent("2 of 2");
+    updateWords(all([1]));
+    await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(bar()).toHaveTextContent("1 of 1");
+  });
+
+  it("Next goes on from the match that was muted", async () => {
+    const w = (muted: boolean) =>
+      Array.from({ length: 9 }, (_, i) =>
+        scriptWord("go", i, i + 1, {
+          timeline_start: i + 1,
+          timeline_end: i + 1.4,
+          ...(muted && i === 4 ? { ignored: true } : {}),
+        }),
+      );
+    seedScript({ utterances: [scriptUtterance("host", "Maya", w(false))] });
+    await openFind();
+    await userEvent.type(findField(), "go");
+    for (let i = 0; i < 4; i++) await userEvent.keyboard("{Enter}");
+    updateWords(w(true));
+    expect(bar()).toHaveTextContent("8 matches");
+    await userEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(bar()).toHaveTextContent("5 of 8");
+  });
+});
