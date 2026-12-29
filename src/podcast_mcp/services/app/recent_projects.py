@@ -77,6 +77,8 @@ _WINDOWS_RESERVED = frozenset(
         *(f"LPT{n}" for n in range(1, 10)),
     }
 )
+#: A folder name holds 255 bytes, and a number may follow this one.
+_FOLDER_NAME_MAX_BYTES = 240
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _LOCK = threading.Lock()
 _RESERVE_LOCK = threading.Lock()
@@ -514,6 +516,8 @@ def default_workspace_reservation(name: str) -> tuple[Path, WorkspaceRef]:
         ensure_utf8_path(clean)
     except ValueError as exc:
         raise CodedError(str(exc), code="project_path_invalid") from exc
+    if len(name) <= PROJECT_NAME_MAX_CHARS:  # an allowed name fits, whatever its script
+        clean = clean.encode()[:_FOLDER_NAME_MAX_BYTES].decode(errors="ignore").strip(" .")
     with _RESERVE_LOCK:
         base.mkdir(parents=True, exist_ok=True)
         n = 1

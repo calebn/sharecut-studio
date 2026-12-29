@@ -20,6 +20,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, load_project
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.document.episode import EpisodeService
 from podcast_mcp.services.media import VideoPrepareQueue
 from podcast_mcp.util import host_platform, workspace_admission
 from podcast_mcp.util.atomic_file import atomic_write
@@ -293,6 +294,16 @@ def test_blank_create_leaves_project_that_replaced_its_reservation(local, monkey
         ProjectWorkspace.open(competing.path).project.workspace_ref
         == competing.project.workspace_ref
     )
+
+
+@pytest.mark.parametrize("letter", ["\u8a71", "\u0436", "\U0001f399", "a"])
+def test_a_long_name_in_any_script_can_be_duplicated(tmp_path, monkeypatch, letter):
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(tmp_path / "episodes"))
+    source = _make(tmp_path, "Original")
+    EpisodeService(ProjectWorkspace.open(source)).rename_project(letter * 110)
+    copies = [recent.duplicate_project(source) for _ in range(2)]
+    assert [name for _, name in copies] == [f"{letter * 110} copy"] * 2
+    assert copies[0][0] != copies[1][0]
 
 
 def test_duplicate_pauses_video_preparation_for_the_copy(tmp_path, monkeypatch):
