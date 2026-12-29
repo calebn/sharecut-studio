@@ -523,7 +523,7 @@ def _track_has_gate(project: EpisodeProject, track_id: str) -> bool:
     chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
     if not chain:
         return False
-    return any(e.effect == "agate" for e in chain.effects)
+    return any(e.effect == "agate" and not e.bypass for e in chain.effects)
 
 
 def _probe_low_audibility_rms(
