@@ -138,7 +138,7 @@ def _no_clips_no_usable_rows():
 
 def _pin_refused_as_unsynced(project: EpisodeProject, camera_id: str) -> bool:
     try:
-        _check_cameras(project, [camera_id], 1.0, 4.0)
+        _check_cameras(project, [camera_id], [(1.0, 4.0)])
     except CodedValueError as exc:
         return exc.code == "camera_unsynced"
     return False
