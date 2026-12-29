@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+import click
 import numpy as np
 import pytest
 from tests.test_camera_cli import _cli
@@ -89,7 +90,7 @@ def _two_cameras(ws: ProjectWorkspace, folder: Path, zero: float = NOON) -> None
 def _refused(ws: ProjectWorkspace, *args: str) -> str:
     done = CliRunner().invoke(app, ["video", "camera", *args, "--project", str(ws.path)])
     assert done.exit_code != 0, done.output
-    return " ".join(done.output.replace("│", " ").split())
+    return " ".join(click.unstyle(done.output).replace("│", " ").split())
 
 
 def _row(ws: ProjectWorkspace, camera_id: str, file: int = 0) -> CameraFileRow:
