@@ -1557,7 +1557,7 @@ def test_host_refcount_touch_stale_connection_and_sid_cache(
         touch_connection,
     )
     from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
-    from podcast_mcp.services.session_sync.log import drop_cached_stores_for_tests
+    from podcast_mcp.services.session_sync.store_cache import drop_cached_stores_for_tests
 
     ws, room, _client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     hub = record_hub_key(ws.project)

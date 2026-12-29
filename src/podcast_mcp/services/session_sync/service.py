@@ -35,7 +35,6 @@ from podcast_mcp.services.session_sync.log import (
     cached_sync_store,
     cached_sync_store_if_exists,
     cross_process_command,
-    store_workspace,
 )
 from podcast_mcp.services.session_sync.presence_delta import (
     get_roster_tracker,
@@ -61,6 +60,7 @@ from podcast_mcp.services.session_sync.snapshot import (
     flatten_for_api,
     wire_snapshot,
 )
+from podcast_mcp.services.session_sync.store_cache import store_workspace
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.keyed_lock import KeyedLocks
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref

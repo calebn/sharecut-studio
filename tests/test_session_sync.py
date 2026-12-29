@@ -21,6 +21,7 @@ from podcast_mcp.models import load_project
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.session_control import SessionControlService
 from podcast_mcp.services.session_sync import log as session_sync_log
+from podcast_mcp.services.session_sync import store_cache as session_sync_store_cache
 from podcast_mcp.services.session_sync.commands import SyncCommand
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.services.session_sync.service import (
@@ -2433,12 +2434,14 @@ def test_sync_store_cache_releases_unowned_projects_but_pin_keeps_active_store(t
     gc.collect()
     assert not any(ref() is not None for ref in refs)
     assert not [
-        key for key in session_sync_log._STORE_CACHE if key[0] in {p.resolve() for p in paths}
+        key
+        for key in session_sync_store_cache._STORE_CACHE
+        if key[0] in {p.resolve() for p in paths}
     ]
 
     path = tmp_path / "active" / "sync.db"
     store = session_sync_log.cached_sync_store(path)
-    pin = session_sync_log.pin_cached_stores([path])
+    pin = session_sync_store_cache.pin_cached_stores([path])
     store_ref = weakref.ref(store)
     del store
     gc.collect()
@@ -2450,7 +2453,7 @@ def test_sync_store_cache_releases_unowned_projects_but_pin_keeps_active_store(t
 
 def test_store_created_while_workspace_is_pinned_is_retained(tmp_path) -> None:
     path = tmp_path / "late" / "sync.db"
-    pin = session_sync_log.pin_cached_stores([path])
+    pin = session_sync_store_cache.pin_cached_stores([path])
     store = session_sync_log.cached_sync_store(path)
     store_ref = weakref.ref(store)
     del store
@@ -2495,7 +2498,7 @@ def test_cached_sync_store_if_exists_prefers_the_cached_store(tmp_path, monkeypa
             session_sync_log.cached_sync_store_if_exists(path, enforce_command_ids=True)
     finally:
         monkeypatch.undo()
-        session_sync_log._STORE_CACHE.pop((path.resolve(), "sync", "", None), None)
+        session_sync_store_cache._STORE_CACHE.pop((path.resolve(), "sync", "", None), None)
         store.close()
 
 
@@ -2679,7 +2682,7 @@ def test_meta_reads_treat_a_corrupt_store_as_missing(minimal_project, caplog) ->
     garbage = b"not a sqlite database\x00" * 512
     (session_dir / "sync.db").write_bytes(garbage)
     (session_dir / "document.db").write_bytes(garbage)
-    cached_before = set(session_sync_log._STORE_CACHE)
+    cached_before = set(session_sync_store_cache._STORE_CACHE)
 
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.session_sync.service"):
         for _ in range(2):
@@ -2688,7 +2691,7 @@ def test_meta_reads_treat_a_corrupt_store_as_missing(minimal_project, caplog) ->
             assert meta["mtime_ns"] == 0 and meta["size"] == 0 and meta["server_seq"] == 0
             assert document_server_seq(minimal_project) is None
 
-    assert set(session_sync_log._STORE_CACHE) == cached_before
+    assert set(session_sync_store_cache._STORE_CACHE) == cached_before
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 2  # one per store, not one per poll
 
@@ -2703,7 +2706,7 @@ def test_cached_sync_store_if_exists_does_not_recreate_a_vanished_file(
         session_sync_log.cached_sync_store_if_exists(path)
     monkeypatch.undo()
     assert not path.exists()
-    assert (path.resolve(), "sync", "", None) not in session_sync_log._STORE_CACHE
+    assert (path.resolve(), "sync", "", None) not in session_sync_store_cache._STORE_CACHE
 
 
 def test_sync_store_closes_its_connection_when_schema_setup_fails(tmp_path, monkeypatch) -> None:

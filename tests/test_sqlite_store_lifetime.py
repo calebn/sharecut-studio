@@ -21,12 +21,8 @@ from podcast_mcp.services.record.live_comments import (
 )
 from podcast_mcp.services.record.participants import RecordParticipantStore
 from podcast_mcp.services.record.upload import RecordUploadStore, cached_record_upload_store
-from podcast_mcp.services.session_sync.log import (
-    SyncStore,
-    cached_store,
-    cached_sync_store,
-    pin_cached_stores,
-)
+from podcast_mcp.services.session_sync.log import SyncStore, cached_sync_store
+from podcast_mcp.services.session_sync.store_cache import cached_store, pin_cached_stores
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
 from podcast_mcp.util import sqlite_open
 from sqlite_helpers import sqlite_connect_target
