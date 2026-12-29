@@ -7,7 +7,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -363,6 +363,17 @@ def _roster_lexicon(
     return raw_tokens, stems, phrases
 
 
+class SpokenWords(NamedTuple):
+    """The words of an episode, and the names of who and what is in it."""
+
+    spoken: tuple[set[str], set[str], set[str], set[str]]
+    roster: tuple[set[str], set[str], set[str]]
+
+    @classmethod
+    def of(cls, utterances: Sequence[TimelineUtterance], names: Iterable[str]) -> SpokenWords:
+        return cls(_utterance_lexicon(utterances), _roster_lexicon(utterances, names))
+
+
 def _sentence_starts(text: str) -> set[int]:
     starts = {0}
     for m in re.finditer(r"(?:[.!?]\s+|\n+)", text):
@@ -461,16 +472,15 @@ def _window_utterances(
 def _check_text_against_window(
     text: str,
     local_utterances: Sequence[TimelineUtterance],
-    episode_utterances: Sequence[TimelineUtterance],
+    episode: SpokenWords,
     *,
-    allowed_names: Iterable[str] = (),
     ignore_clocks: Iterable[str] = (),
     require_local_numbers: bool = False,
 ) -> list[GroundingIssue]:
     issues: list[GroundingIssue] = []
     local_raw, local_stems, local_nums, local_phrases = _utterance_lexicon(local_utterances)
-    ep_raw, ep_stems, ep_nums, ep_phrases = _utterance_lexicon(episode_utterances)
-    roster_raw, roster_stems, roster_phrases = _roster_lexicon(episode_utterances, allowed_names)
+    ep_raw, ep_stems, ep_nums, ep_phrases = episode.spoken
+    roster_raw, roster_stems, roster_phrases = episode.roster
 
     # 1. Numbers (strictly from spoken utterances, never roster names)
     allowed_nums = local_nums if require_local_numbers else (local_nums | ep_nums)
@@ -539,8 +549,12 @@ def check_bullet_grounding(
     *,
     duration_sec: float | None = None,
     allowed_names: Iterable[str] = (),
+    episode: SpokenWords | None = None,
 ) -> list[GroundingIssue]:
-    """Validate a proposed show-note bullet and timestamp against audible timeline utterances."""
+    """Validate a proposed show-note bullet and timestamp against audible timeline utterances.
+
+    Pass one *episode* of the same utterances and names to check many bullets.
+    """
     cleaned = " ".join(text.split()).strip()
     if not cleaned:
         return [
@@ -581,8 +595,7 @@ def check_bullet_grounding(
     return _check_text_against_window(
         cleaned,
         local,
-        utterances,
-        allowed_names=allowed_names,
+        episode or SpokenWords.of(utterances, allowed_names),
         ignore_clocks=(format_clock(at_sec), chapter_clock(at_sec)),
         require_local_numbers=False,
     )
@@ -628,8 +641,7 @@ def check_clip_copy_grounding(
     return _check_text_against_window(
         combined,
         local,
-        local,
-        allowed_names=allowed_names,
+        SpokenWords.of(local, allowed_names),
         ignore_clocks=(
             format_clock(start_sec),
             format_clock(end_sec),

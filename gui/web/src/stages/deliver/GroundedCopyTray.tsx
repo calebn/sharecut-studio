@@ -60,6 +60,7 @@ function NoteProposalRow({
       ? undefined
       : UNGROUNDED_REASON;
   const reason = useDisabledReasonNote(blocked);
+  const accepted = item.status === "accepted";
   return (
     <li
       className="fd-copy-item"
@@ -98,21 +99,23 @@ function NoteProposalRow({
       ) : null}
       <GroundingIssues issues={item.grounding_issues} />
       <div className="fd-copy-item-actions">
-        <Button
-          disabledReason={blocked}
-          {...reason.describedBy}
-          onClick={() => onAccept(item.id)}
-        >
-          Accept
-        </Button>
+        {accepted ? null : (
+          <Button
+            disabledReason={blocked}
+            {...reason.describedBy}
+            onClick={() => onAccept(item.id)}
+          >
+            Accept
+          </Button>
+        )}
         <Button
           disabledReason={busy ? "Updating proposal…" : undefined}
           onClick={() => onReject(item.id)}
         >
-          Reject
+          {accepted ? "Remove from notes" : "Reject"}
         </Button>
       </div>
-      {reason.note}
+      {accepted ? null : reason.note}
     </li>
   );
 }
@@ -215,12 +218,19 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
   const showNotes = Array.isArray(data.show_notes) ? data.show_notes : [];
   const clipCopy = Array.isArray(data.clip_copy) ? data.clip_copy : [];
   const pendingNotes = showNotes.filter((n) => n.status === "pending");
-  const decidedNotes = showNotes.filter((n) => n.status !== "pending");
+  // Its words were cut or changed since, though other audio of its passage still plays.
+  const outdatedNotes = showNotes.filter(
+    (n) => n.status === "accepted" && !n.grounded && !n.removed,
+  );
+  const decidedNotes = showNotes.filter(
+    (n) => n.status !== "pending" && !outdatedNotes.includes(n),
+  );
   const pendingClips = clipCopy.filter((c) => c.status === "pending");
   const acceptedClips = clipCopy.filter((c) => c.status === "accepted");
 
   if (
     pendingNotes.length === 0 &&
+    outdatedNotes.length === 0 &&
     decidedNotes.length === 0 &&
     pendingClips.length === 0 &&
     acceptedClips.length === 0
@@ -261,7 +271,9 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
           <p className="fd-copy-summary">
             {pendingTotal > 0
               ? `${plural(pendingTotal, "proposal")} waiting for your review.`
-              : "All proposals reviewed."}
+              : outdatedNotes.length > 0
+                ? `${plural(outdatedNotes.length, "accepted note")} to check.`
+                : "All proposals reviewed."}
           </p>
         </div>
         <div className="fd-copy-head-actions">
@@ -299,6 +311,32 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
           Your show notes are pinned. Accepting bullets saves them without
           overwriting your pinned text.
         </p>
+      ) : null}
+
+      {outdatedNotes.length > 0 ? (
+        <div className="fd-copy-group">
+          <h4 className="fd-copy-subheading">
+            Accepted, but not in the transcript
+          </h4>
+          {data.notes_pinned ? (
+            <p className="fd-copy-pin-note">
+              Your show notes are pinned, so removing a note here leaves your
+              pinned text as it is.
+            </p>
+          ) : null}
+          <ul className="fd-copy-list">
+            {outdatedNotes.map((item) => (
+              <NoteProposalRow
+                key={item.id}
+                item={item}
+                busy={copy.busy}
+                onAccept={(id) => copy.accept([id])}
+                onReject={(id) => copy.reject([id])}
+                onPlayAt={onPlayAt}
+              />
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {pendingNotes.length > 0 ? (
@@ -346,9 +384,15 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
                 <div className="fd-copy-item-head">
                   <span className="fd-copy-clock sys-mono">{item.clock}</span>
                   <span className="fd-copy-tag fd-copy-tag--ok">Accepted</span>
+                  {item.grounded ? null : (
+                    <span className="fd-copy-tag fd-copy-tag--warn">
+                      Needs check
+                    </span>
+                  )}
                 </div>
                 <p className="fd-copy-clip-title">{item.title}</p>
                 <p className="fd-copy-text">{item.post}</p>
+                <GroundingIssues issues={item.grounding_issues} />
                 <div className="fd-copy-item-actions">
                   <Button
                     onClick={() =>
