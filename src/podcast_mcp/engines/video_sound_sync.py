@@ -39,7 +39,7 @@ _AGREE_DRIFT = 300e-6
 # One stretch alone has to stand out this far above every other place in the recording.
 _ALONE_Z_RATIO = 2.0
 
-_FINE_RATE = 16_000
+FINE_RATE = 16_000
 _FINE_WINDOW_SEC = 8.0
 _FINE_WINDOWS = 48
 _FINE_RADIUS_SEC = 0.25
@@ -204,13 +204,13 @@ def _agreed(found: Sequence[_Found]) -> _Found | None:
     return best if best and best.z / best.runner_up >= _ALONE_Z_RATIO else None
 
 
-def _correlate(near: FloatArray, heard: FloatArray, reach: int) -> FloatArray:
+def fit_at_each_place(near: FloatArray, heard: FloatArray, reach: int) -> FloatArray:
     """How well *heard* fits *near* from each of its first *reach* samples on."""
     n = 1 << (near.size + heard.size - 1).bit_length()
-    cross = _whiten(np.fft.rfft(_faded(near, _FINE_RATE), n)) * np.conj(
-        _whiten(np.fft.rfft(_faded(heard, _FINE_RATE), n))
+    cross = _whiten(np.fft.rfft(_faded(near, FINE_RATE), n)) * np.conj(
+        _whiten(np.fft.rfft(_faded(heard, FINE_RATE), n))
     )
-    low, high = (round(hz * n / _FINE_RATE) for hz in _FINE_BAND_HZ)
+    low, high = (round(hz * n / FINE_RATE) for hz in _FINE_BAND_HZ)
     cross[:low] = 0.0
     cross[high:] = 0.0
     return np.abs(np.fft.irfft(cross, n)[: reach + 1])
@@ -218,7 +218,7 @@ def _correlate(near: FloatArray, heard: FloatArray, reach: int) -> FloatArray:
 
 def _lag(near: FloatArray, heard: FloatArray, reach: int) -> tuple[float, float]:
     """How far into *near*, up to *reach* samples, *heard* starts, and how clear that is."""
-    size = _correlate(near, heard, reach)
+    size = fit_at_each_place(near, heard, reach)
     at = int(np.argmax(size))
     if not 0 < at < reach:
         return at, 0.0  # the peak, if any, is further out
@@ -255,7 +255,7 @@ def _walk(
     check: Callable[[], None],
 ) -> list[_Window]:
     """Match the windows around *middles* closely, each led by where those before it were."""
-    pad = round(_FINE_RADIUS_SEC * _FINE_RATE)
+    pad = round(_FINE_RADIUS_SEC * FINE_RATE)
     heard_at = [offset_sec]
     out: list[_Window] = []
     for middle in middles:
@@ -263,16 +263,16 @@ def _walk(
         # One window that a reflection fooled doesn't lead the next ones astray.
         offset = float(np.median(heard_at[-5:]))
         start = middle - window / 2.0
-        heard = camera.read(start, window, _FINE_RATE)
+        heard = camera.read(start, window, FINE_RATE)
         z = 0.0
         for _look in range(3):
             near = lead.read(
-                start + offset - _FINE_RADIUS_SEC, window + 2 * _FINE_RADIUS_SEC, _FINE_RATE
+                start + offset - _FINE_RADIUS_SEC, window + 2 * _FINE_RADIUS_SEC, FINE_RATE
             )
             lag, clear = _lag(near, heard, 2 * pad)
             if clear < _FINE_MIN_Z or clear <= z:
                 break
-            z, moved = clear, (lag - pad) / _FINE_RATE
+            z, moved = clear, (lag - pad) / FINE_RATE
             offset += moved
             if abs(moved) < _STEP_SEC:
                 break  # further away, a reflection can hide that the sound itself is out of reach
@@ -518,17 +518,17 @@ def _place_step(
     """When the camera's offset changes from the first of *offsets* to the second."""
     low, high = between
     size = _PLACE_WINDOW_SEC
-    reach = round(2 * _FINE_AGREE_SEC * _FINE_RATE)
+    reach = round(2 * _FINE_AGREE_SEC * FINE_RATE)
 
     def fit(middle: float, heard: FloatArray, offset: float) -> float:
         at = middle - size / 2.0 + offset - _FINE_AGREE_SEC
-        near = lead.read(at, size + 2 * _FINE_AGREE_SEC, _FINE_RATE)
-        return float(np.max(_correlate(near, heard, reach)))
+        near = lead.read(at, size + 2 * _FINE_AGREE_SEC, FINE_RATE)
+        return float(np.max(fit_at_each_place(near, heard, reach)))
 
     while high - low > size:
         for share in (0.5, 0.35, 0.65, 0.2, 0.8):
             middle = low + share * (high - low)
-            heard = camera.read(middle - size / 2.0, size, _FINE_RATE)
+            heard = camera.read(middle - size / 2.0, size, FINE_RATE)
             before, after = (fit(middle, heard, offset) for offset in offsets)
             if before > _PLACE_CLEAR * after:
                 low = middle
@@ -561,15 +561,15 @@ def _best_fits(
         near = lead.read(
             middles[0] - size / 2.0 + low - pad,
             middles[-1] - middles[0] + size + high - low + 2 * pad,
-            _FINE_RATE,
+            FINE_RATE,
         )
-        reach = round((high - low + 2 * pad) * _FINE_RATE)
+        reach = round((high - low + 2 * pad) * FINE_RATE)
         for k, middle in enumerate(middles):
-            begin = round((middle - middles[0]) * _FINE_RATE)
+            begin = round((middle - middles[0]) * FINE_RATE)
             piece = near[begin : begin + reach + heard[k].size]
             lag, clear = _lag(piece, heard[k], reach)
             if clear > best[k].clear:
-                best[k] = _Fit(clear, low - pad + lag / _FINE_RATE, _rms(piece))
+                best[k] = _Fit(clear, low - pad + lag / FINE_RATE, _rms(piece))
     return best
 
 
@@ -584,7 +584,7 @@ def _around_step(
     size = _PLACE_WINDOW_SEC
     low, high = sorted(offsets)
     middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
-    heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
+    heard = [camera.read(middle - size / 2.0, size, FINE_RATE) for middle in middles]
     sides = _best_fits(lead, middles, heard, [(low, low), (high, high)], check)
     sides_explain_all = all(
         _rms(sound) <= loud

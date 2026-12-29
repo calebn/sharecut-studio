@@ -211,6 +211,7 @@ for _mod, _syms in (
     ("video_sound_file", "add_video_sound prepare_new_track"),
     ("camera_use_changed", "check_changed_file use_changed_file"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
+    ("copy_sound", "compare_new_audio new_audio_distance"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
     (

@@ -127,8 +127,8 @@ class CommandSpec:
     ``None`` says Undo reverses the command or nothing is lost.
     ``render_lock`` marks a command whose handler rerenders stems: ``_submit`` and
     ``approve_held`` take the render lock before the project lock, which lock order requires.
-    ``prepare`` makes the files that the command needs before the project is held, where that takes
-    long; what fails there is left to the handler to refuse.
+    ``prepare`` makes the files that the command needs, or reads what it has to know of them, before
+    the project is held, where that takes long; what fails there is left to the handler to refuse.
     ``background`` names the job runner Studio starts when the host approves a held command.
     ``guest_capability`` is the capability a comments-family command needs from a share.
     ``card_only`` names payload fields that only fill the held card, so asking again when they

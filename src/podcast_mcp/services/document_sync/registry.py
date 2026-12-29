@@ -111,6 +111,7 @@ from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND
 from podcast_mcp.services.document_sync.registry_deliver import DELIVER_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_held_tools import HELD_TOOL_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_media import MEDIA_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_proposals import PROPOSAL_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_room_tone import ROOM_TONE_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_settings import SETTINGS_COMMAND_SPECS
@@ -861,29 +862,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             cli=named(GENERIC_CLI),
             agent=HOLD,
         ),
-        "ImportMediaBatch": CommandSpec(
-            payload=p.ImportMediaBatchPayload,
-            handler=episode.import_media_batch,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named(GENERIC_MCP),
-            cli=named(GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "SetTrackMedia": CommandSpec(
-            payload=payloads_tracks.SetTrackMediaPayload,
-            handler=episode.set_track_media,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("track_set_media_tool"),
-            cli=gap(
-                "podcast doc submit attaches audio already in the workspace raw/ folder; importing a file "
-                "from elsewhere (the GUI upload) has no CLI, and podcast episode add-track adds a new track",
-                GENERIC_CLI,
-                partial=True,
-            ),
-            agent=HOLD,
-        ),
+        **MEDIA_COMMAND_SPECS,
         "SetTrackMeta": CommandSpec(
             payload=payloads_tracks.SetTrackMetaPayload,
             handler=episode.set_track_meta,

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from podcast_mcp.edits.camera_places import follow_copy, forget_recordings
+from podcast_mcp.edits.camera_places import follow_copy, followed_ids, forget_recordings
 from podcast_mcp.engines.camera_frame import camera_syncs
 from podcast_mcp.ingest.consolidate import (
     ConsolidateResult,
@@ -19,7 +19,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import camera_name
-from podcast_mcp.util.workspace_paths import resolve_within
+from podcast_mcp.services.media.copy_sound import compare_copy, known_distance
+from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
 
 def _unused_id(preferred: str, taken: set[str]) -> str:
@@ -30,11 +31,13 @@ def _unused_id(preferred: str, taken: set[str]) -> str:
     return candidate
 
 
-def earlier_outputs(sources: Sequence[SourceRecording]) -> set[str]:
+def earlier_outputs(project: EpisodeProject) -> set[str]:
     """The files an earlier consolidate extracted, which this run may rewrite.
 
-    One with a bucket copy is not among them, nor one that any other source also names.
+    One with a bucket copy is not among them, nor one that any other source also names, nor one
+    that a camera follows: the new file is compared with it.
     """
+    sources, followed = project.sources, followed_ids(project)
     made: set[str] = set()
     others: set[str] = set()
     for source in sources:
@@ -45,6 +48,7 @@ def earlier_outputs(sources: Sequence[SourceRecording]) -> set[str]:
             and source.label == path.name
             and path.parent == Path("raw")
             and not with_remote_copy([source])
+            and source.id not in followed
         )
         (made if extracted else others).add(source.path)
     return made - others
@@ -78,22 +82,32 @@ class CamerasBefore:
     def of(cls, project: EpisodeProject) -> CamerasBefore:
         return cls(tuple(project.sources), _synced_files(project))
 
+    def extracted_again(
+        self, project: EpisodeProject, made: Sequence[SourceRecording]
+    ) -> Iterator[tuple[SourceRecording, SourceRecording, Path, Path]]:
+        """Each recording that a camera follows with the one of *made* that comes in its place,
+        and their files."""
+        followed = followed_ids(project)
+        # The new ones come first.
+        by_file = {_file_of(source): source for source in reversed(made)}
+        for old in self.sources:
+            file = _file_of(old) if old.id in followed else None
+            new = by_file.get(file) if file is not None else None
+            if new is not None and _same_length(old, new):
+                was, now = (resolve_under_workspace(project, s.path) for s in (old, new))
+                yield old, new, was, now
+
     def follow(self, project: EpisodeProject, *, trimmed: bool) -> list[str]:
         """Let cameras follow a recording that was only extracted again, and forget where they were
         by any other. The line for those that have to be synced again.
 
         A *trimmed* one begins at another second."""
-        # The new ones come first.
-        made = {_file_of(source): source for source in reversed(project.sources)}
         again: set[str] = set()
-        for old in self.sources:
-            file = _file_of(old)
-            new = made.get(file) if file is not None and not trimmed else None
-            if new is None or not _same_length(old, new):
-                continue
-            again.add(new.id)
-            if new.id != old.id:
-                follow_copy(project, {old.id}, new.id)
+        for old, new, was, now in () if trimmed else self.extracted_again(project, project.sources):
+            later = known_distance(was, now)
+            if later is not None:
+                again.add(new.id)
+                follow_copy(project, {old.id}, new.id, later)
         there = {source.id for source in with_remote_copy(project.sources)} | again
         forget_recordings(project, {old.id for old in self.sources} - there)
         lost = self.synced - _synced_files(project)
@@ -106,6 +120,20 @@ class CamerasBefore:
             f"{', '.join(names)} {'is' if one else 'are'} not in sync any more. "
             f"Sync {'it' if one else 'them'} in Video, Cameras."
         ]
+
+
+def compare_extracted_again(
+    project: EpisodeProject,
+    result: ConsolidateResult,
+    ws_path: Path,
+    durations: Mapping[Path, float],
+) -> None:
+    """Compare what cameras follow with the files that come in its place, before the edit."""
+    if result.session_trimmed or not followed_ids(project):
+        return
+    made = consolidated_sources(result, ws_path, durations, kept_sources(project))
+    for _, _, was, now in CamerasBefore.of(project).extracted_again(project, made):
+        compare_copy(project, was, now)
 
 
 def _synced_files(project: EpisodeProject) -> frozenset[str]:

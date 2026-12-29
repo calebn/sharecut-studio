@@ -53,6 +53,8 @@ from podcast_mcp.services.document.media_import import (
 )
 from podcast_mcp.services.document.speaker_rename import follow_speaker_rename
 from podcast_mcp.services.media import (
+    compare_new_audio,
+    new_audio_distance,
     prepare_new_track,
     reserved_raw_paths,
     schedule_track_waveforms,
@@ -308,10 +310,12 @@ class EpisodeService:
                     raise unknown_track(track_id)
                 if copied:
                     refuse_reserved_name(p, store)
-                out_of_sync[:] = replace_track_audio(p, track, media)
+                later = new_audio_distance(p, track_id, audio)
+                out_of_sync[:] = replace_track_audio(p, track, media, later_sec=later)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
             try:
+                compare_new_audio(self.ws.project, track_id, audio)
                 if dispatch_system:
                     from podcast_mcp.services.document_sync import (
                         SystemHistorySpec,

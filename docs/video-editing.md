@@ -424,15 +424,23 @@ take on another track is no such move while the followed track plays another aud
 **When the recording is another file.** A place that the sound, a timecode or a person gave stays as long as
 the camera file and the recording it follows are the same (`edits/camera_places.py`):
 
-- A cleaned or converted copy of a track's audio ([daw-editing.md](daw-editing.md), same length, give or take a
-  second) counts the same seconds, so every camera beside the old file gets a row for the new one.
-- Any other file is another recording. Its cameras need a sync, and the line about the import names them, with
-  **Open Cameras**. For assistants `cameras_to_sync` does.
-- `ingest consolidate` keeps the camera files. A recording that it only extracted again, with the same length, keeps
-  its cameras. It names those that have to be synced again.
+- A cleaned, louder or converted copy of a track's audio, as long as the old one, give or take a second, is told by
+  its sound (`engines/copy_sound.py`). Stretches at its start, in its middle and at its end are looked for in the old
+  file. Where all are found at one distance, within 5 ms, every camera beside the old file gets a row for the new
+  one with that distance, so a copy whose front was trimmed keeps its cameras too.
+- Any other file is another recording: other sound, a pause taken out, a clock that runs faster, or only silence or
+  music that comes back, which tells no distance. Its cameras need a sync, and the line about the import names them,
+  with **Open Cameras**. For assistants `cameras_to_sync` does.
+- The comparison runs before the edit holds the project (`services/media/copy_sound.py`), and only where a camera
+  follows the old file. Two files of two hours take 3 to 5 seconds. After a cancel, after a minute on a slow disk or with a
+  file that can't be read, the audio is replaced all the same and its cameras need a sync.
+- `ingest consolidate` keeps the camera files. A recording that it extracted again, with the same length, keeps its
+  cameras if the sound says so, and the file that they followed isn't written over. It names those that have to be
+  synced again.
 - Going back to an older version keeps a place that was found since then, where that version has none or has the
   file where the room's clock put it. The preview says how many. A place by sound, timecode or hand that the
-  older version had comes back. Undo and Redo change nothing of what they bring back.
+  older version had comes back. Where nothing else changed since, there is nothing to go back to, and the refusal
+  says which cameras keep their newer place. Undo and Redo change nothing of what they bring back.
 
 A file's time runs from the start of the file, on the clock inside it
 (`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts

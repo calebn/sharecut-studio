@@ -70,6 +70,7 @@ if TYPE_CHECKING:
         stand_in_rows,
     )
     from podcast_mcp.services.media.camera_use_changed import check_changed_file, use_changed_file
+    from podcast_mcp.services.media.copy_sound import compare_new_audio, new_audio_distance
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
         export_aaf_session,
@@ -585,6 +586,7 @@ __all__ = [
     "cloud_only_paths",
     "coerce_enrollment",
     "collect_media",
+    "compare_new_audio",
     "connect_profile",
     "cors_blocked_message",
     "cors_rule",
@@ -645,6 +647,7 @@ __all__ = [
     "media_index",
     "media_type_for_path",
     "missing_recordings",
+    "new_audio_distance",
     "new_people_of",
     "one_side_in_workspace",
     "original_proxy_chunk_path",
