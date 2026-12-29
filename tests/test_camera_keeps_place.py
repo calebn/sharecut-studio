@@ -493,6 +493,9 @@ def test_the_automatic_cut_of_an_older_version_uses_the_kept_place(show: Path) -
     go_back(show, then)
     [shot] = ProjectWorkspace.open(show).project.timeline.program.shots
     assert (shot.cam, shot.start, shot.end) == ("wide", 0.0, pytest.approx(10.0, abs=0.1))
+    # The same cut made again is no change.
+    here = HistoryService(ProjectWorkspace.open(show)).preview(entry_id=then, snapshot_id=None)
+    assert (here.already_here, here.camera_places_kept) == (True, 1)
 
 
 @pytest.mark.parametrize("seed", range(6))
