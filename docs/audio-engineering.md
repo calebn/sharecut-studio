@@ -724,7 +724,7 @@ native sample grid. The runner never downloads models. It refuses silent or
 full-scale material, failed measurements, changed empty-chain samples, unequal
 rendered sample rates/frame counts or invalid inputs, rather than trimming,
 resampling or shifting audio to fit the test. The test does not exercise a
-multitrack bleed gate, gate-hole fill, mastering or transcript-guided edits.
+multitrack de-bleed, gate-hole fill, mastering or transcript-guided edits.
 
 `key.json` (owner only) records the input hashes, exact format, FFmpeg version,
 resolved effects, saved `gain_db`, measured LUFS, and whether the balance
