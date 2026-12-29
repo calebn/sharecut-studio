@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.export.render_record import write_export_render
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, load_project
+from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, EpisodeProject, load_project
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document.episode import EpisodeService
@@ -603,18 +604,19 @@ def test_chip_follows_the_landing_rule(tmp_path):
     _edit_project(project, pending)
     assert _chip(project) == ("review", {"text": "Review 2", "state": "needs-you"})
 
-    (project.parent / "artifacts").mkdir(exist_ok=True)
-    (project.parent / "artifacts" / "mastered.wav").write_bytes(b"x")
-
-    def delivered(data):
+    def decided(data):
         data["editorial"]["edit_decisions"] = []
-        data["render"]["artifacts"]["mastered"] = "artifacts/mastered.wav"
 
-    _edit_project(project, delivered)
-    stage, chip = _chip(project)
-    assert stage == "deliver"
-    assert chip["state"] == "done"
-    assert chip["text"].startswith("Delivered ")
+    _edit_project(project, decided)
+    # The hand-written track above has no label, so the episode itself is not opened.
+    exported = EpisodeProject.create("rule", str(project.parent))
+    write_export_render(
+        exported, exported.history.edit_head_id(), [], finished_at="2026-10-24T18:00:00Z"
+    )
+    assert _chip(project) == ("deliver", {"text": "Delivered 24 Oct", "state": "done"})
+    record = exported.artifacts_dir() / "export_render.json"
+    record.write_text(record.read_text().replace("2026-10-24T18:00:00Z", "some day"))
+    assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
 
 
 def test_running_job_and_failed_run_land_on_prepare(tmp_path):
@@ -871,28 +873,6 @@ def test_cache_forgets_projects_that_left_the_list(tmp_path):
     recent.forget_recent(project)
     recent.recent_project_cards()
     assert str(project.resolve()) not in recent._SUMMARIES
-
-
-def test_mastered_path_outside_the_folder_is_not_followed(tmp_path):
-    project = _make(tmp_path, "escape")
-    outside = tmp_path / "outside.wav"
-    outside.write_bytes(b"x")
-    os.utime(outside, (1_000_000_000, 1_000_000_000))
-    os.utime(project, (1_700_000_000, 1_700_000_000))
-    stamp = recent._delivered_on("../outside.wav", project)
-    assert stamp is not None
-    assert stamp.timestamp() == 1_700_000_000
-
-
-def test_a_missing_master_does_not_read_delivered(tmp_path):
-    project = _make(tmp_path, "gone-master")
-    _edit_project(project, _with_track)
-
-    def point(data):
-        data["render"]["artifacts"]["mastered"] = "artifacts/gone.wav"
-
-    _edit_project(project, point)
-    assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
 
 
 def test_a_transient_read_failure_is_not_cached(tmp_path, monkeypatch):

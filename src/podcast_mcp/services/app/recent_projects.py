@@ -43,7 +43,9 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp import settings
-from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS
+from podcast_mcp.export.render_record import read_export_render_in
+from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, workspace_artifacts_dir
+from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.io import (
     EPISODE_PROJECT_FILENAME,
     RETIRED_PROJECT_FILENAME,
@@ -103,7 +105,7 @@ class _Summary:
     tracks: int
     failed: bool
     pending: int
-    mastered: str | None
+    history: ProjectHistory
     peak_plan: recent_peaks.PeakPlan | None = None
 
 
@@ -230,7 +232,7 @@ def _stage_chip(
     A card carries this stage into the open, so it wins over ``landingStage`` in
     ``gui/web/src/state/stageRoutes.ts`` (which opens a project from anywhere else and also
     honors the last stage the person used). A running job or a failed run lands on Prepare,
-    nothing to edit is Prepare, undecided suggestions are Review, a master on disk is Deliver,
+    nothing to edit is Prepare, undecided suggestions are Review, a current export is Deliver,
     otherwise Edit. Deliver and failed are deliberate: the chip names where the work stands.
     """
     if running:
@@ -267,24 +269,16 @@ def _count_media_tracks(tracks: object) -> int:
     return sum(1 for t in tracks if isinstance(t, dict) and t.get("media"))
 
 
-def _delivered_on(mastered: str | None, project_file: Path) -> datetime | None:
-    if not mastered:
+def _delivered_on(history: ProjectHistory, project_file: Path) -> datetime | None:
+    """When the last export finished, while the episode still is what it exported."""
+    artifacts = workspace_artifacts_dir(project_file.parent)
+    record = read_export_render_in(artifacts)
+    if record is None or not history.same_export(record["edit_head_id"]):
         return None
-    parent = project_file.parent
     try:
-        target = (parent / mastered).resolve()
-        if target.is_relative_to(parent.resolve()):
-            if not target.is_file():
-                return None
-            stamp = target.stat().st_mtime
-        else:
-            stamp = project_file.stat().st_mtime
-    except (OSError, ValueError):
-        try:
-            stamp = project_file.stat().st_mtime
-        except OSError:
-            return None
-    return datetime.fromtimestamp(stamp).astimezone()
+        return datetime.fromisoformat(record["finished_at"]).astimezone()
+    except (KeyError, ValueError):
+        return None
 
 
 def _job_progress(jobs: Any, project_file: Path) -> tuple[bool, int | None]:
@@ -313,8 +307,6 @@ def _summarize(project_file: Path) -> _Summary:
     last_run = runs[-1] if isinstance(runs, list) and runs else None
     steps = last_run.get("steps") if isinstance(last_run, dict) else None
     last = steps[-1] if isinstance(steps, list) and steps else None
-    artifacts = render.get("artifacts")
-    mastered = artifacts.get("mastered") if isinstance(artifacts, dict) else None
     duration = timeline.get("duration_sec")
     name = meta.get("name") if isinstance(meta, dict) else None
     return _Summary(
@@ -323,7 +315,7 @@ def _summarize(project_file: Path) -> _Summary:
         tracks=_count_media_tracks(timeline.get("tracks")),
         failed=isinstance(last, dict) and last.get("status") in ("error", "failed"),
         pending=_count_pending((data.get("editorial") or {}).get("edit_decisions")),
-        mastered=str(mastered) if mastered else None,
+        history=ProjectHistory.model_validate(data.get("history") or {}),
     )
 
 
@@ -457,7 +449,7 @@ def _card(
                 percent=percent,
                 failed=summary.failed,
                 pending=summary.pending,
-                delivered_on=_delivered_on(summary.mastered, project_file),
+                delivered_on=_delivered_on(summary.history, project_file),
             )
     except Exception:  # one card must never fail the list
         log.exception("Cannot build the recent card for %s", entry.path)
