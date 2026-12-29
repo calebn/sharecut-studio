@@ -9,10 +9,9 @@ from itertools import pairwise
 from podcast_mcp.engines.session_timeline import (
     ZERO_LENGTH_WORD_PAD_SEC,
     SessionTimeline,
-    hard_mutes_on_timeline,
     source_span_on_timeline,
 )
-from podcast_mcp.engines.split_lanes import split_for_track
+from podcast_mcp.engines.split_lanes import silent_spans, split_for_track
 from podcast_mcp.engines.utterance_runs import (
     UTTERANCE_GAP_SEC,
     TranscriptWordRun,
@@ -69,16 +68,13 @@ def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
     track. A run ends where they leave a pause that would end one.
     """
     timeline = SessionTimeline(project, frozen=True)
-    silences: dict[str, _Silence] = {}
+    silences = MixSilences(timeline)
     out: list[HeardRun] = []
     for run, words in placed_word_runs(timeline):
-        if run.track_id not in silences:
-            silences[run.track_id] = _Silence(timeline, run.track_id)
-        silence = silences[run.track_id]
         left: list[HeardWord] = []
         dropped = False
         for word in words:
-            if word.word.ignored or silence.covers(word):
+            if silences.covers(run.track_id, word):
                 dropped = True
                 continue
             if dropped and left and word.start - left[-1].end > UTTERANCE_GAP_SEC:
@@ -89,6 +85,30 @@ def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
         if left:
             out.append((run, left))
     return out
+
+
+def some_words_are_silent(project: EpisodeProject) -> bool:
+    """Whether the mix may leave out a word that is on the timeline."""
+    return (
+        any(word.ignored for transcript in project.transcripts for word in transcript.words)
+        or any(track.muted for track in project.tracks)
+        or any(clip.mute_regions for clip in project.clips)
+    )
+
+
+class MixSilences:
+    """Which words the mix leaves silent, with each track looked at once."""
+
+    def __init__(self, timeline: SessionTimeline) -> None:
+        self._timeline = timeline
+        self._tracks: dict[str, _Silence] = {}
+
+    def covers(self, track_id: str, word: HeardWord) -> bool:
+        if word.word.ignored:
+            return True
+        if track_id not in self._tracks:
+            self._tracks[track_id] = _Silence(self._timeline, track_id)
+        return self._tracks[track_id].covers(word)
 
 
 class _Silence:
@@ -120,7 +140,15 @@ def _muted_and_audible(
     audible: list[tuple[float, float]] = []
     for clip in timeline.lane_clips(track_id):
         played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
-        mutes = played if clip.track_id in muted_tracks else hard_mutes_on_timeline(clip)
+        mutes = (
+            played
+            if clip.track_id in muted_tracks
+            else [
+                span
+                for start, end in silent_spans(clip)
+                for span in source_span_on_timeline(clip, start, end)
+            ]
+        )
         # A mute can reach past the clip, into what the next one plays.
         muted.extend(intersect_intervals(played, mutes))
         audible.extend(subtract_intervals(played, mutes))

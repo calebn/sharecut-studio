@@ -188,7 +188,7 @@ _GUEST_MESSAGES = {
     "take_discarded": "The host discarded this take, so it is no longer being saved.",
     "track_not_found": "That track is unavailable. Reload the page to see the latest version.",
     "transcript_changed": "The transcript changed since you reviewed it. Review the updated transcript before trying again.",
-    "transcript_empty": "Every word is cut, so there is nothing to export.",
+    "transcript_empty": "Every word is cut or muted, so there is nothing to export.",
     "transcript_source_ambiguous": "This transcript can't be searched right now. Ask the host to regenerate it.",
     "transcript_timing_changed": "This word changed. Select it again before adjusting its timing.",
     "video_attempts_exceeded": "This video part could not be saved after several tries. Keep your copy and tell the host.",

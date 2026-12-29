@@ -78,7 +78,8 @@ export type TranscriptOptions = {
 export const TRANSCRIPT_WRITING_REASON = "Writing the transcript now.";
 export const TRANSCRIPT_EXPORT_RUNNING_REASON =
   "An export is running. It writes the transcript too.";
-export const TRANSCRIPT_ALL_CUT = "Every word is cut. Nothing to export.";
+export const TRANSCRIPT_ALL_CUT =
+  "Every word is cut or muted. Nothing to export.";
 
 /** `m:ss`, or `h:mm:ss` from one hour, cut to the whole second like the files. */
 export function transcriptClock(sec: number): string {

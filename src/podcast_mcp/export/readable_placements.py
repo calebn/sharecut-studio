@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from itertools import pairwise
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Clip
@@ -45,3 +46,15 @@ class ReadablePlacements:
         clips = tuple(clip for clip in lane if clip.source_id in source_ids)
         extents = HalfOpenIntervalIndex.build((c.source_start, c.source_end) for c in clips)
         return clips, extents, not lane and None in source_ids
+
+
+def inserted_gap_starts(clip: Clip | None) -> list[float]:
+    """Where *clip* goes on after a pause that was put in it."""
+    if clip is None:
+        return []
+    pieces = clip.virtual_pieces()
+    return [
+        start
+        for (a, b, previous_start), (_, _, start) in pairwise(pieces)
+        if start > previous_start + b - a + (b - a) * (clip.time_scale - 1.0) + 1e-6
+    ]

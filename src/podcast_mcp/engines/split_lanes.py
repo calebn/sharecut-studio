@@ -118,7 +118,7 @@ def nominal_mute_span(region: ClipMuteRegion) -> Span:
     return (start, end)
 
 
-def _silences(clip: Clip) -> list[Span]:
+def silent_spans(clip: Clip) -> list[Span]:
     """Where ``clip`` is silent, as the render joins its mutes: touching ones have no fade between."""
     joined: list[ClipMuteRegion] = []
     hard = [region for region in clip.mute_regions if region.gain_db is None]
@@ -135,7 +135,7 @@ def _silences(clip: Clip) -> list[Span]:
 def _muted_everywhere(project: EpisodeProject, track_id: str) -> list[Span]:
     """Where ``track_id`` never plays its recording: muted on every one of its clips there."""
     clips = [c for c in project.clips if c.track_id == track_id and c.source_id is None]
-    mutes = [_silences(clip) for clip in clips]
+    mutes = [silent_spans(clip) for clip in clips]
     heard = [
         span
         for clip, spans in zip(clips, mutes, strict=True)
@@ -248,7 +248,7 @@ def _clip_speaker(project: EpisodeProject, split: SpeakerSplit) -> Callable[[Cli
         alone: dict[str, float] = {}
         together: dict[str, float] = {}
         whole = [(clip.source_start, clip.source_end)]
-        for lo, hi in subtract_intervals(whole, _silences(clip)):
+        for lo, hi in subtract_intervals(whole, silent_spans(clip)):
             first = max(0, bisect_right(starts, lo) - 1)
             for start, end, lane, several in turns[first : bisect_right(starts, hi)]:
                 heard = min(end, hi) - max(start, lo)
@@ -257,7 +257,7 @@ def _clip_speaker(project: EpisodeProject, split: SpeakerSplit) -> Callable[[Cli
                     talks[lane] = talks.get(lane, 0.0) + heard
         if alone or not together:
             return max(alone, key=alone.__getitem__, default=None)
-        heard_spans = subtract_intervals(whole, _silences(clip))
+        heard_spans = subtract_intervals(whole, silent_spans(clip))
 
         def unlike(lane: str) -> tuple[float, float]:
             theirs = intersect_intervals(owned[lane], whole)

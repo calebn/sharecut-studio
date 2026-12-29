@@ -36,6 +36,7 @@ from podcast_mcp.engines.speaker_split import (
 )
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
+from podcast_mcp.export.transcript import timeline_utterances
 from podcast_mcp.mcp.tools.speaker import speaker_move_lane_span_tool, speaker_split_tool
 from podcast_mcp.models import (
     AutomationEnvelope,
@@ -1402,3 +1403,22 @@ def test_enrollment_windows_count_in_the_split_progress_total() -> None:
     enrolled_windows = len(_span_centers(0.5, 3.0, audio.size / RATE, WINDOW_SEC))
     assert enrolled_windows > 1
     assert first_total({0: [(0.5, 3.0)]}) - first_total(None) == enrolled_windows
+
+
+@pytest.mark.parametrize("middle", [3.985, 3.995, 4.005, 4.015])
+def test_a_word_said_at_the_hand_over_stays_in_the_transcript_files(tmp_path, middle):
+    """Each lane is silent for a part of it, and the two together play all of it."""
+    audio = 0.1 * np.random.default_rng(0).standard_normal(10 * RATE).astype(np.float32)
+    words = [
+        TranscriptWord(text="before", start=3.2, end=3.6),
+        TranscriptWord(text="between", start=middle - 0.15, end=middle + 0.15),
+        TranscriptWord(text="after", start=4.4, end=4.8),
+    ]
+    ws = _room_workspace(tmp_path, audio, words)
+    turns = (SpeakerTurn(0, 4, (0,), 0.9), SpeakerTurn(4, 10, (1,), 0.9))
+    found = SpeakerAttribution(
+        speaker_count=2, duration=10.0, turns=turns, backend="t", method="cluster"
+    )
+    _split_track(ws.project, "room", found, names=["Ana", "Ben"])
+    said = " ".join(turn.text for turn in timeline_utterances(ws.project, {}))
+    assert said == "before between after"

@@ -279,7 +279,7 @@ describe("TranscriptSection", () => {
       />,
     );
     expect(
-      screen.getAllByText("Every word is cut. Nothing to export."),
+      screen.getAllByText("Every word is cut or muted. Nothing to export."),
     ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
   });
