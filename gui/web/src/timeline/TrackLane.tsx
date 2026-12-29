@@ -110,7 +110,7 @@ interface TrackLaneProps {
   previewStartById?: Readonly<Record<string, number>>;
   hideClipIds?: ReadonlySet<string>;
   moveGhosts?: readonly MoveGhost[];
-  onClipMovePreview?: (clipId: string, info: ClipMovePointerInfo) => void;
+  onClipMovePreview?: (clipId: string, info: ClipMovePointerInfo) => boolean;
   onClipMoveCommit?: (clipId: string, info: ClipMovePointerInfo) => void;
   onClipMoveCancel?: (clipId: string) => void;
   onClipBodyStart?: (clipId: string) => boolean;

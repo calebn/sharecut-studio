@@ -37,6 +37,7 @@ import { ClipBlockView, type ClipHitHandlers } from "./ClipBlockView";
 import { clipBlockGeometry } from "./clipBlockGeometry";
 import { useHitRouter } from "./hitRouterContext";
 import { HIT_KINDS } from "./inputContract";
+import { laneTravel } from "./lanePointer";
 import { PieceWaveforms } from "./PieceWaveforms";
 import { snapActive } from "./snapOverlay";
 import { useHoldTimelineMetrics } from "./timelineMetrics";
@@ -87,7 +88,8 @@ export interface ClipBlockProps {
   /** Ghost on a dest lane — paint only, no hit/handles. */
   interactive?: boolean;
   tabStop?: boolean;
-  onMovePreview?: (clipId: string, info: ClipMovePointerInfo) => void;
+  /** True when the show's start holds the clips back. */
+  onMovePreview?: (clipId: string, info: ClipMovePointerInfo) => boolean;
   onMoveCommit?: (clipId: string, info: ClipMovePointerInfo) => void;
   onMoveCancel?: (clipId: string) => void;
   onBodyStart?: (clipId: string) => boolean;
@@ -103,6 +105,8 @@ type BodyDrag = {
   rangeCandidate: boolean;
   pointerId: number;
   originX: number;
+  /** Seconds the pointer moved over the lanes since the press. */
+  travel: ReturnType<typeof laneTravel>;
   originY: number;
   started: boolean;
   mods: ClipSelectMods;
@@ -150,6 +154,10 @@ export function ClipBlockLive({
     if (moving) releaseTrimCoach();
   }, [moving, releaseTrimCoach]);
   const bodyRef = useRef<BodyDrag | null>(null);
+  const zoomNow = useRef({ zoomPxPerSec });
+  useLayoutEffect(() => {
+    zoomNow.current = { zoomPxPerSec };
+  }, [zoomPxPerSec]);
   const bodyMovedRef = useRef(false);
   const pointerHandledRef = useRef(false);
   const router = useHitRouter();
@@ -367,6 +375,7 @@ export function ClipBlockLive({
       rangeCandidate,
       pointerId: e.pointerId,
       originX: e.clientX,
+      travel: laneTravel(target, e.clientX, zoomNow),
       originY: e.clientY,
       started: false,
       mods,
@@ -397,15 +406,15 @@ export function ClipBlockLive({
       onRangeGesture?.("move", e, d);
       return;
     }
-    const deltaSec = (e.clientX - d.originX) / zoomPxPerSec;
-    markBodyLimit(clip.timeline_start + deltaSec < 0);
-    onMovePreview?.(clip.id, {
+    const deltaSec = d.travel(e.clientX);
+    const held = onMovePreview?.(clip.id, {
       deltaSec,
       clientX: e.clientX,
       clientY: e.clientY,
       extraTicks: extraTicks(),
       altKey: e.altKey,
     });
+    markBodyLimit(held ?? clip.timeline_start + deltaSec < 0);
   };
 
   const endBodyDrag = (e: ReactPointerEvent, cancelled: boolean) => {
@@ -444,7 +453,7 @@ export function ClipBlockLive({
       return;
     }
     onMoveCommit?.(clip.id, {
-      deltaSec: (e.clientX - d.originX) / zoomPxPerSec,
+      deltaSec: d.travel(e.clientX),
       clientX: e.clientX,
       clientY: e.clientY,
       extraTicks: extraTicks(),

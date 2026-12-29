@@ -21,9 +21,10 @@ placement preview; the arrow keys and a typed value step or set it. Releasing,
 Enter or a key press saves through `edit.moveClips` and the existing `MoveClips`
 History operation, and Escape drops the preview. A track toggle moves the clip to
 that track at the same time. There is no Apply or Cancel, and an unchanged value
-sends no command. Selected clips move together through `computeClipMoves`,
-including its independent zero-time and outer-lane clamps. Exact input bypasses
-drag magnets.
+sends no command. Selected clips move together through `computeClipMoves`:
+they stay as far apart as they are, so the group stops where its first clip reaches
+the show's start, and a track that leaves one of them without a lane is refused with
+the reason. Exact input bypasses drag magnets.
 
 The local owner has idle, preview, and committing phases. Its token captures the
 project path, epoch, edit basis, selection, anchor, and track order. The timeline

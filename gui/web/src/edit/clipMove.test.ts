@@ -154,6 +154,39 @@ describe("computeClipMoves", () => {
   });
 });
 
+describe("a dragged group", () => {
+  const move = (
+    clips: ClipRow[],
+    anchorId: string,
+    destTrackId: string,
+    deltaSec: number,
+  ) =>
+    computeClipMoves({
+      clips,
+      trackIds: ["host", "guest"],
+      movingIds: clips.map((c) => c.id),
+      anchorId,
+      destTrackId,
+      deltaSec,
+    }).map((m) => [m.track_id, m.timeline_start]);
+
+  it("stops when its first clip reaches the start of the show", () => {
+    const clips = [clip("a", "host", 2), clip("b", "host", 10)];
+    expect(move(clips, "b", "host", -7)).toEqual([
+      ["host", 0],
+      ["host", 8],
+    ]);
+  });
+
+  it("stops at the last lane, so two people stay on two lanes", () => {
+    const clips = [clip("a", "host", 2), clip("b", "guest", 2)];
+    expect(move(clips, "a", "guest", 1)).toEqual([
+      ["host", 3],
+      ["guest", 3],
+    ]);
+  });
+});
+
 describe("snapMoveDeltaSec", () => {
   it("snaps clip start to a nearby tick", () => {
     const delta = snapMoveDeltaSec({
