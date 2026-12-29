@@ -121,6 +121,7 @@ PROVEN_ELSEWHERE: dict[str, str] = {
     "SelectSessionTake": "tests/test_session_suggestion_commands.py::test_select_take_shows_in_the_payload_and_undoes",
     "SetCameraFollows": "tests/test_video_program_commands.py::test_after_a_speaker_split_a_camera_can_follow_the_new_lane",
     "SetCameraFraming": "tests/test_video_picture_commands.py::test_each_edit_is_one_labelled_undo_step_and_repeating_it_is_none",
+    "SetCameraLabel": "tests/test_video_program_commands.py::test_a_camera_gets_another_name_in_one_undo_step",
     "SetCameraWide": "tests/test_video_program_commands.py::test_a_wide_camera_breaks_up_long_shots_and_is_nobodys_own_angle",
     "SetCaptions": "tests/test_video_picture_commands.py::test_each_edit_is_one_labelled_undo_step_and_repeating_it_is_none",
     "SetDirectorParams": "tests/test_video_program_commands.py::test_a_wide_camera_breaks_up_long_shots_and_is_nobodys_own_angle",
