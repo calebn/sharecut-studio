@@ -93,12 +93,38 @@ function takeAvailabilityFlipPatch(
   return sameProjectRatePatch(s, projectPath, was);
 }
 
-function anchoredPlayheadPatch(
-  state: Pick<DawStore, "isPlaying" | "sourcePreview" | "playheadSeekRevision">,
+const PASSAGE_END_SEC = 0.002;
+
+/**
+ * Keeps a listener at the same words when an edit moves them: the play position, where the
+ * passage being played ends, and where Stop goes back to.
+ */
+function followPlayback(
+  state: Pick<
+    DawStore,
+    | "project"
+    | "isPlaying"
+    | "sourcePreview"
+    | "playheadSec"
+    | "playheadSeekRevision"
+    | "playUntilSec"
+    | "playStartSec"
+  >,
   nextProject: ProjectView | null,
-  anchored: number | null,
 ): { patch: Partial<DawStore>; truncatedToEnd: boolean } {
-  if (anchored === null) return { patch: {}, truncatedToEnd: false };
+  const follow = (sec: number) =>
+    anchoredPlayheadAfterProject(state.project, nextProject, sec) ?? sec;
+  const playheadSec = follow(state.playheadSec);
+  const patch: Partial<DawStore> = {};
+  if (state.playUntilSec !== null) {
+    // Followed from just inside the passage: at a join the end itself is the next clip's.
+    const end = follow(state.playUntilSec - PASSAGE_END_SEC) + PASSAGE_END_SEC;
+    patch.playUntilSec = Math.max(playheadSec, end);
+  }
+  if (state.playStartSec !== null)
+    patch.playStartSec = follow(state.playStartSec);
+  if (playheadSec === state.playheadSec)
+    return { patch, truncatedToEnd: false };
   const rawDuration = nextProject?.timeline_duration_sec;
   const nextDuration =
     typeof rawDuration === "number" && Number.isFinite(rawDuration)
@@ -106,18 +132,16 @@ function anchoredPlayheadPatch(
       : null;
   const truncatedToEnd =
     nextDuration !== null &&
-    anchored >= nextDuration - TIME_EPS_SEC &&
+    playheadSec >= nextDuration - TIME_EPS_SEC &&
     state.isPlaying &&
     !state.sourcePreview;
-  return {
-    patch: {
-      playheadSec: anchored,
-      playheadSeekRevision: state.playheadSeekRevision + 1,
-      ...(truncatedToEnd ? { isPlaying: false } : {}),
-    },
-    truncatedToEnd,
-  };
+  patch.playheadSec = playheadSec;
+  patch.playheadSeekRevision = state.playheadSeekRevision + 1;
+  if (truncatedToEnd) patch.isPlaying = false;
+  return { patch, truncatedToEnd };
 }
+
+const HELD = { patch: {}, truncatedToEnd: false };
 
 export const createProjectSlice: StateCreator<
   DawStore,
@@ -160,23 +184,18 @@ export const createProjectSlice: StateCreator<
         }
         if (state.project === project) return state;
         const afterCut = afterCutAfterProject(state, project);
-        const anchored =
+        const followed =
           (isShareProjectKey(state.projectPath) || state.guestMode !== null) &&
           !state.frozenReview &&
           !state.sourcePreview &&
           afterCut === null
-            ? anchoredPlayheadAfterProject(
-                state.project,
-                project,
-                state.playheadSec,
-              )
-            : null;
-        const anchoredResult = anchoredPlayheadPatch(state, project, anchored);
-        truncatedToEnd = anchoredResult.truncatedToEnd;
+            ? followPlayback(state, project)
+            : HELD;
+        truncatedToEnd = followed.truncatedToEnd;
         return {
           project,
           afterCut,
-          ...anchoredResult.patch,
+          ...followed.patch,
           ...chapterFollowPatch(state, project),
           ...clipFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
@@ -240,22 +259,15 @@ export const createProjectSlice: StateCreator<
       }
       const flipPatch = takeAvailabilityFlipPatch(prev, projectPath);
       const frozenReview = isFrozenReviewKey(projectPath);
-      const anchored =
+      const followed =
         samePath &&
         initialProject !== null &&
         (isShareProjectKey(projectPath) || guestMode !== null) &&
         !frozenReview &&
         !prev.sourcePreview &&
         afterCutAfterProject(prev, initialProject) === null
-          ? anchoredPlayheadAfterProject(
-              prev.project,
-              initialProject,
-              prev.playheadSec,
-            )
-          : null;
-      const anchoredResult = samePath
-        ? anchoredPlayheadPatch(prev, initialProject, anchored)
-        : { patch: {}, truncatedToEnd: false };
+          ? followPlayback(prev, initialProject)
+          : HELD;
       set({
         projectPath,
         projectEpoch: samePath ? prev.projectEpoch : prev.projectEpoch + 1,
@@ -273,7 +285,7 @@ export const createProjectSlice: StateCreator<
         ...(samePath
           ? {
               ...flipPatch,
-              ...anchoredResult.patch,
+              ...followed.patch,
               ...chapterFollowPatch(prev, initialProject),
               ...clipFollowPatch(
                 { ...prev, project: prev.historyPreviewLive ?? prev.project },
@@ -308,7 +320,7 @@ export const createProjectSlice: StateCreator<
             }),
         ...zoomReclampPatch(prev, sessionSecOf({ project: initialProject })),
       });
-      if (anchoredResult.truncatedToEnd) {
+      if (followed.truncatedToEnd) {
         get().announceStatus(toastCopy("playback.pausedEpisodeChanged"));
       }
     },
