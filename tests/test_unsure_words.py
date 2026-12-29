@@ -86,12 +86,13 @@ def test_a_line_outside_zero_to_one_is_refused(bad):
         unsure_word_confidence({"analysis": {"unsure_word_confidence": bad}})
 
 
-def test_a_word_is_unsure_below_the_line_unless_suppressed_or_unscored():
+def test_a_word_is_unsure_below_the_line_unless_nobody_hears_it_or_it_is_unscored():
     word = TranscriptWord(text="a", start=0, end=1, confidence=0.69)
     assert is_unsure_word(word, 0.7)
     assert not is_unsure_word(word.model_copy(update={"confidence": 0.7}), 0.7)
     assert not is_unsure_word(word.model_copy(update={"confidence": None}), 0.7)
     assert not is_unsure_word(word.model_copy(update={"suppressed": True}), 0.7)
+    assert not is_unsure_word(word.model_copy(update={"ignored": True}), 0.7)
     assert not is_unsure_word(word.model_copy(update={"confidence": 1.0}), 0.7)
 
 

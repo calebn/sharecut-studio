@@ -30,6 +30,7 @@ describe("isLowConfidenceWord", () => {
 
   it("never counts a suppressed word", () => {
     expect(isLowConfidenceWord({ unsure: true, suppressed: true })).toBe(false);
+    expect(isLowConfidenceWord({ unsure: true, ignored: true })).toBe(false);
     expect(isLowConfidenceWord({ unsure: true, suppressed: false })).toBe(true);
   });
 });

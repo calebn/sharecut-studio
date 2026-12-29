@@ -8,13 +8,13 @@ import {
 } from "../utils/transcript";
 
 /**
- * The server's flag (`analysis.unsure_word_confidence`, suppressed words excluded) drives the low-confidence underline, WORD inspector note, walkthrough stops and Review.
- * A suppressed word is never unsure here, even inside an utterance that also has unsure words, so no surface counts one the server status leaves out.
+ * The server's flag (`analysis.unsure_word_confidence`, suppressed and muted words excluded) drives the low-confidence underline, WORD inspector note, walkthrough stops and Review.
+ * A suppressed or muted word is never unsure here, even inside an utterance that also has unsure words, so no surface counts one the server status leaves out.
  */
 export function isLowConfidenceWord(
-  w: Pick<TranscriptWordView, "unsure" | "suppressed">,
+  w: Pick<TranscriptWordView, "unsure" | "suppressed" | "ignored">,
 ): boolean {
-  return w.unsure === true && w.suppressed !== true;
+  return w.unsure === true && w.suppressed !== true && w.ignored !== true;
 }
 
 /**
