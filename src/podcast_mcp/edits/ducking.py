@@ -15,6 +15,7 @@ from podcast_mcp.engines.ducking import (
     DuckingParams,
     DuckingPlan,
     EnvPoint,
+    a_voice_is_muted,
     dialogue_activity,
     dialogue_sources,
     lane_transcripts,
@@ -182,7 +183,9 @@ def plan_ducking(
     warnings: list[str] = []
     targets = select_targets(project, payload.get("track_ids"), warnings, store)
     sources = dialogue_sources(project, payload.get("dialogue_track_ids"))
-    if not any(
+    depth = payload.get("depth_db")
+    removes = depth is not None and float(depth) >= 0.0
+    if not removes and not any(
         transcript.words
         for track_id in sources
         for _, transcript in lane_transcripts(project, track_id)
@@ -192,7 +195,6 @@ def plan_ducking(
             "Transcribe the dialogue tracks first.",
             code="ducking_no_dialogue_activity",
         )
-    depth = payload.get("depth_db")
     params = DuckingParams(
         depth_db=float(defaults["mix"]["music_under_vo_db"] if depth is None else depth),
         attack_sec=float(payload.get("attack_sec", DEFAULT_ATTACK_SEC)),
@@ -204,6 +206,7 @@ def plan_ducking(
     params.check()
     spans = dialogue_activity(project, sources)
     duration = timeline_duration_sec(project)
+    keep_lost = a_voice_is_muted(project)
     tracks: list[DuckingTrackPlan] = []
     for track_id in targets:
         envelope = project.volume_envelope_for(track_id)
@@ -212,6 +215,8 @@ def plan_ducking(
             if envelope is not None
             else []
         )
-        plan = plan_envelope(spans, current, params, duration, ENVELOPE_POINTS_MAX)
+        plan = plan_envelope(
+            spans, current, params, duration, ENVELOPE_POINTS_MAX, keep_lost=keep_lost
+        )
         tracks.append(DuckingTrackPlan(track_id, plan, current))
     return DuckingPlans(params.depth_db, sources, tracks, warnings)

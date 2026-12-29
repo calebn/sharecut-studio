@@ -274,6 +274,30 @@ def _ceiling_polyline(
     return lifted, [t for t, _ in lifted], open_segment
 
 
+_NEAR_A_DIP_SEC = 3.0
+"""How far outside a dip a point that you dragged off it still shapes that dip."""
+
+
+def a_voice_is_muted(project: EpisodeProject) -> bool:
+    return any(track.muted and track.role is TrackRole.DIALOGUE for track in project.tracks)
+
+
+def _without_lost_dips(base: list[EnvPoint], poly: Polyline) -> list[EnvPoint]:
+    """*base* without the dragged dip points whose dip is gone: alone, one holds the bed down."""
+    lowered = [(a, b) for (a, low), (b, high) in itertools.pairwise(poly) if min(low, high) < 1.0]
+    return [
+        point
+        for point in base
+        if not point.id.startswith(USER_PREFIX)
+        or any(a - _NEAR_A_DIP_SEC <= point.time <= b + _NEAR_A_DIP_SEC for a, b in lowered)
+    ]
+
+
+def without_lone_dips(points: Iterable[AutomationPoint | EnvPoint]) -> list[EnvPoint]:
+    """*points* of an envelope that has no dips now, without the ones that were dragged on one."""
+    return _without_lost_dips(restore_base(points)[0], [])
+
+
 def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[EnvPoint]:
     anchors = [p for p in base if not p.id.startswith(USER_PREFIX)]
     local = {p.time for p in base if p.id.startswith(USER_PREFIX)}
@@ -356,10 +380,13 @@ def _plan_once(
     replaced: int,
     params: DuckingParams,
     duration: float,
+    keep_lost: bool = False,
 ) -> DuckingPlan:
     regions = speech_regions(spans, params, duration)
     poly = duck_polyline(regions, params, duration)
-    points = _compose(base, poly, duration) if poly else list(base)
+    if not keep_lost:
+        base = _without_lost_dips(base, poly)
+    points = _compose(base, poly, duration) if poly else base
     generated = sum(1 for p in points if p.id.startswith(GENERATED_PREFIX))
     lowered = sum(1 for p in points if p.id.startswith(BASE_PREFIX))
     return DuckingPlan(
@@ -380,7 +407,14 @@ def plan_envelope(
     params: DuckingParams,
     duration: float,
     max_points: int,
+    *,
+    keep_lost: bool = False,
 ) -> DuckingPlan:
+    """The envelope with a dip under each of *spans*.
+
+    A dragged dip point goes when its dip does, unless *keep_lost*: a voice that is only
+    muted for now has its dips back once it is heard again.
+    """
     params.check()
     base, replaced = restore_base(current)
     if params.depth_db >= 0:
@@ -388,7 +422,9 @@ def plan_envelope(
     gap = params.min_gap_sec
     tried = gap
     for step in range(MAX_COARSEN_STEPS + 1):
-        plan = _plan_once(spans, base, replaced, replace(params, min_gap_sec=gap), duration)
+        plan = _plan_once(
+            spans, base, replaced, replace(params, min_gap_sec=gap), duration, keep_lost
+        )
         if len(plan.points) <= max_points:
             return replace(plan, coarsened=step > 0)
         tried = gap
