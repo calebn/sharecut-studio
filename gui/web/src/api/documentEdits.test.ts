@@ -27,29 +27,33 @@ import { holdMixForApproval } from "../state/debleedRuns";
 import { clipRow } from "../test/fixtures";
 import { ApiError } from "../utils/apiError";
 import {
-  acceptSessionSuggestionCommand,
   applyDuckingCommand,
   applySuggestedActions,
   approveEdits,
   clipFadeBaseline,
-  correctTranscriptPhrase,
-  correctTranscriptWord,
   moveClips,
   previewDucking,
   restoreAppliedEdit,
-  rippleDeleteClips,
-  selectSessionTakeCommand,
   setClipAutoReduction,
   setClipFade,
   setClipGain,
   setClipsFade,
   setClipsGain,
+  updatePendingEdit,
+} from "./documentEdits";
+import { rippleDeleteClips } from "./documentSegmentEdits";
+import {
+  acceptSessionSuggestionCommand,
+  selectSessionTakeCommand,
+  skipSessionSuggestionCommand,
+} from "./documentTrackEdits";
+import {
+  correctTranscriptPhrase,
+  correctTranscriptWord,
   setTranscriptWordAutomatic,
   setTranscriptWordSuppressed,
   setTranscriptWordsIgnored,
-  skipSessionSuggestionCommand,
-  updatePendingEdit,
-} from "./documentEdits";
+} from "./documentTranscriptEdits";
 import { postHostDocumentCommand } from "./documentTransport";
 import { followHeldRun } from "./followHeldRun";
 import { loadDocumentState } from "./project";

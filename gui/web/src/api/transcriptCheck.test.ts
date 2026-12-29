@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { waiveTranscriptRefine } from "./documentEdits";
+import { waiveTranscriptRefine } from "./documentTranscriptEdits";
 import { recordProjectKey } from "./http";
 import {
   loadTranscriptCheck,
