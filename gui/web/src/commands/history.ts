@@ -20,7 +20,9 @@ import {
   HISTORY_REFUSAL_CODES,
   HISTORY_STALE_CODE,
 } from "../utils/apiError";
+import { historyStepOf, undoStepLabel } from "../utils/historyStepLabel";
 import { toastCopy } from "../utils/toastCatalog";
+import { movedText } from "../utils/undoneText";
 import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
 import { knownHead } from "./historyHead";
@@ -152,6 +154,8 @@ function moveHistory(
       if (expectedHeadId === null) {
         return { status: "disabled", reason: NO_HEAD };
       }
+      // Named now: the answer can come after the project it changed.
+      const before = useDawStore.getState().project;
       try {
         landed = await (action === "undo" ? undoHistory : redoHistory)(
           projectPath,
@@ -172,6 +176,16 @@ function moveHistory(
         useDawStore.getState().clearLandedCut();
         notifyHistoryUndone(projectPath, expectedHeadId);
       }
+      if (!explicit)
+        sayMoved(
+          action,
+          action === "undo" ? expectedHeadId : landed,
+          action === "undo"
+            ? before?.history.head_id === expectedHeadId
+              ? undoStepLabel(before)
+              : historyStepOf(before, expectedHeadId)
+            : historyStepOf(before, landed),
+        );
       return { status: "ok" };
     } finally {
       queued?.drop(FAILED_COPY[action]);
@@ -180,6 +194,27 @@ function moveHistory(
     }
   };
   return run();
+}
+
+/** Tell a screen reader what a key press took back, unless the edit's own message will say so. */
+function sayMoved(
+  action: "undo" | "redo",
+  entry: HistoryEntryId | null,
+  step: string | undefined,
+): void {
+  const daw = useDawStore.getState();
+  const toast = daw.feedbackToast;
+  const spokenBy =
+    toast && toast.tone !== "error"
+      ? (toast.merged?.entries.at(-1) ??
+        toast.undo ??
+        toast.lapsed?.entries.at(-1))
+      : null;
+  if (action === "undo" && entry !== null && spokenBy === entry) return;
+  daw.announceStatus(
+    movedText(action === "undo" ? "Undone" : "Redone", step ?? ""),
+    { toast: false },
+  );
 }
 
 export function _resetHistoryMovesForTests(): void {
