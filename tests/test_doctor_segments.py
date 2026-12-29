@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,14 @@ from podcast_mcp.segments import store as store_module
 from podcast_mcp.segments.model import SEGMENT_JSON, MediaEntry, segment_json
 from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.support import doctor as doctor_module
-from podcast_mcp.services.support.doctor import MAX_DAMAGED_SEGMENTS_LISTED, run_doctor_checks
+from podcast_mcp.services.support.doctor import (
+    MAX_DAMAGED_SEGMENTS_LISTED,
+    DoctorCheck,
+    DoctorReport,
+    echo_doctor_report,
+    run_doctor_checks,
+)
+from ripple_restore_helpers import build
 from test_segments_insert import _flac, _save
 
 runner = CliRunner()
@@ -190,3 +198,22 @@ def test_doctor_deep_flag_reaches_the_check(tmp_path: Path) -> None:
 
     assert segment.id not in runner.invoke(app, ["doctor"]).output
     assert segment.id in runner.invoke(app, ["doctor", "--deep"]).output
+
+
+def test_doctor_names_a_recording_that_is_gone(tmp_path: Path) -> None:
+    project = build(tmp_path)
+
+    def found() -> DoctorCheck:
+        report = run_doctor_checks(project)
+        [check] = [c for c in report.checks if c.message.startswith("recordings")]
+        return check
+
+    assert (found().status, found().message) == ("ok", "recordings: 2 in place")
+    (tmp_path / "raw" / "guest.wav").unlink()
+    check = found()
+    assert (check.status, check.names) == ("fail", ("raw/guest.wav",))
+    report = DoctorReport([check])
+    said: list[str] = []
+    echo_doctor_report(report, said.append, said.append)
+    assert said[-1].strip() == "raw/guest.wav"
+    assert "guest.wav" not in json.dumps(report.to_json())

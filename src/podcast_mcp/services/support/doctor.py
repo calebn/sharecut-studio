@@ -63,6 +63,8 @@ class DoctorCheck:
     message: str
     err: bool = False
     extra: str | None = None
+    names: tuple[str, ...] = ()
+    """The person's own file names: printed for them, and left out of a support bundle."""
 
 
 @dataclass
@@ -180,9 +182,7 @@ def _whisper_and_vad_checks() -> list[DoctorCheck]:
         DoctorCheck("ok", "silero-vad: available (bundled with faster-whisper)")
         if silero_available()
         else DoctorCheck(
-            "warn",
-            "silero-vad: not available (onnxruntime/faster-whisper missing)",
-            err=True,
+            "warn", "silero-vad: not available (onnxruntime/faster-whisper missing)", err=True
         )
     )
     return checks
@@ -228,8 +228,29 @@ def run_doctor_checks(
     report.checks.extend(_model_checks())
     report.checks.extend(_segment_library_checks(deep=deep))
     report.checks.extend(_kit_library_checks())
-    report.checks.extend(_timebase_checks(project))
+    ep = _load_project(project)
+    if ep is not None:
+        report.checks.extend(_recording_checks(ep))
+    report.checks.extend(_timebase_checks(ep))
     return report
+
+
+def _recording_checks(project: EpisodeProject) -> list[DoctorCheck]:
+    """Whether each recording that the episode plays is there, or was freed to the bucket."""
+    from podcast_mcp.services.media import missing_recordings
+
+    used, gone = missing_recordings(project)
+    if gone:
+        return [
+            DoctorCheck(
+                "fail",
+                f"recordings: {len(gone)} of {used} not found, so they can't be played or "
+                "mixed. Put each one back in the episode's folder, or give its track another file.",
+                err=True,
+                names=gone,
+            )
+        ]
+    return [DoctorCheck("ok", f"recordings: {used} in place")] if used else []
 
 
 def _debleed_kernel_check() -> DoctorCheck:
@@ -396,6 +417,8 @@ def echo_doctor_report(
         writer(f"[{check.status}] {check.message}")
         if check.extra:
             writer(check.extra)
+        for name in check.names:
+            writer(f"  {name}")
 
 
 def _load_project(project: EpisodeProject | Path | None) -> EpisodeProject | None:
