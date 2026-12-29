@@ -486,7 +486,7 @@ def test_turning_agent_review_off_frees_only_what_history_reverses_or_loses_noth
         "DeleteSocialClip",
         "RestoreClipBleed",
     }
-    applies = {"AssignRecordTrack", "TransferOriginals", "OpenNetworkViewer"}
+    applies = {"AssignRecordTrack", "TransferOriginals"}
     assert explicit == own_only | {"EditSelectedRange"} | applies
     for key, verdict_required in required.items():
         if key[1] != "host_agent":

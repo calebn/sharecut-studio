@@ -717,7 +717,6 @@ def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:
         "DeleteSnapshot",
         "DeleteSocialClip",
         "EditSelectedRange",
-        "OpenNetworkViewer",
         "RedoHistory",
         "RejectSocialClips",
         "RenameSnapshot",

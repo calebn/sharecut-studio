@@ -22,11 +22,11 @@ def open_gui_tool(
     covering ``host`` (required for iPhone/Safari audio playback on a LAN IP).
 
     Loopback binds run immediately. Non-loopback binds obey the shared
-    delegated-sharing authorization policy: they run directly for the host,
-    under an active scoped host approval, or when ``agent_review`` is ``off``;
-    at ``agent_review`` ``required`` an assistant's call waits for host approval
-    in Studio's Review Queue (``pending_host_approval``) and resumes automatically
-    once approved without rerunning.
+    delegated-sharing authorization policy: they run directly for the host or
+    under an active scoped host approval; otherwise, at either ``agent_review``
+    setting, an assistant's call waits for host approval in Studio's Review Queue
+    (``pending_host_approval``) and resumes automatically once approved without
+    rerunning.
     """
     return launch_viewer_for_sharing(
         project_path,

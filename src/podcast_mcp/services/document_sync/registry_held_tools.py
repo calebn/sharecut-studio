@@ -6,7 +6,6 @@ from podcast_mcp.services.document_sync import payloads_held_tools as p
 from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
     NO_GUI_SENDER,
-    NO_HISTORY_AT_OFF,
     CommandSpec,
     named,
 )
@@ -228,7 +227,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast gui"),
         generic_refusal="only open_gui_tool and `podcast gui` check host sharing authorization before opening the viewer",
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_open_network_viewer,
     ),
     "WriteFeed": CommandSpec(

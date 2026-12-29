@@ -372,8 +372,9 @@ async def test_an_agent_network_studio_launch_follows_delegated_sharing_policy(
     assert launched == []
 
     _review(project, "off")
-    await _ok(project, "open_gui_tool", host=host, open_browser=False)
-    assert launched == [host]
+    again = json.loads(await _ok(project, "open_gui_tool", host=host, open_browser=False))
+    assert again["status"] == "pending_host_approval"
+    assert launched == []
 
 
 @pytest.mark.asyncio
