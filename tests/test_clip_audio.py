@@ -27,7 +27,9 @@ from podcast_mcp.models import (
     TrackRole,
     Transcript,
     TranscriptWord,
+    save_project,
 )
+from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ExportFilesService
 
@@ -238,10 +240,11 @@ def test_a_passage_that_moved_plays_the_same(project) -> None:
     assert _digest(project) == before
 
 
-def test_the_listing_says_which_clips_are_out_of_date(project) -> None:
+@pytest.mark.parametrize("saved", ["export/clips/s1.wav", "export\\clips\\s1.wav"])
+def test_the_listing_says_which_clips_are_out_of_date(project, saved) -> None:
     ws = ProjectWorkspace(project.workspace_path() / "episode.sharecut", project)
     [clip] = project.social_clip_candidates
-    clip.exported_path = "export/clips/s1.wav"
+    clip.exported_path = saved
     file = project.export_dir() / "clips" / "s1.wav"
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(b"RIFF" + b"\0" * 60)
@@ -258,3 +261,22 @@ def test_the_listing_says_which_clips_are_out_of_date(project) -> None:
     assert not current()
     word.ignored = False
     assert current()
+
+
+def test_a_duplicated_episode_still_knows_what_its_clip_files_play(project, tmp_path) -> None:
+    [clip] = project.social_clip_candidates
+    clip.exported_path = "export/clips/s1.wav"
+    file = project.export_dir() / "clips" / "s1.wav"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"RIFF" + b"\0" * 60)
+    record_held_audio(project, [file], None, _digest(project))
+    copied = copy_relocated_workspace(save_project(project), tmp_path / "copy")
+    ws = ProjectWorkspace.open(copied, adopt=False)
+
+    def current() -> bool:
+        [listed] = [f for f in ExportFilesService(ws).list() if f.id == "clips/s1.wav"]
+        return listed.current
+
+    assert current()
+    ws.project.transcripts[0].words[0].ignored = True
+    assert not current()

@@ -924,12 +924,12 @@
       "owner": "src/podcast_mcp/export/held_audio.py",
       "role": "derived",
       "deletable": true,
-      "copied_on_duplicate": false,
+      "copied_on_duplicate": true,
       "copied_on_move": true,
       "literals": [
         "export_held_audio.json"
       ],
-      "note": "Which recording spans each exported audio file holds; a guest downloads a file only when its spans are still shared."
+      "note": "Which recording spans each exported audio file holds; a guest downloads a file only when its spans are still shared. A duplicated episode takes it along with its `export/` folder."
     },
     {
       "id": "export-parts",

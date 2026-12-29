@@ -190,6 +190,11 @@ class ExportCopyInExportDirError(CodedPermissionError):
     code = "export_copy_in_export_dir"
 
 
+def _saved_path(path: str) -> str:
+    """*path* with ``/``, also when an older version saved it on Windows."""
+    return path if "/" in path else path.replace("\\", "/")
+
+
 class ExportFilesService:
     """Lists and opens only files that an export writer produces, found by their own names.
 
@@ -451,7 +456,11 @@ class ExportFilesService:
     def _current_clips(self, config: EffectiveConfig | None) -> set[str]:
         """The workspace-relative paths of the social clips whose file holds what they play now."""
         project = self.ws.project
-        clips = {c.exported_path: c for c in project.social_clip_candidates if c.exported_path}
+        clips = {
+            _saved_path(c.exported_path): c
+            for c in project.social_clip_candidates
+            if c.exported_path
+        }
         plays = recorded_plays(project) if clips else {}
         if not plays or config is None:
             return set(clips)
@@ -529,7 +538,7 @@ class ExportFilesService:
                 current = found_entry.tags_current and source_digest == found_entry.source_digest
             elif found_entry.kind == "audio" and found_entry.id.startswith(f"{CLIPS_DIRNAME}/"):
                 filename = found_entry.id[len(CLIPS_DIRNAME) + 1 :]
-                current = str(clip_directory / filename) in current_clips
+                current = (clip_directory / filename).as_posix() in current_clips
             elif found_entry.kind == "part":
                 if parts is None:
                     parts = read_export_parts(project)
