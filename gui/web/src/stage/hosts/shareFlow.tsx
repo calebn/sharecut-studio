@@ -456,6 +456,12 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!onDeliver || !shareOffered || !projectPath) return;
     reload();
+    // A link stopped or made in another window is listed as it is now.
+    const again = () => {
+      if (busyOwner.current === null) reload();
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
   }, [onDeliver, shareOffered, projectPath, projectEpoch, reload]);
 
   /**
