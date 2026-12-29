@@ -4,8 +4,8 @@ A cut ripples the speakers' tracks and takes the overlays along (``edits/program
 leaves music and effects where they are. The sound of b-roll is a clip on such a track. So after
 each edit, what happened to a b-roll is done to its sound, in the same step of History.
 
-Which clips those are tells ``edits/overlay_sound_clips.py``, and what track they are on
-``edits/overlay_sound_track.py``. What someone moved by hand stays where they put it, until
+Which clips those are tells ``edits/overlay_sound_clips.py``, what track they are on
+``edits/overlay_sound_track.py``, and ``edits/overlay_sound_levels.py`` moves that track's curve. What someone moved by hand stays where they put it, until
 ``sound.moved_clips`` is taken back.
 """
 
@@ -15,7 +15,6 @@ import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from podcast_mcp.edits.envelope_ripple import cut_levels, move_levels, open_levels
 from podcast_mcp.edits.overlay_sound_clips import (
     EPS,
     ClipIds,
@@ -35,11 +34,9 @@ from podcast_mcp.edits.overlay_sound_clips import (
 from podcast_mcp.edits.overlay_sound_track import (
     SOUND_TRACK_LABEL,
     drop_empty_tracks,
-    is_sound_track,
     put_clips,
     take_out,
 )
-from podcast_mcp.edits.timeline_moves import CutOut, Moved, Opened, TimelineMove
 from podcast_mcp.engines.clips_ops import new_clip_id
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -199,31 +196,6 @@ def _as_set(sound: OverlaySound, clips: Sequence[Clip]) -> OverlaySound:
     return sound.model_copy(update=now)
 
 
-def _levels_follow(project: EpisodeProject, moves: Sequence[TimelineMove]) -> None:
-    """Take the volume curves of the tracks for b-roll sound along with what moves on them."""
-    lanes = [track.id for track in project.tracks if is_sound_track(track)]
-    if not lanes:
-        return
-    for move in moves:
-        if isinstance(move, CutOut | Opened):
-            # An edit that names the track has moved its curve already.
-            still = [lane for lane in lanes if lane not in (move.track_ids or ())]
-            if isinstance(move, CutOut):
-                cut_levels(project, move.spans, still)
-            elif move.duration > 0:
-                open_levels(project, move.at, move.duration, still)
-            else:
-                cut_levels(project, [(move.at + move.duration, move.at)], still)
-        elif isinstance(move, Moved):
-            move_levels(project, move.start, move.end, move.insert_at, lanes)
-        else:
-            grown = move.new_length - (move.end - move.start)
-            if grown > EPS:
-                open_levels(project, move.end, grown, lanes)
-            elif grown < -EPS:
-                cut_levels(project, [(move.end + grown, move.end)], lanes)
-
-
 def _set_sounds(project: EpisodeProject, sounds: Mapping[str, OverlaySound | None]) -> None:
     program = project.timeline.program
     if any(o.id in sounds and sounds[o.id] != o.sound for o in program.overlays):
@@ -324,9 +296,7 @@ def _up_to_date(project: EpisodeProject, clips: ClipsNow, overlay: Overlay) -> O
     return overlay.model_copy(update={"sound": sound if _with_ids(project, ids) else None})
 
 
-def follow_overlay_sounds(
-    project: EpisodeProject, before: OverlaySounds, moves: Sequence[TimelineMove] = ()
-) -> None:
+def follow_overlay_sounds(project: EpisodeProject, before: OverlaySounds) -> None:
     """Do to the sound of each b-roll what an edit did to it since *before* (mutates *project*).
 
     New b-roll with sound, also one that Restore brought back, gets its clip here.
@@ -336,7 +306,7 @@ def follow_overlay_sounds(
     clips.remember_cut_away(project)
     changed: set[str] = set()
     if overlays or before.overlays:
-        changed = _follow(project, before, clips, overlays, moves)
+        changed = _follow(project, before, clips, overlays)
     # A track waits for b-roll that is in step, so that its name, volume and mute are there again.
     there = with_sound(project)
     if not before.overlays.keys() <= there.keys() or all(
@@ -352,7 +322,6 @@ def _follow(
     before: OverlaySounds,
     clips: ClipsNow,
     overlays: Mapping[str, Overlay],
-    moves: Sequence[TimelineMove],
 ) -> set[str]:
     """Returns the tracks whose clips it changed."""
     held = sounds_in_step(project, overlays)
@@ -368,7 +337,6 @@ def _follow(
     changed = take_out(project, {clip_id for c in changes.values() for clip_id in c.gone})
     changed |= put_clips(project, [clip for c in changes.values() for clip in c.placed])
     _set_sounds(project, {key: changes[key].sound for key in overlays})
-    _levels_follow(project, moves)
     if changed:
         ends = [clip.timeline_end for clip in project.clips]
         project.timeline.duration_sec = max(

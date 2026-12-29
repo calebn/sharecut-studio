@@ -112,10 +112,10 @@ def remap_chapters_for_cut(
     ]
 
 
-def _move_program(project: EpisodeProject, move: TimelineMove) -> None:
+def _move_program(project: EpisodeProject, move: TimelineMove, *, levels: bool = True) -> None:
     from podcast_mcp.edits.program_remap import move_project_program
 
-    move_project_program(project, move)
+    move_project_program(project, move, levels=levels)
 
 
 def _named(track_ids: Collection[str] | None) -> tuple[str, ...] | None:
@@ -186,14 +186,16 @@ def shift_review_anchors_for_insert(
     *,
     sync: bool = True,
     track_ids: Collection[str] | None = None,
+    levels: bool = True,
 ) -> None:
     """Move comments, chapters and waiting suggestions for a gap opened at ``at_time`` (mutates project).
 
     An interval starting at or after the point moves; one the point falls inside grows.
     ``sync=False`` leaves the last step to a caller that has more to move. ``track_ids``
-    are the tracks that rippled (:mod:`timeline_follow`).
+    are the tracks that rippled (:mod:`timeline_follow`). ``levels=False`` is for a caller that
+    has opened the volume curve of b-roll's own sound.
     """
-    _move_program(project, Opened(at_time, duration_sec, _named(track_ids)))
+    _move_program(project, Opened(at_time, duration_sec, _named(track_ids)), levels=levels)
     _shift_anchors(project, at_time, duration_sec, track_ids)
     if sync:
         sync_comment_anchors(project)

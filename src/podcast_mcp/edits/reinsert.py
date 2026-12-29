@@ -19,6 +19,7 @@ from podcast_mcp.edits.comment_anchors import comments_back_home, sync_comment_a
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
+from podcast_mcp.edits.overlay_sound_levels import sound_lanes
 from podcast_mcp.edits.reinsert_scope import (
     moved_again,
     without_segments_across,
@@ -409,7 +410,8 @@ def apply_reinsert(
             project, at, inverse.duration_sec, ripple, defaults=defaults, levels=False
         )
         if inverse.levels is not None:
-            restore_levels(project, inverse.levels, at, inverse.duration_sec, ripple)
+            lanes = {*ripple, *sound_lanes(project)}
+            restore_levels(project, inverse.levels, at, inverse.duration_sec, lanes)
         used = {c.id for c in project.clips}
         for seam in inverse.tracks:
             pieces = []
@@ -521,7 +523,12 @@ def _restore_anchors(
             moved_chapters.append((anchor, i))
     before_times = [ch.time for ch in editorial.chapters]
     shift_review_anchors_for_insert(
-        project, at, inverse.duration_sec, sync=False, track_ids=track_ids
+        project,
+        at,
+        inverse.duration_sec,
+        sync=False,
+        track_ids=track_ids,
+        levels=inverse.levels is None,
     )
     sessions_back_home(project, moved_sessions, at)
     clips_back_home(project, moved_clips, at)

@@ -72,7 +72,7 @@ def publish_step(
         combined = _combined(project, base, theirs, work, moves)
         adopt_project_state(project, combined, keeps_source=False)
     retire_unplayed_pending(project)
-    follow_overlay_sounds(project, sounds, moves)
+    follow_overlay_sounds(project, sounds)
     redirect_after_moves(project, moves)
 
 

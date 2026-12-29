@@ -189,7 +189,7 @@ def _run_mutation_locked(
             result = mutate(project)
             moves = take_moves(project)
         if operation != RESTORE_OPERATION:  # that put back what followed then
-            follow_overlay_sounds(project, sounds_before, moves)
+            follow_overlay_sounds(project, sounds_before)
         redirect_after_moves(project, moves)
         run_pending_epilogue(project)
         override = active_override()

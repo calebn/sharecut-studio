@@ -958,7 +958,7 @@ The sound follows the picture in the same Undo step (`edits/overlay_sound.py`, c
 in `project/history/session.py` and after every pipeline step in `pipeline/step_publish.py`). A cut
 ripples only the speakers' tracks, so without this the first cut would part the two. Under a cut the
 picture of b-roll plays on without a jump and ends earlier, and so does its sound. A volume curve on
-the track goes with cuts and inserts too. It is one curve for the whole track, so it also moves there
+the track goes with cuts and inserts too, in the same step as the picture (`move_project_program`). It is one curve for the whole track, so it also moves there
 under a sound of someone's own on that track, which itself stays where it is. A clip belongs to b-roll while
 it plays the same moment of the file as the picture and reaches it, by itself or through the pieces it
 was split into. Its volume, fades, splits and edges are the podcaster's: an edge drawn out past the
@@ -974,8 +974,9 @@ fades; pieces that were moved apart become one sound. Turning the sound off (`--
 One that they deleted leaves silent b-roll.
 
 Restoring a cut that took b-roll away brings its sound back, and so does moving b-roll back from past the
-end, with the volume and the fades it had. What was drawn of the volume curve inside the cut, spans
-muted inside the clip and its splits don't come back, unless the cut named the track.
+end, with the volume and the fades it had. What was drawn of the volume curve inside the cut comes
+back too, as on a speaker's track: the cut keeps it for Restore (`edits/overlay_sound_levels.py`).
+Spans muted inside the clip and its splits don't come back, unless the cut named the track.
 
 A sound louder than the talk comes in turned down to the level that Prepare gives the talk
 (`balance.dialogue_lufs`), as the clip's own volume; a quieter one stays as it is. ShareCut listens
