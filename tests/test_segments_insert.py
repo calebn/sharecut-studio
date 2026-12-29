@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.envelope_ripple import EnvPoint, level_after
 from podcast_mcp.engines.ffmpeg.runtime import resolve_ffmpeg
 from podcast_mcp.engines.reconciliation_state import (
     mark_reconciliation_fresh,
@@ -2341,13 +2342,16 @@ def test_ripple_insert_scopes_envelope_shifts_to_affected_tracks_only(
     segment = _save(tmp_path, "Warm Intro", role="intro")
     assert _insert(project, segment.id, 4.0).exit_code == 0
 
-    assert _envelope_points(project, "jingles") == [
-        ("jingle-before", 1.0, 0.7),
-        # The ramp keeps its level on both sides of the inserted time.
-        ("seam:0", 4.0, pytest.approx(0.925)),
-        ("seam:1", 6.0, pytest.approx(0.925)),
-        (fade_point_id("out0", 7.0, 1.0), 7.0, 1.0),
+    # The ramp keeps its level on both sides of the inserted time, and the segment has the lane's.
+    assert [(time, value) for _, time, value in _envelope_points(project, "jingles")] == [
+        (1.0, 0.7),
+        (4.0, pytest.approx(0.925)),
+        (4.0, 1.0),
+        (6.0, 1.0),
+        (6.0, pytest.approx(0.925)),
+        (7.0, 1.0),
     ]
+    assert _envelope_points(project, "jingles")[-1][0] == fade_point_id("out0", 7.0, 1.0)
     assert _envelope_points(project, "bed") == [
         ("bed-before", 1.0, 0.5),
         (bed_fade, 6.0, 1.0),
@@ -2438,3 +2442,37 @@ def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
     HistoryService(ws).redo()
     assert _envelope_points(project, "host") == expected_after_host
     assert _envelope_points(project, "bed") == before_bed
+
+
+@pytest.mark.parametrize(
+    ("levels", "heard"),
+    [([0.0, 1.0, 1.0, 0.0], 1.0), ([0.5, 0.5, 0.5, 0.5], 0.5), ([1.0, 2.0, 2.0, 0.0], 1.0)],
+)
+@pytest.mark.parametrize("at", ["start", 7.5, "end"])
+def test_a_segment_is_as_loud_as_its_lane_not_as_the_fade_next_to_it(
+    tmp_path: Path, project: str, at: float | str, levels: list[float], heard: float
+) -> None:
+    proj = load_project(Path(project))
+    proj.clips.append(
+        Clip(id="m1", track_id="jingles", source_start=0.0, source_end=8.0, timeline_start=0.0)
+    )
+    points = [
+        AutomationPoint(id=f"p{i}", time=time, value=value)
+        for i, (time, value) in enumerate(zip((0.0, 1.0, 6.0, 8.0), levels, strict=True))
+    ]
+    proj.mix.automation_envelopes = [AutomationEnvelope(track_id="jingles", points=points)]
+    save_project(proj, Path(project))
+    segment = _save(tmp_path, "Credits")
+    assert _insert(project, segment.id, at).exit_code == 0
+
+    loaded = load_project(Path(project))
+    [clip] = [c for c in loaded.clips if c.segment_ref]
+    env = loaded.volume_envelope_for("jingles")
+    assert env is not None
+    curve = [EnvPoint(p.id, p.time, p.value) for p in env.points]
+    for time in (clip.timeline_start + 0.01, clip.timeline_end - 0.01):
+        assert level_after(curve, time) == pytest.approx(heard)
+    before = [EnvPoint(p.id, p.time, p.value) for p in points]
+    for time in (0.5, 3.0, 7.0, 7.9):
+        now = time if time < clip.timeline_start else time + 2.0
+        assert level_after(curve, now) == pytest.approx(level_after(before, time), abs=1e-6)
