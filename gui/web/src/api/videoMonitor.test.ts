@@ -251,10 +251,15 @@ describe("videoMonitor API adapter", () => {
       [0, 5, "cam-a", ["cam-b"]],
       [5, 9, null, []],
     ];
-    const spy = reply({ cameras: [row], picture });
+    const standIns = [
+      [5, 8, "cam-b"],
+      [8, 9, null],
+    ];
+    const spy = reply({ cameras: [row], picture, stand_ins: standIns });
     await expect(fetchCameraTimelines(PROJECT_PATH)).resolves.toEqual({
       cameras: { "cam-a": row },
       picture,
+      standIns,
     });
     expect(spy.mock.calls[0]?.[0]).toBe(`/api/video/timeline?${PATH_QUERY}`);
   });
@@ -271,6 +276,9 @@ describe("videoMonitor API adapter", () => {
     [{ picture: [[0, 5, 1, []]] }],
     [{ picture: [[0, -5, "cam-a", []]] }],
     [{ picture: [[0, 5, "cam-a", [1]]] }],
+    [{ stand_ins: "nope" }],
+    [{ stand_ins: [[0, 5]] }],
+    [{ stand_ins: [[0, 5, 1]] }],
   ])("refuses unreadable camera timing %#", async (body) => {
     reply(body);
     await expect(fetchCameraTimelines(PROJECT_PATH)).rejects.toThrow(

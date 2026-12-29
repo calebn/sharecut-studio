@@ -1,8 +1,9 @@
-import type { ShowPictureRow } from "../api";
+import type { ShowPictureRow, ShowTimelines } from "../api";
 import type { ProgramPick } from "../types/programSwitch";
 import type { ProgramView } from "../types/project.generated";
 import {
   HOLD_LAST_FRAME_SEC,
+  hasPictureAt,
   INSIDE_END_SEC,
   spanIndexAt,
 } from "./cameraTimeline";
@@ -22,27 +23,54 @@ function camerasOf(row: ShowPictureRow | undefined): readonly string[] {
 }
 
 /**
+ * What a live pin shows until its shot is saved, which is what that shot will show: a grid
+ * closes up to those of its cameras that have a picture. The host says where each one has.
+ */
+function livePicture(
+  picked: readonly string[],
+  { cameras, standIns }: ShowTimelines,
+  showSec: number,
+): readonly string[] {
+  const shown = picked.filter((cameraId) => {
+    const timeline = cameras[cameraId];
+    return !timeline || hasPictureAt(timeline, showSec);
+  });
+  if (shown.length > 0) return shown;
+  const standIn = standIns[spanIndexAt(standIns, showSec)]?.[2] ?? null;
+  return standIn === null ? [] : [standIn];
+}
+
+/**
  * What the edited show has on screen at `showSec`. A live pin shows at once, as
- * its shot is saved only when it ends. Without `picture` rows yet, the Program's
- * camera shows alone.
+ * its shot is saved only when it ends. Without `show` yet, the Program's camera
+ * shows alone, and a live pin with all its cameras.
  */
 export function shownPictureAt(
   program: Pick<ProgramView, "cameras" | "shots">,
-  picture: readonly ShowPictureRow[] | null,
+  show: ShowTimelines | null,
   live: ProgramPick | null,
   showSec: number,
 ): ShownPicture {
-  const rows = picture ?? [];
+  const rows = show?.picture ?? [];
   const index = spanIndexAt(rows, showSec);
   const row = rows[index];
   const end = row?.[1] ?? Number.POSITIVE_INFINITY;
-  const here = showSec <= end + HOLD_LAST_FRAME_SEC ? camerasOf(row) : [];
+  const ended = showSec > end + HOLD_LAST_FRAME_SEC;
+  const here = ended ? [] : camerasOf(row);
   const near = [...here, ...camerasOf(rows[index + 1])];
-  if (live) return { cameras: [live.cam, ...live.also], near, shotId: null };
   // The last picture holds past the end of the show, and so does its crop.
   const shotSec = showSec < end ? showSec : end - INSIDE_END_SEC;
+  if (live) {
+    const picked = [live.cam, ...live.also];
+    const cameras = show ? livePicture(picked, show, shotSec) : picked;
+    return {
+      cameras: ended ? [] : cameras,
+      near: [...near, ...picked],
+      shotId: null,
+    };
+  }
   const shotId = activeShotAt(program.shots, shotSec)?.id ?? null;
-  if (picture) return { cameras: here, near, shotId };
+  if (show) return { cameras: here, near, shotId };
   const lead = shownCameraAt(program, showSec);
   return { cameras: lead === null ? [] : [lead], near, shotId };
 }

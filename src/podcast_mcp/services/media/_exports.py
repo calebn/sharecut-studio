@@ -232,7 +232,7 @@ for _mod, _syms in (
         "preview_places project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
-    ("camera_timeline", "camera_places camera_timelines picture_rows"),
+    ("camera_timeline", "camera_places camera_timelines picture_rows stand_in_rows"),
     (
         "video_prepare",
         "PrepareState VideoPrepareQueue video_prepare_queue",

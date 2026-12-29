@@ -19,6 +19,8 @@ from podcast_mcp.services.media._video_export_paths import normalize_shot_camera
 FileSpan = tuple[float, float, int, float, float]
 # (show start, show end, lead camera or None for no picture, the cameras tiled beside it).
 PictureRow = tuple[float, float, str | None, tuple[str, ...]]
+# (show start, show end, the camera to show for ones without a picture, None without any).
+StandInRow = tuple[float, float, str | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +87,21 @@ def picture_rows(project: EpisodeProject) -> tuple[PictureRow, ...]:
             rows[-1] = (rows[-1][0], span.end, lead, also)
         else:
             rows.append((span.start, span.end, lead, also))
+    return tuple(rows)
+
+
+def stand_in_rows(project: EpisodeProject) -> tuple[StandInRow, ...]:
+    """What a live switch to cameras without a picture shows, as its saved shot will.
+
+    Only where some camera has none.
+    """
+    rows: list[StandInRow] = []
+    timeline = SessionTimeline(project, frozen=True)
+    for span in timeline.stand_in_spans(0.0, _show_end(project)):
+        if rows and rows[-1][1:] == (span.start, span.camera_id):
+            rows[-1] = (rows[-1][0], span.end, span.camera_id)
+        else:
+            rows.append((span.start, span.end, span.camera_id))
     return tuple(rows)
 
 

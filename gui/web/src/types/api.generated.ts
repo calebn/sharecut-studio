@@ -4950,11 +4950,12 @@ export interface VideoStillResponse {
   within_budget: boolean;
 }
 
-/** ``picture`` rows are show start, show end, the lead camera (null: no picture), and the cameras tiled beside it. */
+/** ``picture`` rows are show start, show end, the lead camera (null: no picture), and the cameras tiled beside it. ``stand_ins`` rows are show start, show end, and the camera that a live switch shows there when none of its own has a picture. They cover where one has none. */
 export interface VideoTimelineResponse {
   visible?: boolean;
   cameras?: Array<VideoCameraTimelineResponse>;
   picture?: Array<[number, number, string | null, Array<string>]>;
+  stand_ins?: Array<[number, number, string | null]>;
 }
 
 /** The mix trim a warm measured and the status of each side it pre-rendered. */

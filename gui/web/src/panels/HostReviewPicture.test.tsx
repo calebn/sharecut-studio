@@ -56,6 +56,7 @@ describe("HostReviewPicture", () => {
     vi.mocked(fetchCameraTimelines).mockResolvedValue({
       cameras: {},
       picture: [[0, 60, "cam-a", []]],
+      standIns: [],
     });
     showEpisode(PATH);
     useDawStore.setState({

@@ -118,6 +118,8 @@ export function useCameraTimelines(
 ): {
   readonly timelines: CameraTimelines | null;
   readonly picture: readonly ShowPictureRow[] | null;
+  /** All of the last answer. */
+  readonly show: ShowTimelines | null;
   readonly error: string | null;
 } {
   const clips = useDawStore((s) => s.project?.clips);
@@ -146,8 +148,8 @@ export function useCameraTimelines(
           if (controller.signal.aborted) return;
           settle((last) => ({
             show: {
+              ...next,
               cameras: reuseCameras(last?.cameras, next.cameras),
-              picture: next.picture,
             },
             error: null,
           }));
@@ -178,6 +180,7 @@ export function useCameraTimelines(
   return {
     timelines: current?.show?.cameras ?? null,
     picture: current?.show?.picture ?? null,
+    show: current?.show ?? null,
     error: current?.error ?? null,
   };
 }
@@ -220,7 +223,7 @@ export function useShownFiles(
  */
 export function useShownPicture(
   program: Pick<ProgramView, "cameras" | "shots"> | null,
-  picture: readonly ShowPictureRow[] | null,
+  show: ShowTimelines | null,
   readShowSec: () => number,
 ): ShownPicture | null {
   const key = useDawStore((s) =>
@@ -228,7 +231,7 @@ export function useShownPicture(
       program &&
         shownPictureAt(
           program,
-          picture,
+          show,
           s.programSession?.livePin?.pick ?? null,
           readShowSec(),
         ),

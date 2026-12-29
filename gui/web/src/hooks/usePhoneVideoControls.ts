@@ -269,7 +269,7 @@ export function usePhoneVideoControls(
 
   const {
     timelines,
-    picture,
+    show,
     error: timelineError,
   } = useCameraTimelines(
     active &&
@@ -280,7 +280,7 @@ export function usePhoneVideoControls(
   );
   const shownPicture = useShownPicture(
     followsShow ? program : null,
-    picture,
+    show,
     pictureSec,
   );
   const leadId = shownPicture?.cameras[0];

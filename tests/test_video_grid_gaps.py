@@ -43,7 +43,11 @@ from podcast_mcp.services.media._video_render_sources import (
     resolve_social_shot_slices,
 )
 from podcast_mcp.services.media._video_shown_camera import find_camera_files
-from podcast_mcp.services.media.camera_timeline import picture_rows
+from podcast_mcp.services.media.camera_timeline import (
+    camera_timelines,
+    picture_rows,
+    stand_in_rows,
+)
 from podcast_mcp.services.media.review_picture_plan import plan_review_picture
 from podcast_mcp.services.media.video_export import (
     plan_project_social_clip,
@@ -203,6 +207,35 @@ def test_the_preview_and_the_review_link_show_what_the_export_shows(tmp_path: Pa
     assert frames is not None
     review = [(round(f.start, 3), *(tile.camera_id for tile in f.tiles)) for f in frames]
     assert review == [(lo, lead, *also) for lo, lead, also in rows]
+
+
+@pytest.mark.parametrize("picked", ["a", "c", "a c", "c a b", "a b c d", "b"])
+def test_what_a_live_switch_shows_is_what_its_shot_shows_once_it_is_saved(
+    tmp_path: Path, picked: str
+) -> None:
+    """The window has the cameras of the switch, where each has a picture, and the stand-ins."""
+    cam, *also = picked.split()
+    files = {**_FILES, "d": [(0.0, 3.5, _BLUE)]}
+    after = Shot(id="s2", start=5.0, end=_LENGTH, cam="b")
+    ws = _episode(tmp_path / "ep", files, [Shot(id="s1", start=0.0, end=5.0, cam="d"), after])
+    spans = {row.camera_id: row.spans for row in camera_timelines(ws.project)}
+    stand_ins = stand_in_rows(ws.project)
+
+    def live(at: float) -> tuple[str | None, ...]:
+        shown = tuple(c for c in (cam, *also) if any(lo <= at < hi for lo, hi, *_ in spans[c]))
+        return shown or next((c,) for lo, hi, c in stand_ins if lo <= at < hi)
+
+    saved = Shot(id="s3", start=0.0, end=5.0, cam=cam, also=also)
+    ws.project.timeline.program.shots = [saved, after]
+    for lo, hi, lead, beside in picture_rows(ws.project):
+        if lo < 5.0:
+            assert live((lo + min(hi, 5.0)) / 2) == (lead, *beside)
+
+
+def test_a_show_whose_cameras_are_never_away_needs_no_stand_in(tmp_path: Path) -> None:
+    whole = {cam: [(0.0, _LENGTH, _RED)] for cam in "ab"}
+    ws = _episode(tmp_path / "ep", whole, [Shot(id="s1", start=0.0, end=_LENGTH, cam="a")])
+    assert stand_in_rows(ws.project) == ()
 
 
 def test_a_shot_of_one_camera_closes_a_short_gap_between_its_files(tmp_path: Path) -> None:

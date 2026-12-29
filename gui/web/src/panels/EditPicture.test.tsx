@@ -97,6 +97,7 @@ describe("EditPicture", () => {
     vi.mocked(fetchCameraTimelines).mockResolvedValue({
       cameras: {},
       picture: [[0, 60, "cam-a", ["cam-b"]]],
+      standIns: [],
     });
     showEpisode(PATH);
     useDawStore.setState({

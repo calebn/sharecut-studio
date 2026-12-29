@@ -31,6 +31,7 @@ import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   cutTimeline,
   showTimelines,
+  timelineWithPicture,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -432,6 +433,34 @@ describe("PhoneVideoControls playing the show", () => {
     expect(stageAspect(preview)).toBeCloseTo(16 / 9);
     playTo(6);
     expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+  });
+
+  it("closes a live grid up while one of its cameras is away", async () => {
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines(
+        {
+          "cam-a": timelineWithPicture("fp-cam-a", [0, 15]),
+          "cam-b": timelineWithPicture("fp-cam-b", [0, 2], [4, 15]),
+        },
+        PICTURE,
+      ),
+    );
+    const { preview } = await openPreview(1);
+    act(() =>
+      useDawStore.getState().patchProgramSession({
+        livePin: {
+          kind: "grid",
+          pick: { cam: "cam-b", also: ["cam-a"] },
+          startedAtSec: 1,
+        },
+      }),
+    );
+    expect(slotsOf(preview)).toHaveLength(2);
+    playTo(3);
+    expect(slotsOf(preview)).toHaveLength(1);
+    expect(preview).not.toHaveTextContent("No picture here");
+    playTo(4);
+    expect(slotsOf(preview)).toHaveLength(2);
   });
 
   it("shows a reframe before it is saved, and takes it back when that fails", async () => {

@@ -211,6 +211,7 @@ enforced-by:
 - tests/test_camera_frame.py::test_hole_past_half_a_second_is_a_long_gap
 - tests/test_camera_frame.py::test_a_camera_that_is_away_for_a_moment_keeps_its_place_on_its_last_frame
 - tests/test_camera_frame.py::test_a_grid_closes_up_to_the_cameras_with_a_picture_and_opens_again
+- tests/test_video_grid_gaps.py::test_what_a_live_switch_shows_is_what_its_shot_shows_once_it_is_saved
 - tests/test_camera_frame.py::test_pad_equal_to_the_removed_span_keeps_the_picture_rolling
 - tests/test_camera_frame.py::test_pad_unequal_to_the_removed_span_cuts_at_the_seam
 - tests/test_camera_frame.py::test_picture_without_any_usable_camera_is_no_camera
@@ -1550,7 +1551,9 @@ out from the camera's file on screen, as one camera can hold files of different 
 one it opens in until you choose another. The same request gives its `picture` rows: from
 when to when, the lead camera, and the cameras beside it, without those that have no picture there. A row without a camera shows the
 "No camera assigned" slate. The cameras of the next row load and play out of sight, so
-they are ready at the cut. A live switch shows at once. **Capture frame**, **Reframe** and the filmstrip
+they are ready at the cut. A live switch shows at once, and as its saved shot will: a grid closes
+up to the cameras that have a picture then, by the same `spans` of each camera, and while none of
+its cameras has one, the angle in the request's `stand_ins` rows shows (#6038). **Capture frame**, **Reframe** and the filmstrip
 act on the lead camera on screen, and a filmstrip drag that crosses a cut stays in the
 file it began in. A **Camera angle** button shows that camera alone
 until you press **Program** or open the monitor again, and so does **Open in Monitor** on a
