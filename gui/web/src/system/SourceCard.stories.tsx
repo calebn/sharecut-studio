@@ -55,6 +55,12 @@ function Live(props: SourceCardProps) {
 export const NeedsName: Story = {
   args: { state: "needs-name" },
   render: (args) => <Live {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.type(
+      within(canvasElement).getByLabelText(/^Speaker name/),
+      "Maya",
+    );
+  },
 };
 
 export const Ready: Story = {
@@ -136,8 +142,14 @@ export const MoveInMenu: Story = {
   },
   render: (args) => <Live {...args} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "More for Maya" }),
+      canvas.getByRole("button", { name: "More for Maya" }),
+    );
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
+        name: "Move up for Maya",
+      }),
     );
   },
 };

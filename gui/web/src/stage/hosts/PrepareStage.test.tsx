@@ -24,7 +24,11 @@ afterEach(() => {
     canvas.remove();
 });
 
-const S = composeStories(stories);
+const S = composeStories({
+  ...stories,
+  GuestEditor: { ...stories.GuestEditor, play: undefined },
+  LoadError: { ...stories.LoadError, play: undefined },
+});
 
 // The mounted stage still has React work queued; let it run before jsdom goes.
 afterAll(() => new Promise((done) => setTimeout(done, 100)));

@@ -23,7 +23,13 @@ afterEach(() => {
     canvas.remove();
 });
 
-const S = composeStories(stories);
+const S = composeStories({
+  ...stories,
+  Suggested: { ...stories.Suggested, play: undefined },
+  Trimming: { ...stories.Trimming, play: undefined },
+  TrimmingNoWords: { ...stories.TrimmingNoWords, play: undefined },
+  TrimmingWithWords: { ...stories.TrimmingWithWords, play: undefined },
+});
 const used = () => screen.queryAllByText("Used");
 const useButtons = () =>
   screen.queryAllByRole("button", { name: /^Use clip / });

@@ -62,6 +62,12 @@ const live: Story["render"] = (args) => <Live {...args} />;
 
 export const Empty: Story = {
   render: live,
+  play: async ({ canvasElement }) => {
+    await userEvent.type(
+      within(canvasElement).getByRole("textbox", { name: "Names and terms" }),
+      "Quetzalcoatlus{Enter}",
+    );
+  },
 };
 
 export const WithChips: Story = {

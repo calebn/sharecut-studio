@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   portaledOverlayParameters,
@@ -73,6 +73,19 @@ function Anchored(
 
 export const Open: Story = {
   render: (args) => <Anchored {...args} />,
+  play: async () => {
+    const card = within(document.body);
+    const name = await card.findByRole("textbox", { name: "Name" });
+    await waitFor(() => {
+      if (document.activeElement !== name) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await card.findByText("3 clips, 0:22");
+    await userEvent.click(card.getByRole("button", { name: "Save" }));
+    await card.findByRole("alert");
+    await userEvent.type(name, "Cold open{Enter}");
+  },
 };
 
 export const Refused: Story = {

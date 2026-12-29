@@ -531,7 +531,11 @@ async function show(story: {
   return { canvasElement, canvas: within(canvasElement) };
 }
 
-const S = composeStories(findStories);
+const S = composeStories({
+  ...findStories,
+  Find: { ...findStories.Find, play: undefined },
+  FindReplace: { ...findStories.FindReplace, play: undefined },
+});
 
 const shownCount = (root: HTMLElement) =>
   root.querySelector(".sys-edit-find-count");

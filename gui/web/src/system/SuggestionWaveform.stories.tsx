@@ -90,6 +90,12 @@ export const Adjusting: Story = {
 
 export const ReadOnly: Story = {
   args: { readOnly: true },
+  play: async ({ canvasElement }) => {
+    within(canvasElement)
+      .getByRole("slider", { name: "End of the change" })
+      .focus();
+    await userEvent.keyboard("{ArrowRight}");
+  },
 };
 
 export const Silent: Story = {

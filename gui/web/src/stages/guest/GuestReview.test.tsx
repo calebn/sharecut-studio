@@ -24,7 +24,10 @@ afterEach(() => {
     canvas.remove();
 });
 
-const S = composeStories(stories);
+const S = composeStories({
+  ...stories,
+  Conflict: { ...stories.Conflict, play: undefined },
+});
 
 /** The red "Couldn't reach the server" line and the beige "Needs attention" bar are gone. */
 function expectNoBanner(canvas: HTMLElement) {

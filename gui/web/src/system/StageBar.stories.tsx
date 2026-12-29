@@ -51,6 +51,11 @@ export const Narrow: Story = {
       <Bar active="prepare" />
     </div>
   ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("tab", { name: /Review/ }),
+    );
+  },
 };
 
 export const Phone: Story = {

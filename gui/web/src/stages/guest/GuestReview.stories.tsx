@@ -188,6 +188,16 @@ export const Conflict: Story = {
       }),
     },
   },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    view.getByRole("button", { name: "Dismiss all" }).focus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.click(
+      view.getByRole("button", { name: "Drop it, your cut at 12:04" }),
+    );
+  },
 };
 
 export const Reconnected: Story = {

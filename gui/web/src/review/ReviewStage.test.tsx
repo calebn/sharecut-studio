@@ -2268,7 +2268,19 @@ async function show(story: {
   return { canvasElement, canvas: within(canvasElement) };
 }
 
-const S = composeStories(reviewStories);
+const S = composeStories({
+  ...reviewStories,
+  PickupInsert: { ...reviewStories.PickupInsert, play: undefined },
+  PickupNeedsConfirmation: {
+    ...reviewStories.PickupNeedsConfirmation,
+    play: undefined,
+  },
+  PickupTakeSwitcher: { ...reviewStories.PickupTakeSwitcher, play: undefined },
+  PickupTakeSwitcherPhone: {
+    ...reviewStories.PickupTakeSwitcherPhone,
+    play: undefined,
+  },
+});
 
 const pickupCard = async (story: Parameters<typeof show>[0]) => {
   const { canvas } = await show(story);

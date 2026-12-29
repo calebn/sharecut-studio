@@ -68,6 +68,22 @@ export const HeldEnterAfterName: Story = {
     name: { value: "Rosa", onChange: fn() },
     start: "Cough here",
   },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = canvas.getByRole("textbox", { name: "Comment" });
+    await userEvent.click(canvas.getByRole("textbox", { name: "Your name" }));
+    await userEvent.keyboard("{Enter}");
+    body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        bubbles: true,
+        cancelable: true,
+        repeat: true,
+      }),
+    );
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  }),
 };
 
 export const Compact: Story = {

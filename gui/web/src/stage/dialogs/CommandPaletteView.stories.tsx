@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { recordMobileViewport } from "../../record/recordStoryDecorator";
 import { rootFontSize } from "../../storybook/largeText";
 import { openDialogViaLauncher } from "../../storybook/openDialog";
@@ -247,7 +247,11 @@ export const Recent: Story = {
   args: { entries: ENTRIES, recent: ["chapter:62:Cold open", "view.fit"] },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
+    const dialog = await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
+    await userEvent.type(
+      within(dialog).getByRole("combobox", { name: "Search commands" }),
+      "fit",
+    );
   },
 };
 
@@ -277,11 +281,25 @@ export const Remap: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
-    await userEvent.type(
-      within(dialog).getByRole("combobox", { name: "Search commands" }),
-      "split",
-    );
+    const search = within(dialog).getByRole("combobox", {
+      name: "Search commands",
+    });
+    await userEvent.type(search, "split");
     await userEvent.keyboard("{Tab}");
+    const input = await within(dialog).findByRole("textbox", {
+      name: "Remap Split at playhead",
+    });
+    await waitFor(() => {
+      if (document.activeElement !== input) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await userEvent.type(input, " B {Enter}");
+    await waitFor(() => {
+      if (document.activeElement !== search) {
+        throw new Error("Focus has not landed");
+      }
+    });
   },
 };
 
@@ -291,7 +309,16 @@ export const Phone: Story = {
   globals: recordMobileViewport.globals,
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
+    const dialog = await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    await waitFor(() => {
+      if (document.activeElement !== close) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await userEvent.click(
+      within(dialog).getByRole("combobox", { name: "Search commands" }),
+    );
   },
 };
 

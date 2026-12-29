@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { AbAudition, type AbAuditionProps } from "./AbAudition";
 
@@ -50,7 +50,13 @@ const meta: Meta<typeof AbAudition> = {
 export default meta;
 type Story = StoryObj<typeof AbAudition>;
 
-export const AfterSelected: Story = {};
+export const AfterSelected: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "A" }),
+    );
+  },
+};
 
 export const BeforeSelected: Story = { args: { side: "A" } };
 

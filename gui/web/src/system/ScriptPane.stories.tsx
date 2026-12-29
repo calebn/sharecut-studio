@@ -181,6 +181,11 @@ export const ShowCutText: Story = {
     showCutText: true,
     turns: patchWords(SCRIPT_TURNS, spanPatch(46, 48, { mark: CUT })),
   },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Show cut text" }),
+    );
+  },
 };
 
 export const WithSuggestions: Story = {

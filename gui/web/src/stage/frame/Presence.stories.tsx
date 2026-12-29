@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { personIdentitiesOf } from "../../presence/personNames";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { sessionClient } from "../../test/fixtures";
@@ -113,10 +113,23 @@ export const Overflow: Story = {
 export const Popover: Story = {
   args: { others: [ROSA, MAYA] },
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Rosa, Commenter, Review, 23:14",
-      }),
+      canvas.getByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
+    );
+    const body = within(document.body);
+    await body.findByRole("menu", { name: "Rosa, Commenter, Review, 23:14" });
+    await userEvent.click(
+      body.getByRole("menuitem", { name: "Go to where they are" }),
+    );
+    await waitFor(() => {
+      if (body.queryByRole("menu") !== null) throw new Error("Still open");
+    });
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Follow" }),
     );
   },
 };

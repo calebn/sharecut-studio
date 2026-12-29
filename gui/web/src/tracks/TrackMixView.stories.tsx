@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { initials } from "../presence/colors";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { studioViewports } from "../storybook/storyLayout";
@@ -119,9 +119,22 @@ const meta: Meta<PreviewProps> = {
 };
 export default meta;
 type Story = StoryObj<PreviewProps>;
-export const Phone360: Story = {};
+export const Phone360: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Mute Avery" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Solo Mira voice" }),
+    );
+  },
+};
 export const ReadOnly: Story = {
   args: { listen: true, savedMute: true, preview: "shared-full-mix" },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Mute Mira voice" }),
+    );
+  },
 };
 export const SavedAndImplied: Story = {
   args: { savedMute: true, implied: true },

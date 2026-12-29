@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useState } from "react";
-import { fireEvent, fn, within } from "storybook/test";
+import { fireEvent, fn, waitFor, within } from "storybook/test";
 import { recordMobileViewport } from "../../record/recordStoryDecorator";
 import { openDialogViaLauncher } from "../../storybook/openDialog";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
@@ -90,10 +90,26 @@ export const Copied: Story = {
     const restore = stubClipboard(() => Promise.resolve());
     try {
       const dialog = await openDialog(canvasElement);
-      await fireEvent.click(
-        within(dialog).getByRole("button", { name: "Copy address" }),
-      );
+      const copyUrl = within(dialog).getByRole("button", {
+        name: "Copy address",
+      });
+      await waitFor(() => {
+        if (document.activeElement !== copyUrl) {
+          throw new Error("Focus has not landed");
+        }
+      });
+      await fireEvent.click(copyUrl);
       await within(dialog).findByRole("button", { name: "Copied" });
+      // The confirmation reverts by itself; the story ends on the reverted button.
+      await waitFor(
+        () => {
+          if (within(dialog).queryByText("Copied address") !== null) {
+            throw new Error("Still confirming the copy");
+          }
+          within(dialog).getByRole("button", { name: "Copy address" });
+        },
+        { timeout: 3000 },
+      );
     } finally {
       restore();
     }

@@ -107,13 +107,20 @@ export const CardMenu: Story = {
         name: /^Rosa and Maya, week 42/,
       }),
     });
+    await within(document.body).findByRole("menuitem", { name: "Open" });
+    await userEvent.click(
+      within(document.body).getByRole("menuitem", { name: "Remove from list" }),
+    );
   },
 };
 export const AppMenu: Story = {
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "ShareCut app menu" }),
+      canvas.getByRole("button", { name: "ShareCut app menu" }),
     );
+    const menu = within(canvas.getByRole("menu", { name: "App menu" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Help" }));
   },
 };
 export const FolderMoved: Story = {
@@ -145,6 +152,11 @@ export const Loading: Story = {
 };
 export const LoadingSlow: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 5000 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Import audio/ });
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+  },
 };
 export const LoadFailed: Story = {
   args: { phase: "error", projects: [] },

@@ -2145,7 +2145,15 @@ async function show(story: {
   return { canvasElement, canvas: within(canvasElement) };
 }
 
-const S = composeStories(reviewHostStories);
+const S = composeStories({
+  ...reviewHostStories,
+  Composing: { ...reviewHostStories.Composing, play: undefined },
+  GuestRegionFailure: {
+    ...reviewHostStories.GuestRegionFailure,
+    play: undefined,
+  },
+  LoadError: { ...reviewHostStories.LoadError, play: undefined },
+});
 
 const busySkeleton = (root: HTMLElement) =>
   root.querySelector(".sys-skeleton[aria-busy='true']");

@@ -433,7 +433,10 @@ const {
   RecordReconnecting,
   RecordAlert,
   GuestEditor,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  Narrow: { ...stories.Narrow, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {

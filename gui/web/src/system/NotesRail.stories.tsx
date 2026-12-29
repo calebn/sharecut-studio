@@ -208,10 +208,29 @@ export const DraftingTwoLines: Story = {
   args: { items: MIXED, draftTime: "12:04" },
   render: (args) => <LiveRail {...args} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox", { name: "Add a comment" });
+    // Heights need real layout; jsdom has none.
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    await document.fonts.ready;
     await userEvent.type(
-      within(canvasElement).getByRole("textbox", { name: "Add a comment" }),
+      field,
       "The cold open runs long, so let's cut the first story and start on the laugh",
     );
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "12:04, clear time to make this a session comment",
+      }),
+    );
+    // The observer reports on the next frame and measures on the one after.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await userEvent.type(
+      field,
+      "{shift>}{enter}{/shift}two{shift>}{enter}{/shift}three{shift>}{enter}{/shift}four{shift>}{enter}{/shift}five{shift>}{enter}{/shift}six{shift>}{enter}{/shift}seven",
+    );
+    await userEvent.clear(field);
   },
 };
 

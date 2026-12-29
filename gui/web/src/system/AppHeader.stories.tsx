@@ -165,7 +165,18 @@ export const Rename: Story = {
   args: { onRename: fn() },
   render: (args) => <RenameHeader onRename={args.onRename ?? fn()} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await openRename(canvasElement);
+    // Escape cancels and gives focus back to the Project button.
+    await userEvent.keyboard("{Escape}");
+    // An empty name is refused with a message the field points at.
+    const again = await openRename(canvasElement);
+    await userEvent.clear(again);
+    await userEvent.keyboard("{Enter}");
+    // Enter applies the trimmed name and closes the card.
+    await userEvent.clear(again);
+    await userEvent.type(again, "  Season finale  {Enter}");
+    await canvas.findByRole("button", { name: /Season finale/ });
   },
 };
 

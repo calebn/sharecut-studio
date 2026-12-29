@@ -42,7 +42,23 @@ const meta: Meta<typeof TrackHeader> = {
 export default meta;
 type Story = StoryObj<typeof TrackHeader>;
 
-export const Default: Story = {};
+const press = async (canvas: ReturnType<typeof within>, name: string) => {
+  canvas.getByRole("button", { name: "Maya Okafor" }).focus();
+  await userEvent.click(canvas.getByRole("button", { name }));
+};
+
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Mute Maya Okafor" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await press(canvas, "Solo Maya Okafor");
+    await press(canvas, "Maya Okafor");
+    canvas.getByRole("button", { name: "Maya Okafor" }).blur();
+    await userEvent.tab();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  },
+};
 
 const LONG_NAME = "Dr. Alexandra Montgomery-Fitzgerald (host, studio mic)";
 
@@ -134,6 +150,10 @@ export const Phone: Story = {
 
 export const Reordering: Story = {
   args: { reorder: "lifted", onDragStart: fn(), onDragEnd: fn() },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("button", { name: "Maya Okafor" }).focus();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  },
 };
 
 export const DropLine: Story = {

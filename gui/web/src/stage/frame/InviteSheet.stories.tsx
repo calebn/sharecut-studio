@@ -135,7 +135,16 @@ const openInvite = (canvasElement: HTMLElement) =>
 
 export const Fresh: Story = {
   args: { options: shareOptionsFixture({ onCreate: fn() }) },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByRole("heading", { name: "Listen link" });
+    await userEvent.click(
+      view.getByRole("button", { name: "Copy new Commenter link" }),
+    );
+    await userEvent.click(
+      view.getByRole("button", { name: "Copy listen link" }),
+    );
+  }),
 };
 
 export const WithLinks: Story = {
@@ -243,7 +252,11 @@ export const RecordRoomOpenRecord: Story = {
       onOpenRecord: fn(),
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Open Record stage" }),
+    );
+  }),
 };
 
 export const StopSharing: Story = {

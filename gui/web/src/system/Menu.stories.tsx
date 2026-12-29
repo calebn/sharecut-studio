@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { userEvent, within } from "storybook/test";
+import { userEvent, waitFor, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   menuStoryDecorator,
@@ -164,7 +164,14 @@ export const More: Story = {
       )}
     </Demo>
   ),
-  play: ({ canvasElement }) => openMenu(canvasElement, "More"),
+  play: async ({ canvasElement }) => {
+    await openMenu(canvasElement, "More");
+    const body = within(document.body);
+    await userEvent.click(body.getByRole("menuitem", { name: /Mute/ }));
+    await waitFor(() => {
+      if (body.queryByRole("menu") !== null) throw new Error("Still open");
+    });
+  },
 };
 
 export const Phone: Story = {

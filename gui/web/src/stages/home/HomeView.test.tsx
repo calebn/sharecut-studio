@@ -1004,7 +1004,12 @@ const {
   LoadingSlow,
   LoadFailed,
   WithSegmentLibrary,
-} = composeStories(stories);
+} = composeStories({
+  ...stories,
+  AppMenu: { ...stories.AppMenu, play: undefined },
+  CardMenu: { ...stories.CardMenu, play: undefined },
+  LoadingSlow: { ...stories.LoadingSlow, play: undefined },
+});
 
 async function runStory(story: object) {
   const Story = story as ComponentType & {
@@ -1061,6 +1066,10 @@ describe("HomeView stories", () => {
 
   it("offers the card menu on right click and removes from the list", async () => {
     await runStory(CardMenu);
+    await userEvent.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("button", { name: /^Rosa and Maya, week 42/ }),
+    });
     expect(
       await within(document.body).findByRole("menuitem", { name: "Open" }),
     ).toBeVisible();
@@ -1080,6 +1089,9 @@ describe("HomeView stories", () => {
   it("lists the app menu rows", async () => {
     const canvasElement = await runStory(AppMenu);
     const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "ShareCut app menu" }),
+    );
     const menu = within(canvas.getByRole("menu", { name: "App menu" }));
     expect(menu.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(
       ["Settings", "Connect agent", "Help"],

@@ -223,6 +223,12 @@ export const RoomToneCapturing: Story = {
 export const Phone: Story = {
   args: { viewerWidth: "phone", headphones: "on" },
   globals: { viewport: { value: "mobile360", isRotated: false } },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await userEvent.click(dialog.getByRole("button", { name: /^Input:/ }));
+    await dialog.findByRole("menu", { name: "Input" });
+  },
 };
 
 export const PhoneNotWearingHeadphones: Story = {

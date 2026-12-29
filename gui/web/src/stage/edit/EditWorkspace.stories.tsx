@@ -247,7 +247,10 @@ export const LoadError: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("alert");
+    const cover = await within(canvasElement).findByRole("alert");
+    await userEvent.click(
+      within(cover).getByRole("button", { name: "Try again" }),
+    );
   },
 };
 

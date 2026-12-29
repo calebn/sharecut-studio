@@ -7,10 +7,14 @@ import * as stories from "./Menu.stories";
 
 setProjectAnnotations(preview);
 
-const { More } = composeStories(stories);
+const { More } = composeStories({
+  ...stories,
+  More: { ...stories.More, play: undefined },
+});
 
 it("runs a picked row and closes the menu", async () => {
   const { container } = render(<More />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
   await More.play?.({ canvasElement: container } as never);
   await userEvent.click(screen.getByRole("menuitem", { name: /Mute/ }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

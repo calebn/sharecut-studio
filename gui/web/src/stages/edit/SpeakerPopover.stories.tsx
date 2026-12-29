@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   portaledOverlayParameters,
@@ -85,6 +85,26 @@ const settled = () => new Promise<void>((done) => setTimeout(done, 80));
 
 export const Open: Story = {
   render: (args) => <Anchored {...args} />,
+  play: async () => {
+    const popover = within(document.body);
+    await waitFor(() => {
+      const anneke = popover.getByRole("radio", { name: /^Anneke/ });
+      if (document.activeElement !== anneke) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => {
+      const launcher = popover.getByRole("button", { name: "Anneke de Vries" });
+      if (
+        popover.queryByRole("dialog") !== null ||
+        document.activeElement !== launcher
+      ) {
+        throw new Error("Speaker card still open");
+      }
+    });
+  },
 };
 
 export const EscCloses: Story = {
@@ -99,15 +119,41 @@ export const EscCloses: Story = {
 
 export const Renaming: Story = {
   render: (args) => <Anchored {...args} initialRenamingId="joss" />,
+  play: async () => {
+    const popover = within(document.body);
+    const field = await popover.findByRole("textbox", {
+      name: "Name for Joss",
+    });
+    await waitFor(() => {
+      if (document.activeElement !== field) {
+        throw new Error("Focus has not landed");
+      }
+    });
+    await settled();
+    await userEvent.keyboard("Joss Hart{Escape}");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Backspace}{Enter}");
+    await popover.findByRole("alert");
+    await userEvent.keyboard("Maya Okafor{Enter}");
+    await userEvent.keyboard("{Control>}a{/Control}Joss Hart{Enter}");
+  },
 };
 
 export const AddSpeaker: Story = {
   render: (args) => <Anchored {...args} />,
   play: async () => {
     const popover = within(document.body);
-    await popover.findByRole("radio", { name: /^Anneke/ });
+    await waitFor(() => {
+      const anneke = popover.getByRole("radio", { name: /^Anneke/ });
+      if (document.activeElement !== anneke) {
+        throw new Error("Focus has not landed");
+      }
+    });
     await settled();
     await userEvent.click(popover.getByRole("button", { name: "Add speaker" }));
+    await userEvent.keyboard("{Enter}");
+    await popover.findByRole("alert");
+    await userEvent.keyboard("Priya Shah{Enter}");
   },
 };
 

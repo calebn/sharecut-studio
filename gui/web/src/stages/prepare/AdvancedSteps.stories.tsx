@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { AdvancedSteps, type AdvancedStepsProps } from "./AdvancedSteps";
 import { GROUPS, RUNNING } from "./advancedFixture";
@@ -80,6 +80,32 @@ export const List: Story = {
 
 export const StepSelected: Story = {
   render: live("align"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("spinbutton", { name: "Largest move" }).focus();
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Reset Largest move/ }),
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Back to steps" }),
+    );
+    await waitFor(() => {
+      const step = canvas.getByRole("button", { name: /^Line up tracks/ });
+      if (document.activeElement !== step) throw new Error("Step not focused");
+    });
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Line up tracks/ }),
+    );
+    await waitFor(() => {
+      const title = canvas.getByRole("heading", {
+        level: 2,
+        name: "Line up tracks",
+      });
+      if (document.activeElement !== title)
+        throw new Error("Title not focused");
+    });
+  },
 };
 
 export const StepRunning: Story = {

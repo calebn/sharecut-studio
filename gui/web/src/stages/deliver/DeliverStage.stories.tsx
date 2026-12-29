@@ -9,6 +9,7 @@ import {
 import { playInCanvas } from "../../storybook/storyPlay";
 import { withModels } from "../../test/modelsStory";
 import type { OutputId } from "../../types/stage";
+import { isApplePlatform } from "../../utils/platform";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
 import {
   CHAPTERS,
@@ -77,6 +78,8 @@ function Live({ link, onRefreshMix, open = "episode", ...props }: StoryArgs) {
   );
 }
 
+const MOD_E = isApplePlatform() ? "{Meta>}e{/Meta}" : "{Control>}e{/Control}";
+
 const meta: Meta<StoryArgs> = {
   title: "Stages/Deliver/Deliver",
   component: DeliverStage,
@@ -135,7 +138,15 @@ const meta: Meta<StoryArgs> = {
 export default meta;
 type Story = StoryObj<StoryArgs>;
 
-export const Ready: Story = {};
+export const Ready: Story = {
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    canvasElement.querySelector<HTMLElement>(".dv-stage")?.focus();
+    await userEvent.keyboard(MOD_E);
+    await userEvent.click(view.getByRole("button", { name: /^Export/ }));
+    await view.findByRole("button", { name: /^Reveal field-notes\.mp3/ });
+  }),
+};
 
 export const ItemsOpen: Story = {
   args: { facts: OPEN_FACTS },
@@ -192,14 +203,30 @@ export const ExportedWithUnconfirmedSettings: Story = {
       measured: "Measured −16.1 LUFS, true peak −2.1 dB.",
     },
   },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getByRole("button", { name: /^Listen link ?,/ }),
+    );
+  }),
 };
 
 export const Stale: Story = {
   args: { exportState: STALE, link: { url: LINK } },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(view.getByRole("button", { name: "Export again" }));
+  }),
 };
 
 export const Failed: Story = {
   args: { exportState: FAILED },
+  play: playInCanvas(async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getByRole("button", { name: /^Try again to export$/ }),
+    );
+  }),
 };
 
 export const EditedAfterExport: Story = {

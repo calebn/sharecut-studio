@@ -2236,7 +2236,10 @@ describe("ReviewQueue header chrome", () => {
 
 describe("ReviewQueue stories", () => {
   setProjectAnnotations(preview);
-  const composed = composeStories(stories);
+  const composed = composeStories({
+    ...stories,
+    FilteredComments: { ...stories.FilteredComments, play: undefined },
+  });
   const canvases: HTMLElement[] = [];
 
   afterEach(() => {
