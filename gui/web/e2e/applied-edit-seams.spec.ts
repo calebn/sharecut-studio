@@ -99,6 +99,15 @@ async function splitAtPlayhead(page: Page): Promise<void> {
   await page.keyboard.press("ControlOrMeta+K");
 }
 
+// On a phone the Split toast covers the top of the seam's hit target. A click
+// it intercepts makes Playwright rescroll the timeline, which leaves the glyph
+// under the track headers or a coach tip for good.
+async function dismissToast(page: Page): Promise<void> {
+  const messages = page.getByRole("region", { name: "Status messages" });
+  await messages.getByRole("button", { name: "Dismiss" }).click();
+  await expect(messages.locator(".ui-toast")).toHaveCount(0);
+}
+
 async function expectBarNames(page: Page, names: string[]): Promise<void> {
   const group = bar(page);
   await expect(group).toBeVisible();
@@ -222,6 +231,7 @@ test.describe("Seam selection", () => {
     await openEdit(page);
     await phone.show(page, "timeline");
     await splitAtPlayhead(page);
+    await dismissToast(page);
     const glyph = glyphs(page).first();
     await glyph.click();
     await inspectSelection(page);
@@ -392,6 +402,7 @@ test.describe("Seam roll from the sheet", () => {
       await openEdit(page);
       await phone.show(page, "timeline");
       await splitAtPlayhead(page);
+      await dismissToast(page);
       await glyphs(page).first().click();
       await inspectSelection(page);
       const sheet = page.getByRole("dialog", {
