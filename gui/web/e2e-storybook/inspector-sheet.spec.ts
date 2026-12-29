@@ -447,8 +447,9 @@ test("System/InspectorSheet at the dock the content cannot take focus, and at ha
   await grip(page).focus();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("toolbar").getByRole("button", { name: "Hear" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
   await page.keyboard.press("Tab");
