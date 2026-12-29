@@ -256,8 +256,10 @@ there within contiguous measured coverage. `peer_voiced` gives `true` or `false`
 from the containing Silero frame for each other dialogue lane, or `null` when the
 detector or frame is unavailable. For a source cut, peers exclude the named edit
 lane even when the ripple affects every dialogue lane. For an exact selection,
-peers exclude the selected lanes. See the measurement rules in
-[Audio engineering](audio-engineering.md#pending-cut-edge-evidence).
+peers exclude the selected lanes. A frame the detector marks as speech is never
+quiet, and where a lane's levels lack voice/room contrast only digital silence counts
+as quiet. A span counts only when it lasts at least the handoff quiet-island minimum
+on every target lane.
 Use this evidence to choose what to audition. Approval still uses `audio_check`
 and the existing cut checks. Guest and summary output omit `cut_edges`.
 
