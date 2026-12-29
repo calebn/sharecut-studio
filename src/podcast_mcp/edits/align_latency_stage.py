@@ -89,7 +89,7 @@ def _bleed_latency_stage(
     clocked: Set[str] = frozenset(),
     check: Callable[[], None] = lambda: None,
 ) -> tuple[
-    bleed_latency.LatencySolution | None, Callable[[], dict[str, bleed_lag_segments.LagSteps]]
+    bleed_latency.LatencySolution | None, Callable[..., dict[str, bleed_lag_segments.LagSteps]]
 ]:
     """Solve each lane's latency near its planned placement and fold the decision into the plans.
 
@@ -138,13 +138,13 @@ def _bleed_latency_stage(
             )
     except (OSError, ValueError, wave.Error, CalledProcessError) as exc:
         log.debug("align_tracks: bleed latency skipped: %s", exc)
-        return None, dict
+        return None, lambda clocked=clocked: {}
     solution = bleed_latency.measure_bleed_latency(
         levels, ref_track_id, settings, measured, references=references
     )
     sources.clear()  # minutes can pass before the second half; it reads them again
 
-    def steps() -> dict[str, bleed_lag_segments.LagSteps]:
+    def steps(clocked: Set[str] = clocked) -> dict[str, bleed_lag_segments.LagSteps]:
         check()
         if not moves.keys() - {ref_track_id, *clocked}:
             # The lane clocks leave a pinned lane's plan alone, so its proposal comes from here.

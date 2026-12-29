@@ -7,7 +7,8 @@ middle; the clip's ``drift_ppm`` puts every second of it on the host's clock.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,7 +29,7 @@ from podcast_mcp.engines.bleed_latency import (
     TrackLatency,
 )
 from podcast_mcp.engines.clips_ops import split_clip_at
-from podcast_mcp.models import Clip
+from podcast_mcp.models import Clip, SpeakerIngestAlignment
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -477,3 +478,82 @@ def test_a_healthy_or_corrected_call_is_not_told_about_clock_drift(
 
     for result in _again(ws, runs=2):
         assert "clock drift not corrected" not in result.summary()
+
+
+_LATE = {"caleb": 0.0, "audra": 0.1, "lana": 0.145}
+
+
+def _sized(tmp_path: Path, audio: dict[str, np.ndarray]) -> ProjectWorkspace:
+    lengths = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    return bh.workspace(tmp_path, audio, duration_sec=lengths)
+
+
+def _pinned_lane_call(tmp_path: Path) -> ProjectWorkspace:
+    audio = bh.call(latency=_LATE, steps={"audra": 0.2}, gated=("audra",), repeats=1)
+    ws = _sized(tmp_path, audio)
+    ws.project.tracks[0].label = "Host"
+    pin = SpeakerIngestAlignment(
+        session_start_in_file_sec=0.0, content_align_sec=0.0, align_method="manual"
+    )
+    ws.project.meta.ingest_alignment = {"Lana": pin}
+    return ws
+
+
+def _unreached_lane_call(tmp_path: Path) -> ProjectWorkspace:
+    audio = bh.call(latency=_LATE, ppm={"audra": -80.0}, steps={"audra": 0.2}, repeats=2)
+    audio["zed"] = np.resize(bh.voices(22)["lana"], audio["caleb"].size)
+    ws = _sized(tmp_path, audio)
+    ws.project.tracks[0].label = "Host"
+    return ws
+
+
+@pytest.mark.parametrize(
+    ("build", "plans"),
+    [(_pinned_lane_call, 1), (_unreached_lane_call, 1), (_ungated_call, 2)],
+    ids=["a-pinned-lane", "an-unreached-lane", "a-trial-reference"],
+)
+def test_a_kept_reference_places_as_a_fresh_plan_does_without_planning_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build: Callable[[Path], ProjectWorkspace],
+    plans: int,
+) -> None:
+    ws = build(tmp_path)
+    plan = conversation_align.plan_conversation_alignment
+    place = align_lane_clock.place_on_clock
+    planned: list[str] = []
+    placed: list[tuple[AlignResult, AlignResult]] = []
+
+    def counted(project, **kwargs):
+        result = plan(project, **kwargs)
+        planned.append(result.reference_track_id)
+        return result
+
+    def both(project, result, clock, settings) -> None:
+        fresh = plan(
+            project,
+            defaults=load_defaults(),
+            reference_id=clock.reference,
+            clocked=clock.lanes.keys(),
+        )
+        place(project, fresh, clock, settings)
+        place(project, result, clock, settings)
+        placed.append((deepcopy(result), fresh))
+
+    monkeypatch.setattr(conversation_align, "plan_conversation_alignment", counted)
+    monkeypatch.setattr(align_lane_clock, "place_on_clock", both)
+
+    run_conversation_align(ws.project, defaults=load_defaults())
+
+    [(kept, fresh)] = placed
+    assert len(planned) == plans
+    assert planned[-1] == kept.reference_track_id
+    for field in (
+        "reference_track_id",
+        "plans",
+        "latency",
+        "lag_segments",
+        "reference_note",
+        "steps_note",
+    ):
+        assert getattr(kept, field) == getattr(fresh, field), field
