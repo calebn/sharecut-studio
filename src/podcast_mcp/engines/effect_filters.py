@@ -10,6 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from podcast_mcp.engines.filter_escape import escape_ffmpeg_filter_text
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.model_assets import resolve_rnnoise_model
 
@@ -134,10 +135,6 @@ def _compressor(params: Mapping[str, Any]) -> str:
     return f"{rendered}:makeup={makeup_linear:.6g}"
 
 
-def _escape_filter_value(value: str) -> str:
-    return value.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-
-
 def require_rnnoise_model() -> Path:
     """The ready RNNoise model; ``ModelMissing`` (no path) when it is not downloaded."""
     from podcast_mcp.engines.models.registry import require_model
@@ -169,7 +166,7 @@ def _afftdn(params: Mapping[str, Any]) -> str:
 
 def _arnndn(params: Mapping[str, Any]) -> str:
     model = params.get("model") or str(require_rnnoise_model())
-    late = f"asetnsamples=n=480:p=1,arnndn=m={_escape_filter_value(model)}"
+    late = f"asetnsamples=n=480:p=1,arnndn=m={escape_ffmpeg_filter_text(str(model))}"
     return _in_time("aformat=sample_fmts=fltp:sample_rates=48000,", late, _ARNNDN_DELAY_SEC)
 
 
