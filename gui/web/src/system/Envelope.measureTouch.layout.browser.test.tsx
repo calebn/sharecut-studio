@@ -55,7 +55,7 @@ const onLine = (seconds: number, from: number, to: number) => {
   return { x: lane.left + seconds * 24, y: lane.top + dbToY(db, 104) };
 };
 
-it("hits a point over 44 px with a 24 px add strip, pans from a swipe on the line and not on a point, and adds on a tap", async () => {
+it("hits a point over 44 px with a 24 px add strip, adds on a tap, and pans from a swipe on the line and not on a point", async () => {
   const onAdd = await render();
   const dot = one('.sys-env-point[data-id="env-4"]');
   const box = dot.getBoundingClientRect();
@@ -77,13 +77,15 @@ it("hits a point over 44 px with a 24 px add strip, pans from a swipe on the lin
     false,
   );
 
+  // Tap before any swipe: Chromium can take a tap after a fling as its stop.
+  await tap(onLine(11.5, -12, 0));
+  await expect.poll(() => onAdd.mock.calls.length).toBe(1);
   const scroller = one('[data-testid="scroller"]');
   const point = rect('.sys-env-point[data-id="env-4"]');
   await swipe({ x: point.left + 22, y: point.top + 22 }, -150);
   for (let i = 0; i < 12; i++) await frame();
   expect(scroller.scrollLeft).toBe(0);
-  await tap(onLine(11.5, -12, 0));
-  await expect.poll(() => onAdd.mock.calls.length).toBe(1);
+  expect(onAdd).toHaveBeenCalledOnce();
   await swipe(onLine(2.5, 0, -6), -150);
   await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(50);
 });
