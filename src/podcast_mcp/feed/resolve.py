@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ValidationError
 
 from podcast_mcp.feed.fields import (
+    CHOOSE_ART,
     COUNT_RANGE_RULE,
     FIELD_BY_KEY,
     FIELDS,
@@ -417,6 +418,16 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
         if isinstance(fact, Found) and isinstance(fact.source, Pinned) and fact.source.drifted:
             drift_detail[spec.key] = spec.drift_hint or DEFAULT_DRIFT_HINT
     findings.extend(_person_findings(res, show_ready))
+    if show_ready and inputs.show_art_problem and "channel.image" not in res.refused_pins:
+        findings.append(
+            Finding(
+                key="channel.image",
+                severity="warn",
+                platform="Apple",
+                message=inputs.show_art_problem,
+                fix=CHOOSE_ART,
+            )
+        )
     view = FeedView(
         show=show,
         channel=channel,
@@ -431,7 +442,7 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
     findings.extend(_notes_length_findings(notes))
     findings.sort(key=lambda f: _SEVERITY_RANK[f.severity])
     view = view.model_copy(update={"notes_html": notes, "findings": findings})
-    return view.model_copy(update={"file": _file_state(view, inputs.files.feed_xml)})
+    return view.model_copy(update={"file": _file_state(view, inputs)})
 
 
 DEFAULT_DRIFT_HINT = "The automatic value changed since you edited this."
@@ -612,10 +623,12 @@ def _notes_length_findings(notes: str) -> list[Finding]:
     return found
 
 
-def _file_state(view: FeedView, feed_xml: str | None) -> FileState:
-    if feed_xml is None:
+def _file_state(view: FeedView, inputs: FeedInputs) -> FileState:
+    if inputs.files.feed_xml is None:
         return "none"
-    return "current" if render(view) == feed_xml else "stale"
+    # A missing picture has its own finding, and writing again would not bring it back.
+    copied = inputs.show_art is None or inputs.show_art_copied
+    return "current" if copied and render(view) == inputs.files.feed_xml else "stale"
 
 
 def refuse_lone_surrogate(key: str, value: object = None) -> None:

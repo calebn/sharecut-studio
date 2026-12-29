@@ -353,6 +353,9 @@ class FeedInputs:
     files: ExportFiles = field(default_factory=ExportFiles)
     # The show's artwork file on this machine, when the show names one instead of an address.
     show_art: ExportFile | None = None
+    # Why podcast apps would refuse that picture, and whether the copy in the export is it.
+    show_art_problem: str | None = None
+    show_art_copied: bool = True
     # Show files that could not be used, one sentence each naming the file.
     show_problems: tuple[str, ...] = ()
     # Why the show this episode is linked to cannot be used, when its file is unreadable.

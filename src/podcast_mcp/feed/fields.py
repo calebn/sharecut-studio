@@ -20,6 +20,7 @@ from podcast_mcp.feed import extras
 from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS
 from podcast_mcp.feed.field_resolvers import (
     BOOL_ADAPTER,
+    CHOOSE_ART,
     COUNT_RANGE_RULE,
     EPISODE_TYPE_ADAPTER,
     EXPORT,
@@ -55,7 +56,6 @@ from podcast_mcp.feed.field_resolvers import (
     check_long_title,
     check_soundbite_lengths,
     check_unmatched_guests,
-    cover_file_name,
     derive_art,
     derive_audio,
     derive_chapters,
@@ -92,6 +92,7 @@ from podcast_mcp.feed.optional_fields import optional_rows
 from podcast_mcp.feed.urls import is_local_art
 
 __all__ = [
+    "CHOOSE_ART",
     "COUNT_RANGE_RULE",
     "EXPORT",
     "FIELDS",
@@ -118,7 +119,6 @@ __all__ = [
     "Tag",
     "Template",
     "Text",
-    "cover_file_name",
     "effective_template",
     "guest_pinnable",
     "iso_z",

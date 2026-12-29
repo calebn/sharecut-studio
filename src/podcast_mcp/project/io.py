@@ -164,7 +164,7 @@ def rewrite_workspace_dir(
     is absent. Never discard snapshots from a source or reused workspace.
 
     A copy with its own *name* is another episode, so it drops the feed identity the source was
-    given at its first export, and a hosting address or publish date set for the source.
+    given at its first export, and a hosting address, publish date or number set for the source.
 
     *source* is the project that was copied. Commands that wait for approval name a step of its
     History, so they are taken over as suggested now.
@@ -182,8 +182,8 @@ def rewrite_workspace_dir(
             feed = data.get("feed") or {}
             for minted in ("guid", "first_exported_at"):
                 feed.pop(minted, None)
-            # These name the first episode's own audio and day, which the copy doesn't have.
-            for pinned in ("item.enclosure.url", "item.pubDate"):
+            # These are the first episode's own audio, day and number, which the copy doesn't have.
+            for pinned in ("item.enclosure.url", "item.pubDate", "item.episode"):
                 (feed.get("pins") or {}).pop(pinned, None)
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from podcast_mcp.feed import field_resolvers, fields, optional_fields
+from podcast_mcp.feed.artwork import cover_file_name
 
 
 def test_fields_order_and_lookup_registry_are_preserved() -> None:
@@ -122,4 +123,4 @@ def test_reexports_and_dynamic_person_lookup() -> None:
     show_person = fields.lookup("channel.person[Ada]")
     assert ep_person is not None and ep_person.scope == "episode"
     assert show_person is not None and show_person.scope == "show"
-    assert fields.cover_file_name("Ep One!", "/tmp/art.png") == "Ep_One.cover.png"
+    assert cover_file_name("Ep One!", "/tmp/art.png") == "Ep_One.cover.png"
