@@ -102,6 +102,8 @@ export function RangeFields({
         unit="s"
         step={SPAN_STEP_SEC}
         decimals={3}
+        // A number typed for one range is dropped, not put on the one picked since.
+        basis={`${inSec}:${outSec}`}
         skipUnchanged={!drafting}
         commitUnchanged={drafting}
         readOnly={!single}

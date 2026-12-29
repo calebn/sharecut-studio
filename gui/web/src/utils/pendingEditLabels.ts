@@ -7,6 +7,7 @@ import {
   isDeadLinkAnswer,
   isPermanentRejection,
 } from "./apiError";
+import { personOf } from "./clipLabels";
 import { knownPendingKind, markerLabel } from "./editMarkerRegistry";
 import { isPendingProposalOp } from "./edits";
 import { capitalize } from "./format";
@@ -77,9 +78,7 @@ export function pendingListRowLabel(
   tracks: readonly TrackView[],
 ): string {
   const track = tracks.find((t) => t.id === edit.track_id);
-  const who = edit.track_id
-    ? (track?.speaker ?? track?.label ?? edit.track_id)
-    : "";
+  const who = edit.track_id ? personOf(track, edit.track_id) : "";
   if (isPendingProposalOp(edit.type) || edit.type === "split") {
     const typeLabel = pendingTypeLabel(edit.type);
     const at = clockLabel(edit.timeline_start ?? edit.source_start);

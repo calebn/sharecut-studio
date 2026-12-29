@@ -2081,7 +2081,7 @@ describe("what the last audit found unguarded", () => {
     ]);
   });
 
-  it("keeps Out above In when Out is typed below it", async () => {
+  it("keeps an Out typed below In, and moves In to make room", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Part…" }));
     const start = screen.getByRole("spinbutton", { name: "In" });
@@ -2092,11 +2092,11 @@ describe("what the last audit found unguarded", () => {
     await userEvent.keyboard("5:00{Enter}");
     expect(screen.getByRole("spinbutton", { name: "In" })).toHaveAttribute(
       "aria-valuetext",
-      "600.00 s",
+      "299.00 s",
     );
     expect(screen.getByRole("spinbutton", { name: "Out" })).toHaveAttribute(
       "aria-valuetext",
-      "601.00 s",
+      "300.00 s",
     );
   });
 

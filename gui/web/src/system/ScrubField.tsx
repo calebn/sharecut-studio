@@ -347,6 +347,11 @@ export function ScrubField({
     if (!gesture.active) {
       if (!isHandleDrag(gesture.originX, event.clientX)) return;
       gesture.active = true;
+      // Pressing here closes a field that was still open beside it, which can save first.
+      gesture.start = value;
+      gesture.raw = base;
+      gesture.current = base;
+      gesture.basis = basis;
       clearLevelReset();
       gesture.stop = new AbortController();
       listenForDragInterrupt(cancelDrag, gesture.stop.signal);

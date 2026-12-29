@@ -1774,7 +1774,9 @@ describe("PendingEditBody", () => {
       const user = userEvent.setup();
       render(<PendingEditBody edit={guestCut} />);
       await commitField(user, "Source end", "0", { alt: true });
-      expect(await screen.findByText(/end > start/)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/end has to be after the start/i),
+      ).toBeInTheDocument();
       expect(updatePendingEdit).not.toHaveBeenCalled();
       const box = screen.getByRole("spinbutton", { name: "Source end" });
       await waitFor(() => expect(box).not.toHaveAttribute("aria-readonly"));
@@ -1831,7 +1833,9 @@ describe("PendingEditBody", () => {
       expect(updatePendingEdit).not.toHaveBeenCalled();
       await user.keyboard("{Escape}");
       await commitField(user, "Source end", "0");
-      expect(await screen.findByText(/end > start/)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/end has to be after the start/i),
+      ).toBeInTheDocument();
       expect(updatePendingEdit).not.toHaveBeenCalled();
     });
   });

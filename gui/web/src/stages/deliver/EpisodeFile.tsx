@@ -383,7 +383,11 @@ export function EpisodeFile({
                       settings.part.mode === "part" &&
                       onSettings({
                         ...settings,
-                        part: clampPart({ ...settings.part, end }, total),
+                        part: clampPart(
+                          { ...settings.part, end },
+                          total,
+                          "end",
+                        ),
                       })
                     }
                   />

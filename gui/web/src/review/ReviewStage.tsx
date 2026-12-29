@@ -339,7 +339,7 @@ export function ReviewStage({
   const applyGroup = () =>
     sort === "kind" &&
     bulk(
-      groupQueue(filterItems(items, "all", speaker)).find((g) =>
+      groupQueue(filterItems(items, filter, speaker)).find((g) =>
         g.items.some((i) => i.id === selectedId),
       )?.bulk?.ids,
     );

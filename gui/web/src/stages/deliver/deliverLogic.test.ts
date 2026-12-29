@@ -160,6 +160,24 @@ describe("export settings", () => {
     });
   });
 
+  it("keeps the Out that was set before In, and moves In", () => {
+    expect(clampPart({ start: 100, end: 60 }, 200, "end")).toEqual({
+      mode: "part",
+      start: 59,
+      end: 60,
+    });
+    expect(clampPart({ start: 10, end: 60 }, 200, "end")).toEqual({
+      mode: "part",
+      start: 10,
+      end: 60,
+    });
+    expect(clampPart({ start: 5, end: 0 }, 200, "end")).toEqual({
+      mode: "part",
+      start: 0,
+      end: 1,
+    });
+  });
+
   it("holds both ends inside the episode", () => {
     expect(clampPart({ start: 99.5, end: 200 }, 100)).toEqual({
       mode: "part",

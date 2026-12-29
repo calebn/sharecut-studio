@@ -15,6 +15,14 @@ export function clipIdentityTrack({
   );
 }
 
+export type NamedTrack = Pick<TrackView, "id" | "label"> &
+  Partial<Pick<TrackView, "speaker">>;
+
+/** The person on a voice track, or its name while no person was picked. */
+export function personOf(track: NamedTrack | undefined, id: string): string {
+  return track?.speaker?.trim() || track?.label.trim() || id;
+}
+
 type ClipSpeakerIdentity = {
   trackSpeaker?: string | null;
   trackLabel?: string | null;
