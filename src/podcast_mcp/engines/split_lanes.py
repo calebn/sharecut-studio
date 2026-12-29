@@ -47,6 +47,19 @@ def split_lane_ids(split: SpeakerSplit) -> set[str]:
     return lanes
 
 
+_LEFT = "~left"
+
+
+def left_name(track_id: str) -> str:
+    """What stands for a track that left, so nothing of it goes to a new one with the same id."""
+    return f"{track_id}{_LEFT}"
+
+
+def without_left_name(text: str) -> str:
+    """*text* with the id that the track had."""
+    return text.replace(_LEFT, "")
+
+
 def leave_split(project: EpisodeProject, track_id: str) -> None:
     """Take a track that plays another recording now, or is about to be removed, out of its split.
 
@@ -56,7 +69,7 @@ def leave_split(project: EpisodeProject, track_id: str) -> None:
     split = split_for_track(project, track_id)
     if split is None:
         return
-    gone = f"{track_id}~left"
+    gone = left_name(track_id)
     split.lanes = [gone if lane == track_id else lane for lane in split.lanes]
     if split.crosstalk_lane == track_id:
         split.crosstalk_lane = gone

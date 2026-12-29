@@ -9,7 +9,7 @@ from podcast_mcp.edits.insert_anchor import let_go_of_track
 from podcast_mcp.edits.social_clip_lanes import settle_social_clips
 from podcast_mcp.edits.tighten_hits import is_tighten_reason
 from podcast_mcp.engines.alignment_key import forget_ingest_alignment
-from podcast_mcp.engines.split_lanes import leave_split
+from podcast_mcp.engines.split_lanes import leave_split, left_name
 from podcast_mcp.models import (
     AppliedEditRecord,
     EditDecision,
@@ -26,11 +26,14 @@ _KEPT_COMMANDS = frozenset({"RemoveTrack", "AddTrack", "ImportMediaBatch"})
 """Commands whose ``track_id`` may be the track to add, and the removal that settles its own item."""
 
 
-def forget_track(project: EpisodeProject, track_id: str) -> None:
+def forget_track(
+    project: EpisodeProject, track_id: str, *, kept: Collection[str] = frozenset()
+) -> None:
     """Take ``track_id`` out of the waiting suggestions, applied edits, social clips, name titles and
     its split.
 
-    Call it while the track's clips are still in ``project``.
+    Call it while the track's clips are still in ``project``. The applied edits in ``kept`` keep
+    their part of it, which Restore refuses.
     """
     forget_ingest_alignment(project, track_id)
     leave_split(project, track_id)
@@ -52,7 +55,12 @@ def forget_track(project: EpisodeProject, track_id: str) -> None:
         if seam.track_id == track_id
         for piece in seam.removed
     )
-    project.editorial.edit_log = [_restorable_without(r, track_id, clip_ids) for r in log]
+    project.editorial.edit_log = [
+        _refused(record, track_id)
+        if record.id in kept
+        else _restorable_without(record, track_id, clip_ids)
+        for record in log
+    ]
     track = project.track_by_id(track_id)
     shown = (track.speaker or track.label or "").strip() if track is not None else ""
     cut_away = [
@@ -141,12 +149,27 @@ def _without_track(
     return edit.model_copy(update=update) if update else edit
 
 
+def _refused(record: AppliedEditRecord, track_id: str) -> AppliedEditRecord:
+    """``record`` with its part of the track under a name that no new track can have."""
+    inverse = record.inverse
+    if inverse is None:
+        return record
+    field = _PARTS.get(inverse.kind, "tracks")
+    parts = [
+        part.model_copy(update={"track_id": left_name(track_id)})
+        if part.track_id == track_id
+        else part
+        for part in getattr(inverse, field)
+    ]
+    return record.model_copy(update={"inverse": inverse.model_copy(update={field: parts})})
+
+
 def _restorable_without(
     record: AppliedEditRecord, track_id: str, clip_ids: Collection[str]
 ) -> AppliedEditRecord:
     """``record`` for the other tracks, so putting those back is its whole restore.
 
-    One that has nothing to put back on another track stays as it is, and Restore refuses it.
+    One that has nothing to put back on another track keeps its part, and Restore refuses it.
     """
     inverse = record.inverse
     if inverse is None:
@@ -154,12 +177,14 @@ def _restorable_without(
     field = _PARTS.get(inverse.kind, "tracks")
     parts = getattr(inverse, field)
     left = [part for part in parts if part.track_id != track_id]
-    if not left or len(left) == len(parts):
+    if len(left) == len(parts):
         return record
+    if not left:
+        return _refused(record, track_id)
     update: dict[str, object] = {field: left}
     if isinstance(inverse, ReinsertClips):
         if not any(part.removed for part in left):
-            return record
+            return _refused(record, track_id)
         if inverse.pad is not None:
             kept = [clip_id for clip_id in inverse.pad.clip_ids if clip_id not in clip_ids]
             update["pad"] = inverse.pad.model_copy(update={"clip_ids": kept})

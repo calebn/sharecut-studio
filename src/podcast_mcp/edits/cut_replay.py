@@ -80,21 +80,21 @@ def log_seams(project: EpisodeProject, track_id: str, made: Mapping[str, Seams])
 
 
 def _with_seams(there: Sequence[TrackSeam], new: Sequence[TrackSeam]) -> list[TrackSeam]:
-    """One seam per track: a track with an earlier recording keeps what the cut did to that."""
-    out = {seam.track_id: seam for seam in there}
+    """*there* with each new seam: a track with an earlier recording keeps what the cut did to that.
+
+    A track can have two seams there: its own, and that of a removed track whose clips it has.
+    """
+    out = list(there)
     for seam in new:
-        if (old := out.get(seam.track_id)) is not None:
-            seam = seam.model_copy(
-                update={
-                    "pre": seam.pre or old.pre,
-                    "post": seam.post or old.post,
-                    "removed": sorted(
-                        [*old.removed, *seam.removed], key=lambda c: c.timeline_start
-                    ),
-                }
-            )
-        out[seam.track_id] = seam
-    return list(out.values())
+        at = next((i for i, old in enumerate(out) if old.track_id == seam.track_id), None)
+        if at is None:
+            out.append(seam)
+            continue
+        old = out[at]
+        removed = sorted([*old.removed, *seam.removed], key=lambda c: c.timeline_start)
+        update = {"pre": seam.pre or old.pre, "post": seam.post or old.post, "removed": removed}
+        out[at] = seam.model_copy(update=update)
+    return out
 
 
 def forget_source(project: EpisodeProject, source_id: str) -> None:
