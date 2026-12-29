@@ -6,6 +6,7 @@ B2_APP_KEY, CLOUDFLARE_API_TOKEN (any placeholder in a Claude cloud session),
 boto3 and websockets 15 or later. The account needs a workers.dev subdomain.
 Moves 1 GiB twice: without and with hashing in the Worker. No B2 key is given
 to the Worker; each message carries one presigned part URL.
+Refuses to start if the Worker or queue exists, and deletes only what it made.
 """
 
 from __future__ import annotations
@@ -62,19 +63,27 @@ def api(method: str, path: str, body: bytes | None = None, kind="application/jso
             "Content-Type": kind,
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)["result"]
-    except urllib.error.HTTPError as exc:
-        # The path holds the account id, so report only the method and errors.
-        raise RuntimeError(f"{method} {exc.code} {exc.read().decode()[:300]}") from None
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)["result"]
+
+
+def describe(exc: BaseException) -> str:
+    """Type and error code only: a message can carry the account id or a signed URL."""
+    if isinstance(exc, ClientError):
+        return f"{exc.operation_name} {exc.response['Error'].get('Code', '')}"
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTPError {exc.code}"
+    if isinstance(exc, KeyError):
+        return f"KeyError {exc}"
+    return type(exc).__name__
 
 
 def post(path: str, value: dict):
     return api("POST", path, json.dumps(value).encode())
 
 
-def deploy() -> str:
+def deploy(created: list[str]) -> str:
+    """Append the API path of each resource to created as soon as it exists."""
     boundary = uuid.uuid4().hex
     metadata = {
         "main_module": "mover.mjs",
@@ -96,7 +105,9 @@ def deploy() -> str:
         f"{body}--{boundary}--\r\n".encode(),
         f"multipart/form-data; boundary={boundary}",
     )
+    created.append(f"/workers/scripts/{NAME}")
     queue = post("/queues", {"queue_name": NAME})["queue_id"]
+    created.append(f"/queues/{queue}")
     settings = {"batch_size": 1, "max_retries": 0, "max_wait_time_ms": 0}
     post(
         f"/queues/{queue}/consumers",
@@ -105,13 +116,43 @@ def deploy() -> str:
     return queue
 
 
-def teardown() -> None:
-    for queue in api("GET", "/queues"):
-        if queue["queue_name"] == NAME:
-            for consumer in api("GET", f"/queues/{queue['queue_id']}/consumers"):
-                api("DELETE", f"/queues/{queue['queue_id']}/consumers/{consumer['consumer_id']}")
-            api("DELETE", f"/queues/{queue['queue_id']}")
-    api("DELETE", f"/workers/scripts/{NAME}")
+def exists() -> bool:
+    return any(w["id"] == NAME for w in api("GET", "/workers/scripts")) or any(
+        q["queue_name"] == NAME for q in api("GET", "/queues")
+    )
+
+
+def teardown(created: list[str]) -> bool:
+    """Delete the queue, then the Worker. A resource already gone is fine."""
+    clean = True
+    for path in reversed(created):
+        try:
+            if path.startswith("/queues/"):
+                for consumer in api("GET", f"{path}/consumers"):
+                    api("DELETE", f"{path}/consumers/{consumer['consumer_id']}")
+            api("DELETE", path)
+        except Exception as exc:
+            if not (isinstance(exc, urllib.error.HTTPError) and exc.code == 404):
+                kind = "queue" if path.startswith("/queues/") else "Worker"
+                print(f"teardown failed: {describe(exc)}, remove the {kind} {NAME} by hand")
+                clean = False
+    return clean
+
+
+def clear(r2, b2, root: str) -> bool:
+    """Abort uploads under root in both buckets and delete the R2 objects."""
+    clean = True
+    for bucket, s3 in ((R2_BUCKET, r2), (B2_BUCKET, b2)):
+        try:
+            for item in s3.list_multipart_uploads(Bucket=bucket, Prefix=root).get("Uploads", []):
+                s3.abort_multipart_upload(Bucket=bucket, Key=item["Key"], UploadId=item["UploadId"])
+            if bucket == R2_BUCKET:
+                for item in s3.list_objects_v2(Bucket=bucket, Prefix=root).get("Contents", []):
+                    s3.delete_object(Bucket=bucket, Key=item["Key"])
+        except Exception as exc:
+            print(f"cleanup failed: {describe(exc)}, remove {root} in {bucket} by hand")
+            clean = False
+    return clean
 
 
 def tail(events: list) -> None:
@@ -119,7 +160,10 @@ def tail(events: list) -> None:
     url = post(f"/workers/scripts/{NAME}/tails", {})["url"]
     context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE"))
     # websockets takes the proxy from HTTPS_PROXY.
-    socket = connect(url, subprotocols=["trace-v1"], ssl=context, max_size=None, open_timeout=60)
+    # __enter__ without a with block: the socket stays open for the reader thread.
+    socket = connect(
+        url, subprotocols=["trace-v1"], ssl=context, max_size=None, open_timeout=60
+    ).__enter__()
 
     def read() -> None:
         try:
@@ -151,6 +195,9 @@ def main() -> int:
     source = root + "source"
     base = os.urandom(PART)
     failures = 0
+    if exists():
+        sys.exit(f"refusing to start: {NAME} already exists, remove the Worker and queue first")
+    created: list[str] = []
     try:
         upload = r2.create_multipart_upload(Bucket=R2_BUCKET, Key=source)["UploadId"]
         md5, sha, parts = [], [], []
@@ -165,7 +212,7 @@ def main() -> int:
         r2.complete_multipart_upload(
             Bucket=R2_BUCKET, Key=source, UploadId=upload, MultipartUpload={"Parts": parts}
         )
-        queue = deploy()
+        queue = deploy(created)
         time.sleep(45)
         events: list = []
         tail(events)
@@ -216,14 +263,15 @@ def main() -> int:
             failures += not hashing and good != PARTS
             b2.abort_multipart_upload(**where)
     finally:
-        teardown()
-        for bucket, s3 in ((R2_BUCKET, r2), (B2_BUCKET, b2)):
-            for item in s3.list_multipart_uploads(Bucket=bucket, Prefix=root).get("Uploads", []):
-                s3.abort_multipart_upload(Bucket=bucket, Key=item["Key"], UploadId=item["UploadId"])
-        for item in r2.list_objects_v2(Bucket=R2_BUCKET, Prefix=root).get("Contents", []):
-            r2.delete_object(Bucket=R2_BUCKET, Key=item["Key"])
+        try:
+            failures += not teardown(created)
+        finally:
+            failures += not clear(r2, b2, root)
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (Exception, KeyboardInterrupt) as exc:
+        sys.exit(describe(exc))

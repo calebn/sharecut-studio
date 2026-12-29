@@ -1,8 +1,8 @@
 """Live checks of locally signed R2 temporary credentials on the dev bucket.
 
 Needs: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and boto3.
-Writes only under live-check/<random>/ and deletes it. Never prints a key,
-the account id or a token.
+Writes only under live-check/<random>/, deletes it and fails if anything is left.
+Never prints a key, the account id or a token.
 """
 
 from __future__ import annotations
@@ -69,6 +69,15 @@ def temporary(paths: list[str], *, scope=None, actions=None, ttl=3600, issued=No
     jwt = f"{message}.{b64url(signature)}"
     token = base64.b64encode(f"jwt/{jwt}".encode()).decode()
     return client(parent, hashlib.sha256(jwt.encode()).hexdigest(), token)
+
+
+def describe(exc: BaseException) -> str:
+    """Type and error code only: a message can carry the account id or a signed URL."""
+    if isinstance(exc, ClientError):
+        return f"{exc.operation_name} {exc.response['Error'].get('Code', '')}"
+    if isinstance(exc, KeyError):
+        return f"KeyError {exc}"
+    return type(exc).__name__
 
 
 def outcome(fn) -> str:
@@ -142,15 +151,32 @@ def main() -> int:
             s3 = temporary([mine], scope="object-read-write", ttl=ttl, issued=now - age)
             check(label, get(s3, mine + "x"), want)
     finally:
-        found = parent.list_objects_v2(Bucket=BUCKET, Prefix=root).get("Contents", [])
-        for item in found:
-            parent.delete_object(Bucket=BUCKET, Key=item["Key"])
-        uploads = parent.list_multipart_uploads(Bucket=BUCKET, Prefix=root).get("Uploads", [])
-        for item in uploads:
-            parent.abort_multipart_upload(Bucket=BUCKET, Key=item["Key"], UploadId=item["UploadId"])
+
+        def objects() -> list:
+            return parent.list_objects_v2(Bucket=BUCKET, Prefix=root).get("Contents", [])
+
+        def uploads() -> list:
+            return parent.list_multipart_uploads(Bucket=BUCKET, Prefix=root).get("Uploads", [])
+
+        try:
+            for item in objects():
+                parent.delete_object(Bucket=BUCKET, Key=item["Key"])
+            for item in uploads():
+                parent.abort_multipart_upload(
+                    Bucket=BUCKET, Key=item["Key"], UploadId=item["UploadId"]
+                )
+            left = len(objects()) + len(uploads())
+            check("cleanup", f"left {left}", "left 0")
+        except Exception as exc:
+            check("cleanup", describe(exc), "left 0")
+        if "cleanup" in failures:
+            print(f"remove {root} in {BUCKET} by hand")
     print(f"{len(failures)} failed")
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (Exception, KeyboardInterrupt) as exc:
+        sys.exit(describe(exc))
