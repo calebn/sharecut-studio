@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 import subprocess
 import wave
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,10 +12,10 @@ import pytest
 from tests.test_services_extended import _dialogue_workspace
 
 import podcast_mcp.services.document.play_stems as play_stems
-from conftest import _lavfi_wav
+from conftest import _lavfi_wav, patched_room_tone_pool
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.effects.presets import apply_preset_to_chain
-from podcast_mcp.engines import room_tone, room_tone_floor, room_tone_pool
+from podcast_mcp.engines import room_tone_floor
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.models import MediaAsset, SourceRecording, save_project
@@ -33,15 +31,6 @@ _HOLE = (1.0, 1.5)
 _HOLE_A = (1.0, 1.25)
 _HOLE_B = (1.25, 1.5)
 _POOL = (room_tone_floor.Sample(0.2, 0.9, -40.0, None),)
-
-
-@contextmanager
-def _patched_pool(value: object) -> Iterator[None]:
-    with (
-        patch.object(room_tone, "read_room_tone_pool", return_value=value),
-        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
-    ):
-        yield
 
 
 def _play(ws, window, *, rerender=False):
@@ -112,18 +101,18 @@ def _rewrite_tail_in_place(path: Path) -> None:
 def test_a_new_pool_moves_the_hash_of_a_track_with_a_timing_hole(minimal_project, sample_wav):
     ws = _dialogue_workspace(minimal_project, sample_wav)
     _with_hole(ws)
-    with _patched_pool(None):
+    with patched_room_tone_pool(None):
         before = track_render_hash(ws.project, "host", defaults=load_defaults())
-    with _patched_pool(_POOL):
+    with patched_room_tone_pool(_POOL):
         after = track_render_hash(ws.project, "host", defaults=load_defaults())
     assert before != after
 
 
 def test_a_pool_leaves_the_hash_of_a_track_without_timing_holes_alone(minimal_project, sample_wav):
     ws = _dialogue_workspace(minimal_project, sample_wav)
-    with _patched_pool(None):
+    with patched_room_tone_pool(None):
         before = track_render_hash(ws.project, "host", defaults=load_defaults())
-    with _patched_pool(_POOL):
+    with patched_room_tone_pool(_POOL):
         after = track_render_hash(ws.project, "host", defaults=load_defaults())
     assert before == after
 
@@ -133,10 +122,10 @@ def test_a_pool_that_appears_is_not_served_stale_after_an_unrelated_rerender(
 ):
     ws = _dialogue_workspace(minimal_project, sample_wav)
     _with_hole(ws)
-    with _patched_pool(None):
+    with patched_room_tone_pool(None):
         _play(ws, _W1)
         stale = _play(ws, _HOLE).wav_path.read_bytes()
-    with _patched_pool(_POOL):
+    with patched_room_tone_pool(_POOL):
         cold = _cold(ws, _HOLE, tmp_path / "cold.wav")
         assert cold != stale
         _play(ws, _W1, rerender=True)
@@ -207,11 +196,11 @@ def test_a_fresh_file_flushed_before_it_is_hashed_is_no_proof(minimal_project, s
 def test_a_rerender_whose_render_raises_flushes_the_tracks_own_files(minimal_project, sample_wav):
     ws = _dialogue_workspace(minimal_project, sample_wav)
     _with_hole(ws)
-    with _patched_pool(None):
+    with patched_room_tone_pool(None):
         _play(ws, _HOLE_A)
         stale = _play(ws, _HOLE_B).wav_path
     with (
-        _patched_pool(_POOL),
+        patched_room_tone_pool(_POOL),
         patch.object(play_stems, "render_track_segment", side_effect=RuntimeError("ffmpeg")),
         pytest.raises(RuntimeError),
     ):

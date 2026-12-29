@@ -18,8 +18,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from conftest import patched_room_tone_pool
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import play_audit, room_tone, room_tone_floor, room_tone_pool
+from podcast_mcp.engines import play_audit, room_tone_floor
 from podcast_mcp.engines.clips_ops import MuteIndex
 from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, MediaAsset, Track, TrackRole
@@ -32,15 +33,6 @@ POOL = (13.0, 15.0)  # quiet source region used as room tone
 _XF = ClipJoinMode.CROSSFADE
 _STEP = ((5.5, 0.03),)
 _SEAM = (10.47, 10.53)
-
-
-@contextmanager
-def _patched_pool(value: object) -> Iterator[None]:
-    with (
-        patch.object(room_tone, "read_room_tone_pool", return_value=value),
-        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
-    ):
-        yield
 
 
 def _write_source(path: Path, rate: int) -> None:
@@ -117,7 +109,7 @@ def _project(tmp_path: Path, clips: list[Clip], rate: int = RATE) -> EpisodeProj
 @contextmanager
 def _room(pool: bool) -> Iterator[None]:
     value = (room_tone_floor.Sample(POOL[0], POOL[1], -40.0, None),) if pool else None
-    with _patched_pool(value):
+    with patched_room_tone_pool(value):
         yield
 
 
