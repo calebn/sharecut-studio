@@ -13,6 +13,7 @@ from ffmpeg_in_process_support import desktop_ffmpeg
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import audition_context, audition_visuals
 from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget
 from podcast_mcp.engines.audition_plot import png_dimensions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import publish_stem, write_stem_hash
@@ -35,6 +36,7 @@ from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
 from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import run
 from podcast_mcp.util.timebase import TimelineSec
@@ -2197,3 +2199,56 @@ def test_build_audition_context_rejects_invalid_range_and_detail(
     with pytest.raises(CodedValueError) as bad_detail:
         build_audition_context(minimal_project, 0.0, 1.0, detail="bogus", defaults=defaults)
     assert bad_detail.value.code == "invalid_detail"
+
+
+def _cut_edge(levels, voiced, time):
+    """The pending-cut evidence at ``time`` for one lane of 100 ms frames."""
+    activity = {
+        "status": "measured",
+        "clock": "timeline",
+        "unit": "sec",
+        "start_sec": 0.0,
+        "end_sec": len(levels) / 10,
+        "frame_sec": 0.1,
+        "rms_dbfs": levels,
+        "voiced": voiced,
+    }
+    target = CutTarget(((time, time),), "lane_local", ["host"], ["host"], "mute")
+    return CutEdgeEvidence(["host"], {"host": activity}).report(target)["ranges"][0]["start"]
+
+
+def test_cut_edge_evidence_never_calls_a_detected_speech_frame_quiet():
+    levels = [-60.0] * 10 + [-20.0] * 10
+    voiced = [False] * 5 + [True] * 5 + [False] * 10
+
+    edge = _cut_edge(levels, voiced, 1.5)
+
+    assert edge["quiet_before"] == {"start": 0.0, "end": pytest.approx(0.5)}
+
+
+def test_cut_edge_evidence_without_level_contrast_counts_only_digital_silence_as_quiet():
+    levels = [DIGITAL_SILENCE_DB] * 2 + [-40.0] * 28
+    voiced = [False] * 15 + [True] * 15
+
+    silent, room, speech = (_cut_edge(levels, voiced, time) for time in (0.1, 1.0, 2.0))
+
+    assert silent["quiet_after"] == {"start": pytest.approx(0.1), "end": pytest.approx(0.2)}
+    assert room["quiet_evidence"] == "unavailable"
+    assert speech["quiet_evidence"] == "measured"
+    assert speech["quiet_before"] is None
+
+
+def test_cut_edge_evidence_ignores_quiet_shorter_than_a_handoff_island():
+    short = [-60.0, -20.0, -20.0, -60.0, -60.0, -60.0, -20.0, -20.0, -20.0, -20.0]
+
+    edge = _cut_edge(short, [False] * 10, 0.8)
+
+    assert edge["quiet_before"] == {"start": pytest.approx(0.3), "end": pytest.approx(0.6)}
+    assert _cut_edge(short, [False] * 10, 0.2)["quiet_before"] is None
+
+
+def test_cut_edge_evidence_stops_at_the_end_of_coverage():
+    levels = [-60.0] * 5 + [-20.0] * 5
+
+    assert _cut_edge(levels, [False] * 10, 0.9)["quiet_evidence"] == "measured"
+    assert _cut_edge(levels, [False] * 10, 1.0)["quiet_evidence"] == "unavailable"
