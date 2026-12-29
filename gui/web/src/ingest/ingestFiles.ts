@@ -214,19 +214,20 @@ function announceImportResult(
     duration,
     opts.skipped ?? "",
   );
-  if (cameras.length === 0) {
-    s.announceStatus(imported, { undo: opts.undo ?? null });
-    return;
-  }
-  s.announceStatus(
-    `${imported.replace(/\.$/, "")}. ${toastCopy("ingest.camerasToSync", cameras)}`,
-    {
-      undo: opts.undo ?? null,
-      action: s.programSession
+  const lost = cameras.length > 0;
+  const message = lost
+    ? [
+        `${imported.replace(/\.$/, "")}.`,
+        toastCopy("ingest.camerasToSync", cameras),
+      ].join(" ")
+    : imported;
+  s.announceStatus(message, {
+    undo: opts.undo ?? null,
+    action:
+      lost && s.programSession
         ? { label: "Open Cameras", run: openCameras }
         : undefined,
-    },
-  );
+  });
 }
 
 /** Why *refused* files stay out. A camera file has a place of its own where the host does video. */
