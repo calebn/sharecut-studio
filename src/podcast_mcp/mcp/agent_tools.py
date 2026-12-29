@@ -99,6 +99,7 @@ DIRECT: Mapping[str, Effect | None] = {
     "create_record_room_tool": None,
     "create_review_share_tool": None,
     "decide_grounded_copy_tool": Effect.HOST_DECISION,
+    "deliver_review_share_tool": None,
     "episode_create": Effect.REPLACE_FILE,
     "hear_session_suggestion_tool": None,
     "ingest_import_folder_tool": Effect.REPLACE_FILE,

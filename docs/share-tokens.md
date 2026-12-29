@@ -1439,7 +1439,7 @@ returns `host_browser_keys_unavailable` with no QR), `create_record_room_tool`,
 `revoke_record_room_tool`, `set_review_share_paused_tool` (pause and resume), `record_start_tool`,
 `record_resume_tool`, `record_room_tone_tool`, `record_pause_tool`, `record_stop_tool`,
 `record_marker_tool` and `record_pre_roll_tool`. A link reaches people outside the project, and
-`create_review_share_tool` without a `version_id` also changes review versions when it must: with no published mix on disk
+`create_review_share_tool` or `deliver_review_share_tool` without a `version_id` also changes review versions when it must: with no published mix on disk
 it publishes one (an episode's first version included), and when links that follow the latest
 version would not play the version it starts on, it makes that version active. Neither waits for the
 host, although `publish_review_version_tool` and `set_active_review_version_tool` called directly
