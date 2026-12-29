@@ -7,6 +7,7 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,7 +64,7 @@ def test_the_host_gets_a_named_zip_holding_the_exact_saved_bytes(minimal_project
     assert filename.endswith("-2026-03-09-1405.zip")
 
 
-def test_a_folder_with_unsafe_characters_is_reduced_to_a_safe_ascii_name(
+def test_a_folder_with_unsafe_characters_keeps_its_letters(
     tmp_path: Path, minimal_project: Path
 ) -> None:
     odd = tmp_path / "My show: ep 1 é"
@@ -74,7 +75,9 @@ def test_a_folder_with_unsafe_characters_is_reduced_to_a_safe_ascii_name(
     res = _host().get(ROUTE, params={"path": str(copy)})
 
     assert res.status_code == 200
-    assert DISPOSITION.match(res.headers["content-disposition"]) is not None
+    ascii_name, name = res.headers["content-disposition"].split("; filename*=utf-8''")
+    assert DISPOSITION.match(ascii_name) is not None
+    assert unquote(name).startswith("My-show-ep-1-é-")
 
 
 def test_a_relayed_request_is_refused(minimal_project: Path) -> None:

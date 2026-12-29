@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import math
 import os
-import re
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -15,6 +14,7 @@ from typing import Any, Generic, TypeVar
 
 from filelock import Timeout
 
+from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.io import ensure_utf8_path, require_episode_project_file
@@ -278,7 +278,7 @@ def move_served_project_folder(
 
 def project_file_download_name(project_path: Path, saved_at: float) -> str:
     """Format a safe ``<folder>-<YYYY-MM-DD-HHMM>.zip`` archive filename."""
-    folder = re.sub(r"[^A-Za-z0-9._-]+", "-", project_path.parent.name).strip("-.") or "episode"
+    folder = sanitize_export_stem(project_path.parent.name, replacement="-")
     stamp = datetime.fromtimestamp(saved_at).strftime("%Y-%m-%d-%H%M")
     return f"{folder}-{stamp}.zip"
 

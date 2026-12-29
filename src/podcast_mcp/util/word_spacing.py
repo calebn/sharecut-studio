@@ -20,6 +20,11 @@ _HAN_LETTER_RE = re.compile(
     "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]"
 )
 _SOUTHEAST_ASIAN_RE = re.compile(f"[{_SOUTHEAST_ASIAN}]")
+_RUN_RE = re.compile(
+    f"(?P<han>{_HAN_LETTER_RE.pattern}+)|(?P<asian>[{_SOUTHEAST_ASIAN}]+)"
+    f"|[^{HAN_AND_KANA}{_SOUTHEAST_ASIAN}]+"
+)
+_RUN_SIZES = {"han": 2, "asian": 4}
 _HAN_LETTERS_PER_WORD = 1.7
 _SOUTHEAST_ASIAN_LETTERS_PER_WORD = 4.5
 
@@ -45,6 +50,11 @@ def spaces_before(texts: Sequence[str]) -> list[str]:
     return ["", *joints][: len(texts)]
 
 
+def is_ideograph(letter: str) -> bool:
+    """Whether *letter* is a Chinese one, as Japanese has too."""
+    return "\u3400" <= letter <= "\u9fff" or letter >= "\U00020000"
+
+
 def spaced(texts: Sequence[str]) -> str:
     """One line of *texts*."""
     if not any(map(is_unspaced, texts)):
@@ -59,6 +69,21 @@ def letters_only(text: str) -> str:
         for char in text
         if not char.isspace() and not unicodedata.category(char).startswith("P")
     )
+
+
+def compared_parts(word: str) -> list[str]:
+    """What to look for in another text to see if it speaks of *word*: the word itself.
+
+    Where no space shows the words, that is each two letters side by side, or four in Thai.
+    """
+    if not is_unspaced(word):
+        return [word]
+    parts: list[str] = []
+    for run in _RUN_RE.finditer(word):
+        letters = run.group(0)
+        size = _RUN_SIZES.get(run.lastgroup or "", len(letters))
+        parts += [letters[at : at + size] for at in range(max(1, len(letters) - size + 1))]
+    return parts
 
 
 def word_count(text: str) -> int:

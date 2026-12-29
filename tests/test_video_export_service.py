@@ -1031,6 +1031,9 @@ class TestPlanProjectSocialClip:
         res = plan_project_social_clip(ws, clip_id="clipA", start_sec=0.0, end_sec=15.0)
         assert res.plan.sidecar["master_audio_sha256"] == hashlib.sha256(b"").hexdigest()
 
+        named = plan_project_social_clip(ws, clip_id="最好的片段", start_sec=0.0, end_sec=15.0)
+        assert named.plan.video_relpath == "export/clips/最好的片段.mp4"
+
         bad_clip_ids: tuple[Any, ...] = ("", "../evil", "a/b", "bad clip", 123)
         for bad_clip_id in bad_clip_ids:
             with pytest.raises(CodedValueError):

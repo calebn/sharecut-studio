@@ -14,6 +14,7 @@ from typing import Any, Literal, TypeVar
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.file_stem import is_clip_stem
 from podcast_mcp.util.text import size_text
 
 ExportPhase = (
@@ -23,7 +24,6 @@ ExportPhase = (
 DeliverReadinessStatus = Literal["ready", "blocked", "warning"]
 _DEFAULT_FPS, _PRESETS = _vp.FrameRate(30, 1), frozenset(_vp.VIDEO_EXPORT_PRESETS)
 _CTRL_RE, _SHA_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]"), re.compile(r"\A[0-9a-f]{64}\Z")
-_CLIP_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 _REL_RE = re.compile(r"\A(?!.*[\x00-\x1f\x7f-\x9f])(?![/\\])(?![A-Za-z]:)[^/\\]+(?:/[^/\\]+)*\Z")
 _GPL_SUBS, _TIERS = ("libx264", "libx265"), frozenset({"hw", "openh264"})
 _PROBE_TIERS, _CODECS = _TIERS | frozenset({"none"}), frozenset({"h264", "hevc"})
@@ -475,7 +475,7 @@ def plan_social_clip_export(
     encoder: EncoderCandidate,
     captions_format: Literal["none", "burned_in", "srt", "vtt"] = "none",
 ) -> SocialClipExportPlan:
-    _req(isinstance(clip_id, str) and bool(_CLIP_RE.fullmatch(clip_id)), "invalid clip_id")
+    _req(isinstance(clip_id, str) and is_clip_stem(clip_id), "invalid clip_id")
     preset = _vp.get_export_preset(_v.in_(preset_id, _PRESETS, "preset_id"))
     dur, enc = _v.flt(duration_sec, "duration", 0.0, True), _v.is_(encoder, EncoderCandidate, "enc")
     asha, psha = _v.s(master_audio_sha256, "audio", "sha"), _v.s(subplan_hash, "subplan", "sha")

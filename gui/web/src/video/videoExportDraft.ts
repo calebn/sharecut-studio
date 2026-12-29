@@ -2,11 +2,11 @@ import type { SocialClipView } from "../types/project";
 import { formatTimeShort, parseTimecode } from "../utils/time";
 import { END_BEFORE_START, noTimeReason, timeFieldText } from "./timeField";
 
-/** Matches backend `_CLIP_ID_RE = re.compile(r"\\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\\Z")`. */
+/** The id of a saved clip, which Studio makes itself. */
 const CLIP_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
 /** Names that Windows keeps for devices, as ``is_device_name`` in export/names.py has them. */
-const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 
 const UNTITLED_CLIP = "Untitled clip";
 const DEFAULT_SOCIAL_DURATION_SEC = 30;
@@ -88,8 +88,9 @@ export function extractSocialClipOptions(
   for (const option of valid) {
     if (seen.has(option.id)) continue;
     seen.add(option.id);
-    // A Mac or Windows disk takes "Hook.mp4" and "hook.mp4" for one file.
-    const fileKey = (name: string) => clipFileStem(name).toLowerCase();
+    // A Mac or Windows disk takes "Hook" and "hook", or "Straße" and "Strasse", for one name.
+    const fileKey = (name: string) =>
+      clipFileStem(name).normalize("NFD").toLowerCase().toUpperCase();
     const withId = `${option.id} ${option.label}`;
     let name = option.label;
     for (let next = 1; !fileKey(name) || names.has(fileKey(name)); next += 1)
@@ -100,15 +101,26 @@ export function extractSocialClipOptions(
   return deduped;
 }
 
+/** Letters and digits of any language with their vowel signs, but not what makes an emoji of one. */
+const NAME_PARTS =
+  /(?:[\p{L}\p{N}](?:(?![\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\p{Mn}\p{Mc}])*|[_-])+/gu;
+/** A disk takes 255 bytes for a whole name, and the export adds to this one. */
+const CLIP_STEM_BYTES = 160;
+
 /** The file name, without its ending, that a clip called *name* gets. Empty when it has none. */
 export function clipFileStem(name: string): string {
-  const stem = name
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .replace(/^[-_]+/, "")
-    .slice(0, 80)
-    .replace(/-+$/, "");
+  const parts = name.normalize("NFC").match(NAME_PARTS) ?? [];
+  let stem = "";
+  let bytes = 0;
+  for (const letter of [...parts.join("-").replace(/^[-_]+/, "")].slice(
+    0,
+    80,
+  )) {
+    bytes += new TextEncoder().encode(letter).length;
+    if (bytes > CLIP_STEM_BYTES) break;
+    stem += letter;
+  }
+  stem = stem.replace(/-+$/, "");
   return DEVICE_NAME.test(stem) ? `${stem}_file` : stem;
 }
 
@@ -150,7 +162,7 @@ export function validateSocialClip(
   if (!clipId) {
     return no(
       draft.socialClipName.trim()
-        ? "The clip name names its file, so it needs a letter from A to Z or a number."
+        ? "The clip name names its file, so it needs a letter or a number."
         : "Give the clip a name.",
     );
   }

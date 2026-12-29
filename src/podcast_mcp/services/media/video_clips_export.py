@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 import shutil
 import tempfile
 import unicodedata
@@ -36,6 +35,7 @@ from podcast_mcp.services.media.video_render import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import video_pieces_marker
+from podcast_mcp.util.file_stem import clip_stem, on_disk
 from podcast_mcp.util.progress import (
     CancelledProgress,
     raise_if_cancel_requested,
@@ -47,7 +47,6 @@ from podcast_mcp.util.text import collapse_whitespace, count_noun, size_text
 _UNTITLED = "Untitled clip"
 _NAMED = 3
 _NAME_MAX = 40
-_STEM_MAX = 80
 _NOT_WRITTEN = (
     "The file couldn't be written. If it is open in another app, close it, then export again."
 )
@@ -123,9 +122,7 @@ class SocialClipsRenderResult(_DictResult):
 
 def _file_stem(name: str) -> str:
     """The file name of a clip called *name*, as the Export tab makes it (``clipFileStem``)."""
-    plain = (c for c in unicodedata.normalize("NFKD", name) if unicodedata.category(c)[0] != "M")
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", "".join(plain)).lstrip("-_")
-    stem = stem[:_STEM_MAX].rstrip("-")
+    stem = clip_stem(name)
     return f"{stem}_file" if is_device_name(stem) else stem
 
 
@@ -139,8 +136,7 @@ def _free_stem(clip_id: str, title: str, taken: Collection[str]) -> str:
     """The first of its possible file names that no earlier clip has."""
     numbered = (f"{number} {clip_id} {title}" for number in count(2))
     stems = map(_file_stem, chain((title, f"{clip_id} {title}"), numbered))
-    # A Mac or Windows disk takes "Hook.mp4" and "hook.mp4" for one file.
-    return next(stem for stem in stems if stem and stem.lower() not in taken)
+    return next(stem for stem in stems if stem and on_disk(stem) not in taken)
 
 
 def approved_clips(project: EpisodeProject) -> list[ApprovedClip]:
@@ -152,7 +148,7 @@ def approved_clips(project: EpisodeProject) -> list[ApprovedClip]:
     for clip in sorted(saved, key=lambda c: (c.start, c.id)):
         title = _title(clip)
         stem = _free_stem(clip.id, title, taken)
-        taken.add(stem.lower())
+        taken.add(on_disk(stem))
         clips.append(ApprovedClip(clip.id, title, clip.start, clip.end, stem))
     return clips
 

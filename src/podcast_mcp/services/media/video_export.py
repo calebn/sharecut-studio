@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -60,11 +59,11 @@ from podcast_mcp.services.media._video_shown_camera import (
 )
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.file_stem import is_clip_stem
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
 
-_CLIP_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 probe_video_encoder_tier = _vt.probe_video_encoder_tier
@@ -479,7 +478,7 @@ def plan_project_social_clip(
     Without ``name_master`` the sidecar has no digest of the mix, whose gigabytes take long to read.
     """
     project, preset = _require_video(ws), _resolve_preset(preset_id)
-    if not isinstance(clip_id, str) or not _CLIP_ID_RE.fullmatch(clip_id):
+    if not isinstance(clip_id, str) or not is_clip_stem(clip_id):
         raise _invalid(f"Invalid social clip_id: {clip_id!r}")
     if is_device_name(clip_id):
         raise _invalid(

@@ -13,6 +13,7 @@ from podcast_mcp.edits.speech_energy_guard import guard_min_overlap_sec, speech_
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.text import cut_at_word
 from podcast_mcp.util.word_spacing import spaced
 
 log = logging.getLogger(__name__)
@@ -35,9 +36,8 @@ def shorten_excerpt(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip().replace('"', "\u201d")
     if len(text) <= EXCERPT_MAX_CHARS:
         return text
-    cut = text[:EXCERPT_MAX_CHARS]
-    if text[EXCERPT_MAX_CHARS] != " " and " " in cut:
-        cut = cut.rsplit(" ", 1)[0]
+    ends_there = text[EXCERPT_MAX_CHARS] == " "
+    cut = text[:EXCERPT_MAX_CHARS] if ends_there else cut_at_word(text, EXCERPT_MAX_CHARS)
     return cut.rstrip(" ,;:.-") + "\u2026"
 
 
