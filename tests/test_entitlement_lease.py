@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import ValidationError
 
 from podcast_mcp.util.entitlement_lease import (
+    MAX_HEADER_CHARS,
     MAX_LEASE_CHARS,
     CurrentLease,
     LeaseState,
@@ -277,6 +278,35 @@ def test_the_length_cap_vectors_sit_on_the_boundary() -> None:
         "exactly at the length cap": MAX_LEASE_CHARS,
         "one character over the length cap": MAX_LEASE_CHARS + 1,
     }
+
+
+def test_the_header_cap_vectors_sit_on_the_boundary() -> None:
+    lengths = {v.name: len(v.protected) for v in VECTORS.cases if "one byte over" in v.name}
+    lengths |= {
+        v.name: len(v.protected) for v in VECTORS.cases if "exactly at the header" in v.name
+    }
+
+    assert lengths == {
+        "header exactly at the header cap": MAX_HEADER_CHARS,
+        "header one byte over the header cap": MAX_HEADER_CHARS + 2,
+    }
+
+
+def test_an_unsigned_nested_header_cannot_crash_a_small_thread() -> None:
+    probe = (
+        "import base64, threading\n"
+        "from podcast_mcp.util.entitlement_lease import check_lease\n"
+        "header = base64.urlsafe_b64encode(b'[' * 11000).rstrip(b'=').decode()\n"
+        "threading.stack_size(256 * 1024)\n"
+        "seen = []\n"
+        "check = lambda: seen.append(check_lease(header + '.e30.', {}, now=0).state)\n"
+        "thread = threading.Thread(target=check)\n"
+        "thread.start()\n"
+        "thread.join()\n"
+        "assert seen == ['invalid']\n"
+    )
+
+    subprocess.run([sys.executable, "-c", probe], check=True)
 
 
 def test_without_cryptography_a_lease_reports_no_verifier(monkeypatch) -> None:
