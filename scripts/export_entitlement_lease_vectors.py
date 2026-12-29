@@ -422,50 +422,51 @@ _HEAD = json.dumps(header(), separators=(",", ":"))
 _BODY = json.dumps(claims(), separators=(",", ":"))
 
 
-def _raw(name: str, state: str, *, head: str | bytes = _HEAD, body: str | bytes = _BODY) -> Vector:
-    """A correctly signed lease whose JSON is given as written."""
+def _signed_json(
+    name: str, state: str, *, head: str | bytes = _HEAD, body: str | bytes = _BODY
+) -> Vector:
     protected, payload = (
         b64(part.encode() if isinstance(part, str) else part) for part in (head, body)
     )
     return _sealed(name, state, protected, payload)
 
 
-def _with_claim(value: str) -> str:
-    """The claims with one more, ignored, member whose JSON is *value*."""
+def _with_extra_claim(value: str) -> str:
     return f'{{"x":{value},{_BODY[1:]}'
 
 
 def _ambiguous_json() -> list[Vector]:
     return [
-        _raw("duplicate header member", "invalid", head='{"alg":"none",' + _HEAD[1:]),
-        _raw("duplicate claim", "invalid", body='{"exp":0,' + _BODY[1:]),
-        _raw(
+        _signed_json("duplicate header member", "invalid", head='{"alg":"none",' + _HEAD[1:]),
+        _signed_json("duplicate claim", "invalid", body='{"exp":0,' + _BODY[1:]),
+        _signed_json(
             "duplicate claim spelled with an escape", "invalid", body='{"\\u0065xp":0,' + _BODY[1:]
         ),
-        _raw(
+        _signed_json(
             "duplicate workspace member",
             "invalid",
             body=_BODY.replace('"access":"none"', '"access":"read_write","access":"none"'),
         ),
-        _raw(
+        _signed_json(
             "duplicate member inside an ignored claim",
             "invalid",
-            body=_with_claim('[{"a":1,"a":1}]'),
+            body=_with_extra_claim('[{"a":1,"a":1}]'),
         ),
-        _raw("header not an object", "invalid", head="[]"),
-        _raw("payload not an object", "invalid", body="[]"),
-        _raw("payload with a BOM", "invalid", body="\ufeff" + _BODY),
+        _signed_json("header not an object", "invalid", head="[]"),
+        _signed_json("payload not an object", "invalid", body="[]"),
+        _signed_json("payload with a BOM", "invalid", body="\ufeff" + _BODY),
     ]
 
 
 def _json_dialect() -> list[Vector]:
-    """Where JSON parsers are known to differ."""
     refused = [
-        _raw(f"{constant} in an ignored claim", "invalid", body=_with_claim(constant))
+        _signed_json(f"{constant} in an ignored claim", "invalid", body=_with_extra_claim(constant))
         for constant in ("NaN", "Infinity", "-Infinity")
     ]
     refused += [
-        _raw(f"exp written {flaw}", "invalid", body=_BODY.replace(f'"exp":{EXP}', f'"exp":{text}'))
+        _signed_json(
+            f"exp written {flaw}", "invalid", body=_BODY.replace(f'"exp":{EXP}', f'"exp":{text}')
+        )
         for flaw, text in (
             ("with a zero fraction", f"{EXP}.0"),
             ("with an exponent", f"{EXP // 1000}e3"),
@@ -473,26 +474,26 @@ def _json_dialect() -> list[Vector]:
         )
     ]
     refused += [
-        _raw(name, "invalid", body=body)
+        _signed_json(name, "invalid", body=body)
         for name, body in (
             (
                 "NaN in a workspace member",
                 _BODY.replace('"why":"no_plan"', '"why":"no_plan","x":NaN'),
             ),
-            ("number with a leading zero", _with_claim("01")),
-            ("raw tab inside a string", _with_claim('"\t"')),
+            ("number with a leading zero", _with_extra_claim("01")),
+            ("raw tab inside a string", _with_extra_claim('"\t"')),
             ("form feed after the payload", _BODY + "\f"),
             ("trailing comma", _BODY[:-1] + ",}"),
             ("comment in the payload", "/**/" + _BODY),
             ("second value after the payload", _BODY + "{}"),
             (
                 "invalid UTF-8 in an ignored claim",
-                _with_claim('"?"').encode().replace(b"?", b"\xff"),
+                _with_extra_claim('"?"').encode().replace(b"?", b"\xff"),
             ),
         )
     ]
     refused += [
-        _raw(name, "invalid", head=head)
+        _signed_json(name, "invalid", head=head)
         for name, head in (
             ("NaN as the kid", _HEAD.replace(f'"{PINNED_KID}"', "NaN")),
             (
@@ -502,14 +503,14 @@ def _json_dialect() -> list[Vector]:
         )
     ]
     accepted = [
-        _raw(name, "valid", body=body)
+        _signed_json(name, "valid", body=body)
         for name, body in (
-            ("huge exponents in ignored claims", _with_claim("[1e999,-1e999]")),
-            ("twenty digit integer in an ignored claim", _with_claim("1" * 20)),
-            ("ignored claim nested 64 deep", _with_claim("[" * 63 + "]" * 63)),
-            ("surrogate pair escape in an ignored claim", _with_claim('"\\ud83d\\ude00"')),
-            ("fraction in an ignored claim", _with_claim('{"exp":1.5e3}')),
-            ("__proto__ as an ignored member", _with_claim('{"__proto__":1}')),
+            ("huge exponents in ignored claims", _with_extra_claim("[1e999,-1e999]")),
+            ("twenty digit integer in an ignored claim", _with_extra_claim("1" * 20)),
+            ("ignored claim nested 64 deep", _with_extra_claim("[" * 63 + "]" * 63)),
+            ("surrogate pair escape in an ignored claim", _with_extra_claim('"\\ud83d\\ude00"')),
+            ("fraction in an ignored claim", _with_extra_claim('{"exp":1.5e3}')),
+            ("__proto__ as an ignored member", _with_extra_claim('{"__proto__":1}')),
             ("JSON whitespace around the payload", f" \t\r\n{_BODY} \t\r\n"),
         )
     ]
@@ -517,7 +518,6 @@ def _json_dialect() -> list[Vector]:
 
 
 def _degrade_order() -> list[Vector]:
-    """An unknown access or ceiling is decided before the workspace's other members."""
     writable = workspace("b", access="read_write", plan="creator", ceiling="hybrid")
     ceiling: dict[str, object] = {"access": "read_write", "ceiling": "archive"}
     access: dict[str, object] = {"access": "admin"}
@@ -564,7 +564,7 @@ def _degrade_order() -> list[Vector]:
     return [
         *degraded,
         *checked,
-        beside("unknown ceiling without a workspace id", "invalid", dict(ceiling)),
+        beside("unknown ceiling without a workspace id", "invalid", ceiling),
         beside(
             "unknown ceiling with a short workspace id", "invalid", ceiling | {"id": "ws_short"}
         ),
@@ -580,8 +580,6 @@ def _degrade_order() -> list[Vector]:
 
 
 def _state_precedence() -> list[Vector]:
-    """Tokens with two defects, to pin which one names the state."""
-
     def stranger(
         name: str,
         state: str,
