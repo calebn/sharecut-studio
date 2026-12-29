@@ -1852,6 +1852,28 @@ def test_undoing_a_landing_does_not_land_it_again(world: World) -> None:
     assert world.get(key).state is _S.LANDED
 
 
+def test_adding_an_undone_take_again_brings_its_camera(world: World) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        while any(s.id.startswith("rec-") for s in world.project().sources):
+            HistoryService(ProjectWorkspace.open(world.path)).undo()
+        ProjectWorkspace.open(world.path).mutate(
+            "b", "a", lambda p: setattr(p.meta, "name", "x"), operation="rename_project"
+        )
+        RecordLandingService(ProjectWorkspace.open(world.path), session_id=world.sid).land_session()
+        assert world.get(key).state is _S.STAGED
+        # The host takes out only the camera: more sound of the session doesn't bring it back.
+        world.drain(world.worker())
+        assert len(world.media()) == 1
+        assert world.get(key).state is _S.LANDED
+        HistoryService(ProjectWorkspace.open(world.path)).undo()
+        assert world.media() == []
+        RecordLandingService(ProjectWorkspace.open(world.path), session_id=world.sid).land_session()
+    assert world.get(key).state is _S.LANDED
+
+
 def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
