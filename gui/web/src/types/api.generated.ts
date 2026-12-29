@@ -1735,6 +1735,7 @@ export interface HistoryPreviewViewResponse {
   cleared_undone: number;
   comments_removed: number;
   recordings_removed: number;
+  camera_places_kept: number;
   already_here: boolean;
   view: ProjectView;
 }

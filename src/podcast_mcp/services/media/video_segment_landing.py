@@ -25,8 +25,8 @@ from podcast_mcp.engines.video_probe_parser import (
 from podcast_mcp.engines.video_segment_landing import SegmentLedgerAnchor as SegmentLedgerAnchor
 from podcast_mcp.engines.video_segment_leads import (
     LeadFile,
+    move_rows,
     rows_beside,
-    rows_moved,
 )
 from podcast_mcp.engines.video_segment_sound import SegmentPart, is_near_clock, line_up
 from podcast_mcp.models import (
@@ -336,26 +336,46 @@ def _picture_pts(meta: _SegmentMeta, video: VideoStreamInfo) -> tuple[float, flo
     return first, first + _picture_sec(meta, video)
 
 
+def _on_the_clock(
+    media: CameraMedia, video: VideoStreamInfo, take_id: str
+) -> tuple[tuple[float, float], CameraSync | None]:
+    """Where the picture of *media* is in its file, and the row that the take's clock gives it,
+    which only a camera of the room has."""
+    if media.kind != "segment":
+        return (video.start_pts_sec, video.start_pts_sec + video.duration_sec), None
+    meta = _decode_segment_meta(media.label, media.id)
+    pts = _picture_pts(meta, video)
+    return pts, CameraSync(
+        id=media.landed_row_id,
+        lead_source_id=take_id,
+        offset_sec=pts[0] - meta.start_session_sec,
+        method="ledger",
+        confidence=meta.sync_confidence,
+    )
+
+
 def follow_leads(project: EpisodeProject, take_id: str, leads: Sequence[LeadFile]) -> set[str]:
-    """Give the landed camera files of a take a sync row for each audio file they were recorded
-    beside, and say which files changed. *leads* are the person's audio files of the take, also
-    those that just left the project: their rows still tell where the camera is."""
+    """Give the camera files of a take a sync row for each audio file they were recorded beside,
+    and say which files changed. An imported file is one once it is in sync with one of them.
+
+    *leads* are the person's audio files of the take, also those that just left the project:
+    their rows still tell where the camera is."""
     there = {source.id for source in project.sources}
+    names = {lead.source_id for lead in leads}
     changed: set[str] = set()
     for media in (media for camera in project.timeline.cameras for media in camera.media):
         source = project.source_by_id(media.source_id)
-        if segment_media_take_id(media) != take_id or source is None or source.video is None:
+        if source is None or source.video is None:
             continue
-        meta = _decode_segment_meta(media.label, media.id)
-        pts = _picture_pts(meta, source.video)
-        clock = CameraSync(
-            id=media.landed_row_id,
-            lead_source_id=take_id,
-            offset_sec=pts[0] - meta.start_session_sec,
-            method="ledger",
-            confidence=meta.sync_confidence,
-        )
+        if media.kind == "segment":
+            if segment_media_take_id(media) != take_id:
+                continue
+        elif names.isdisjoint(row.lead_source_id for row in (*media.sync, *media.left_sync)):
+            continue
+        pts, clock = _on_the_clock(media, source.video, take_id)
         rows = rows_beside(media, pts, clock, leads, there)
+        back = {row.lead_source_id for row in rows}
+        media.left_sync = [row for row in media.left_sync if row.lead_source_id not in back]
         if rows != media.sync:
             media.sync = rows
             changed.add(media.id)
@@ -569,7 +589,7 @@ def _persist_landed_segment(
         for media in cam.media:
             if media.id in placed:
                 moved = sync_row(placed[media.id], media.landed_row_id)
-                media.sync = rows_moved(media, moved, ends[media.id])
+                move_rows(media, moved, ends[media.id])
         store = MediaStorage(
             mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
         )

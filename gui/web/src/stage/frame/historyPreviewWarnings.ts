@@ -4,6 +4,7 @@ export function historyPreviewWarnings(
   clearedUndone: number,
   commentsRemoved: number,
   recordingsRemoved: number,
+  cameraPlacesKept: number,
 ): string[] {
   const lines: string[] = [];
   if (clearedUndone > 0) {
@@ -21,6 +22,13 @@ export function historyPreviewWarnings(
       `${recordingsRemoved} ${plural(recordingsRemoved, "recording")} made since then ${
         recordingsRemoved > 1 ? "leave" : "leaves"
       } the episode. You can add ${recordingsRemoved > 1 ? "them" : "it"} again in Record.`,
+    );
+  }
+  if (cameraPlacesKept > 0) {
+    lines.push(
+      `${cameraPlacesKept} camera ${plural(cameraPlacesKept, "file")} synced since then ${
+        cameraPlacesKept > 1 ? "stay" : "stays"
+      } in sync.`,
     );
   }
   return lines;

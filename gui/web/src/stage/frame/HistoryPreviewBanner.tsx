@@ -27,6 +27,7 @@ export function HistoryPreviewBanner() {
         data.cleared_undone,
         data.comments_removed,
         data.recordings_removed,
+        data.camera_places_kept,
       )
     : [];
   const reason = busy

@@ -38,6 +38,8 @@ class ImportMediaBatchTrackResult(TypedDict):
     rel_path: str
     duration_sec: float | None
     replaced: bool
+    #: The names of cameras that were in sync with the old recording and have to be synced again.
+    cameras_to_sync: list[str]
 
 
 class ImportMediaBatchResult(TypedDict):
@@ -62,6 +64,7 @@ def commit_media_import_batch(
     )
     affected_ids = [plan.track_id for plan in plans]
     rev_before = project_file_revision(ws.project)
+    out_of_sync: dict[str, list[str]] = {}
 
     def mutate(p: EpisodeProject) -> None:
         for pub in published:
@@ -71,7 +74,7 @@ def commit_media_import_batch(
                 track = p.track_by_id(plan.track_id)
                 if track is None:
                     raise unknown_track(plan.track_id)
-                replace_track_audio(p, track, pub.media_asset)
+                out_of_sync[track.id] = replace_track_audio(p, track, pub.media_asset)
             else:
                 track = Track(
                     id=plan.track_id,
@@ -121,6 +124,7 @@ def commit_media_import_batch(
                 "rel_path": pub.rel_path,
                 "duration_sec": pub.media_asset.duration_sec,
                 "replaced": plan.replace_existing,
+                "cameras_to_sync": out_of_sync.get(plan.track_id, []),
             }
         )
     return {

@@ -247,6 +247,10 @@ export const TOAST_COPY = {
   "host.transcriptUpdated": "Transcript updated",
   "host.updatingTranscript": "Updating transcript…",
   "ingest.cancelled": (skipped: string = "") => `Import cancelled.${skipped}`,
+  "ingest.camerasToSync": (names: readonly string[]) =>
+    names.length === 1
+      ? `${names[0]} isn't in sync any more. Sync it in Video, Cameras.`
+      : `${names.length === 2 ? names.join(" and ") : `${names.length} cameras`} aren't in sync any more. Sync them in Video, Cameras.`,
   "ingest.complete": (skipped: string = "") => `Import complete${skipped}`,
   "ingest.cutOff": (count: number, firstName: string, of: string) =>
     `${

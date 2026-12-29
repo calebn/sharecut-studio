@@ -9,7 +9,11 @@ from podcast_mcp.edits.program_direct import redirect_after_media, spans_by_file
 from podcast_mcp.engines.video_segment_leads import LeadFile, drop_lost_leads
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.media import follow_leads, segment_media_take_id
-from podcast_mcp.services.record.landing_math import duration_s, record_source_id
+from podcast_mcp.services.record.landing_math import (
+    duration_s,
+    record_source_id,
+    take_source_prefix,
+)
 from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.state import TakeState
 from podcast_mcp.services.record.take_wall import starts_in_take
@@ -93,8 +97,9 @@ def settle_cameras(
     changed: Collection[str] = (),
 ) -> None:
     """Forget recordings that left the project, and in auto cut again where a camera file that
-    lost one, or one of *changed*, shows now or did *before*."""
-    files = drop_lost_leads(project) | set(changed)
+    lost one, or one of *changed*, shows now or did *before*. The place of a file that lost its
+    only one is held until the recording lands again."""
+    files = drop_lost_leads(project, may_return=True) | set(changed)
     if files:
         was = [span for media_id in files for span in before.spans.get(media_id, ())]
         redirect_after_media(project, files, was)
@@ -106,19 +111,32 @@ def follow_landed_audio(
     session_id: str,
     takes: Sequence[TakeState],
 ) -> set[str]:
-    """Let camera files that landed first follow audio files that landed now. The files' ids."""
-    cameras = project.timeline.cameras
-    have_video = {segment_media_take_id(media) for camera in cameras for media in camera.media}
+    """Let camera files of a take, and imported ones in sync with a recording of it, follow the
+    audio files that landed now. The files' ids."""
     changed: set[str] = set()
     for take in takes:
-        prefix = video_take_id(session_id, take.take_index, "")
-        for take_id in have_video:
-            if take_id is None or not take_id.startswith(prefix):
-                continue
-            person = take_id.removeprefix(prefix)
+        for person in _seen_in(project, session_id, take.take_index):
             leads = lead_files(project, uploads, session_id, person, take)
+            take_id = video_take_id(session_id, take.take_index, person)
             changed |= follow_leads(project, take_id, leads)
     return changed
+
+
+def _seen_in(project: EpisodeProject, session_id: str, take_index: int) -> list[str]:
+    """The people of a take with a camera file of it, or one that is in sync with them."""
+    of_room, of_sound = (
+        video_take_id(session_id, take_index, ""),
+        take_source_prefix(session_id, take_index),
+    )
+    seen: set[str] = set()
+    for media in (media for camera in project.timeline.cameras for media in camera.media):
+        take_id = segment_media_take_id(media)
+        if take_id is not None and take_id.startswith(of_room):
+            seen.add(take_id.removeprefix(of_room))
+        for row in () if media.kind == "segment" else (*media.sync, *media.left_sync):
+            if row.lead_source_id.startswith(of_sound):
+                seen.add(row.lead_source_id.removeprefix(of_sound).rpartition("-")[0])
+    return sorted(seen - {""})
 
 
 __all__ = [

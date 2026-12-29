@@ -161,6 +161,7 @@ def use_changed_file(
         current.sample_rate = audio.sample_rate if audio else None
         current.channels = audio.channels if audio else None
         media.sync = [on_moved_clock(row, changed.moved_sec) for row in media.sync]
+        media.left_sync = [on_moved_clock(row, changed.moved_sec) for row in media.left_sync]
 
     submit_camera_mutation(
         ws,

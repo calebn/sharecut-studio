@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.models.agent_policy import AgentReview
 
@@ -30,6 +30,8 @@ class TrackMediaSetResult(_EpisodeResult):
     duration_sec: float | None
     #: Of a video file: which of its sound tracks this is, and what is missing of the sound.
     note: str | None = None
+    #: The names of cameras that were in sync with the old recording and have to be synced again.
+    cameras_to_sync: list[str] = Field(default_factory=list)
 
 
 class TrackMetaResult(_EpisodeResult):

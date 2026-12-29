@@ -13,7 +13,7 @@ from typing import Any, Literal, TypeVar
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES, file_start_sec, steps_later
 from podcast_mcp.engines.camera_frame import camera_syncs as camera_syncs
-from podcast_mcp.engines.video_segment_leads import rows_moved
+from podcast_mcp.engines.video_segment_leads import move_rows
 from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
     ClapFlashEvidence,
@@ -290,7 +290,7 @@ def put_sync_row(
             row = _nudged(found, row)
         row = row.model_copy(update={"id": found.id})
         end = clock + (video.duration_sec if video is not None else 0.0)
-        media.sync = rows_moved(media, row, end)
+        move_rows(media, row, end)
     return row, measured.detail
 
 

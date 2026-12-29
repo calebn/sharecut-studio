@@ -78,6 +78,7 @@ const PREVIEW_RESPONSE = {
   cleared_undone: 0,
   comments_removed: 0,
   recordings_removed: 0,
+  camera_places_kept: 0,
   already_here: false,
   view: episode(),
 };

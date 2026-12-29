@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from itertools import chain, count
 
 from podcast_mcp.engines.camera_frame import on_other_lead, row_lead_sec
+from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.models import CameraMedia, CameraSync, EpisodeProject
 
 #: An audio file this close to the camera's also has a row. It tells how the two audio files
@@ -37,7 +37,7 @@ class LeadFile:
 def rows_beside(
     media: CameraMedia,
     pts: tuple[float, float],
-    clock: CameraSync,
+    clock: CameraSync | None,
     leads: Sequence[LeadFile],
     there: Collection[str],
 ) -> list[CameraSync]:
@@ -46,48 +46,57 @@ def rows_beside(
     The rows it has stay as they are. The one for the earliest lead gives the new ones: where a
     lead starts is told by those before it, and one of them can come late. *clock* is where the
     take's clock has the file, for a lead that begins at Start, and serves a file without a row.
-    The picture is at *pts*, and only a lead that is *there* gets a row.
+    A place found by sound or by a person, whose recording left the project, goes before it. The
+    picture is at *pts*, and only a lead that is *there* gets a row.
     """
     starts = {lead.source_id: lead.start_sec for lead in leads}
-    placed = [row for row in media.sync if row.usable and row.lead_source_id in starts]
+    rows = list(media.sync)
+    placed = [row for row in rows if row.usable and row.lead_source_id in starts]
+    left = [row for row in media.left_sync if row.lead_source_id in starts]
+    if left and not any(row.found for row in placed):
+        rows = [row for row in rows if row.found or row.lead_source_id not in starts]
+        placed = left
     row = min(placed, key=lambda row: starts[row.lead_source_id], default=clock)
+    if row is None:
+        return rows
     start = starts.get(row.lead_source_id, 0.0)
     begin, end = (start + row_lead_sec(row, at) for at in pts)
-    rows = list(media.sync)
     have = {row.lead_source_id for row in rows}
     for lead in leads:
         if lead.source_id in have or lead.source_id not in there or not lead.is_beside(begin, end):
             continue
-        taken = {row.id for row in rows}
-        ids = chain([media.landed_row_id], (f"{media.landed_row_id}_{n}" for n in count(1)))
-        row_id = next(row_id for row_id in ids if row_id not in taken)
+        row_id = media.id_beside(row, {row.id for row in rows})
         rows.append(on_other_lead(row, lead.source_id, start - lead.start_sec, row_id))
     return rows
 
 
-def rows_moved(media: CameraMedia, moved: CameraSync, end_pts_sec: float) -> list[CameraSync]:
-    """The rows of *media* once the one with the id of *moved* became it.
+def move_rows(media: CameraMedia, moved: CameraSync, end_pts_sec: float) -> None:
+    """Let the row of *media* with the id of *moved* become it.
 
-    Those that landing made say one thing, so they go with it. A row for another track that the
-    camera followed stays. *end_pts_sec* is the file's end, which comes after every step.
+    Those made from the same measurement say one thing, so they go with it, also one that is held
+    for a recording that left. A row for another track that the camera followed stays.
+    *end_pts_sec* is the file's end, which comes after every step.
     """
     was = next(row for row in media.sync if row.id == moved.id)
-    landed = media.landed_sync
 
     def after(row: CameraSync) -> CameraSync:
         if row is was:
             return moved
-        if was not in landed or row not in landed:
+        if not media.same_place(was, row):
             return row
         later = row_lead_sec(row, end_pts_sec) - row_lead_sec(was, end_pts_sec)
         return on_other_lead(moved, row.lead_source_id, later, row.id)
 
-    return [after(row) for row in media.sync]
+    media.sync, media.left_sync = (
+        [after(row) for row in rows] for rows in (media.sync, media.left_sync)
+    )
 
 
-def drop_lost_leads(project: EpisodeProject) -> set[str]:
-    """Take the rows for recordings that left the project off every camera file, and say which
-    files had one. Where landing's own row goes, one that it made from that takes its place."""
+def drop_lost_leads(project: EpisodeProject, *, may_return: bool) -> set[str]:
+    """Take the rows for recordings that left the project off every camera file, and say which files had one.
+
+    With *may_return* a file keeps the place that a person or its sound gave it, for when the
+    recording lands again."""
     there = {source.id for source in project.sources}
     changed: set[str] = set()
     for media in (media for camera in project.timeline.cameras for media in camera.media):
@@ -95,14 +104,38 @@ def drop_lost_leads(project: EpisodeProject) -> set[str]:
         if len(kept) == len(media.sync):
             continue
         changed.add(media.id)
-        media.sync = kept
-        landed = media.landed_sync
-        if landed and all(row.id != media.landed_row_id for row in landed):
-            media.sync = [
-                row.model_copy(update={"id": media.landed_row_id}) if row is landed[0] else row
-                for row in kept
-            ]
+        if may_return:
+            leave_places(media, [row for row in media.sync if row not in kept])
+        take_off_rows(media, {row.lead_source_id for row in media.sync} - there)
     return changed
 
 
-__all__ = ["LeadFile", "drop_lost_leads", "rows_beside", "rows_moved"]
+def take_off_rows(media: CameraMedia, leads: Collection[str]) -> None:
+    """Take the rows for *leads* off *media*. Where landing's own goes, one made from it takes its
+    place."""
+    media.sync = [row for row in media.sync if row.lead_source_id not in leads]
+    landed = media.landed_sync
+    if landed and all(row.id != media.landed_row_id for row in landed):
+        media.sync = [
+            row.model_copy(update={"id": media.landed_row_id}) if row is landed[0] else row
+            for row in media.sync
+        ]
+
+
+def leave_places(media: CameraMedia, rows: Sequence[CameraSync]) -> None:
+    """Hold *rows* until the recordings they are for are back, in place of older ones for them.
+
+    Only a recording of a room comes back with its id, and its clock tells the other places."""
+    rows = [row for row in rows if row.found and RECORD_SOURCE_ID.match(row.lead_source_id)]
+    leads = {row.lead_source_id for row in rows}
+    media.left_sync = [row for row in media.left_sync if row.lead_source_id not in leads]
+    media.left_sync.extend(rows)
+
+
+__all__ = [
+    "LeadFile",
+    "drop_lost_leads",
+    "leave_places",
+    "rows_beside",
+    "take_off_rows",
+]

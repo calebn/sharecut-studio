@@ -198,22 +198,34 @@ function announceImportResult(
     replaced: boolean;
     undo?: HistoryEntryId | null;
     skipped?: string;
+    camerasToSync?: readonly string[];
   },
 ): void {
   const s = useDawStore.getState();
+  const cameras = opts.camerasToSync ?? [];
   const track = s.project?.tracks.find((t) => t.id === trackId);
   const label = track?.label || trackId;
   const dur = track?.duration_sec;
   const duration = dur != null && dur > 0 ? formatIngestDuration(dur) : null;
+  const imported = toastCopy(
+    "ingest.importedTrack",
+    opts.replaced,
+    label,
+    duration,
+    opts.skipped ?? "",
+  );
+  if (cameras.length === 0) {
+    s.announceStatus(imported, { undo: opts.undo ?? null });
+    return;
+  }
   s.announceStatus(
-    toastCopy(
-      "ingest.importedTrack",
-      opts.replaced,
-      label,
-      duration,
-      opts.skipped ?? "",
-    ),
-    { undo: opts.undo ?? null },
+    `${imported.replace(/\.$/, "")}. ${toastCopy("ingest.camerasToSync", cameras)}`,
+    {
+      undo: opts.undo ?? null,
+      action: s.programSession
+        ? { label: "Open Cameras", run: openCameras }
+        : undefined,
+    },
   );
 }
 
@@ -426,6 +438,7 @@ export async function ingestFiles(
             replaced: true,
             undo: undoHead,
             skipped: said,
+            camerasToSync: batchResult.camerasToSync,
           });
         } else {
           announceImportResult(focusId, {

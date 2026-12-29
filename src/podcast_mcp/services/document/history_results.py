@@ -114,6 +114,8 @@ class HistoryPreviewResult(_HistoryResult):
     cleared_undone: int
     comments_removed: int
     recordings_removed: int
+    #: Camera files that stay where they were synced since then.
+    camera_places_kept: int
     already_here: bool
 
 
