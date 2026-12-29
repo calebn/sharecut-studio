@@ -8,7 +8,7 @@ from pathlib import Path
 
 from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.export.chapters import render_chapters_json
-from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.names import name_key, sanitize_export_stem
 from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
 from podcast_mcp.feed.grounded_copy_store import read_accepted_show_note_entries
 from podcast_mcp.feed.model import (
@@ -51,17 +51,26 @@ def feed_path(project: EpisodeProject) -> Path:
 
 
 def export_files(project: EpisodeProject) -> ExportFiles:
-    """What the export directory holds for this episode, found by the export's own file names."""
+    """What the export directory holds for this episode, found by the export's own file names.
+
+    The audio is what the last export wrote, before a file that an earlier one left. A WAV that
+    export didn't write says nothing about how long the audio is.
+    """
     directory = project.export_dir()
     stem = sanitize_export_stem(project.name)
 
     def named(extension: str) -> ExportFile | None:
         return _file(directory / f"{stem}.{extension}")
 
-    audio = next((f for ext in FEED_AUDIO_EXTENSIONS if (f := named(ext))), None)
+    record = read_export_render(project)
+    written = {name_key(name) for name in record["files"]} if record else set()
+    found = [f for ext in FEED_AUDIO_EXTENSIONS if (f := named(ext))]
+    audio = next((f for f in found if name_key(f.name) in written), found[0] if found else None)
     wav = named("wav")
     if wav is not None:
-        wav = ExportFile(name=wav.name, bytes=wav.bytes, seconds=_wav_seconds(directory / wav.name))
+        older = audio and name_key(audio.name) in written and name_key(wav.name) not in written
+        seconds = None if older else _wav_seconds(directory / wav.name)
+        wav = ExportFile(name=wav.name, bytes=wav.bytes, seconds=seconds)
     feed = feed_path(project)
     try:
         feed_xml = feed.read_text(encoding="utf-8", errors="replace") if feed.is_file() else None
