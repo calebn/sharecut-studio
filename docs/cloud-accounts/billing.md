@@ -123,7 +123,7 @@ Start on pay as you go.
 - Turning the vault on: add the item. Turning it off: remove it and check that the open usage gets billed (test 6).
 - Cancel: [`invoice_now=true`](https://docs.stripe.com/api/subscriptions/cancel) bills unbilled usage on an immediate cancel. The default is false.
 - Keep the portal for cards, invoices, billing details and cancel.
-- Vault data is kept until day 90 or 120 after a lapse. A cancelled subscription bills none of that (inferred).
+- A cancelled subscription bills nothing for vault data kept afterwards (inferred).
 
 ## Webhooks
 
