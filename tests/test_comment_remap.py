@@ -101,8 +101,9 @@ def test_remap_comments_and_chapters_lists():
         ),
     ]
     out = remap_comments_for_cut(comments, 5.0, 7.0)
-    assert [c.id for c in out] == ["a", "c"]
-    assert out[1].timeline_start == 8.0
+    assert [c.id for c in out] == ["a", "b", "c"]
+    assert (out[1].timeline_start, out[1].timeline_end, out[1].audio_removed) == (5.0, None, True)
+    assert out[2].timeline_start == 8.0
 
     chapters = [
         ChapterMarker(time=1.0, title="Intro"),
@@ -170,8 +171,8 @@ def _project_with_anchors() -> EpisodeProject:
 def test_ripple_delete_remaps_comments_and_chapters():
     p = _project_with_anchors()
     ripple_cut(p, 5.0, 8.0, use_inaudible_opt=False)
-    ids = {c.id for c in p.review.comments}
-    assert ids == {"before", "after"}
+    ids = {c.id: c.audio_removed for c in p.review.comments}
+    assert ids == {"before": False, "inside": True, "after": False}
     after = next(c for c in p.review.comments if c.id == "after")
     assert after.timeline_start == 9.0
     assert after.timeline_end == 11.0

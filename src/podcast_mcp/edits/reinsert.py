@@ -194,7 +194,8 @@ def capture_anchors(
         if (e if e is not None else s) < start - _ANCHOR_EPS or s > end + _ANCHOR_EPS:
             continue
         moved = remap_interval_for_cut(s, e, start, end)
-        keep_anchored = moved is None and (bool(comment.source_anchors) or comment.audio_removed)
+        # Nothing but the record knows the place of a comment that sat on no audio.
+        unanchored = moved is None and not comment.source_anchors
         out.append(
             AnchorBefore(
                 kind="comment",
@@ -202,16 +203,18 @@ def capture_anchors(
                 index=index,
                 start=s - start,
                 end=None if e is None else e - start,
-                post_start=0.0
-                if keep_anchored
-                else (None if moved is None else moved.start - start),
+                post_start=0.0 if moved is None else moved.start - start,
                 post_end=None if moved is None or moved.end is None else moved.end - start,
-                comment=(_rebased(comment, start) if moved is None and not keep_anchored else None),
+                comment=_rebased(comment, start) if unanchored else None,
             )
         )
     fates = chapter_fates_for_cut(chapters, start, end, collapse=collapse)
     places = chapter_fates_for_cut(chapters, start, end, collapse=False)
     return [*out, *chapter_anchors(project, chapters, start, end, fates, places)]
+
+
+def _typed(comment: TimelineComment) -> list[str]:
+    return [comment.body, *(reply.body for reply in comment.replies)]
 
 
 def _rebased(comment: TimelineComment, start: float) -> TimelineComment:
@@ -531,6 +534,16 @@ def _restore_anchors(
             update["timeline_spans"] = []
         if start_here:
             update["timeline_start"] = start
+            if (whole := anchor.comment) is not None:
+                update["audio_removed"] = whole.audio_removed
+                update["timeline_spans"] = whole.timeline_spans
+                if _typed(whole) == _typed(review.comments[i]):
+                    # A time on audio is read again below, from where that audio is now.
+                    now = review.comments[i].time_mentions
+                    update["time_mentions"] = [
+                        old if not old.source_anchors else new
+                        for old, new in zip(whole.time_mentions, now, strict=False)
+                    ]
         if end_here:
             update["timeline_end"] = end
         review.comments[i] = review.comments[i].model_copy(update=update)

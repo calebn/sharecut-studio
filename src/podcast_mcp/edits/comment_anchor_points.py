@@ -168,10 +168,10 @@ def _collect_span_anchors(
                                 source_end=src_e,
                             )
                         )
-    return _joined_to_fit(anchors)
+    return joined_to_fit(anchors)
 
 
-def _joined_to_fit(anchors: list[CommentSourceAnchor]) -> list[CommentSourceAnchor]:
+def joined_to_fit(anchors: list[CommentSourceAnchor]) -> list[CommentSourceAnchor]:
     """At most ``_MAX_ANCHORS``: the ones with the least cut audio between them become one.
 
     What they then hold beside the comment's own audio does not play, unless the cut is restored.
