@@ -43,7 +43,32 @@ def _group(group: str, *rows: tuple[str, str] | tuple[str, str, str]) -> tuple[V
 _RATE_FAMILIES: tuple[tuple[str, str, str, str], ...] = (
     ("PODCAST_RATE_LIMIT_READ", "host read requests", "300", "60"),
     ("PODCAST_RATE_LIMIT_MUTATE", "host mutating requests", "60", "20"),
-    ("PODCAST_RATE_LIMIT_VIDEO_UPLOAD", "guest video upload requests", "120", "40"),
+    ("PODCAST_RATE_LIMIT_VIDEO_UPLOAD", "one recording person's video uploads", "120", "40"),
+    ("PODCAST_RATE_LIMIT_RECORD_READ", "one recording person's upload status reads", "300", "60"),
+    (
+        "PODCAST_RATE_LIMIT_RECORD_MUTATE",
+        "one recording person's audio upload requests",
+        "60",
+        "20",
+    ),
+    (
+        "PODCAST_RATE_LIMIT_RECORD_LINK_READ",
+        "upload status reads on one record link",
+        "2700",
+        "540",
+    ),
+    (
+        "PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE",
+        "audio upload requests on one record link",
+        "540",
+        "180",
+    ),
+    (
+        "PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD",
+        "video upload requests on one record link",
+        "1080",
+        "360",
+    ),
     ("PODCAST_GUEST_WS_PRESENCE", "guest presence websocket messages", "900", "60"),
     ("PODCAST_GUEST_WS_PRESENCE_TOKEN", "guest presence messages per share token", "3600", "200"),
     ("PODCAST_WS_ROSTER_REQUEST", "roster requests", "60", "1"),

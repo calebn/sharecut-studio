@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { hostRecordUploadTransport } from "../../api/sharesRecord";
 import { deferred } from "../../test/deferred";
 import {
   memoryUploadTransport,
@@ -28,7 +29,10 @@ function status(participant: string): RecordUploadStatus {
 }
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("polls every two seconds and retains the last successful rows on failure", async () => {
   const transport = memoryUploadTransport();
@@ -74,7 +78,8 @@ it("clears on disable, starts empty on re-enable and rejects the retired respons
   expect(read).toHaveBeenCalledTimes(2);
   rerender({ enabled: false });
   expect(result.current).toEqual([]);
-  expect(vi.getTimerCount()).toBe(0);
+  // Only the unanswered read's own time limit is left; the interval is gone.
+  expect(vi.getTimerCount()).toBe(1);
   rerender({ enabled: true });
   expect(read).toHaveBeenCalledTimes(3);
   expect(result.current).toEqual([]);
@@ -140,7 +145,7 @@ it("clears for a missing transport and releases its polling interval on unmount"
   rerender({ current: transport });
   expect(result.current).toEqual([]);
   unmount();
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(1);
   await act(async () => {
     pending.resolve(status("retired"));
     vi.advanceTimersByTime(6000);
@@ -174,4 +179,47 @@ it("numbers its polls so a caller can tell rows that postdate an event", async (
 it("asks for no number when no poll can run, so the caller cannot wait on one", async () => {
   const { result } = renderHook(() => useHostUploadPoll(null, true));
   expect(result.current.refresh()).toBeNull();
+});
+
+/** A status read the host never answers: it ends only when its signal aborts it, as `fetch` does. */
+function unanswered(signal?: AbortSignal): Promise<RecordUploadStatus> {
+  return new Promise((_, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
+}
+
+it("does not stack polls on a host that has not answered the last one", async () => {
+  const transport = memoryUploadTransport();
+  const read = vi.spyOn(transport, "status").mockImplementation(unanswered);
+  renderHook(() => useHostUploadPoll(transport, true));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(9_999);
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("gives up on a status read that hangs and keeps polling", async () => {
+  const transport = memoryUploadTransport();
+  const read = vi
+    .spyOn(transport, "status")
+    .mockImplementationOnce(unanswered)
+    .mockResolvedValue(status("back"));
+  const { result } = renderHook(() => useHostUploadSegments(transport, true));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(9_999);
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_001);
+  });
+  expect(result.current).toEqual(status("back").segments);
+});
+
+it("reads the host's status past the HTTP cache, so identical reads do not queue", async () => {
+  const fetched = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({ segments: [] }),
+  );
+  vi.stubGlobal("fetch", fetched);
+  await hostRecordUploadTransport("/p").status();
+  expect(fetched.mock.calls[0]?.[1]?.cache).toBe("no-store");
 });
