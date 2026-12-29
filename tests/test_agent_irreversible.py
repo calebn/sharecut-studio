@@ -382,11 +382,14 @@ async def test_an_assistant_may_repeat_the_extra_args_the_host_staged(project: P
 
 
 @pytest.mark.asyncio
-async def test_at_off_a_delivery_on_a_lan_host_waits_and_mints_nothing(project: Path) -> None:
+@pytest.mark.parametrize("tool", ["deliver_record_invite_tool", "deliver_review_share_tool"])
+async def test_at_off_a_delivery_on_a_lan_host_waits_and_mints_nothing(
+    project: Path, tool: str
+) -> None:
     _review(project, "off")
     before = load_project(project).review.model_dump(mode="json")
 
-    reply = await _call(project, "deliver_review_share_tool", lan_host="192.168.1.20")
+    reply = await _call(project, tool, lan_host="192.168.1.20")
 
     assert "pending_host_approval" in reply.content[0].text, reply.content
     (item,) = _pending(project)
@@ -510,6 +513,7 @@ HANDOFF = {
     "speaker.enroll": "speaker enroll",
     "ingest.consolidate": "ingest consolidate --audio-dir {out} --manifest {out}",
     "review.deliver": "review deliver --lan-host 192.168.1.20",
+    "review.deliver-record": "review deliver-record --lan-host=192.168.1.20",
 }
 
 

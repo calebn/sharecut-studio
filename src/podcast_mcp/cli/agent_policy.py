@@ -350,6 +350,7 @@ def _writes_a_path(op: str, argv: list[str]) -> bool:
 
 #: These keep the files an assistant would replace themselves, which an older Studio does not.
 _KEEPS_FILES = _ops("", "ingest.consolidate speaker.enroll")
+_DELIVERIES = _ops("review", "deliver deliver-record")
 
 
 def may_lose(op: str, argv: list[str]) -> bool:
@@ -363,7 +364,7 @@ def may_lose(op: str, argv: list[str]) -> bool:
         or op in _KEEPS_FILES
         or _writes_a_path(op, argv)
         # An older Studio opens the network listener at review off.
-        or (op == "review.deliver" and _gives(argv, "--lan-host"))
+        or (op in _DELIVERIES and _gives(argv, "--lan-host"))
     )
 
 
