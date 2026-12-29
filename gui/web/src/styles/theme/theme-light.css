@@ -82,6 +82,11 @@
     var(--color-accent) 12%,
     transparent
   );
+  --color-accent-surface: color-mix(
+    in srgb,
+    var(--color-accent) 12%,
+    var(--color-bg-surface)
+  );
   --color-accent-muted: color-mix(
     in srgb,
     var(--color-accent) 22%,
@@ -172,6 +177,16 @@
     var(--color-danger) 28%,
     transparent
   );
+  --color-danger-surface: color-mix(
+    in srgb,
+    var(--color-danger) 28%,
+    var(--color-bg-surface)
+  );
+  --color-danger-on-surface: color-mix(
+    in srgb,
+    var(--color-danger) 78%,
+    var(--color-text-primary)
+  );
   --color-success: var(--color-signal);
   --color-success-subtle: color-mix(
     in srgb,
@@ -190,8 +205,8 @@
   );
   --color-success-solid: var(--color-signal);
   --color-clip-dialogue-0: var(--primitive-teal-675);
-  --color-clip-dialogue-1: var(--primitive-green-450);
-  --color-clip-dialogue-2: var(--primitive-brown-500);
+  --color-clip-dialogue-1: var(--primitive-green-650);
+  --color-clip-dialogue-2: var(--primitive-brown-600);
   --color-clip-music: var(--primitive-blue-550);
   --color-clip-sfx: var(--primitive-purple-550);
   /* A track this listener doesn't hear goes grey: its header row and
@@ -468,6 +483,11 @@
       var(--color-accent) 12%,
       transparent
     );
+    --color-accent-surface: color-mix(
+      in srgb,
+      var(--color-accent) 12%,
+      var(--color-bg-surface)
+    );
     --color-accent-muted: color-mix(
       in srgb,
       var(--color-accent) 22%,
@@ -558,6 +578,16 @@
       var(--color-danger) 28%,
       transparent
     );
+    --color-danger-surface: color-mix(
+      in srgb,
+      var(--color-danger) 28%,
+      var(--color-bg-surface)
+    );
+    --color-danger-on-surface: color-mix(
+      in srgb,
+      var(--color-danger) 78%,
+      var(--color-text-primary)
+    );
     --color-success: var(--color-signal);
     --color-success-subtle: color-mix(
       in srgb,
@@ -576,8 +606,8 @@
     );
     --color-success-solid: var(--color-signal);
     --color-clip-dialogue-0: var(--primitive-teal-675);
-    --color-clip-dialogue-1: var(--primitive-green-450);
-    --color-clip-dialogue-2: var(--primitive-brown-500);
+    --color-clip-dialogue-1: var(--primitive-green-650);
+    --color-clip-dialogue-2: var(--primitive-brown-600);
     --color-clip-music: var(--primitive-blue-550);
     --color-clip-sfx: var(--primitive-purple-550);
     /* A track this listener doesn't hear goes grey: its header row and

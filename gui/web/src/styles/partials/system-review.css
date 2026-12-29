@@ -178,7 +178,7 @@
 }
 
 .sys-ab .ui-segmented > .ui-control[aria-pressed="true"] {
-  background: var(--color-accent-subtle);
+  background: var(--color-accent-surface);
   border-color: var(--color-accent-strong);
   color: var(--color-accent-fg);
 }
@@ -193,7 +193,7 @@
     > .ui-control--quiet[aria-pressed="true"]:hover:not(
       :where(:disabled, [aria-disabled="true"])
     ) {
-    background: var(--color-accent-subtle);
+    background: var(--color-accent-surface);
     border-color: var(--color-accent);
     color: var(--color-accent-fg);
   }
