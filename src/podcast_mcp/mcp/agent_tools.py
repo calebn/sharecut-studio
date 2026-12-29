@@ -66,6 +66,7 @@ READS = frozenset(
         "reconciliation_status_tool",
         "record_state_tool",
         "record_tracks_tool",
+        "record_video_tool",
         "render_status_tool",
         "review_approval_status_tool",
         "search_transcript_tool",
