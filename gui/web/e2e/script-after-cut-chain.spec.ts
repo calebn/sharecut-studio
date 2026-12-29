@@ -378,9 +378,13 @@ for (const preview of [false, true]) {
     await expect.poll(() => historyHead(page, projectPath)).not.toBe(cutHead);
     expect(headBefore).toBe("root");
     expect(await historyHead(page, projectPath)).not.toBe(headBefore);
+    // Undoing the Cut selects its word again; undoing the preview does not.
+    const restored = preview ? 0 : 1;
+    await expect(repeated.first().and(picked)).toHaveCount(restored);
     await repeated.first().focus();
     await page.keyboard.press("Tab");
-    await expect(picked).toHaveCount(0);
+    await expect(repeated.first().and(picked)).toHaveCount(restored);
+    await expect(picked).toHaveCount(restored);
     await expect.poll(() => focusInScript(page)).toBe(false);
 
     await page.getByRole("button", { name: "Redo", exact: true }).click();

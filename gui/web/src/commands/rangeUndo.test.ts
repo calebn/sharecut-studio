@@ -304,6 +304,53 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
     expect(selection()).toEqual(words);
   });
 
+  describe("when the Undo lands before the project's words", () => {
+    const shell = (project: typeof before) => ({
+      ...project,
+      transcript: {
+        ...project.transcript!,
+        utterances: project.transcript!.utterances.map(
+          ({ words: _words, ...row }) => row,
+        ),
+      },
+      meta: {
+        ...project.meta,
+        hydration: { transcript_words: false, history_groups: true },
+      },
+    });
+
+    beforeEach(async () => {
+      rememberConsumedRange(head("h-cut"), words);
+      useDawStore.setState({ project: afterCut, selection: null });
+      vi.mocked(undoHistory).mockImplementation(async () => {
+        useDawStore.setState({ project: shell(before) });
+        return head("h-before");
+      });
+      await execute("history.undo", { expectedHeadId: "h-cut" });
+      expect(selection()).toBeNull();
+    });
+
+    it("selects the words again once they land", () => {
+      useDawStore.setState({ project: before });
+      expect(selection()).toEqual(words);
+      useDawStore.setState({ selection: null });
+      expect(selection()).toBeNull();
+    });
+
+    it("leaves what the person selected meanwhile", () => {
+      const chosen = clipsSelection([{ id: "c1", trackId: "host" }]);
+      useDawStore.setState({ selection: chosen });
+      useDawStore.setState({ project: before });
+      expect(selection()).toBe(chosen);
+    });
+
+    it("selects nothing once the history has moved on", () => {
+      useDawStore.setState({ project: shell(afterSplit) });
+      useDawStore.setState({ project: before });
+      expect(selection()).toBeNull();
+    });
+  });
+
   it("leaves a selection the person made after the edit", async () => {
     rememberConsumedRange(head("h-cut"), range);
     const chosen = clipsSelection([{ id: "c1", trackId: "host" }]);
