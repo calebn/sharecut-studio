@@ -872,6 +872,8 @@ def test_remote_mcp_and_waveform_snap_enforce_pause_and_frozen_isolation(
         guest_get_session_presence,
         guest_render_preview,
         guest_speaker_move_lane_span,
+    )
+    from podcast_mcp.services.remote_mcp.tools_transcript import (
         guest_transcript_export,
         guest_transcript_refine_done,
         guest_transcript_refine_status,
