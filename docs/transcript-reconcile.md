@@ -75,7 +75,7 @@ With the acoustic verdict on the same rule (no path, no `bleed`): Whisper-timed 
 
 A remote participant's own track trails their voice on an in-room mic. Read at 0 lag, their copy on the host's mic looks like the host's word, because their own track has barely started. A host word just after them looks like theirs, because their track still carries the syllable they finished. So on a bleed pair the acoustic verdict reads the source mic at the pair's copy lag:
 
-- **The lag.** `TrackRmsCacheSet.copy_path` measures a steady lag per directed bleed pair with the bleed gate's estimator (`envelope_lag.copy_lag`, [below](#acoustic-follow-up-pre-compression-hybrid-de-bleed)). It compares syllable contours over every frame within 300 ms of the source's open track, needs 20 s of them (and a stronger match under 30 s), and needs a peak inside ±300 ms that beats shifted nulls. The copy's timbre must then confirm the lag, as in the gate ([below](#acoustic-follow-up-pre-compression-hybrid-de-bleed), #1070). It reads no transcript. When it abstains (too little of the source's speech, no clear peak, no timbre at the lag, mics on different sample clocks) the lag is 0 and every word gets its 0-lag verdict. When a source lane's recorder latency steps (`engines/bleed_lag_segments.py`, #1071), each word reads that source at the lag of the stretch it sits in, not the pair's steady lag alone (#1333). The lane's steps are measured once per reconcile and cached, including the answer "this lane does not step", so a long recording with a steady lag and no steps costs one measurement per lane, not one per word (#1685).
+- **The lag.** `TrackRmsCacheSet.copy_path` measures a steady lag per directed bleed pair from level envelopes (`envelope_lag.copy_lag`). It compares syllable contours over every frame within 300 ms of the source's open track, needs 20 s of them (and a stronger match under 30 s), and needs a peak inside ±300 ms that beats shifted nulls. The copy's timbre must then confirm the lag, as described [below](#confirming-a-copy-lag-1070). It reads no transcript. When it abstains (too little of the source's speech, no clear peak, no timbre at the lag, mics on different sample clocks) the lag is 0 and every word gets its 0-lag verdict. When a source lane's recorder latency steps (`engines/bleed_lag_segments.py`, #1071), each word reads that source at the lag of the stretch it sits in, not the pair's steady lag alone (#1333). The lane's steps are measured once per reconcile and cached, including the answer "this lane does not step", so a long recording with a steady lag and no steps costs one measurement per lane, not one per word (#1685).
 - **The rule.** The dominance rule is unchanged (`bleed_dominance_db`, the source above its own voice floor, a measured path), with the source read at the lag. A word at the source's level stays its own speaker's.
 - **Crosstalk.** The lag can take a word that the 0-lag reading leaves with its own speaker only if the word also sounds like the copy. The median fine-spectrum match of its frames with the source at the lag (`engines/copy_timbre.py`, the gate's timbre measure) must reach the copy's likeness. The likeness is the 40th percentile of that match where the source, at the lag, talks in its louder half and out-levels the open mic. A soft own word spoken over a louder peer sits under the peer at the lag but carries its own speaker's harmonics, so it keeps its 0-lag verdict with `reason: unlike_copy`. The check runs one way: a word that the 0-lag reading gave away and the lag gives back needs no timbre.
 - `audibility_map_tool` rows report the levels the verdict used in `track_rms_db` (dB over each track's own voice level, the voice scale, [audio-engineering](audio-engineering.md); a track with no voice contrast stays in dBFS) and the lags in `copy_lag_ms`.
@@ -91,6 +91,37 @@ On a realigned episode the lag is about 0, so nothing changes. Lab evidence (rev
 - In that second passage the gate's own-voice check, not a transcript word, keeps most of the copy at full level: 2.81 s of 5.96 s, against 0.64 s kept by the two words left. "You're" 1658.58 is at Audra's level at the lag, and at "Keep" 1660.68 Audra's track is still gated shut. Handing both to Audra by hand takes the passage only to −1.5 dB.
 
 ---
+
+### Confirming a copy lag (#1070)
+
+Level alone cannot tell a copy from own sound that starts and stops with the
+source's: people laughing together, or a voice whose syllables fall on the
+source's. A copy is the source's voice, so it also matches the source's fine
+spectrum (the log spectrum less its smooth envelope) at the lag, and not the
+source's other syllables. The copy's likeness, the 40th percentile of that match,
+must beat by 0.15 the likeness of the same frames against the source's speech 1
+and 2 s away (3 to 10 s away, pooled, when the source is silent at all four), with
+a null under 0 counting as 0. It needs at least half a second of frames. A call
+app's gate that opens late on every word moves the level lag later, so the
+likeness is read from 50 ms before the lag up to the lag, where it is highest. The
+frames are those where the source, at the lag, talks in its louder half and this
+mic is open and quieter than it; if those do not confirm, every such frame with
+this mic open. See `engines/copy_timbre.py`.
+
+**Limits** (#1190). Fine spectrum is mostly pitch. Own sound whose pitch follows
+the source's (singing in unison or an octave apart, chanting a line together,
+speaking along at its pitch) matches at the lag and nowhere else, so it reads as a
+copy. A copy of a source whose other syllables share its spectrum (a
+near-monotone talker, a repeated phrase) can fail; that bleed is kept. The same
+music bed on both lanes is a real copy of the bed and can pass (#1187).
+
+**Evidence** (synthetic trials of this check, 100 per kind at each of 20, 25, 30
+and 60 s of the source's speech, recorded before #5631). Own sound at its own
+pitch that switches on and off with the source's passed the level match alone in
+604 of 4,800 trials from 20 s, and none with the timbre check. Unison singing
+passed 97 to 100 of 100 and pitch-following speech (±0.3 semitone) 96 to 100.
+True copies: Audra's lab copy against her own track passed 17, 49, 54 and 68 of
+100, and synthetic room copies 93, 296, 299 and 300 of 300.
 
 ## transcript_mode
 
@@ -189,191 +220,10 @@ Acoustic bleed reduction runs independently of transcript reconciliation in the 
 2. `podcast edit set-debleed <project> <track_id> --disabled|--enabled` (or MCP `set_track_debleed_tool`; held for an agent by default) bypasses or re-enables de-bleed for a specific track non-destructively (history-snapshotted).
 3. `inspect_clip_bleed_tool` / `restore_clip_bleed_tool` restores raw source audio over any specific attenuated passage on a clip without disabling de-bleed for the rest of the track.
 4. Audition with `play --compare`; `reconcile_transcript` then audits the resulting stems to keep transcript suppression metadata in sync.
-relative to the lane's voice level, not dBFS, so the same recording at any gain
-gets the same plan ([audio-engineering.md § Detection levels](audio-engineering.md#detection-levels)). A call app that gates each track to digital silence reads at that floor
-most of the time, so its median is the floor. It is a median because copy tails and
-the lane's breaths fill a few percent of those frames and would set a mean. On the
-lab tape 3% of Caleb's frames beside the copies gave 97% of their power, so the
-round-3 power mean (−57 dBFS) read a bed that is not there. On a fresh aligned lab
-run every track resolves to `mute`: Caleb's quiet frames are 76% digital silence
-and otherwise room tone at −80 dBFS (median, measured), Audra's and Lana's 88%.
-A steady −60 dBFS room bed on a lane whose voice is −22.8 dBFS reads a
-`bleed_bed_db` of −37.2 dB and resolves to `attenuate`. The plan and the apply
-preview report each lane's `bleed_reduction` and `bleed_bed_db` (dB relative to
-the lane's voice level).
-
-Around the lane's own speech the gate holds full level for 40 ms before and 80 ms
-after, then ramps over 20 ms. On the lab tape the level just outside Caleb's
-reduced spans is his own onsets and tails until the hold covers them, then his
-mic's bed. With forced-aligner word times it reads −42 dBFS with no hold, −48 dBFS
-at 40/40 ms, and reaches its −57 dBFS power mean beside the copies at 40 ms before
-and 80 ms after, where longer holds leave it; Whisper's looser word times reach it
-at 20/40 ms. The hold also covers plosive bursts before a word's vowel (#978). It keeps 10 s of Audra's
-280 s of speech at full level on Caleb's mic, half what 80/150 ms would.
-
-The gate measures each lane against every other dialogue track's audio at 8 kHz
-(100 ms level frames every 10 ms):
-
-- **A copy path.** Over the peer's own speech (its track open: within 45 dB of its
-  own voice level, `PEER_OPEN_DB`; −60 dBFS on the lab tape), the
-  lane's syllable contour (its level less the half-second mean) must follow the
-  peer's at one lag within ±300 ms, with correlation at least 0.4 and 0.15 above the
-  same lag shifted by ±1 s and ±2 s. The lag is found by the shared
-  `engines/envelope_lag.py` estimator and must be a peak at least one hop inside the
-  search (#1068). The contour drops the shared on/off timing of two people who start
-  and stop talking together. The match must carry the evidence of 0.4 over 30 s of
-  frames, counted as the correlation's Fisher z (atanh r) times the square root of
-  the frame count. So from 30 s 0.4 is enough, and a shorter excerpt needs a
-  stronger match: 0.48 over 20 s. Under 20 s the gate abstains (#1070). A remote
-  speaker's own Zoom track can trail their voice on an in-room mic. On the lab tape
-  Audra's track trails her copy on Caleb's mic by 140 ms.
-- **The copy's timbre confirms the lag** (#1070). Level alone cannot tell a copy
-  from own sound that starts and stops with the peer's: people laughing together,
-  or a voice whose syllables fall on the peer's. Such sound follows the peer's
-  syllable contour at the lag as a copy would. A copy is the peer's voice, so it
-  also matches the peer's fine spectrum (the timbre measure below) at the lag, and
-  not the peer's other syllables. Own sound at its own pitch matches both alike:
-  another voice neither, a steady hum both. On the frames that carry the copy if
-  there is one (the peer at the lag in its louder half, the lane at the copy's
-  level), the copy's likeness, the 40th percentile of that match, must beat by
-  0.15, the margin the level match must clear, the likeness of the same frames
-  against the peer's speech 1 and 2 s away, read only where the peer talks as loud
-  there. A null under 0 counts as 0. A peer that speaks in short bursts far apart
-  can be silent at all four of those; its speech 3 to 10 s away, pooled over those
-  shifts, is then the comparison, and with no peer speech there either the lag is
-  not confirmed. Under half a second of frames at the copy's level (50) the lag is
-  not confirmed either: true copies in the trials below had 90 or more, and one
-  co-timed own voice passed on 6. The level lag is only as sharp as a 100 ms level
-  frame, and a peer's gate opening late on every word moves it later (60 ms at
-  180 ms late), so the likeness and its nulls are read at the lag up to 50 ms
-  earlier where the likeness is highest; a gate never opens early. The likeness the
-  gate then uses is the one at the level lag. Reconcile's copy path makes the same check
-  (`copy_timbre.confirmed_likeness`). No confirmed path means
-  `uncertain_foreign_ownership`.
-  - **Limits** (#1190). Fine spectrum is mostly pitch. Own sound whose pitch
-    follows the peer's (singing the peer's melody in unison or an octave apart,
-    chanting a line together, speaking along at the peer's pitch) matches the peer
-    at the lag and nowhere else, as a copy does, and still reads as a copy: from
-    20 s of the peer's speech here, and from 30 s on main, whose level match alone
-    passes it. The reverse costs true copies on the safe side: a copy of a peer
-    whose other syllables share its spectrum matches those as well. In synthetic
-    trials a near-monotone peer's copy (±0.15 semitone) passes 30 of 100 at 30 s and
-    34 at 60 s, where main passes all; a sung melody's copy 90 and 97, a repeated
-    phrase's almost never. That bleed is kept.
-  - **Evidence** (synthetic trials through the gate's copy check, 100 per kind at
-    each of 20, 25, 30 and 60 s of the peer's speech; the #1053 and #1070 harnesses
-    plus an independent source-filter voice synth and adversarial cases built from
-    lab voices). Own sound at its own pitch that switches on and off with the
-    peer's passed the level match alone in 604 of 4,800 trials from 20 s: voices
-    gated together word by word (22 and 28 of 400), the same cadence with 2%, 5% and
-    10% tempo jitter (167, 21 and 1), and laughing together (8, and 357 of 400 at
-    the same pulse rate and phase). Main's 30 s rule passed 213 of them at 30 and
-    60 s. With the timbre check none pass at any length, nor do 17 more such kinds
-    (6,762 trials) from the independent synth, and independent voices, real
-    co-timed phrases, turn-taking, the same speaker at two times, and music on the
-    peer only stay at 0. End to end, where such sound is untranscribed, the level
-    match alone turned down 14 to 69 s of own sound per 6 excerpts; the check turns
-    down none. Pitch-following own sound is the exception above: unison singing
-    passes 97, 99, 99 and 100 of 100, pitch-following speech (±0.3 semitone) 96 to
-    100, and the same with a sparse peer 92 to 100 (main: 0 under 30 s, 91 to 100
-    from 30 s). True copies: Audra's lab copy against her own track passes 17, 49,
-    54 and 68 of 100, and synthetic room copies 93, 296, 299 and 300 of 300; under
-    30 s that is fewer than when the 20 to 30 s floor was mistakenly 0.40 (32 and
-    51 lab, 93 and 300 synthetic). Copies of a sparse peer pass 99 to 100 of 100,
-    nearly all against its speech 3 to 10 s away; abstaining whenever the near nulls are
-    silent would have lost every one (main passes 94 and 100 from 30 s). One shared
-    signal is left: the same music bed on both lanes is a real copy of the bed, and
-    passes in 9 to 10 of 100 from 25 s (45 to 46 before, main 40 at 60 s; #1187).
-  - **Lab coverage** (rev 3b414c4c, realigned, random excerpts cut from the
-    project, 100 of each length): the gate acts on Caleb's lane in 49% of 2-minute
-    windows (main 32%) and 94% of 5-minute windows (main 87%). Audra's copy left at
-    full level falls from 53% to 37% and from 14% to 11%. Half of the 2-minute
-    windows hold under 20 s of Audra's speech, which is what limits them. No
-    unsuppressed Caleb word is touched, Audra's and Lana's lanes stay untouched, and
-    the whole-episode plans match main exactly. The timbre check changes none of
-    these plans: all 480 lane-windows of 160 two-minute excerpts match the level
-    rule alone, and no sound of Caleb's with both peers closed is touched. The
-    corrected 20 to 30 s floor leaves every one of these plans, 600 lane-windows of
-    200 excerpts and both listening excerpts unchanged: no lab path in that band
-    matches between 0.40 and its floor. No lab copy trial is silent at every near
-    null, so the farther comparison never applies there.
-  - **Not done.** Reusing the lag `align_tracks` measured, or measuring over the
-    whole recording before the excerpt was cut, would cover excerpts cut inside a
-    project but not short recordings or exported excerpts. The gate needs the lag
-    where clips sit now, and alignment moves clips piece by piece.
-- **Where the peer is talking.** Every frame the peer's open direct track, read at
-  that lag, can reach on the lane is foreign, whether or not the lane's transcript
-  has a word there. Spans used to grow only from suppressed `bleed` words on the
-  lane, which on the lab tape left about 40 s of Audra's speech with no Caleb-track
-  word at full level.
-- **Where the lane's own speaker is silent.** Own speech is judged against the
-  **expected copy level** on this mic, not the peer's direct track. With the path,
-  the gate measures the coupling: the median of lane level minus direct level over
-  the louder half of the peer's frames, away from the lane's own words (−20.6 dB for
-  Audra on Caleb's mic, reading the direct track held ±50 ms and, where its gate is
-  just opening, up to 200 ms ahead). The expected level is the direct track plus the
-  coupling, power-summed over peers and with the mic's noise floor, read ahead of each
-  opening only as far as the lane sounds up to it ([below](#read-ahead-per-opening-1131)).
-  The copy's own level wanders with the peer's phonemes and the call's noise suppression, so the
-  gate also measures its spread: the 95th percentile of lane-to-direct level over
-  the same frames, less the coupling (10.5 dB for Audra on Caleb's mic; 10.6 dB on the
-  owner-confirmed Audra-only passages). Sound more than the spread over the expected
-  level is the lane's speaker, whatever its timbre, because the copy reaches that
-  in only 5 of 100 loud frames. Nearer the expected level, level alone cannot
-  decide, so each fifth of a second is judged by timbre: it is the copy when the
-  median fine-spectrum match of its frames 2 dB or more over the expected level (the
-  log spectrum less its smooth envelope, against the peer's direct track) reaches the
-  copy's likeness, the 40th percentile of that match on frames at the copy's level
-  (0.36 on the lab; the median is 0.41). Own sound is held through dips up to 150 ms,
-  so a short "mm" is kept whole, and needs 50 ms more than 4 dB over the expected
-  level to count. Round 3 judged whole held runs, which on the lab last 9–17 s. In
-  the 12.6 s run of Caleb's speech from 828.9 s, the only frames that could be judged
-  were the 32 where Audra's copy overlaps its start; their match (0.38) reached the
-  likeness (0.36), so his "then" onset at 829.31 was turned down while it stood
-  13–28 dB over the copy. Windows of a fifth of a second keep one side from outvoting
-  a word beside it. In synthetic trials with a lab-like 10 dB copy spread, a 150 ms
-  "mm" 4 or 6 dB over the copy was kept in 24 of 24 at 0.2 and 0.3 s windows and
-  lost in 5 of 24 at 0.4 s. The timbre is read only in windows that hold a frame
-  level left undecided (sound held through dips that is not more than the spread over
-  the expected level); a window of sound clearly over the copy is kept whatever its timbre, so
-  it is not read (#1668). Kept sound is protected with or without a transcript
-  word, so untranscribed backchannels, laughs, and own words reconcile gave to the
-  peer stay at full level. Unsuppressed own words protect their connected voiced
-  runs, which stop where a peer is talking, and untranscribed placements stay
-  protected.
-
-A direct track still gated shut is no evidence of the lane's speaker. Where the
-owner's own track gates open late, the copy on this lane is still reduced. Bleed is
-never kept as the main audio for another speaker, so the first moments of a
-late-gated word can be quieter in the mix (#945). During crosstalk the lane's own
-speech is protected and its copy of the peer stays with it; retained-bleed
-alignment handles that. Own sound less than about 4 dB over the copy cannot be told
-from it and is reduced with it. Words reconcile left unsuppressed on this lane stay
-protected even when they are really the peer's, so those copies stay at full level.
-A stereo or multichannel lane is judged one channel at a time, because a mixdown
-halves sound on one channel against a copy that reaches them all: a "uh-huh" 10 dB
-down on one channel read as copy there (#1094). A frame is reduced only where every
-channel reads as copy, and the bed that picks mute or attenuate is the loudest
-channel's. Channels are decoded as recorded, so a quad or other tagged layout keeps
-every channel apart. A lane whose channels carry one signal, such as a call app's
-dual-mono track, is judged once on ffmpeg's mono mixdown, as before. Channels that
-are bit-identical are one signal without the level comparison below. Lossy codecs
-decode the two copies of one channel slightly apart, so "one signal" means that no
-frame has a channel-to-first-channel difference that is both above the lane's noise
-floor and within 7.7 dB of the loudest channel within 50 ms. A codec's noise follows
-its transform block's level (AAC-LC's window is 43 ms), so the quiet frames either side
-of a sound carry the loud block's noise; judged against their own level they read as a
-second signal (#1159: Opus at 32k, 64k and 128k). Judging against the block's level
-leaves the 7.7 dB rule as it was, and the worst codec difference measured sits 22 dB
-under it. A mixdown then shifts own versus copy by under half the 4 dB own margin. A
-short sound on one channel sits near that channel's own level, which is the loudest
-there, and never passes. A channel whose copy
-cannot be verified judges its own sound against its noise floor alone and reports
-`uncertain_foreign_ownership`.
-Unavailable evidence abstains and is reported in `gate_reasons`. An overlapped blended crossfade (the right clip starts before the left clip ends) keeps the declared clock and is gated. Applying the flag does not prove bleed was
-reduced, so compare stems before and after.
 
 ### Read-ahead per opening (#1131)
+
+This section records the transcript bleed gate, which was removed (#5631; [de-bleed](#acoustic-follow-up-pre-compression-hybrid-de-bleed) replaced it). It is kept as history; none of it describes current behavior.
 
 Where the peer's track has just opened, its 100 ms level frames are diluted, and a
 call app may open the peer's gate late, so the copy on this mic can start first. The
@@ -431,17 +281,7 @@ sound, away from the host's words:
 | 250 ms late on 7 or 15 of 74 words | 2.17 s / 13, 5.07 s / 26 | | 2.23 s / 15, 5.17 s / 29 |
 | on time, own breaths +4 dB ending 20 ms before 10 openings | 0.84 s / 12 | 1.36 s / 19 | 0.84 s / 12 |
 
-These figures were measured at #1134, when the gate compared fixed dBFS levels. Since
-#1443 it reads each track against its own voice level, and
-`tests/test_bleed_gate_generality.py` pins what it leaves now: 0.86 s in 12 pieces
-beside the breaths; at most 5.3 s in 24 beside two laughs on a peer opening 30–120 ms
-late on every word (5.3 s in 24 on macOS arm64, 5.05 s in 23 on Linux x86-64); and,
-with no own sound, at most 15.5 s in 60 on that peer over a −70 dBFS mic floor (15.0 s
-in 58 on macOS arm64) and 7.27 s in 37 on a peer 180 ms late on every word.
-`tests/test_bleed_attenuation.py::test_late_gate_on_the_direct_track_still_mutes_the_foreign_copy`
-is a strict xfail since #1443: the gate no longer mutes all of that copy. Main muted it
-only because the guest track sits 5 dB under the lab's voice level; with each track at
-the lab's level main also keeps 1.02–1.22 s of it as own sound.
+These figures were measured at #1134.
 
 **The trade (owner decision, #1134).** No placement of own sound is touched more than
 on main: 600 random laughs, breaths, "mm"s and crosstalk beside on-time, late and
@@ -458,10 +298,7 @@ confined to the 40/80 ms holds: across 200 random synthetic episodes it reached 
 late copy's start from an own laugh, so 'never trim more own sound than main' and
 'never leave more copy than main' cannot both hold. The owner chose to keep own laughs
 and breaths whole and accept slightly more leak on peers whose call app opens their
-gate late. The tests pin both sides: the laughs and breaths above, the late-word and
-breath rows equal to main, and the −70 dBFS and 180 ms every-word rows capped at the
-accepted cost. Frames near a −70 dBFS floor flip between platforms, so that cap is
-rounded up (15.5 s in 60 since #1443).
+gate late.
 
 **Late-opening copy is not reduced further.** On the peer opening 30–120 ms late on
 every word, 2.5 s of the copy stays at full level, as on main. It is whole words, not
@@ -510,20 +347,16 @@ Every sample whose gain changes is −62.7 dBFS or quieter. Caleb's mic is sound
 into 529 of Audra's 598 openings, so they still read the full 200 ms ahead; 21 read
 nothing ahead and 48 part of it.
 
-For PCM16 output, gating streams one second of WAV frames at a time and preserves
-all channels. Transitions lie inside justified attenuation regions; segment playback
-does not invent fades at the requested window edges. Rewriting a stem in place first
-writes a temporary WAV and replaces the original after the gate succeeds. Source
-proxies abstain when a lane selects media other than its primary raw source.
-
 ### Rejected: per-frame pitch and voice (#1066)
+
+This section records the transcript bleed gate, which was removed (#5631; [de-bleed](#acoustic-follow-up-pre-compression-hybrid-de-bleed) replaced it). It is kept as history; none of it describes current behavior.
 
 Level and timbre keep some of a peer's copy at full level: a copy that runs over
 its usual level for whole phrases, and copy whose spectral match overlaps the
 speaker's own sound. Three rounds tried to tell that copy from own voice per 10 ms
 frame. Each frame's YIN f0 on the lane was compared with the peer's own track at the
 copy lag. ECAPA or Resemblyzer embeddings judged runs of
-1.5 s or more. None shipped, and the gate is level and timbre only.
+1.5 s or more. None shipped, and the gate stayed level and timbre only.
 
 - Round 1 called unpitched frames between copy pitch the copy. It cut a laugh
   injected 10 dB over the copy whole, and 21.2 s of untranscribed sound that main
@@ -570,11 +403,6 @@ What would help instead:
   the own-voice check keeps most of that copy, not a transcript word.
 - Source separation, which would take the peer out of the mic rather than choose
   per frame. A future option.
-
-The synthetic cases from this work pin the level and timbre gate as protections in
-`tests/test_bleed_gate_generality.py`: own sound over a voiced copy, laughs and
-breaths 4–12 dB over the copy, peers in the speaker's own pitch range or barely
-meeting it, and a speaker with too few words to learn a range from.
 
 ---
 
