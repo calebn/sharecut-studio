@@ -143,7 +143,7 @@ def transcript_correct_phrase_cmd(
 ) -> None:
     """Replace a word range's text in one undo step.
 
-    Re-times the replaced words evenly across the span, so word-level
+    Re-times the replaced words over the seconds the old ones were said in, so word-level
     ``correct`` is a better fit for casing/phrase fixes that must keep
     original timings; use this for merging split ASR tokens or short phrases.
     """

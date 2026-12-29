@@ -11,8 +11,10 @@ from podcast_mcp.edits.timeline_ops import (
     move_segment,
     plan_ripple_delete_text,
 )
+from podcast_mcp.edits.transcript_correct import correct_phrase
 from podcast_mcp.edits.transcript_cuts import cut_text_match
 from podcast_mcp.edits.transcript_search import phrase_matches, phrase_place
+from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from ripple_helpers import ripple_cut
 from test_timeline_ops import _two_track_project
@@ -254,3 +256,28 @@ def test_a_scrap_of_the_next_word_in_front_is_left_out() -> None:
     move_segment(project, 1.4, 1.5, 0.55, defaults=load_defaults())
     (match,) = phrase_matches(project, "the launch", copies=True)
     assert match.timeline_start == pytest.approx(0.7)
+
+
+@pytest.mark.parametrize(
+    ("text", "times"),
+    [
+        ("met up with John Smith", [(1.3, 1.6), (5.0, 5.9)]),
+        ("met John", [(1.3, 1.6), (5.0, 5.9)]),
+        ("met Jon Smith", [(1.3, 1.6), (5.0, 5.3), (5.4, 5.9)]),
+        ("met", [(1.3, 5.9)]),
+    ],
+)
+def test_a_corrected_phrase_keeps_every_word_when_its_pause_is_shortened(text, times) -> None:
+    """The pause between "met" and "Jon" is cut. No new word may fall into it."""
+    project = _two_track_project()
+    said = [("We", 1.0, 1.2), ("met", 1.3, 1.6), ("Jon", 5.0, 5.3), ("Smyth", 5.4, 5.9)]
+    words = [TranscriptWord(text=word, start=start, end=end) for word, start, end in said]
+    project.transcripts = [Transcript(track_id="host", words=words)]
+    project.transcript_data.combined = None
+    ripple_cut(project, 1.8, 4.9)
+    correct_phrase(project, "host", 1, 3, text)
+    heard = [word.word.text for _run, words in heard_word_runs(project) for word in words]
+    assert heard == ["We", *text.split()]
+    [new] = [t.words[1:] for t in project.transcripts]
+    assert (new[0].start, new[-1].end) == (1.3, 5.9)
+    assert all(any(a <= w.start and w.end <= b + 1e-9 for a, b in times) for w in new)

@@ -160,7 +160,7 @@ def test_another_file_on_disk_lets_go_of_them(muted: EpisodeProject, tmp_path: P
 
 def test_a_corrected_phrase_stays_silent(muted: EpisodeProject) -> None:
     correct_phrase(muted, "guest", 3, 4, "a longer phrase")
-    assert _silent(muted) == [pytest.approx((3.2, 4.8))]
+    assert _silent(muted) == [pytest.approx((3.2, 3.8)), pytest.approx((4.2, 4.8))]
 
     correct_phrase(muted, "guest", 2, 3, "partly muted")
     assert _silent(muted)[0][0] > 3.2

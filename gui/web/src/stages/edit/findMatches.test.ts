@@ -65,6 +65,15 @@ describe("findMatches", () => {
     expect(findMatches(SCRIPT_TURNS, "so you", false)).toEqual([]);
   });
 
+  it("finds a word with either apostrophe", () => {
+    const curly = [side("host:a:0", 0, "don\u2019t")];
+    expect(findMatches(curly, "don't", false)).toEqual([{ indices: [0] }]);
+    const straight = [side("host:a:0", 0, "don't")];
+    expect(findMatches(straight, "don\u2019t", true)).toEqual([
+      { indices: [0] },
+    ]);
+  });
+
   it("matches a phrase that ends one turn and starts the next, as the backend does", () => {
     const hits = findMatches(SCRIPT_TURNS, "one. Thanks", false);
     expect(hits).toHaveLength(1);

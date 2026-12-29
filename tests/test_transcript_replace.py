@@ -43,6 +43,19 @@ def test_preview_matches_whole_tokens_case_and_unicode_punctuation_on_every_sour
     assert project.transcripts[0].words[0].text == "Ada,"
 
 
+@pytest.mark.parametrize("match_case", [False, True])
+@pytest.mark.parametrize(("said", "typed"), [("don\u2019t", "don't"), ("don't", "don\u2019t")])
+def test_a_word_is_found_with_either_apostrophe(minimal_project, said, typed, match_case):
+    project = _project(minimal_project)
+    project.transcripts[0].words = [_word(f"{said},", 0)]
+    [row] = (
+        plan_transcript_replacement(project, typed, "do not", match_case=match_case)
+        .preview()
+        .matches
+    )
+    assert (row.before, row.after) == (f"{said},", "do not,")
+
+
 def test_preview_never_matches_across_suppressed_or_ignored_words(minimal_project):
     project = _project(minimal_project)
     project.transcripts[0].words = [
