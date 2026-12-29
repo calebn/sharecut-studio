@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -20,8 +21,12 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.project.history.author import current_history_author
-from podcast_mcp.project.history.export_facts import operation_of_unrecorded_state
 from podcast_mcp.project.history.moves import with_moves
+from podcast_mcp.project.history.unstepped_facts import (
+    keeping_unstepped_facts,
+    only_kept_facts,
+    operation_of_unrecorded_state,
+)
 from podcast_mcp.project.object_store import MemoryObjects, ObjectUnavailableError
 from podcast_mcp.project.snapshot_objects import publish_snapshot
 from podcast_mcp.project.store import (
@@ -54,12 +59,13 @@ def apply_snapshot_to_project(
     *,
     keep_review_versions: bool = False,
 ) -> None:
-    apply_editable_snapshot(
-        project,
-        snapshot.model_dump(),
-        snapshot.object_reader() or MemoryObjects(),
-        keep_review_versions=keep_review_versions,
-    )
+    with keeping_unstepped_facts(project) if keep_review_versions else nullcontext():
+        apply_editable_snapshot(
+            project,
+            snapshot.model_dump(),
+            snapshot.object_reader() or MemoryObjects(),
+            keep_review_versions=keep_review_versions,
+        )
 
 
 def write_snapshot(project: EpisodeProject, snapshot: ProjectStateSnapshot, entry_id: str) -> str:
@@ -335,10 +341,13 @@ class HistoryManager:
         if not force and self._head_matches(project, history, snap):
             return history.entries[history.cursor]
         found = label.startswith("before ") or label == MERGED_HISTORY_LABEL
-        if operation is None and found and history.cursor >= 0:
-            operation = operation_of_unrecorded_state(
-                project, history.entries[history.cursor], snap
-            )
+        if history.cursor >= 0:
+            head = history.entries[history.cursor]
+            undone = history.cursor < len(history.entries) - 1
+            if undone and not force and only_kept_facts(project, head, snap):
+                return head  # so what was undone can still be redone
+            if operation is None and found:
+                operation = operation_of_unrecorded_state(project, head, snap)
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)

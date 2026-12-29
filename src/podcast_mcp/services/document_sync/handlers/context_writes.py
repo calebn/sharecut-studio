@@ -8,7 +8,7 @@ from typing import Any
 
 from filelock import Timeout
 
-from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.project.history.session import settle_without_step
 from podcast_mcp.project.transcript_context import context_lock
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -52,7 +52,7 @@ def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mappin
         result = run()
         if result.get("unchanged") is True:
             return result
-        run_pending_epilogue(project)
+        settle_without_step(project)
         ws.save()
     return result
 
