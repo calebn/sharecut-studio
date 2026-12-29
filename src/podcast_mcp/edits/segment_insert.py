@@ -18,6 +18,7 @@ from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title, ti
 from podcast_mcp.edits.comment_remap import (
     shift_review_anchors_for_insert,
 )
+from podcast_mcp.edits.envelope_ripple import hold_lane_level
 from podcast_mcp.edits.interval_remap import start_after_insert
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.engines.clips_ops import (
@@ -277,6 +278,7 @@ def insert_segment(
         affected = ripple_track_ids(project, by_track)
         ripple_insert_clips(project, at, duration, affected, defaults=defaults)
         shift_review_anchors_for_insert(project, at, duration, track_ids=affected)
+        hold_lane_level(project, at, duration, by_track)
     for track_id, placed in by_track.items():
         set_track_clips(
             project, track_id, place_clips_at(clips_for_track(project, track_id), placed, at)

@@ -644,6 +644,23 @@ def paste_levels(
     )
 
 
+def hold_lane_level(
+    project: EpisodeProject, at: float, duration: float, track_ids: Collection[str]
+) -> None:
+    """Play what was put into the span opened at ``at`` as loud as its lane is elsewhere.
+
+    A lane that faded out before ``at`` would leave it silent. A boost is not carried over.
+    """
+
+    def held(key: CurveKey, points: list[EnvPoint]) -> list[EnvPoint]:
+        if key.parameter != "volume":
+            return points
+        level = min(1.0, max((p.value for p in line_points(points)), default=1.0))
+        return _filled(points, at, duration, CurveSlice((), level, level))
+
+    _change_curves(project, track_ids, held, lambda time: time)
+
+
 def _filled(
     points: list[EnvPoint], at: float, duration: float, piece: CurveSlice
 ) -> list[EnvPoint]:
