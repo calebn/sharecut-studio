@@ -1,29 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  acceptSessionSuggestionCommand,
-  applySuggestedActions,
-  approveEdits,
-  correctTranscriptWord,
-  loadSessionTakes,
-  loadTranscriptCheck,
-  rejectEdits,
-  replyDroppedChapters,
-  replyHistoryHead,
-  type SessionTakes,
-  selectSessionTakeCommand,
-  skipSessionSuggestionCommand,
-} from "../../api";
-import {
-  playPendingPreview,
-  playSessionPreview,
-  releaseSessionPreview,
-  warmSessionPreview,
-} from "../../audio/pendingPreview";
-import { playSpan } from "../../commands/playSpan";
-import { executePointerCommand } from "../../commands/pointer";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { selectSessionTakeCommand } from "../../api";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { currentDocumentSeq } from "../../document/cursor";
-import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useDebleedJob } from "../../hooks/useDebleedJob";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import { confirmWord } from "../../review/confirmedWords";
@@ -34,28 +12,18 @@ import {
   commentItemId,
   editIdOf,
   hasTakeSwitcher,
-  pickupConfirmation,
-  type ReviewEntry,
-  reviewEntriesOf,
   reviewIdOf,
-  sessionEntriesOf,
   sessionIdOf,
-  sessionItemId,
-  sessionStartSec,
   takeToPlace,
-  unsureEntriesOf,
   type WordTarget,
   wordIdOf,
 } from "../../review/reviewItems";
 import type { ReviewIntent } from "../../review/reviewQueueModel";
-import { itemVerb, landPlan } from "../../review/reviewQueueModel";
+import { landPlan } from "../../review/reviewQueueModel";
 import { useReviewSession } from "../../review/reviewSession";
 import {
-  markTranscriptCheckDone,
   refreshTranscriptCheck,
-  reopenTranscriptCheckStatus,
   useHostTranscriptCheck,
-  waiveTranscriptCheckStatus,
 } from "../../review/transcriptCheckCache";
 import {
   canReviewPendingEdit,
@@ -63,84 +31,49 @@ import {
   isShareProjectKey,
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
-import type { ReverseAction } from "../../state/types";
 import { useDaw } from "../../state/useDaw";
 import type { AuditionSide } from "../../system/auditionWindow";
-import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
 import {
   announceFix,
   askWordListOffer,
   wordFix,
 } from "../../transcript/wordListOffer";
-import type {
-  HistoryEntryId,
-  TranscriptCheckStatus,
-} from "../../types/project";
+import type { HistoryEntryId } from "../../types/project";
 import {
   ApiError,
   errorMessage,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
 } from "../../utils/apiError";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
-import {
-  bulkReviewHeldMessage,
-  type HeldCut,
-} from "../../utils/pendingReviewPass";
-import { toastCopy } from "../../utils/toastCatalog";
+import { bulkReviewHeldMessage } from "../../utils/pendingReviewPass";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { chooseAuditionSide } from "../frame/auditionSide";
 import { auditionSideOf } from "../frame/playerModel";
+import { addUnappliedHeld, heldAfter } from "./reviewHeld";
 import {
-  openEditAt,
-  openEditOnPending,
-  selectReviewWord,
-} from "./handoffSelection";
+  changedMessage,
+  decideSessionPickup,
+  hearReviewItem,
+  openReviewItemInEdit,
+  type Reply,
+  reopenTranscriptCheckAction,
+  sendReviewDecision,
+  settleTranscriptCheck,
+  type Wrote,
+} from "./reviewQueueActions";
 import {
-  addUnappliedHeld,
-  type Held,
-  heldAfter,
-  rangeOf,
-  UNSURE_REASON,
-  withDebleed,
-  withFailedRun,
-  withHeld,
-} from "./reviewHeld";
-import {
-  CHANGED_MESSAGE,
   CLOSER_LOOK,
   CUT_AGAIN,
-  GATE_MOVED,
-  HOST_CHECKS_WORD,
   heldMessage,
   LEFT_AS_IS,
-  OPEN_CHECK,
-  PICKUP_HANDLED,
-  PICKUP_UNEXPECTED,
   RELOAD_FAILED,
-  WAIVE_NOTE,
-  WORD_LOADING_REASON,
 } from "./reviewQueueCopy";
 import { useReviewAttention } from "./useReviewAttention";
 import { useReviewComments } from "./useReviewComments";
-
-const changedMessage = (error: unknown) =>
-  error instanceof ApiError && error.code === "transcript_changed"
-    ? CHANGED_MESSAGE
-    : undefined;
-const HEAR_PAD_SEC = 2;
-
-type Wrote = {
-  token?: { status: "done" | "waived"; updated_at: string | null };
-};
-
-type Reply = {
-  queued: boolean;
-  count: number | null;
-  historyHead: HistoryEntryId | null;
-  held?: readonly HeldCut[];
-  loweredToLeave?: number;
-  droppedChapterTitles?: readonly string[];
-};
+import {
+  useReviewQueueEntries,
+  useSessionPreviewSync,
+} from "./useReviewQueueEntries";
 
 export function useReviewQueue(guestShare = false) {
   const {
@@ -176,18 +109,11 @@ export function useReviewQueue(guestShare = false) {
     head,
   );
   const [bulkRunning, setBulkRunning] = useState<BulkProgress | null>(null);
-  const [held, setHeld] = useState<ReadonlyMap<string, Held>>(new Map());
   const settled = useRef(
     new Map<string, { head: HistoryEntryId; seq: number }>(),
   );
   const stageRef = useRef<HTMLDivElement>(null);
   const confirmed = useRef(new Set<string>());
-  const [askedPickups, setAskedPickups] = useState<ReadonlyMap<string, string>>(
-    new Map(),
-  );
-  const [takeDetails, setTakeDetails] = useState<
-    ReadonlyMap<string, SessionTakes>
-  >(new Map());
   const switching = useRef(new Set<string>());
   const canDecide =
     !guest || canReviewPendingEdit(projectPath, shareCapabilities);
@@ -208,161 +134,30 @@ export function useReviewQueue(guestShare = false) {
     if (guest || isShareProjectKey(projectPath)) return null;
     return refreshTranscriptCheck(projectPath, projectEpoch, { force: true });
   });
-  const [pendingForHeldRows, setPendingForHeldRows] = useState(pending);
-  if (pendingForHeldRows !== pending) {
-    setPendingForHeldRows(pending);
-    const ranges = new Map(
-      (pending ?? []).map((e) => [reviewIdOf(e.id), rangeOf(e)]),
-    );
-    const resolved = new Set(
-      (pending ?? [])
-        .filter((e) => !e.unsure_words?.length)
-        .map((e) => reviewIdOf(e.id)),
-    );
-    setHeld((prev) => {
-      const kept = [...prev].filter(
-        ([id, h]) =>
-          ranges.get(id) === h.range &&
-          !(h.reason === UNSURE_REASON && resolved.has(id)),
-      );
-      return kept.length === prev.size ? prev : new Map(kept);
-    });
-  }
 
-  const [detailsForSessions, setDetailsForSessions] = useState(sessions);
-  if (detailsForSessions !== sessions) {
-    setDetailsForSessions(sessions);
-    const listed = new Set((sessions ?? []).map((s) => sessionItemId(s.id)));
-    setAskedPickups((prev) => {
-      const kept = [...prev].filter(([id]) => listed.has(id));
-      return kept.length === prev.size ? prev : new Map(kept);
-    });
-    const sessionIds = new Set((sessions ?? []).map((s) => s.id));
-    setTakeDetails((prev) => {
-      const kept = [...prev].filter(([id]) => sessionIds.has(id));
-      return kept.length === prev.size ? prev : new Map(kept);
-    });
-  }
-
-  const utterances = guest ? null : (project?.transcript?.utterances ?? null);
-  const detail = useTranscriptDetail();
-  const activeWordCount =
-    detail.kind === "ready" && !guest
-      ? selectLowConfidenceStops(utterances ?? []).length
-      : null;
-  const readyWords = useMemo(
-    () =>
-      detail.kind === "ready" && !guest
-        ? unsureEntriesOf(pending ?? [], utterances ?? [])
-        : null,
-    [detail.kind, guest, pending, utterances],
-  );
-  const committedWords = useRef<{
-    path: string;
-    epoch: number;
-    words: ReturnType<typeof unsureEntriesOf>;
-  } | null>(null);
-  const emptyWords = useMemo(() => unsureEntriesOf([], []), []);
-  const words =
-    readyWords ??
-    (!guest &&
-    committedWords.current?.path === projectPath &&
-    committedWords.current.epoch === projectEpoch
-      ? committedWords.current.words
-      : emptyWords);
-  useLayoutEffect(() => {
-    if (readyWords)
-      committedWords.current = {
-        path: projectPath,
-        epoch: projectEpoch,
-        words: readyWords,
-      };
-    else if (
-      guest ||
-      committedWords.current?.path !== projectPath ||
-      committedWords.current.epoch !== projectEpoch
-    )
-      committedWords.current = null;
-  }, [readyWords, projectPath, projectEpoch, guest]);
-  const wordDisabledReason =
-    detail.kind === "ready"
-      ? undefined
-      : detail.kind === "failed"
-        ? "The transcript didn't load. Try again."
-        : WORD_LOADING_REASON;
-  const open = useMemo<ReviewEntry[]>(() => {
-    const eligibleWords = guest ? undefined : words.targets;
-    const proposals = reviewEntriesOf(
-      pending ?? [],
-      tracks ?? [],
-      eligibleWords,
-    );
-    const entries = proposals.map(({ item: found, content }) => {
-      const item = canDecide ? found : { ...found, mine: true as const };
-      if (guest && item.unsure)
-        return {
-          item: { ...item, blocked: true, hostOnly: true },
-          content: {
-            ...content,
-            card: { ...content.card, why: HOST_CHECKS_WORD },
-          },
-        };
-      return withFailedRun(
-        withDebleed(withHeld({ item, content }, held.get(item.id)), debleed),
-        held.has(item.id) ? undefined : itemRuns.get(editIdOf(found.id) ?? ""),
-      );
-    });
-    const check = status && checkEntryOf(status, activeWordCount, utterances);
-    const pickups = sessionEntriesOf(
-      sessions ?? [],
-      tracks ?? [],
-      takeDetails,
-    ).map(({ item, content }) => {
-      const message = askedPickups.get(item.id);
-      return message
-        ? { item, content: { ...content, confirm: { message } } }
-        : { item, content };
-    });
-    return [
-      ...entries,
-      ...pickups,
-      ...words.entries,
-      ...(check ? [check] : []),
-      ...comments.entries,
-    ].map((entry) => {
-      if (guest || !entry.content.card.unsure || !wordDisabledReason)
-        return entry;
-      const unsure = { ...entry.content.card.unsure };
-      delete unsure.step;
-      return {
-        ...entry,
-        content: {
-          ...entry.content,
-          card: {
-            ...entry.content.card,
-            unsure: { ...unsure, disabledReason: wordDisabledReason },
-          },
-        },
-      };
-    });
-  }, [
-    guest,
-    wordDisabledReason,
-    canDecide,
-    pending,
-    held,
-    debleed,
-    itemRuns,
-    status,
-    utterances,
-    activeWordCount,
+  const {
+    open,
+    setHeld,
+    setAskedPickups,
+    setTakeDetails,
     words,
-    comments.entries,
+    detail,
+    wordDisabledReason,
+  } = useReviewQueueEntries({
+    guest,
+    canDecide,
+    projectPath,
+    projectEpoch,
+    pending,
     sessions,
     tracks,
-    askedPickups,
-    takeDetails,
-  ]);
+    transcriptUtterances: project?.transcript?.utterances,
+    status,
+    debleed,
+    itemRuns,
+    commentEntries: comments.entries,
+  });
+
   const documentKey = JSON.stringify([projectPath, projectEpoch]);
   const pickup = useDawStore((s) => s.pendingReviewItem);
   const session = useReviewSession(open, { selectedId: pickup ?? undefined });
@@ -410,44 +205,16 @@ export function useReviewQueue(guestShare = false) {
   useEffect(() => {
     if (picked) land(commentItemId(picked.id));
   }, [picked, land]);
-  const selectedSession = sessionIdOf(session.props.selectedId ?? "");
-  const selectedRow = sessions?.find((s) => s.id === selectedSession);
-  const selectedTake = selectedRow ? takeToPlace(selectedRow) : undefined;
-  useEffect(() => {
-    if (selectedSession && !guest)
-      void warmSessionPreview(projectPath, selectedSession, selectedTake);
-  }, [selectedSession, selectedTake, guest, projectPath]);
-  useEffect(
-    () => () => {
-      if (selectedSession) releaseSessionPreview(selectedSession);
-    },
-    [selectedSession],
-  );
-  const detailKey = selectedRow
-    ? `${selectedRow.id}|${selectedRow.selected_take}|${selectedRow.take_indexes.join(",")}|${head}`
-    : null;
-  const wantsDetail = !!selectedRow && hasTakeSwitcher(selectedRow);
-  useEffect(() => {
-    if (!detailKey || !wantsDetail || !selectedSession || guest) return;
-    const controller = new AbortController();
-    loadSessionTakes(projectPath, selectedSession, controller.signal)
-      .then((reply) => {
-        if (controller.signal.aborted) return;
-        setTakeDetails((prev) => new Map(prev).set(reply.suggestion_id, reply));
-      })
-      // The switcher still works without the detail; Accept names any refusal.
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [detailKey, wantsDetail, selectedSession, guest, projectPath]);
-  // Whatever changes the chosen take (our pick, Undo, another client), what was playing is the old one.
-  const chosenTakes = useRef(new Map<string, number | undefined>());
-  useEffect(() => {
-    const next = new Map((sessions ?? []).map((s) => [s.id, takeToPlace(s)]));
-    for (const [id, take] of next)
-      if (chosenTakes.current.has(id) && chosenTakes.current.get(id) !== take)
-        releaseSessionPreview(id);
-    chosenTakes.current = next;
-  }, [sessions]);
+
+  useSessionPreviewSync({
+    selectedId: session.props.selectedId,
+    sessions,
+    head,
+    guest,
+    projectPath,
+    setTakeDetails,
+  });
+
   useEffect(() => {
     const listed = new Set(open.map((e) => e.item.id));
     const back = [...settled.current].filter(
@@ -457,155 +224,6 @@ export function useReviewQueue(guestShare = false) {
     for (const [id] of back) settled.current.delete(id);
     if (back.length) revert(back.map(([id]) => id));
   }, [open, head, revert]);
-
-  const send = async (
-    path: string,
-    epoch: number,
-    intent: ReviewIntent,
-    ids: string[],
-    word?: { target: WordTarget; text: string },
-    check?: boolean,
-    fingerprint?: string,
-    wrote: Wrote = {},
-  ) => {
-    if (intent.waive) {
-      const waived = await waiveTranscriptCheckStatus(
-        path,
-        epoch,
-        intent.waive.note || WAIVE_NOTE,
-      );
-      wrote.token = { status: "waived", updated_at: waived.updated_at };
-    }
-    if (word) {
-      const { target, text } = word;
-      const historyHead = await correctTranscriptWord(
-        path,
-        target.trackId,
-        target.wordIndex,
-        text,
-        target.text,
-        target.sourceId,
-      );
-      return { queued: false, count: null, historyHead } satisfies Reply;
-    }
-    if (ids.length === 0) {
-      if (check) {
-        const marked = await markTranscriptCheckDone(
-          path,
-          epoch,
-          undefined,
-          fingerprint,
-        );
-        wrote.token = { status: "done", updated_at: marked.updated_at ?? null };
-      }
-      return;
-    }
-    if (intent.result === "kept") return rejectEdits(path, ids);
-    const item = session.props.items.find((i) => i.id === intent.ids[0]);
-    if (ids.length === 1 && item && itemVerb(item) === "lower") {
-      const { held, loweredToLeave, ...rest } = await applySuggestedActions(
-        path,
-        ids,
-      );
-      const pending = useDawStore.getState().project?.pending_edits;
-      return {
-        ...rest,
-        loweredToLeave,
-        held: (held ?? []).map((id) => ({
-          id,
-          label: pending?.find((e) => e.id === id)?.label ?? "A suggestion",
-          reason: CLOSER_LOOK,
-        })),
-        count: null,
-      };
-    }
-    return approveEdits(
-      path,
-      ids,
-      true,
-      true,
-      intent.group || ids.length > 1 ? { skipUnsure: true } : undefined,
-    );
-  };
-
-  const reopenCheck = (
-    path: string,
-    epoch: number,
-    token: NonNullable<Wrote["token"]>,
-    current: () => boolean,
-    after?: () => void,
-  ): ReverseAction => ({
-    done: "Transcript check reopened",
-    run: async () => {
-      try {
-        await reopenTranscriptCheckStatus(path, epoch, token);
-        if (current()) {
-          after?.();
-        }
-        return true;
-      } catch (error) {
-        if (current()) void refreshStatus();
-        if (error instanceof ApiError && error.code === "transcript_gate_moved")
-          return GATE_MOVED;
-        throw error;
-      }
-    },
-  });
-
-  const settleCheck = async (
-    path: string,
-    epoch: number,
-    seen: TranscriptCheckStatus | null,
-    closes: boolean,
-    changed: boolean,
-    complete: boolean,
-    wrote: Wrote,
-  ): Promise<string | false | undefined> => {
-    if (closes) {
-      if (!complete) {
-        revert([CHECK_ID]);
-        return OPEN_CHECK;
-      }
-      try {
-        const next = await markTranscriptCheckDone(
-          path,
-          epoch,
-          undefined,
-          (await loadTranscriptCheck(path)).fingerprint,
-        );
-        wrote.token = { status: "done", updated_at: next.updated_at ?? null };
-      } catch (error) {
-        revert([CHECK_ID]);
-        useDawStore
-          .getState()
-          .announceStatus(
-            changedMessage(error) ?? errorMessage(error, undefined, { guest }),
-            {
-              tone: "error",
-            },
-          );
-        return false;
-      }
-    } else if (changed && seen?.clear) {
-      try {
-        if (seen.status === "done")
-          await markTranscriptCheckDone(
-            path,
-            epoch,
-            undefined,
-            (await loadTranscriptCheck(path)).fingerprint,
-          );
-        else if (seen.status === "waived")
-          await waiveTranscriptCheckStatus(
-            path,
-            epoch,
-            seen.notes || WAIVE_NOTE,
-          );
-      } catch (error) {
-        return `The transcript check could not be kept. ${changedMessage(error) ?? "Mark it checked again."}`;
-      }
-    }
-  };
 
   /** Marks the cuts a Fix frees and returns their ids, so Undo can hold exactly those. */
   const releaseCuts = (wordId: string, text: string) => {
@@ -628,92 +246,6 @@ export function useReviewQueue(guestShare = false) {
       }
     }
     return freed;
-  };
-
-  /** Accept or Skip one staged record session; a held replace asks before it goes ahead. */
-  const decideSession = async (
-    intent: ReviewIntent,
-    plan: NonNullable<ReturnType<typeof session.decide>>,
-    suggestionId: string,
-  ) => {
-    const { projectPath: path, projectEpoch: epoch } = useDawStore.getState();
-    const { announceStatus: say } = useDawStore.getState();
-    const current = () => {
-      const s = useDawStore.getState();
-      return s.projectPath === path && s.projectEpoch === epoch;
-    };
-    const itemId = sessionItemId(suggestionId);
-    const row = useDawStore
-      .getState()
-      .project?.session_suggestions?.find((s) => s.id === suggestionId);
-    if (!row && intent.result !== "kept") {
-      // Another client handled it: the take the user saw is unknown, so send nothing.
-      session.revert(plan.decidedIds, plan.selectedId);
-      say(PICKUP_HANDLED, { tone: "error" });
-      void refreshDocumentProject(path).catch(() => null);
-      return false;
-    }
-    try {
-      const takeIndex = row ? takeToPlace(row) : undefined;
-      const reply =
-        intent.result === "kept"
-          ? await skipSessionSuggestionCommand(path, suggestionId)
-          : await acceptSessionSuggestionCommand(path, suggestionId, {
-              ...(takeIndex === undefined ? {} : { takeIndex }),
-              overrideAudioChecks: intent.override === true,
-            });
-      if (!current()) return;
-      const tracks = useDawStore.getState().project?.tracks ?? [];
-      const ask = pickupConfirmation(reply, tracks);
-      if (reply.needs_confirmation != null) {
-        session.revert(plan.decidedIds, plan.selectedId);
-        if (!ask) {
-          say(PICKUP_UNEXPECTED, { tone: "error" });
-          return false;
-        }
-        setAskedPickups((prev) => new Map(prev).set(itemId, ask));
-        return false;
-      }
-      setAskedPickups((prev) => {
-        if (!prev.has(itemId)) return prev;
-        const next = new Map(prev);
-        next.delete(itemId);
-        return next;
-      });
-      if (reply.queued === true) return say(PENDING_REVIEW_QUEUED_MESSAGE);
-      const historyHead = replyHistoryHead(reply);
-      if (historyHead)
-        settled.current.set(itemId, {
-          head: historyHead,
-          seq: currentDocumentSeq(),
-        });
-      say(plan.message, {
-        undo: historyHead,
-        droppedChapterTitles: replyDroppedChapters(reply),
-        onUndone: () => {
-          session.revert(plan.decidedIds);
-          stageRef.current?.focus({ preventScroll: true });
-        },
-        returnFocus: () => stageRef.current,
-      });
-      return true;
-    } catch (error) {
-      session.revert(plan.decidedIds, plan.selectedId);
-      if (!current()) return false;
-      const gate =
-        error instanceof ApiError &&
-        error.code === TRANSCRIPT_REFINE_REQUIRED_CODE;
-      if (gate) void refreshStatus();
-      say(
-        gate
-          ? REFINE_GATE_GUI_MESSAGE
-          : errorMessage(error, undefined, { guest }),
-        {
-          tone: "error",
-        },
-      );
-      return false;
-    }
   };
 
   const currentWord = (id: string): WordTarget | undefined => {
@@ -741,7 +273,18 @@ export function useReviewQueue(guestShare = false) {
     if (!plan) return;
     const primaryId = intent.ids[0] ?? "";
     const suggestionId = sessionIdOf(primaryId);
-    if (suggestionId) return decideSession(intent, plan, suggestionId);
+    if (suggestionId)
+      return decideSessionPickup({
+        intent,
+        plan,
+        suggestionId,
+        guest,
+        refreshStatus,
+        revert: session.revert,
+        setAskedPickups,
+        settled,
+        stageRef,
+      });
     const back = (ids: readonly string[]) =>
       session.revert(ids, plan.selectedId);
     const { projectPath: path, projectEpoch: epoch } = useDawStore.getState();
@@ -778,20 +321,31 @@ export function useReviewQueue(guestShare = false) {
     const fix = target && changed && wordFix(path, epoch, target.text, text);
     const offer = askWordListOffer(guest || !fix ? null : fix);
     try {
-      const reply: Reply | void | null = await send(
+      const reply: Reply | void | null = await sendReviewDecision({
         path,
         epoch,
         intent,
         ids,
+        items: session.props.items,
         word,
-        closes,
-        seen?.fingerprint,
+        check: closes,
+        fingerprint: seen?.fingerprint,
         wrote,
-      );
+      });
       if (!current()) return;
       const freed = target ? releaseCuts(primaryId, text) : [];
       const marked = word
-        ? await settleCheck(path, epoch, seen, closes, changed, complete, wrote)
+        ? await settleTranscriptCheck({
+            path,
+            epoch,
+            seen,
+            closes,
+            changed,
+            complete,
+            wrote,
+            guest,
+            revert,
+          })
         : undefined;
       const message = typeof marked === "string" ? `${said}. ${marked}` : said;
       if (intent.waive || closes || changed) void refreshStatus();
@@ -802,8 +356,13 @@ export function useReviewQueue(guestShare = false) {
           plan.message,
           wrote.token?.status === "done"
             ? {
-                reverse: reopenCheck(path, epoch, wrote.token, current, () =>
-                  revert([CHECK_ID]),
+                reverse: reopenTranscriptCheckAction(
+                  path,
+                  epoch,
+                  wrote.token,
+                  current,
+                  refreshStatus,
+                  () => revert([CHECK_ID]),
                 ),
                 returnFocus: () => stageRef.current,
               }
@@ -844,7 +403,13 @@ export function useReviewQueue(guestShare = false) {
           undo: reply.count === 0 && heldCuts.length ? null : reply.historyHead,
           droppedChapterTitles: reply.droppedChapterTitles,
           reopen: wrote.token
-            ? reopenCheck(path, epoch, wrote.token, current)
+            ? reopenTranscriptCheckAction(
+                path,
+                epoch,
+                wrote.token,
+                current,
+                refreshStatus,
+              )
             : undefined,
           onUndone: () => {
             confirmed.current.delete(primaryId);
@@ -892,51 +457,17 @@ export function useReviewQueue(guestShare = false) {
     }
   });
 
-  const onHear = useStableCallback(async (id: string, side: AuditionSide) => {
-    const { announceStatus } = useDawStore.getState();
-    if (id.startsWith("word:")) {
-      const word = currentWord(id);
-      if (!word) {
-        announceStatus(wordDisabledReason ?? WORD_LOADING_REASON);
-        return;
-      }
-      const { at, endSec } = word;
-      if (at === null)
-        return announceStatus(toastCopy("review.wordNotOnTimeline"), {
-          tone: "error",
-        });
-      const r = playSpan(at, endSec ?? at, HEAR_PAD_SEC);
-      if (r.status === "disabled") announceStatus(r.reason, { tone: "error" });
-      return;
-    }
-    const suggestionId = sessionIdOf(id);
-    if (suggestionId) {
-      const row = sessions?.find((s) => s.id === suggestionId);
-      const takeIndex = row ? takeToPlace(row) : undefined;
-      const outcome = await playSessionPreview(
-        projectPath,
-        suggestionId,
-        side === "A" ? "current" : "suggested",
-        {
-          padSec: HEAR_PAD_SEC + 1,
-          side,
-          ...(takeIndex === undefined ? {} : { takeIndex }),
-        },
-      );
-      if (outcome.status === "disabled")
-        announceStatus(outcome.reason, { tone: "error" });
-      return;
-    }
-    const editId = editIdOf(id);
-    if (!editId) return;
-    const mode = side === "A" ? "current" : "suggested";
-    const outcome = await playPendingPreview(projectPath, editId, mode, {
-      padSec: 3,
-      ...(guest ? {} : { side }),
-    });
-    if (outcome.status === "disabled")
-      useDawStore.getState().announceStatus(outcome.reason, { tone: "error" });
-  });
+  const onHear = useStableCallback(async (id: string, side: AuditionSide) =>
+    hearReviewItem({
+      id,
+      side,
+      projectPath,
+      guest,
+      sessions,
+      wordDisabledReason,
+      currentWord,
+    }),
+  );
 
   /** Pick the take Accept places; choosing the one already chosen sends nothing. */
   const onSelectTake = useStableCallback(
@@ -966,52 +497,15 @@ export function useReviewQueue(guestShare = false) {
     },
   );
 
-  const onOpenInEdit = useStableCallback(async (id: string) => {
-    if (id.startsWith("word:")) {
-      const word = currentWord(id);
-      if (!word) {
-        useDawStore
-          .getState()
-          .announceStatus(wordDisabledReason ?? WORD_LOADING_REASON);
-        return;
-      }
-      const state = useDawStore.getState();
-      await selectReviewWord(word);
-      const request = state.requestEditWordReveal({
-        trackId: word.trackId,
-        sourceId: word.sourceId,
-        wordIndex: word.wordIndex,
-      });
-      state.setPendingScriptShow(true);
-      return executePointerCommand("stage.edit", { surface: "text" }).then(
-        (result) => {
-          if (result.status !== "ok") {
-            useDawStore.getState().consumeEditWordReveal(request);
-            useDawStore.getState().setPendingScriptShow(false);
-          } else
-            useDawStore
-              .getState()
-              .requestSelectionReveal({ shownOn: ["script"] });
-          return result;
-        },
-        (error: unknown) => {
-          useDawStore.getState().consumeEditWordReveal(request);
-          useDawStore.getState().setPendingScriptShow(false);
-          throw error;
-        },
-      );
-    }
-    const suggestionId = sessionIdOf(id);
-    if (suggestionId) {
-      const row = sessions?.find((s) => s.id === suggestionId);
-      const at = row ? sessionStartSec(row) : null;
-      return openEditAt(at);
-    }
-    const editId = editIdOf(id);
-    const edit = pending?.find((e) => e.id === editId);
-    if (!editId || !edit) return;
-    return openEditOnPending(editId, edit.track_id);
-  });
+  const onOpenInEdit = useStableCallback(async (id: string) =>
+    openReviewItemInEdit({
+      id,
+      sessions,
+      pending,
+      wordDisabledReason,
+      currentWord,
+    }),
+  );
 
   return {
     onAttachPictureFrame: comments.onAttachPictureFrame,
