@@ -53,6 +53,9 @@ function fail(id: string, owner: string): void {
   publish({ playingId: null, failedId: id, owner });
 }
 
+// The URL is built here, as each clip starts, so a rotated session token is never stale, and
+// it is never written into the page text. Playback begins from a click handler only, because a
+// phone starts audio only from a tap.
 function start(element: HTMLAudioElement, target: Playing): void {
   element.src =
     target.urlFor?.(target.clip) ??

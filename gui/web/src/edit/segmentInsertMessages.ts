@@ -116,6 +116,8 @@ export function defaultInsertPosition(kind: string): InsertPosition {
   return "playhead";
 }
 
+// Music starts on Play over the episode because a bed plays under the show, so nothing should
+// move. The choice's label never says "Music under dialogue", which would promise ducking.
 export function defaultPlacement(row: SegmentRow | null): SegmentPlacement {
   return row?.role === "music" ? "own_lane" : "ripple";
 }

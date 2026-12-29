@@ -71,6 +71,8 @@ _SAVE_STATUS = {
     "kit_changed": 409,
 }
 
+# The kit bundle code says a bad segment as ``kit_segment_missing`` first, so the three segment
+# codes here are defensive.
 _EXPORT_STATUS = {
     **KIT_STATUS,
     "segment_hash_mismatch": 409,

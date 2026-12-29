@@ -278,6 +278,7 @@ function useInsertForm(
     pick: (id) => {
       if (insertInFlight.current) return;
       setSelectedId(id);
+      // A picked placement describes the segment it was picked for, so it resets.
       setPickedPlacement(null);
       setFailure(null);
     },

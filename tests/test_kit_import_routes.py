@@ -191,6 +191,16 @@ def test_export_of_a_kit_with_a_missing_segment_is_a_409(
     assert (res.status_code, res.headers[CODE]) == (409, "kit_segment_missing")
 
 
+def test_export_of_a_kit_whose_folder_disagrees_with_its_file_is_a_400(
+    client: TestClient, tmp_path: Path
+) -> None:
+    kit_id = _library_kit(tmp_path)
+    folder = KitStore().directory / kit_id
+    (folder / "v1").rename(folder / "v2")
+    res = client.get(f"/api/kits/{kit_id}/export")
+    assert (res.status_code, res.headers[CODE]) == (400, "kit_unreadable")
+
+
 def _damage_audio(how: str) -> Path:
     segment = SegmentStore().list()[0]
     audio = SegmentStore().path(segment.id) / sorted(segment.media)[0]

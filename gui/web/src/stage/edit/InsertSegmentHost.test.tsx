@@ -149,6 +149,24 @@ describe("InsertSegmentHost", () => {
     },
   );
 
+  it("toasts the reply's time and length, not the preview's", async () => {
+    vi.mocked(api.insertSegment).mockResolvedValue({
+      queued: false,
+      applied: { ...APPLIED, at: 65, duration_sec: 31 },
+      historyHead: "h-9" as never,
+    });
+    render(<InsertSegmentHost />);
+    open();
+    await pickIntro();
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await waitFor(() =>
+      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+    );
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Inserted Cold open: 0:31 at 1:05",
+    );
+  });
+
   it("says an own-lane insert went over the episode, with Undo", async () => {
     vi.mocked(api.insertSegment).mockResolvedValue({
       queued: false,
