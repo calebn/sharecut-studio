@@ -106,9 +106,9 @@ def gui_cmd(
     """Launch the DAW episode viewer.
 
     Non-loopback binds obey the shared delegated-sharing authorization policy:
-    allowed for the host, under an active scoped host approval, or at
-    agent_review=off; held for host approval in Studio's Review Queue at
-    agent_review=required (resuming automatically once approved).
+    allowed for the host or under an active scoped host approval; otherwise, at
+    either agent_review setting, held for host approval in Studio's Review Queue
+    (resuming automatically once approved).
     """
     if ctx.invoked_subcommand is not None:
         return
