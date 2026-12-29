@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from podcast_mcp.edits.timeline_moves import CutOut, Opened, TimelineMove, undone
 
 _EPS = 1e-6
+# The way back to a cut adds up some roundings. Whatever it finds is checked with _EPS.
+_NEAR = 1e-5
 
 _Moves = tuple[TimelineMove, ...]
 
@@ -53,33 +55,63 @@ def plain(moves: Sequence[TimelineMove]) -> _Moves:
 
 def without_restored_cuts(moves: Sequence[TimelineMove]) -> _Moves:
     """*moves* without each cut that a :class:`PutBack` among them restores."""
-    kept: _Moves = ()
+    kept: list[TimelineMove] = []
     for move in moves:
-        if isinstance(move, PutBack):
-            uncut = _uncut(kept, move)
-            kept = (*kept, move) if uncut is None else uncut
-        else:
-            kept = (*kept, move)
-    return kept
+        if not isinstance(move, PutBack) or not _uncut(kept, move):
+            kept.append(move)
+    return tuple(kept)
 
 
-def _uncut(moves: _Moves, back: PutBack) -> _Moves | None:
-    """*moves* without the cut that *back* restores, or None when it is not one of them."""
+def _uncut(moves: list[TimelineMove], back: PutBack) -> bool:
+    """Take the cut that *back* restores out of *moves*. False when it is not one of them."""
+    places = [back.at]
     for index in range(len(moves) - 1, -1, -1):
         cut = moves[index]
-        if not isinstance(cut, CutOut) or isinstance(cut, GapClosed):
-            continue
-        for span in cut.spans:
-            if abs(span[1] - span[0] - back.duration) > _EPS:
-                continue
-            others = tuple(other for other in cut.spans if other != span)
-            seam = span[0] - sum(end - start for start, end in others if end <= span[0])
-            for in_front in (False, True):
-                later = _with_audio(moves[index + 1 :], seam, back, in_front=in_front)
-                if later is not None:
-                    cuts = (CutOut(others),) if others else ()
-                    return (*moves[:index], *cuts, *later)
-    return None
+        if isinstance(cut, CutOut) and not isinstance(cut, GapClosed):
+            for span in cut.spans:
+                if abs(span[1] - span[0] - back.duration) > _EPS:
+                    continue
+                others = tuple(other for other in cut.spans if other != span)
+                seam = span[0] - sum(end - start for start, end in others if end <= span[0])
+                if not any(abs(seam - place) <= _NEAR for place in places):
+                    continue
+                for in_front in (False, True):
+                    later = _with_audio(moves[index + 1 :], seam, back, in_front=in_front)
+                    if later is not None:
+                        moves[index:] = [*((CutOut(others),) if others else ()), *later]
+                        return True
+        places = _places_before(cut, places)
+        if not places:
+            return False
+    return False
+
+
+def _places_before(move: TimelineMove, places: Sequence[float]) -> list[float]:
+    """Where a seam can have been before *move* that is at one of *places* after it.
+
+    None of them is left when :func:`_with_audio` can't lead past *move*.
+    """
+    if isinstance(move, CutOut):
+        before = list(places)
+        for start, end in sorted(move.spans):
+            # A cut right beside the seam leaves both of its sides at one place.
+            before = [
+                at
+                for place in before
+                for at in (
+                    *([place] if place <= start + _NEAR else []),
+                    *([place + end - start] if place >= start - _NEAR else []),
+                )
+            ]
+        return before
+    if not isinstance(move, Opened) or move.duration <= 0:
+        return []
+    until = move.at + move.duration
+    return [
+        place if place <= move.at + _NEAR else max(move.at, place - move.duration)
+        for place in places
+        if place <= move.at + _NEAR or place >= until - _NEAR
+    ]
 
 
 def _with_audio(

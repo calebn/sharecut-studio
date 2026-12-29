@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 from podcast_mcp.edits.comment_anchor_points import anchor_interval_to_sources, anchor_names
-from podcast_mcp.edits.envelope_moves import curve_after, without_restored
+from podcast_mcp.edits.envelope_moves import curve_after
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.timeline_moves import TimelineMove, span_after, time_after
@@ -278,10 +278,6 @@ def _times_now(
         raise _unknown() if sent_late else held_changed()
     if _names_only_music(project, kind, payload):
         moves = ()
-    if levels:
-        moves = without_restored(moves, _point_times(payload))
-        if moves is None:
-            raise held_changed()
     placed = _levels_now(project, payload, moves) if levels else _placed(kind, payload, moves)
     if placed is None:
         raise held_changed()
@@ -313,10 +309,6 @@ def _changed_points(payload: Mapping[str, Any]) -> list[float]:
     """Where *payload* sets, moves or removes a volume point of its track."""
     new, old = payload["points"], payload["expected_points"]
     return [p["time"] for p in (*_only_in(new, old), *_only_in(old, new))]
-
-
-def _point_times(payload: Mapping[str, Any]) -> list[float]:
-    return [p["time"] for p in (*payload["expected_points"], *payload["points"])]
 
 
 def _around(*times: float) -> Span | None:

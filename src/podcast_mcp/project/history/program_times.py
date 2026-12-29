@@ -12,7 +12,7 @@ from typing import Any
 
 from podcast_mcp.edits.program_direct import duration_of
 from podcast_mcp.edits.program_remap import moved_program
-from podcast_mcp.edits.timeline_moves import Opened, Swapped, TimelineMove, undone
+from podcast_mcp.edits.timeline_moves import Opened, Swapped, TimelineMove, joined, undone
 from podcast_mcp.engines.video_overlays import DEFAULT_MIN_OVERLAY_DURATION_SEC as SHORTEST
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 from podcast_mcp.project.history.moves import moves_between
@@ -97,18 +97,7 @@ def _shot_spans(project: EpisodeProject, span: Span, moves: _Moves) -> list[Span
     program = Program(shots=shots)
     for move in moves:
         program = moved_program(program, move)
-    return joined([(s.start, s.end) for s in program.shots if s.cam == "it"])
-
-
-def joined(spans: Sequence[Span]) -> list[Span]:
-    """*spans* in order, those that touch or overlap as one."""
-    out: list[Span] = []
-    for start, end in sorted(spans):
-        if out and start <= out[-1][1] + _EPS:
-            out[-1] = (out[-1][0], max(out[-1][1], end))
-        else:
-            out.append((start, end))
-    return out
+    return joined((s.start, s.end) for s in program.shots if s.cam == "it")
 
 
 def _within(inner: Span | None, outer: Span) -> bool:
@@ -193,7 +182,7 @@ def time_put_in(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Spa
         # they put in is found with those.
         if not any(moves == longer[len(longer) - len(moves) :] for longer in walked):
             walked.append(moves)
-    return joined([span for moves in walked for span in _put_in_by(project, moves)])
+    return joined(span for moves in walked for span in _put_in_by(project, moves))
 
 
 def _put_in_by(project: EpisodeProject, moves: _Moves) -> list[Span]:

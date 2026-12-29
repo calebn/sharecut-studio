@@ -23,11 +23,12 @@ from podcast_mcp.edits.program_direct import (
     switch_count,
 )
 from podcast_mcp.edits.program_remap import new_shot_ids
+from podcast_mcp.edits.timeline_moves import joined
 from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
-from podcast_mcp.project.history.program_times import Span, joined, pin_spans, time_put_in
+from podcast_mcp.project.history.program_times import Span, pin_spans, time_put_in
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media._video_shown_camera import listed

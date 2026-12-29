@@ -8,7 +8,7 @@ only those of the copy that is adopted count.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import pairwise
@@ -16,6 +16,7 @@ from typing import Any
 
 from podcast_mcp.edits import interval_remap
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.intervals import merge_intervals
 
 _Span = tuple[float, float]
 _Place = Callable[[float, float], _Span | None]
@@ -268,7 +269,7 @@ def ranges_after(ranges: Sequence[_Span], moves: Sequence[TimelineMove]) -> list
             first, last = (time_after(at, [move]) for at in (start + quarter, end - quarter))
             if last - first > quarter:  # not cut
                 placed.append((first - quarter, last + quarter))
-        ranges = _joined(placed)
+        ranges = joined(placed)
     return list(ranges)
 
 
@@ -284,14 +285,9 @@ def _edges_of(move: TimelineMove) -> list[float]:
     return sorted({move.start, move.end, to})
 
 
-def _joined(ranges: Sequence[_Span]) -> list[_Span]:
-    out: list[_Span] = []
-    for start, end in sorted(ranges):
-        if out and start <= out[-1][1] + 1e-6:
-            out[-1] = (out[-1][0], max(out[-1][1], end))
-        else:
-            out.append((start, end))
-    return out
+def joined(ranges: Iterable[_Span]) -> list[_Span]:
+    """*ranges* in order, those that touch or overlap as one."""
+    return merge_intervals(ranges, gap=1e-6)
 
 
 def span_after(start: float, end: float, moves: Sequence[TimelineMove]) -> _Span | None:
