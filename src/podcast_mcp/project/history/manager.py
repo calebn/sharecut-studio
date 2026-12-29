@@ -290,8 +290,9 @@ class HistoryManager:
         step they wrote (``nothing_of_yours_to_undo``). Does not commit:
         ``ProjectWorkspace.undo`` or the caller does.
 
-        The on-disk index is adopted before the head is compared, both under the commit lock,
-        so a head another writer moved refuses as ``StaleHistoryError``."""
+        The head is compared against ``project``'s own history, so a head another writer moved
+        is refused only when the caller reloaded under the commit lock, as
+        ``ProjectWorkspace.undo`` does."""
         with project_commit_lock(project):
             return self._undo_locked(project, expected_head_id, guest)
 
