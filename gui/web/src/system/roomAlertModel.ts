@@ -10,6 +10,7 @@ export const ROOM_ALERT_PRIORITY = [
   "no-audio",
   "storage-failed",
   "saving-failed",
+  "take-incomplete",
   "notice",
   "recovery",
   "connection-lost",
@@ -146,6 +147,10 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     action: "Resume saving",
     secondary: "Save a copy",
   },
+  "take-incomplete": {
+    state: "needs-you",
+    title: "Some audio from this take wasn't recorded.",
+  },
   recovery: {
     state: "needs-you",
     title: "We found part of your recording.",
@@ -269,6 +274,7 @@ export function roomAlertTitle({
     kind === "generic" ||
     kind === "connection-lost" ||
     kind === "notice" ||
+    kind === "take-incomplete" ||
     kind === "live-locked" ||
     kind === "video-stopped" ||
     kind === "guest-stale-link" ||

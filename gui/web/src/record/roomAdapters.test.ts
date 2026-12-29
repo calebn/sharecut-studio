@@ -636,6 +636,23 @@ describe("roomAlerts", () => {
       )[0]?.onAction,
     ).toBe(retryKeeper);
   });
+
+  it("surfaces take-incomplete only when stopped with incomplete problems", () => {
+    expect(
+      roomAlerts({
+        ...quiet,
+        state: "stopped",
+        incompleteProblems: "Host: nothing recorded",
+      }),
+    ).toEqual([{ kind: "take-incomplete", message: "Host: nothing recorded" }]);
+    expect(
+      roomAlerts({
+        ...quiet,
+        state: "recording",
+        incompleteProblems: "Host: nothing recorded",
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe("takeInputs", () => {

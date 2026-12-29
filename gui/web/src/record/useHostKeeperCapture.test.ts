@@ -539,4 +539,29 @@ describe("useHostKeeperCapture", () => {
     );
     expect(useRecordHostStore.getState().captureHealth).toBeNull();
   });
+
+  it("keeps participantId and keeper enabled across Stop so 0-segment takes still report", () => {
+    renderHook(() => useHostKeeperCapture());
+    expect(keeper).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true, participantId: "p_host" }),
+    );
+    act(() =>
+      useRecordHostStore
+        .getState()
+        .setSnapshot({ ...recording, state: "stopped" }),
+    );
+    expect(keeper).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true, participantId: "p_host" }),
+    );
+  });
+
+  it("leaves keeper disabled on an already-stopped room that was never live in this mount", () => {
+    useRecordHostStore
+      .getState()
+      .setSnapshot({ ...recording, state: "stopped" });
+    renderHook(() => useHostKeeperCapture());
+    expect(keeper).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false, participantId: "p_host" }),
+    );
+  });
 });

@@ -18,6 +18,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "no-audio",
       "storage-failed",
       "saving-failed",
+      "take-incomplete",
       "notice",
       "recovery",
       "connection-lost",
@@ -72,6 +73,21 @@ describe("roomAlertTitle", () => {
     expect(roomAlertTitle({ kind: "mic-lost", checkFailed: true })).toBe(
       "Your mic stopped.",
     );
+  });
+
+  it("renders take-incomplete fallback copy or custom message without actions", () => {
+    expect(roomAlertTitle({ kind: "take-incomplete" })).toBe(
+      "Some audio from this take wasn't recorded.",
+    );
+    expect(
+      roomAlertTitle({
+        kind: "take-incomplete",
+        message: "Host: nothing recorded",
+      }),
+    ).toBe("Host: nothing recorded");
+    expect(
+      roomAlertAction({ kind: "take-incomplete", onAction: vi.fn() }),
+    ).toBeUndefined();
   });
 
   it("asks for room tone, or prints the sentence it is given", () => {

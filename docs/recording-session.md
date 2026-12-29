@@ -97,7 +97,7 @@ download; it is at most a lossy backup. Keepers must target WAV/PCM.
 | **Take** | One host Start → Stop. Lands sequentially on the timeline. |
 | **Pause** | Host freezes the recording clock for everyone; monitor stays live; paused time collapses. |
 | **Segment** | One continuous stretch of a participant's keeper; leave/rejoin/pause starts a new one. Each lands as one clip, or one per on-record stretch if a pause falls inside it. |
-| **Recording clock** vs **wall offset** | `recording_ms = wall_ms − Σ(resume − pause)`. `join_offset_ms` is always recording-clock. |
+| **Recording clock** vs **wall offset** | `recording_ms = wall_ms − Σ(resume − pause)`. `join_offset_ms` is always recording-clock (reanchored forward when the first PCM samples arrive after a late audio tap open); host keeper capture keeps `participantId` across Stop so 0-segment takes send `SegmentReport` (`0`) and stopped incomplete takes show a stage `take-incomplete` alert. |
 | **Participant** | Anyone in the room (guest, producer, or host-as-talent). |
 | **Guest** | Recorded role: `join monitor comment`. |
 | **Producer** | Listen + comment, not recorded. |

@@ -57,14 +57,27 @@ export function useHostKeeperCapture(enabled = true): {
 
   const share = isShareProjectKey(projectPath);
   const hostOn = enabled && !share && hostRecordsMic(snapshot);
-  const keeperLive =
-    snapshot?.state === "recording" || snapshot?.state === "paused";
+  const sessionId = snapshot?.session_id ?? null;
+  const roomState = snapshot?.state ?? null;
+  const keeperLive = roomState === "recording" || roomState === "paused";
+  const takeKey = sessionId
+    ? `${sessionId}:${snapshot?.take_index ?? -1}`
+    : null;
+  const [liveTake, setLiveTake] = useState<string | null>(() =>
+    hostOn && keeperLive ? takeKey : null,
+  );
+  const nextLiveTake =
+    !hostOn || !takeKey ? null : keeperLive ? takeKey : liveTake;
+  if (nextLiveTake !== liveTake) {
+    setLiveTake(nextLiveTake);
+  }
+  const keeperActive =
+    keeperLive ||
+    (roomState === "stopped" && takeKey !== null && nextLiveTake === takeKey);
   const micLive = hostOn && !!snapshot;
   const host = snapshot?.participants.find(
     (person) => person.participant_id === "p_host",
   );
-  const sessionId = snapshot?.session_id ?? null;
-  const roomState = snapshot?.state ?? null;
   const resetKey = hostKeeperResetKey(snapshot);
   const lastActivityBeatRef = useRef<number | null>(null);
   const onKeeperActivity = useCallback(() => {
@@ -99,10 +112,10 @@ export function useHostKeeperCapture(enabled = true): {
     writeLocal(HOST_MIC_KEY, staleMic ? "" : deviceId);
   }, [deviceId, staleMic]);
   const keeper = useKeeperCapture({
-    enabled: hostOn && keeperLive && sink !== null,
+    enabled: hostOn && keeperActive && sink !== null,
     role: "host",
     snapshot,
-    participantId: hostOn && keeperLive ? "p_host" : null,
+    participantId: hostOn ? "p_host" : null,
     muted: host?.muted ?? false,
     consented: true,
     stream: mic.stream,

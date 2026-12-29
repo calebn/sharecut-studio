@@ -113,6 +113,7 @@ export function useKeeperCapture({
   const [initializationAttempt, setInitializationAttempt] = useState(0);
   const [tapAttempt, setTapAttempt] = useState(0);
   const sessionRef = useRef<KeeperSession | null>(null);
+  const sessionParticipantRef = useRef<string | null>(null);
   const tapRef = useRef<KeeperTap | null>(null);
   // State twin of tapRef: the watchdog arms only once a tap is attached and
   // re-arms whenever a new tap replaces it.
@@ -161,14 +162,15 @@ export function useKeeperCapture({
     [],
   );
   const reportStopped = useCallback(
-    (session: KeeperSession, gate: CapturedGate) => {
-      if (gate.snapshot?.state === "stopped" && gate.participantId) {
+    (
+      session: KeeperSession,
+      gate: CapturedGate,
+      fallbackParticipantId?: string | null,
+    ) => {
+      const targetId = gate.participantId ?? fallbackParticipantId ?? null;
+      if (gate.snapshot?.state === "stopped" && targetId) {
         const takeIndex = gate.snapshot.take_index;
-        sendReport(
-          gate.participantId,
-          takeIndex,
-          session.segmentsOpened(takeIndex),
-        );
+        sendReport(targetId, takeIndex, session.segmentsOpened(takeIndex));
       }
     },
     [sendReport],
@@ -272,7 +274,7 @@ export function useKeeperCapture({
   );
 
   const disposeSession = useCallback(
-    (session: KeeperSession) => {
+    (session: KeeperSession, fallbackParticipantId?: string | null) => {
       const stopped = gateRef.current;
       const guardDuringDispose =
         session.isWriting ||
@@ -290,7 +292,7 @@ export function useKeeperCapture({
           if (session.error) {
             throw session.error;
           }
-          reportStopped(session, stopped);
+          reportStopped(session, stopped, fallbackParticipantId);
         })
         .catch((err: unknown) => {
           disposalFailed.current = true;
@@ -322,14 +324,17 @@ export function useKeeperCapture({
   useEffect(() => {
     if (!enabled || !participantId || !sessionId) {
       const existing = sessionRef.current;
+      const existingParticipant = sessionParticipantRef.current;
       sessionRef.current = null;
+      sessionParticipantRef.current = null;
       if (existing) {
-        disposeSession(existing);
+        disposeSession(existing, existingParticipant);
       }
       setWriting(false);
       return;
     }
     let cancelled = false;
+    const startTakeIndex = gateRef.current.snapshot?.take_index ?? -1;
     const start = async () => {
       try {
         const activeSink = sink ?? (await createOpfsSink());
@@ -346,7 +351,8 @@ export function useKeeperCapture({
           {
             onClipping,
             onSegmentOpen: (takeIndex, segments) => {
-              const id = gateRef.current.participantId;
+              const id =
+                gateRef.current.participantId ?? sessionParticipantRef.current;
               if (id && !cancelled) {
                 sendReport(id, takeIndex, segments);
               }
@@ -360,13 +366,29 @@ export function useKeeperCapture({
         );
         if (cancelled) {
           await session.dispose();
+          const latest = gateRef.current;
+          if (
+            latest.snapshot?.state === "stopped" &&
+            latest.snapshot.take_index === startTakeIndex
+          ) {
+            reportStopped(session, latest, participantId);
+          }
           return;
         }
         sessionRef.current = session;
+        sessionParticipantRef.current = participantId;
         await applyGate(session, captureGate());
         if (cancelled) {
           sessionRef.current = null;
+          sessionParticipantRef.current = null;
           await session.dispose();
+          const latest = gateRef.current;
+          if (
+            latest.snapshot?.state === "stopped" &&
+            latest.snapshot.take_index === startTakeIndex
+          ) {
+            reportStopped(session, latest, participantId);
+          }
           return;
         }
         setError(null);
@@ -382,9 +404,11 @@ export function useKeeperCapture({
     return () => {
       cancelled = true;
       const existing = sessionRef.current;
+      const existingParticipant = sessionParticipantRef.current;
       sessionRef.current = null;
+      sessionParticipantRef.current = null;
       if (existing) {
-        disposeSession(existing);
+        disposeSession(existing, existingParticipant);
       }
       setWriting(false);
     };
@@ -399,6 +423,7 @@ export function useKeeperCapture({
     captureGate,
     disposeSession,
     onClipping,
+    reportStopped,
     sendReport,
   ]);
 
@@ -414,7 +439,7 @@ export function useKeeperCapture({
           stream,
           (pcm, rate) => {
             const activeSession = sessionRef.current;
-            activeSession?.push(pcm, rate);
+            activeSession?.push(pcm, rate, captureGate().recordingMs);
             if (activeSession?.isWriting && !tapFailedRef.current) {
               onActivity?.();
             }
@@ -451,7 +476,7 @@ export function useKeeperCapture({
       tapRef.current = null;
       setOpenTap(null);
     };
-  }, [stream, epoch, tapAttempt, onActivity]);
+  }, [stream, epoch, tapAttempt, onActivity, captureGate]);
 
   useEffect(() => {
     const session = sessionRef.current;

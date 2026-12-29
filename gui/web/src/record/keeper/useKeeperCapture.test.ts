@@ -1425,4 +1425,86 @@ describe("useKeeperCapture segment reports", () => {
       );
     });
   });
+
+  it("stamps joinOffsetMs at tap attach time when the audio tap opens late", async () => {
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const sink = new MemorySink();
+    vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
+    let attach!: () => void;
+    let emitPcm!: (pcm: Float32Array, rate: number) => void;
+    graphOpen.mockImplementationOnce(async (_stream, onPcm) => {
+      emitPcm = onPcm;
+      await new Promise<void>((resolve) => {
+        attach = resolve;
+      });
+      return { stop: () => undefined, resume: tapResume };
+    });
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    try {
+      const { result, rerender } = renderHook(
+        ({ snapshot }: { snapshot: RecordSnapshot }) =>
+          useKeeperCapture({ ...args, enabled: true, snapshot, stream }),
+        { initialProps: { snapshot: snap } },
+      );
+      await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+
+      now = 5_000;
+      await act(async () => {
+        attach();
+      });
+      act(() => emitPcm(new Float32Array(480).fill(0.1), 48_000));
+      now = 8_300;
+      rerender({
+        snapshot: { ...snap, state: "stopped", recording_ms: 8_300 },
+      });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+      const [, meta] = [...sink.files.entries()].find(([path]) =>
+        path.endsWith(".json"),
+      ) ?? ["", new Uint8Array()];
+      expect(JSON.parse(new TextDecoder().decode(meta))).toMatchObject({
+        joinOffsetMs: 5_000,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("still reports 0 segments at Stop even if caller nulls participantId and enabled on stop", async () => {
+    const report = vi.fn<(takeIndex: number, segments: number) => void>();
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { result, rerender } = renderHook(
+      ({
+        enabled,
+        participantId,
+        snapshot,
+      }: {
+        enabled: boolean;
+        participantId: string | null;
+        snapshot: RecordSnapshot;
+      }) =>
+        useKeeperCapture({
+          ...args,
+          enabled,
+          participantId,
+          snapshot,
+          stream,
+          reportSegments: report,
+        }),
+      {
+        initialProps: {
+          enabled: true,
+          participantId: "p_host" as string | null,
+          snapshot: snap,
+        },
+      },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    rerender({
+      enabled: false,
+      participantId: null,
+      snapshot: { ...snap, state: "stopped" },
+    });
+    await waitFor(() => expect(report).toHaveBeenCalledWith(0, 0));
+  });
 });

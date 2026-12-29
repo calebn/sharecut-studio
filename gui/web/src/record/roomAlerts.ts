@@ -37,6 +37,8 @@ export type RoomAlertSource = {
   staleLinks?: readonly string[];
   /** The host only: people whose page says it can't hear the room, one group per reason. */
   cantHear?: readonly CantHearGroup[];
+  /** The host only: problems from a stopped take whose audio was lost or partial. */
+  incompleteProblems?: string | null;
 };
 
 /** People who can't hear the room for one reason; `recorded` when every one of them is. */
@@ -101,6 +103,12 @@ export function roomAlerts(
   }
   if (source.uploadError) {
     alerts.push({ kind: "saving-failed", onAction: actions.resumeUpload });
+  }
+  if (state === "stopped" && source.incompleteProblems?.trim()) {
+    alerts.push({
+      kind: "take-incomplete",
+      message: source.incompleteProblems.trim(),
+    });
   }
   if (source.recoverable && actions.recover) {
     alerts.push({ kind: "recovery", onAction: actions.recover });
