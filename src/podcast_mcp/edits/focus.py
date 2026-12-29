@@ -164,6 +164,122 @@ def _episode_duration(
     return 0.0
 
 
+_LONG_DRIFT_EDGE_PAD_SEC = 60.0
+
+
+@dataclass(frozen=True)
+class _FocusCutConfig:
+    """Resolved focus proposal thresholds from episode/pipeline config."""
+
+    review_required: bool
+    crossfade_ms: int
+    max_candidates: int
+    min_segment_sec: float
+    repeat_window_sec: float
+    repeat_overlap: float
+    long_segment_sec: float
+    max_remove_pct: float
+
+    @classmethod
+    def from_dict(cls, cfg: dict[str, Any]) -> _FocusCutConfig:
+        return cls(
+            review_required=bool(cfg.get("review_required", True)),
+            crossfade_ms=int(cfg.get("crossfade_ms", 200)),
+            max_candidates=int(cfg.get("max_candidates", 20)),
+            min_segment_sec=float(cfg.get("min_segment_sec", 15)),
+            repeat_window_sec=float(cfg.get("repeat_window_sec", 300)),
+            repeat_overlap=float(cfg.get("repeat_word_overlap", 0.5)),
+            long_segment_sec=float(cfg.get("long_segment_sec", 90)),
+            max_remove_pct=float(cfg.get("max_remove_pct", 0.15)),
+        )
+
+
+@dataclass
+class _FocusProposalState:
+    """Mutable budget and skip accumulator shared across focus cut passes."""
+
+    project: EpisodeProject
+    defaults: dict[str, Any]
+    cfg: _FocusCutConfig
+    skip_counts: dict[str, int]
+    max_remove_sec: float
+    decisions: list[EditDecision]
+    proposed_sec: float = 0.0
+
+    def try_add(self, track_id: str, start: float, end: float, reason: str) -> None:
+        """Append a focus remove decision unless candidate/duration budgets or holds reject it."""
+        if len(self.decisions) >= self.cfg.max_candidates:
+            return
+        dur = end - start
+        if dur < self.cfg.min_segment_sec:
+            return
+        if self.max_remove_sec > 0 and self.proposed_sec + dur > self.max_remove_sec + 1e-9:
+            return
+        from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+
+        try:
+            decision = append_remove_decision(
+                self.project,
+                track_id,
+                start,
+                end,
+                reason=reason,
+                review_required=self.cfg.review_required,
+                crossfade_ms=self.cfg.crossfade_ms,
+                defaults=self.defaults,
+            )
+        except ScopeChangedAtApproval as held:
+            for hold in held.held:
+                self.skip_counts[hold.reason] = self.skip_counts.get(hold.reason, 0) + 1
+            return
+        self.decisions.append(decision)
+        self.proposed_sec += dur
+
+
+def _collect_repeat_cuts(state: _FocusProposalState, segments: list[FocusSegment]) -> None:
+    """Propose removing the shorter of two near-duplicate same-track segments."""
+    for i, later in enumerate(segments):
+        for earlier in segments[:i]:
+            if later.start - earlier.end > state.cfg.repeat_window_sec:
+                continue
+            if earlier.track_id != later.track_id:
+                continue
+            overlap = _word_jaccard(earlier.text, later.text)
+            if overlap < state.cfg.repeat_overlap:
+                continue
+            cut = earlier if len(earlier.text) <= len(later.text) else later
+            state.try_add(
+                cut.track_id,
+                cut.start,
+                cut.end,
+                f"focus:repeat overlap={overlap:.2f}",
+            )
+            break
+
+
+def _collect_long_drift_cuts(
+    state: _FocusProposalState,
+    segments: list[FocusSegment],
+    duration_sec: float,
+) -> None:
+    """Propose removing long interior segments that lack a question/hook."""
+    for seg in segments:
+        if seg.duration_sec < state.cfg.long_segment_sec:
+            continue
+        if seg.start < _LONG_DRIFT_EDGE_PAD_SEC or (
+            duration_sec > 0 and seg.end > duration_sec - _LONG_DRIFT_EDGE_PAD_SEC
+        ):
+            continue
+        if _has_hook(seg.text):
+            continue
+        state.try_add(
+            seg.track_id,
+            seg.start,
+            seg.end,
+            f"focus:long_drift {seg.duration_sec:.0f}s",
+        )
+
+
 def propose_focus_cuts(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -173,8 +289,8 @@ def propose_focus_cuts(
 ) -> list[EditDecision]:
     """Heuristic hints only - narrative focus still requires whole-transcript review."""
     skip_counts = skip_counts if skip_counts is not None else {}
-    cfg = defaults.get("focus", {})
-    if not cfg.get("enabled", False):
+    raw_cfg = defaults.get("focus", {})
+    if not raw_cfg.get("enabled", False):
         return []
 
     original = project
@@ -187,107 +303,37 @@ def propose_focus_cuts(
     combined = derive_combined_transcript(project, defaults=defaults)
     segments = macro_focus_segments(
         combined.utterances,
-        merge_gap_sec=float(cfg.get("segment_merge_gap_sec", 2.5)),
+        merge_gap_sec=float(raw_cfg.get("segment_merge_gap_sec", 2.5)),
     )
     if not segments:
         original.edit_decisions = project.edit_decisions
         return []
 
-    review_required = bool(cfg.get("review_required", True))
-    crossfade = int(cfg.get("crossfade_ms", 200))
-    max_candidates = int(cfg.get("max_candidates", 20))
-    min_segment_sec = float(cfg.get("min_segment_sec", 15))
-    repeat_window_sec = float(cfg.get("repeat_window_sec", 300))
-    repeat_overlap = float(cfg.get("repeat_word_overlap", 0.5))
-    long_segment_sec = float(cfg.get("long_segment_sec", 90))
-    max_remove_pct = float(cfg.get("max_remove_pct", 0.15))
-
+    cfg = _FocusCutConfig.from_dict(raw_cfg)
     duration_sec = _episode_duration(project, segments)
-    max_remove_sec = duration_sec * max_remove_pct if duration_sec > 0 else 0.0
-    proposed_sec = 0.0
-    decisions: list[EditDecision] = []
-
-    def maybe_add(
-        track_id: str,
-        start: float,
-        end: float,
-        reason: str,
-    ) -> None:
-        nonlocal proposed_sec
-        if len(decisions) >= max_candidates:
-            return
-        dur = end - start
-        if dur < min_segment_sec:
-            return
-        if max_remove_sec > 0 and proposed_sec + dur > max_remove_sec + 1e-9:
-            return
-        from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-
-        try:
-            decision = append_remove_decision(
-                project,
-                track_id,
-                start,
-                end,
-                reason=reason,
-                review_required=review_required,
-                crossfade_ms=crossfade,
-                defaults=defaults,
-            )
-        except ScopeChangedAtApproval as held:
-            for hold in held.held:
-                skip_counts[hold.reason] = skip_counts.get(hold.reason, 0) + 1
-            return
-        decisions.append(decision)
-        proposed_sec += dur
-
-    for i, later in enumerate(segments):
-        for earlier in segments[:i]:
-            if later.start - earlier.end > repeat_window_sec:
-                continue
-            if earlier.track_id != later.track_id:
-                continue
-            overlap = _word_jaccard(earlier.text, later.text)
-            if overlap < repeat_overlap:
-                continue
-            cut = earlier if len(earlier.text) <= len(later.text) else later
-            keep = later if cut is earlier else earlier
-            if cut is keep:
-                continue
-            maybe_add(
-                cut.track_id,
-                cut.start,
-                cut.end,
-                f"focus:repeat overlap={overlap:.2f}",
-            )
-            break
-
-    edge_pad = 60.0
-    for seg in segments:
-        if seg.duration_sec < long_segment_sec:
-            continue
-        if seg.start < edge_pad or (duration_sec > 0 and seg.end > duration_sec - edge_pad):
-            continue
-        if _has_hook(seg.text):
-            continue
-        maybe_add(
-            seg.track_id,
-            seg.start,
-            seg.end,
-            f"focus:long_drift {seg.duration_sec:.0f}s",
-        )
+    state = _FocusProposalState(
+        project=project,
+        defaults=defaults,
+        cfg=cfg,
+        skip_counts=skip_counts,
+        max_remove_sec=duration_sec * cfg.max_remove_pct if duration_sec > 0 else 0.0,
+        decisions=[],
+    )
+    _collect_repeat_cuts(state, segments)
+    _collect_long_drift_cuts(state, segments, duration_sec)
 
     for track_id in {s.track_id for s in segments}:
         coalesce_edits(
             project,
             track_id=track_id,
             skip_counts=skip_counts,
-            merge_ids={d.id for d in decisions},
+            merge_ids={d.id for d in state.decisions},
             defaults=defaults,
         )
 
     original.edit_decisions = project.edit_decisions
-    return [e for e in project.edit_decisions if e.id in {d.id for d in decisions}]
+    decision_ids = {d.id for d in state.decisions}
+    return [e for e in project.edit_decisions if e.id in decision_ids]
 
 
 def apply_focus_decisions(project: EpisodeProject, *, defaults: EffectiveConfig) -> int:

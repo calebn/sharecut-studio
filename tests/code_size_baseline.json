@@ -75,7 +75,6 @@
     "edits/cut_safety.py::complete_effect_acoustics": 248,
     "edits/cut_safety.py::complete_effect_placement": 144,
     "edits/cut_source_remove.py::_write_source_remove": 133,
-    "edits/focus.py::propose_focus_cuts": 124,
     "edits/join_continuity.py::score_splice_samples": 130,
     "edits/silence_islands.py::suggest_handoff_cut": 122,
     "edits/speech_energy_guard.py::_peer_speaks_near_span": 182,

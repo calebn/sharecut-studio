@@ -260,6 +260,158 @@ def test_apply_focus_skips_review_required():
     assert len(project.edit_decisions) == 1
 
 
+def test_propose_focus_characterizes_guards_and_replace_existing():
+    from podcast_mcp.models import MediaAsset, Track, TrackRole
+
+    project = EpisodeProject.create("focus", "/tmp/ws")
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=800.0),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=800.0),
+        ),
+    ]
+    repeat_a = "alpha beta gamma delta epsilon zeta"
+    repeat_c = "theta iota kappa lambda mu nu"
+    repeat_d = "theta iota kappa lambda mu nu extra words here"
+    filler = " ".join(["ramble"] * 20)
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            # Short segment (< min_segment_sec=15) repeated inside window -> filtered by min_segment_sec
+            CombinedUtterance(track_id="host", speaker="Host", start=10.0, end=15.0, text=repeat_a),
+            CombinedUtterance(track_id="host", speaker="Host", start=20.0, end=25.0, text=repeat_a),
+            # Different track + low overlap -> skipped; second host match picks shorter later seg
+            CombinedUtterance(
+                track_id="guest", speaker="Guest", start=30.0, end=50.0, text=repeat_d
+            ),
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=55.0, end=68.0, text="unrelated speech"
+            ),
+            CombinedUtterance(track_id="host", speaker="Host", start=70.0, end=95.0, text=repeat_d),
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=100.0, end=120.0, text=repeat_c
+            ),
+            # Outside repeat_window_sec=120 -> no repeat cut with earlier host segment
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=400.0, end=420.0, text=repeat_c
+            ),
+            # Long drift near start edge (< 60s), long drift with hook, and interior drift over budget
+            CombinedUtterance(
+                track_id="cohost", speaker="Cohost", start=5.0, end=105.0, text=filler
+            ),
+            CombinedUtterance(
+                track_id="guest", speaker="Guest", start=150.0, end=260.0, text="Why do this?"
+            ),
+            CombinedUtterance(track_id="host", speaker="Host", start=200.0, end=300.0, text=filler),
+            CombinedUtterance(
+                track_id="guest", speaker="Guest", start=720.0, end=820.0, text=filler
+            ),
+        ]
+    )
+    prior_focus = EditDecision(
+        id="old-focus",
+        track_id="host",
+        type=EditDecisionType.REMOVE,
+        start=1.0,
+        end=2.0,
+        reason="focus:repeat",
+        review_required=True,
+    )
+    project.edit_decisions = [prior_focus]
+    defaults = {
+        "focus": {
+            "enabled": True,
+            "min_segment_sec": 15,
+            "repeat_window_sec": 120,
+            "repeat_word_overlap": 0.5,
+            "long_segment_sec": 90,
+            "max_remove_pct": 0.10,  # 80s budget over 800s -> admits 20s repeat, rejects 100s drift
+            "max_candidates": 5,
+        }
+    }
+
+    kept = propose_focus_cuts(project, defaults, replace_existing=False)
+    assert any(e.id == "old-focus" for e in project.edit_decisions)
+    assert [(e.start, e.end) for e in kept] == [(100.0, 120.0)]
+
+    replaced = propose_focus_cuts(project, defaults, replace_existing=True)
+    assert all(e.id != "old-focus" for e in project.edit_decisions)
+    assert [(e.start, e.end) for e in replaced] == [(100.0, 120.0)]
+
+
+def test_propose_focus_skips_held_append_and_caps_max_candidates(monkeypatch):
+    from podcast_mcp.edits.cut_placement import CutScopeHold
+    from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+
+    project = EpisodeProject.create("focus", "/tmp/ws")
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=200.0),
+        )
+    ]
+    repeat_one = "alpha beta gamma delta epsilon zeta"
+    repeat_two = "theta iota kappa lambda mu nu"
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=10.0, end=30.0, text=repeat_one
+            ),
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=40.0, end=60.0, text=repeat_one
+            ),
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=80.0, end=100.0, text=repeat_two
+            ),
+            CombinedUtterance(
+                track_id="host", speaker="Host", start=110.0, end=130.0, text=repeat_two
+            ),
+        ]
+    )
+    defaults = {
+        "focus": {
+            "enabled": True,
+            "min_segment_sec": 15,
+            "repeat_window_sec": 120,
+            "max_candidates": 1,
+            "max_remove_pct": 1.0,
+        }
+    }
+    calls = 0
+    real_append = __import__(
+        "podcast_mcp.edits.focus", fromlist=["append_remove_decision"]
+    ).append_remove_decision
+
+    def flaky_append(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ScopeChangedAtApproval(
+                [CutScopeHold(edit_id="e1", peers=(), reason="source_geometry")],
+                {},
+            )
+        return real_append(*args, **kwargs)
+
+    monkeypatch.setattr("podcast_mcp.edits.focus.append_remove_decision", flaky_append)
+    skips: dict[str, int] = {}
+    extra = CombinedUtterance(
+        track_id="host", speaker="Host", start=140.0, end=160.0, text=repeat_two
+    )
+    project.combined_transcript.utterances.append(extra)
+    decisions = propose_focus_cuts(project, defaults, skip_counts=skips)
+    assert skips == {"source_geometry": 1}
+    assert len(decisions) == 1
+
+
 def test_write_focus_outline_atomic_preserves_original_on_failure(tmp_path, monkeypatch):
     import pytest
 
