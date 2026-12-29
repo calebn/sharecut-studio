@@ -12,14 +12,20 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.transcript import (
     CaptionLimits,
+    captions_match,
     combined_transcript_markdown,
     format_clock,
     render_reading_text,
+    utterances_to_srt,
 )
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
+    Clip,
     CombinedTranscript,
     EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
     Transcript,
     TranscriptWord,
     load_project,
@@ -306,6 +312,38 @@ def test_word_retimed_out_of_order_stays_current_after_export(ws):
     ws = ProjectWorkspace.open(ws.path)
     assert _export_with(ws, CaptionLimits(max_duration_sec=1.5)) == [True, True]
     assert _export_with(ws, CaptionLimits()) == [True, True]
+
+
+def test_captions_of_a_show_that_ends_in_a_word_stay_current(ws):
+    # The word ends at 28.382 and the show, by the sum of its clips, at 28.381999999999998.
+    proj = ws.project
+    media = MediaAsset(path="raw/host.wav", duration_sec=60.0)
+    proj.tracks = [Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media)]
+    words = [TranscriptWord(text=f"w{i}", start=i * 0.5, end=i * 0.5 + 0.45) for i in range(110)]
+    proj.transcripts = [Transcript(track_id="host", words=words)]
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0, source_end=9.521, timeline_start=0),
+        Clip(
+            id="b",
+            track_id="host",
+            source_start=11.455,
+            source_end=30.316,
+            timeline_start=9.521,
+        ),
+    ]
+
+    assert captions_match(utterances_to_srt(proj), proj)
+
+
+def test_a_read_only_folder_is_named_as_the_cause(ws, monkeypatch):
+    def refuse(self, *_args, **_kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", "render.lock")
+
+    monkeypatch.setattr(TranscriptService, "export", refuse)
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    answer = client.post("/api/transcript/export", json={"path": str(ws.path), "formats": ["md"]})
+    assert answer.status_code == 500
+    assert "read-only" in answer.json()["detail"]
 
 
 def test_blank_and_multiline_words_give_valid_captions_that_stay_current(ws):

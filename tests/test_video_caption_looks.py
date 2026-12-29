@@ -14,7 +14,7 @@ from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
 from tests.text_ffmpeg import needs_text_ffmpeg
 
 from podcast_mcp.engines.video_caption_looks import with_caption_colors, with_caption_look
-from podcast_mcp.engines.video_caption_text import text_width
+from podcast_mcp.engines.video_caption_text import marked_line, text_width
 from podcast_mcp.engines.video_captions import (
     CaptionCue,
     CaptionLine,
@@ -131,6 +131,13 @@ def test_the_app_shows_other_settings_before_they_are_saved(
     assert load_project(ws.path).timeline.program.captions.enabled is False
 
 
+def test_the_caption_file_ends_with_the_show(tmp_path: Path) -> None:
+    ws = _setup_video_ws(tmp_path / "ep")
+    file = render_project_captions(ws, fmt="srt").text
+    ends = [line.split(" --> ")[1] for line in file.splitlines() if " --> " in line]
+    assert ends and max(ends) <= "00:00:01,000"
+
+
 def test_an_export_burns_the_saved_look_in(tmp_path: Path) -> None:
     ws = _setup_video_ws(tmp_path / "ep")
     ws.project.timeline.program.captions = CaptionSettings(enabled=True, style_id="bold")
@@ -158,6 +165,21 @@ def test_marking_a_word_moves_none_that_reads_from_the_right(said: str) -> None:
     marked_at = np.flatnonzero(yellow.any(axis=0))
     assert marked_at.max() > letters.max() - 10, "the first word is the rightmost one"
     assert marked_at.min() > letters.mean()
+
+
+@pytest.mark.parametrize(
+    ("line", "from_the_right"),
+    [
+        ("\u05d0\u05e0\u05d9 \u05d0\u05d5\u05d4\u05d1 Python.", True),
+        ("Python \u05d4\u05d9\u05d0 \u05e9\u05e4\u05d4.", True),
+        ("London \u0623\u062d\u0628", True),
+        ("We say \u05e9\u05dc\u05d5\u05dd here.", False),
+    ],
+)
+@pytest.mark.parametrize("said", [None, 1])
+def test_a_line_in_two_scripts_reads_the_way_most_of_its_words_do(line, from_the_right, said):
+    expected = f"\u202b{line}\u202c" if from_the_right else line
+    assert marked_line(line.split(), said, "<", ">") == expected
 
 
 @needs_text_ffmpeg

@@ -29,6 +29,8 @@ _BREAK_RE = re.compile(
     f" |(?<=[{HAN_AND_KANA}])(?<![{_NOT_LAST}])(?=[{HAN_AND_KANA}])(?![{_NOT_FIRST}])"
 )
 _RLM = "\u200f"
+# What stands between the two is read from the right, whatever it starts with.
+_RLE, _PDF = "\u202b", "\u202c"
 
 _ARROW_RUN_RE = re.compile(r"-{2,}>")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -115,11 +117,12 @@ def marked_line(texts: Sequence[str], said: int | None, on: str, off: str) -> st
     stretches out from the left. So they are given to it from the left here.
     """
     line = spaced(texts)
-    letters = {unicodedata.bidirectional(char) for char in line}
-    leftward = not letters.isdisjoint({"R", "AL"})
-    # Which stretch comes first in a line that reads both ways is not worth finding out.
-    if leftward and "L" in letters:
-        return line
+    ways = [way for text in texts if (way := _reads(text))]
+    leftward = "R" in ways
+    # A line that reads both ways goes the way most of its words do, and has no word marked:
+    # between tags, libass would lay out each stretch on its own.
+    if leftward and "L" in map(unicodedata.bidirectional, line):
+        return f"{_RLE}{line}{_PDF}" if 2 * ways.count("R") >= len(ways) else line
     if said is None:
         return _leftward(line) if leftward else line
     before, after = spaced(texts[:said]), spaced(texts[said + 1 :])
@@ -128,6 +131,12 @@ def marked_line(texts: Sequence[str], said: int | None, on: str, off: str) -> st
         return " ".join(filter(None, stretches))
     spaces = [*spaces_before(texts), ""]
     return f"{before}{spaces[said]}{on}{texts[said]}{off}{spaces[said + 1]}{after}"
+
+
+def _reads(word: str) -> str | None:
+    """``R`` or ``L`` for the way *word* reads by its first letter, None for one without letters."""
+    ways = map(unicodedata.bidirectional, word)
+    return next(("L" if way == "L" else "R" for way in ways if way in {"L", "R", "AL"}), None)
 
 
 def _leftward(text: str) -> str:
