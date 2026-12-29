@@ -1,6 +1,6 @@
 import { clipFadeBaseline, setClipsFade, setClipsGain } from "../../api";
 import { CLIP_HANDLE_STEPS } from "../../edit/clipHandleSteps";
-import { cancelClipPlacement } from "../../edit/clipPlacement";
+import { cancelClipPlacement, sayClipsChanged } from "../../edit/clipPlacement";
 import { clampClipFades, maxFadeMs } from "../../edit/fadeLimits";
 import {
   blendsIn,
@@ -31,6 +31,16 @@ type Edge = FadeEdge;
 
 const fadeOf = (clip: ClipRow, edge: Edge) =>
   edge === "in" ? clip.fade_in_ms : clip.fade_out_ms;
+
+/** The values that a change is counted from: it means something else once one of them moves. */
+const basisOf = (
+  clips: readonly ClipRow[],
+  valueOf: (clip: ClipRow) => number,
+) =>
+  clips
+    .map((clip) => `${clip.id} ${valueOf(clip)}`)
+    .sort()
+    .join();
 
 export function multiClipSections({
   project,
@@ -117,6 +127,8 @@ export function multiClipSections({
         max={ceiling}
         readOnly={locked || reach.length === 0}
         describedBy={reach.length > 0 ? waitDescription : undefined}
+        basis={basisOf(reach, (clip) => fadeOf(clip, edge))}
+        onBasisMoved={sayClipsChanged}
         onCommit={apply}
       />
     );
@@ -222,6 +234,8 @@ export function multiClipSections({
       defaultValue={0}
       readOnly={locked}
       describedBy={waitDescription}
+      basis={basisOf(clips, clipGainDb)}
+      onBasisMoved={sayClipsChanged}
       onCommit={applyGain}
       onReset={resetGain}
     />

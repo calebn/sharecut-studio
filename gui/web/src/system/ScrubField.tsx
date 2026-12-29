@@ -69,10 +69,10 @@ export type ScrubFieldProps = ScrubRange & {
   /** Fires once per gesture, so one drag, key press or typed value is one undo step. */
   onCommit: (value: number) => void;
   /**
-   * What the value counts from, such as the start of its clip. When an edit from elsewhere moves
+   * What the value counts from, such as the start of its clip or the levels of several. When an edit from elsewhere moves
    * it under a drag or an open field, `onBasisMoved` is called and nothing is committed.
    */
-  basis?: number;
+  basis?: number | string;
   onBasisMoved?: () => void;
   /**
    * What the value belongs to, such as the clip's id. When the field shows another one or goes
@@ -104,7 +104,7 @@ type Drag = {
   raw: number;
   current: number;
   active: boolean;
-  basis: number | undefined;
+  basis: number | string | undefined;
   stop?: AbortController;
 };
 
@@ -201,8 +201,12 @@ export function ScrubField({
   };
 
   /** Whether what the value counts from moved since *from*, so that its number means another place. */
-  const basisMoved = (from: number | undefined) =>
-    from !== undefined && basis !== undefined && Math.abs(basis - from) > 1e-6;
+  const basisMoved = (from: number | string | undefined) =>
+    from !== undefined &&
+    basis !== undefined &&
+    (typeof basis === "number" && typeof from === "number"
+      ? Math.abs(basis - from) > 1e-6
+      : basis !== from);
 
   const clearLevelReset = () => {
     levelReset.current = null;

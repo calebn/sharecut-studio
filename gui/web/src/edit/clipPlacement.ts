@@ -73,6 +73,11 @@ export function sayClipMoved(): void {
     .getState()
     .announceStatus(toastCopy("edit.clipMovedMeanwhile"), { tone: "error" });
 }
+export function sayClipsChanged(): void {
+  useDawStore
+    .getState()
+    .announceStatus(toastCopy("edit.clipsChangedMeanwhile"), { tone: "error" });
+}
 function selectionKey(s: DawState): string {
   return JSON.stringify([
     s.selection?.kind,
