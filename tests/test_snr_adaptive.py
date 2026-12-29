@@ -260,7 +260,6 @@ def test_24db_snr_bedroom_fills_with_matching_room_tone_and_not_dead_air(tmp_pat
     assert fill.holes == len(HOLES)
     assert fill.level_db == pytest.approx(-44.0, abs=2.0)
 
-    # measure_track_fill also yields -44 +- 2 dBFS comfort noise.
     loop = gate_fill.measure_track_fill(project, project.track_by_id("guest"))
     assert isinstance(loop, gate_fill.FillLoop)
     assert loop.level_db == pytest.approx(-44.0, abs=2.0)

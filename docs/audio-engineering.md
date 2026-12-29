@@ -1,7 +1,7 @@
 # Audio engineering diagnostics
 
-Objective, evidence-based tools for judging recording and mix quality: the "eyes and ears"
-an agent uses before it recommends cleanup or mastering. All of this runs on FFmpeg filters
+Objective, evidence-based tools for judging recording and mix quality. An agent uses them
+before it recommends cleanup or mastering. All of this runs on FFmpeg filters
 and `numpy`, with no extra installs. This page covers what the readings mean, why the
 thresholds are what they are and what was measured; the code is in
 [`engines/`](../src/podcast_mcp/engines/) and [`edits/`](../src/podcast_mcp/edits/).
@@ -817,7 +817,7 @@ recording; gaps, overlaps, recording switches and source-clock jumps need a fres
 pending edit and hypothesis markers, with `events[]` giving each one's `t` and `x`; if the
 plot cannot be annotated, `annotate_error` says why.
 
-Three checks make the context an agent's ears at edit boundaries:
+Three checks let an agent judge edit boundaries without hearing them:
 
 - **`speech_crosses_cut`**: voiced audio that continues across a clip edge at a join into
   the removed material, on any dialogue track. It reads the raw source around the edge, not
