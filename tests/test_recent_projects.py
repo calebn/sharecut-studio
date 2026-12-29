@@ -944,13 +944,17 @@ def test_duplicate_is_its_own_episode_to_podcast_apps(local, tmp_path):
     project = _make(tmp_path, "Interview")
     data = json.loads(project.read_text(encoding="utf-8"))
     feed = {"guid": "urn:uuid:1", "first_exported_at": "2026-10-23T09:00:00Z", "show_id": "show"}
-    data["feed"] = {**feed, "pins": {"item.season": {"value": "2"}}}
+    own = {
+        "item.enclosure.url": {"value": "https://cdn.example.com/1.mp3"},
+        "item.pubDate": {"value": "2026-10-23T09:00:00Z"},
+    }
+    data["feed"] = {**feed, "pins": {"item.season": {"value": "2"}, **own}}
     project.write_text(json.dumps(data), encoding="utf-8")
     res = local.post("/api/projects/recent/duplicate", json={"path": str(project)})
     copied = load_project(Path(res.json()["project_path"])).feed
     assert (copied.guid, copied.first_exported_at) == (None, None)
     assert copied.show_id == "show"
-    assert copied.pins["item.season"].value == "2"
+    assert {key: pin.value for key, pin in copied.pins.items()} == {"item.season": "2"}
     assert load_project(project).feed.guid == "urn:uuid:1"
 
 
