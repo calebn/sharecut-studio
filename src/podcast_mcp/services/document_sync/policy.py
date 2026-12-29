@@ -20,7 +20,7 @@ from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import Guest, HostAgent, HostPerson, Intent, SubmitActor, author_of
 from podcast_mcp.models.agent_policy import ActorClass, AgentReview, Verdict
-from podcast_mcp.services.collaboration.assistant_link import assistant_link_refusal
+from podcast_mcp.services.collaboration import assistant_link_refusal
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.capabilities import (

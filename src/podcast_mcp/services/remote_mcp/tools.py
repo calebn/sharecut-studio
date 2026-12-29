@@ -15,6 +15,7 @@ from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC
 from podcast_mcp.services.collaboration import (
     CAP_PLAY,
     CAP_VIEW,
+    REFUSING_RULES,
     GuestEditImpactRequest,
     GuestExportRequest,
     GuestJobRequest,
@@ -43,6 +44,8 @@ from podcast_mcp.services.collaboration import (
     lookup_guest_job,
     open_share_workspace,
     refuse_frozen_command,
+    refuse_on_assistant_link,
+    rule_for_tool,
     share_add_comment,
     share_add_reply,
     share_audition_context_info,
@@ -52,11 +55,6 @@ from podcast_mcp.services.collaboration import (
     share_set_action_done,
     share_upload_media,
     snapshot_for_share,
-)
-from podcast_mcp.services.collaboration.assistant_link import (
-    REFUSING_RULES,
-    refuse_on_assistant_link,
-    rule_for_tool,
 )
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,

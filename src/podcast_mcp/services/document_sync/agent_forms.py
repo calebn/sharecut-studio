@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.edits.audio_check_override import OVERRIDE_FLAG
-from podcast_mcp.services.collaboration.assistant_link import assistant_link_refusal
+from podcast_mcp.services.collaboration import assistant_link_refusal
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.reviewable import REVIEW_WAIVED, REVIEWABLE_BY_DEFAULT
 from podcast_mcp.util.coded_error import CodedPermissionError

@@ -12,9 +12,9 @@ from starlette.responses import JSONResponse, Response
 
 from podcast_mcp.gui.routes.deps import guard_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_http_error
-from podcast_mcp.services.collaboration import lookup_share
-from podcast_mcp.services.collaboration.assistant_link import (
+from podcast_mcp.services.collaboration import (
     REFUSING_RULES,
+    lookup_share,
     refuse_on_assistant_link,
     rule_for_request,
 )
