@@ -182,15 +182,22 @@ def apply_and_archive_balance(
     staged: Sequence[tuple[Track, float, float, bool, str]],
     *,
     target_lufs: float,
+    silent: Sequence[Track] = (),
 ) -> AppliedEditRecord | None:
-    """Apply staged balance changes and append a ``RestoreTrackLevels`` record when any track moved."""
+    """Apply staged balance changes and append a ``RestoreTrackLevels`` record when any track moved.
+
+    The ``silent`` tracks go back to 0 dB.
+    """
     entries: list[TrackLevelBefore] = []
-    for track, gain, lufs, gated, digest in staged:
+    levels: list[tuple[Track, float, BalanceBasis | None]] = [
+        (track, gain, BalanceBasis(digest=digest, measured_lufs=lufs, speech_gated=gated))
+        for track, gain, lufs, gated, digest in staged
+    ]
+    for track, gain, new_basis in [*levels, *((track, 0.0, None) for track in silent)]:
         prev_gain = track.gain_db
         prev_basis = (
             track.balance_basis.model_copy(deep=True) if track.balance_basis is not None else None
         )
-        new_basis = BalanceBasis(digest=digest, measured_lufs=lufs, speech_gated=gated)
         track.gain_db = gain
         track.balance_basis = new_basis
         if math.isclose(prev_gain, gain, abs_tol=1e-9) and prev_basis == new_basis:
@@ -201,7 +208,7 @@ def apply_and_archive_balance(
                 prev_gain_db=prev_gain,
                 applied_gain_db=gain,
                 prev_balance_basis=prev_basis,
-                applied_balance_basis=new_basis.model_copy(deep=True),
+                applied_balance_basis=new_basis and new_basis.model_copy(deep=True),
             )
         )
     if not entries:
