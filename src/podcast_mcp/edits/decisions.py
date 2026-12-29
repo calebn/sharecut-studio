@@ -280,7 +280,7 @@ def edit_impact_report(project: EpisodeProject) -> dict[str, Any]:
                     ", ".join(impact.spans_by_track),
                     min(start for start, _ in spans),
                     max(end for _, end in spans),
-                    impact.net_sec if impact.kind is ImpactKind.CUT else impact.span_sec,
+                    impact.shown_sec,
                     record.reason,
                     applied=True,
                     review_required=False,

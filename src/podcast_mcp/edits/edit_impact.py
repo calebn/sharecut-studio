@@ -24,6 +24,14 @@ class RecordImpact:
     kind: ImpactKind
     spans_by_track: Spans
     pad_sec: float = 0.0
+    leaves_gap: bool = False
+
+    @property
+    def shown_sec(self) -> float:
+        """What a report says of this edit: what it saved, or its length when it saved no time."""
+        if self.kind is ImpactKind.MUTE or self.leaves_gap:
+            return self.span_sec
+        return self.net_sec
 
     @property
     def span_sec(self) -> float:
@@ -35,13 +43,16 @@ class RecordImpact:
 
     @property
     def net_sec(self) -> float:
-        """Time the timeline actually shortened: the span minus the pad left behind, never negative."""
-        if self.kind is not ImpactKind.CUT:
+        """Time the timeline actually shortened: the span minus the pad left behind, never negative.
+
+        A cut that leaves a gap moves nothing, so it saves no time.
+        """
+        if self.kind is not ImpactKind.CUT or self.leaves_gap:
             return 0.0
         return max(0.0, self.span_sec - self.pad_sec)
 
     def net_track_sec(self, track_id: str) -> float:
-        return max(0.0, self.track_sec(track_id) - self.pad_sec)
+        return 0.0 if self.leaves_gap else max(0.0, self.track_sec(track_id) - self.pad_sec)
 
 
 def _spans_sec(spans: list[tuple[float, float]]) -> float:
@@ -95,11 +106,24 @@ def _record_spans(record: AppliedEditRecord) -> Spans:
     return {}
 
 
+def _leaves_gap(record: AppliedEditRecord) -> bool:
+    return (
+        record.operation in {"punch_delete", "delete_clips"}
+        or record.params.get("scope") == "track"
+        or "exact_range" in record.params
+    )
+
+
 def _kept_pad_sec(record: AppliedEditRecord) -> float:
-    params = record.params
-    if params.get("scope") == "track" or "exact_range" in params:
+    """What came in place of the cut: a pause, or the re-recorded line somebody accepted."""
+    if _leaves_gap(record):
         return 0.0
-    return max(0.0, float(params.get("replace_gap_sec") or 0.0))
+    line = record.params.get("replace") or {}
+    return max(
+        0.0,
+        float(record.params.get("replace_gap_sec") or 0.0),
+        float(line.get("inserted_s") or 0.0),
+    )
 
 
 def record_impact(record: AppliedEditRecord) -> RecordImpact | None:
@@ -112,6 +136,7 @@ def record_impact(record: AppliedEditRecord) -> RecordImpact | None:
         kind=kind,
         spans_by_track=_record_spans(record),
         pad_sec=_kept_pad_sec(record) if kind is ImpactKind.CUT else 0.0,
+        leaves_gap=kind is ImpactKind.CUT and _leaves_gap(record),
     )
 
 
