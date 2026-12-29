@@ -28727,6 +28727,11 @@
             "default": false,
             "title": "Transcribed",
             "type": "boolean"
+          },
+          "transcript_stale": {
+            "default": false,
+            "title": "Transcript Stale",
+            "type": "boolean"
           }
         },
         "required": [

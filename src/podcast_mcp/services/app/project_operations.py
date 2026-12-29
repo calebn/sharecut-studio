@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
@@ -18,6 +19,7 @@ from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.io import ensure_utf8_path, require_episode_project_file
 from podcast_mcp.project.merge import ProjectMergeConflict
+from podcast_mcp.project.object_sweep import other_project_files
 from podcast_mcp.services.app.move_project import (
     MovePartial,
     MoveRefused,
@@ -412,6 +414,24 @@ def load_history_diff(
         return HistoryService(ws).diff(from_index=from_index, to_index=to_index)
     except ValueError as exc:
         raise ProjectOperationError(400, str(exc), code="invalid_request", cause=exc) from exc
+
+
+def other_saved_versions(project_path: Path) -> list[dict[str, str]]:
+    """The other project files in the episode's folder, newest first, with when each was saved.
+
+    Sync apps make one when two computers saved at once. Studio never opens it by itself.
+    """
+    rows = []
+    for path in other_project_files(project_path):
+        name = os.fsencode(path.name).decode("utf-8", "replace")
+        if name.startswith("."):
+            name = name[1:].removesuffix(".icloud")
+        try:
+            saved = datetime.fromtimestamp(path.lstat().st_mtime, UTC)
+        except OSError:
+            continue  # taken away since the folder was read
+        rows.append({"name": name, "saved_at": saved.isoformat(timespec="seconds")})
+    return sorted(rows, key=lambda row: row["saved_at"], reverse=True)
 
 
 def load_history_preview(

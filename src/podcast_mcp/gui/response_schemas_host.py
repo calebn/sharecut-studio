@@ -412,6 +412,13 @@ class ProjectRevealResponse(BaseModel):
     revealed: bool
 
 
+class OtherVersionResponse(BaseModel):
+    """One row of ``GET /api/project/other-versions``."""
+
+    name: str
+    saved_at: str
+
+
 class ProjectMoveResponse(BaseModel):
     """Wire payload for ``POST /api/project/move``."""
 

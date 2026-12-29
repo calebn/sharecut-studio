@@ -340,6 +340,24 @@ export async function revealProject(path: string): Promise<void> {
   );
 }
 
+/** Another project file in the episode's folder, such as a synced folder's conflicted copy. */
+export interface OtherVersion {
+  name: string;
+  saved_at: string;
+}
+
+export async function loadOtherVersions(
+  path: string,
+  signal?: AbortSignal,
+): Promise<OtherVersion[]> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/project/other-versions?path=${encodeURIComponent(path)}` },
+    { signal },
+  );
+  return (await res.json()) as OtherVersion[];
+}
+
 /** Copies the episode into a new "<name> copy" folder; the copy joins the recent list. */
 export async function duplicateRecentProject(
   path: string,

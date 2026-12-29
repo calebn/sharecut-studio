@@ -217,3 +217,19 @@ def test_doctor_names_a_recording_that_is_gone(tmp_path: Path) -> None:
     echo_doctor_report(report, said.append, said.append)
     assert said[-1].strip() == "raw/guest.wav"
     assert "guest.wav" not in json.dumps(report.to_json())
+
+
+def test_doctor_names_another_saved_version_in_the_folder(tmp_path: Path) -> None:
+    project = build(tmp_path)
+
+    def found() -> list[DoctorCheck]:
+        checks = run_doctor_checks(project).checks
+        return [check for check in checks if check.message.startswith("project file")]
+
+    assert found() == []
+    other = tmp_path / "episode (Ana's conflicted copy).sharecut"
+    other.write_text("{}", encoding="utf-8")
+    [check] = found()
+    assert (check.status, check.names) == ("warn", (other.name,))
+    assert "another saved version in the episode's folder" in check.message
+    assert other.name not in json.dumps(DoctorReport([check]).to_json())
