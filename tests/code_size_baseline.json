@@ -79,7 +79,6 @@
     "edits/tighten/propose.py::propose_tighten_edits": 154,
     "edits/tighten/repeats.py::_collect_repetition_candidates": 186,
     "edits/transcript_cuts.py::add_remove_decision": 176,
-    "edits/transcript_precorrect.py::run_cross_track_sync": 127,
     "edits/verdict_cache.py::_payload": 134,
     "engines/audio.py::rendered_sources": 128,
     "engines/overlap_report.py::overlap_duplicate_report": 122,
