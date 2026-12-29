@@ -9,13 +9,15 @@ that Restore puts it back as it does on any other track.
 from __future__ import annotations
 
 from collections.abc import Collection
+from typing import TypedDict
 
-from podcast_mcp.edits.envelope_ripple import cut_levels, move_levels, open_levels
+from podcast_mcp.edits.envelope_ripple import capture_levels, cut_levels, move_levels, open_levels
 from podcast_mcp.edits.overlay_sound_clips import EPS, cut_away, with_sound
 from podcast_mcp.edits.overlay_sound_track import is_sound_track
 from podcast_mcp.edits.timeline_moves import CutOut, Moved, Opened, TimelineMove
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import EpisodeProject, ReinsertClips
+from podcast_mcp.models.editorial import SeamLevels
 
 
 def sound_lanes(project: EpisodeProject) -> list[str]:
@@ -29,10 +31,22 @@ def sound_lanes(project: EpisodeProject) -> list[str]:
     return [lane for lane in lanes if not clips_for_track(project, lane)]
 
 
-def still_curves(project: EpisodeProject, track_ids: Collection[str]) -> list[str]:
-    """The tracks for b-roll sound whose curve stays where it is under a cut of *track_ids*."""
+class CurvesHeld(TypedDict):
+    """What a cut keeps of the volume curves for Restore (:class:`ReinsertClips`)."""
+
+    levels: list[SeamLevels]
+    still_curves: list[str]
+
+
+def curves_held(
+    project: EpisodeProject, start: float, end: float, track_ids: Collection[str]
+) -> CurvesHeld:
+    """What a cut of ``[start, end)`` on *track_ids* takes from the curves, and which it leaves."""
     moved = {*sound_lanes(project), *track_ids}
-    return [t.id for t in project.tracks if is_sound_track(t) and t.id not in moved]
+    return {
+        "levels": capture_levels(project, start, end, moved),
+        "still_curves": [t.id for t in project.tracks if is_sound_track(t) and t.id not in moved],
+    }
 
 
 def curves_to_open(project: EpisodeProject, inverse: ReinsertClips) -> set[str]:
@@ -72,4 +86,4 @@ def sound_levels_follow(project: EpisodeProject, move: TimelineMove) -> None:
             cut_levels(project, [(move.end + grown, move.end)], lanes)
 
 
-__all__ = ["curves_to_open", "sound_lanes", "sound_levels_follow", "still_curves"]
+__all__ = ["curves_held", "curves_to_open", "sound_levels_follow"]

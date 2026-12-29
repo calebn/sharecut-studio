@@ -17,9 +17,9 @@ from podcast_mcp.edits.comment_remap import (
     remap_review_anchors_for_cuts,
     shift_review_anchors_for_insert,
 )
-from podcast_mcp.edits.envelope_ripple import capture_levels, curve_tracks, cut_levels, open_levels
+from podcast_mcp.edits.envelope_ripple import curve_tracks, cut_levels, open_levels
 from podcast_mcp.edits.move_places import Chain
-from podcast_mcp.edits.overlay_sound_levels import sound_lanes
+from podcast_mcp.edits.overlay_sound_levels import curves_held
 from podcast_mcp.edits.padded_cut import settle_padded_cut
 from podcast_mcp.edits.reinsert import AnchorsHeld, PadEdges, capture_anchors, pad_record
 from podcast_mcp.edits.ripple import RippledSpan
@@ -126,13 +126,13 @@ class _Side:
         project = self.project
         for start, end in sorted(move.spans, reverse=True):
             held = AnchorsHeld.of(project)
-            levels = capture_levels(project, start, end, {*tracks, *sound_lanes(project)})
+            curves = curves_held(project, start, end, tracks)
             cut_levels(project, [(start, end)], tracks)
             remap_review_anchors_for_cuts(
                 project, [(start, end)], collapse=move.collapse, sync=False, track_ids=tracks
             )
             anchors = capture_anchors(project, held, start, end, collapse=move.collapse)
-            inverse = ReinsertClips(duration_sec=end - start, anchors=anchors, levels=levels)
+            inverse = ReinsertClips(duration_sec=end - start, anchors=anchors, **curves)
             self.cuts.append(RippledSpan(start, end, {}, inverse, tuple(held.chapters)))
             self.after.append(len(self.made))
             self.made.append(CutOut(((start, end),)))

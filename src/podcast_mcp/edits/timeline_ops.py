@@ -12,9 +12,8 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.cut_speech import cut_speech_params
 from podcast_mcp.edits.edit_log import archive_timeline_op, seam_source_by_track
-from podcast_mcp.edits.envelope_ripple import capture_levels
 from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
-from podcast_mcp.edits.overlay_sound_levels import sound_lanes, still_curves
+from podcast_mcp.edits.overlay_sound_levels import curves_held
 from podcast_mcp.edits.paste_values import PasteRejectedError
 from podcast_mcp.edits.pause_excess import played_pauses
 from podcast_mcp.edits.reinsert import AnchorsHeld, capture_anchors, capture_seams
@@ -256,8 +255,7 @@ def _write_ripple_delete(
         segments = segment_lanes(project)
         beside = {tid: tid in tracks for tid in segments}
         beds = [tid for tid in tracks if tid not in spoken and not segments.get(tid)]
-        levels = capture_levels(project, start, end, {*tracks, *sound_lanes(project)})
-        still = still_curves(project, tracks)
+        curves = curves_held(project, start, end, tracks)
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(
             project, bounds, clips_before, edited_track_ids=removal.named_in(start, end)
@@ -274,8 +272,7 @@ def _write_ripple_delete(
                 tracks=seams,
                 anchors=capture_anchors(project, held, start, end, collapse=collapse),
                 edges=edges,
-                levels=levels,
-                still_curves=still,
+                **curves,
             )
         done.append(
             RippledSpan(
