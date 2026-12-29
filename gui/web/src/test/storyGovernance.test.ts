@@ -435,3 +435,13 @@ describe("hydrated story files", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("story files", () => {
+  it("hold no assertions: a play only reaches the state the story shows", () => {
+    const offenders = walkTsFiles(SRC_ROOT)
+      .filter((file) => /\.stories\.(?:ts|tsx)$/.test(file))
+      .filter((file) => /\bexpect\(/.test(readFileSync(file, "utf8")))
+      .map(srcRelative);
+    expect(offenders).toEqual([]);
+  });
+});
