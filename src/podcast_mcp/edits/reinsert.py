@@ -307,7 +307,8 @@ def _seam_time(
     ripple: Sequence[str],
 ) -> float | SeamConflict:
     """Where the cut's seam is when nothing beside it plays twice."""
-    times: dict[str, float] = {}
+    # A track can have two parts: its own, and that of a removed track whose clips it has.
+    times: list[tuple[str, float]] = []
     for seam in inverse.tracks:
         # The pad moved the talk and the segments beside it; an edited track stayed put.
         shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in lanes.padded else None)
@@ -335,17 +336,17 @@ def _seam_time(
                     seam.track_id,
                 )
         if left is not None:
-            times[seam.track_id] = left.timeline_end - shift_left
+            times.append((seam.track_id, left.timeline_end - shift_left))
         elif right is not None:
-            times[seam.track_id] = right.timeline_start - shift_right
+            times.append((seam.track_id, right.timeline_start - shift_right))
     if not times:
         return _seam_in_silence(record, inverse, lanes, ripple)
-    talk = [time for lane, time in times.items() if lane in lanes.dialogue] or [*times.values()]
+    talk = [time for lane, time in times if lane in lanes.dialogue] or [time for _, time in times]
     if max(talk) - min(talk) > _TL_EPS:
         return SeamConflict(
             "seam_misaligned", "The tracks no longer meet at one point for this cut."
         )
-    for lane, time in times.items():
+    for lane, time in times:
         if abs(time - talk[0]) > _TL_EPS:
             return out_of_step(lane, talk[0] - time)
     return talk[0]

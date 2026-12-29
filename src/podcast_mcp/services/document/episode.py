@@ -7,6 +7,7 @@ from pathlib import Path
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.audio_replacement import replace_track_audio
+from podcast_mcp.edits.handed_restore import follow_dragged_clips
 from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.track_removal import forget_speech_suggestions, forget_track
 from podcast_mcp.edits.track_roles import take_back_the_mix
@@ -486,8 +487,9 @@ class EpisodeService:
         label = track.label or None
 
         def mutate(p: EpisodeProject) -> None:
+            kept = follow_dragged_clips(p, track_id)
             handed = hand_words_on(p, track_id)
-            forget_track(p, track_id)
+            forget_track(p, track_id, kept=kept)
             p.tracks = [t for t in p.tracks if t.id != track_id]
             p.clips = [c for c in p.clips if c.track_id != track_id]
             p.transcripts = [t for t in p.transcripts if t.track_id != track_id]

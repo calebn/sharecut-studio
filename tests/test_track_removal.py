@@ -8,7 +8,7 @@ from hold_support import hold, host
 from late_view import Show
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.audio_replacement import replace_track_audio
-from podcast_mcp.edits.edit_log import apply_restores, plan_restores
+from podcast_mcp.edits.edit_log import RestoreConflict, apply_restores, plan_restore, plan_restores
 from podcast_mcp.edits.handed_words import hand_words_on
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
@@ -149,7 +149,14 @@ def test_a_cut_that_took_nothing_from_the_tracks_left_stays_blocked(tmp_path):
     record = _applied("end", ReinsertClips(duration_sec=1.0, tracks=seams))
     project.editorial.edit_log = [record]
     forget_track(project, "guest")
-    assert project.editorial.edit_log == [record]
+    project.tracks = [t for t in project.tracks if t.id != "guest"]
+    [kept] = project.editorial.edit_log
+    assert kept.track_ids == record.track_ids
+    assert isinstance(kept.inverse, ReinsertClips)
+    assert [len(seam.removed) for seam in kept.inverse.tracks] == [0, 1]
+    refused = plan_restore(project, kept)
+    assert isinstance(refused, RestoreConflict)
+    assert (refused.code, refused.track_id) == ("track_missing", "guest")
 
 
 def test_a_mute_of_two_tracks_restores_on_the_one_left(tmp_path):

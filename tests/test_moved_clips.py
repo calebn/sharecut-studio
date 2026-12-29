@@ -144,13 +144,14 @@ def _mute(show: Show, name: str, track: str, start: float, end: float) -> str:
     return show.sync.ws.project.editorial.edit_log[-1].id
 
 
-def _mute_range(show: Show, track: str, start: float, end: float) -> str:
+def _mute_range(show: Show, track: str, start: float, end: float, *others: str) -> str:
+    tracks = [track, *others]
     project, spans = show.sync.ws.project, [RangeInterval(start=start, end=end)]
     target = ExactRangeTarget(
         intervals=spans,
-        track_ids=[track],
-        clips=range_geometry(project, spans, [track]),
-        media_seals={track: range_media_seal(project, track)},
+        track_ids=tracks,
+        clips=range_geometry(project, spans, tracks),
+        media_seals={t: range_media_seal(project, t) for t in tracks},
     )
     _change(
         show,

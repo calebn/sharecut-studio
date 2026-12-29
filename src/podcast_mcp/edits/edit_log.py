@@ -42,7 +42,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     seam_source_clocks_over_clips,
 )
-from podcast_mcp.engines.split_lanes import without_given
+from podcast_mcp.engines.split_lanes import without_given, without_left_name
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -175,7 +175,7 @@ def _unmute_spans(record: AppliedEditRecord) -> list[tuple[UnmuteSpan, bool]]:
     return [(span, False) for span in record.inverse.spans]
 
 
-def _span_clips(project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan) -> list[Clip]:
+def span_clips(project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan) -> list[Clip]:
     """The clips ``span`` was written to.
 
     A range mute writes only clips of the span's own source (``None`` included), which its
@@ -189,7 +189,7 @@ def _span_clips(project: EpisodeProject, record: AppliedEditRecord, span: Unmute
     return clips + _dragged_away(project, record, span)
 
 
-def _is_muted(clip: Clip, span: UnmuteSpan) -> bool:
+def is_muted(clip: Clip, span: UnmuteSpan) -> bool:
     return (
         clip.source_start < span.end
         and clip.source_end > span.start
@@ -204,7 +204,7 @@ def _dragged_away(
     away = {
         clip.id: clip
         for clip in project.clips
-        if clip.track_id != span.track_id and clip.source_id is not None and _is_muted(clip, span)
+        if clip.track_id != span.track_id and clip.source_id is not None and is_muted(clip, span)
     }
     if not away:
         return []
@@ -262,7 +262,7 @@ def _span_is_muted(
     project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan, off_speaker: bool
 ) -> bool:
     _ = off_speaker
-    return any(_is_muted(clip, span) for clip in _span_clips(project, record, span))
+    return any(is_muted(clip, span) for clip in span_clips(project, record, span))
 
 
 def _later_source_spans(
@@ -365,6 +365,15 @@ def _later_mute_may_cover(record: AppliedEditRecord, span: UnmuteSpan, off_speak
     )
 
 
+def history_only_mute_covers(
+    project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan
+) -> bool:
+    """Whether a mute after *record* that only History can take back may cover *span*."""
+    log = project.editorial.edit_log
+    after = log[next((i for i, r in enumerate(log) if r.id == record.id), len(log)) + 1 :]
+    return any(_later_mute_may_cover(done, span, _off_speaker(record)) for done in after)
+
+
 def _later_cut_overlaps(record: AppliedEditRecord, spans: Sequence[UnmuteSpan]) -> bool:
     """True when a restorable later cut took out material that overlaps ``spans`` in source seconds."""
     if not isinstance(record.inverse, ReinsertClips):
@@ -463,7 +472,7 @@ def _apply_unmute(
             if m.track_id == span.track_id and _shares_source(r, m, record, span)
         ]
         for lo, hi in subtract_intervals([(span.start, span.end)], claimed):
-            for clip in _span_clips(project, record, span):
+            for clip in span_clips(project, record, span):
                 subtract_source_mute(clip, lo, hi)
 
 
@@ -571,7 +580,10 @@ def plan_restore(
         else restorer.plan(project, record, inverse, batch | {record.id})
     )
     if conflict is not None:
-        return conflict
+        named = {"message": without_left_name(conflict.message)}
+        if conflict.track_id is not None:
+            named["track_id"] = without_left_name(conflict.track_id)
+        return conflict.model_copy(update=named)
     return RestorePlan(record.id, restorer.track_ids(record, inverse))
 
 
