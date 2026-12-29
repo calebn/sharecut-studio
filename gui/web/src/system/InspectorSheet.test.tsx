@@ -411,6 +411,28 @@ describe("InspectorSheet phone", () => {
     ).not.toHaveAttribute("inert");
   });
 
+  it("tabs from the grip to the dock, the name and then Close at half", async () => {
+    phone({ detent: "half", onRename: vi.fn(), sections: [] });
+    grip().focus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Hear" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  it("does not move for a drag that starts on its content rather than the grip", () => {
+    const { onDetentChange, onDismiss, sheet } = phone({ detent: "half" });
+    const content = screen.getByRole("button", { name: "Start field" });
+    fireEvent.pointerDown(content, at(500));
+    fireEvent.pointerMove(content, at(440));
+    expect(sheet).not.toHaveAttribute("data-dragging");
+    fireEvent.pointerUp(content, at(440));
+    expect(onDetentChange).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it("resets the content scroll when the sheet drops to the dock", () => {
     const props = (detent: InspectorPhoneProps["detent"]) => (
       <InspectorSheet
