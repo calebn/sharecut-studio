@@ -104,6 +104,7 @@ from podcast_mcp.services.document_sync.reply_facts import (
     build_dry_run_reply,
     build_retry_reply,
 )
+from podcast_mcp.services.document_sync.service_results import file_wire as _file_wire
 from podcast_mcp.services.document_sync.snapshot_cache import (
     FileCertificate,
     OwnershipGuard,
@@ -248,15 +249,6 @@ def dump_projection_in_place(
     return dump_project_projection(
         ws, projection=projection, audience=guest_or_host, history=history
     )
-
-
-def _file_wire(revision: FileRevision | None) -> sr.DocumentFileWire | None:
-    """{mtime_ns, size} of the project JSON; must equal ``gui.poll_meta.project_meta``'s
-    fields (pinned by ``test_document_snapshot_file_matches_project_meta``, #657)."""
-    if revision is None:
-        return None
-    _dev, _ino, size, mtime_ns = revision
-    return {"mtime_ns": mtime_ns, "size": size}
 
 
 def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHistoryWire:
