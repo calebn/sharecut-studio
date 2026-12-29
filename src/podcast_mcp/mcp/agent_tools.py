@@ -87,7 +87,6 @@ READS = frozenset(
         "track_topology_tool",
         "transcript_refine_brief_tool",
         "transcript_refine_status_tool",
-        "video_cameras_tool",
     }
 )
 
