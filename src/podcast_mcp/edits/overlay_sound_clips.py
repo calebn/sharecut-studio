@@ -8,6 +8,7 @@ can be restored holds the b-roll or a piece of its sound.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -22,6 +23,8 @@ from podcast_mcp.models import (
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 EPS = 1e-6
+#: Shorter than this nothing is heard of a sound.
+MIN_SEC = 0.02
 #: A clip whose place differs by less plays the same moment as the picture.
 _IN_STEP_SEC = 1e-3
 #: A piece reaches no further into the file than the clip it was split off, but for rounding.
@@ -48,6 +51,17 @@ def clip_offset(clip: Clip) -> float:
 
 def in_step(clip: Clip, overlay: Overlay) -> bool:
     return abs(clip_offset(clip) - file_offset(overlay)) <= _IN_STEP_SEC
+
+
+def fitted(clip: Clip) -> Clip:
+    """*clip* with fades that are no longer than it is."""
+    length = math.floor((clip.source_end - clip.source_start) * 1000 + EPS)
+    return clip.model_copy(
+        update={
+            "fade_in_ms": min(clip.fade_in_ms, length),
+            "fade_out_ms": min(clip.fade_out_ms, length),
+        }
+    )
 
 
 def one_offset(clips: Sequence[Clip]) -> bool:
@@ -143,7 +157,7 @@ def cut_away(project: EpisodeProject) -> list[Overlay]:
     ]
 
 
-def _all_clips(project: EpisodeProject, refs: Collection[str]) -> list[Clip]:
+def all_clips(project: EpisodeProject, refs: Collection[str]) -> list[Clip]:
     """What plays one of the sources *refs*, in the show or in a cut that can be restored."""
     taken_out = (
         clip
@@ -173,7 +187,7 @@ class SoundClips:
         away = cut_away(project)
         if not overlays and not away:
             return cls()
-        clips = _all_clips(project, sound_refs([*overlays.values(), *away]))
+        clips = all_clips(project, sound_refs([*overlays.values(), *away]))
         there = {clip.id: clip.model_copy(deep=True) for clip in clips}
         moved = {
             key: o.sound.moved_clips for key, o in overlays.items() if o.sound and o.sound.moved
@@ -207,7 +221,7 @@ class SoundClips:
         loose = [clip for clip_id, clip in self._there.items() if clip_id not in owned]
         owners += [((n,), [clip]) for n, clip in enumerate(loose)]
         refs = {clip.source_id for clip in self._there.values() if clip.source_id is not None}
-        there = _all_clips(project, refs)
+        there = all_clips(project, refs)
         new = [clip for clip in there if clip.id not in self._there]
         found = _pieces(there, new, dict(owners))
         # Restore puts a piece of the sound in the middle again, which was in no clip any more.

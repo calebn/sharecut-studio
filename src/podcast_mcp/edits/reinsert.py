@@ -15,11 +15,12 @@ from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.chapter_audio import chapter_anchors, source_on_timeline
+from podcast_mcp.edits.chapter_order import chapter_insert_index, reposition_moved_chapters
 from podcast_mcp.edits.comment_anchors import comments_back_home, sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
-from podcast_mcp.edits.overlay_sound_levels import sound_lanes
+from podcast_mcp.edits.overlay_sound_levels import curves_to_open
 from podcast_mcp.edits.reinsert_scope import (
     moved_again,
     without_segments_across,
@@ -38,6 +39,7 @@ from podcast_mcp.edits.seam_copies import (
 from podcast_mcp.edits.seam_items import captured_items, items_left_at
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide, pad_shifts
 from podcast_mcp.edits.seam_program import captured_program, program_back_home, program_left_at
+from podcast_mcp.edits.seam_sound import without_sound
 from podcast_mcp.edits.timeline_follow import follow_restore
 from podcast_mcp.edits.waiting_sessions import (
     captured_sessions,
@@ -50,6 +52,7 @@ from podcast_mcp.engines.clips_ops import (
     place_clips_at,
     remove_timeline_range_from_clips,
     set_track_clips,
+    shift_clips_timeline,
     slice_timeline_range_from_clips,
     update_timeline_duration,
 )
@@ -252,6 +255,10 @@ class SeamLocation:
 
     time: float
     ripple_tracks: tuple[str, ...]
+    #: What comes back there.
+    inverse: ReinsertClips
+    #: The tracks where only what plays after the seam moves, and nothing across it is split.
+    whole: Collection[str] = ()
 
 
 def locate_seam(
@@ -262,6 +269,24 @@ def locate_seam(
 ) -> SeamLocation | SeamConflict:
     """Pass one ``lanes`` when locating many seams of an unchanging project."""
     lanes = lanes or SeamLanes(project)
+    found = _located(project, record, inverse, lanes)
+    if isinstance(found, SeamLocation) or found.blocked_by:
+        return found
+    for less, whole in without_sound(project, record, inverse):
+        again = _located(project, record, less, lanes, whole)
+        if isinstance(again, SeamLocation):
+            return again
+    return found
+
+
+def _located(
+    project: EpisodeProject,
+    record: AppliedEditRecord,
+    inverse: ReinsertClips,
+    lanes: SeamLanes,
+    whole: Collection[str] = (),
+) -> SeamLocation | SeamConflict:
+    """Where *inverse* goes back, with every clip *whole* on those tracks."""
     for seam in inverse.tracks:
         if project.track_by_id(seam.track_id) is None:
             return SeamConflict(
@@ -270,7 +295,7 @@ def locate_seam(
                 seam.track_id,
             )
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
-    ripple = tuple(moved_again(project, record, inverse))
+    ripple = tuple(tid for tid in moved_again(project, record, inverse) if tid not in whole)
     spoken = [lane for lane in ripple if lane in lanes.dialogue]
     time = _seam_time(record, inverse, lanes, pad_ids, ripple)
     if lanes.plays_twice(inverse, skip=pad_ids):
@@ -297,7 +322,7 @@ def locate_seam(
         return conflict
     if "segment_lanes" not in record.params:
         ripple = without_segments_that_fit(project, record, inverse, time, ripple)
-    return SeamLocation(time, ripple)
+    return SeamLocation(time, ripple, inverse, whole)
 
 
 def _seam_time(
@@ -383,7 +408,7 @@ def apply_reinsert(
     located = locate_seam(project, record, inverse)
     if isinstance(located, SeamConflict):
         raise CodedValueError(located.message, code=located.code)
-    at, ripple = located.time, located.ripple_tracks
+    at, ripple, inverse = located.time, located.ripple_tracks, located.inverse
     tracks = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
     with words_follow_clips(project, tracks):
         if inverse.pad is not None:
@@ -409,8 +434,12 @@ def apply_reinsert(
         ripple_insert_clips(
             project, at, inverse.duration_sec, ripple, defaults=defaults, levels=False
         )
+        for tid in located.whole:
+            clips = clips_for_track(project, tid)
+            shift_clips_timeline(clips, at, inverse.duration_sec)
+            set_track_clips(project, tid, clips)
         if inverse.levels is not None:
-            lanes = {*ripple, *sound_lanes(project)}
+            lanes = {*ripple, *curves_to_open(project, inverse)}
             restore_levels(project, inverse.levels, at, inverse.duration_sec, lanes)
         used = {c.id for c in project.clips}
         for seam in inverse.tracks:
@@ -558,7 +587,7 @@ def _restore_anchors(
     for anchor, i in moved_chapters:
         start, _ = span_back_home(at, anchor.start, None)
         editorial.chapters[i] = editorial.chapters[i].model_copy(update={"time": start})
-    _reposition_moved_chapters(editorial.chapters, [i for _, i in moved_chapters], before_times)
+    reposition_moved_chapters(editorial.chapters, [i for _, i in moved_chapters], before_times)
     for anchor in sorted(
         (a for a in inverse.anchors if a.post_start is None), key=lambda a: a.index
     ):
@@ -569,7 +598,7 @@ def _restore_anchors(
             if time is not None:
                 restored_time = max(0.0, time)
                 editorial.chapters.insert(
-                    _chapter_insert_index(editorial.chapters, anchor.index, restored_time),
+                    chapter_insert_index(editorial.chapters, anchor.index, restored_time),
                     chapter.model_copy(update={"time": restored_time}),
                 )
         elif anchor.comment is not None and anchor.comment.id not in comment_index:
@@ -578,48 +607,6 @@ def _restore_anchors(
             home = comment.model_copy(update={"timeline_start": start, "timeline_end": end})
             review.comments.insert(min(anchor.index, len(review.comments)), home)
     sync_comment_anchors(project)
-
-
-def _insert_time_index(chapters: Sequence[ChapterMarker], at_time: float) -> int:
-    return next((i for i, ch in enumerate(chapters) if ch.time > at_time), len(chapters))
-
-
-def _chapter_insert_index(chapters: Sequence[ChapterMarker], preferred: int, at_time: float) -> int:
-    idx = min(preferred, len(chapters))
-    left_ok = idx == 0 or chapters[idx - 1].time <= at_time + _ANCHOR_EPS
-    right_ok = idx == len(chapters) or at_time <= chapters[idx].time + _ANCHOR_EPS
-    return idx if left_ok and right_ok else _insert_time_index(chapters, at_time)
-
-
-def _reposition_moved_chapters(
-    chapters: list[ChapterMarker],
-    moved_indices_list: Sequence[int],
-    before_times: Sequence[float],
-) -> None:
-    """Reorder only moved chapters that crossed an untouched neighbour during restore."""
-    moved_indices = set(moved_indices_list)
-    untouched = [
-        (idx, before_times[idx], ch.time)
-        for idx, ch in enumerate(chapters)
-        if idx not in moved_indices
-    ]
-    crossed: list[ChapterMarker] = []
-    drop_indices: list[int] = []
-    for i in moved_indices_list:
-        ch = chapters[i]
-        ch_before = before_times[i]
-        crossed_untouched = any(
-            (idx < i and ut_before <= ch_before + _ANCHOR_EPS and ut > ch.time + _ANCHOR_EPS)
-            or (idx > i and ut_before >= ch_before - _ANCHOR_EPS and ut < ch.time - _ANCHOR_EPS)
-            for idx, ut_before, ut in untouched
-        )
-        if crossed_untouched:
-            crossed.append(ch)
-            drop_indices.append(i)
-    for i in sorted(drop_indices, reverse=True):
-        chapters.pop(i)
-    for ch in crossed:
-        chapters.insert(_insert_time_index(chapters, ch.time), ch)
 
 
 def _parse_play_index(anchor_id: str | None) -> int | None:

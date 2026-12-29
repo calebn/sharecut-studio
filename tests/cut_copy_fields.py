@@ -49,7 +49,7 @@ SHARED_FIELDS: dict[str, str] = {
     ),
     "GateFillBefore": ("applied_gate_fill prev_gate_fill track_id"),
     "ProjectStorage": ("byo_profile mode target workspace_id"),
-    "ReinsertClips": ("anchors duration_sec edges kind levels pad tracks"),
+    "ReinsertClips": ("anchors duration_sec edges kind levels pad still_curves tracks"),
     "ReinsertPad": ("clip_ids kind offset_from_seam sec"),
     "RejoinSplit": ("kind pairs"),
     "RestoreGateFill": ("kind tracks"),

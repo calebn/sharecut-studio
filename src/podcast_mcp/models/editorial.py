@@ -348,6 +348,7 @@ class ReinsertClips(BaseModel):
     """Inverse of a ripple cut: open the span again and put the removed material back.
 
     ``levels`` is None for a cut made before volume points moved with their audio.
+    ``still_curves`` names the tracks for b-roll sound whose volume curve the cut left where it was.
     """
 
     kind: Literal["reinsert_clips"] = "reinsert_clips"
@@ -357,6 +358,7 @@ class ReinsertClips(BaseModel):
     edges: list[EdgeFade] = Field(default_factory=list)
     pad: ReinsertPad | None = None
     levels: list[SeamLevels] | None = None
+    still_curves: list[str] = Field(default_factory=list)
 
 
 class UnmuteSpan(BaseModel):

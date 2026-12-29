@@ -1225,7 +1225,8 @@
         "levels": {
           "oneOf": [{ "type": "array", "items": { "$ref": "#/$defs/SeamLevels" } }, { "type": "null" }],
           "default": null
-        }
+        },
+        "still_curves": { "type": "array", "items": { "type": "string" }, "default": [] }
       }
     },
     "UnmuteSource": {

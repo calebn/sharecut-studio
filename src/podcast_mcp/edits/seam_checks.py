@@ -49,6 +49,7 @@ def check_step(
             (clip.id == before and clip.timeline_end > time + _TL_EPS)
             or (clip.id == after and clip.timeline_start < time - _TL_EPS)
             for clip in lanes.clips(lane)
+            if clip.id not in lanes.with_picture
         ):
             return SeamConflict(
                 "seam_misaligned",
@@ -72,7 +73,8 @@ def check_music(
         if lane in met:
             continue
         for clip in lanes.overlapping(lane, time - _TL_EPS, time + _TL_EPS):
-            if clip.timeline_start < time - _TL_EPS and clip.timeline_end > time + _TL_EPS:
+            across = clip.timeline_start < time - _TL_EPS and clip.timeline_end > time + _TL_EPS
+            if across and clip.id not in lanes.with_picture:
                 return SeamConflict(
                     "seam_misaligned",
                     f"Track {lane} now plays across this cut, so restoring it would tear that apart. "
