@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -3046,13 +3047,66 @@ def test_discarding_a_take_keeps_the_video_that_was_saved_here(
     assert world.guest not in videos.by_person
 
 
-def test_a_refused_segment_is_still_purged(world: World) -> None:
-    key = _staged_waiting(world)
+def test_a_file_saved_but_never_checked_is_still_purged_on_refusal(world: World) -> None:
+    def unreadable(path: Path, *, cancel: Callable[[], bool] | None = None) -> Any:
+        raise ProbeUnavailableError("no")
+
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker(probe=unreadable))
     row = world.get(key)
-    path = _held_file(world, row.relpath)
-    world.store().transition(key, row.sha256, _S.STAGED, _S.REFUSED, reason=_R.CONSENT_WITHDRAWN)
+    path = _held_file(world, video_segment_relpath(world.sid, world.guest, 0, 0, row.sha256))
+    assert (row.state, row.relpath, path.is_file()) == (_S.UPLOADED, None, True)
+    world.store().transition(key, row.sha256, _S.UPLOADED, _S.REFUSED, reason=_R.CONSENT_WITHDRAWN)
     world.drain(world.worker())
     assert not path.exists()
+
+
+def _as_producer(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
+    """The guest reconnected in a role that is not recorded."""
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    real = authority._roster
+
+    def demoted(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        people = [
+            p.model_copy(update={"role": "producer"}) if p.participant_id == world.guest else p
+            for p in snap.participants
+        ]
+        return snap.model_copy(update={"participants": people})
+
+    monkeypatch.setattr(authority, "_roster", demoted)
+
+
+def test_a_late_no_keeps_the_saved_file_and_lists_it(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    key = _staged_waiting(world)
+    path = _held_file(world, world.get(key).relpath)
+    _as_producer(monkeypatch, world)
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert (row.state, row.reason, row.purge_owed) == (_S.LAND_FAILED, "not_recorded_role", False)
+    assert path.is_file()
+    assert [r.levelno for r in caplog.records if "not allowed after it was saved" in r.message] == [
+        logging.ERROR
+    ]
+    (one,) = _listed(world)["unused"]
+    assert one["kind"] == "not_added"
+
+
+def test_a_purge_never_removes_a_held_file_or_what_was_set_aside_beside_it(world: World) -> None:
+    key = _staged_waiting(world)
+    path = _held_file(world, world.get(key).relpath)
+    aside = path.with_name(path.name + ".mismatch")
+    aside.write_bytes(b"an earlier damaged copy")
+    assert world.store().mark_take_discarded(world.sid, 0) == 1
+    world.drain(world.worker())
+    assert world.get(key).purge_owed is False
+    assert (path.is_file(), aside.is_file()) == (True, True)
 
 
 @pytest.mark.parametrize("held", [_undone, _land_failed])
