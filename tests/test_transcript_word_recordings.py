@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from podcast_mcp.edits.unsure_words import unsure_predicate
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
@@ -449,6 +450,24 @@ def test_word_recordings_leaves_an_off_record_word_out():
     )
     assert sent["recordings"][0]["facts"][1] is None
     assert sent["runs"] == [[[0, 0, 1], [0, 2, 1]]]
+
+
+def test_a_later_build_sees_an_edited_word_and_a_moved_unsure_line():
+    project, rows = BUILT["one_word_on_two_rows"]()
+
+    def facts(threshold: float) -> list[tw.Fact | None]:
+        mapped = map_transcript_utterances_to_timeline(
+            project, {"utterances": rows}, is_unsure=unsure_predicate(threshold)
+        )
+        assert mapped is not None
+        return mapped["words"]["recordings"][0]["facts"]
+
+    before = facts(0.5)
+    assert before[0] is not None and before[0][4] & tw.UNSURE == 0
+    assert (after := facts(0.95)[0]) is not None and after[4] & tw.UNSURE
+    project.transcripts[0].words[0].text = "edited"
+    assert (after := facts(0.5)[0]) is not None and after[0] == "edited"
+    assert facts(0.5)[1:] == before[1:]
 
 
 @pytest.mark.parametrize("grant", GRANTS)

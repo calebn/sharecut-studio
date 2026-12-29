@@ -8,51 +8,88 @@ This file keeps the recording true. Rewrite it with
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections import OrderedDict
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-from document_sessions import build, draw
+from document_sessions import SCRIPTS, build, draw
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
+from podcast_mcp.services.document_sync import service
+from podcast_mcp.services.document_sync.page_views import page_views
+from podcast_mcp.services.document_sync.snapshot_cache import SnapshotCache, snapshot_cache
 from podcast_mcp.services.document_sync.word_views import word_views
 from test_document_host_delta import FIXTURE, Route, _silence, _stable
 
 SESSIONS = FIXTURE.with_name("random_sessions.json")
-# Each held a page unlike a reload when a delta covered only its command's projection.
-SEEDS = (9, 13, 22)
-STEPS = 12
+# 13, 22 and 26 fail when a delta starts from the server's previous state and not from what
+# the pages hold; ``late`` fails when a page that opened later is taken for one of the others.
+SEEDS = (13, 22, 26, "late")
+STEPS = int(os.environ.get("STEPS", "12"))
+
+
+def joins(reply: dict[str, Any]) -> float:
+    """How likely a page opens now: most often when open pages may lag behind it."""
+    return 0.2 if reply.get("delta", {}).get("projection", "shell") == "shell" else 0.6
+
+
+@contextmanager
+def unseen() -> Iterator[None]:
+    """Reads in here are the test's own: the server keeps no trace of them."""
+    with (
+        patch.object(service, "snapshot_cache", SnapshotCache()),
+        patch.object(page_views, "read", lambda *_: None),
+        patch.object(word_views, "_data", OrderedDict(word_views._data)),
+    ):
+        yield
 
 
 # A correction would close the refine gate on every later cut.
 @patch.object(REFINE_GATE, "mode", lambda defaults=None: "off")
-def record(seed: int, workspace: Path) -> dict[str, Any]:
+def record(seed: int | str, workspace: Path) -> dict[str, Any]:
     snapshot_cache.__init__()
     word_views.clear()
+    page_views.clear()
     rng = random.Random(seed)
-    path = build(workspace, _silence, take=seed % 3 == 0)
+    late = random.Random(f"late {seed}")
+    script = SCRIPTS.get(seed)
+    path = build(workspace, _silence, take=script is None and int(seed) % 3 == 0)
     route = Route(path)
-    start = {phase: route.state(phase) for phase in ("shell", "detail", "full")}
+    start = {phase: route.state(phase) for phase in ("shell", "detail")}
+    with unseen():
+        start["full"] = route.state("full")
     steps: list[dict[str, Any]] = []
-    while len(steps) < STEPS:
-        drawn = draw(rng, path, len(steps))
+    while len(steps) < (STEPS if script is None else len(script)):
+        drawn = draw(rng, path, len(steps)) if script is None else script[len(steps)]
         reply = drawn and route.offer(*drawn)
         if not reply:
             continue
-        step = {"name": drawn[0], "reply": reply, "full": route.state("full")}
-        if "delta" not in reply:
+        step = {"name": drawn[0], "reply": reply}
+        with unseen():
+            step["full"] = route.state("full")
+        if "project" in reply:
             step["detail"] = route.state("detail")
+        if reply.get("resync"):
+            route.state("full")
+        elif late.random() < (joins(reply) if script is None else not steps):
+            step["joined"] = True
+            if late.random() < 0.5:
+                route.state("full")
+            else:
+                step |= {phase: route.state(phase) for phase in ("shell", "detail")}
         steps.append(step)
     return _stable({"start": start, "steps": steps}, workspace)
 
 
-def recorded(seeds: Iterable[int], root: Path) -> dict[str, Any]:
+def recorded(seeds: Iterable[int | str], root: Path) -> dict[str, Any]:
     return {str(seed): record(seed, root / str(seed)) for seed in seeds}
 
 
@@ -61,7 +98,9 @@ def test_a_random_session_stays_true(seed, tmp_path):
     held = json.loads(SESSIONS.read_text(encoding="utf-8"))[str(seed)]
 
     assert record(seed, tmp_path / str(seed)) == held
-    assert not any(step["reply"].get("resync") for step in held["steps"])
+    resyncs = [index for index, step in enumerate(held["steps"]) if step["reply"].get("resync")]
+    # Pages with different rows are open there, so no one delta fits them all.
+    assert resyncs == {"late": [2], 22: [4]}.get(seed, [])
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--write"]:

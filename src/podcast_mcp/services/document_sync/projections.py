@@ -65,6 +65,17 @@ MIX_SLICE_COMMANDS: frozenset[str] = frozenset(
 )
 
 
+def host_projection(projection: ViewProjection) -> ViewProjection:
+    """The projection a host's delta covers for a command of *projection*.
+
+    A word change can move sections that the transcript projections leave out, and rebuilding
+    the transcript already costs about what the whole view does.
+    """
+    if projection in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO):
+        return ViewProjection.SHELL
+    return projection
+
+
 def projection_for_command(command_type: str) -> ViewProjection:
     """Return the Applied snapshot projection for a document command type.
 

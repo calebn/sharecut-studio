@@ -289,8 +289,23 @@ OPENING: tuple[Command, ...] = (
 )
 
 
+# A page opens after the first command. A mute leaves the open pages' rows as they were, so
+# that page differs from them.
+SCRIPTS: dict[Any, tuple[Command, ...]] = {
+    "late": (
+        ("SetTrackMute", {"track_id": "10", "muted": True}),
+        ("SetTrackMute", {"track_id": "10", "muted": False}),
+        ("AddChapter", {"time": 1.0, "title": "c"}),
+        ("AddChapter", {"time": 2.0, "title": "d"}),
+    ),
+}
+
+
 def draw(rng: random.Random, path: Path, step: int) -> Command | None:
     """The next command, or None when what was drawn has nothing to act on."""
     if step < len(OPENING):
         return OPENING[step]
-    return DRAWS[rng.choice(list(DRAWS))](rng, load_project(path))
+    try:
+        return DRAWS[rng.choice(list(DRAWS))](rng, load_project(path))
+    except IndexError:  # no clip or word is left to choose
+        return None

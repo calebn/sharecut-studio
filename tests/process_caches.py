@@ -134,6 +134,10 @@ ISOLATED: dict[str, str] = {
 }
 
 SHARED: dict[str, str] = {
+    "podcast_mcp.edits.unsure_words:unsure_predicate": "Pure function of the threshold.",
+    "podcast_mcp.services.collaboration.transcript_words:_facts_held": (
+        "Keyed by the packed words, the cut words' places and the unsure rule."
+    ),
     "podcast_mcp.models.video:_defaults": "Keyed by model class; a class's field defaults never change.",
     "podcast_mcp.services.media._video_render_captions:_timed_lines": (
         "Keyed by the whole caption script it splits."

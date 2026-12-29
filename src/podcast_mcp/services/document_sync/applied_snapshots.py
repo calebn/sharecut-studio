@@ -6,14 +6,27 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import Guest, SubmitActor
 from podcast_mcp.models.stored_transcripts import ObjectRef, pack_transcript
 from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
-from podcast_mcp.services.document_sync.projection_delta import diff_projection
+from podcast_mcp.services.document_sync.page_views import (
+    PageView,
+    Sections,
+    page_sections,
+    page_views,
+)
+from podcast_mcp.services.document_sync.page_views import projected_state as _projected_state
+from podcast_mcp.services.document_sync.projection_delta import (
+    ROWS,
+    WORDS,
+    diff_sections,
+    split,
+)
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
+from podcast_mcp.services.document_sync.projections import host_projection
 from podcast_mcp.services.document_sync.service_results import (
     DocumentCommandSnapshot,
     DocumentDeltaPayload,
@@ -21,7 +34,12 @@ from podcast_mcp.services.document_sync.service_results import (
     DocumentResyncSnapshot,
     DocumentSnapshot,
 )
-from podcast_mcp.services.document_sync.word_views import with_words
+from podcast_mcp.services.document_sync.snapshot_cache import state_token
+from podcast_mcp.services.document_sync.word_views import current_transcript
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document_sync.service import DocumentSyncService
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +57,7 @@ class AppliedSnapshots:
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     editor_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
+    pages: PageView | None = None
 
     def for_actor(
         self, actor: SubmitActor
@@ -58,15 +77,14 @@ def _word_versions(project: EpisodeProject) -> WordVersions:
 
 @dataclass(frozen=True)
 class Predecessor:
-    """What readers held before a command: the views to diff, and the words a history move left.
+    """What readers held before a command, and the words a history move left.
 
-    The host's delta always diffs the whole view. Every delta moves the page's ``state_token``
-    on, so one that left out a section its command changed would certify a stale page, and no
-    later delta would send what it missed. Guests diff the command's projection (``guest``,
-    None while no guest reads).
+    ``pages`` is what the host's pages hold (:mod:`page_views`), None when a replacement
+    follows. Guests diff the server's view of the command's projection (``guest``, None
+    while no guest reads).
     """
 
-    view: DocumentSnapshot | None = None
+    pages: PageView | None = None
     words: WordVersions | None = None
     guest: DocumentSnapshot | None = None
 
@@ -79,30 +97,62 @@ class Predecessor:
         """
         if self.words is not None and self.words != _word_versions(project):
             return ViewProjection.FULL.value
-        return ViewProjection.SHELL.value if self.view is None else None
+        return ViewProjection.SHELL.value if self.pages is None else None
 
 
 def hold_predecessor(
+    svc: DocumentSyncService,
     command_type: str,
-    project: EpisodeProject,
     need_snapshot: bool,
-    read_view: Callable[[str], DocumentSnapshot],
-    guest_projection: str | None,
+    projection: str,
+    *,
+    guests: bool,
 ) -> Predecessor:
     """Read before *command_type* applies. Undo and redo always send a replacement."""
     if not need_snapshot:
         return Predecessor()
-    words = _word_versions(project) if command_type in _HISTORY_MOVES else None
+    words = _word_versions(svc.ws.project) if command_type in _HISTORY_MOVES else None
     if command_type in _HISTORY_MOVES - {"RestoreHistory"}:
         return Predecessor(words=words)
     try:
-        view = read_view(ViewProjection.SHELL)
-        if guest_projection in (None, ViewProjection.SHELL):
-            return Predecessor(view, words, None if guest_projection is None else view)
-        return Predecessor(view, words, read_view(guest_projection))
+        pages = _pages_before(svc, host_projection(ViewProjection(projection)))
+        return Predecessor(pages, words, svc._before_snapshot(projection) if guests else None)
     except Exception:
         log.warning("Document predecessor projection failed; falling back to shell", exc_info=True)
         return Predecessor(words=words)
+
+
+def _pages_before(svc: DocumentSyncService, projection: ViewProjection) -> PageView:
+    """What the host's pages hold, for a delta of *projection*.
+
+    When nobody read this state no page can apply the delta, so the server's own view
+    stands in.
+    """
+    key = svc._snapshot_key(projection)
+    token = state_token(key)
+    pages = page_views.at(key.path, key.head)
+    if pages is None:
+        before = svc._before_snapshot(projection)
+        sections = None if "resync" in before else page_sections(before)
+    else:
+        sections = pages.sections if token in pages.tokens else None
+    if projection is ViewProjection.SHELL and sections is not None:
+        sections = _with_words(svc.ws, sections)
+    return PageView(key.head, frozenset({token}), sections)
+
+
+def _with_words(ws: ProjectWorkspace, sections: Sections) -> Sections:
+    """*sections* with the words of the same rows, after a page read them without words."""
+    from podcast_mcp.services.document_sync.service import dump_projection_in_place
+
+    if ROWS not in sections or WORDS in sections:
+        return sections
+    transcript = current_transcript(
+        ws, lambda: dump_projection_in_place(ws, projection=ViewProjection.DETAIL)["transcript"]
+    )
+    if not isinstance(transcript, Mapping) or transcript["utterances"] != sections[ROWS]:
+        return sections
+    return {**sections, WORDS: transcript["words"]}
 
 
 def has_guest_listeners(hub: Any, key: str) -> bool:
@@ -121,38 +171,46 @@ def build_applied_snapshots(
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
     project: EpisodeProject,
 ) -> AppliedSnapshots:
-    """The host's delta of the whole view and, when needed, the guests' of *snap_proj*."""
+    """The host's delta and, when needed, the guests' of *snap_proj*."""
+    host_proj = host_projection(ViewProjection(snap_proj)).value
     resync: DocumentResyncSnapshot = {"server_seq": server_seq, "resync": True}
-    before = predecessor.view or resync
-    after: Mapping[str, Any] = read_after(ViewProjection.SHELL)
-    if snap_proj != ViewProjection.SHELL:
+    after: Mapping[str, Any] = read_after(host_proj)
+    if snap_proj != host_proj:
         # A later state read is served this cached view, and has no predecessor of its own.
         cached, after = cast(dict[str, Any], after), dict(after)
         cached.pop("file_before", None)
     guests = AppliedSnapshots(resync)
     if need_guest_snapshot:
         held = predecessor.guest or resync
-        now = after if snap_proj == ViewProjection.SHELL else read_after(snap_proj)
+        now = after if snap_proj == host_proj else read_after(snap_proj)
         guests = _guest_snapshots(held, now, resync, snap_proj, delta_fn, project)
-    return replace(guests, api_snap=_host_snapshot(before, after, resync, delta_fn))
+    host, pages = _host_snapshot(predecessor.pages, after, resync, host_proj, delta_fn)
+    return replace(guests, api_snap=host, pages=pages)
 
 
 def _host_snapshot(
-    before: Mapping[str, Any],
+    pages: PageView | None,
     after: Mapping[str, Any],
     resync: DocumentResyncSnapshot,
+    projection: str,
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
-) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
-    if "resync" in before or "resync" in after:
-        return resync
+) -> tuple[DocumentDeltaSnapshot | DocumentResyncSnapshot, PageView | None]:
+    """The delta from what the host's pages hold, and what they hold after it."""
+    if pages is None or pages.sections is None or "resync" in after:
+        return resync, None
     try:
-        views = with_words(before), with_words(after)
-        if views[0] is None or views[1] is None:
-            return resync
-        return delta_fn(*views, ViewProjection.SHELL.value)
+        sections = page_sections(after)
+        if not pages.covers(sections):
+            return resync, None
+        (base_token,) = pages.tokens
+        base = {"server_seq": pages.seq, "state_token": base_token}
+        delta = delta_fn(base, after, projection, sections=(pages.sections, sections))
     except (KeyError, TypeError, ValueError):
         log.warning("Document delta construction failed; requesting recovery", exc_info=True)
-        return resync
+        return resync, None
+    if "resync" in delta:
+        return resync, None
+    return delta, pages.fed(after["server_seq"], after["state_token"], sections)
 
 
 def _guest_snapshots(
@@ -194,26 +252,18 @@ def _guest_snapshots(
     return AppliedSnapshots(resync, guest, editor, frozen_snapshot)
 
 
-def _projected_state(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
-    view = dict(snapshot.get("project") or snapshot.get("patch") or {})
-    for key in ("comments", "history"):
-        if key in snapshot:
-            view[key] = snapshot[key]
-    return view
-
-
 def _delta_snapshot(
     before: Mapping[str, Any],
     after: Mapping[str, Any],
     projection: str,
     *,
     audience: str = "host",
+    sections: tuple[Sections, Sections] | None = None,
 ) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
-    operations = diff_projection(
-        dict(_projected_state(before)),
-        dict(_projected_state(after)),
-        by_field=audience == "host",
-    )
+    """The delta from *before* to *after*, or from the one to the other of *sections*."""
+    if sections is None:
+        sections = split(_projected_state(before)), split(_projected_state(after))
+    operations = diff_sections(*sections, by_field=audience == "host")
     if audience == "guest" and any(op["type"] == "words" for op in operations):
         return {"server_seq": after["server_seq"], "resync": True}
     envelope: dict[str, Any] = {

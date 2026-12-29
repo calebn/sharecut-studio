@@ -18,8 +18,11 @@ from typing import Any, Literal, NotRequired, cast
 from typing_extensions import TypedDict
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.models import Transcript, TranscriptWord
+from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 from podcast_mcp.services.document import LaneRecording, is_off_record
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.redact import looks_like_abs_fs_path
 
 # Bits of a full fact's ``flags``.
@@ -147,6 +150,39 @@ def sent_recording(
     }
 
 
+def _word_fact(word: TranscriptWord, is_unsure: Callable[[Any], bool] | None) -> Fact | None:
+    if is_off_record(word):
+        return None
+    flags = (
+        (UNSURE if is_unsure and is_unsure(word) else 0)
+        | (SUPPRESSED if word.suppressed else 0)
+        | (IGNORED if word.ignored else 0)
+        | (SUSPECT_HALLUCINATION if word.suspect_hallucination else 0)
+        | (AUDIBILITY_LOCKED if word.audibility_locked else 0)
+    )
+    return [word.text, float(word.start), float(word.end), word.confidence, flags]
+
+
+_facts_held: BoundedCache[tuple[Any, ...], list[Fact | None]] = BoundedCache(maxsize=_HELD_REVS)
+
+
+def _transcript_facts(
+    transcript: Transcript | None, is_unsure: Callable[[Any], bool] | None
+) -> list[Fact | None]:
+    """Every word's fact, None where off the record. Kept by content, so an edit on one
+    lane builds that lane's facts only. Never mutated.
+    """
+    if transcript is None:
+        return []
+    packed = pack_transcript(transcript)
+    key = (packed.ref.sha256, packed.archived, is_unsure)
+    held = _facts_held.get(key)
+    if held is None:
+        held = [_word_fact(word, is_unsure) for word in transcript.words]
+        _facts_held.put(key, held)
+    return held
+
+
 def word_recordings(
     rows: Sequence[dict[str, Any]],
     row_recordings: Sequence[LaneRecording],
@@ -163,35 +199,23 @@ def word_recordings(
     used: list[tuple[str, LaneRecording]] = []
     facts: list[dict[int, Fact]] = []
     runs: list[list[Run]] = []
+    held: dict[tuple[str, str | None], list[Fact | None]] = {}
     for row, recording, ordinals in zip(rows, row_recordings, row_ordinals, strict=True):
-        transcript = recording.transcript
-        words = transcript.words if transcript is not None else []
-        refs: list[tuple[int, int]] = []
-        for index in ordinals:
-            word = words[index]
-            if is_off_record(word):
-                continue
-            slot = slots.get(recording.key)
-            if slot is None:
-                slot = slots[recording.key] = len(used)
-                used.append((str(row["track_id"]), recording))
-                facts.append({})
-            flags = (
-                (UNSURE if is_unsure and is_unsure(word) else 0)
-                | (SUPPRESSED if word.suppressed else 0)
-                | (IGNORED if word.ignored else 0)
-                | (SUSPECT_HALLUCINATION if word.suspect_hallucination else 0)
-                | (AUDIBILITY_LOCKED if word.audibility_locked else 0)
-            )
-            facts[slot][index] = [
-                word.text,
-                float(word.start),
-                float(word.end),
-                word.confidence,
-                flags,
-            ]
-            refs.append((slot, index))
-        runs.append(word_runs(refs))
+        known = held.get(recording.words_key)
+        if known is None:
+            known = _transcript_facts(recording.transcript, is_unsure)
+            held[recording.words_key] = known
+        on_record = [(index, fact) for index in ordinals if (fact := known[index]) is not None]
+        if not on_record:
+            runs.append([])
+            continue
+        slot = slots.get(recording.key)
+        if slot is None:
+            slot = slots[recording.key] = len(used)
+            used.append((str(row["track_id"]), recording))
+            facts.append({})
+        facts[slot].update(on_record)
+        runs.append(word_runs([(slot, index) for index, _ in on_record]))
     recordings: list[Recording] = []
     for (track_id, recording), named in zip(used, facts, strict=True):
         played, main = recording.clock_spans(timeline)
@@ -427,7 +451,8 @@ def words_op(before: TranscriptWords | None, after: TranscriptWords) -> WordsOp:
             delta["facts"] = recording["facts"]
         else:
             delta["base_rev"] = base["rev"]
-            delta["splices"] = _splices(base["facts"], recording["facts"])
+            unchanged = base["rev"] == recording["rev"]
+            delta["splices"] = [] if unchanged else _splices(base["facts"], recording["facts"])
         recordings.append(delta)
     return {
         "type": "words",
