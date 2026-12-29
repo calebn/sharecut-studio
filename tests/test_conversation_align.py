@@ -3006,3 +3006,15 @@ def test_acoustic_clip_offset_opens_each_file_once_and_closes(tmp_path: Path) ->
     assert repr(got) == repr(expected)
     assert opened.call_count == 2
     assert closes[-2:] == [src, ref]
+
+
+def test_parse_align_plan_config_caps_bleed_identity_at_large_move() -> None:
+    from podcast_mcp.edits.conversation_align import _parse_align_plan_config
+
+    cfg = _parse_align_plan_config(
+        {"align": {"bleed_identity_sec": 5.0, "large_move_sec": 1.25}},
+        durations=[30.0, 45.0],
+    )
+    assert cfg.large_move_sec == pytest.approx(1.25)
+    assert cfg.knobs.bleed_identity_sec == pytest.approx(1.25)
+    assert cfg.knobs.max_offset == pytest.approx(45.0)
