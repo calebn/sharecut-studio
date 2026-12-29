@@ -47,12 +47,15 @@ def _summaries(tmp_path: Path, audio: dict[str, np.ndarray], runs: int = 1) -> l
 
 def test_a_lane_no_other_mic_hears_is_named_as_not_checked(tmp_path: Path) -> None:
     for summary in _summaries(tmp_path, _session(0.005, 0.23), runs=2):
-        assert "lana: timing not checked" in summary
+        assert "lana: timing not checked, too little sound carried over" in summary
+        assert "move the clips of one that sounds early or late" in summary
 
 
 def test_a_lane_faint_bleed_reads_off_but_does_not_move_is_named(tmp_path: Path) -> None:
     for summary in _summaries(tmp_path, _session(0.006, 0.23), runs=2):
-        assert "audra, caleb may be about 230 ms out of step with lana" in summary
+        assert "audra and lana may be about 230 ms out of step; " in summary
+        assert "caleb and lana may be about 230 ms out of step (" in summary
+        assert "out of step with" not in summary
 
 
 @pytest.mark.parametrize("faint", [0.006, 0.01, 0.1])
