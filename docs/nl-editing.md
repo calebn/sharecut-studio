@@ -266,7 +266,7 @@ MCP edit and playback handlers import `EditService`, `TimelineService`,
 names from `podcast_mcp.services.document`. `history_diff_tool` serializes the
 service's typed empty or populated diff result as an ordinary dictionary. Empty
 history has four fields; a selected comparison has eight, including nullable
-operation and params. See [History diff results](history.md#history-diff-results).
+operation and params.
 The implementation
 lives in `services/document/`; tool behavior and names are unchanged.
 

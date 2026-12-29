@@ -643,6 +643,36 @@ def test_export_audio_reports_the_edit_head_at_its_checkpoint(minimal_project, m
     assert result.edit_head_id == "cut-2"
 
 
+def test_export_audio_keeps_the_checkpoint_head_when_an_edit_lands_during_the_export(
+    minimal_project, monkeypatch
+) -> None:
+    from podcast_mcp.models import load_project
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.pipeline import PipelineService
+
+    ProjectWorkspace.open(Path(minimal_project)).record_snapshot("base", force=True)
+    checkpoint_head = load_project(Path(minimal_project)).history.edit_head_id()
+
+    def edit_while_exporting(*_a, **_k):
+        ProjectWorkspace.open(Path(minimal_project)).mutate(
+            "before rename", "after rename", lambda p: setattr(p.meta, "name", "Renamed")
+        )
+        return [Path("/tmp/demo.wav")]
+
+    monkeypatch.setattr(steps, "ensure_current_master", lambda *_a, **_k: Path("master.wav"))
+    monkeypatch.setattr(steps, "read_master_qc", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        "podcast_mcp.export.episode.export_episode_deliverables", edit_while_exporting
+    )
+    monkeypatch.setattr("podcast_mcp.services.pipeline.service.ffmpeg", lambda: object())
+
+    result = PipelineService(ProjectWorkspace.open(Path(minimal_project))).export_audio()
+
+    assert load_project(Path(minimal_project)).history.edit_head_id() != checkpoint_head
+    assert result.edit_head_id == checkpoint_head
+
+
 @pytest.mark.parametrize(
     "target,lufs", [(None, -19.0), ("broadcast", -23.0), ("podcast", -16.0), ("streaming", -14.0)]
 )

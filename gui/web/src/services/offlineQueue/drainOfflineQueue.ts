@@ -40,6 +40,7 @@ export interface ReplaySource {
  * Replays queued records in order with their original identities. History
  * commands remain inspect-only. Uncertain submissions stay queued and stop
  * the pass so later edits cannot overtake them.
+ * Decision D-studio-history-intent-lifetime (docs/history.md)
  */
 export async function replayQueuedCommands(
   source: ReplaySource,

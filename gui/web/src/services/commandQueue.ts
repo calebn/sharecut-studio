@@ -396,6 +396,7 @@ export async function submitLiveHistoryCommand(
   payload: Record<string, unknown>,
   scope: DocumentScope,
 ): Promise<Record<string, unknown>> {
+  // Decision D-studio-history-intent-lifetime (docs/history.md)
   if (scope.path !== projectPath || !isCurrentDocumentScope(scope)) {
     throw new ApiError(
       "The project changed before Undo or Redo could run",

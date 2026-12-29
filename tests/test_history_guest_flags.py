@@ -313,3 +313,19 @@ def test_a_replayed_guest_command_keeps_the_guests_flags(minimal_project, sample
 
     assert retry["idempotent"] is True
     assert flags(retry["snapshot"]["history"]) == (True, False)
+
+
+def test_the_shared_guest_delta_is_the_same_for_every_guest():
+    delta = {"audience": "guest", "tracks": []}
+    event = {
+        "snapshot": {"server_seq": 3, "delta": delta, "history": {"head_id": "abc"}},
+        "_history_owners": StepOwners("share:x", None),
+    }
+
+    mine, theirs = (
+        sanitize_guest_document_event(event, viewer=viewer)["snapshot"]
+        for viewer in ("share:x", "share:y")
+    )
+
+    assert flags(mine["history"]) != flags(theirs["history"])
+    assert mine["delta"] == theirs["delta"] == delta

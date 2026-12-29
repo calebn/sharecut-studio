@@ -10,6 +10,7 @@ const hostQueue = vi.fn();
 const guestQueue = vi.fn();
 const removeHostQueuedCommands = vi.fn();
 const removeQueuedCommand = vi.fn();
+const settleOutcome = vi.fn();
 const clearSuperseded = vi.fn(async () => {});
 const recoverDocument = vi.fn(async () => null);
 
@@ -26,6 +27,8 @@ vi.mock("./offlineStore", () => ({
   removeHostQueuedCommands,
   removeQueuedCommand,
   removeQueuedCommands: vi.fn(async () => {}),
+  settleHostCommandOutcome: settleOutcome,
+  settleGuestCommandOutcome: settleOutcome,
 }));
 
 const cmd = (id: string): QueuedCommand => ({
@@ -548,6 +551,23 @@ describe.each([
       }
     },
   );
+
+  it("stops while an inactive history row cannot be removed, then retries", async () => {
+    queue().mockResolvedValue([
+      { ...rec("undo", 1), type: "UndoHistory" },
+      rec("b", 2),
+    ]);
+    settleOutcome.mockReset().mockRejectedValueOnce(new Error("quota"));
+
+    await drain();
+
+    expect(submit).not.toHaveBeenCalled();
+
+    settleOutcome.mockResolvedValue(undefined);
+    await drain();
+
+    expect(submit.mock.calls.map((c) => c[3].command_id)).toEqual(["b"]);
+  });
 
   it("stops at a transport error without leapfrogging", async () => {
     queue().mockResolvedValue([rec("a", 1), rec("b", 2), rec("c", 3)]);

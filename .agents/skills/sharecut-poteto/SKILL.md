@@ -38,6 +38,9 @@ description: Use for Sharecut repository contributor work, issue implementation,
    follow-up issues.
 5c. At every merge, and after every issue you file, follow
    [Close issues](references/issue-claims.md#close-issues).
+5d. In the comment cleanup (no-comments) pass, keep a short comment that states a
+   reason the code cannot show and a test cannot make clear, and a one-line link to
+   a decision record. Narration still goes.
 6. Keep the applicable podcast, Impeccable, and product skills active.
    Select the least expensive capable verified runtime model and reasoning effort
    for each role. Follow the operator's model restrictions and assess a specific

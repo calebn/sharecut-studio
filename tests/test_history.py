@@ -16,13 +16,16 @@ from podcast_mcp.models import (
     EditDecisionType,
     EpisodeProject,
     HistoryEntry,
+    PipelineRun,
     ReviewMixVersion,
     SocialClipCandidate,
+    SourceRecording,
     TimelineComment,
     load_project,
     save_project,
 )
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.models.video import MediaStorage, RemoteCopy
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.history import rollback as rollback_mod
 from podcast_mcp.project.history.manager import (
@@ -41,6 +44,7 @@ from podcast_mcp.project.store import (
     read_history_index,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EpisodeService, HistoryService
 from podcast_mcp.util import atomic_file
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -1139,3 +1143,54 @@ def test_track_proxy_cache_excluded_from_history_match_and_restore(minimal_proje
         object_store_uploaded_at="2026-12-13T00:00:00Z",
     ).model_dump(mode="json")
     assert snapshots_equal(after_snap, uploaded) is False
+
+
+def test_undo_and_redo_leave_pipeline_run_logs_alone(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.mutate("before edit", "after edit", lambda p: setattr(p, "name", "edited"))
+
+    def log_a_run(project):
+        project.pipeline_runs = [PipelineRun(id="run-1", started_at="2026-01-01T00:00:00Z")]
+
+    ws.mutate("before run", "after run", log_a_run)
+    HistoryService(ws).undo()
+
+    assert load_project(minimal_project).name != "edited"
+    assert [run.id for run in load_project(minimal_project).pipeline_runs] == ["run-1"]
+    HistoryService(ws).redo()
+    assert [run.id for run in load_project(minimal_project).pipeline_runs] == ["run-1"]
+
+
+def test_a_removed_track_step_records_the_name_of_the_track(minimal_project, sample_wav):
+    episode = EpisodeService(ProjectWorkspace.open(minimal_project))
+    episode.add_track("guest", str(sample_wav), label="Guest")
+
+    episode.remove_track("guest")
+
+    assert load_project(minimal_project).history.entries[-1].asked["track_label"] == "Guest"
+
+
+def test_a_row_with_a_bucket_copy_that_the_step_lacks_is_not_an_edit(
+    minimal_project: Path,
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.record_snapshot("base", force=True)
+    before = ws.project.history.head_id()
+    remote = RemoteCopy(
+        profile="mine",
+        key="raw/carried.wav",
+        sha256="0" * 64,
+        size_bytes=1,
+        verified_at="2026-01-01T00:00:00+00:00",
+    )
+    ws.project.sources.append(
+        SourceRecording(
+            id="carried",
+            path="raw/carried.wav",
+            storage=MediaStorage(mode="copy", remote=remote),
+        )
+    )
+
+    head = HistoryManager(ws._store).record(ws.project, "should-noop")
+
+    assert head.id == before

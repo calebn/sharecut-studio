@@ -105,6 +105,7 @@ def rebuild_combined(project: EpisodeProject, *, defaults: EffectiveConfig) -> N
 def rebuild_combined_if_inputs_moved(
     project: EpisodeProject, key_before: CombinedInputsKey, *, defaults: EffectiveConfig
 ) -> None:
+    # Decision D-combined-transcript-semantic-lifecycle (docs/history.md)
     if (
         project.combined_transcript is None
         or (not project.transcripts and not key_before.transcripts)

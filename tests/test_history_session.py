@@ -11,7 +11,7 @@ import filelock
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.models import EditDecision, EditDecisionType, load_project
+from podcast_mcp.models import EditDecision, EditDecisionType, ReviewMixVersion, load_project
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project import store as project_store_mod
 from podcast_mcp.project.history import HistoryManager
@@ -856,3 +856,21 @@ def test_owned_rollback_preserves_a_foreign_orphan_snapshot(minimal_project, mon
         _run(path, project, "before", "after", fail_mutation, defaults=load_defaults())
 
     assert orphan.read_text(encoding="utf-8") == '{"foreign": true}'
+
+
+def test_a_failed_commit_puts_the_review_versions_back(minimal_project, monkeypatch):
+    path, proj, _index_path = _setup(minimal_project)
+    before = proj.review.model_copy(deep=True)
+
+    def add_version(p) -> None:
+        p.review.versions.append(
+            ReviewMixVersion(
+                id="v1", label="v1", created_at="2026-01-01", audio_relpath="v1/mix.wav"
+            )
+        )
+
+    _fail_commit(monkeypatch)
+    with pytest.raises(RuntimeError, match="commit"):
+        _run(path, proj, "before", "after", add_version, defaults=load_defaults())
+
+    assert proj.review == before

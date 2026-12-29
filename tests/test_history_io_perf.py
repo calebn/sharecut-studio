@@ -171,9 +171,10 @@ def test_snapshot_match_cache_preserves_source_carry_forward(minimal_project: Pa
     )
     # Adding a src_-prefixed source without any timeline/track change is carried forward
     # as "no edit made" by without_rows_no_edit_made; cached matches must still match.
+    before = ws.project.history.head_id()
     ws.project.sources.append(SourceRecording(id="src_extra", path="raw/extra.wav"))
     head = HistoryManager(ws._store).record(ws.project, "should-noop")
-    assert head.id == ws.project.history.entries[-1].id
+    assert head.id == before
 
 
 def test_deferred_index_rolls_back_cleanly_on_invariant_and_save_failures(

@@ -11,6 +11,7 @@ from host_review import approve_edits_tool
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
 from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
+from podcast_mcp.project.history import rollback
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document import edit as edit_service
@@ -218,6 +219,15 @@ def test_approve_all_with_nothing_pending_replies_no_ids(episode):
     assert reply["held"] == []
 
 
+def _raises_after_approving(real):
+    def leaning(project, ids, *, asked_out=None, **kwargs):
+        asked = []
+        real(project, ids, asked_out=asked, **kwargs)
+        raise UnconfirmedCutSpeech(asked[0].confirmation)
+
+    return leaning
+
+
 def test_unchanged_confirmation_is_replied_verbatim(episode, monkeypatch):
     """Defensive: unreachable through the real handler, because the tool always sends
     hold_blocked=True and the engine demotes every leaning cut before leaned_on is checked
@@ -225,13 +235,7 @@ def test_unchanged_confirmation_is_replied_verbatim(episode, monkeypatch):
     _quiet_guest(episode)
     _set_decisions(episode, _remove("a", 10.0, 11.0, scope="session"))
     before = _geometry(episode)
-    real = cut_application.approve_edits
-
-    def leaning(project, ids, *, asked_out=None, **kwargs):
-        asked = []
-        real(project, ids, asked_out=asked, **kwargs)
-        raise UnconfirmedCutSpeech(asked[0].confirmation)
-
+    leaning = _raises_after_approving(cut_application.approve_edits)
     monkeypatch.setattr(cut_application, "approve_edits", leaning)
     monkeypatch.setattr(edit_service, "approve_edits", leaning)
 
@@ -249,3 +253,20 @@ def test_unchanged_confirmation_is_replied_verbatim(episode, monkeypatch):
     assert reply["needs_confirmation"]["message"] == GUEST_WORDS + CUT_REVIEW
     assert _geometry(episode) == before
     assert _pending_ids(episode) == ["a"]
+
+
+def test_approve_does_not_call_the_project_unchanged_when_the_rollback_cannot_verify(
+    episode, monkeypatch
+):
+    _quiet_guest(episode)
+    _set_decisions(episode, _remove("a", 10.0, 11.0, scope="session"))
+    monkeypatch.setattr(
+        edit_service, "approve_edits", _raises_after_approving(cut_application.approve_edits)
+    )
+    monkeypatch.setattr(
+        rollback, "roll_back_history", lambda *_a, **_k: rollback.RollbackOutcome.UNKNOWN
+    )
+    service = EditService(ProjectWorkspace.open(episode))
+
+    with pytest.raises(UnconfirmedCutSpeech):
+        service.approve(["a"], held_out=[], asked_out=[])

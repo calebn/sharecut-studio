@@ -342,3 +342,24 @@ def test_restore_refuses_to_leave_a_sting_under_the_talk_out_of_step(ending: str
     [conflict] = answer["restore_conflicts"]
     assert conflict["code"] == "seam_misaligned"
     assert _starts(ending) == before
+
+
+def test_a_late_time_on_an_ad_lane_follows_a_cut_in_the_talk(show: str) -> None:
+    sync = DocumentSyncService(ProjectWorkspace.open(show))
+    head = sync.ws.project.history.head_id()
+    _send(sync, 1, "CutRange", **_cut(1, 2))
+    points = [{"id": "a", "time": 4.5, "value": 1.0}, {"id": "b", "time": 5.5, "value": 0.5}]
+
+    reply = _send(
+        sync,
+        2,
+        "SetEnvelope",
+        track_id="sponsor",
+        points=points,
+        expected_points=[],
+        times_head_id=head,
+    )
+
+    assert reply["ok"], reply
+    [envelope] = load_project(Path(show)).mix.automation_envelopes
+    assert [(p.time, p.value) for p in envelope.points] == [(3.5, 1.0), (4.5, 0.5)]
