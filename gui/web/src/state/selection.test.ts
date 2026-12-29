@@ -4,6 +4,7 @@ import type { Selection } from "../types/project";
 import {
   chapterSelectionAfter,
   clipClickSelection,
+  clipSelectionAfter,
   inspectKeyOf,
   pruneSelection,
   selectedClipIdsOf,
@@ -26,6 +27,47 @@ const project = minimalProject({
 
 const clip = (id: string, trackId: string, ids?: string[]): Selection =>
   ids ? { kind: "clip", id, trackId, ids } : { kind: "clip", id, trackId };
+
+describe("selected clips once the project changes", () => {
+  const lanes = (host: string[], guest: string[]) => ({
+    ...project,
+    clips: {
+      clip_count: host.length + guest.length,
+      tracks: {
+        host: host.map((id) => clipRow({ id, track_id: "host" })),
+        guest: guest.map((id) => clipRow({ id, track_id: "guest" })),
+      },
+    },
+  });
+
+  it("keeps the same selection while its clips stay where they are", () => {
+    const held = clip("c1", "host", ["c1", "g1"]);
+    expect(clipSelectionAfter(held, project, lanes(["c1"], ["g1", "g2"]))).toBe(
+      held,
+    );
+  });
+
+  it("follows a clip to its new lane, and drops one that is gone", () => {
+    expect(
+      clipSelectionAfter(clip("c1", "host"), project, lanes([], ["c1"])),
+    ).toEqual(clip("c1", "guest"));
+    expect(
+      clipSelectionAfter(
+        clip("c1", "host", ["c1", "g1"]),
+        project,
+        lanes([], ["g1"]),
+      ),
+    ).toEqual(clip("g1", "guest"));
+    expect(
+      clipSelectionAfter(clip("c1", "host"), project, lanes([], ["g1"])),
+    ).toBeNull();
+  });
+
+  it("keeps a new clip that the project does not have yet", () => {
+    const made = clip("c2", "host");
+    expect(clipSelectionAfter(made, project, lanes(["c1"], []))).toBe(made);
+  });
+});
 
 describe("the sets a selection holds", () => {
   it("reads clips from a clip selection and nothing from any other kind", () => {

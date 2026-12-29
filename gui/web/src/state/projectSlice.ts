@@ -27,6 +27,7 @@ import { presenceProjectInitial } from "./presenceSlice";
 import {
   appliedMuteFollowPatch,
   chapterFollowPatch,
+  clipFollowPatch,
   NO_SELECTION,
   transcriptSelectionFollowPatch,
 } from "./selectionSlice";
@@ -150,6 +151,10 @@ export const createProjectSlice: StateCreator<
             ? state
             : {
                 ...previewProjectPatch(state, project),
+                ...clipFollowPatch(
+                  { ...state, project: state.historyPreviewLive },
+                  project,
+                ),
                 ...soloFollowPatch(state, project),
               };
         }
@@ -173,6 +178,7 @@ export const createProjectSlice: StateCreator<
           afterCut,
           ...anchoredResult.patch,
           ...chapterFollowPatch(state, project),
+          ...clipFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
           ...shotFollowPatch(state, project),
@@ -269,6 +275,10 @@ export const createProjectSlice: StateCreator<
               ...flipPatch,
               ...anchoredResult.patch,
               ...chapterFollowPatch(prev, initialProject),
+              ...clipFollowPatch(
+                { ...prev, project: prev.historyPreviewLive ?? prev.project },
+                initialProject,
+              ),
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),
               ...shotFollowPatch(prev, initialProject),

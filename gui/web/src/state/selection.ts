@@ -264,6 +264,40 @@ export function chapterSelectionAfter(
   return null;
 }
 
+function laneOfClip(project: ProjectView | null, id: string): string | null {
+  const lanes = project?.clips.tracks ?? {};
+  for (const [trackId, clips] of Object.entries(lanes))
+    if (clips.some((clip) => clip.id === id)) return trackId;
+  return null;
+}
+
+/**
+ * The clip selection once `next` replaces `project`: each clip on the lane it is on now, without
+ * the ones that left the show. A clip `project` did not have yet stays, because a command may
+ * select what it made before the project that holds it arrives.
+ */
+export function clipSelectionAfter(
+  selection: Selection,
+  project: ProjectView | null,
+  next: ProjectView | null,
+): Selection {
+  if (selection?.kind !== "clip" || !next) return selection;
+  const held = selectedClipIdsOf(selection);
+  const kept = held.filter(
+    (id) => laneOfClip(next, id) !== null || laneOfClip(project, id) === null,
+  );
+  const id = kept.includes(selection.id) ? selection.id : kept.at(-1);
+  if (id === undefined) return null;
+  const trackId = laneOfClip(next, id) ?? selection.trackId;
+  if (
+    id === selection.id &&
+    trackId === selection.trackId &&
+    kept.length === held.length
+  )
+    return selection;
+  return clipSelection(kept, { id, trackId });
+}
+
 /**
  * Clear an `appliedMute` selection when its record is no longer in `project`
  * (for example after Restore succeeds or Undo removes it).

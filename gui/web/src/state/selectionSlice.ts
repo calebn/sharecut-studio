@@ -4,6 +4,7 @@ import { canEditStage, isHostRole } from "../utils/can";
 import {
   chapterSelectionAfter,
   clipClickSelection,
+  clipSelectionAfter,
   inspectKeyOf,
   isRangeSelection,
   pruneSelection,
@@ -207,6 +208,28 @@ export function chapterFollowPatch(
     state.selection,
     after,
     followed,
+    state.pendingRefineGate,
+    null,
+  );
+}
+
+/**
+ * Keep selected clips on the lanes a new project has them on, after a move, or its undo. A clip
+ * that was there before and is gone leaves the selection.
+ */
+export function clipFollowPatch(
+  state: Pick<
+    DawStore,
+    "selection" | "inspectorKey" | "project" | "pendingRefineGate"
+  >,
+  next: DawStore["project"],
+): ReturnType<typeof selectionPatch> | Record<string, never> {
+  const after = clipSelectionAfter(state.selection, state.project, next);
+  if (after === state.selection) return {};
+  return selectionPatch(
+    null,
+    after,
+    state.inspectorKey,
     state.pendingRefineGate,
     null,
   );
