@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.models import TranscriptWord
 from podcast_mcp.project.transcript_context import ReplacementRule
+from podcast_mcp.util.sentences import ends_sentence
 from podcast_mcp.util.wer import normalize_token
 
 _EDGE_LEAD = re.compile(r"^[^\w']+")
 _EDGE_TRAIL = re.compile(r"[^\w']+$")
+
+_INITIALS = re.compile(r"(?:[^\W\d_]{1,2}\.){2,}")
+_OTHER_SENTENCE_MARKS = ("\u3002", "\uff61", "\u0964", "\uff01", "\uff1f", "\u061f")
+_PHRASE_PAUSE_SEC = 1.0
+"""Two words with a longer pause between them are not one phrase."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,52 @@ def carry_edges(
     return out
 
 
+def _ends_sentence(text: str) -> bool:
+    return ends_sentence(text) or text.strip().endswith(_OTHER_SENTENCE_MARKS)
+
+
+def _parts_a_phrase(text: str) -> bool:
+    return _ends_sentence(text) and _INITIALS.fullmatch(text.strip()) is None
+
+
+def _spelled_out(span: Sequence[TranscriptWord], fixed: str) -> bool:
+    """Whether the words spell *fixed* in capitals, as N P M does npm: none marks a sentence."""
+    letters = "".join(char for word in span for char in word.text if char.isalpha())
+    return len(letters) > 1 and letters.isupper() and letters.casefold() == fixed.casefold()
+
+
+def corrected_text(
+    words: Sequence[TranscriptWord], first: int, last: int, rule: ReplacementRule
+) -> str:
+    """What *rule* makes of ``words[first]`` to ``words[last]``, written as it stands there.
+
+    The punctuation around them stays, and so does the capital a sentence starts with, unless
+    the rule is about capitals or has some of its own.
+    """
+    match = rule.match.split() if rule.match_type != "word" else [rule.match]
+    heard = words[first].text
+    text = carry_edges(heard, words[last].text, rule.replace, match[0], match[-1])
+    if (
+        (first == 0 or _ends_sentence(words[first - 1].text))
+        and text == text.lower()
+        and next((char.isupper() for char in heard if char.isalpha()), False)
+        and not _spelled_out(words[first : last + 1], rule.replace)
+        and rule.match.casefold() != rule.replace.casefold()
+    ):
+        at = next((n for n, char in enumerate(text) if char.isalnum()), 0)
+        text = text[:at] + text[at : at + 1].upper() + text[at + 1 :]
+    return text
+
+
+def _one_phrase(span: Sequence[TranscriptWord], match_tokens: Sequence[str]) -> bool:
+    """Whether the words are said as one, not on two sides of a sentence end or a long pause."""
+    return all(
+        right.start - left.end <= _PHRASE_PAUSE_SEC
+        and (_parts_a_phrase(token) or not _parts_a_phrase(left.text))
+        for left, right, token in zip(span, span[1:], match_tokens, strict=False)
+    )
+
+
 def _strip_span_edges(tokens: list[str]) -> str:
     inner = list(tokens)
     for pos, pattern in ((0, _EDGE_LEAD), (len(inner) - 1, _EDGE_TRAIL)):
@@ -115,9 +167,9 @@ def find_glossary_phrase_matches(
                 continue
         elif "".join(idx.tokens[i : i + n]) != target:
             continue
-        repl = carry_edges(
-            span_tokens[0], span_tokens[-1], rule.replace, match_tokens[0], match_tokens[-1]
-        )
+        if not _one_phrase(span, match_tokens):
+            continue
+        repl = corrected_text(words, i, i + n - 1, rule)
         if " ".join(span_tokens) == repl:
             continue
         hits.append((i, i + n - 1, repl))
@@ -141,7 +193,7 @@ def find_glossary_word_matches(
         w = words[i]
         if w.suppressed:
             continue
-        repl = carry_edges(w.text, w.text, rule.replace, rule.match, rule.match)
+        repl = corrected_text(words, i, i, rule)
         if repl == w.text:
             continue
         hits.append((i, i, repl))

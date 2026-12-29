@@ -72,6 +72,11 @@ them. `phrase` rules match across edge punctuation (`new york,` hits
 `preserve_tokens` compare case- and punctuation-insensitively. A hit whose text
 already equals the replacement is not proposed, so a second run reports zero.
 
+A fix of several words matches only words said as one phrase: not across the end of a
+sentence (initials such as `D.C.` end none), nor a pause of more than a second. The punctuation around a match stays, and a
+lowercase fix gets a capital where the word it replaces starts a sentence with one, unless
+the rule only changes capitals or spells the words heard as capitals (`N P M` becomes `npm`).
+
 ## Learned words
 
 A fixed word can be kept for the next run. After correcting a name, call

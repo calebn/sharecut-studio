@@ -5,32 +5,9 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-_RESTART_MARKER_RE = re.compile(r"(?:[-\u2013\u2014]|\.\.\.|\u2026)$")
+from podcast_mcp.util.sentences import ends_sentence
 
-_ABBREVIATIONS = frozenset(
-    {
-        "mr.",
-        "mrs.",
-        "ms.",
-        "dr.",
-        "prof.",
-        "sr.",
-        "jr.",
-        "st.",
-        "vs.",
-        "etc.",
-        "e.g.",
-        "i.e.",
-        "u.s.",
-        "u.k.",
-        "a.m.",
-        "p.m.",
-        "inc.",
-        "ltd.",
-        "fig.",
-        "no.",
-    }
-)
+_RESTART_MARKER_RE = re.compile(r"(?:[-\u2013\u2014]|\.\.\.|\u2026)$")
 
 _EXPLICIT_RETAKE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("let", "me", "try", "that", "again"),
@@ -613,22 +590,6 @@ _INTERJECTION_WORDS = (
 _NON_CONTENT_WORDS = _STOPWORDS | _INTERJECTION_WORDS
 
 
-def _ends_sentence(raw_text: str) -> bool:
-    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    if not stripped:
-        return False
-    if stripped[-1] in ("?", "!", ";", "\u2026", "\u2014", "\u2013") or stripped.endswith("--"):
-        return True
-    if stripped[-1] != ".":
-        return False
-    if stripped.endswith("..."):
-        return True
-    lower = stripped.lower()
-    if lower in _ABBREVIATIONS:
-        return False
-    return not (len(stripped) == 2 and stripped[0].isalpha())
-
-
 def _ends_question(raw_text: str) -> bool:
     stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
     return bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
@@ -642,14 +603,14 @@ def _ends_restart_marker(raw_text: str) -> bool:
 def _ends_clean_sentence(raw_text: str) -> bool:
     if _ends_restart_marker(raw_text):
         return False
-    return _ends_sentence(raw_text)
+    return ends_sentence(raw_text)
 
 
 def _ends_clause(raw_text: str) -> bool:
     if _ends_restart_marker(raw_text):
         return False
     stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    return stripped.endswith((",", ":")) or _ends_sentence(raw_text)
+    return stripped.endswith((",", ":")) or ends_sentence(raw_text)
 
 
 def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> bool:
