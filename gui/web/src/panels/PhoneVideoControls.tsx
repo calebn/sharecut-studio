@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useMemo } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useRef } from "react";
 import {
   type PhoneMonitorSize,
   type PhoneVideoControlsModel,
@@ -386,11 +386,20 @@ function PhoneVideoControlsHost({
     projectPath,
     mode: isPlaying ? "playing" : "paused",
   });
-  // Full takes most of a lower sheet, so the picture makes room for the buttons under it.
-  // Full pressed there still shows Full.
+  // Full takes most of a lower sheet, so the picture makes room for the buttons under it,
+  // and is Full again with the sheet. Full pressed on a lower sheet stays.
+  const detentRef = useRef(sheetDetent);
+  const madeRoomRef = useRef(false);
   useTriggerEffect(() => {
-    if (sheetDetent !== "full" && model.monitorSize === "full") {
-      model.setMonitorSize("mini");
+    const before = detentRef.current;
+    detentRef.current = sheetDetent;
+    if (before === "full" && sheetDetent !== "full") {
+      madeRoomRef.current = model.monitorSize === "full";
+      if (madeRoomRef.current) model.setMonitorSize("mini");
+    } else if (before !== "full" && sheetDetent === "full") {
+      if (madeRoomRef.current && model.monitorSize === "mini")
+        model.setMonitorSize("full");
+      madeRoomRef.current = false;
     }
   }, [sheetDetent]);
   if (!model.visible) {

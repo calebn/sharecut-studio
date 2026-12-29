@@ -29,6 +29,7 @@ describe("programSession slice", () => {
       studioIntent: null,
       previewBuild: [],
       timelineReloads: 0,
+      fileManifests: {},
     });
   });
 

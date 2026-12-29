@@ -57,7 +57,7 @@
 /* Three across at 320 px and one at 200% text there, so a name keeps room for a word. */
 .phone-video-angles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 3.75rem), 1fr));
   gap: var(--space-3);
   min-inline-size: 0;
 }
@@ -148,15 +148,15 @@
   color: var(--color-text-on-overlay);
 }
 
-/* Two lines of a long name; the line under Reframe has all of the picked one. */
+/* Three lines, so the number that tells two cameras of one name apart shows. */
 .phone-video-angle-name {
   display: -webkit-box;
   max-inline-size: 100%;
   overflow: hidden;
   font-size: var(--font-size-small);
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 /* Over the picture, so the button keeps its size when a live switch starts. */
