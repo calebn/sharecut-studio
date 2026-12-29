@@ -7,6 +7,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services.document_sync.handlers.comments import GuestRepeatReply
 from podcast_mcp.services.session_sync import JournalCommandRow
+from podcast_mcp.util.project_state import FileRevision
 
 
 class DocumentFileWire(TypedDict):
@@ -259,3 +260,12 @@ DocumentSubmitResult = (
     | GuestRepeatReply
     | GuestDocumentSubmitReply
 )
+
+
+def file_wire(revision: FileRevision | None) -> DocumentFileWire | None:
+    """{mtime_ns, size} of the project JSON; must equal ``gui.poll_meta.project_meta``'s
+    fields (pinned by ``test_document_snapshot_file_matches_project_meta``, #657)."""
+    if revision is None:
+        return None
+    _dev, _ino, size, mtime_ns = revision
+    return {"mtime_ns": mtime_ns, "size": size}
