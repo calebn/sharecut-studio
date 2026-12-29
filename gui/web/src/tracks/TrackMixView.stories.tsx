@@ -208,7 +208,7 @@ export const SimilarLongNames: Story = {
   play: async ({ canvasElement }) => {
     const rows = mixRows(canvasElement);
     await expect(rows).toHaveLength(3);
-    // jsdom has no layout or stylesheet; the browser sweep measures the rows.
+    // jsdom has no layout or stylesheet.
     if (canvasElement.getBoundingClientRect().width === 0) return;
     for (const row of rows) {
       const name = mixName(row);
