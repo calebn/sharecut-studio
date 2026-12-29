@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass, field
-from itertools import pairwise
-from typing import Any, Literal, NamedTuple
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -19,171 +17,59 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import windowed_source_cache
 from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.edits.join_speech import JoinSpeechConfig
-from podcast_mcp.edits.voiced_runs import (
-    FRAME_SEC,
-    HOP_SEC,
-    PROBE_SEC,
-    carries_quiet_speech_pitch,
-    carries_speech_pitch,
+from podcast_mcp.edits.speech_energy_frames import (
+    _BlockJudgeContext,
+    _chained,
+    _decision_blocks,
+    _frame_coverage_mask,
+    _judge_peer_block,
+    _PeerFrames,
+    _PeerSpan,
+    _pitchless_independent_runs,
+    _RemovedCells,
+    _validate_peer_query_spans,
+    _without_bleed_tails,
 )
-from podcast_mcp.edits.word_onset import overlapping_speech_words
+from podcast_mcp.edits.speech_energy_frames import _removal_cells as _frames_removal_cells
+from podcast_mcp.edits.speech_energy_policy import CONFLICT_ACTIONS as CONFLICT_ACTIONS
+from podcast_mcp.edits.speech_energy_policy import ConflictAction as ConflictAction
+from podcast_mcp.edits.speech_energy_policy import PeerSpeechBlocked as PeerSpeechBlocked
+from podcast_mcp.edits.speech_energy_policy import PeerSpeechLevels as PeerSpeechLevels
+from podcast_mcp.edits.speech_energy_policy import (
+    SpeechEnergyGuardResult as SpeechEnergyGuardResult,
+)
+from podcast_mcp.edits.speech_energy_policy import (
+    _guard_cfg,
+    _speech_words_with_reader,
+    _word_voice_sounds_with_reader,
+)
+from podcast_mcp.edits.speech_energy_policy import guard_min_overlap_sec as guard_min_overlap_sec
+from podcast_mcp.edits.speech_energy_policy import (
+    speech_energy_guard_enabled as speech_energy_guard_enabled,
+)
+from podcast_mcp.edits.speech_energy_policy import (
+    speech_energy_on_conflict as speech_energy_on_conflict,
+)
+from podcast_mcp.edits.speech_energy_policy import (
+    validate_speech_energy_on_conflict as validate_speech_energy_on_conflict,
+)
 from podcast_mcp.engines.audio_audit import (
     measure_timeline_rms_db,
     timeline_frame_levels_db,
     timeline_window_samples,
 )
-from podcast_mcp.engines.clips_ops import (
-    clip_clear_of_range,
-    clips_for_track,
-    remove_timeline_range_from_clips,
-)
-from podcast_mcp.engines.lane_window import (
-    Placement,
-    SampleRun,
-    carried_spans,
-    lane_clip_placements,
-    lane_placements,
-    read_samples,
-)
-from podcast_mcp.engines.level_profile import (
-    LEVEL_FRAME_SEC,
-    VOICE_FLOOR_OVER_ROOM_DB,
-    LevelProfile,
-    room_floor_db,
-    speech_level_db,
-)
-from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
-from podcast_mcp.engines.sample_grid import Piece, lay_out
-from podcast_mcp.engines.session_timeline import (
-    map_timeline_spans_over_clips,
-    source_span_on_timeline,
-)
-from podcast_mcp.models import Clip, CutSpeechWord, EpisodeProject
+from podcast_mcp.engines.clips_ops import clip_clear_of_range, clips_for_track
+from podcast_mcp.engines.lane_window import carried_spans, lane_placements, read_samples
+from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, LevelProfile
+from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+from podcast_mcp.models import CutSpeechWord, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, frame_rms_db
-from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db
+from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 log = logging.getLogger(__name__)
-
-ConflictAction = Literal["skip", "review"]
-CONFLICT_ACTIONS: tuple[ConflictAction, ...] = ("review", "skip")
-
-
-@dataclass(frozen=True)
-class SpeechEnergyGuardResult:
-    """Outcome of checking other tracks over a proposed source cut."""
-
-    blocking_track_ids: tuple[str, ...]
-    action: ConflictAction | None
-    """None when the cut is safe for session ripple."""
-
-    cut_rms_db: float | None = None
-    other_rms_db: dict[str, float] = field(default_factory=dict)
-
-    @property
-    def blocked(self) -> bool:
-        return bool(self.blocking_track_ids)
-
-
-def _guard_cfg(defaults: EffectiveConfig) -> dict[str, Any]:
-    return dict((defaults.get("tighten") or {}).get("speech_energy_guard") or {})
-
-
-def speech_energy_guard_enabled(defaults: EffectiveConfig) -> bool:
-    return bool(_guard_cfg(defaults).get("enabled", True))
-
-
-def validate_speech_energy_on_conflict(defaults: EffectiveConfig) -> ConflictAction:
-    """The validated ``tighten.speech_energy_guard.on_conflict``: ``review`` or ``skip``.
-
-    An unknown value raises ``ValueError`` naming the valid ones. ``merge_pipeline_config``
-    calls this when a config loads, so a bad value never reaches a run; it must not be called
-    from the cut-scope path, whose ``ValueError`` handler would report it as unavailable.
-    """
-    raw = _guard_cfg(defaults).get("on_conflict", "review")
-    mode = str(raw).strip().lower()
-    for valid in CONFLICT_ACTIONS:
-        if mode == valid:
-            return valid
-    raise CodedValueError(
-        "unknown tighten.speech_energy_guard.on_conflict: "
-        f"{raw!r}; valid values: {', '.join(CONFLICT_ACTIONS)}",
-        code="pipeline_config_value_invalid",
-    )
-
-
-def speech_energy_on_conflict(defaults: EffectiveConfig) -> ConflictAction:
-    return _guard_cfg(defaults).get("on_conflict", "review")
-
-
-@dataclass(frozen=True)
-class PeerSpeechLevels:
-    """Own-sound evidence over timeline spans: which peer tracks are speaking there."""
-
-    owner_rms_db: float | None
-    peer_rms_db: dict[str, float]
-    speaking: tuple[str, ...]
-    unread: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
-    """Per peer, the spans where its own sound could not be read, so it shows nothing."""
-
-
-@dataclass(frozen=True)
-class _RemovedCells:
-    """The peer's samples a removal deletes, as cells of its reader's sample grid."""
-
-    rate: int
-    offset: float
-    origin: int
-    sole: list[tuple[int, int]]
-    """Removed cells only removed audio plays in."""
-    shared: list[tuple[int, int]]
-    """Removed cells a retained recording plays in as well."""
-    runs: list[SampleRun]
-    """The removed audio itself, one run per recording piece."""
-
-    def seconds(self, cell: int) -> float:
-        return self.offset + (cell - self.origin) / self.rate
-
-    def spans(self, cells: list[tuple[int, int]]) -> list[tuple[float, float]]:
-        return [(self.seconds(a), self.seconds(b)) for a, b in cells]
-
-    def removed_audio(
-        self, project: EpisodeProject, peer_track_id: str, caches: TrackRmsCacheSet | None
-    ) -> TrackRmsCacheSet:
-        """``caches`` with the peer's lane replaced by only the audio the removal deletes.
-
-        The lane keeps the peer's own level profile: the removed audio is read against
-        the whole recording's levels, not its own.
-        """
-        first = min(a for a, _ in self.shared)
-        last = max(b for _, b in self.shared)
-        only = TrackRmsCache(
-            samples=read_samples(self.runs, first, last - first, self.rate),
-            sample_rate=self.rate,
-            timeline_offset_sec=self.seconds(first),
-            recording_profile=_peer_profile(project, peer_track_id, caches),
-        )
-        return TrackRmsCacheSet(caches={**(caches.caches if caches else {}), peer_track_id: only})
-
-
-def _as_cells(spans: list[tuple[float, float]]) -> list[tuple[int, int]]:
-    return [(int(a), int(b)) for a, b in spans]
-
-
-def _piece_clip(clip: Clip, placement: Placement) -> Clip:
-    """``clip`` as the one step-free stretch ``placement`` plays; an untimed clip is its own."""
-    if clip.timing is None:
-        return clip
-    return clip.model_copy(
-        update={
-            "source_start": placement.src_start,
-            "source_end": placement.src_end,
-            "timeline_start": placement.tl_start,
-            "timing": clip.timing.drift_only(),
-        }
-    )
 
 
 def _removal_cells(
@@ -196,136 +82,16 @@ def _removal_cells(
     removal_span: tuple[float, float] | None,
     defaults: EffectiveConfig,
 ) -> _RemovedCells:
-    """The peer's samples a removal of ``removal_span`` deletes inside ``[start, end)``.
-
-    The lane is laid out on the reader's sample grid (``engines.sample_grid``) and the
-    removal is applied to each clip as the forward consumer applies it, so a sample is
-    removed exactly when no remaining piece covers it. A cell can hold several recordings
-    (an overlay); it is shared when one of them is retained.
-    """
-    track = project.track_by_id(peer_track_id)
-    cache = caches.get(peer_track_id) if caches else None
-    rate = cache.sample_rate if cache else RMS_SAMPLE_RATE
-    offset = cache.timeline_offset_sec if cache else 0.0
-    origin = round(offset * rate)
-    removal_start, removal_end = removal_span if removal_span is not None else (start, end)
-    pairs = lane_clip_placements(project, track) if track else []
-    limit = track.media.duration_sec if track and track.media else None
-    clips = [
-        _piece_clip(clip, placement)
-        if math.isfinite(placement.tl_end)
-        else clip.model_copy(
-            update={
-                "source_end": clip.source_start
-                + max(0.0, (end if limit is None else limit) - clip.timeline_start)
-            }
-        )
-        for clip, placement in pairs
-    ]
-    cells = lay_out([Piece.of(c) for c in clips], rate)
-    gone_cells: list[tuple[float, float]] = []
-    kept_cells: list[tuple[float, float]] = []
-    runs: list[SampleRun] = []
-    for clip, (_, placement), cell in zip(clips, pairs, cells, strict=True):
-        if removal_end <= removal_start or clip_clear_of_range(clip, removal_start, removal_end):
-            bounds = [(clip.source_start, clip.source_end)]
-        else:
-            bounds = [
-                (piece.source_start, piece.source_end)
-                for piece in remove_timeline_range_from_clips(
-                    [clip], removal_start, removal_end, defaults=defaults
-                )
-            ]
-        kept = [(round(a * rate), round(b * rate)) for a, b in bounds]
-        gone = subtract_intervals([(cell.first, cell.first + cell.source_count)], kept)
-        on_timeline = [(cell.timeline_of(int(a)), cell.timeline_of(int(b))) for a, b in gone]
-        gone_cells.extend(on_timeline)
-        kept_cells.extend((cell.timeline_of(a), cell.timeline_of(b)) for a, b in kept)
-        for (a, _), (t0, t1) in zip(gone, on_timeline, strict=True):
-            runs.append(SampleRun(placement.media, t0, int(a), t1 - t0, cell.scale))
-    window = (
-        -math.inf if start == removal_start else round((start - offset) * rate) + origin,
-        math.inf if end == removal_end else round((end - offset) * rate) + origin,
+    return _frames_removal_cells(
+        project,
+        peer_track_id,
+        start,
+        end,
+        caches,
+        removal_span=removal_span,
+        defaults=defaults,
+        clip_clear_of_range_fn=clip_clear_of_range,
     )
-    inside = intersect_intervals(merge_intervals(gone_cells), [window])
-    shared = intersect_intervals(inside, kept_cells)
-    sole = subtract_intervals(inside, shared)
-    return _RemovedCells(rate, offset, origin, _as_cells(sole), _as_cells(shared), runs)
-
-
-# The lower quartile of the peer's own windows is its room: a quiet room dips now and then, and
-# a sound that fills a minority of its own frames does not move the reference up with it.
-_OWN_ROOM_PERCENTILE = 25.0
-
-
-class _PeerFrames(NamedTuple):
-    levels: np.ndarray
-    own: np.ndarray
-    pitchless: Callable[[], np.ndarray]
-    """Which independent frames lie in a run that carries no speech pitch (read on demand)."""
-
-
-def _pitchless_independent_runs(
-    project: EpisodeProject,
-    peer_track_id: str,
-    start: float,
-    end: float,
-    own: np.ndarray,
-    caches: TrackRmsCacheSet | None,
-    *,
-    defaults: EffectiveConfig,
-) -> np.ndarray:
-    pitchless = np.zeros(own.size, dtype=bool)
-    read = timeline_window_samples(
-        project, peer_track_id, start, end, caches=caches, defaults=defaults
-    )
-    if read is None:
-        return pitchless
-    samples, rate = read
-    frame = max(1, round(rate * LEVEL_FRAME_SEC))
-    for first, last in bool_runs(own):
-        segment = samples[first * frame : last * frame]
-        if carries_speech_pitch(segment, rate, interior=True) is not False:
-            continue
-        if carries_quiet_speech_pitch(segment, rate, interior=True) is True:
-            continue
-        pitchless[first:last] = True
-    return pitchless
-
-
-# A ringing room falls at least this fast, frame to frame (0.3 dB over a 10 ms frame, a decay
-# time near 2 s); a remark or a steady sound that follows the owner's word falls slower.
-_TAIL_DECAY_PER_FRAME = 10 ** (-0.03)
-
-
-def _without_bleed_tails(levels: np.ndarray, own: np.ndarray, dominated: np.ndarray) -> np.ndarray:
-    """``own`` less the decaying tail of the owner's bleed that runs on past where it dominated.
-
-    A room rings on after the owner's word: the peer's frames fall away from the bleed level
-    toward the level the run settles at, and none of those frames is the peer's. A remark
-    begins with a rise, so a run that starts right after a dominated frame is tail only while
-    its level keeps falling at the pace of a ringing room (over a pitch-probe window, so one
-    frame's flicker does not end it),
-    stays under that bleed, and sits more than :data:`VOICE_FLOOR_OVER_ROOM_DB` over the run's
-    own lower quartile. A steady sound that follows the owner's word does not fall, so it is not
-    tail.
-    """
-    size = round(PROBE_SEC / LEVEL_FRAME_SEC)
-    smooth = np.convolve(10 ** (levels / 10), np.ones(size) / size)[: levels.size]
-    kept = own.copy()
-    for first, last in bool_runs(own):
-        if first == 0 or not dominated[first - 1]:
-            continue
-        settled = float(np.percentile(levels[first:last], _OWN_ROOM_PERCENTILE))
-        for frame in range(first, last):
-            if (
-                levels[frame] > levels[first - 1]
-                or smooth[frame] > smooth[frame - 1] * _TAIL_DECAY_PER_FRAME
-                or levels[frame] <= settled + VOICE_FLOOR_OVER_ROOM_DB
-            ):
-                break
-            kept[frame] = False
-    return kept
 
 
 def _owned_peer_frames(
@@ -391,110 +157,128 @@ def _owned_peer_frames(
         levels,
         own,
         lambda: _pitchless_independent_runs(
-            project, peer_track_id, start, end, own, caches, defaults=defaults
+            project,
+            peer_track_id,
+            start,
+            end,
+            own,
+            caches,
+            defaults=defaults,
+            window_samples_fn=timeline_window_samples,
         ),
     )
 
 
-class _PeerSpan(NamedTuple):
-    levels: np.ndarray
-    own: np.ndarray
-    reference: np.ndarray
-    pitchless: Callable[[], np.ndarray]
+@dataclass(frozen=True, slots=True)
+class _PeerSpanReader:
+    """Reads owned peer frames and lane coverage masks across sibling spans."""
 
+    project: EpisodeProject
+    peer_track_id: str
+    owner_track_ids: Collection[str]
+    dominance_db: float
+    caches: TrackRmsCacheSet | None
+    coverage: list[tuple[float, float]]
+    defaults: EffectiveConfig
 
-def _chained(
-    head: Callable[[], np.ndarray], tail: Callable[[], np.ndarray]
-) -> Callable[[], np.ndarray]:
-    return lambda: np.concatenate((head(), tail()))
-
-
-def _run_windows(levels: np.ndarray, own: np.ndarray) -> list[tuple[tuple[int, int], np.ndarray]]:
-    """Each run of the peer's own frames and the level of each pitch-probe window inside it.
-
-    A window spans :data:`~podcast_mcp.edits.voiced_runs.PROBE_SEC`, long enough that a
-    low-frequency hum does not flicker its level from frame to frame. Runs shorter than a
-    window are left out.
-    """
-    size = round(PROBE_SEC / LEVEL_FRAME_SEC)
-    runs = []
-    for first, last in bool_runs(own):
-        if last - first >= size:
-            power = np.convolve(10 ** (levels[first:last] / 10), np.ones(size) / size, "valid")
-            runs.append(((first, last), 10 * np.log10(power)))
-    return runs
-
-
-# Three pitch probes (``PROBE_SEC`` long, a ``HOP_SEC`` apart) need this many level frames; a run
-# under it holds no pitch for the pitch test to read.
-_PITCH_READABLE_FRAMES = round((PROBE_SEC + 2 * HOP_SEC) / LEVEL_FRAME_SEC)
-
-
-def _mean_level_db(levels: np.ndarray) -> float:
-    return 10 * math.log10(float(np.mean(10 ** (levels / 10))))
-
-
-def _run_reads(levels: np.ndarray, own: np.ndarray) -> np.ndarray:
-    """The level of each pitch-probe window of the peer's own runs, and the mean level of each run
-    too short to read a pitch from, which is read by its mean."""
-    reads = [np.empty(0)]
-    for first, last in bool_runs(own):
-        if last - first < _PITCH_READABLE_FRAMES:
-            reads.append(np.array([_mean_level_db(levels[first:last])]))
-        else:
-            reads.extend(
-                windows for _, windows in _run_windows(levels[first:last], own[first:last])
+    def read(
+        self,
+        lo: float,
+        hi: float,
+        *,
+        sealed: bool = False,
+        source: TrackRmsCacheSet | None = None,
+    ) -> _PeerSpan | None:
+        if hi - lo < LEVEL_FRAME_SEC - 1e-9:
+            return None
+        active_source = self.caches if source is None else source
+        evidence = _owned_peer_frames(
+            self.project,
+            self.peer_track_id,
+            lo,
+            hi,
+            owner_track_ids=self.owner_track_ids,
+            dominance_db=self.dominance_db,
+            caches=active_source,
+            half_open=sealed,
+            defaults=self.defaults,
+        )
+        if evidence is None:
+            return None
+        levels, own, pitchless = evidence
+        cache = active_source.get(self.peer_track_id) if active_source else None
+        reference = _frame_coverage_mask(self.coverage, lo, levels.size, cache, sealed=sealed)
+        if lo + levels.size * LEVEL_FRAME_SEC < hi - 1e-9:
+            tail = _owned_peer_frames(
+                self.project,
+                self.peer_track_id,
+                hi - LEVEL_FRAME_SEC,
+                hi,
+                owner_track_ids=self.owner_track_ids,
+                dominance_db=self.dominance_db,
+                caches=active_source,
+                half_open=sealed,
+                defaults=self.defaults,
             )
-    return np.concatenate(reads)
+            if tail is None:
+                return None
+            levels = np.concatenate((levels, tail.levels))
+            own = np.concatenate((own, tail.own))
+            tail_mask = _frame_coverage_mask(
+                self.coverage, hi - LEVEL_FRAME_SEC, tail.levels.size, cache, sealed=sealed
+            )
+            reference = np.concatenate((reference, tail_mask))
+            pitchless = _chained(pitchless, tail.pitchless)
+        return _PeerSpan(levels, own, reference, pitchless)
 
 
-def _independent_frames_are_room(block: _PeerSpan, references: Sequence[_PeerSpan]) -> bool:
-    """Whether every frame of ``block`` that is the peer's own is quiet room, not speech.
-
-    Called only where the room cannot be read from the peer's reference frames, because
-    the owner's bleed fills them. The peer's own frames then show its room: a run of them
-    that carries no speech pitch, and no window of which rises more than
-    :data:`~podcast_mcp.edits.audio_cache.VOICE_FLOOR_OVER_ROOM_DB` over the lower quartile
-    of the peer's own windows, is room. A run that carries pitch or rises above that quiet may
-    be a remark and is not. A run too short for three pitch probes has no pitch to read: it is
-    room where its mean power stays within that margin, so the stray frames between the owner's
-    words do not hold the decision open (#1361).
-    """
-    reads = [_run_reads(part.levels, part.own) for part in references]
-    if not any(read.size for read in reads):
-        return False
-    ceiling = (
-        room_floor_db(np.concatenate(reads), percentile=_OWN_ROOM_PERCENTILE)
-        + VOICE_FLOOR_OVER_ROOM_DB
+def _resolved_removal_source(
+    project: EpisodeProject,
+    peer_track_id: str,
+    start: float,
+    end: float,
+    caches: TrackRmsCacheSet | None,
+    *,
+    admissible_span: tuple[float, float] | None,
+    removal_span: tuple[float, float] | None,
+    defaults: EffectiveConfig,
+) -> tuple[list[tuple[float, float]], TrackRmsCacheSet | None, bool]:
+    if admissible_span is None:
+        return [(start, end)], caches, False
+    removed = _removal_cells(
+        project, peer_track_id, start, end, caches, removal_span=removal_span, defaults=defaults
     )
-    pitchless = block.pitchless()
-    room_like = np.zeros(block.own.size, dtype=bool)
-    for first, last in bool_runs(block.own):
-        if last - first < _PITCH_READABLE_FRAMES:
-            room_like[first:last] = _mean_level_db(block.levels[first:last]) <= ceiling
-            continue
-        windows = _run_windows(block.levels[first:last], block.own[first:last])
-        if bool(pitchless[first:last].all()) and all(w.max() <= ceiling for _, w in windows):
-            room_like[first:last] = True
-    return not bool((block.own & ~room_like).any())
+    decision_spans = removed.spans(removed.sole)
+    if not removed.shared:
+        return decision_spans, caches, False
+    try:
+        source = removed.removed_audio(
+            project,
+            peer_track_id,
+            caches,
+            read_samples_fn=read_samples,
+            profile_fn=_peer_profile,
+        )
+        return merge_intervals([*decision_spans, *removed.spans(removed.shared)]), source, False
+    except (OSError, ValueError):
+        return decision_spans, caches, True
 
 
-def _sustained_reaches(levels: np.ndarray, own: np.ndarray, threshold: float) -> bool:
-    """Whether the peer's own frames hold ``threshold`` for a pitch-probe window, not one frame.
-
-    A room's level flickers frame to frame by an amount that grows with how low and steady
-    its sound is, so a single frame over a margin read from the room's quiet is the room's
-    own peak, not a voice. A run shorter than a window is read by its mean power.
-    """
-    judged = _run_windows(levels, own)
-    if any(bool((windows >= threshold).any()) for _, windows in judged):
-        return True
-    windowed = {span for span, _ in judged}
-    return any(
-        _mean_level_db(levels[first:last]) >= threshold
-        for first, last in bool_runs(own)
-        if (first, last) not in windowed
-    )
+def _audible_floor_db(
+    project: EpisodeProject, peer_track_id: str, caches: TrackRmsCacheSet | None, gain: float
+) -> float:
+    # Under the track's own voice floor a frame holds no voice, whatever its room is (#1549): a
+    # peer whose room tone sits 40 dB under its speech never "speaks" in it.
+    # A track with no recording, no live audio or no contrast has no voice level to read it against.
+    track = project.track_by_id(peer_track_id)
+    cache = caches.get(peer_track_id) if caches else None
+    if track is None or (track.media is None and cache is None):
+        return -math.inf
+    try:
+        audible = _peer_profile(project, peer_track_id, caches).audibility_floor_db + gain
+    except (OSError, CodedValueError, CalledProcessError):
+        return -math.inf
+    return audible if math.isfinite(audible) else -math.inf
 
 
 def _peer_speaks_near_span(
@@ -525,159 +309,47 @@ def _peer_speaks_near_span(
     )
     if extent is not None:
         end = min(end, extent)
-
     coverage = merge_intervals(
         ((part.tl_start, part.tl_end) for part in lane_placements(project, track)) if track else (),
         gap=0.0,
     )
-
-    def covered(
-        lo: float, size: int, *, sealed: bool, source: TrackRmsCacheSet | None
-    ) -> np.ndarray:
-        cache = source.get(peer_track_id) if source else None
-        if cache:
-            read_start = float(np.nextafter(lo, np.inf)) if sealed else lo
-            lo = (
-                cache.timeline_offset_sec
-                + math.floor((read_start - cache.timeline_offset_sec) * cache.sample_rate)
-                / cache.sample_rate
-            )
-        starts = lo + np.arange(size) * LEVEL_FRAME_SEC
-        mask = np.zeros(size, dtype=bool)
-        for left, right in coverage:
-            mask |= (starts >= left) & (starts + LEVEL_FRAME_SEC <= right)
-        return mask
-
-    def frames(
-        lo: float, hi: float, *, sealed: bool = False, source: TrackRmsCacheSet | None = caches
-    ) -> _PeerSpan | None:
-        if hi - lo < LEVEL_FRAME_SEC - 1e-9:
-            return None
-        evidence = _owned_peer_frames(
-            project,
-            peer_track_id,
-            lo,
-            hi,
-            owner_track_ids=owner_track_ids,
-            dominance_db=dominance_db,
-            caches=source,
-            half_open=sealed,
-            defaults=defaults,
-        )
-        if evidence is None:
-            return None
-        levels, own, pitchless = evidence
-        reference = covered(lo, levels.size, sealed=sealed, source=source)
-        if lo + levels.size * LEVEL_FRAME_SEC < hi - 1e-9:
-            tail = _owned_peer_frames(
-                project,
-                peer_track_id,
-                hi - LEVEL_FRAME_SEC,
-                hi,
-                owner_track_ids=owner_track_ids,
-                dominance_db=dominance_db,
-                caches=source,
-                half_open=sealed,
-                defaults=defaults,
-            )
-            if tail is None:
-                return None
-            levels = np.concatenate((levels, tail.levels))
-            own = np.concatenate((own, tail.own))
-            reference = np.concatenate(
-                (
-                    reference,
-                    covered(hi - LEVEL_FRAME_SEC, tail.levels.size, sealed=sealed, source=source),
-                )
-            )
-            pitchless = _chained(pitchless, tail.pitchless)
-        return _PeerSpan(levels, own, reference, pitchless)
-
-    before = frames(max(0.0, start - 5.0), start)
-    after = frames(end, min(end + 5.0, extent) if extent is not None else end + 5.0)
-    unavailable = False
-    decision_spans: list[tuple[float, float]] = [(start, end)]
-    source = caches
-    if admissible_span is not None:
-        removed = _removal_cells(
-            project, peer_track_id, start, end, caches, removal_span=removal_span, defaults=defaults
-        )
-        decision_spans = removed.spans(removed.sole)
-        if removed.shared:
-            try:
-                source = removed.removed_audio(project, peer_track_id, caches)
-                decision_spans = merge_intervals([*decision_spans, *removed.spans(removed.shared)])
-            except (OSError, ValueError):
-                unavailable = True
-    # Under the track's own voice floor a frame holds no voice, whatever its room is (#1549): a
-    # peer whose room tone sits 40 dB under its speech never "speaks" in it.
-    # A track with no recording, no live audio or no contrast has no voice level to read it against.
-    cache = caches.get(peer_track_id) if caches else None
-    audible = -math.inf
-    if track is not None and (track.media is not None or cache is not None):
-        try:
-            audible = _peer_profile(project, peer_track_id, caches).audibility_floor_db + gain
-        except (OSError, CodedValueError, CalledProcessError):
-            audible = -math.inf
-    audible = audible if math.isfinite(audible) else -math.inf
-    blocks: list[tuple[float, float]] = []
-    for left, right in decision_spans:
-        block_start = left
-        while block_start < right - 1e-9:
-            block_end = min(block_start + 2.0, right)
-            read_start = (
-                max(left, min(block_start, block_end - LEVEL_FRAME_SEC))
-                if admissible_span is not None
-                else min(block_start, block_end - LEVEL_FRAME_SEC)
-            )
-            blocks.append((read_start, block_end))
-            block_start = block_end
-    for block_start, block_end in blocks:
-        evidence = frames(
-            block_start,
-            block_end,
-            sealed=admissible_span is not None,
-            source=source,
+    reader = _PeerSpanReader(
+        project=project,
+        peer_track_id=peer_track_id,
+        owner_track_ids=owner_track_ids,
+        dominance_db=dominance_db,
+        caches=caches,
+        coverage=coverage,
+        defaults=defaults,
+    )
+    before = reader.read(max(0.0, start - 5.0), start)
+    after = reader.read(end, min(end + 5.0, extent) if extent is not None else end + 5.0)
+    decision_spans, source, unavailable = _resolved_removal_source(
+        project,
+        peer_track_id,
+        start,
+        end,
+        caches,
+        admissible_span=admissible_span,
+        removal_span=removal_span,
+        defaults=defaults,
+    )
+    audible = _audible_floor_db(project, peer_track_id, caches, gain)
+    judge_ctx = _BlockJudgeContext(
+        before=before, after=after, start=start, end=end, gain=gain, config=config, audible=audible
+    )
+    for block_start, block_end in _decision_blocks(decision_spans, admissible_span=admissible_span):
+        evidence = reader.read(
+            block_start, block_end, sealed=admissible_span is not None, source=source
         )
         if evidence is None:
             unavailable = True
-        else:
-            levels, own = evidence.levels, evidence.own
-            if not bool(own.any()):
-                continue
-            nearby = (
-                (before, after)
-                if end - start <= 2.0
-                else (before,)
-                if block_start - start < end - block_end
-                else (after,)
-            )
-            references = [evidence, *(part for part in nearby if part is not None)]
-            upper = max(
-                (
-                    speech + gain
-                    for local, mask, _, _ in references
-                    if (speech := speech_level_db(local[mask] - gain, min_live_sec=0.0)) is not None
-                ),
-                default=None,
-            )
-            room_parts = [local[mask] for local, _, mask, _ in references if bool(mask.any())]
-            if upper is not None and room_parts:
-                room = room_floor_db(np.concatenate(room_parts))
-                floor = max(upper - config.speech_dynamic_db, room + 6.0)
-                if upper < room + 6.0:
-                    if room > upper and any(
-                        bool(((local > DIGITAL_SILENCE_DB + gain) & ~mask).any())
-                        for local, mask, _, _ in references
-                    ):
-                        if not _independent_frames_are_room(evidence, references):
-                            return True
-                        continue
-                    unavailable = True
-                elif _sustained_reaches(levels, own, max(floor, audible)):
-                    return True
-            else:
-                unavailable = True
+            continue
+        verdict = _judge_peer_block(judge_ctx, evidence, block_start, block_end)
+        if verdict == "speak":
+            return True
+        if verdict == "unavailable":
+            unavailable = True
     return None if unavailable else False
 
 
@@ -834,44 +506,13 @@ def _peer_voice_in_level(
     return level_db >= reach
 
 
-def measure_peer_speech(
+def _span_owner_max_rms(
     project: EpisodeProject,
-    timeline_spans: Sequence[tuple[float, float]],
-    *,
+    checked: Sequence[tuple[float, float]],
     owner_track_ids: Collection[str],
-    peer_track_ids: Iterable[str],
+    caches: TrackRmsCacheSet | None,
     defaults: EffectiveConfig,
-    caches: TrackRmsCacheSet | None = None,
-    _admissible_spans: Sequence[tuple[float, float]] | None = None,
-    _removal_spans: Sequence[tuple[float, float]] | None = None,
-) -> PeerSpeechLevels | None:
-    if _admissible_spans is not None and (
-        not _admissible_spans
-        or tuple(_admissible_spans) != tuple(timeline_spans)
-        or any(not math.isfinite(s) or not math.isfinite(e) or e <= s for s, e in _admissible_spans)
-    ):
-        raise CodedValueError(
-            "Peer detection support must match the exact positive query spans.",
-            code="invalid_range",
-        )
-    if _removal_spans is not None and (
-        _admissible_spans is None
-        or not _removal_spans
-        or any(not math.isfinite(s) or not math.isfinite(e) or e <= s for s, e in _removal_spans)
-        or any(left[1] > right[0] for left, right in pairwise(_removal_spans))
-        or any(sum(a <= s and e <= b for a, b in _removal_spans) != 1 for s, e in timeline_spans)
-    ):
-        raise CodedValueError(
-            "Peer removal geometry must contain each sealed query in one ordered component.",
-            code="invalid_range",
-        )
-    cfg = _guard_cfg(defaults)
-    dominance = float(cfg.get("dominance_db", 3.0))
-    min_overlap = float(cfg.get("min_overlap_sec", 0.03))
-    checked = [(s, e) for s, e in timeline_spans if e - s >= min_overlap]
-    if not checked:
-        return None
-
+) -> float | None:
     span_owner_rms = [
         max(
             (
@@ -894,109 +535,206 @@ def measure_peer_speech(
         )
         for s, e in checked
     ]
-    owner_rms = max((r for r in span_owner_rms if r is not None), default=None)
+    return max((r for r in span_owner_rms if r is not None), default=None)
+
+
+def _owner_relative_levels(
+    project: EpisodeProject,
+    checked: Sequence[tuple[float, float]],
+    owner_track_ids: Collection[str],
+    refs: dict[str, float],
+    caches: TrackRmsCacheSet | None,
+    *,
+    windowed: bool,
+    defaults: EffectiveConfig,
+) -> list[float | None]:
+    # Which mic is louder is read on the recordings against each one's own voice, without
+    # the balance gains (#1549). A peer with a voice of its own is read in the loudest window
+    # of the span, so the owner is too: the two levels are of the same kind (#1419).
+    return [
+        max(
+            (
+                (
+                    _loudest_window_db(project, owner, (s, e), r, caches, defaults=defaults)
+                    if windowed
+                    else r
+                )
+                - _gain_db(project, owner)
+                - refs[owner]
+                for owner in owner_track_ids
+                if (
+                    r := measure_timeline_rms_db(
+                        project,
+                        owner,
+                        s,
+                        e,
+                        caches=caches,
+                        floor_db=DIGITAL_SILENCE_DB,
+                        defaults=defaults,
+                    )
+                )
+                is not None
+            ),
+            default=None,
+        )
+        for s, e in checked
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class _PeerMeasureContext:
+    """Shared session context across peer tracks in :func:`measure_peer_speech`."""
+
+    project: EpisodeProject
+    checked: list[tuple[float, float]]
+    owner_track_ids: Collection[str]
+    dominance: float
+    min_overlap: float
+    caches: TrackRmsCacheSet | None
+    defaults: EffectiveConfig
+    admissible_spans: Sequence[tuple[float, float]] | None
+    removal_spans: Sequence[tuple[float, float]] | None
+
+
+def _fallback_peer_speaks(
+    ctx: _PeerMeasureContext,
+    tid: str,
+    tl_span: tuple[float, float],
+    rms: float,
+    peer_voice: float,
+    span_owner: float | None,
+    *,
+    own_voice: bool,
+) -> bool:
+    heard = (
+        _loudest_window_db(ctx.project, tid, tl_span, rms, ctx.caches, defaults=ctx.defaults)
+        if own_voice
+        else rms
+    )
+    voiced = _peer_voice_in_level(ctx.project, tid, heard, ctx.caches)
+    raw = heard - peer_voice
+    if voiced is None:
+        return span_owner is None or raw - span_owner >= ctx.dominance
+    return voiced and (span_owner is None or span_owner - raw < ctx.dominance)
+
+
+def _measure_single_peer_track(
+    ctx: _PeerMeasureContext,
+    tid: str,
+) -> tuple[bool, float | None, list[tuple[float, float]]]:
+    speaks = False
+    peer_max_rms: float | None = None
+    tid_unread: list[tuple[float, float]] = []
+    refs = _voice_refs(ctx.project, [tid, *ctx.owner_track_ids], ctx.caches)
+    peer_voice = _gain_db(ctx.project, tid) + refs[tid]
+    span_owner_mean = _owner_relative_levels(
+        ctx.project,
+        ctx.checked,
+        ctx.owner_track_ids,
+        refs,
+        ctx.caches,
+        windowed=False,
+        defaults=ctx.defaults,
+    )
+    span_owner_loudest: list[float | None] | None = None
+    for index, (tl_start, tl_end) in carried_spans(ctx.project, tid, ctx.checked, ctx.min_overlap):
+        rms = measure_timeline_rms_db(
+            ctx.project,
+            tid,
+            tl_start,
+            tl_end,
+            caches=ctx.caches,
+            floor_db=DIGITAL_SILENCE_DB,
+            defaults=ctx.defaults,
+        )
+        if rms is None:
+            tid_unread.append((tl_start, tl_end))
+            continue
+        if peer_max_rms is None or rms > peer_max_rms:
+            peer_max_rms = rms
+        removal_span = (
+            next(
+                (c for c in ctx.removal_spans if c[0] <= tl_start and tl_end <= c[1]),
+                None,
+            )
+            if ctx.removal_spans is not None
+            else None
+        )
+        calibrated = _peer_speaks_near_span(
+            ctx.project,
+            tid,
+            (tl_start, tl_end),
+            owner_track_ids=ctx.owner_track_ids,
+            dominance_db=ctx.dominance,
+            caches=ctx.caches,
+            admissible_span=(tl_start, tl_end) if ctx.admissible_spans is not None else None,
+            removal_span=removal_span,
+            defaults=ctx.defaults,
+        )
+        if calibrated is None:
+            own_voice = math.isfinite(_voice_reach_db(ctx.project, tid, ctx.caches))
+            if own_voice:
+                if span_owner_loudest is None:
+                    span_owner_loudest = _owner_relative_levels(
+                        ctx.project,
+                        ctx.checked,
+                        ctx.owner_track_ids,
+                        refs,
+                        ctx.caches,
+                        windowed=True,
+                        defaults=ctx.defaults,
+                    )
+                span_owner = span_owner_loudest[index]
+            else:
+                span_owner = span_owner_mean[index]
+            calibrated = _fallback_peer_speaks(
+                ctx, tid, (tl_start, tl_end), rms, peer_voice, span_owner, own_voice=own_voice
+            )
+        speaks |= calibrated
+    return speaks, peer_max_rms, tid_unread
+
+
+def measure_peer_speech(
+    project: EpisodeProject,
+    timeline_spans: Sequence[tuple[float, float]],
+    *,
+    owner_track_ids: Collection[str],
+    peer_track_ids: Iterable[str],
+    defaults: EffectiveConfig,
+    caches: TrackRmsCacheSet | None = None,
+    _admissible_spans: Sequence[tuple[float, float]] | None = None,
+    _removal_spans: Sequence[tuple[float, float]] | None = None,
+) -> PeerSpeechLevels | None:
+    _validate_peer_query_spans(timeline_spans, _admissible_spans, _removal_spans)
+    cfg = _guard_cfg(defaults)
+    dominance = float(cfg.get("dominance_db", 3.0))
+    min_overlap = float(cfg.get("min_overlap_sec", 0.03))
+    checked = [(s, e) for s, e in timeline_spans if e - s >= min_overlap]
+    if not checked:
+        return None
+    owner_rms = _span_owner_max_rms(project, checked, owner_track_ids, caches, defaults)
+    ctx = _PeerMeasureContext(
+        project=project,
+        checked=checked,
+        owner_track_ids=owner_track_ids,
+        dominance=dominance,
+        min_overlap=min_overlap,
+        caches=caches,
+        defaults=defaults,
+        admissible_spans=_admissible_spans,
+        removal_spans=_removal_spans,
+    )
     peer_rms: dict[str, float] = {}
     speaking: list[str] = []
     unread: dict[str, list[tuple[float, float]]] = {}
     for tid in peer_track_ids:
         if tid in owner_track_ids:
             continue
-        speaks = False
-        refs = _voice_refs(project, [tid, *owner_track_ids], caches)
-        peer_voice = _gain_db(project, tid) + refs[tid]
-
-        # Which mic is louder is read on the recordings against each one's own voice, without
-        # the balance gains (#1549). A peer with a voice of its own is read in the loudest window
-        # of the span, so the owner is too: the two levels are of the same kind (#1419).
-        def owner_raw(refs: dict[str, float], *, windowed: bool) -> list[float | None]:
-            return [
-                max(
-                    (
-                        (
-                            _loudest_window_db(project, owner, (s, e), r, caches, defaults=defaults)
-                            if windowed
-                            else r
-                        )
-                        - _gain_db(project, owner)
-                        - refs[owner]
-                        for owner in owner_track_ids
-                        if (
-                            r := measure_timeline_rms_db(
-                                project,
-                                owner,
-                                s,
-                                e,
-                                caches=caches,
-                                floor_db=DIGITAL_SILENCE_DB,
-                                defaults=defaults,
-                            )
-                        )
-                        is not None
-                    ),
-                    default=None,
-                )
-                for s, e in checked
-            ]
-
-        span_owner_mean = owner_raw(refs, windowed=False)
-        span_owner_loudest: list[float | None] | None = None
-        for index, (tl_start, tl_end) in carried_spans(project, tid, checked, min_overlap):
-            rms = measure_timeline_rms_db(
-                project,
-                tid,
-                tl_start,
-                tl_end,
-                caches=caches,
-                floor_db=DIGITAL_SILENCE_DB,
-                defaults=defaults,
-            )
-            if rms is None:
-                unread.setdefault(tid, []).append((tl_start, tl_end))
-                continue
-            if tid not in peer_rms or rms > peer_rms[tid]:
-                peer_rms[tid] = rms
-            calibrated = _peer_speaks_near_span(
-                project,
-                tid,
-                (tl_start, tl_end),
-                owner_track_ids=owner_track_ids,
-                dominance_db=dominance,
-                caches=caches,
-                admissible_span=(tl_start, tl_end) if _admissible_spans is not None else None,
-                removal_span=next(
-                    (
-                        component
-                        for component in _removal_spans
-                        if component[0] <= tl_start and tl_end <= component[1]
-                    ),
-                    None,
-                )
-                if _removal_spans is not None
-                else None,
-                defaults=defaults,
-            )
-            if calibrated is None:
-                own_voice = math.isfinite(_voice_reach_db(project, tid, caches))
-                if own_voice and span_owner_loudest is None:
-                    span_owner_loudest = owner_raw(refs, windowed=True)
-                heard = (
-                    _loudest_window_db(
-                        project, tid, (tl_start, tl_end), rms, caches, defaults=defaults
-                    )
-                    if own_voice
-                    else rms
-                )
-                owner_levels = span_owner_loudest if own_voice else span_owner_mean
-                assert owner_levels is not None
-                span_owner = owner_levels[index]
-                voiced = _peer_voice_in_level(project, tid, heard, caches)
-                raw = heard - peer_voice
-                calibrated = (
-                    span_owner is None or raw - span_owner >= dominance
-                    if voiced is None
-                    else voiced and (span_owner is None or span_owner - raw < dominance)
-                )
-            speaks |= calibrated
+        speaks, peer_max_rms, tid_unread = _measure_single_peer_track(ctx, tid)
+        if peer_max_rms is not None:
+            peer_rms[tid] = peer_max_rms
+        if tid_unread:
+            unread[tid] = tid_unread
         if speaks:
             speaking.append(tid)
     return PeerSpeechLevels(
@@ -1016,46 +754,16 @@ def word_voice_sounds_in(
     caches: TrackRmsCacheSet | None = None,
     defaults: EffectiveConfig,
 ) -> bool:
-    """Whether a word's own voice on ``track_id`` sounds inside its cut spans.
-
-    ASR stretches a word's span over the silence beside its voice, so the span alone
-    does not show that a cut holds any of it. The loudest frame across the word's
-    playable pieces is its voice level, and a cut frame is that voice when it sits within
-    the speech range of that level (``JoinSpeechConfig.speech_dynamic_db``). Another
-    speaker's bleed on this mic is not discounted: it is no louder than the word's own
-    quiet start or end, so telling them apart would hide real speech, and a false
-    positive only asks. Frames are ``voiced_runs.FRAME_SEC`` long every
-    ``HOP_SEC``, counted from each span's start. Audio that cannot be read counts as voice, so a missing file never
-    hides speech.
-    """
-
-    def levels(start: float, end: float) -> np.ndarray | None:
-        return timeline_frame_levels_db(
-            project,
-            track_id,
-            start,
-            end,
-            frame_sec=FRAME_SEC,
-            hop_sec=HOP_SEC,
-            caches=caches,
-            defaults=defaults,
-        )
-
-    if not cut_spans:
-        return False
-
-    peaks = []
-    for span in merge_intervals(word_spans, gap=0.0):
-        word = levels(*span)
-        if word is None:
-            return True
-        peaks.append(float(word.max()))
-    threshold = max(peaks) - JoinSpeechConfig().speech_dynamic_db
-    for span in cut_spans:
-        inside = levels(*span)
-        if inside is None or (inside >= threshold).any():
-            return True
-    return False
+    """Whether a word's own voice on ``track_id`` sounds inside its cut spans."""
+    return _word_voice_sounds_with_reader(
+        project,
+        track_id,
+        word_spans,
+        cut_spans,
+        caches=caches,
+        defaults=defaults,
+        frame_levels_fn=timeline_frame_levels_db,
+    )
 
 
 def speech_words_in(
@@ -1068,66 +776,14 @@ def speech_words_in(
     caches: TrackRmsCacheSet | None = None,
     defaults: EffectiveConfig,
 ) -> list[CutSpeechWord]:
-    """``track_id``'s unsuppressed, unignored words overlapping timeline ``parts``.
-
-    A word counts once it overlaps a part by ``min_overlap`` (or by all of itself
-    when shorter). ``voiced`` keeps only words whose own voice sounds where they
-    meet a part (:func:`word_voice_sounds_in`).
-    """
-    words: list[CutSpeechWord] = []
-    for clip in clips_for_track(project, track_id):
-        sources_by_part = [
-            sources
-            for start, end in parts
-            if (sources := map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0))
-        ]
-        if not sources_by_part:
-            continue
-        transcript = project.transcript_for_source(clip.track_id, clip.source_id)
-        if transcript is None:
-            continue
-        for word, w_start, w_end in overlapping_speech_words(transcript, sources_by_part):
-            overlap = max(
-                sum(max(0.0, min(w_end, hi) - max(w_start, lo)) for lo, hi in sources)
-                for sources in sources_by_part
-            )
-            if overlap <= 0 or overlap < min(min_overlap, w_end - w_start) - 1e-9:
-                continue
-            spans = source_span_on_timeline(clip, w_start, w_end)
-            if not spans:
-                continue
-            word_span = (spans[0][0], spans[-1][1])
-            if voiced:
-                cut_spans = [
-                    overlap_span
-                    for part in parts
-                    for overlap_span in intersect_intervals(spans, [part])
-                ]
-                if not word_voice_sounds_in(
-                    project, track_id, spans, cut_spans, caches=caches, defaults=defaults
-                ):
-                    continue
-            words.append(
-                CutSpeechWord(
-                    text=word.text,
-                    timeline_start=word_span[0],
-                    timeline_end=word_span[1],
-                )
-            )
-    return sorted(words, key=lambda w: w.timeline_start)
-
-
-def guard_min_overlap_sec(defaults: EffectiveConfig) -> float:
-    """Shortest overlap with a removed span that counts as cutting speech."""
-    return float(_guard_cfg(defaults).get("min_overlap_sec", 0.03))
-
-
-class PeerSpeechBlocked(ValueError):
-    """``on_conflict: skip`` and peers are speaking over the cut."""
-
-    def __init__(self, peers: tuple[str, ...]) -> None:
-        super().__init__(
-            f"cut blocked: other track(s) speaking in window ({', '.join(peers)}); "
-            "leave in or review it"
-        )
-        self.peers = peers
+    """``track_id``'s unsuppressed, unignored words overlapping timeline ``parts``."""
+    return _speech_words_with_reader(
+        project,
+        track_id,
+        parts,
+        min_overlap,
+        voiced=voiced,
+        caches=caches,
+        defaults=defaults,
+        frame_levels_fn=timeline_frame_levels_db,
+    )
