@@ -38,6 +38,7 @@ from podcast_mcp.services.document import (
     LaneRecording,
     LaneRecordings,
     boundary_word_index,
+    clips_as_heard,
     heard_project,
 )
 from podcast_mcp.services.document import (
@@ -621,7 +622,7 @@ def session_suggestions_for_view(project: EpisodeProject) -> list[dict[str, Any]
 def social_clips_for_view(project: EpisodeProject) -> list[dict[str, Any]]:
     """Serialize social clip candidates (already on the timeline clock)."""
     rows: list[dict[str, Any]] = []
-    for candidate in project.social.clip_candidates:
+    for candidate in clips_as_heard(project, project.social.clip_candidates):
         rows.append(
             {
                 "id": candidate.id,

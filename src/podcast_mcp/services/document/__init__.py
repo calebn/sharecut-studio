@@ -62,7 +62,7 @@ if TYPE_CHECKING:
         TrimBoundaryTarget,
     )
     from podcast_mcp.services.document.chapter_results import DeletedChapter, RemovedChapter
-    from podcast_mcp.services.document.clip import ClipService
+    from podcast_mcp.services.document.clip import ClipService, clips_as_heard
     from podcast_mcp.services.document.clip_fade_results import SetClipFadeResult
     from podcast_mcp.services.document.clipboard_results import (
         ClipboardExtract,
@@ -645,6 +645,7 @@ __all__ = [
     "cancel_level_profile",
     "chapter_update_for",
     "check_grounded_copy_for_project",
+    "clips_as_heard",
     "conflict_policy",
     "cross_process_bridge",
     "cross_process_lease",

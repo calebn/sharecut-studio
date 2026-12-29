@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAdapter
 
+from podcast_mcp.clips.heard import clips_as_heard
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed import extras
 from podcast_mcp.feed.model import (
@@ -365,10 +366,11 @@ def derive_transcripts(res: Resolution) -> Auto:
 
 
 def derive_soundbites(res: Resolution) -> Auto:
+    project = res.inputs.project
+    approved = [c for c in project.social_clip_candidates if c.approved]
     clips = [
         Soundbite(title=clean_text(c.title_suggestion or "")[:NAME_MAX], start=c.start, end=c.end)
-        for c in res.inputs.project.social_clip_candidates
-        if c.approved
+        for c in clips_as_heard(project, approved)
     ]
     return Found(clips, Derived(rule=_plural(len(clips), "approved clip")))
 

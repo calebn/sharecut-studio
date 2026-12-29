@@ -63,6 +63,7 @@ MODULE_BY_NAME = {
     "TrimBoundaryTarget": "boundary",
     "ClipBleedInspection": "bleed_inspection",
     "ClipService": "clip",
+    "clips_as_heard": "clip",
     "CommentService": "comment",
     "PostOrigin": "comment",
     "CommentActionItemResult": "comment_results",

@@ -17,6 +17,7 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from podcast_mcp.clips import list_social_clips
+from podcast_mcp.clips.heard import clips_as_heard
 from podcast_mcp.edits import edit_impact_report, format_edit_impact_markdown
 from podcast_mcp.edits.edit_impact import ImpactKind, logged_impacts
 from podcast_mcp.edits.edit_reasons import guest_edit_reason
@@ -368,7 +369,7 @@ def guest_social_clip_view(
         found = list_social_clips(ws.project, approved=approved, review_required=review_required)
         clips = [
             _clip_candidate(clip.model_dump(), exported=bool(clip.exported_path))
-            for clip in found[:GUEST_LIST_MAX]
+            for clip in clips_as_heard(ws.project, found[:GUEST_LIST_MAX])
         ]
         total = len(found)
     cleaned_clips: list[GuestSocialClipCandidate] = drop_absolute_path_strings(clips)
