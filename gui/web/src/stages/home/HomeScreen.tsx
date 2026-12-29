@@ -377,7 +377,7 @@ export function HomeScreen() {
     ) =>
       guarded(
         async () => {
-          const out = await openEpisodeProject(target);
+          const out = await openEpisodeProject(target, replaces);
           await forgetReplaced(replaces, out.project_path);
           if (fromField) setReplacing(undefined);
           if (stage) writeOpenIntent(out.project_path, { stage });
@@ -400,7 +400,7 @@ export function HomeScreen() {
         async () => {
           const picked = await pickEpisodeProject();
           if ("project_path" in picked) {
-            const out = await openEpisodeProject(picked.project_path);
+            const out = await openEpisodeProject(picked.project_path, replaces);
             await forgetReplaced(replaces, out.project_path);
             return navigateToProject(out.project_path);
           }

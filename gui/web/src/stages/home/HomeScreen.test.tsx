@@ -338,7 +338,7 @@ describe("HomeScreen", () => {
     open.mockResolvedValue({ project_path: EP, name: "rosa" });
     render(<HomeScreen />);
     await user.click(await screen.findByRole("button", { name: /Rosa/ }));
-    await waitFor(() => expect(open).toHaveBeenCalledWith(EP));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(EP, undefined));
     await waitFor(() => expect(assign).toHaveBeenCalled());
     const url = navigatedTo();
     expect(url.searchParams.get("project")).toBe(EP);
@@ -518,7 +518,7 @@ describe("HomeScreen", () => {
         await screen.findByRole("button", { name: "Open other…" }),
       );
       await waitFor(() => expect(assign).toHaveBeenCalled());
-      expect(open).toHaveBeenCalledWith(EP);
+      expect(open).toHaveBeenCalledWith(EP, undefined);
       expect(navigatedTo().searchParams.get("project")).toBe(EP);
     });
 
@@ -585,7 +585,7 @@ describe("HomeScreen", () => {
       await user.clear(field);
       await user.type(field, `${EP}{Enter}`);
       await waitFor(() => expect(assign).toHaveBeenCalled());
-      expect(open).toHaveBeenLastCalledWith(EP);
+      expect(open).toHaveBeenLastCalledWith(EP, undefined);
     });
 
     it.each([
@@ -890,6 +890,7 @@ describe("HomeScreen", () => {
       render(<HomeScreen />);
       await user.click(await screen.findByRole("button", { name: /Find/ }));
       await waitFor(() => expect(assign).toHaveBeenCalled());
+      expect(open).toHaveBeenCalledWith(moved, EP); // its share links come along
       expect(forget).toHaveBeenCalledWith(EP);
       expect(navigatedTo().searchParams.get("project")).toBe(moved);
     });
@@ -2266,7 +2267,7 @@ describe("HomeScreen", () => {
       await user.click(
         within(await openMenu(user)).getByRole("menuitem", { name: "Open" }),
       );
-      await waitFor(() => expect(open).toHaveBeenCalledWith(EP));
+      await waitFor(() => expect(open).toHaveBeenCalledWith(EP, undefined));
     });
 
     it("reveals the folder and says so when this computer cannot", async () => {

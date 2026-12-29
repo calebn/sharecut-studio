@@ -309,7 +309,7 @@ def _restore_recent(target_file: Path, source_file: Path, prev_recent: RecentEnt
         record_recent(source_file, now=_parse_recent_time(prev_recent.opened_at))
 
 
-def _rebase_media(old_dir: Path, new_dir: Path) -> None:
+def rebase_media(old_dir: Path, new_dir: Path) -> None:
     """Carry bucket holds (a stale one only blocks removal) and previews along, so only log."""
     from podcast_mcp.services.media import ByoProfileStore
 
@@ -333,7 +333,7 @@ def _repoint_external(
 ) -> None:
     get_share_registry().rebase_workspace(str(source), str(target))
     progress.did_rebase = True
-    _rebase_media(source, target)
+    rebase_media(source, target)
 
     serve(target_file)
     progress.did_serve = True
@@ -382,7 +382,7 @@ def _compensate_rollback(
             all_ok = False
             log.warning("Could not restore served project to %s", source_file, exc_info=True)
     if progress.did_rebase:
-        _rebase_media(target, source)
+        rebase_media(target, source)
         try:
             get_share_registry().rebase_workspace(str(target), str(source))
         except Exception:
@@ -415,7 +415,7 @@ def _best_effort_reconcile_target(
             get_share_registry().rebase_workspace(str(source), str(target))
         except Exception:
             log.warning("Could not rebase share registry to %s", target, exc_info=True)
-    _rebase_media(source, target)
+    rebase_media(source, target)
     if not progress.did_serve:
         try:
             serve(target_file)
@@ -448,7 +448,7 @@ def _reconcile_external_links(
         get_share_registry().rebase_workspace(str(old_dir), str(new_dir))
     except Exception:
         log.warning("Could not reconcile share registry %s -> %s", old_dir, new_dir, exc_info=True)
-    _rebase_media(old_dir, new_dir)
+    rebase_media(old_dir, new_dir)
     try:
         resolved_old = str(old_file.resolve())
         if any(entry.path == resolved_old for entry in read_recent()):

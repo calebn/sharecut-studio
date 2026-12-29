@@ -90,6 +90,8 @@ class CreateProjectBody(BaseModel):
 
 class OpenProjectBody(BaseModel):
     path: str
+    # Where this episode was before its folder moved: its share links come along (Home's Find…).
+    replaces: str | None = None
 
 
 class MoveProjectBody(BaseModel):
@@ -231,6 +233,7 @@ def open_project_path(
     try:
         opened = open_episode_project(
             path_raw=body.path,
+            replaces=body.replaces,
             pin_served=lambda p: pin_served_if_allowed(request, p),
             hooks=_hooks(),
         )

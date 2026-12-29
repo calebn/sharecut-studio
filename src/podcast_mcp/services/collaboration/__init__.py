@@ -163,6 +163,7 @@ if TYPE_CHECKING:
         validate_listen_create_options,
     )
     from podcast_mcp.services.collaboration.live_approval import LiveApprovalService
+    from podcast_mcp.services.collaboration.moved_shares import follow_moved_episode
     from podcast_mcp.services.collaboration.record_share import (
         record_bootstrap,
         record_ice_servers_for_host,
@@ -531,6 +532,7 @@ __all__ = [
     "encode_version_mp3",
     "episode_peaks",
     "export_slot",
+    "follow_moved_episode",
     "frozen_guest_document_state",
     "frozen_guest_event",
     "frozen_snapshot_for",

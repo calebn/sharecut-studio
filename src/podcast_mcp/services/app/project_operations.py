@@ -22,6 +22,7 @@ from podcast_mcp.services.app.move_project import (
     MovePartial,
     MoveRefused,
     move_episode_folder,
+    rebase_media,
 )
 from podcast_mcp.services.app.recent_projects import (
     default_workspace_reservation,
@@ -29,6 +30,7 @@ from podcast_mcp.services.app.recent_projects import (
     record_recent,
 )
 from podcast_mcp.services.app.workspace import ProjectWorkspace, resolve_workspace_dir
+from podcast_mcp.services.collaboration import follow_moved_episode
 from podcast_mcp.services.document import (
     HistoryDiffResult,
     HistoryPreviewResult,
@@ -184,11 +186,17 @@ def create_episode_project(
 def open_episode_project(
     *,
     path_raw: str,
+    replaces: str | None = None,
     pin_served: Callable[[Path], None] | None = None,
     hooks: ProjectOperationHooks = ProjectOperationHooks(),
 ) -> CreatedProjectResult:
-    """Validate an existing episode project, pin it when allowed, and record recent."""
+    """Validate an existing episode project, pin it when allowed, and record recent.
+
+    ``replaces`` is the project file of the same episode before its folder was moved by hand.
+    """
     ws = open_validated_project(path_raw)
+    if replaces and follow_moved_episode(Path(replaces), ws.path):
+        rebase_media(Path(replaces).parent, ws.path.parent)
     if pin_served is not None:
         pin_served(ws.path)
     hooks.record_recent(ws.path)

@@ -260,8 +260,10 @@ export async function createEpisodeProject(
   return res.json() as Promise<{ project_path: string; name: string }>;
 }
 
+/** *replaces* is where this episode was before its folder moved: its share links come along. */
 export async function openEpisodeProject(
   path: string,
+  replaces?: string,
 ): Promise<{ project_path: string; name: string }> {
   const res = await apiFetch(
     HOST_KEY,
@@ -269,7 +271,7 @@ export async function openEpisodeProject(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, replaces }),
     },
   );
   return res.json() as Promise<{ project_path: string; name: string }>;
