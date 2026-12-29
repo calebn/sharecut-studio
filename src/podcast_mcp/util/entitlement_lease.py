@@ -66,6 +66,8 @@ MAX_LIFETIME_SECONDS = 30 * 86_400
 MAX_GRACE_SECONDS = 14 * 86_400
 """Longest ``grace_until - exp``."""
 _EPOCH_SECONDS_LIMIT = 10**10
+UNSUPPORTED_WHY = "unsupported"
+"""``why`` of a workspace whose ``access`` or ``ceiling`` this build does not know."""
 _ACCESS = frozenset({"read_write", "read_only", "none"})
 _CEILINGS = frozenset({"hybrid", "vault"})
 _HEADER_KEYS = frozenset({"alg", "typ", "kid"})
@@ -122,7 +124,7 @@ def _unknown_as_no_access(workspace: object) -> object:
     )
     if not unknown:
         return workspace
-    return {"id": workspace.get("id"), "access": "none", "why": "unsupported"}
+    return {"id": workspace.get("id"), "access": "none", "why": UNSUPPORTED_WHY}
 
 
 WorkspaceClaim = Annotated[

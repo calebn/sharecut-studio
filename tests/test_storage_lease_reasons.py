@@ -21,7 +21,7 @@ WRITABLE, LAPSED, NO_PLAN, STRANGER = (f"ws_{letter * 26}" for letter in "bcde")
 
 
 class _Lease:
-    def __init__(self, token: str | None) -> None:
+    def __init__(self, token: object) -> None:
         self.value = token
 
     def token(self) -> str | None:
@@ -33,8 +33,9 @@ class _Broken:
         raise OSError("unreadable")
 
 
-def _token(kid: str = gen.PINNED_KID) -> str:
-    signing_input = f"{gen.encode_json(gen.header(kid=kid))}.{gen.encode_json(gen.claims())}"
+def _token(kid: str = gen.PINNED_KID, **claims: object) -> str:
+    body = gen.encode_json(gen.claims(**claims))
+    signing_input = f"{gen.encode_json(gen.header(kid=kid))}.{body}"
     return f"{signing_input}.{gen.sign(signing_input)}"
 
 
@@ -85,6 +86,42 @@ def test_a_lease_names_the_reason_and_the_project_stays_local(
 
     assert (status.effective_mode, status.reason) == ("local", reason)
     assert len(status.warnings) == 1
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"access": "read_write", "plan": "pro", "ceiling": "archive"},
+        {"access": "metered"},
+    ],
+    ids=["unknown ceiling", "unknown access"],
+)
+def test_a_plan_this_version_does_not_know_asks_for_an_update(
+    tmp_path, fields: dict[str, object]
+) -> None:
+    token = _token(workspaces=[gen.workspace("b", **fields)])
+
+    status = _status(_Lease(token), tmp_path)
+
+    assert (status.effective_mode, status.reason) == ("local", "storage_access_unsupported")
+    assert "Update ShareCut" in status.warnings[0]
+
+
+def test_a_build_with_no_pinned_key_says_it_cannot_verify(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(storage_modes, "pinned_lease_keys", dict)
+
+    status = _status(_Lease(_token()), tmp_path)
+
+    assert status.reason == "storage_lease_no_verifier"
+    assert "Update ShareCut" not in status.warnings[0]
+    assert _status(_Lease(None), tmp_path).reason == "storage_sign_in_required"
+
+
+@pytest.mark.parametrize("value", [b"token", 7, {"token": "x"}], ids=["bytes", "int", "dict"])
+def test_a_lease_source_that_returns_no_string_reads_as_signed_out(tmp_path, value: object) -> None:
+    assert _status(_Lease(value), tmp_path).reason == "storage_sign_in_required"
 
 
 @pytest.mark.parametrize(

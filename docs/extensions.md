@@ -76,9 +76,10 @@ The lease only names why a hosted project works as Local (`reason` in `podcast s
 | past its grace time | `storage_lease_expired` |
 | signed by a key this build does not pin | `storage_lease_unknown_key` |
 | not a valid lease | `storage_lease_invalid` |
-| this host cannot verify ES256 | `storage_lease_no_verifier` |
+| this host cannot verify ES256, or the build pins no key | `storage_lease_no_verifier` |
 | current, workspace not listed | `storage_workspace_not_member` |
 | current, workspace `none` | `storage_no_access` |
+| current, workspace plan this version does not know (update ShareCut) | `storage_access_unsupported` |
 | current, workspace `read_only` | `storage_read_only` |
 | current, workspace `read_write` | `storage_hosted_unavailable` |
 

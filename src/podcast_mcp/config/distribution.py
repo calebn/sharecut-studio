@@ -31,6 +31,15 @@ _MINISIGN_PUBLIC_KEY_BYTES = 42
 _LEASE_KEY_ID = re.compile(r"^(?:dev|prod)-lease-[1-9][0-9]{0,3}$")
 _LEASE_KEY_BYTES = 65
 _UNCOMPRESSED_POINT = 4
+_P256_PRIME = 2**256 - 2**224 + 2**192 + 2**96 - 1
+_P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+_TEST_VECTOR_KEY_XS = frozenset(
+    {
+        0xDEB85A58308B60C1F6987197D38DFDFD5A81128E5EF00F36DE8ADC96B48B29D5,
+        0xA69131D996E491AA1672625E6AA9DBA29846628ECB147079281D1783B9370C43,
+    }
+)
+"""Lease vector signers (``scripts/export_entitlement_lease_vectors.py``): anyone can sign as them."""
 _DEV_BUNDLE_SUFFIX = ".dev"
 ENTITLEMENT_KEYS_ENV = "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS"
 
@@ -178,6 +187,11 @@ def _validate_updater_public_key(raw: Any) -> str:
     return raw
 
 
+def _on_p256(x: int, y: int) -> bool:
+    p = _P256_PRIME
+    return x < p and y < p and (y * y - (x * x * x - 3 * x + _P256_B)) % p == 0
+
+
 def _lease_key_point(text: object) -> bytes | None:
     if not isinstance(text, str):
         return None
@@ -190,6 +204,9 @@ def _lease_key_point(text: object) -> bytes | None:
         or len(point) != _LEASE_KEY_BYTES
         or point[0] != _UNCOMPRESSED_POINT
     ):
+        return None
+    x, y = int.from_bytes(point[1:33]), int.from_bytes(point[33:])
+    if not _on_p256(x, y) or x in _TEST_VECTOR_KEY_XS:
         return None
     return point
 
@@ -208,7 +225,8 @@ def _validate_entitlement_keys(raw: object) -> dict[str, str] | None:
             )
         if _lease_key_point(point) is None:
             raise DistributionProfileError(
-                f"entitlement_keys.{kid} must be an uncompressed P-256 public key in base64url"
+                f"entitlement_keys.{kid} must be an uncompressed P-256 public key in base64url, "
+                "not a test key"
             )
         keys[kid] = str(point)
     return keys
