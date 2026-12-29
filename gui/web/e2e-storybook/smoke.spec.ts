@@ -12,7 +12,7 @@ import { storyUrl } from "./storyUrl";
  */
 const STORIES = [
   "atoms-button--primary",
-  "system-player--transport",
+  "system-player--playing",
   "stages-review-host--queue",
   "templates-timeline--loading",
 ];
