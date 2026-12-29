@@ -35,13 +35,14 @@ def straight_apostrophes(text: str) -> str:
 def lexicon_form(text: str) -> str:
     """Comparison form for matching ASR words against a word lexicon.
 
-    Lowercase, with leading and trailing punctuation stripped from each
-    whitespace-separated token. Inner hyphens and apostrophes stay, a curly one as ``'``, and tokens
+    Lowercase, an accent as one letter with its base, with leading and trailing punctuation
+    stripped from each whitespace-separated token. Inner hyphens and apostrophes stay, a curly one as ``'``, and tokens
     that were only punctuation drop out: ``"Um."`` -> ``"um"``, ``"-huh."`` ->
     ``"huh"``, ``"Uh-huh,"`` -> ``"uh-huh"``, ``"You  know"`` -> ``"you know"``.
     """
     tokens = (
-        _strip_edge_punctuation(token) for token in straight_apostrophes(text.lower()).split()
+        _strip_edge_punctuation(token)
+        for token in straight_apostrophes(unicodedata.normalize("NFC", text.lower())).split()
     )
     return " ".join(token for token in tokens if token)
 
@@ -163,8 +164,19 @@ def truncate_at_word(text: str, max_len: int) -> str:
         return text
     if max_len <= 1:
         return "…"
-    cut = text[: max_len - 1]
-    if " " in cut:
-        cut = cut.rsplit(" ", 1)[0]
-    cut = cut.rstrip(".,;:!?-")
+    cut = cut_at_word(text, max_len - 1).rstrip(".,;:!?-")
     return (cut or text[: max_len - 1]).rstrip() + "…"
+
+
+def cut_at_word(text: str, room: int) -> str:
+    """The first *room* characters of a longer *text*, without a part of a word.
+
+    One long word, or a language with no spaces, is cut between two letters instead.
+    """
+    cut = text[:room]
+    whole = cut.rpartition(" ")[0]
+    if 2 * len(whole) >= room:
+        return whole
+    while cut and unicodedata.category(text[len(cut)]).startswith("M"):
+        cut = cut[:-1]
+    return cut

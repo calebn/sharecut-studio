@@ -12,6 +12,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.util.text import lexicon_form, normalize_text
+from podcast_mcp.util.word_spacing import is_ideograph
 
 if TYPE_CHECKING:
     pass
@@ -33,6 +34,21 @@ _REPEAT_GAP_SEC = 0.45
 
 
 _MAX_RESTART_WORDS = 4
+
+#: "nous nous parlons" and "vous vous trompez" are correct French.
+_DOUBLED_IN_FRENCH = frozenset({"nous", "vous"})
+#: One Chinese letter said twice is a word (mother, every day, to have a look), but for these.
+_NEVER_DOUBLED_IN_CHINESE = frozenset(
+    "\u6211\u4f60\u4ed6\u5979\u5b83\u8fd9\u90a3\u9019\u5c31\u662f\u7684\u5728\u6709"
+    "\u4e0d\u4e86\u548c\u4e5f\u90fd\u8981\u4f1a\u6703"
+)
+
+
+def _doubled_on_purpose(token: str, language: str) -> bool:
+    if language == "fr":
+        return token in _DOUBLED_IN_FRENCH
+    # Japanese kana is no such letter: a particle said twice is a stumble.
+    return len(token) == 1 and is_ideograph(token) and token not in _NEVER_DOUBLED_IN_CHINESE
 
 
 def _repeat_token(word: TranscriptWord) -> str:
@@ -120,6 +136,7 @@ class _RepeatScanContext:
     max_gap: float
     lexicon: set[str]
     lexicon_word_indexes: set[int]
+    language: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +291,7 @@ def _match_single_word_repeat(
     if (
         first_token != _repeat_token(ctx.words[second_i])
         or first_token in ctx.lexicon
+        or _doubled_on_purpose(first_token, ctx.language)
         or not _words_are_contiguous(ctx.words, first_i, second_i, ctx.max_gap)
     ):
         return None
@@ -332,6 +350,7 @@ def _collect_repetition_candidates(
         max_gap=max_gap,
         lexicon=lexicon,
         lexicon_word_indexes=lexicon_word_indexes,
+        language=language,
     )
     candidates: list[_CutCandidate] = []
     seen: set[tuple[int, int]] = set()

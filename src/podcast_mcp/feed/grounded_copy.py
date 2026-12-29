@@ -33,6 +33,8 @@ from podcast_mcp.feed.grounded_copy_lexicon import (
 from podcast_mcp.util.chapter_clock import chapter_clock
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.text import cut_at_word
+from podcast_mcp.util.word_spacing import compared_parts, is_unspaced
 
 GroundingIssueKind = Literal[
     "unsupported_name",
@@ -161,8 +163,21 @@ _URL_OR_DOMAIN_RE = re.compile(
 )
 _HANDLE_RE = re.compile(r"(?<!\w)@[A-Za-z0-9_]{2,}\b")
 _ACRONYM_RE = re.compile(r"\b[A-Z]{2,}(?:-\d+|\d+)?\b")
-_PROPER_SPAN_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+)*)")
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
+#: Python's ``\w`` leaves out the vowel signs of these alphabets, and an accent of its own.
+_VOWEL_SIGNS = (
+    "\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u0900-\u0dff"
+    "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff"
+)
+_IN_WORD = f"(?:[^\\W_]|['{_VOWEL_SIGNS}-])"
+_CAPITAL = "A-Z" + "".join(
+    letter for letter in map(chr, [*range(0xC0, 0x530), *range(0x1E00, 0x2000)]) if letter.isupper()
+)
+_PROPER_SPAN_RE = re.compile(
+    f"(?<![^\\W_])([{_CAPITAL}]{_IN_WORD}+(?:\\s+[{_CAPITAL}]{_IN_WORD}+)*)"
+)
+#: Two letters with a Japanese kana are most often an ending or a particle, as any sentence has.
+_GRAMMAR_RE = re.compile("[\u3041-\u309f].?|.[\u3041-\u309f]")
+_WORD_RE = re.compile(f"[^\\W\\d_]{_IN_WORD}*")
 
 
 def make_proposal_id(prefix: str, *parts: str) -> str:
@@ -191,7 +206,7 @@ def clean_plain_copy(text: str, *, max_chars: int, field: str = "text") -> str:
     collapsed = " ".join(stripped.split()).strip()
     if len(collapsed) <= max_chars:
         return collapsed
-    cut = collapsed[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    cut = cut_at_word(collapsed, max_chars - 1).rstrip(" ,;:-")
     return f"{cut}…" if cut else collapsed[: max_chars - 1] + "…"
 
 
@@ -246,6 +261,10 @@ def extract_link_callout_bullets(
     return out
 
 
+def _words(text: str) -> list[str]:
+    return [part for word in _WORD_RE.findall(text) for part in compared_parts(word)]
+
+
 def _stem(word: str) -> str:
     w = word.lower().removesuffix("'s").strip("'-")
     for suffix in ("ingly", "edly", "ing", "ied", "ies", "ed", "es", "ly", "s"):
@@ -255,6 +274,23 @@ def _stem(word: str) -> str:
                 return base + "y"
             return base
     return w
+
+
+_KOREAN_RE = re.compile("[\uac00-\ud7a3]")
+_ARABIC_ARTICLE_RE = re.compile("^(?:\u0648?[\u0628\u0643]?\u0627\u0644|\u0644\u0644)(?=...)")
+
+
+def _stems(word: str) -> frozenset[str]:
+    """The forms of *word* to look for: two words are the same when they share one.
+
+    Outside English that is any start of two thirds of it, as other languages have endings of
+    their own, and Korean puts its particles there.
+    """
+    if word.isascii() or is_unspaced(word):
+        return frozenset({_stem(word)})
+    whole = _ARABIC_ARTICLE_RE.sub("", word.lower().strip("'-"))
+    least = 2 if _KOREAN_RE.match(whole) else max(3, len(whole) * 2 // 3)
+    return frozenset({whole, *(whole[:end] for end in range(least, len(whole)))})
 
 
 def _canonical_number(num_part: str, suffix: str) -> str:
@@ -322,12 +358,12 @@ def _absorb_chunk(
         raw_tokens.add(url.lower().rstrip(".,;:!?"))
     for handle in _HANDLE_RE.findall(chunk):
         raw_tokens.add(handle.lower())
-    for w in _WORD_RE.findall(chunk):
+    for w in _words(chunk):
         wl = w.lower()
         raw_tokens.add(wl)
         if wl.endswith("'s"):
             raw_tokens.add(wl[:-2])
-        stems.add(_stem(wl))
+        stems |= _stems(wl)
     for _, canon in _extract_numbers(chunk):
         numbers.add(canon)
 
@@ -376,8 +412,8 @@ class SpokenWords(NamedTuple):
 
 def _sentence_starts(text: str) -> set[int]:
     starts = {0}
-    for m in re.finditer(r"(?:[.!?]\s+|\n+)", text):
-        starts.add(m.end())
+    for m in re.finditer(r"(?:^|[.!?\u2026]\s+|\n+)([\u00ab\u00bf\u00a1]*)", text):
+        starts |= {m.start(1), m.end()}
     return starts
 
 
@@ -435,29 +471,34 @@ def _is_name_supported(
     base = low.removesuffix("'s")
     if base != low and base in raw_tokens:
         return True
-    parts = [w.lower().removesuffix("'s") for w in _WORD_RE.findall(candidate)]
+    parts = [w.lower().removesuffix("'s") for w in _words(candidate)]
     if not parts:
         return True
     meaningful = [p for p in parts if p not in _STOP_WORDS]
     if not meaningful:
         return True
-    return all(p in raw_tokens or _stem(p) in stems for p in meaningful)
+    return all(p in raw_tokens or _stems(p) & stems for p in meaningful)
 
 
-def _content_stems(text: str, *, exclude_stems: set[str] | None = None) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    skip = exclude_stems or set()
-    for m in _WORD_RE.finditer(text):
-        raw = m.group(0)
+def _content_stems(text: str, *, exclude_stems: set[str]) -> list[tuple[str, frozenset[str]]]:
+    out: list[tuple[str, frozenset[str]]] = []
+    seen: set[frozenset[str]] = set()
+    skip = exclude_stems | _STOP_WORDS | _META_FRAMING_WORDS
+    for raw in _words(text):
         low = raw.lower()
-        if len(low) < 3 or low in _STOP_WORDS or low in _META_FRAMING_WORDS or low in _NUMBER_WORDS:
+        if (
+            _GRAMMAR_RE.fullmatch(low)
+            or len(low) < (2 if is_unspaced(low) or _KOREAN_RE.match(low) else 3)
+            or low in _STOP_WORDS
+            or low in _META_FRAMING_WORDS
+            or low in _NUMBER_WORDS
+        ):
             continue
-        st = _stem(low)
-        if st in _STOP_WORDS or st in _META_FRAMING_WORDS or st in skip or st in seen:
+        stems = _stems(low)
+        if stems & skip or stems in seen:
             continue
-        seen.add(st)
-        out.append((raw, st))
+        seen.add(stems)
+        out.append((raw, stems))
     return out
 
 
@@ -514,21 +555,23 @@ def _check_text_against_window(
                 message=f"Name or reference {cand!r} is not supported by {scope}.",
             )
         )
-        for w in _WORD_RE.findall(cand):
-            flagged_name_stems.add(_stem(w))
+        for w in _words(cand):
+            flagged_name_stems |= _stems(w)
 
     # 3. Local claim grounding: exclude roster-only names so mentioning Maya/show title alone cannot mask a fabricated claim.
     roster_only_stems = roster_stems - local_stems
     content = _content_stems(text, exclude_stems=roster_only_stems)
     if content:
-        matched_local = [raw for raw, st in content if st in local_stems]
+        matched_local = [raw for raw, stems in content if stems & local_stems]
         missing_everywhere = [
             raw
-            for raw, st in content
-            if st not in local_stems and st not in ep_stems and st not in flagged_name_stems
+            for raw, stems in content
+            if not (stems & local_stems or stems & ep_stems or stems & flagged_name_stems)
         ]
         ratio = len(matched_local) / len(content)
-        if len(matched_local) == 0 or (len(content) >= 3 and ratio < 0.35 and missing_everywhere):
+        # Of letters taken two at a time, some stand across two words, which no one says.
+        enough = 0.25 if is_unspaced(text) else 0.35
+        if len(matched_local) == 0 or (len(content) >= 3 and ratio < enough and missing_everywhere):
             sample = ", ".join(missing_everywhere[:4] or [raw for raw, _ in content[:3]])
             issues.append(
                 GroundingIssue(

@@ -9,6 +9,7 @@ import type {
 import { ApiError, SEGMENT_TIMELINE_CHANGED_CODE } from "../utils/apiError";
 import { cancelStaged, commitStaged, stageBundle } from "./bundleImport";
 import { replyHistoryHead, submitDocumentCommand } from "./documentEdits";
+import { downloadName } from "./downloadName";
 import { apiFetch, HOST_KEY } from "./http";
 
 export type SegmentKind = "intro" | "outro" | "sponsor" | "sting" | "other";
@@ -502,8 +503,6 @@ export function stagedClipUrl(token: string, clip = 0): string {
   );
 }
 
-const DISPOSITION_NAME = /filename="([A-Za-z0-9._-]+)"/;
-
 /** The newest version as a `.sharecutseg` file, fetched whole so a phone can share it. */
 export async function downloadSegmentFile(
   id: string,
@@ -514,11 +513,8 @@ export async function downloadSegmentFile(
     { host: `/api/segments/${encodeURIComponent(id)}/export` },
     { signal },
   );
-  const named = DISPOSITION_NAME.exec(
-    res.headers.get("content-disposition") ?? "",
-  );
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? `${id}.sharecutseg`,
+    filename: downloadName(res, `${id}.sharecutseg`),
   };
 }

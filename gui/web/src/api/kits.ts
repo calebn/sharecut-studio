@@ -6,6 +6,7 @@ import type {
 import { ApiError } from "../utils/apiError";
 import { documentClientId } from "../utils/documentClient";
 import { cancelStaged, commitStaged, stageBundle } from "./bundleImport";
+import { downloadName } from "./downloadName";
 import { apiFetch, HOST_KEY } from "./http";
 import type { SegmentKind } from "./segments";
 
@@ -196,8 +197,6 @@ export interface KitFileDownload {
   filename: string;
 }
 
-const DISPOSITION_NAME = /filename="([A-Za-z0-9._-]+)"/;
-
 /** The newest version as a `.sharecutkit` file, fetched whole so a phone can share it. */
 export async function downloadKitFile(
   id: string,
@@ -208,12 +207,9 @@ export async function downloadKitFile(
     { host: `/api/kits/${encodeURIComponent(id)}/export` },
     { signal },
   );
-  const named = DISPOSITION_NAME.exec(
-    res.headers.get("content-disposition") ?? "",
-  );
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? `${id}.sharecutkit`,
+    filename: downloadName(res, `${id}.sharecutkit`),
   };
 }
 

@@ -139,7 +139,7 @@ def test_a_file_is_named_as_the_export_tab_names_it(show: ProjectWorkspace) -> N
     ws = _with_clips(
         show,
         _saved("c1", 0.0, 1.0, "Crème brûlée, again"),
-        _saved("c2", 1.0, 2.0, "creme brulee again"),
+        _saved("c2", 1.0, 2.0, "CRÈME BRÛLÉE again"),
         _saved("c3", 2.0, 3.0, None),
         _saved("c4", 3.0, 4.0, "Чай"),
         _saved("c5", 4.0, 5.0, "-_ " + "long " * 30),
@@ -151,12 +151,15 @@ def test_a_file_is_named_as_the_export_tab_names_it(show: ProjectWorkspace) -> N
         _saved("c11", 8.5, 9.0, "Con"),
         _saved("c12", 9.0, 9.5, "nul."),
         _saved("c13", 9.5, 10.0, "con_file"),
+        _saved("c14", 10.0, 10.5, "Straße"),
+        _saved("c15", 10.5, 11.0, "Strasse"),
+        _saved("c16", 11.0, 11.5, "COM¹"),
     )
     assert [clip.stem for clip in approved_clips(ws.project)] == [
-        "Creme-brulee-again",
-        "c2-creme-brulee-again",
+        "Crème-brûlée-again",
+        "c2-CRÈME-BRÛLÉE-again",
         "Untitled-clip",
-        "c4",
+        "Чай",
         "long-" * 15 + "long",
         "Two-lines",
         "c7-Untitled-clip",
@@ -166,6 +169,9 @@ def test_a_file_is_named_as_the_export_tab_names_it(show: ProjectWorkspace) -> N
         "Con_file",
         "nul_file",
         "c13-con_file",
+        "Straße",
+        "c15-Strasse",
+        "COM¹_file",
     ]
 
 

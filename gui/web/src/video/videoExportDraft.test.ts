@@ -119,7 +119,7 @@ describe("videoExportDraft", () => {
   it("names each clip's file after its title, and no two the same", () => {
     const titles = [
       "Crème brûlée, again",
-      "creme brulee again",
+      "CRÈME BRÛLÉE again",
       null,
       "Чай",
       `-_ ${"long ".repeat(30)}`,
@@ -131,6 +131,9 @@ describe("videoExportDraft", () => {
       "Con",
       "nul.",
       "con_file",
+      "Straße",
+      "Strasse",
+      "COM¹",
     ];
     const options = extractSocialClipOptions(
       titles.map((title_suggestion, n) =>
@@ -144,10 +147,10 @@ describe("videoExportDraft", () => {
       ),
     );
     expect(options.map(({ name }) => clipFileStem(name))).toEqual([
-      "Creme-brulee-again",
-      "c2-creme-brulee-again",
+      "Crème-brûlée-again",
+      "c2-CRÈME-BRÛLÉE-again",
       "Untitled-clip",
-      "c4",
+      "Чай",
       `${"long-".repeat(15)}long`,
       "Two-lines",
       "c7-Untitled-clip",
@@ -157,6 +160,9 @@ describe("videoExportDraft", () => {
       "Con_file",
       "nul_file",
       "c13-con_file",
+      "Straße",
+      "c15-Strasse",
+      "COM¹_file",
     ]);
   });
 
@@ -231,9 +237,13 @@ describe("videoExportDraft", () => {
     expect(names).toEqual([
       ["Best hook!", "Best-hook"],
       ["c2 Best Hook", "c2-Best-Hook"],
-      ["c3 Лучшее", "c3"],
+      ["Лучшее", "Лучшее"],
     ]);
-    expect(clipFileStem("Café, day 2")).toBe("Cafe-day-2");
+    expect(clipFileStem("Café, day 2")).toBe("Café-day-2");
+    expect(clipFileStem("हिन्दी क्लिप 1️⃣")).toBe("हिन्दी-क्लिप-1");
+    expect(clipFileStem("🎉!")).toBe("");
+    expect(clipFileStem("v1.2 - hook")).toBe("v1-2---hook");
+    expect(clipFileStem("好".repeat(99))).toHaveLength(53);
     expect(clipFileStem("x".repeat(99))).toHaveLength(80);
   });
 
@@ -261,8 +271,8 @@ describe("videoExportDraft", () => {
       return answer.ok ? null : answer.reason;
     };
     expect(reason(" ", "0", "5")).toBe("Give the clip a name.");
-    expect(reason("Лучшее", "0", "5")).toBe(
-      "The clip name names its file, so it needs a letter from A to Z or a number.",
+    expect(reason("🎉", "0", "5")).toBe(
+      "The clip name names its file, so it needs a letter or a number.",
     );
     expect(reason("a", "soon", "5")).toBe(
       "Start needs a time. Type it like 1:30.5, or in seconds.",
