@@ -15,7 +15,7 @@ bundled native Python dependencies require this minimum.
 | FOSS share (mint + guest against **any** relay) | FOSS — share routes / tunnel **client**; the packaged app runs the tunnel client in-process (`TunnelSupervisor`) against its own ephemeral listen port, so no `podcast tunnel` is needed |
 | Generic `podcast-relay` Compose | FOSS — `deploy/relay` (self-host) |
 | Tauri **source** | FOSS — [`gui/desktop/`](../gui/desktop/) |
-| Reusable installer build [`release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | FOSS YAML; secret values live only in the calling repository's `desktop-signing` Environment |
+| Reusable installer build [`release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | FOSS YAML; secret values stay in the calling repository's settings |
 | Hosted relay, release publishing, download pages, and account operations | **Private** operations repo |
 
 Rule: if Maya can edit offline, it belongs in the `.app`. If a guest on the
@@ -601,7 +601,7 @@ when Environment `desktop-signing` is populated.
 | Input | Type | Role |
 |-------|------|------|
 | `version` | string | Informational run label. Bundle version stays `tauri.conf.json`. |
-| `sign` | boolean | When true, macOS/Windows legs **fail** unless the source SHA is reachable from protected `main` and that platform's secrets are complete (for the Windows leg, the secrets are required only while `require_windows_signing` is true, the default). `sign=false` permits unsigned dogfood builds from a feature branch. Linux has no OS code signing. With an updater profile, the Linux leg also needs the `TAURI_SIGNING_PRIVATE_KEY` secret (updater signing, separate from OS code signing), joins `desktop-signing`, and fails closed without it. |
+| `sign` | boolean | When true, macOS/Windows legs **fail** unless the source SHA is reachable from protected `main` and that platform's secrets are complete (for the Windows leg, the secrets are required only while `require_windows_signing` is true, the default). `sign=false` permits unsigned dogfood builds from a feature branch. Linux has no OS code signing. With `sign=true` and an updater profile, the Linux leg also needs the `TAURI_SIGNING_PRIVATE_KEY` secret (updater signing, separate from OS code signing), joins `desktop-signing`, and fails closed without it. |
 | `sign_updater` | boolean | Default `false`. Signs only the Windows NSIS and Linux AppImage updater bundles with the updater key, which needs an updater profile and a source SHA reachable from `main`; see [§ In-app updates](#in-app-updates). |
 | `require_windows_signing` | boolean | Default `true`. With `sign=true`, the Windows leg fails when the Authenticode secrets are missing. |
 | `platforms` | string | Legs to build. Default `all`; otherwise a comma list of `linux`, `windows`, `macos-intel`, `macos-arm64`. Empty or whitespace-only means `all`. An unknown name fails before any runner starts. |
@@ -690,7 +690,7 @@ commit SHA (empty inputs fall back as in the table above). Before any checked-ou
 or secret-bearing step runs, the workflow checks that exact SHA is reachable from the protected
 `main` branch. Checkout uses `persist-credentials: false`; a supplied read-only checkout key is
 removed before the unsigned extension preparation installs a wheel. A source SHA outside `main` can build
-only with `sign=false`; its artifact job has no signing Environment, while Apple, Windows, and
+only with `sign` and `sign_updater` both off; its artifact job has no signing Environment, while Apple, Windows, and
 object-store credential paths remain unavailable. PR builds are unsigned.
 The caller supplies its validated distribution profile as build metadata. The
 reusable build writes it only to the runner temporary directory before exporting
@@ -789,8 +789,8 @@ change.
 
 Notes on the table:
 
-- A build without the trusted `sign=true` path (forks, feature branches, unsigned
-  dogfood) skips the signing step, uploads no updater artifacts, and says so in
+- A leg without an updater profile, or with neither `sign=true` nor (on Windows and Linux)
+  `sign_updater=true`, skips the signing step, uploads no updater artifacts, and says so in
   the job summary: it is not updatable from the feed.
 - `build_update_feed.py` does not verify minisign signatures: that needs an
   Ed25519 library, which the project does not depend on. The guards are the
@@ -980,15 +980,16 @@ remains [v1](../ROADMAP.md#packaging--trust). Handler install failures log to st
 
 ## Deep links
 
-Review and record links remain HTTPS `/r/{token}` or `/rec/{token}` URLs at an exact origin
-listed by the selected distribution profile (browser-first for guests without
-the app). Do not mint custom-scheme-only URLs.
+Review and record links are HTTPS `/r/{token}` or `/rec/{token}` URLs (browser-first for
+guests without the app). The app opens an HTTPS one only when its exact origin is listed by
+the selected distribution profile. Do not mint custom-scheme-only URLs.
 
 The host app registers only the custom schemes listed by the distribution profile.
 [`share_url.rs`](../gui/desktop/src-tauri/src/share_url.rs) parses and allowlists the link;
 it has no Tauri imports so a later iOS/Android shell can reuse it. Desktop **open** hands the
-allowlisted URL to the system browser. The packaged WebView stays splash + `127.0.0.1:{engine}`
-(loopback squat). A share deep link is always **guest review**, never “open as a local
+allowlisted URL to the system browser, rebuilt from the token and any allowed extra path,
+so a query or a `#` fragment is dropped. The packaged WebView stays splash + `127.0.0.1:{engine}`
+(loopback squat). A share deep link always opens a **guest** page, never “open as a local
 project.”
 
 For a profile whose scheme is `example-studio` and share origin is
