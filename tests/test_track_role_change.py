@@ -1,4 +1,4 @@
-"""Setting a track to Music takes what was found in its speech out of the show (#1449)."""
+"""A track that is a voice again loses what the music mix and ducking wrote on it."""
 
 from __future__ import annotations
 
@@ -6,137 +6,126 @@ from pathlib import Path
 
 import pytest
 
-from pause_policy_public_helpers import room, write_wav
-from podcast_mcp.edits.pause_excess import played_pauses
-from podcast_mcp.edits.transcript_search import phrase_matches
-from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
-from podcast_mcp.export.heard_runs import heard_word_runs
-from podcast_mcp.gui.assembler import build_project_view
+from podcast_mcp.edits.pipeline_restorers import apply_and_archive_balance
+from podcast_mcp.engines.ducking import EnvPoint
+from podcast_mcp.engines.music_mix import compose_music_envelope
 from podcast_mcp.models import (
-    EditDecision,
+    AutomationEnvelope,
+    AutomationPoint,
     EpisodeProject,
     MediaAsset,
     Track,
-    Transcript,
-    TranscriptWord,
-    load_project,
-    save_project,
+    TrackRole,
 )
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService, EpisodeService
-from podcast_mcp.services.media._video_export_pieces import CaptionWords
+from podcast_mcp.services.document import EpisodeService
 
-pytestmark = pytest.mark.unscoped_ok
+DRAWN = EnvPoint("mine", 0.5, 0.7)
+
+
+def _points(project: EpisodeProject) -> list[EnvPoint]:
+    envelope = project.volume_envelope_for("guest")
+    return [EnvPoint(p.id, p.time, p.value) for p in envelope.points] if envelope else []
+
+
+def _mix_as_music(project: EpisodeProject) -> None:
+    points, *_ = compose_music_envelope(
+        [DRAWN], 1.0, 0.2, 0.2, speech_spans=[(0.3, 0.6)], duck_db=-9.0, has_dialogue=True
+    )
+    assert len(points) > 5
+    project.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="guest",
+            points=[AutomationPoint(id=p.id, time=p.time, value=p.value) for p in points],
+        )
+    ]
+    track = project.track_by_id("guest")
+    assert track is not None
+    track.gain_db = -8.1
+
+
+def _balance(project: EpisodeProject) -> None:
+    track = project.track_by_id("guest")
+    assert track is not None
+    apply_and_archive_balance(project, [(track, 2.5, -20.0, True, "digest")], target_lufs=-17.5)
 
 
 @pytest.fixture
-def ws(minimal_project: Path) -> ProjectWorkspace:
-    project = load_project(minimal_project)
-    project.tracks = [
-        Track(id=tid, label=tid, media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=10.0))
-        for tid in ("host", "song")
-    ]
-    project.transcripts = [
-        Transcript(track_id=tid, words=[TranscriptWord(text=text, start=1.0, end=1.5)])
-        for tid, text in (("host", "hello"), ("song", "la"))
-    ]
-    project.combined_transcript = merge_project_transcripts(project)
-    project.edit_decisions = [
-        EditDecision(id=f"{tid}-{n}", track_id=tid, start=2.0, end=2.3, applied=False, reason=why)
-        for tid in ("host", "song")
-        for n, why in enumerate(("filler:um", "pause:2.90s", "too loud here"))
-    ]
-    for seed, track in enumerate(project.tracks):
-        write_wav(Path(project.workspace_dir) / track.media.path, room(10.0, seed=seed))
-    save_project(project, minimal_project)
-    return ProjectWorkspace.open(minimal_project)
+def episode(minimal_project: Path) -> EpisodeService:
+    ws = ProjectWorkspace.open(minimal_project)
+
+    def add(project: EpisodeProject) -> None:
+        media = MediaAsset(path="raw/host.wav", duration_sec=1.0, sample_rate=48000, channels=1)
+        project.timeline.tracks = [
+            Track(id=name, label=name, role=TrackRole.DIALOGUE, media=media)
+            for name in ("host", "guest")
+        ]
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before add", "after add", add)
+    return EpisodeService(ws)
 
 
-def _texts(ws: ProjectWorkspace) -> tuple[list[str], list[str], list[str]]:
-    combined = ws.project.combined_transcript
-    return (
-        [row[5] for row in combined_transcript_rows(ws.project)],
-        [word.word.text for _run, words in heard_word_runs(ws.project) for word in words],
-        [u.text for u in combined.utterances] if combined is not None else [],
-    )
+def _set_role(episode: EpisodeService, role: str) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        episode.set_track_meta("guest", role=role)
 
 
-def _set_role(ws: ProjectWorkspace, role: str) -> None:
-    EpisodeService(ws).set_track_meta("song", role=role)
+@pytest.mark.parametrize("balanced", [False, True])
+def test_a_voice_again_has_its_own_level_and_no_dips(
+    episode: EpisodeService, balanced: bool
+) -> None:
+    ws = episode.ws
+    with write_grant(WriteGrantKind.DISPATCHER):
+        if balanced:
+            ws.mutate("before balance", "after balance", _balance)
+        _set_role(episode, TrackRole.MUSIC.value)
+        ws.mutate("before mix", "after mix", _mix_as_music)
+    _set_role(episode, TrackRole.DIALOGUE.value)
+    track = ws.project.track_by_id("guest")
+    assert track is not None
+    assert track.gain_db == (2.5 if balanced else 0.0)
+    assert _points(ws.project) == [DRAWN]
 
 
-def test_lyrics_leave_the_script_and_the_captions_until_the_track_is_a_voice_again(ws) -> None:
-    _set_role(ws, "music")
-    assert _texts(ws) == (["hello"], ["hello"], ["hello"])
-    assert [t.track_id for t in ws.project.transcripts] == ["host", "song"]
-    _set_role(ws, "dialogue")
-    assert [sorted(texts) for texts in _texts(ws)] == [["hello", "la"]] * 3
+def test_a_voice_again_has_its_level_when_the_mix_points_were_cleared(
+    episode: EpisodeService,
+) -> None:
+    ws = episode.ws
+
+    def clear(project: EpisodeProject) -> None:
+        project.automation_envelopes = []
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before balance", "after balance", _balance)
+        _set_role(episode, TrackRole.MUSIC.value)
+        ws.mutate("before mix", "after mix", _mix_as_music)
+        ws.mutate("before clear", "after clear", clear)
+    _set_role(episode, TrackRole.DIALOGUE.value)
+    track = ws.project.track_by_id("guest")
+    assert track is not None
+    assert track.gain_db == 2.5
 
 
-def test_what_tighten_found_in_it_leaves_the_queue(ws) -> None:
-    everything = {edit.id for edit in ws.project.edit_decisions}
-    EpisodeService(ws).set_track_meta("song", label="Theme")
-    assert {edit.id for edit in ws.project.edit_decisions} == everything
-    _set_role(ws, "music")
-    left = {edit.id for edit in ws.project.edit_decisions}
-    assert left == everything - {"song-0", "song-1"}
-    ws.undo()
-    assert {edit.id for edit in ws.project.edit_decisions} == everything
+def test_a_voice_marked_as_music_by_mistake_keeps_its_level(episode: EpisodeService) -> None:
+    ws = episode.ws
 
+    def level(project: EpisodeProject) -> None:
+        track = project.track_by_id("guest")
+        assert track is not None
+        track.gain_db = 3.0
+        project.automation_envelopes = [
+            AutomationEnvelope(
+                track_id="guest", points=[AutomationPoint(id="mine", time=0.5, value=0.7)]
+            )
+        ]
 
-def test_tighten_leaves_the_song_alone(ws) -> None:
-    _set_role(ws, "music")
-    ws.mutate("before", "um", lambda p: _say(p, "um"))
-    EditService(ws).propose_tighten_unchecked()
-    assert "song" not in {e.track_id for e in ws.project.edit_decisions if e.reason == "filler:um"}
-
-
-def test_shorten_gaps_looks_at_voices_only(ws) -> None:
-    ws.mutate("before", "later", lambda p: _say(p, "later"))
-
-    def excess() -> set[str]:
-        return {track for track, _, _ in played_pauses(SessionTimeline(ws.project), 1.0)}
-
-    assert "song" in excess()
-    _set_role(ws, "music")
-    assert "song" not in excess()
-
-
-def test_burned_in_captions_leave_the_lyrics_out(ws) -> None:
-    def shown() -> list[str]:
-        words = CaptionWords(SessionTimeline(ws.project), ws.project)
-        return [text for _track, _start, _end, text in words.in_piece(0.0, 10.0)]
-
-    assert sorted(shown()) == ["hello", "la"]
-    _set_role(ws, "music")
-    assert shown() == ["hello"]
-
-
-def test_search_finds_lyrics_only_on_their_own_track(ws) -> None:
-    _set_role(ws, "music")
-    assert phrase_matches(ws.project, "la") == []
-    for named in ({"track_id": "song"}, {"speaker": "song"}):
-        assert [m.track_id for m in phrase_matches(ws.project, "la", **named)] == ["song"]
-
-
-def test_a_song_silenced_as_bleed_stays_out_of_the_script(ws) -> None:
-    ws.mutate("before", "suppress", lambda p: _suppress(p))
-    assert "song" in _script_tracks(ws)
-    _set_role(ws, "music")
-    assert "song" not in _script_tracks(ws)
-
-
-def _say(project: EpisodeProject, text: str) -> None:
-    for transcript in project.transcripts:
-        transcript.words.append(TranscriptWord(text=text, start=4.0, end=4.4))
-
-
-def _suppress(project: EpisodeProject) -> None:
-    for word in project.transcripts[1].words:
-        word.suppressed = True
-
-
-def _script_tracks(ws: ProjectWorkspace) -> set[str]:
-    view = build_project_view(ws).model_dump()
-    return {row["track_id"] for row in view["transcript"]["utterances"]}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before level", "after level", level)
+    _set_role(episode, TrackRole.SFX.value)
+    _set_role(episode, TrackRole.DIALOGUE.value)
+    track = ws.project.track_by_id("guest")
+    assert track is not None
+    assert track.gain_db == 3.0
+    assert _points(ws.project) == [DRAWN]

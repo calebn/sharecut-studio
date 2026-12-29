@@ -632,7 +632,8 @@ def test_the_level_of_the_old_voice_leaves_with_it(tmp_path, length, role, stays
     media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
     replace_track_audio(project, track, media)
     assert (track.gain_db, track.fader_db) == (26.0 if stays else 0.0, -3.0)
-    assert (track.balance_basis is not None) is stays
+    # What was measured is about the old recording, whatever the track is now.
+    assert (track.balance_basis is not None) is (length == 12.0)
     assert (project.volume_envelope_for("guest") is not None) is stays
     assert len(project.automation_envelopes) == (3 if stays else 2)
 
