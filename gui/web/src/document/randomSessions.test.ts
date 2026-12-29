@@ -149,7 +149,10 @@ describe("a host page fed only by command replies", () => {
         await settle();
         const got = page();
         const hydration = (got.meta as { hydration: object }).hydration;
-        const [mine, theirs] =
+        const [mine, theirs]: [
+          Record<string, unknown>,
+          Record<string, unknown>,
+        ] =
           reads === "answered" || !Object.values(hydration).includes(false)
             ? [{ ...got }, { ...fresh[index]! }]
             : [withoutWords(got), withoutWords(fresh[index]!)];
