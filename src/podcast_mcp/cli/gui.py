@@ -6,12 +6,74 @@ from urllib.parse import urlencode
 
 import typer
 
+from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
-from podcast_mcp.services.app import ensure_viewer, packaged_cli_gui_refusal, viewer_url
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.services.app import ProjectWorkspace, packaged_cli_gui_refusal, viewer_url
+from podcast_mcp.services.collaboration import (
+    authorize_delegated_sharing,
+    launch_scope_key,
+    launch_viewer_for_sharing,
+    normalize_bind_host,
+    record_delegated_sharing_activity,
+)
+from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 gui_app = typer.Typer(help="DAW-style episode viewer.")
+
+
+def _validate_cli_project(project: Path | None) -> Path | None:
+    if project is None:
+        return None
+    try:
+        project = adopt_retired_entry_file(project)
+    except CodedValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    if not project.is_file():
+        typer.echo(f"Project not found: {project}", err=True)
+        raise typer.Exit(1)
+    try:
+        ensure_utf8_path(project.resolve())
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    return project
+
+
+def _authorize_foreground_network_launch(
+    project: Path | None, *, host: str, port: int, open_browser: bool
+) -> None:
+    if is_loopback_host(host):
+        return
+    decision = authorize_delegated_sharing(
+        project,
+        "launch_network_viewer",
+        host=host,
+        port=port,
+    )
+    if decision.verdict == "refuse":
+        raise CodedPermissionError(decision.reason, code=decision.code)
+    if decision.verdict == "hold":
+        assert project is not None
+        submit_host_command_result(
+            project,
+            "OpenNetworkViewer",
+            {"host": host, "port": port, "open_browser": open_browser},
+            client_id="cli",
+        )
+        raise typer.Exit(0)
+    if project is not None:
+        record_delegated_sharing_activity(
+            ProjectWorkspace.open(project),
+            action="launch_network_viewer",
+            surface="cli",
+            outcome="applied",
+            scope_key=launch_scope_key(host, port),
+            grant_id=decision.grant_id,
+            details={"host": normalize_bind_host(host), "port": port, "ok": True},
+        )
 
 
 @gui_app.callback(invoke_without_command=True)
@@ -36,7 +98,13 @@ def gui_cmd(
         help="API only; run `npm run dev` in gui/web for hot reload on :5173",
     ),
 ) -> None:
-    """Launch the DAW episode viewer."""
+    """Launch the DAW episode viewer.
+
+    Non-loopback binds obey the shared delegated-sharing authorization policy:
+    allowed for the host, under an active scoped host approval, or at
+    agent_review=off; held for host approval in Studio's Review Queue at
+    agent_review=required (resuming automatically once approved).
+    """
     if ctx.invoked_subcommand is not None:
         return
 
@@ -45,36 +113,23 @@ def gui_cmd(
         typer.echo(refusal, err=True)
         raise typer.Exit(2)
 
-    if project is not None:
-        try:
-            project = adopt_retired_entry_file(project)
-        except CodedValueError as exc:
-            typer.echo(f"Error: {exc}", err=True)
-            raise typer.Exit(1) from exc
-
-    if project is not None and not project.is_file():
-        typer.echo(f"Project not found: {project}", err=True)
-        raise typer.Exit(1)
-
-    if project is not None:
-        try:
-            ensure_utf8_path(project.resolve())
-        except ValueError as exc:
-            typer.echo(f"Error: {exc}", err=True)
-            raise typer.Exit(1) from exc
+    project = _validate_cli_project(project)
 
     if background:
         if project is None:
             typer.echo("--background requires --project", err=True)
             raise typer.Exit(1)
-        result = ensure_viewer(
+        result = launch_viewer_for_sharing(
             project,
             host=host,
             port=port,
             open_browser=not no_open,
+            surface="cli",
         )
         typer.echo(result.to_json())
         raise typer.Exit(0 if result.ok else 1)
+
+    _authorize_foreground_network_launch(project, host=host, port=port, open_browser=not no_open)
 
     from podcast_mcp.gui.bind import gui_server_deps_available
 

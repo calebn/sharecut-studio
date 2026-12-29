@@ -322,6 +322,76 @@ class HostShareResponse(BaseModel):
     share: HostShareRowResponse
 
 
+class DelegatedSharingGrantResponse(BaseModel):
+    """Wire payload for one scoped delegated-sharing host approval."""
+
+    grant_id: str
+    action: str
+    scope_key: str
+    actor_slug: str | None = None
+    granted_by: str
+    granted_at: str
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    revoked_by: str | None = None
+    causation_id: str | None = None
+    active: bool
+
+
+class DelegatedSharingApprovalsResponse(BaseModel):
+    """Wire payload for ``GET /api/shares/approvals``."""
+
+    approvals: list[DelegatedSharingGrantResponse]
+
+
+class DelegatedSharingApprovalResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/approvals`` and revoke."""
+
+    approval: DelegatedSharingGrantResponse
+
+
+class DelegatedSharingActivityRowResponse(BaseModel):
+    """Wire payload for one delegated-sharing Activity entry."""
+
+    activity_id: int
+    occurred_at: str
+    action: str
+    surface: str
+    actor_kind: str
+    actor_author: str | None = None
+    outcome: str
+    scope_key: str
+    grant_id: str | None = None
+    details: dict[str, str | int | bool | None]
+
+
+class DelegatedSharingActivityResponse(BaseModel):
+    """Wire payload for ``GET /api/shares/activity``."""
+
+    activity: list[DelegatedSharingActivityRowResponse]
+
+
+class NetworkViewerLaunchResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/network-viewer`` (applied or held)."""
+
+    ok: bool | None = None
+    url: str | None = None
+    host: str | None = None
+    port: int | None = None
+    project_path: str | None = None
+    already_running: bool | None = None
+    opened_browser: bool | None = None
+    pid: int | None = None
+    static_built: bool | None = None
+    error: str | None = None
+    hint: str | None = None
+    status: str | None = None
+    proposal_ids: list[str] | None = None
+    summary: str | None = None
+    message: str | None = None
+    duplicate_of: str | None = None
+
+
 class HostListenUpdateResponse(BaseModel):
     """Wire payload for ``POST /api/shares/{share_token}/listen-update``."""
 

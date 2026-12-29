@@ -52,7 +52,6 @@ APPLY = (
     "storage.set-mode",
 )
 WRITING: dict[str, list[str]] = {
-    "gui": ["--host", "0.0.0.0"],
     "record.guests-see-notes": ["--on"],
     **{op: ["--apply"] for op in APPLY},
 }

@@ -9060,6 +9060,143 @@
       "title": "MoveSegmentPayload",
       "type": "object"
     },
+    "OpenNetworkViewerCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/OpenNetworkViewerPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "OpenNetworkViewer",
+          "default": "OpenNetworkViewer",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "OpenNetworkViewerCommand",
+      "type": "object"
+    },
+    "OpenNetworkViewerPayload": {
+      "additionalProperties": false,
+      "description": "Launch ShareCut Studio on a host-authorized network interface (#7096).",
+      "properties": {
+        "host": {
+          "description": "Network address to bind ShareCut Studio on (for example a LAN IP).",
+          "maxLength": 255,
+          "title": "Host",
+          "type": "string"
+        },
+        "open_browser": {
+          "default": false,
+          "description": "Whether to open the local browser after starting.",
+          "title": "Open Browser",
+          "type": "boolean"
+        },
+        "port": {
+          "default": 8765,
+          "description": "TCP port to listen on.",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "OpenNetworkViewerPayload",
+      "type": "object"
+    },
     "OutputRate": {
       "additionalProperties": false,
       "properties": {
@@ -23936,6 +24073,7 @@
       "MoveLaneSpan": "#/$defs/MoveLaneSpanCommand",
       "MoveOverlay": "#/$defs/MoveOverlayCommand",
       "MoveSegment": "#/$defs/MoveSegmentCommand",
+      "OpenNetworkViewer": "#/$defs/OpenNetworkViewerCommand",
       "PasteSegment": "#/$defs/PasteSegmentCommand",
       "PinShot": "#/$defs/PinShotCommand",
       "PrecorrectTranscript": "#/$defs/PrecorrectTranscriptCommand",
@@ -24397,6 +24535,9 @@
     },
     {
       "$ref": "#/$defs/AssignRecordTrackCommand"
+    },
+    {
+      "$ref": "#/$defs/OpenNetworkViewerCommand"
     },
     {
       "$ref": "#/$defs/WriteFeedCommand"

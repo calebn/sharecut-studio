@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -424,3 +425,19 @@ def describe_transfer_originals(payload: Mapping[str, Any]) -> Summary:
     from podcast_mcp.services.media import HeldTransfer
 
     return Summary(_clip(HeldTransfer.summary(payload)), None, ())
+
+
+def _is_unspecified_bind(host: str) -> bool:
+    if not host:
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
+def describe_open_network_viewer(payload: Mapping[str, Any]) -> Summary:
+    raw_host = str(payload.get("host") or "").strip()
+    label = "all interfaces" if _is_unspecified_bind(raw_host) else raw_host
+    port = int(payload.get("port", 8765))
+    return Summary(_clip(f"Open Studio on {label}:{port}"), None, ())

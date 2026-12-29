@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse, Response
 
 from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.host_reveal import REVEAL_REFUSED
-from podcast_mcp.models.actor import HostPerson, acting_as
+from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as, parse_agent_slug
 from podcast_mcp.models.episode import ProjectUnreadableError
 from podcast_mcp.models.project_format import (
     ProjectVersionNewerError,
@@ -66,6 +66,7 @@ RESTORING_RETRY_AFTER_SEC = "2"
 RESTORE_JOB_HEADER = "X-Sharecut-Restore-Job"
 SHARE_LOGIN_PATH = "/auth/login"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
+AGENT_HEADER = "X-Sharecut-Agent"
 STUDIO_PERSON = HostPerson("studio", "host-gui")
 
 
@@ -435,8 +436,13 @@ def require_host(
         raise AccessDeniedError(decision.reason, code="authz_denied")
 
 
-async def studio_actor() -> AsyncIterator[None]:
-    with acting_as(STUDIO_PERSON):
+async def studio_actor(request: Request) -> AsyncIterator[None]:
+    raw_agent = request.headers.get(AGENT_HEADER)
+    if raw_agent and raw_agent.strip():
+        actor: HostPerson | HostAgent = HostAgent(parse_agent_slug(raw_agent), "http-agent")
+    else:
+        actor = STUDIO_PERSON
+    with acting_as(actor):
         yield
 
 

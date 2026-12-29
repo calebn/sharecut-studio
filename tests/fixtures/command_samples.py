@@ -382,6 +382,7 @@ SAMPLES: dict[str, Sample] = {
         staged=False,
         follows=False,
     ),
+    "OpenNetworkViewer": _static(host="192.0.2.1", port=8765, open_browser=False),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

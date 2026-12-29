@@ -10,13 +10,14 @@ surface (DAW, transcript, guest MCP); only the host's own agents are told apart 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, NoReturn
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.actor import Guest, HostPerson, Intent, SubmitActor, author_of
+from podcast_mcp.models.actor import Guest, HostAgent, HostPerson, Intent, SubmitActor, author_of
 from podcast_mcp.models.agent_policy import ActorClass, AgentReview, Verdict
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
@@ -68,6 +69,10 @@ class Gate:
     agent_review: AgentReview = "required"
     command_type: str | None = None
     initial_verdict: Verdict | None = None
+    scoped_approval_grant_id: str | None = None
+    scoped_approval_host: str | None = None
+    scoped_approval_port: int | None = None
+    scoped_approval_actor_slug: str | None = None
 
     @property
     def guest(self) -> bool:
@@ -129,6 +134,52 @@ def open_gate(
         effective_review,
         command_type,
         found,
+    )
+
+
+def apply_scoped_sharing_gate(
+    gate: Gate,
+    command_type: str,
+    payload: Mapping[str, Any],
+    actor: SubmitActor,
+    project_path: Path,
+) -> Gate:
+    """Honor an active scoped host approval (or loopback bind) for ``OpenNetworkViewer``."""
+    if (
+        command_type != "OpenNetworkViewer"
+        or not isinstance(actor, HostAgent)
+        or gate.verdict is not Verdict.HOLD
+    ):
+        return gate
+    from podcast_mcp.services.collaboration import authorize_delegated_sharing
+
+    raw_host = payload.get("host", "")
+    raw_port = payload.get("port", 8765)
+    if (
+        not isinstance(raw_host, str)
+        or not isinstance(raw_port, int)
+        or isinstance(raw_port, bool)
+        or not (1 <= raw_port <= 65535)
+    ):
+        return gate
+    port_num = raw_port
+    decision = authorize_delegated_sharing(
+        project_path,
+        "launch_network_viewer",
+        actor=actor,
+        host=raw_host,
+        port=port_num,
+    )
+    if decision.verdict != "allow":
+        return gate
+    return replace(
+        gate,
+        verdict=Verdict.ALLOW,
+        initial_verdict=Verdict.ALLOW,
+        scoped_approval_grant_id=decision.grant_id,
+        scoped_approval_host=raw_host,
+        scoped_approval_port=port_num,
+        scoped_approval_actor_slug=actor.slug,
     )
 
 

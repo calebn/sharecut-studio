@@ -424,9 +424,12 @@ def _replay_held(
     )
     settled: list[bool] = []
     try:
+        from podcast_mcp.services.collaboration import host_approved_replay
+
         inner.payload = with_times_now(Past(ws.history(), ws.project), proposal, payload)
         with (
             acting_as(proposer),
+            host_approved_replay(command.command_id),
             mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),
         ):
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)

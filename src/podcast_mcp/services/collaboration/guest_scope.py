@@ -17,6 +17,7 @@ HOST_ONLY_COMMANDS = frozenset(
         "SetActiveReviewVersion",
         "ClearReviewApproval",
         "AssignRecordTrack",
+        "OpenNetworkViewer",
         "RunPipeline",
         "WriteFeed",
         "ExportTranscript",

@@ -477,6 +477,7 @@ NO_HISTORY_STEP = frozenset(
         "SetExpectedSpeakerCount",
         "SetActiveReviewVersion",
         "ClearReviewApproval",
+        "OpenNetworkViewer",
     }
 )
 

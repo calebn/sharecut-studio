@@ -10,8 +10,13 @@ from typing import Any, NotRequired, cast
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.models.actor import Guest, peek_actor
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.delegated_sharing import (
+    record_delegated_sharing_activity,
+    require_delegated_sharing_allowed,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     create_share,
     list_recovery_shares,
@@ -147,8 +152,10 @@ class ShareRecordMint(ShareRoomRevocation):
         expires_at: str | None = None,
         require_room: bool = True,
         with_video: bool = False,
+        record_activity: bool = True,
     ) -> _sr.PresentedShare:
         """Mint one kind=record token. No object storage upload, proxies, or mix version."""
+        decision = require_delegated_sharing_allowed(self.ws.path, "create_record_room")
         if str(role or "").strip().lower() == RECORD_ROLE_RECOVERY:
             raise CodedValueError(
                 "use create_record_recovery_link to mint scoped recovery links.",
@@ -177,6 +184,19 @@ class ShareRecordMint(ShareRoomRevocation):
         )
         if warnings := online_sharing_warnings():
             presented["warnings"] = warnings
+        if record_activity:
+            record_delegated_sharing_activity(
+                self.ws,
+                action="create_record_room",
+                outcome="applied",
+                grant_id=decision.grant_id,
+                details={
+                    "share_id": str(row.get("id") or ""),
+                    "session_id": session_id,
+                    "role": role,
+                    "kind": SHARE_KIND_RECORD,
+                },
+            )
         return presented
 
     def _present_recovery_link(
@@ -221,6 +241,10 @@ class ShareRecordMint(ShareRoomRevocation):
         )
 
         target_project = self.ws.project if project is None else project
+        if isinstance(peek_actor(), Guest):
+            raise CodedPermissionError(
+                "Guests may not mint record recovery links.", code="actor_not_permitted"
+            )
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
         if ttl_hours is not None and ttl_hours <= 0:
@@ -257,6 +281,10 @@ class ShareRecordMint(ShareRoomRevocation):
         from podcast_mcp.services.record import parse_participant_id, parse_session_id
 
         target_project = self.ws.project if project is None else project
+        if isinstance(peek_actor(), Guest):
+            raise CodedPermissionError(
+                "Guests may not revoke record recovery links.", code="actor_not_permitted"
+            )
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
         revoked: list[str] = []
@@ -280,6 +308,7 @@ class ShareRecordMint(ShareRoomRevocation):
         public_base_url: str | None = None,
     ) -> _sr.PresentedShare:
         """Mint a same-room, same-role invite only after its source was closed by removal."""
+        require_delegated_sharing_allowed(self.ws.path, "replace_record_invite")
         from podcast_mcp.services.record import (
             InviteClosure,
             RecordSessionService,
@@ -376,6 +405,7 @@ class ShareRecordMint(ShareRoomRevocation):
             unsaved_takes,
         )
 
+        decision = require_delegated_sharing_allowed(self.ws.path, "create_record_room")
         if with_video and not video_enabled():
             raise CodedPermissionError("Video recording is disabled.", code="video_disabled")
 
@@ -405,6 +435,7 @@ class ShareRecordMint(ShareRoomRevocation):
                     expires_at=expires_at,
                     require_room=False,
                     with_video=with_video,
+                    record_activity=False,
                 )
                 producer = self.create_record_token(
                     role="producer",
@@ -412,6 +443,7 @@ class ShareRecordMint(ShareRoomRevocation):
                     public_base_url=public_base_url,
                     expires_at=expires_at,
                     with_video=with_video,
+                    record_activity=False,
                 )
                 begin_record_session(self.ws.project, session_id, target, with_video=with_video)
             except Exception:
@@ -441,6 +473,13 @@ class ShareRecordMint(ShareRoomRevocation):
                 self._room_fully_revoked,
             )
             invalidate_record_session_cache(self.ws.project)
+            record_delegated_sharing_activity(
+                self.ws,
+                action="create_record_room",
+                outcome="applied",
+                grant_id=decision.grant_id,
+                details={"session_id": session_id, "kind": SHARE_KIND_RECORD},
+            )
             if unverified or stale:
                 raise RecordStaleLinksError(session_id, room, stale, unverified=unverified)
             return room

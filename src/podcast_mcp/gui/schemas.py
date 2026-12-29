@@ -546,6 +546,34 @@ class RecordInviteReplaceRequest(BaseModel):
     path: str
 
 
+class DelegatedSharingApprovalCreateRequest(BaseModel):
+    path: str
+    action: Literal[
+        "create_review_share",
+        "pause_review_share",
+        "revoke_share",
+        "restore_share",
+        "create_record_room",
+        "replace_record_invite",
+        "revoke_record_room",
+        "launch_network_viewer",
+    ]
+    scope_key: str
+    actor_slug: str | None = None
+    expires_at: str | None = None
+
+
+class DelegatedSharingApprovalRevokeRequest(BaseModel):
+    path: str
+
+
+class NetworkViewerLaunchRequest(BaseModel):
+    path: str
+    host: str = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+    open_browser: bool = False
+
+
 class TranscriptReplacementPreviewRequest(TranscriptReplacementOptions):
     path: str
 

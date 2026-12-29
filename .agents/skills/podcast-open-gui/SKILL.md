@@ -42,7 +42,7 @@ podcast gui --project /path/to/episode.sharecut
 
 ## Rules
 
-- `open_gui_tool` accepts only a loopback `host` from an agent; sharing Studio on the network is the host's `podcast gui --host`.
+- Loopback `open_gui_tool` / `podcast gui` binds run immediately; non-loopback binds obey the shared delegated-sharing policy across GUI, CLI, and MCP (allowed for the host, under an active scoped host approval, or at `agent_review: off`; held as `OpenNetworkViewer` in Studio's Review Queue at `agent_review: required` and resumed automatically on approval without rerunning).
 - Do not block the agent on a foreground `podcast gui` process — use `open_gui_tool` or `--background`.
 - One viewer process can serve a project via `?project=`; on loopback you may omit `--project` for the New/Open home, then navigate into a project.
 - Session sync tools need the viewer (or a prior play/seek) for a useful shared state file.

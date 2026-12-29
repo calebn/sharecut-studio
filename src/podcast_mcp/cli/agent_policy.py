@@ -22,7 +22,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.models.actor import (
     Actor,
@@ -124,7 +123,8 @@ GATED = (
 )
 
 SUBMITS_WHEN_HELD = (
-    _ops("align", "done waive")
+    _ops("", "gui")
+    | _ops("align", "done waive")
     | _ops("edit", "debleed set-debleed")
     | _ops("speaker", "attribute gate-track move-lane-span set-speaker-count split")
     | _ops("transcript", "context.set glossary.add glossary.remove refine-done refine-waive")
@@ -256,10 +256,6 @@ def _not_show_value(params: Params) -> bool:
     return not str(params["key"]).startswith("channel.")
 
 
-def _loopback(params: Params) -> bool:
-    return is_loopback_host(params["host"])
-
-
 def _links_stay(params: Params) -> bool:
     from podcast_mcp.services.app import ProjectWorkspace
     from podcast_mcp.services.collaboration import ReviewService
@@ -287,7 +283,6 @@ WAITS: Mapping[str, Waits] = {
     "feed.unset": Waits(runs_when=_not_show_value),
     "feed.write": Waits("feed_write"),
     "fixture.seed-transcript": Waits(),
-    "gui": Waits(runs_when=_loopback),
     "ingest.consolidate": Waits(),
     "kit.apply": Waits(runs_when=_dry_run),
     "kit.remove": Waits(),

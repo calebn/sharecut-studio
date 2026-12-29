@@ -223,6 +223,20 @@ MODULE_BY_NAME = {
 
 
 _SHARE_EXPORTS = {
+    "delegated_sharing": (
+        "DEFAULT_SCOPED_APPROVAL_TTL_HOURS DelegatedSharingAction DelegatedSharingDecision "
+        "DelegatedSharingSurface DelegatedSharingVerdict authorize_delegated_sharing "
+        "current_host_approval_causation default_scoped_approval_expiry "
+        "grant_delegated_sharing_approval host_approved_replay launch_scope_key "
+        "launch_scope_keys launch_viewer_for_sharing list_delegated_sharing_activity "
+        "list_delegated_sharing_approvals normalize_bind_host record_delegated_sharing_activity "
+        "require_delegated_sharing_allowed revoke_delegated_sharing_approval"
+    ),
+    "delegated_sharing_store": (
+        "DelegatedSharingActivityRow DelegatedSharingActivityWire DelegatedSharingGrant "
+        "DelegatedSharingGrantWire DelegatedSharingStore PriorGrantState SharingApprovalLookup "
+        "open_delegated_sharing_store parse_utc_timestamp"
+    ),
     "share_access": (
         "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "
         "require_share_cap require_share_edit share_allows_mcp share_episode_name"

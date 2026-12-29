@@ -1283,6 +1283,7 @@ evidence:
 - owner, 2026-12-24, "Leave it as today": the assistant keeps making links and running recording sessions on its own
 - #3125 part 9b: refusing an assistant guest comments on and export cancel is a default, not an owner ruling; the owner can still override it
 - #3125 part 9c: refusing take discard, the Listen link update and a publish that review links would play is a default, not an owner ruling; the owner can still override it
+- owner, #7096: delegated sharing uses one host authorization decision across GUI, CLI and MCP; roll back the blanket agent refusal for non-loopback Studio launch, honor scoped host approvals, let the host approve and resume in Studio without rerunning commands, and keep the actual actor in Activity
 enforced-by:
 - tests/test_cli_held_twins.py::test_a_cli_command_waits_as_its_mcp_twin_does
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
@@ -1300,7 +1301,12 @@ enforced-by:
 - tests/test_held_pipeline_run.py::test_a_held_call_runs_nothing_and_downloads_nothing
 - tests/test_held_transcribe_track.py::test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_step
 - tests/test_held_storage_transfers.py::test_a_held_copy_uploads_nothing_until_approved
-- tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
+- tests/test_agent_pipeline_limits.py::test_an_agent_network_studio_launch_follows_delegated_sharing_policy
+- tests/test_delegated_sharing_parity.py::test_gui_cli_mcp_network_launch_parity_at_required_and_off
+- tests/test_delegated_sharing_parity.py::test_studio_approve_resumes_without_rerunning_and_honors_scoped_approval
+- tests/test_delegated_sharing_parity.py::test_scoped_approval_expiry_and_revocation_re_gate_all_surfaces
+- tests/test_delegated_sharing_parity.py::test_guest_boundaries_remain_strictly_closed
+- tests/test_delegated_sharing_parity.py::test_adapters_do_not_reintroduce_split_delegated_sharing_refusals
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
 - tests/test_agent_share_record_limits.py::test_an_agent_makes_and_ends_links
 - tests/test_agent_share_record_limits.py::test_an_agent_makes_the_listen_link_but_cannot_repin_it_by_making_another
@@ -1378,9 +1384,23 @@ in the project;
 `audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
 `include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
 `diag_dir` when given); reading tools may fill the peak and waveform caches.
-The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state, and `open_gui_tool` refuses an agent a non-loopback `host` at
-either setting (serving Studio on the network is the host's `podcast gui --host`).
+The session tools `set_session_*`, `seek_session_*` and `stop_session_*` change
+only live session state. Delegated sharing operations (review/editor/listen share creation, pause,
+revoke and restore, recording room creation, invite replacement and revocation, and explicit
+host-authorized non-loopback Studio launch) share one service-layer authorization decision
+(`services/collaboration/delegated_sharing.py`, #7096) across GUI, CLI and MCP. Loopback
+`open_gui_tool` / `podcast gui` launches run immediately for host and assistant. A non-loopback
+bind from a host assistant (`open_gui_tool(host=...)`, `podcast gui --project ... --host ...`,
+`POST /api/shares/network-viewer`, or `OpenNetworkViewer`) runs immediately when an active,
+non-expired, non-revoked scoped host approval matches or when `agent_review` is `off`; at
+`agent_review` `required` without an active approval, all three surfaces hold the same
+`OpenNetworkViewer` item (`pending_host_approval`, `Held for host review:`) in Studio's Review
+Queue. Approving that item in Studio launches the viewer immediately without rerunning commands,
+records a revocable expiring scoped approval in `artifacts/session/sync.db`, takes no History step,
+and preserves the actual assistant actor (`agent:<slug>`) in the command journal and Activity
+(never logging tokens or invite URLs). Guests are always refused, and unrelated review gates and
+host-only controls (`SetAgentReview`, `record_guests_see_notes_tool`, `update_listen_link_tool`,
+`record_discard_take_tool`, etc.) stay intact.
 
 Links and live recording are the assistant's to run (owner, 2026-12-24, asked whether to stop it
 making share links and starting recordings: "Leave it as today"). At either setting it may call

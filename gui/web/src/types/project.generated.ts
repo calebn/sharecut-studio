@@ -112,6 +112,26 @@ export interface DawExportStarted {
 
 export type DawFormat = "rpp" | "aaf" | "sesx";
 
+export interface DelegatedSharingApprovalCreateRequest {
+  path: string;
+  action:
+    | "create_review_share"
+    | "pause_review_share"
+    | "revoke_share"
+    | "restore_share"
+    | "create_record_room"
+    | "replace_record_invite"
+    | "revoke_record_room"
+    | "launch_network_viewer";
+  scope_key: string;
+  actor_slug?: string | null;
+  expires_at?: string | null;
+}
+
+export interface DelegatedSharingApprovalRevokeRequest {
+  path: string;
+}
+
 export interface ExactRangeTarget {
   kind?: "exact_range";
   intervals: Array<RangeInterval>;
@@ -237,6 +257,13 @@ export interface ListenUndoRequest {
 export interface ListenUpdateRequest {
   path: string;
   restorable?: boolean;
+}
+
+export interface NetworkViewerLaunchRequest {
+  path: string;
+  host?: string;
+  port?: number;
+  open_browser?: boolean;
 }
 
 export interface PipelineAnalyzeRequest {
