@@ -59,11 +59,12 @@ class VideoSound:
     #: When it ends on the clock of the file, where the file says so.
     end_sec: float | None = None
     end_is_sure: bool = False
+    names_speakers: bool = True
 
     @property
     def channels(self) -> int:
-        """Mono and stereo stay as they are. FFmpeg mixes more channels to stereo."""
-        return min(2, self.source_channels)
+        """Mono and stereo stay as they are. More make stereo, or mono as separate microphones."""
+        return min(2, self.source_channels) if self.names_speakers else 1
 
     @property
     def wav_codec(self) -> str:
@@ -112,7 +113,11 @@ class VideoSound:
 
     def _in_step(self) -> str:
         in_step = f"aresample=async=1:first_pts=0:min_comp={_SAME_SEC:f}:min_hard_comp={_HOLE_SEC}"
-        return in_step + (",aformat=channel_layouts=stereo" if self.source_channels > 2 else "")
+        if self.source_channels <= 2:
+            return in_step
+        if self.names_speakers:
+            return f"{in_step},aformat=channel_layouts=stereo"
+        return f"{in_step},{channel_mean_pan_filter(self.source_channels)}"
 
 
 def video_sound(streams: Sequence[AudioStreamInfo]) -> VideoSound | None:
@@ -131,6 +136,8 @@ def video_sound(streams: Sequence[AudioStreamInfo]) -> VideoSound | None:
         codec_name=stream.codec_name,
         sample_rate=stream.sample_rate or _FALLBACK_RATE,
         source_channels=stream.channels or 1,
+        names_speakers=(stream.channels or 1) <= 2
+        or stream.channel_layout not in (None, "unknown"),
         end_sec=stream.end_sec,
         end_is_sure=stream.end_is_sure,
     )

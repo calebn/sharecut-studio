@@ -41,6 +41,7 @@ from podcast_mcp.engines.audio import (
 )
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.mono_downmix import holds_microphones
 from podcast_mcp.models import FadeCurve
 
 EVAL_SAMPLE_RATE = 8000
@@ -440,9 +441,10 @@ def common_rate(audio: Audio) -> int | None:
 
 
 def single_layout(audio: Audio) -> bool:
-    """Whether every source and fill has one channel count: ffmpeg's stereo-to-mono matrix
-    differs from the mean the 8 kHz decode takes, so a mixed track keeps the render."""
-    channels = set()
+    """Whether every source and fill has one channel count and comes to mono the same way:
+    ffmpeg's own matrix differs from the mean the 8 kHz decode takes, so a mixed track keeps
+    the render. The room tone of a recorder's file names speakers its microphones don't have."""
+    layouts = set()
     for node in postorder(audio):
         if isinstance(node, SourceAudio):
             for path in (node.path, node.fill_path):
@@ -451,5 +453,6 @@ def single_layout(audio: Audio) -> bool:
                 probe = probe_media(path)
                 if probe is None:
                     return False
-                channels.add(probe.channels)
-    return len(channels) <= 1
+                microphones = probe.channels > 2 and holds_microphones(path)
+                layouts.add((probe.channels, microphones))
+    return len(layouts) <= 1

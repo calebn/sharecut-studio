@@ -29,6 +29,7 @@ import numpy as np
 from podcast_mcp.engines.debleed_samples import Samples
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
+from podcast_mcp.engines.mono_downmix import holds_microphones
 from podcast_mcp.engines.snr_adaptive import (
     estimate_room_and_dynamic_range,
     voice_floor_depth_db,
@@ -537,6 +538,8 @@ def _record_path(resolved: Path, key: tuple[str, FileRevision, int], record_dir:
     name_parts = [_RECORD_REV, *map(str, key)]
     if has_several_audio_streams(resolved):
         name_parts.append("a0")
+    if holds_microphones(resolved):
+        name_parts.append("mean")
     return record_dir / f"{short_digest(json.dumps(name_parts))}.json"
 
 

@@ -55,6 +55,7 @@ _FORMAT_EXTENSIBLE = 0xFFFE
 PCM_SUBFORMAT_GUID = bytes.fromhex("0100000000001000800000aa00389b71")
 _FMT_EXTENSIBLE_BYTES = 40  # format tag .. sub-format GUID
 _SUBFORMAT_OFFSET = 24  # the sub-format GUID within the ``fmt `` body
+_SPEAKERS_OFFSET = 20  # one bit for each speaker that has a channel
 
 
 def _extensible_tag_offset(fh: BinaryIO) -> int | None:
@@ -139,6 +140,33 @@ def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
         yield reader
     finally:
         reader.close()
+
+
+def wav_speakers(path: Path) -> tuple[int, bool] | None:
+    """How many channels a WAV has, and whether it says which speaker each one is for.
+
+    None for a file that is no WAV, or can't be read.
+    """
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+                return None
+            while len(chunk := fh.read(8)) == 8:
+                name, size = struct.unpack("<4sI", chunk)
+                if name == b"fmt ":
+                    body = fh.read(min(size, _FMT_EXTENSIBLE_BYTES))
+                    tag, channels = struct.unpack_from("<HH", body)
+                    full = tag == _FORMAT_EXTENSIBLE and len(body) == _FMT_EXTENSIBLE_BYTES
+                    speakers = int.from_bytes(body[_SPEAKERS_OFFSET:_SUBFORMAT_OFFSET], "little")
+                    # FFmpeg ignores a mask that doesn't fit the channels, and so do we.
+                    return channels, full and speakers.bit_count() == channels
+                if name == b"data":
+                    return None
+                fh.seek(size + (size & 1), 1)
+    except (OSError, struct.error):
+        pass
+    return None
 
 
 _BYTE_RATE_OFFSET = 8  # nAvgBytesPerSec

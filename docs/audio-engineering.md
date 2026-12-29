@@ -414,6 +414,20 @@ gain and does not compensate for it. Only live guest (share-link) proxy playback
 proxy engine multiplies each clip's `10 ** (gain_db / 20)` into its envelope); pinned Viewer and Commenter links play the rendered published review mix (with clip gain already baked in), and host playback uses
 the rebuilt stems and premix, so it hears the gain once the mix rebuilds.
 
+## Channels of a recording
+
+How the channels of a recording come together (`engines/mono_downmix.py`, `track_channels`):
+
+| Recording | On the track | Mono reads (transcript, levels, pauses) |
+|---|---|---|
+| Mono or stereo | As it is | Channel mean |
+| 3 or more channels that name no speakers (a field recorder's microphones) | Mono, the mean of every channel | The same mean |
+| Surround sound that names its speakers | As it is, and FFmpeg's own downmix to stereo in the mix (no subwoofer) | FFmpeg's `-ac 1` |
+
+FFmpeg takes any 6 channels for 5.1 sound and leaves the fourth out as the subwoofer, so a recorder's fourth microphone would be silent. A plain WAV never names speakers; a `WAVE_FORMAT_EXTENSIBLE` one does with its channel mask, and other files with `channel_layout`. A FLAC, MOV or AIFF made from a recorder's WAV often names speakers its microphones never had; import the WAV instead.
+
+When recordings of one track differ, mono ones play on both sides at full level (`lane_channels`). FFmpeg on its own would give every recording the first one's channels, 3 dB off or with a side lost.
+
 ## Dialogue gain staging (`balance_tracks`)
 
 `balance_tracks` runs after `compress_tracks`. It measures each dialogue track through its
@@ -621,6 +635,8 @@ enforced-by:
 The host sets the master's integrated loudness and true-peak ceiling on the
 Pipeline tab (`master.integrated_lufs`, `master.true_peak_db`). The defaults
 are −16 LUFS and −1.5 dBTP. A changed level re-masters on the next export.
+A level loudness normalizing cannot reach at all (above −5 LUFS, such as 16 for a
+forgotten minus sign, or a true peak above 0 dBTP) is refused before a run starts.
 
 ### Mastering cache
 

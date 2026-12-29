@@ -217,7 +217,8 @@ def test_a_sound_track_that_ffmpeg_cannot_read_is_passed_over() -> None:
     ("given", "bytes_per_frame"),
     [
         ({"channels": 1}, 3),
-        ({"channels": 6}, 2 * 3),
+        ({"channels": 6, "channel_layout": "5.1"}, 2 * 3),
+        ({"channels": 6}, 3),
         ({"codec_name": "pcm_s16be"}, 2 * 2),
         ({"codec_name": "pcm_f32le", "channels": 1}, 4),
     ],

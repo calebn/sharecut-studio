@@ -695,8 +695,8 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # stop the evaluation, so recorded samples and keys are unchanged.
 # #6033: ffmpeg/probe tells a packet scan that ran out of time from a file that can't be read; the
 # length it gives is the same, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "72d2494dffa59cf6"
-EVIDENCE_RECORD_REV_PIN = 4
+EVIDENCE_CODE_PIN = "37edcfaebdfce703"
+EVIDENCE_RECORD_REV_PIN = 5
 
 
 def _normalised(text: str) -> str:

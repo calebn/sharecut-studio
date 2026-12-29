@@ -12,6 +12,7 @@ from podcast_mcp.engines.clip_sources import gate_fill_paths
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track
 from podcast_mcp.engines.effect_filters import graph_rate
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.mono_downmix import fill_channels, track_channels
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.engines.track_grid import TrackGrid, track_grid
 from podcast_mcp.engines.track_placement import (
@@ -30,7 +31,8 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.timed_pieces import TimingHole
 
 
-RENDER_SEMANTICS_REV = 31
+# 32: recordings with different channels on one track play at their own levels (#1449).
+RENDER_SEMANTICS_REV = 32
 WINDOW_RENDER_SEMANTICS_REV = 4
 
 
@@ -292,10 +294,18 @@ def render_source_with_chain(
     af = eng.build_track_filter(chain, None) if processing is None else processing.recipe
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fill = gate_fill_paths(project, track, [src])[0] if processing is None else processing.fill
+    _, shape = track_channels(src)
     if fill is None:
-        inputs = ["-i", str(src), "-map", "0:a:0", "-af", af if af else "anull"]
+        filters = ",".join(filter(None, (shape, af))) or "anull"
+        inputs = ["-i", str(src), "-map", "0:a:0", "-af", filters]
     else:
-        graph = f"{source_fill_mix_filter(eng, src, '[0:a]', '[1:a]')},{af or 'anull'}"
+        labels, shaped = ("[0:a]", "[1:a]"), ""
+        if under := fill_channels(fill, src, shape):
+            labels, shaped = (
+                ("[src]", "[fill]"),
+                f"[0:a]{shape or 'anull'}[src];[1:a]{under}[fill];",
+            )
+        graph = f"{shaped}{source_fill_mix_filter(eng, src, *labels)},{af or 'anull'}"
         inputs = ["-i", str(src), "-i", str(fill), "-filter_complex", graph]
     cmd = [eng.ffmpeg, "-y", *inputs, "-acodec", "pcm_s16le", str(output_path)]
     run(cmd, check=True, capture_output=True)
