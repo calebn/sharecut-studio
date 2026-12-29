@@ -160,6 +160,75 @@ def timeline_floor_hops(
     return out
 
 
+def _snap_handoff_bounds(
+    hops: list[tuple[float, float]],
+    islands: list[SilenceIsland],
+    keep_left_end: float,
+    keep_right_start: float,
+    retain_sec: float,
+) -> tuple[float | None, float | None, list[str]]:
+    """Snap cut bounds onto silence islands inside the keep gap and collect snap warnings."""
+    warnings: list[str] = []
+    gap = keep_right_start - keep_left_end
+    max_retain = max(0.0, (gap - _MIN_CUT_SEC) / 2.0)
+    retain = min(retain_sec, max_retain)
+    if retain < _MIN_RETAIN_SEC:
+        warnings.append("keep_gap_too_short")
+        return None, None, warnings
+
+    target_out = keep_left_end + retain
+    target_in = keep_right_start - retain
+    cut_start = _snap_to_quiet(
+        hops,
+        target_out,
+        lo=keep_left_end,
+        hi=target_in - _MIN_CUT_SEC,
+        islands=islands,
+    )
+    if cut_start is None:
+        warnings.append("cut_start_not_quiet")
+    cut_end = _snap_to_quiet(
+        hops,
+        target_in,
+        lo=(cut_start + _MIN_CUT_SEC) if cut_start is not None else keep_left_end + _MIN_CUT_SEC,
+        hi=keep_right_start,
+        islands=islands,
+    )
+    if cut_end is None:
+        warnings.append("cut_end_not_quiet")
+    elif cut_start is not None and cut_end <= cut_start + 0.02:
+        warnings.append("proposed_bounds_too_tight_or_inverted")
+        return None, None, warnings
+    return cut_start, cut_end, warnings
+
+
+def _handoff_air_and_ok(
+    warnings: list[str],
+    keep_left_end: float,
+    keep_right_start: float,
+    cut_start: float | None,
+    cut_end: float | None,
+) -> tuple[float | None, float | None, bool]:
+    """Check retained room-tone air at both keep edges and summarize whether the cut is valid."""
+    retained_after_left = None if cut_start is None else round(cut_start - keep_left_end, 4)
+    retained_before_right = None if cut_end is None else round(keep_right_start - cut_end, 4)
+    if retained_after_left is not None and retained_after_left < 0.45:
+        warnings.append("retained_air_after_left_short")
+    if retained_before_right is not None and retained_before_right < 0.45:
+        warnings.append("retained_air_before_right_short")
+
+    ok = (
+        cut_start is not None
+        and cut_end is not None
+        and cut_end > cut_start
+        and "proposed_bounds_too_tight_or_inverted" not in warnings
+        and "keep_gap_too_short" not in warnings
+        and "cut_start_not_quiet" not in warnings
+        and "cut_end_not_quiet" not in warnings
+    )
+    return retained_after_left, retained_before_right, ok
+
+
 def suggest_handoff_cut(
     project: EpisodeProject,
     track_ids: Sequence[str],
@@ -202,61 +271,21 @@ def suggest_handoff_cut(
     )
     islands = silence_islands_from_hops(hops, min_duration_sec=min_island_sec)
 
-    warnings: list[str] = []
-    cut_start: float | None = None
-    cut_end: float | None = None
-
-    gap = keep_right_start - keep_left_end
-    max_retain = max(0.0, (gap - _MIN_CUT_SEC) / 2.0)
-    retain = min(retain_sec, max_retain)
-    if retain < _MIN_RETAIN_SEC:
-        warnings.append("keep_gap_too_short")
-    else:
-        target_out = keep_left_end + retain
-        target_in = keep_right_start - retain
-        cut_start = _snap_to_quiet(
-            hops,
-            target_out,
-            lo=keep_left_end,
-            hi=target_in - _MIN_CUT_SEC,
-            islands=islands,
-        )
-        if cut_start is None:
-            warnings.append("cut_start_not_quiet")
-        cut_end = _snap_to_quiet(
-            hops,
-            target_in,
-            lo=(cut_start + _MIN_CUT_SEC)
-            if cut_start is not None
-            else keep_left_end + _MIN_CUT_SEC,
-            hi=keep_right_start,
-            islands=islands,
-        )
-        if cut_end is None:
-            warnings.append("cut_end_not_quiet")
-        elif cut_start is not None and cut_end <= cut_start + 0.02:
-            warnings.append("proposed_bounds_too_tight_or_inverted")
-            cut_start = None
-            cut_end = None
-
+    cut_start, cut_end, warnings = _snap_handoff_bounds(
+        hops,
+        islands,
+        keep_left_end,
+        keep_right_start,
+        retain_sec,
+    )
     out_island = None if cut_start is None else _island_at(islands, cut_start)
     in_island = None if cut_end is None else _island_at(islands, cut_end)
-
-    retained_after_left = None if cut_start is None else round(cut_start - keep_left_end, 4)
-    retained_before_right = None if cut_end is None else round(keep_right_start - cut_end, 4)
-    if retained_after_left is not None and retained_after_left < 0.45:
-        warnings.append("retained_air_after_left_short")
-    if retained_before_right is not None and retained_before_right < 0.45:
-        warnings.append("retained_air_before_right_short")
-
-    ok = (
-        cut_start is not None
-        and cut_end is not None
-        and cut_end > cut_start
-        and "proposed_bounds_too_tight_or_inverted" not in warnings
-        and "keep_gap_too_short" not in warnings
-        and "cut_start_not_quiet" not in warnings
-        and "cut_end_not_quiet" not in warnings
+    retained_after_left, retained_before_right, ok = _handoff_air_and_ok(
+        warnings,
+        keep_left_end,
+        keep_right_start,
+        cut_start,
+        cut_end,
     )
 
     return {

@@ -368,6 +368,15 @@ def test_suggest_handoff_rejects_inverted_keeps(tmp_path):
         suggest_handoff_cut(p, ["host"], 5.0, 4.0, defaults=load_defaults())
 
 
+def test_timeline_floor_hops_rejects_inverted_range(tmp_path):
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    p = _project(tmp_path)
+    with pytest.raises(CodedValueError, match="timeline_end") as caught:
+        timeline_floor_hops(p, ["host"], 5.0, 4.0, defaults=load_defaults())
+    assert caught.value.code == "range_end_before_start"
+
+
 def test_silence_islands_empty_hops():
     assert silence_islands_from_hops([]) == []
 
