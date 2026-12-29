@@ -24,6 +24,7 @@ from podcast_mcp.gui.response_schemas_media import (
 from podcast_mcp.gui.routes import export_ticket
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
+    coded_http_error,
     host_gate,
     refuse_relayed,
     require_host,
@@ -57,6 +58,7 @@ from podcast_mcp.services.pipeline import (
     read_export_settings,
     validate_part_request,
 )
+from podcast_mcp.util.write_failure import project_write_failed
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
@@ -214,6 +216,11 @@ def export_transcript(
         raise coded_exception_error(409, exc, code="transcript_empty") from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="export_request_invalid") from exc
+    except OSError as exc:
+        failed = project_write_failed(exc, ws.path.parent)
+        if failed is None:
+            raise
+        raise coded_http_error(failed.status, str(failed), code=failed.code) from exc
     return asdict(result)
 
 

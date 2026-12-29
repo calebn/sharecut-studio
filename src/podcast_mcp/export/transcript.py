@@ -640,7 +640,11 @@ def _timeline_cues(
         cues.extend(_split_run_into_cues(words, limits, track_id))
     cues = _apply_min_duration(cues, limits)
     length = heard_duration_sec(project) if window is None else window[1] - window[0]
-    cues = [replace(cue, end=length) if cue.start < length < cue.end else cue for cue in cues]
+    # Never before its last word, which a rounding error can put past the end.
+    cues = [
+        replace(c, end=min(c.end, max(length, c.words[-1].end))) if c.start < length else c
+        for c in cues
+    ]
     cues.sort(key=lambda cue: cue.start)
     return cues
 

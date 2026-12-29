@@ -14,6 +14,7 @@ from typing import Any, get_args
 
 import numpy as np
 
+from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.engines.video_caption_looks import (
     with_caption_colors,
     with_caption_font,
@@ -469,7 +470,17 @@ def _styled_cues(words: Sequence[CaptionWord], style: CaptionStyle) -> tuple[Cap
 
 def program_caption_cues(project: EpisodeProject, style: CaptionStyle) -> tuple[CaptionCue, ...]:
     """The cues an export of the program burns in with *style*."""
-    return _styled_cues(_timeline_caption_words(project), style)
+    return _ending_with_show(project, _styled_cues(_timeline_caption_words(project), style))
+
+
+def _ending_with_show(
+    project: EpisodeProject, cues: tuple[CaptionCue, ...]
+) -> tuple[CaptionCue, ...]:
+    """A short last answer stays up for a second, but not longer than the show."""
+    end = heard_duration_sec(project)
+    return tuple(
+        replace(cue, end_sec=end) if cue.start_sec < end < cue.end_sec else cue for cue in cues
+    )
 
 
 def render_project_captions(
@@ -502,6 +513,8 @@ def render_project_captions(
     if window is not None:
         words = tuple(w for w in words if window[0] <= (w.start_sec + w.end_sec) / 2.0 < window[1])
     cues = _styled_cues(words, style)
+    if window is None:
+        cues = _ending_with_show(ws.project, cues)
     if fmt == "ass":
         text = render_ass(cues, style, margins=raised_margins(cues, style, keep_clear))
     elif fmt == "srt":
