@@ -41,7 +41,7 @@ Network secrets add authorization headers. Send a placeholder such as
 
 | Service | Works through the proxy |
 | --- | --- |
-| Cloudflare API, WorkOS, Stripe sandbox | yes, read requests checked |
+| Cloudflare API, WorkOS, Stripe sandbox | yes. The mover and meter tests also wrote through it |
 | R2 and B2 S3 endpoints | yes, with bucket-subdomain URLs and environment keys |
 
 R2 and B2 use `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
