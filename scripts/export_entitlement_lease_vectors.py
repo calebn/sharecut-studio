@@ -39,6 +39,7 @@ _P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 IAT = 1_800_000_000
 EXP = IAT + 30 * 86_400
 GRACE_UNTIL = EXP + 14 * 86_400
+LENGTH_CAP = 16 * 1024
 
 
 class Vector(BaseModel):
@@ -50,6 +51,8 @@ class Vector(BaseModel):
     state: str
     access: tuple[str, ...] = ()
     """What each workspace grants, in payload order, when the lease is valid or in grace."""
+    public_points: dict[str, str] | None = None
+    """Pinned keys that replace the file's ``public_points`` for this case."""
 
     @property
     def token(self) -> str:
@@ -65,6 +68,10 @@ class VectorFile(BaseModel):
 
 def b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def unb64(segment: str) -> bytes:
+    return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
 
 
 def signing_key(seed: str) -> ec.EllipticCurvePrivateKey:
@@ -117,7 +124,7 @@ _ACCESS = ("read_write", "read_only", "none")
 
 def high_s(signature: str) -> str:
     """The other valid spelling of *signature* that has ``s`` above ``n / 2``."""
-    raw = base64.urlsafe_b64decode(signature + "==")
+    raw = unb64(signature)
     s = int.from_bytes(raw[32:])
     return b64(raw[:32] + max(s, _P256_ORDER - s).to_bytes(32))
 
@@ -138,6 +145,20 @@ def _signed(
         header() if head is None else head, prefix=head_prefix, encoding=head_encoding
     )
     payload = encode_json(claims() if body is None else body)
+    return _sealed(name, state, protected, payload, seed=seed, now=now, access=access)
+
+
+def _sealed(
+    name: str,
+    state: str,
+    protected: str,
+    payload: str,
+    *,
+    seed: str = PINNED_SEED,
+    now: int = IAT,
+    access: tuple[str, ...] | None = None,
+) -> Vector:
+    """Sign the two segments exactly as spelled."""
     return Vector(
         name=name,
         protected=protected,
@@ -216,6 +237,208 @@ def _time_bounds() -> list[Vector]:
     ]
 
 
+def _claim_rules() -> list[Vector]:
+    def one(name: str, state: str, entry: dict[str, object], *access: str) -> Vector:
+        return _signed(name, state, body=claims(workspaces=[entry]), access=access)
+
+    writable = {"access": "read_write", "plan": "pro", "ceiling": "vault"}
+    lapsed = {"access": "read_only", "plan": "pro", "why": "lapsed"}
+    closed = {"access": "none", "why": "no_plan"}
+    labels = (
+        ("read_write plan", writable, "plan"),
+        ("read_only plan", lapsed, "plan"),
+        ("read_only why", lapsed, "why"),
+        ("no access why", closed, "why"),
+    )
+    cases = []
+    for label, fields, member in labels:
+        without = {key: value for key, value in fields.items() if key != member}
+        cases.append(one(f"missing {label}", "invalid", workspace("b", **without)))
+        for flaw, value in (
+            ("with a capital", "Past_Due"),
+            ("starting with a digit", "1pro"),
+            ("with a trailing mark", "pro!"),
+            ("of 33 characters", "p" * 33),
+        ):
+            entry = workspace("b", **fields | {member: value})
+            cases.append(one(f"{label} {flaw}", "invalid", entry))
+    longest = "p" + "a1_-" * 7 + "a1_"
+    cases.append(
+        one(
+            "plan and why of 32 characters",
+            "valid",
+            workspace("b", access="read_only", plan=longest, why=longest),
+            "read_only",
+        )
+    )
+    cases.append(
+        one(
+            "missing ceiling",
+            "invalid",
+            workspace("b", access="read_write", plan="pro"),
+        )
+    )
+    cases.append(one("ceiling null", "invalid", workspace("b", **writable | {"ceiling": None})))
+    cases.append(one("missing workspace id", "invalid", dict(closed)))
+
+    tail = "a" * 25
+    for flaw, suffix in (
+        ("with a 0", f"{tail}0"),
+        ("with a 1", f"{tail}1"),
+        ("with an 8", f"{tail}8"),
+        ("with a 9", f"{tail}9"),
+        ("of 25 characters", tail),
+        ("of 27 characters", f"{tail}aa"),
+    ):
+        entry = {"id": f"ws_{suffix}"} | closed
+        cases.append(one(f"workspace id {flaw}", "invalid", entry))
+        cases.append(_signed(f"sub {flaw}", "invalid", body=claims(sub=f"acct_{suffix}")))
+    full = "a" * 26
+    stray = {"id": f"x_ws_{full}"} | closed
+    cases.append(one("workspace id with text before it", "invalid", stray))
+    cases.append(_signed("sub with text before it", "invalid", body=claims(sub=f"x_acct_{full}")))
+    digits = "234567" + "z" * 20
+    cases.append(
+        _signed(
+            "ids with every base32 digit",
+            "valid",
+            body=claims(sub=f"acct_{digits}", workspaces=[{"id": f"ws_{digits}"} | closed]),
+            access=("none",),
+        )
+    )
+    for member in ("sub", "iat", "grace_until", "workspaces"):
+        body = claims()
+        del body[member]
+        cases.append(_signed(f"missing {member}", "invalid", body=body))
+    return cases
+
+
+def _time_order() -> list[Vector]:
+    early = {"exp": 100, "grace_until": 200}
+    return [
+        _signed("read before iat", "valid", now=IAT - 86_400),
+        _signed("iat at the epoch", "valid", body=claims(iat=0, **early), now=0),
+        _signed("iat before the epoch", "invalid", body=claims(iat=-1, **early), now=0),
+        _signed("exp equal to iat", "grace", body=claims(exp=IAT, grace_until=IAT + 5)),
+        _signed("grace_until equal to exp", "expired", body=claims(grace_until=EXP), now=EXP),
+    ]
+
+
+def _lease_of_length(name: str, state: str, length: int) -> Vector:
+    """A correctly signed lease whose compact token is exactly *length* characters."""
+    empty = len(json.dumps(claims(pad=""), separators=(",", ":")))
+    # Unpadded base64 never has a length of 1 mod 4, so a space in the header shifts it off.
+    for space in (b"", b" ", b"  "):
+        protected = encode_json(header(), prefix=space)
+        room = length - len(protected) - 88  # two dots and an 86 character signature
+        if room % 4 != 1:
+            break
+    payload = encode_json(claims(pad="a" * (room * 3 // 4 - empty)))
+    vector = _sealed(name, state, protected, payload)
+    assert len(vector.token) == length
+    return vector
+
+
+def _flip_unused_bit(segment: str) -> str:
+    """Spell the same bytes another way; *segment* must not be a multiple of four long."""
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    assert len(segment) % 4
+    return segment[:-1] + alphabet[alphabet.index(segment[-1]) ^ 1]
+
+
+def _spellings(good: Vector) -> list[Vector]:
+    """Other spellings of a segment, each signed as spelled where the signature covers it."""
+    protected = encode_json(header(), prefix=b" " * (len(good.protected) % 4 == 0))
+    payload = encode_json(claims(pad="")) if len(good.payload) % 4 == 0 else good.payload
+    standard = good.signature.translate(str.maketrans("-_", "+/"))
+    assert standard != good.signature
+    respelled = [
+        good.model_copy(update={"name": name, "state": "invalid", "access": (), **update})
+        for name, update in (
+            ("padded signature", {"signature": good.signature + "=="}),
+            ("signature with an unused bit set", {"signature": _flip_unused_bit(good.signature)}),
+            ("signature in standard base64", {"signature": standard}),
+            ("newline after the signature", {"signature": good.signature + "\n"}),
+        )
+    ]
+    return [
+        _sealed("padded header", "invalid", protected + "=" * (-len(protected) % 4), good.payload),
+        _sealed("padded payload", "invalid", good.protected, payload + "=" * (-len(payload) % 4)),
+        _sealed(
+            "header with an unused bit set",
+            "invalid",
+            _flip_unused_bit(protected),
+            good.payload,
+        ),
+        _sealed(
+            "payload with an unused bit set",
+            "invalid",
+            good.protected,
+            _flip_unused_bit(payload),
+        ),
+        *respelled,
+    ]
+
+
+def _raw_json() -> list[Vector]:
+    """Segments that a lenient JSON parser would read differently."""
+    head = json.dumps(header(), separators=(",", ":"))
+    body = json.dumps(claims(), separators=(",", ":"))
+
+    def sealed(name: str, protected: str = head, payload: str = body) -> Vector:
+        return _sealed(name, "invalid", b64(protected.encode()), b64(payload.encode()))
+
+    return [
+        sealed("duplicate header member", protected='{"alg":"none",' + head[1:]),
+        sealed("duplicate claim", payload='{"exp":0,' + body[1:]),
+        sealed("duplicate claim spelled with an escape", payload='{"\\u0065xp":0,' + body[1:]),
+        sealed(
+            "duplicate workspace member",
+            payload=body.replace('"access":"none"', '"access":"read_write","access":"none"'),
+        ),
+        sealed("header not an object", protected="[]"),
+        sealed("payload not an object", payload="[]"),
+        sealed("payload with a BOM", payload="\ufeff" + body),
+    ]
+
+
+def _signature_lengths() -> list[Vector]:
+    good = _signed("65 byte signature with a zero before s", "invalid")
+    raw = unb64(good.signature)
+    padded = good.model_copy(update={"signature": b64(raw[:32] + b"\0" + raw[32:])})
+    for nonce in range(10_000):
+        short = _signed("63 byte signature with s stripped", "invalid", body=claims(nonce=nonce))
+        raw = unb64(short.signature)
+        if raw[32] == 0:
+            break
+    else:
+        raise RuntimeError("no signature with a leading zero in s")
+    stripped = short.model_copy(update={"signature": b64(raw[:32] + raw[33:])})
+    return [padded, stripped]
+
+
+def _other_pinned_points(good: Vector) -> list[Vector]:
+    point = public_point(PINNED_SEED)
+    parity = point[-1] & 1
+    return [
+        good.model_copy(
+            update={
+                "name": f"pinned key {name}",
+                "state": "unknown_key",
+                "access": (),
+                "public_points": {PINNED_KID: b64(other)},
+            }
+        )
+        for name, other in (
+            ("empty", b""),
+            ("compressed", bytes([2 + parity]) + point[1:33]),
+            ("in hybrid form", bytes([6 + parity]) + point[1:]),
+            ("with a trailing byte", point + b"\0"),
+            ("off the curve", b"\x04" * 65),
+        )
+    ]
+
+
 def _cases() -> list[Vector]:
     good = _signed("valid", "valid")
     edges = [
@@ -234,7 +457,7 @@ def _cases() -> list[Vector]:
         claims(workspaces=[workspace("d", access="read_write", plan="pro", ceiling="vault")])
     )
     flipped = ("A" if good.signature[0] != "A" else "B") + good.signature[1:]
-    raw_signature = base64.urlsafe_b64decode(good.signature + "==")
+    raw_signature = unb64(good.signature)
     unsigned = encode_json(header(alg="none"))
     confused = encode_json(header(alg="HS256"))
     mac = hmac.new(public_point(PINNED_SEED), f"{confused}.{good.payload}".encode(), "sha256")
@@ -273,7 +496,7 @@ def _cases() -> list[Vector]:
             ("missing exp", without_exp),
             ("exp as a string", claims(exp=str(EXP))),
             ("exp as a float", claims(exp=EXP + 0.5)),
-            ("exp before iat", claims(exp=IAT - 1)),
+            ("exp before iat", claims(exp=IAT - 1, grace_until=IAT + 5)),
             ("grace_until before exp", claims(grace_until=EXP - 1)),
             ("bad sub", claims(sub="someone")),
             ("uppercase sub", claims(sub="acct_" + "A" * 26)),
@@ -305,7 +528,15 @@ def _cases() -> list[Vector]:
         *edges,
         *_forward_compatible(),
         *_time_bounds(),
+        *_time_order(),
+        *_claim_rules(),
+        _lease_of_length("exactly at the length cap", "valid", LENGTH_CAP),
+        _lease_of_length("one character over the length cap", "invalid", LENGTH_CAP + 1),
         *forged,
+        *_signature_lengths(),
+        *_spellings(good),
+        *_raw_json(),
+        *_other_pinned_points(good),
         _signed("unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED),
         _signed("signed by another key under the pinned kid", "invalid", seed=OTHER_SEED),
         *bad_headers,
@@ -324,7 +555,7 @@ def vectors() -> VectorFile:
 
 
 def render() -> str:
-    return json.dumps(vectors().model_dump(), indent=2) + "\n"
+    return json.dumps(vectors().model_dump(exclude_none=True), indent=2) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
