@@ -14,6 +14,7 @@ import {
   subscribeModalOpen,
 } from "../ui/modalGate";
 import { hasInlineConfirm } from "../utils/inlineConfirmGate";
+import { latinKeyOf } from "./physicalKeys";
 import {
   argsFromKeyEvent,
   ignoresKeyRepeat,
@@ -165,7 +166,7 @@ export function useDawKeymapListener(): void {
       );
       if (!matches.length) {
         if (
-          e.key.toLowerCase() === "q" &&
+          (latinKeyOf(e) ?? e.key).toLowerCase() === "q" &&
           !e.shiftKey &&
           !e.ctrlKey &&
           !e.metaKey &&

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { latinKeyOf } from "../keymap/physicalKeys";
 import { hasCommandModifier, isTypingTarget } from "../keymap/typing";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
@@ -108,7 +109,7 @@ export function useRecordLiveComments(opts: {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "m" && event.key !== "M") {
+      if ((latinKeyOf(event) ?? event.key).toLowerCase() !== "m") {
         return;
       }
       if (hasCommandModifier(event)) {

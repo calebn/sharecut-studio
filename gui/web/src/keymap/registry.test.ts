@@ -774,6 +774,40 @@ describe("Alt chords", () => {
   });
 });
 
+describe("a layout that types another script", () => {
+  const ids = (e: Parameters<typeof keyEvent>[0]) =>
+    matchKeymapCommands(keyEvent(e), false).map((c) => c.id);
+
+  it("runs the shortcut on the key's Latin letter", () => {
+    expect(ids({ key: "я", code: "KeyZ", ctrlKey: true })).toContain(
+      "history.undo",
+    );
+    expect(
+      ids({ key: "Ζ", code: "KeyZ", ctrlKey: true, shiftKey: true }),
+    ).toContain("history.redo");
+    expect(ids({ key: "ы", code: "KeyS" })).toContain("edit.split");
+  });
+
+  it("leaves a Latin layout's own letters alone", () => {
+    // AZERTY types "w" on the physical Z key.
+    expect(ids({ key: "w", code: "KeyZ", ctrlKey: true })).not.toContain(
+      "history.undo",
+    );
+    expect(ids({ key: "é", code: "KeyZ", ctrlKey: true })).toEqual([]);
+    expect(ids({ key: "µ", code: "KeyM" })).toEqual([]);
+  });
+
+  it("does nothing for Shift with a letter on a sign's key", () => {
+    expect(ids({ key: "Х", code: "BracketLeft", shiftKey: true })).toEqual([]);
+  });
+
+  it("keeps a letter that a shortcut was set to", () => {
+    setKeymapOverride("edit.split", ["Ф"]);
+    expect(ids({ key: "ф", code: "KeyA" })).toEqual(["edit.split"]);
+    _resetKeymapOverridesForTests();
+  });
+});
+
 describe("displayShortcutKeys", () => {
   it("uses platform modifiers instead of Mod", () => {
     const redo = keymapCommandById("history.redo")!;

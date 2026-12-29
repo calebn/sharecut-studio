@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { latinKeyOf } from "../../keymap/physicalKeys";
 import { isButtonActivation, isTypingTarget } from "../../keymap/typing";
 import { overlayOpen } from "../../ui/modalGate";
 
@@ -11,10 +12,12 @@ export type HomeKeyActions = {
 
 /** The action a Home key press runs, or null when it is not a Home key. */
 export function homeKeyAction(
-  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey"> & {
+    code?: string;
+  },
 ): keyof HomeKeyActions | null {
   const mod = event.metaKey || event.ctrlKey;
-  const key = event.key.toLowerCase();
+  const key = latinKeyOf(event) ?? event.key.toLowerCase();
   if (event.altKey) return null;
   if (mod) {
     if (key === "i") return "onImport";

@@ -1,3 +1,4 @@
+import { latinKeyOf } from "../keymap/physicalKeys";
 import { isTypingTarget } from "../keymap/typing";
 import { OWN_ARROWS } from "../system/TakeSwitcher";
 import { type KeySpec, VERBS, type VerbId } from "../system/verbs";
@@ -17,7 +18,7 @@ type StageAction =
 type KeyInput = Pick<
   KeyboardEvent,
   "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "repeat"
-> & { target?: EventTarget | null };
+> & { code?: string; target?: EventTarget | null };
 
 /** Holding these must not decide a second item. */
 const DECIDES: readonly StageAction[] = [
@@ -56,7 +57,7 @@ const normal = (key: string) => (key === " " ? "SPACE" : key.toUpperCase());
 
 function matches(spec: KeySpec, event: KeyInput): boolean {
   return (
-    normal(spec.key) === normal(event.key) &&
+    normal(spec.key) === normal(latinKeyOf(event) ?? event.key) &&
     Boolean(spec.shift) === event.shiftKey &&
     Boolean(spec.alt) === event.altKey &&
     Boolean(spec.mod) === (event.metaKey || event.ctrlKey)
