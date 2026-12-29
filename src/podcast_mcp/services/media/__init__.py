@@ -215,6 +215,7 @@ if TYPE_CHECKING:
         applied_report,
         preview_report,
     )
+    from podcast_mcp.services.media.storage_cli import StorageCliService, StorageCliView
     from podcast_mcp.services.media.storage_collect import CollectResult, collect_media
     from podcast_mcp.services.media.storage_connect import connect_profile
     from podcast_mcp.services.media.storage_modes import (
@@ -549,6 +550,8 @@ __all__ = [
     "StagedMediaItem",
     "StaleWaveformKeyError",
     "StillExtractResult",
+    "StorageCliService",
+    "StorageCliView",
     "StorageFiles",
     "StorageModeError",
     "StoragePanel",
