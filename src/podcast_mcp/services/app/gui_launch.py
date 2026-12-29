@@ -8,6 +8,7 @@ import urllib.request
 import webbrowser
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Protocol
 
 from podcast_mcp import settings
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
@@ -101,66 +102,73 @@ def _port_in_use(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def ensure_viewer(
-    project_path: str | Path,
+@dataclass(frozen=True)
+class _ViewerLaunchContext:
+    host: str
+    port: int
+    project_path: str
+    url: str
+    open_browser: bool
+    static_built: bool
+    hint: str | None
+
+
+def _launch_failure(
+    host: str,
+    port: int,
+    project_path: str,
+    error: str,
     *,
-    host: str = "127.0.0.1",
-    port: int = 8765,
-    open_browser: bool = True,
-    wait_sec: float = 8.0,
+    url: str = "",
+    pid: int | None = None,
+    static_built: bool = True,
+    hint: str | None = None,
 ) -> GuiLaunchResult:
-    """Start the read-only DAW viewer in the background if it is not already up."""
+    return GuiLaunchResult(
+        ok=False,
+        url=url,
+        host=host,
+        port=port,
+        project_path=project_path,
+        already_running=False,
+        opened_browser=False,
+        pid=pid,
+        static_built=static_built,
+        error=error,
+        hint=hint,
+    )
+
+
+def _validate_viewer_project(
+    project_path: str | Path,
+    host: str,
+    port: int,
+) -> Path | GuiLaunchResult:
     path = resolve_project_path(project_path)
     refusal = packaged_cli_gui_refusal()
     if refusal is not None:
-        return GuiLaunchResult(
-            ok=False,
-            url="",
-            host=host,
-            port=port,
-            project_path=str(path),
-            already_running=False,
-            opened_browser=False,
-            error=refusal,
-        )
+        return _launch_failure(host, port, str(path), refusal)
     try:
         path = adopt_retired_entry_file(path)
     except CodedValueError as exc:
-        return GuiLaunchResult(
-            ok=False,
-            url="",
-            host=host,
-            port=port,
-            project_path=str(path),
-            already_running=False,
-            opened_browser=False,
-            error=str(exc),
-        )
+        return _launch_failure(host, port, str(path), str(exc))
     if not path.is_file():
-        return GuiLaunchResult(
-            ok=False,
-            url="",
-            host=host,
-            port=port,
-            project_path=str(path),
-            already_running=False,
-            opened_browser=False,
-            error=f"Project not found: {path}",
-        )
+        return _launch_failure(host, port, str(path), f"Project not found: {path}")
     try:
         ensure_utf8_path(path)
     except ValueError as exc:
-        return GuiLaunchResult(
-            ok=False,
-            url="",
-            host=host,
-            port=port,
-            project_path=ascii(str(path)),
-            already_running=False,
-            opened_browser=False,
-            error=str(exc),
-        )
+        return _launch_failure(host, port, ascii(str(path)), str(exc))
+    return path
 
+
+def _prepare_launch_context(
+    path: Path,
+    *,
+    host: str,
+    port: int,
+    open_browser: bool,
+) -> _ViewerLaunchContext:
+    from podcast_mcp.gui.static_assets import missing_bundle_message, static_bundle_ready
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
     session_token = ensure_non_loopback_session_auth(host)
@@ -175,54 +183,127 @@ def ensure_viewer(
 
     url = viewer_url(host, port, path, session_token=session_token)
     dist = resolve_gui_static_root()
-    from podcast_mcp.gui.static_assets import missing_bundle_message, static_bundle_ready
-
     static_built = static_bundle_ready(dist)
     missing_hint = None if static_built else missing_bundle_message(dist)
+    return _ViewerLaunchContext(
+        host=host,
+        port=port,
+        project_path=str(path),
+        url=url,
+        open_browser=open_browser,
+        static_built=static_built,
+        hint=missing_hint,
+    )
+
+
+class _ViewerProcess(Protocol):
+    @property
+    def pid(self) -> int | None: ...
+
+    def poll(self) -> int | None: ...
+
+
+def _await_viewer_ready(
+    proc: _ViewerProcess,
+    ctx: _ViewerLaunchContext,
+    wait_sec: float,
+) -> GuiLaunchResult:
+    deadline = time.monotonic() + wait_sec
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return _launch_failure(
+                ctx.host,
+                ctx.port,
+                ctx.project_path,
+                "Viewer process exited before becoming healthy",
+                url=ctx.url,
+                pid=proc.pid,
+                static_built=ctx.static_built,
+                hint=ctx.hint,
+            )
+        if is_viewer_up(ctx.host, ctx.port):
+            opened = bool(webbrowser.open(ctx.url)) if ctx.open_browser else False
+            return GuiLaunchResult(
+                ok=True,
+                url=ctx.url,
+                host=ctx.host,
+                port=ctx.port,
+                project_path=ctx.project_path,
+                already_running=False,
+                opened_browser=opened,
+                pid=proc.pid,
+                static_built=ctx.static_built,
+                hint=ctx.hint,
+            )
+        time.sleep(0.15)
+
+    return _launch_failure(
+        ctx.host,
+        ctx.port,
+        ctx.project_path,
+        f"Timed out waiting for viewer on {ctx.host}:{ctx.port}",
+        url=ctx.url,
+        pid=proc.pid,
+        static_built=ctx.static_built,
+        hint="Check that the gui extra is installed and the port is free",
+    )
+
+
+def ensure_viewer(
+    project_path: str | Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+    wait_sec: float = 8.0,
+) -> GuiLaunchResult:
+    """Start the read-only DAW viewer in the background if it is not already up."""
+    validated = _validate_viewer_project(project_path, host, port)
+    if isinstance(validated, GuiLaunchResult):
+        return validated
+
+    ctx = _prepare_launch_context(
+        validated,
+        host=host,
+        port=port,
+        open_browser=open_browser,
+    )
 
     if is_viewer_up(host, port):
-        opened = False
-        if open_browser:
-            opened = bool(webbrowser.open(url))
+        opened = bool(webbrowser.open(ctx.url)) if open_browser else False
         return GuiLaunchResult(
             ok=True,
-            url=url,
+            url=ctx.url,
             host=host,
             port=port,
-            project_path=str(path),
+            project_path=ctx.project_path,
             already_running=True,
             opened_browser=opened,
-            static_built=static_built,
-            hint=missing_hint,
+            static_built=ctx.static_built,
+            hint=ctx.hint,
         )
 
     if _port_in_use(host, port):
-        return GuiLaunchResult(
-            ok=False,
-            url=url,
-            host=host,
-            port=port,
-            project_path=str(path),
-            already_running=False,
-            opened_browser=False,
-            static_built=static_built,
-            error=f"Port {port} is in use but /api/health did not respond",
+        return _launch_failure(
+            host,
+            port,
+            ctx.project_path,
+            f"Port {port} is in use but /api/health did not respond",
+            url=ctx.url,
+            static_built=ctx.static_built,
             hint="Pass a different port, or stop the other process",
         )
 
     from podcast_mcp.gui.bind import gui_server_deps_available
 
     if not gui_server_deps_available():
-        return GuiLaunchResult(
-            ok=False,
-            url=url,
-            host=host,
-            port=port,
-            project_path=str(path),
-            already_running=False,
-            opened_browser=False,
-            static_built=static_built,
-            error="GUI dependencies missing",
+        return _launch_failure(
+            host,
+            port,
+            ctx.project_path,
+            "GUI dependencies missing",
+            url=ctx.url,
+            static_built=ctx.static_built,
             hint="Install with: uv sync --extra gui",
         )
 
@@ -236,57 +317,10 @@ def ensure_viewer(
             "--port",
             str(port),
             "--project",
-            str(path),
+            str(validated),
         ],
         stdout=DEVNULL,
         stderr=DEVNULL,
         start_new_session=True,
     )
-
-    deadline = time.monotonic() + wait_sec
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            return GuiLaunchResult(
-                ok=False,
-                url=url,
-                host=host,
-                port=port,
-                project_path=str(path),
-                already_running=False,
-                opened_browser=False,
-                pid=proc.pid,
-                static_built=static_built,
-                error="Viewer process exited before becoming healthy",
-                hint=missing_hint,
-            )
-        if is_viewer_up(host, port):
-            opened = False
-            if open_browser:
-                opened = bool(webbrowser.open(url))
-            return GuiLaunchResult(
-                ok=True,
-                url=url,
-                host=host,
-                port=port,
-                project_path=str(path),
-                already_running=False,
-                opened_browser=opened,
-                pid=proc.pid,
-                static_built=static_built,
-                hint=missing_hint,
-            )
-        time.sleep(0.15)
-
-    return GuiLaunchResult(
-        ok=False,
-        url=url,
-        host=host,
-        port=port,
-        project_path=str(path),
-        already_running=False,
-        opened_browser=False,
-        pid=proc.pid,
-        static_built=static_built,
-        error=f"Timed out waiting for viewer on {host}:{port}",
-        hint="Check that the gui extra is installed and the port is free",
-    )
+    return _await_viewer_ready(proc, ctx, wait_sec)

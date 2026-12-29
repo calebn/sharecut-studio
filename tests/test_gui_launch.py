@@ -263,3 +263,25 @@ def test_packaged_cli_refuses_gui_after_root_options(
     assert PACKAGED_CLI_GUI_REFUSAL in result.stderr
     ensure.assert_not_called()
     serve.assert_not_called()
+
+
+def test_ensure_viewer_times_out_when_server_never_healthy(tmp_path: Path) -> None:
+    proj = tmp_path / "episode.sharecut"
+    proj.write_text("{}", encoding="utf-8")
+    proc = MagicMock()
+    proc.pid = 9999
+    proc.poll.return_value = None
+
+    with (
+        patch("podcast_mcp.services.app.gui_launch.is_viewer_up", return_value=False),
+        patch("podcast_mcp.services.app.gui_launch._port_in_use", return_value=False),
+        patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc),
+        patch("podcast_mcp.services.app.gui_launch.time.sleep"),
+        patch("podcast_mcp.services.app.gui_launch.time.monotonic", side_effect=[0.0, 0.0, 1.0]),
+    ):
+        result = ensure_viewer(proj, open_browser=False, wait_sec=0.5)
+
+    assert result.ok is False
+    assert result.pid == 9999
+    assert "Timed out waiting for viewer" in (result.error or "")
+    assert result.hint == "Check that the gui extra is installed and the port is free"
