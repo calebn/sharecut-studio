@@ -273,8 +273,11 @@ def sanitize_guest_document_event(
         for key in ("project", "patch"):
             if isinstance(snap.get(key), dict):
                 snap[key] = sanitize_guest_project_view(snap[key], words=words, cut_words=cut_words)
-                if key == "patch" and not snap[key]:
-                    del snap[key]
+                if key == "patch":
+                    # The host's detail patch lists them; a guest's never has.
+                    snap[key] = {k: v for k, v in snap[key].items() if k != "edit_boundaries"}
+                    if not snap[key]:
+                        del snap[key]
         if "history" in snap:
             snap["history"] = _guest_history(snap["history"])
         for key in ("file", "file_before"):

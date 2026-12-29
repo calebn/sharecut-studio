@@ -89,8 +89,13 @@ def words_inputs(ws: ProjectWorkspace) -> str:
         for packed in (pack_transcript(t),)
     ]
     sources = [source.model_dump_json() for source in project.sources]
+    # A pending staged take keeps a session recording's words on the record (``off_record``).
+    staged = [
+        [row.status, [[take.source_id, take.duration_s] for take in row.takes]]
+        for row in project.editorial.session_suggestions
+    ]
     unsure_below = TranscriptService(ws).unsure_threshold()
-    return json.dumps([versions, project.timeline.model_dump_json(), sources, unsure_below])
+    return json.dumps([versions, project.timeline.model_dump_json(), sources, staged, unsure_below])
 
 
 def _reused_or_built(

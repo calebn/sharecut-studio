@@ -101,7 +101,10 @@ _revs_lock = Lock()
 
 
 def _host_rev(key: tuple[str, str | None], facts: list[Fact | None]) -> str:
-    """:func:`facts_rev`, hashed again only for a recording whose facts changed."""
+    """:func:`facts_rev`, not hashed again while a recording's held facts are unchanged.
+
+    The ``_HELD_REVS`` entries are process-wide, so an evicted recording is hashed again.
+    """
     with _revs_lock:
         held = _revs.get(key)
         if held is None or held[0] != facts:
