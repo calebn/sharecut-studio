@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import struct
 import threading
 import wave
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -514,3 +516,54 @@ def test_pick_folder_is_loopback_and_host_only(episode, monkeypatch) -> None:
     _refused(lan, 403, "reveal_not_allowed")
     _refused(relayed, 403, "authz_denied")
     assert calls == []
+
+
+def _moved_by_hand(episode: Path, dest_parent: Path, *, keep: bool = False) -> tuple[str, Path]:
+    link = _seed_share(ProjectWorkspace.open(episode).project, "live-slug")
+    target = dest_parent / "renamed"
+    (shutil.copytree if keep else shutil.move)(str(episode.parent), str(target))
+    return link["token"], target / episode.name
+
+
+def test_a_link_follows_an_episode_that_was_moved_by_hand_and_found(episode, dest_parent) -> None:
+    token, found = _moved_by_hand(episode, dest_parent)
+    client = _client(create_app())
+
+    assert client.post("/api/project/open", json={"path": str(found)}).status_code == 200
+    assert _registry_workspace("active_shares", token) == str(episode.parent)
+    body = {"path": str(found), "replaces": str(episode)}
+    assert client.post("/api/project/open", json=body).status_code == 200
+
+    assert [r["token"] for r in list_shares(ProjectWorkspace.open(found).project)] == [token]
+    row = get_share_registry().get_active(token)
+    assert row is not None
+    assert workspace_from_share_row(row).path == found
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_copy_from_before_the_last_link_takes_none_over(episode, dest_parent, ended) -> None:
+    _, copied = _moved_by_hand(episode, dest_parent, keep=True)
+    late = _seed_share(ProjectWorkspace.open(episode).project, "late-slug")["token"]
+    if ended:  # Undo can still bring it back
+        get_share_registry().begin_pending_revoke(
+            [late], project_workspace=str(episode.parent), group_id="g", window=timedelta(minutes=5)
+        )
+    shutil.rmtree(episode.parent)
+    body = {"path": str(copied), "replaces": str(episode)}
+    assert _client(create_app()).post("/api/project/open", json=body).status_code == 200
+    table = "pending_revokes" if ended else "active_shares"
+    assert _registry_workspace(table, late) == str(episode.parent)
+
+
+def test_a_copy_or_another_episode_takes_no_links_over(episode, dest_parent, tmp_path) -> None:
+    token, copied = _moved_by_hand(episode, dest_parent, keep=True)
+    client = _client(create_app())
+    body = {"path": str(copied), "replaces": str(episode)}
+    assert client.post("/api/project/open", json=body).status_code == 200
+    assert _registry_workspace("active_shares", token) == str(episode.parent)
+
+    other = save_project(EpisodeProject.create("other", str(tmp_path / "other")))
+    shutil.rmtree(episode.parent)
+    body = {"path": str(other), "replaces": str(episode)}
+    assert client.post("/api/project/open", json=body).status_code == 200
+    assert _registry_workspace("active_shares", token) == str(episode.parent)

@@ -376,7 +376,9 @@ workspace path either: the registry alone says which folder a token opens, and
 `lookup_share` lays the registry row over the sidecar row, so an edited sidecar cannot
 redirect a link or change its capabilities, role or kind. Fields only the sidecar owns
 (`general_access`, `require_sign_in`, `follow_latest`, the revoke markers) still apply.
-Every sidecar write drops `token` and `project_workspace`, and readers ignore either
+An episode moved by hand keeps its links once the host points to it with **Find…** on its Home card: the old
+project file must be gone and the new folder must list every one of those links by `id`, so a copy takes none over
+while the original is there, and never without the access rules that only the sidecar holds. Every sidecar write drops `token` and `project_workspace`, and readers ignore either
 left in an older file. See [persistence.md](persistence.md#decision-share-tokens-stay-in-private-storage).
 The registry is the **global UNIQUE(token)** authority on one laptop and the only
 place a token lives.

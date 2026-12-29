@@ -89,6 +89,7 @@ MODULE_BY_NAME = {
     "guest_start_render_preview": "guest_project_ops",
     "guest_start_speaker_split": "guest_project_ops",
     "lookup_guest_job": "guest_project_ops",
+    "follow_moved_episode": "moved_shares",
     "create_listen_link": "listen_link",
     "get_or_publish_listen_version": "listen_link",
     "undo_listen_link_update": "listen_link",
