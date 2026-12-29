@@ -141,7 +141,7 @@ def view_with_words(
     return view, remember
 
 
-def _hydrated(snapshot: Mapping[str, Any], transcript: Mapping[str, Any]) -> dict[str, Any]:
+def _hydrated(snapshot: Mapping[str, Any], transcript: Mapping[str, Any]) -> Mapping[str, Any]:
     project = snapshot["project"]
     meta = {
         **project["meta"],
