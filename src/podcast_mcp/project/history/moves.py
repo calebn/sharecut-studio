@@ -21,6 +21,7 @@ from podcast_mcp.edits.timeline_moves import (
 )
 from podcast_mcp.models.history import (
     HISTORY_ROOT_ID,
+    LEFT_OUT_PARAM,
     MOVES_PARAM,
     UNDONE_PARAM,
     HistoryEntry,
@@ -211,7 +212,8 @@ def joined_moves(
                 since_base(side_of[before.id], before.id), since_base(side_of[entry.id], entry.id)
             )
             # The step of the other side took the place of the same undone ones, and keeps them.
-            entry.params = {**(entry.asked or {}), MOVES_PARAM: _stored(moved)}
+            kept = {k: v for k, v in (entry.params or {}).items() if k == LEFT_OUT_PARAM}
+            entry.params = {**(entry.asked or {}), **kept, MOVES_PARAM: _stored(moved)}
     last = joined.head_id()
     return _way(
         since_base(side_of.get(last, ours), last),

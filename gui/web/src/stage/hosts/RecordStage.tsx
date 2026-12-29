@@ -231,7 +231,7 @@ function RecordStageBody({
     project?.history?.head_id ?? null,
     refreshLastSession,
   );
-  const { revokeRecoveryLink, stopAddingAudio } = useRecoveryRowActions({
+  const { videoActions, ...rowActions } = useRecoveryRowActions({
     projectPath,
     busyKey: recoveryBusyKey,
     setBusyKey: setRecoveryBusyKey,
@@ -928,9 +928,10 @@ function RecordStageBody({
     onReviewPickup: reviewPickup,
     onRename: rename,
     onCopyRecoveryLink: copyRecoveryLink,
-    onRevokeRecoveryLink: revokeRecoveryLink,
+    onRevokeRecoveryLink: rowActions.revokeRecoveryLink,
     onResolveConflict: resolveConflict,
-    onStopAddingAudio: stopAddingAudio,
+    onStopAddingAudio: rowActions.stopAddingAudio,
+    ...videoActions,
   });
 
   return (
@@ -950,7 +951,7 @@ function RecordStageBody({
       inbox={{
         ...inbox,
         busyKey: recoveryBusyKey,
-        onStopAddingAudio: stopAddingAudio,
+        onStopAddingAudio: rowActions.stopAddingAudio,
       }}
       storage={
         <RecordStorageNotes

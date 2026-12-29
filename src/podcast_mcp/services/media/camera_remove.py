@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from podcast_mcp.edits.program_direct import redirect_program
-from podcast_mcp.edits.program_remap import shot_on
-from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
-from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject, Shot
+from podcast_mcp.edits.camera_drop import drop_camera_media
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Camera, CameraMedia
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.camera_sync import locate_camera_media, submit_camera_mutation
@@ -63,69 +59,5 @@ def _files_to_go(
 
 def _apply(project: EpisodeProject, camera_id: str, media_id: str | None) -> RemoveCameraResult:
     camera, going = _files_to_go(project, camera_id, media_id)
-    last = len(going) == len(camera.media)
-    seen = _seen_in(project, camera, None if last else going[0].id)
-    camera.media = [media for media in camera.media if media not in going]
-    program = project.timeline.program
-    if last:
-        project.timeline.cameras.remove(camera)
-        program.shots = _without(project, camera_id)
-    _drop_unused_sources(project, {media.source_id for media in going})
-    if not project.timeline.cameras:
-        # The next camera's Auto then makes the first cuts.
-        program.director = program.director.model_copy(update={"enabled": False})
-    elif program.director.enabled and seen:
-        redirect_program(project, seen, 0.0, cuts=False)
-    return RemoveCameraResult(camera.id, camera.label, tuple(m.id for m in going), last)
-
-
-def _seen_in(
-    project: EpisodeProject, camera: Camera, media_id: str | None
-) -> list[tuple[float, float]]:
-    """The shots that show the camera, or just its file *media_id*. The others stay as cut."""
-    timeline = SessionTimeline(project, frozen=True)
-    return [
-        (shot.start, shot.end)
-        for shot in project.timeline.program.shots
-        if camera.id in (shot.cam, *shot.also)
-        and (
-            media_id is None
-            or any(
-                isinstance(span, CameraSpan) and span.media_id == media_id
-                for span in timeline.camera_spans(camera, shot.start, shot.end)
-            )
-        )
-    ]
-
-
-def _without(project: EpisodeProject, camera_id: str) -> list[Shot]:
-    """The shots with another camera where they showed *camera_id*: one that was beside it, or
-    that of the shot before."""
-    shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end))
-    # One in sync first: the show can't be exported with a shot of another.
-    left = sorted(project.timeline.cameras, key=lambda camera: not camera_syncs(project, camera))
-    if not left:
-        return []
-    shown = [cam for shot in shots for cam in (shot.cam, *shot.also) if cam != camera_id]
-    stand_in = (shown or [left[0].id])[0]
-    kept = {camera.id for camera in project.timeline.cameras} - {camera_id}
-    out: list[Shot] = []
-    for shot in shots:
-        out.append(shot_on(shot, kept, stand_in))
-        stand_in = out[-1].cam
-    return out
-
-
-def _drop_unused_sources(project: EpisodeProject, source_ids: set[str]) -> None:
-    """Forget recordings that nothing else in the project names, such as a clip of their sound.
-
-    One with a copy in the bucket stays, since only its record says where that is.
-    """
-    rest = project.model_dump_json(exclude={"sources", "history"})
-    project.sources = [
-        source
-        for source in project.sources
-        if source.id not in source_ids
-        or json.dumps(source.id) in rest
-        or (source.storage is not None and source.storage.remote is not None)
-    ]
+    removed = drop_camera_media(project, camera, going)
+    return RemoveCameraResult(camera.id, camera.label, tuple(m.id for m in going), removed)

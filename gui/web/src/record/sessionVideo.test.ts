@@ -5,6 +5,7 @@ import {
   recordedUntilLines,
   sessionOwesVideo,
   sessionVideoLines,
+  unusedVideoGroups,
 } from "./sessionVideo";
 import type { RecordSessionSummary } from "./types";
 
@@ -18,6 +19,7 @@ const video = (over: Partial<SessionVideo> = {}): SessionVideo => ({
   not_agreed_sec: 0,
   unfinished_sec: 0,
   failed_sec: 0,
+  unused: [],
   held: [],
   ...over,
 });
@@ -304,5 +306,55 @@ describe("sessionOwesVideo", () => {
     expect(
       endedSessionsToDisplay(sessions, false, NOW).map((s) => s.session_id),
     ).toEqual(["a", "b"]);
+  });
+});
+
+describe("video the project does not use", () => {
+  const one = (
+    kind: SessionVideo["unused"][number]["kind"],
+    segment_index: number,
+  ): SessionVideo["unused"][number] => ({
+    kind,
+    take_index: 0,
+    segment_index,
+    sec: 60,
+    size_bytes: 100,
+    file: `media/video_segments/s/p/take-0-seg-${segment_index}-0.mp4`,
+  });
+
+  it("says one line a kind, with that kind's length, size and segments", () => {
+    const held = video({
+      unused: [one("damaged", 2), one("not_added", 0), one("not_added", 1)],
+    });
+    expect(sessionVideoLines(held)).toEqual([
+      "2:00 of camera video is saved on this computer but isn't on the timeline.",
+      "1:00 of camera video doesn't match what they sent, so it wasn't added. The file is still on this computer.",
+    ]);
+    expect(unusedVideoGroups(held)[0]).toMatchObject({
+      sizeBytes: 200,
+      segments: [
+        { take_index: 0, segment_index: 0 },
+        { take_index: 0, segment_index: 1 },
+      ],
+    });
+  });
+
+  it("says whose recording the host's own damaged or unreadable video is", () => {
+    const held = video({
+      unused: [one("damaged", 0), one("unreadable", 1)],
+    });
+    expect(sessionVideoLines(held, { own: true })).toEqual([
+      "1:00 of camera video doesn't match what was recorded, so it wasn't added. The file is still on this computer.",
+      "1:00 of camera video can't be read as video, so it wasn't added. The file is still on this computer.",
+    ]);
+    expect(unusedVideoGroups(held, { own: true })[0]?.line).toBe(
+      sessionVideoLines(held, { own: true })[0],
+    );
+  });
+
+  it("names a discarded take", () => {
+    expect(sessionVideoLines(video({ unused: [one("discarded", 0)] }))).toEqual(
+      ["1:00 of camera video from a discarded take is still on this computer."],
+    );
   });
 });

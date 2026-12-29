@@ -7,9 +7,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from podcast_mcp.edits.camera_drop import leave_out_gone_video
 from podcast_mcp.edits.timeline_moves import take_for_history
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
+    LEFT_OUT_PARAM,
     MERGED_HISTORY_LABEL,
     OWN_STEPS,
     HistoryEntry,
@@ -53,12 +55,22 @@ log = logging.getLogger(__name__)
 EDITABLE_FIELDS: tuple[str, ...] = tuple(ProjectStateSnapshot.model_fields.keys())
 
 
+# A history entry's param: the gone camera files the last move to it left out.
+
+
 def apply_snapshot_to_project(
     project: EpisodeProject,
     snapshot: ProjectStateSnapshot,
     *,
     keep_review_versions: bool = False,
-) -> None:
+    only_leave_out: set[str] | None = None,
+) -> set[str]:
+    """Restore *snapshot* onto *project*.
+
+    ``keep_review_versions`` marks a history move, which keeps the facts saved without a
+    step and leaves out guest camera files that are gone.
+    """
+    held = {source.path for source in project.sources}
     with keeping_unstepped_facts(project) if keep_review_versions else nullcontext():
         apply_editable_snapshot(
             project,
@@ -66,6 +78,9 @@ def apply_snapshot_to_project(
             snapshot.object_reader() or MemoryObjects(),
             keep_review_versions=keep_review_versions,
         )
+    if not keep_review_versions:
+        return set()
+    return leave_out_gone_video(project, held, only_leave_out)
 
 
 def write_snapshot(project: EpisodeProject, snapshot: ProjectStateSnapshot, entry_id: str) -> str:
@@ -224,30 +239,53 @@ class HistoryManager:
     def _head_matches(
         self, project: EpisodeProject, history: ProjectHistory, snap: ProjectStateSnapshot
     ) -> bool:
-        """Whether ``snap`` repeats the current step; a missing head file never does (#6580)."""
+        """Whether ``snap`` repeats the current step; a missing head file never does (#6580).
+
+        A step also repeats when it differs only by camera files a move left out as gone.
+        """
         if history.cursor < 0 or not history.entries:
             return False
+        head = history.entries[history.cursor]
         try:
-            return history_snapshot_matches(project, history.entries[history.cursor], snap)
+            if history_snapshot_matches(project, head, snap):
+                return True
+            left_out = (head.params or {}).get(LEFT_OUT_PARAM)
+            if not left_out:
+                return False
+            restored = project.model_copy(deep=True)
+            apply_snapshot_to_project(
+                restored,
+                read_history_snapshot(project, head),
+                keep_review_versions=True,
+                only_leave_out=set(left_out),
+            )
         except (OSError, ValueError):
             return False
+        return snapshots_equal(snapshot_from_project(restored), snap)
 
     def _restore(self, project: EpisodeProject, entry: HistoryEntry) -> None:
         """Apply ``entry``'s snapshot. A blob that vanished since the read gets one fresh read.
 
         A step whose words are gone from ``objects/`` is refused like a missing snapshot file.
+        The step notes the gone camera files the move left out of it (see ``_head_matches``).
         """
         try:
-            apply_snapshot_to_project(
+            out = apply_snapshot_to_project(
                 project, self._read_step(project, entry), keep_review_versions=True
             )
         except ObjectUnavailableError:
             try:
-                apply_snapshot_to_project(
+                out = apply_snapshot_to_project(
                     project, self._read_step(project, entry), keep_review_versions=True
                 )
             except ObjectUnavailableError as exc:
                 raise _step_missing(entry) from exc
+        params = dict(entry.params or {})
+        if params.pop(LEFT_OUT_PARAM, None) is None and not out:
+            return
+        if out:
+            params[LEFT_OUT_PARAM] = sorted(out)
+        entry.params = params or None
 
     def _navigation(self, project: EpisodeProject, history: ProjectHistory) -> HistoryNavigation:
         snapshots: dict[int, ProjectStateSnapshot] = {}

@@ -36,6 +36,7 @@ class VideoSegmentReason(StrEnum):
     NOT_RECORDED_ROLE = "not_recorded_role"
     FILE_MISSING = "file_missing"
     PROBE_UNREADABLE = "probe_unreadable"
+    DELETED_BY_HOST = "deleted_by_host"
 
 
 class VideoRefusal(StrEnum):
@@ -69,7 +70,8 @@ TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
-    # Only when the host adds an undone take again (``stage_undone_video``).
+    # The host adds an undone take again (``stage_undone_video``), or adds back a landed
+    # video that the project no longer uses.
     _S.LANDED: frozenset({_S.STAGED}),
     _S.REFUSED: frozenset(),
     _S.DISCARDED: frozenset(),

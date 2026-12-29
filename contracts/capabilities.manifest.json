@@ -2724,6 +2724,58 @@
       }
     },
     {
+      "id": "daw.record.videoAdd",
+      "label": "Add held camera video to the timeline",
+      "effect": "project",
+      "service": "add_unused_video",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "cli": "podcast record video-add",
+        "mcp": [
+          "record_video_add_tool"
+        ],
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "button on the session card",
+        "guest": true
+      },
+      "tooltip": "Put a guest's camera video that is on this computer on the timeline",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.record.videoDelete",
+      "label": "Delete unused camera video",
+      "effect": "session",
+      "service": "delete_unused_video",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "cli": "podcast record video-delete",
+        "mcp": [
+          "record_video_delete_tool"
+        ],
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "button on the session card",
+        "guest": true
+      },
+      "tooltip": "Delete a guest's camera video that the project does not use",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.record.assignTrack",
       "label": "Move a person to a track",
       "effect": "project",

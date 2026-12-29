@@ -115,7 +115,7 @@ describe("RecordLiveVideoSend", () => {
     [
       "discarded",
       { phase: "stopped", reason: "discarded" },
-      "The host discarded this take, so its video wasn't sent.",
+      "The host discarded this take, so its video won't be added to the project.",
     ],
   ])("says it for %s", async (_, summary, copy) => {
     const view = row(summary);

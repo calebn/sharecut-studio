@@ -27,6 +27,8 @@ import {
   sessionVideoLines,
   shownStatus,
   showsRecoveryStatus,
+  type UnusedGroup,
+  unusedVideoGroups,
 } from "../../record";
 import { reachOf } from "../../stages/deliver/shareLogic";
 import { ONLINE_SHARING_GUIDE_URL } from "../../stages/deliver/tunnelStatusCopy";
@@ -46,8 +48,10 @@ import {
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { RoomToneAskRow } from "../edit/RoomToneAskRow";
 import { localOnlyNoteOf } from "../frame/invite/inviteLogic";
+import { focusPast } from "./focusPast";
 import { InboxCheckedLine, InboxLines } from "./InboxLines";
 import { StopAddingAudio } from "./StopAddingAudio";
+import { UnusedVideoRow } from "./UnusedVideoRows";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -79,21 +83,6 @@ function heading({
   return when && !Number.isNaN(when.getTime())
     ? `${name} · ${DATE.format(when)}`
     : name;
-}
-
-/** Moves focus off a card that is leaving: to the next card, else the stage heading. */
-function focusPast(card: Element) {
-  const next = card.nextElementSibling;
-  const target =
-    next?.querySelector<HTMLElement>(":scope > .sys-group") ??
-    card
-      .closest("[data-stage-host]")
-      ?.querySelector<HTMLElement>("#record-room") ??
-    card.closest<HTMLElement>("[data-stage-host]");
-  if (target && !target.hasAttribute("tabindex")) {
-    target.tabIndex = -1;
-  }
-  target?.focus();
 }
 
 function totalClock({ takes }: RecordSessionSummary): string {
@@ -133,23 +122,68 @@ function participantIsLocalOnly(
   return reachOf(tunnel, url) === "network";
 }
 
+type VideoSegments = UnusedGroup["segments"];
+
+type PersonVideoActions = {
+  onAdd?: (
+    participantId: string,
+    name: string,
+    segments: VideoSegments,
+  ) => void;
+  onDelete?: (
+    participantId: string,
+    name: string,
+    segments: VideoSegments,
+  ) => void;
+  onShow?: (
+    participantId: string,
+    name: string,
+    segments: VideoSegments,
+  ) => void;
+};
+
 function PersonLines({
+  participantId,
+  name,
+  busy,
+  actions: { onAdd, onDelete, onShow },
   recorded_until,
   video,
   takes,
   own = false,
 }: Pick<RecordSessionParticipant, "recorded_until" | "video"> & {
+  participantId: string;
+  name: string;
+  busy: boolean;
+  actions: PersonVideoActions;
   takes: number;
   own?: boolean;
 }) {
-  return [
-    ...recordedUntilLines(recorded_until),
-    ...sessionVideoLines(video, { takes, own }),
-  ].map((line) => (
-    <p key={line} className="stage-host-note stage-host-participant-detail">
-      {line}
-    </p>
-  ));
+  const bound = (act: PersonVideoActions["onAdd"]) =>
+    act && ((segments: VideoSegments) => act(participantId, name, segments));
+  return (
+    <>
+      {[
+        ...recordedUntilLines(recorded_until),
+        ...sessionVideoLines(video, { takes, own, unused: false }),
+      ].map((line) => (
+        <p key={line} className="stage-host-note stage-host-participant-detail">
+          {line}
+        </p>
+      ))}
+      {unusedVideoGroups(video, { own }).map((group) => (
+        <UnusedVideoRow
+          key={group.kind}
+          name={name}
+          group={group}
+          busy={busy}
+          onAdd={bound(onAdd)}
+          onDelete={bound(onDelete)}
+          onShow={bound(onShow)}
+        />
+      ))}
+    </>
+  );
 }
 
 /**
@@ -206,6 +240,10 @@ export type EndedSessionCardProps = {
   onStopAddingAudio?: (participantId: string, name: string) => void;
   /** Hides a card that shows only for its missing camera video. */
   onDismiss?: () => void;
+  /** Camera video the project does not use: put it on the timeline. */
+  onAddVideo?: PersonVideoActions["onAdd"];
+  onDeleteVideo?: PersonVideoActions["onDelete"];
+  onShowVideo?: PersonVideoActions["onShow"];
 };
 
 const NO_TRACKS: readonly { id: string; label: string }[] = [];
@@ -305,7 +343,15 @@ export function EndedSessionCard({
   onResolveConflict,
   onStopAddingAudio,
   onDismiss,
+  onAddVideo,
+  onDeleteVideo,
+  onShowVideo,
 }: EndedSessionCardProps) {
+  const videoActions = {
+    onAdd: onAddVideo,
+    onDelete: onDeleteVideo,
+    onShow: onShowVideo,
+  };
   const [reviewOpenId, setReviewOpenId] = useState<string | null>(null);
   const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
   const baseId = useId();
@@ -466,6 +512,10 @@ export function EndedSessionCard({
                 ) : null}
                 <InboxLines lines={lines} idFor={lineId} />
                 <PersonLines
+                  participantId={p.participant_id}
+                  name={name}
+                  busy={rowBusy}
+                  actions={videoActions}
                   recorded_until={p.recorded_until}
                   video={p.video}
                   own={p.participant_id === HOST_PARTICIPANT_ID}
@@ -620,6 +670,10 @@ export function EndedSessionCard({
                 }
               />
               <PersonLines
+                participantId={gone.participant_id}
+                name={removedName(gone)}
+                busy={busy || recoveryBusyId === gone.participant_id}
+                actions={videoActions}
                 recorded_until={gone.recorded_until}
                 video={gone.video}
                 takes={session.takes.length}
@@ -649,7 +703,7 @@ export function EndedSessionCard({
           <div className="stage-host-actions">
             <Button
               variant="link"
-              aria-label={`Dismiss missing video from ${heading(session)}`}
+              aria-label={`Dismiss video notice from ${heading(session)}`}
               onClick={(event) => {
                 const card = event.currentTarget.closest(
                   ".stage-host-record-empty",

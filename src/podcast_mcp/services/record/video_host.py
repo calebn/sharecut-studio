@@ -19,6 +19,7 @@ from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadSe
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import segment_agreed
 from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentReason,
     VideoSegmentState,
     VideoSegmentStore,
     cached_video_segment_store,
@@ -129,10 +130,12 @@ def host_video_status(ws: ProjectWorkspace, session_id: str) -> HostVideoStatus:
     gone = RecordUploadService(ws.project).tombstoned_takes(session_id)
     files = [s for s in HostVideoFiles(workspace).segments(session_id) if s.take_index not in gone]
     rows = _ledger(ws).rows_for_participant(session_id, HOST_PARTICIPANT_ID)
-    states = [row.state for row in rows]
+    used = {source.path for source in ws.project.sources}
+    standing = [row for row in rows if row.reason != VideoSegmentReason.DELETED_BY_HOST.value]
+    states = [row.state for row in standing]
     return HostVideoStatus(
         waiting=len(files) + sum(state in _WAITING for state in states),
-        on_timeline=states.count(_S.LANDED),
+        on_timeline=sum(row.state is _S.LANDED and row.relpath in used for row in standing),
         failed=sum(state in _FAILED for state in states),
         takes=sorted({s.take_index for s in files} | {row.take_index for row in rows} - gone),
         free_bytes=free_disk_bytes(workspace),

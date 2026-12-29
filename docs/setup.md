@@ -790,7 +790,7 @@ At either setting an assistant still asks before anything Undo cannot reverse
 - These are refused: `feed write`, `review set-active` and `review approval clear` (their MCP
   tools ask the host instead); replacing a file (and export formats with `extra_args`); `review
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
-  `refuse-removed-audio` and `guests-see-notes` on; `storage collect`, `release-local` and
+  `refuse-removed-audio`, `video-delete` and `guests-see-notes` on; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
   `reject`; `fixture seed-transcript`; `episode mark-streams-current`; and the
   commands above that belong to no episode.

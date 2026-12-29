@@ -199,6 +199,8 @@ from podcast_mcp.mcp.tools.record import (  # noqa: E402, F401
     record_stop_tool,
     record_target_tool,
     record_tracks_tool,
+    record_video_add_tool,
+    record_video_delete_tool,
     record_video_tool,
 )
 from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401

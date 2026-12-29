@@ -4,16 +4,19 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from filelock import BaseFileLock as FileLock
 from filelock import Timeout
 
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle, WorkerMemory
+from podcast_mcp.services.record.video_landing_land import land_staged_row
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts, probe_staged_video
+from podcast_mcp.services.record.video_segment_store import VideoSegmentRow, VideoSegmentState
 from podcast_mcp.services.session_sync import session_dir_for_workspace
 from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.object_store import ObjectStoreClient, resolve_object_store_client
@@ -23,6 +26,7 @@ log = logging.getLogger(__name__)
 
 POLL_SECONDS = 15.0
 JOIN_SECONDS = 30.0
+LAND_NOW_WAIT_SECONDS = 10.0
 LOCK_NAME = "video-landing.lock"
 
 
@@ -36,6 +40,41 @@ def _resolve_store_client() -> ObjectStoreClient | None:
 
 def _never() -> bool:
     return False
+
+
+def _lock(workspace: Path) -> FileLock:
+    return exclusive_file_lock(record_artifacts_dir(workspace) / LOCK_NAME)
+
+
+def land_staged_now(
+    project_file: Path, rows: Sequence[VideoSegmentRow], *, done: Callable[[], None]
+) -> None:
+    """Land these ``staged`` rows in this process. A row that has to wait stays ``staged``.
+    If a worker holds the lock, every row stays ``staged`` for that worker to land."""
+    lock = _lock(project_file.parent)
+    try:
+        lock.acquire(timeout=LAND_NOW_WAIT_SECONDS)
+    except Timeout:
+        return
+    try:
+        cycle = VideoLandingCycle(
+            project_file=project_file,
+            memory=WorkerMemory(started_ns=time.time_ns()),
+            client_factory=_resolve_store_client,
+            clock=time.time_ns,
+            probe=probe_staged_video,
+            cancel=_never,
+        )
+        for row in rows:
+            current = cycle.store().get(row.key)
+            if current is not None and current.state is VideoSegmentState.STAGED:
+                try:
+                    land_staged_row(cycle, current)
+                except Exception as exc:
+                    log.warning("video landing deferred (%s)", type(exc).__name__)
+            done()
+    finally:
+        lock.release()
 
 
 class VideoLandingWorker:
@@ -73,7 +112,7 @@ class VideoLandingWorker:
         workspace = entry.parent
         if not (session_dir_for_workspace(workspace) / "sync.db").is_file():
             return False
-        lock = exclusive_file_lock(record_artifacts_dir(workspace) / LOCK_NAME)
+        lock = _lock(workspace)
         try:
             lock.acquire(timeout=0)
         except Timeout:

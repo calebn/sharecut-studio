@@ -80,6 +80,7 @@ describe("EndedSessionCard", () => {
             not_agreed_sec: 0,
             unfinished_sec: 0,
             failed_sec: 0,
+            unused: [],
             held: [],
             refused: [
               { reason: "too_large", sec: 30, takes: [1], may_arrive: false },
@@ -99,6 +100,58 @@ describe("EndedSessionCard", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("puts the actions for unused video on the person's row", async () => {
+    const onAddVideo = vi.fn();
+    const { container } = render(
+      <EndedSessionCard
+        now={Date.now()}
+        session={{
+          ...base,
+          participants: [
+            person({
+              video: {
+                saved_sec: 0,
+                arriving_sec: 0,
+                sending_sec: 0,
+                refused: [],
+                not_agreed_sec: 0,
+                unfinished_sec: 0,
+                failed_sec: 0,
+                held: [],
+                unused: [
+                  {
+                    kind: "not_added",
+                    take_index: 1,
+                    segment_index: 0,
+                    sec: 724,
+                    size_bytes: 900_000_000,
+                    file: "media/video_segments/s1/a/take-1-seg-0-0.mp4",
+                  },
+                ],
+              },
+            }),
+          ],
+        }}
+        trackNames={names}
+        onAddVideo={onAddVideo}
+      />,
+    );
+    expect(
+      screen.getAllByText(
+        "12:04 of camera video is saved on this computer but isn't on the timeline.",
+      ),
+    ).toHaveLength(1);
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Add to timeline: 12:04 of Ava's camera video",
+      }),
+    );
+    expect(onAddVideo).toHaveBeenCalledWith("a", "Ava", [
+      { take_index: 1, segment_index: 0 },
+    ]);
+    await expectNoA11yViolations(container);
+  });
+
   it("says what became of each person's camera video, and of someone removed", async () => {
     const video = {
       saved_sec: 1440,
@@ -108,6 +161,7 @@ describe("EndedSessionCard", () => {
       not_agreed_sec: 0,
       unfinished_sec: 0,
       failed_sec: 0,
+      unused: [],
       held: [{ reason: "waiting_audio" as const, sec: 90 }],
     };
     const { container } = mount({
@@ -152,6 +206,7 @@ describe("EndedSessionCard", () => {
       held: [{ reason: "waiting_audio" as const, sec: 90 }],
       sending_sec: 0,
       refused: [],
+      unused: [],
     };
     mount({ participants: [person({ participant_id: "p_host", video })] });
     expect(screen.getByRole("listitem")).toHaveTextContent(

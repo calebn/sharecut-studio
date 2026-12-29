@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from tests.fake_s3_server import FakeS3Server, put_url
 from tests.test_record_landing import (
     _ack_pcm,
@@ -19,16 +20,36 @@ from tests.test_record_landing import (
     _seed,
 )
 from tests.video_segment_fixtures import h264_mp4, make_mp4, shift_fragment_clock
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.record import record_app
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import Camera, Clip
+from podcast_mcp.engines.video_cache import ensure_cache_entry
+from podcast_mcp.gui.routes import record_held_video
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.mcp.tools.record import record_video_add_tool, record_video_delete_tool
+from podcast_mcp.models import (
+    Camera,
+    Clip,
+    MediaStorage,
+    SourceRecording,
+    record_artifacts_dir,
+)
+from podcast_mcp.models.actor import HostAgent, acting_as
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import HistoryService
+from podcast_mcp.services.document import EpisodeService, HistoryService, TimelineService
 from podcast_mcp.services.document_sync import submit_system_mutation
-from podcast_mcp.services.record import VideoLandingWorker
+from podcast_mcp.services.media import VideoProxyService, remove_camera
+from podcast_mcp.services.record import (
+    VideoLandingWorker,
+    add_unused_video,
+    delete_unused_video,
+    video_landing_worker,
+    video_unused_actions,
+)
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.landing_lock import room_land_lock
 from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
@@ -47,6 +68,7 @@ from podcast_mcp.services.record.upload_direct import (
     plan_video_multipart,
     video_segment_relpath,
 )
+from podcast_mcp.services.record.video_guest_upload import guest_video_status
 from podcast_mcp.services.record.video_landing_authority import outside_consent
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
 from podcast_mcp.services.record.video_landing_lead import AudioSpan, choose_lead, pick_camera
@@ -65,12 +87,15 @@ from podcast_mcp.services.record.video_segment_store import (
 from podcast_mcp.services.record.video_upload_caps import VideoStoreUnavailableError
 from podcast_mcp.services.record.video_upload_multipart import video_staging_path
 from podcast_mcp.services.session_sync import sync_db_path
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.object_store import (
     MultipartIncompleteError,
     MultipartPartSizeError,
     part_checksum_b64,
     upload_part_headers,
 )
+from podcast_mcp.util.progress import RecordingProgress, bind_progress
 from podcast_mcp.util.workspace_admission import project_ref
 
 _S = VideoSegmentState
@@ -1928,6 +1953,76 @@ def test_adding_an_undone_take_again_brings_its_camera(world: World) -> None:
     assert world.get(key).state is _S.LANDED
 
 
+def test_adding_an_undone_take_again_leaves_out_a_camera_the_host_deleted(
+    world: World,
+) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        while any(s.id.startswith("rec-") for s in world.project().sources):
+            HistoryService(ProjectWorkspace.open(world.path)).undo()
+        delete_unused_video(ProjectWorkspace.open(world.path), world.sid, key.participant_id)
+        RecordLandingService(ProjectWorkspace.open(world.path), session_id=world.sid).land_session()
+    assert world.get(key).state is _S.LANDED
+
+
+def test_video_over_a_decline_is_refused_before_it_counts_as_saved(world: World) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(3.5), start=2.0, duration=2.0)
+    worker = world.worker()
+    while world.get(key).state is _S.UPLOADED:
+        worker.process_once()
+    assert world.get(key).state is _S.REFUSED  # Never staged, so a discard can't keep it.
+    world.drain(worker)
+    _assert_refused_and_purged(world, key)
+
+
+def test_a_change_of_nothing_keeps_redo_after_a_deleted_file_was_left_out(world: World) -> None:
+    _landed_one(world)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        TimelineService(ProjectWorkspace.open(world.path)).add_chapter(1.5, "Mine")
+    _history(world, "undo")
+    _history(world, "undo")
+    _delete(world)
+    _history(world, "redo")
+    ws = ProjectWorkspace.open(world.path)
+    track = ws.project.tracks[0]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        EpisodeService(ws).set_track_mute(track.id, track.muted)
+    assert HistoryService(ProjectWorkspace.open(world.path)).status().can_redo
+
+
+@pytest.mark.parametrize("gone", [0, 1])
+def test_one_undo_still_takes_back_the_take_after_one_of_its_files_was_deleted(
+    world: World, gone: int
+) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    world.row(0, 0, world.mp4(2.0), start=0.0)
+    world.drain(world.worker())
+    world.row(0, 1, world.mp4(2.0), start=2.0)
+    world.drain(world.worker())
+    _history(world, "undo")
+    _delete(world, segments=[(0, gone)])
+    _history(world, "redo")
+    _history(world, "undo")
+    assert world.media() == []
+
+
+def test_removing_a_camera_whose_file_is_missing_is_still_a_step(world: World) -> None:
+    _landed_one(world)
+    ((_camera_id, media_id),) = world.media()
+    source_id = next(m.source_id for c in world.cameras() for m in c.media if m.id == media_id)
+    source = next(s for s in world.project().sources if s.id == source_id)
+    (Path(world.project().workspace_dir) / source.path).unlink()
+    (camera,) = world.project().timeline.cameras
+    with write_grant(WriteGrantKind.DISPATCHER):
+        TimelineService(ProjectWorkspace.open(world.path)).add_chapter(1.5, "Mine")
+        remove_camera(ProjectWorkspace.open(world.path), camera_id=camera.id)
+    _history(world, "undo")  # Takes back the removal, not the edit before it.
+    assert [c.title for c in world.project().chapters] == ["Mine"]
+
+
 def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2501,3 +2596,550 @@ def test_an_idle_worker_opens_no_project(world: World, monkeypatch: pytest.Monke
     assert worker.process_once() is False
     assert worker.process_once() is False
     assert opened == []
+
+
+def _listed(world: World, tombstoned: set[int] | None = None) -> SessionVideo:
+    videos = session_videos(
+        world.project(), world.sid, None, ended=True, tombstoned=tombstoned or set()
+    )
+    return videos.by_person[world.guest]
+
+
+def _landed_one(world: World) -> VideoSegmentKey:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    return key
+
+
+def _held_file(world: World, relative: str) -> Path:
+    return Path(world.project().workspace_dir) / relative
+
+
+def test_video_on_the_timeline_is_not_listed(world: World) -> None:
+    _landed_one(world)
+    video = _listed(world)
+    assert (video["saved_sec"], video["unused"]) == (2.0, [])
+
+
+def test_an_undone_landing_is_listed_and_no_longer_counted_as_saved(world: World) -> None:
+    key = _landed_one(world)
+    _history(world, "undo")
+    video = _listed(world)
+    (one,) = video["unused"]
+    assert (one["kind"], one["take_index"], one["segment_index"], one["sec"]) == (
+        "not_added",
+        0,
+        0,
+        2.0,
+    )
+    assert one["size_bytes"] == _held_file(world, one["file"]).stat().st_size
+    assert one["file"] == world.get(key).relpath
+    assert video["saved_sec"] == 0.0
+    _history(world, "redo")
+    assert _listed(world)["unused"] == []
+
+
+def test_a_missing_file_is_not_listed(world: World) -> None:
+    key = _landed_one(world)
+    _history(world, "undo")
+    _held_file(world, world.get(key).relpath).unlink()
+    videos = session_videos(world.project(), world.sid, None, ended=True, tombstoned=set())
+    assert world.guest not in videos.by_person
+
+
+def test_an_unmounted_media_folder_keeps_the_sums(world: World) -> None:
+    _undone(world)
+    root = Path(world.project().workspace_dir)
+    (root / "media").rename(root / "media-away")
+    video = _listed(world)
+    assert (video["saved_sec"], video["unused"]) == (2.0, [])
+
+
+def test_a_discarded_takes_file_is_listed_though_its_sums_are_not(world: World) -> None:
+    _landed_one(world)
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker())
+    video = _listed(world, {0})
+    (one,) = video["unused"]
+    assert one["kind"] == "discarded"
+    assert _held_file(world, one["file"]).is_file()
+    assert (video["saved_sec"], video["failed_sec"]) == (0.0, 0.0)
+
+
+def test_a_file_that_no_longer_matches_is_listed_as_damaged(world: World) -> None:
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    worker = world.worker()
+    world.drain(worker)
+    _held_file(world, world.get(key).relpath).write_bytes(b"other bytes")
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(worker)
+    video = _listed(world)
+    (one,) = video["unused"]
+    assert (one["kind"], one["size_bytes"]) == ("damaged", len(b"other bytes"))
+    assert one["file"].endswith(".mp4.mismatch")
+    assert video["failed_sec"] == 0.0
+
+
+def test_video_still_waiting_to_land_is_not_listed(world: World) -> None:
+    world.take(0)
+    world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    video = _listed(world)
+    assert (video["held"], video["unused"]) == ([{"reason": "waiting_audio", "sec": 2.0}], [])
+
+
+def _undone(world: World) -> VideoSegmentKey:
+    key = _landed_one(world)
+    _history(world, "undo")
+    return key
+
+
+def _add(world: World, **kw: Any) -> list[tuple[str, str | None]]:
+    done = add_unused_video(ProjectWorkspace.open(world.path), world.sid, world.guest, **kw)
+    return [(one["result"], one["reason"]) for one in done["segments"]]
+
+
+def _delete(world: World, **kw: Any) -> list[bool]:
+    done = delete_unused_video(ProjectWorkspace.open(world.path), world.sid, world.guest, **kw)
+    return [one["deleted"] for one in done["segments"]]
+
+
+def test_an_undone_landing_can_be_added_back_and_undone_again(world: World) -> None:
+    key = _undone(world)
+    assert _add(world) == [("added", None)]
+    assert world.get(key).state is _S.LANDED
+    assert len(world.media()) == 1
+    assert _listed(world)["unused"] == []
+    _history(world, "undo")
+    assert len(_listed(world)["unused"]) == 1
+
+
+def test_a_failed_landing_can_be_added_again(world: World) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.UPLOADED)
+    worker = world.worker()
+    world.drain(worker)
+    _history(world, "undo")
+    row = world.get(key)
+    world.store().transition(key, row.sha256, _S.LANDED, _S.STAGED)
+    world.store().transition(key, row.sha256, _S.STAGED, _S.LAND_FAILED, reason=_R.PROJECT_REFUSED)
+    assert [one["kind"] for one in _listed(world)["unused"]] == ["not_added"]
+    assert _add(world) == [("added", None)]
+
+
+def test_adding_video_whose_audio_is_gone_changes_nothing(world: World) -> None:
+    key = _undone(world)
+    before = world.project()
+
+    def drop_audio(project) -> None:
+        project.clips = []
+        project.sources = [s for s in project.sources if not s.id.startswith("rec-")]
+
+    def restore_audio(project) -> None:
+        project.clips = before.clips
+        project.sources = before.sources
+
+    submit_system_mutation(ProjectWorkspace.open(world.path), "drop", drop_audio, client_id="t")
+    assert _add(world) == [("failed", "waiting_audio")]
+    assert world.get(key).state is _S.LANDED
+    assert [one["kind"] for one in _listed(world)["unused"]] == ["not_added"]
+    submit_system_mutation(
+        ProjectWorkspace.open(world.path), "restore", restore_audio, client_id="t"
+    )
+    assert _add(world) == [("added", None)]
+
+
+def test_video_is_left_for_a_worker_that_holds_the_lock(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _undone(world)
+    monkeypatch.setattr(video_landing_worker, "LAND_NOW_WAIT_SECONDS", 0.0)
+    held = exclusive_file_lock(
+        record_artifacts_dir(Path(world.project().workspace_dir)) / video_landing_worker.LOCK_NAME
+    )
+    with held:
+        assert _add(world) == [("waiting", None)]
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+
+
+def test_nothing_is_added_while_a_take_records(world: World) -> None:
+    key = _undone(world)
+    world.start_take()
+    with pytest.raises(CodedValueError) as refused:
+        _add(world)
+    assert refused.value.code == "record_take_open"
+    assert world.get(key).state is _S.LANDED
+
+
+def test_delete_removes_the_file_and_the_host_is_not_offered_it_again(world: World) -> None:
+    key = _undone(world)
+    path = _held_file(world, world.get(key).relpath)
+    assert _delete(world) == [True]
+    row = world.get(key)
+    assert (row.state, row.reason, row.relpath, row.purge_owed) == (
+        _S.LANDED,
+        "deleted_by_host",
+        None,
+        True,
+    )
+    assert not path.exists()
+    videos = session_videos(world.project(), world.sid, None, ended=True, tombstoned=set())
+    assert world.guest not in videos.by_person
+    world.drain(world.worker())
+    assert world.get(key).purge_owed is False
+
+
+def test_redo_after_delete_does_not_bring_the_deleted_video_back(world: World) -> None:
+    _undone(world)
+    assert _delete(world) == [True]
+    _history(world, "redo")
+    assert world.media() == [] and world.cameras() == []
+    project = world.project()
+    assert not [s for s in project.sources if s.path.startswith("media/video_segments/")]
+    assert project_invariant_violations(project) == []
+    assert project.clips, "the take's audio stays"
+    _history(world, "undo")
+    _history(world, "redo")
+    assert world.media() == []
+
+
+def test_redo_after_delete_brings_back_the_takes_other_video(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    kept = world.row(0, 0, world.mp4(2.0), start=0.0)
+    world.drain(world.worker())
+    gone = world.row(0, 1, world.mp4(2.0), start=2.0)
+    world.drain(world.worker())
+    _history(world, "undo")
+    assert _delete(world, segments=[(0, 1)]) == [True]
+    _history(world, "redo")
+    project = world.project()
+    assert [s.path for s in project.sources if s.path.startswith("media/video_segments/")] == [
+        world.get(kept).relpath
+    ]
+    assert len(world.media()) == 1 and len(world.cameras()) == 1
+    assert project_invariant_violations(project) == []
+    assert (world.get(gone).relpath, world.get(gone).reason) == (None, "deleted_by_host")
+
+
+def test_undoing_a_camera_removal_does_not_bring_back_deleted_video(world: World) -> None:
+    _landed_one(world)
+    (camera,) = world.project().timeline.cameras
+    with write_grant(WriteGrantKind.DISPATCHER):
+        remove_camera(ProjectWorkspace.open(world.path), camera_id=camera.id)
+    assert _delete(world) == [True]
+    _history(world, "undo")
+    assert world.media() == []
+    assert project_invariant_violations(world.project()) == []
+
+
+def test_add_and_delete_report_their_phases_and_each_segment(world: World) -> None:
+    _undone(world)
+    for act, phases in ((_add, ["check", "add"]), (_delete, ["delete"])):
+        seen = RecordingProgress()
+        with bind_progress(seen):
+            act(world)
+        assert [e.phase for e in seen.events if e.kind == "message"] == phases
+        assert [e.current for e in seen.events if e.kind == "update"][-1] == 1
+        if act is _add:
+            _history(world, "undo")
+
+
+def test_delete_never_touches_video_the_project_uses(world: World) -> None:
+    key = _landed_one(world)
+    for segments in (None, [(0, 0)]):
+        with pytest.raises(CodedValueError) as refused:
+            _delete(world, segments=segments)
+        assert refused.value.code == "unused_video_changed"
+    assert _held_file(world, world.get(key).relpath).is_file()
+
+
+def test_a_discarded_takes_video_can_be_deleted_but_not_added(world: World) -> None:
+    key = _landed_one(world)
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker())
+    with pytest.raises(CodedValueError) as refused:
+        _add(world)
+    assert refused.value.code == "unused_video_not_addable"
+    path = _held_file(world, world.get(key).relpath)
+    assert _delete(world, take_index=0) == [True]
+    assert not path.exists()
+
+
+def test_deleting_a_damaged_file_leaves_the_segment_free_to_be_sent_again(world: World) -> None:
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    worker = world.worker()
+    world.drain(worker)
+    _held_file(world, world.get(key).relpath).write_bytes(b"other bytes")
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(worker)
+    (one,) = _listed(world)["unused"]
+    assert _delete(world) == [True]
+    assert not _held_file(world, one["file"]).exists()
+    assert world.get(key).state is _S.FAILED
+
+
+def test_a_file_that_cannot_be_deleted_stays_listed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _undone(world)
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("open elsewhere")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        assert _delete(world) == [False]
+    assert world.get(key).state is _S.LANDED
+    assert len(_listed(world)["unused"]) == 1
+
+
+def test_cli_and_mcp_add_and_delete(world: World) -> None:
+    key = _undone(world)
+    ids = ["--session-id", world.sid, "--participant-id", world.guest]
+    path = str(world.path)
+    shown = CliRunner().invoke(record_app, ["video-add", "--project", path, *ids])
+    assert shown.exit_code == 0, shown.output
+    assert [one["result"] for one in json.loads(shown.output)["segments"]] == ["added"]
+    _history(world, "undo")
+    added = json.loads(record_video_add_tool(path, world.sid, world.guest, 0, 0))
+    assert added["segments"][0]["result"] == "added"
+    _history(world, "undo")
+    gone = json.loads(record_video_delete_tool(path, world.sid, world.guest))
+    assert gone["segments"] == [{"take_index": 0, "segment_index": 0, "deleted": True}]
+    again = CliRunner().invoke(record_app, ["video-delete", "--project", path, *ids])
+    assert again.exit_code == 1 and "no longer in the list" in again.output
+    row = world.get(key)
+    assert (row.state, row.relpath, row.reason) == (_S.LANDED, None, "deleted_by_host")
+
+
+def test_the_host_routes_add_show_and_delete(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    key = _undone(world)
+    shown: list[Path] = []
+    monkeypatch.setattr(
+        record_held_video, "reveal_in_file_manager", lambda path: shown.append(path) or True
+    )
+    app = create_app()
+    here = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1))
+    base = f"/api/record/sessions/{world.sid}/video"
+    body = {"path": str(world.path), "participant_id": world.guest}
+    ref = {"take_index": 0, "segment_index": 0}
+
+    revealed = here.post(f"{base}/reveal", json=body | ref)
+    assert revealed.status_code == 200, revealed.text
+    assert shown == [_held_file(world, world.get(key).relpath)]
+    away = TestClient(app, base_url="http://127.0.0.1", client=("192.168.1.9", 1))
+    assert away.post(f"{base}/reveal", json=body | ref).status_code in (401, 403)
+    assert len(shown) == 1
+
+    added = here.post(f"{base}/add", json=body | {"segments": [ref]})
+    assert added.status_code == 200, added.text
+    assert added.json()["segments"][0]["result"] == "added"
+    stale = here.post(f"{base}/delete", json=body | {"segments": [ref]})
+    assert stale.status_code == 409
+    assert "no longer in the list" in stale.text
+
+    _history(world, "undo")
+    gone = here.post(f"{base}/delete", json=body | {"segments": [ref]})
+    assert gone.json() == {"segments": [ref | {"deleted": True}]}
+    assert not shown[0].exists()
+
+
+def _missing_sources(world: World) -> list[str]:
+    return [
+        source.path
+        for source in world.project().sources
+        if source.path.startswith("media/video_segments/")
+        and not _held_file(world, source.path).is_file()
+    ]
+
+
+@pytest.mark.parametrize("move", ["redo", "add"])
+def test_delete_skips_video_that_came_back_after_it_was_listed(
+    world: World, monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
+    key = _undone(world)
+    path = _held_file(world, world.get(key).relpath)
+    real = video_unused_actions._delete
+
+    def late(*args: Any) -> Any:
+        if move == "redo":
+            _history(world, "redo")
+        else:
+            assert _add(world) == [("added", None)]
+        return real(*args)
+
+    monkeypatch.setattr(video_unused_actions, "_delete", late)
+    assert _delete(world) == [False]
+    assert path.is_file()
+    assert _missing_sources(world) == []
+    assert world.get(key).relpath is not None
+
+
+def test_a_removal_that_fails_leaves_the_row_and_a_lost_change_removes_nothing(
+    world: World,
+) -> None:
+    key = _undone(world)
+    row = world.get(key)
+    removed: list[bool] = []
+
+    def refuse() -> None:
+        raise PermissionError("open elsewhere")
+
+    with pytest.raises(PermissionError):
+        world.store().delete_held(key, row.sha256, row.state, remove=refuse)
+    assert world.get(key) == row
+    assert len(_listed(world)["unused"]) == 1
+    lost = world.store().delete_held(
+        key, row.sha256, _S.LAND_FAILED, remove=lambda: removed.append(True)
+    )
+    assert (lost.applied, removed) == (False, [])
+
+
+def test_deleted_video_no_longer_counts_against_the_session_quota(world: World) -> None:
+    key = _undone(world)
+    assert world.store().usage(world.sid, world.guest).participant_live_bytes > 0
+    assert _delete(world) == [True]
+    assert world.store().usage(world.sid, world.guest).participant_live_bytes == 0
+    assert world.get(key).state is _S.LANDED
+
+
+def _staged_waiting(world: World) -> VideoSegmentKey:
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    assert (world.get(key).state, world.get(key).reason) == (_S.STAGED, "waiting_audio")
+    return key
+
+
+def _land_failed(world: World) -> VideoSegmentKey:
+    key = _undone(world)
+    row = world.get(key)
+    world.store().transition(key, row.sha256, _S.LANDED, _S.STAGED)
+    world.store().transition(key, row.sha256, _S.STAGED, _S.LAND_FAILED, reason=_R.PROJECT_REFUSED)
+    return key
+
+
+@pytest.mark.parametrize("bucket", ["reachable", "unreachable"])
+@pytest.mark.parametrize("held", [_staged_waiting, _land_failed])
+def test_discarding_a_take_keeps_the_video_that_was_saved_here(
+    world: World, held: Callable[[World], VideoSegmentKey], bucket: str
+) -> None:
+    key = held(world)
+    path = _held_file(world, world.get(key).relpath)
+    client = world.client if bucket == "reachable" else None
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker(client_factory=lambda: client))
+    assert path.is_file()
+    (one,) = _listed(world, {0})["unused"]
+    assert one["kind"] == "discarded"
+    assert _delete(world) == [True]
+    assert not path.exists()
+    world.drain(world.worker())
+    assert not path.exists()
+    videos = session_videos(world.project(), world.sid, None, ended=True, tombstoned={0})
+    assert world.guest not in videos.by_person
+
+
+def test_a_refused_segment_is_still_purged(world: World) -> None:
+    key = _staged_waiting(world)
+    row = world.get(key)
+    path = _held_file(world, row.relpath)
+    world.store().transition(key, row.sha256, _S.STAGED, _S.REFUSED, reason=_R.CONSENT_WITHDRAWN)
+    world.drain(world.worker())
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("held", [_undone, _land_failed])
+def test_the_guest_is_not_told_that_the_host_deleted_their_video(
+    world: World, held: Callable[[World], VideoSegmentKey]
+) -> None:
+    key = held(world)
+    state = world.get(key).state
+    assert _delete(world) == [True]
+    (told,) = guest_video_status(
+        ProjectWorkspace.open(world.path), session_id=world.sid, participant_id=world.guest
+    )
+    assert (told.state, told.reason, told.kept) == (state.value, None, False)
+
+
+def test_discarding_after_delete_does_not_list_the_video_again(world: World) -> None:
+    _undone(world)
+    assert _delete(world) == [True]
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker())
+    videos = session_videos(world.project(), world.sid, None, ended=True, tombstoned={0})
+    assert world.guest not in videos.by_person
+
+
+def test_a_held_assistant_cannot_add_video_the_host_undid(world: World) -> None:
+    key = _undone(world)
+    before = world.path.read_bytes()
+    with acting_as(HostAgent("assistant", "t")), pytest.raises(CodedPermissionError) as refused:
+        record_video_add_tool(str(world.path), world.sid, world.guest)
+    assert refused.value.code == "actor_not_permitted"
+    assert world.path.read_bytes() == before
+    assert world.get(key).state is _S.LANDED
+
+    def let_go(project) -> None:
+        project.meta.agent_review = "off"
+
+    submit_system_mutation(ProjectWorkspace.open(world.path), "review off", let_go, client_id="t")
+    with acting_as(HostAgent("assistant", "t")):
+        done = json.loads(record_video_add_tool(str(world.path), world.sid, world.guest))
+    assert done["segments"][0]["result"] == "added"
+
+
+def _cached_preview(world: World) -> tuple[VideoSegmentKey, Path]:
+    key = _landed_one(world)
+    fp = next(
+        source.storage.quick_fp
+        for source in world.project().sources
+        if source.path == world.get(key).relpath
+    )
+    _history(world, "undo")
+    cache = VideoProxyService(world.path.parent).cache_location().cache_root
+    preview = ensure_cache_entry(cache, fp) / "stills" / "one.jpg"
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    preview.write_bytes(b"frame")
+    return key, preview
+
+
+def test_delete_also_removes_the_previews(world: World) -> None:
+    _, preview = _cached_preview(world)
+    assert _delete(world) == [True]
+    assert not preview.exists()
+
+
+def test_previews_that_another_source_shares_are_kept(world: World) -> None:
+    _, preview = _cached_preview(world)
+    fp = preview.parents[1].name
+
+    def twin(project) -> None:
+        project.sources.append(
+            SourceRecording(
+                id="twin", path="raw/twin.mp4", storage=MediaStorage(mode="reference", quick_fp=fp)
+            )
+        )
+
+    submit_system_mutation(ProjectWorkspace.open(world.path), "twin", twin, client_id="t")
+    assert _delete(world) == [True]
+    assert preview.exists()
+
+
+def test_previews_that_cannot_be_removed_do_not_undo_the_delete(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = _cached_preview(world)
+
+    def refuse(self: VideoProxyService, quick_fp: str) -> None:
+        raise PermissionError("open elsewhere")
+
+    monkeypatch.setattr(VideoProxyService, "drop_previews", refuse)
+    assert _delete(world) == [True]
+    assert world.get(key).relpath is None

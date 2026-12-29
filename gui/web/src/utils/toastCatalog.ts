@@ -451,6 +451,25 @@ export const TOAST_COPY = {
     `Couldn't confirm that ${name} was removed, so their audio wasn't stopped. Check the room.`,
   "record.removedStillAdding": (name: string) =>
     `Removed ${name}, but couldn't confirm that their recordings were stopped. Ending the room stops their page sending more.`,
+  "record.videoAdded": (name: string) =>
+    `Added ${name}'s camera video to the timeline.`,
+  "record.videoAddWaiting": (name: string) =>
+    `${name}'s camera video isn't on the timeline yet. ShareCut adds it when it can.`,
+  "record.videoAddIncomplete": (name: string) =>
+    `Couldn't add all of ${name}'s camera video to the timeline.`,
+  "record.videoAddNeedsAudio": (name: string) =>
+    `Add ${name}'s audio to the episode first, then add the video.`,
+  "record.videoAddOverlaps": (name: string) =>
+    `${name}'s camera video overlaps video already on the timeline, so it wasn't added.`,
+  "record.videoAddFailed": (name: string, reason: string) =>
+    `Could not add ${name}'s camera video: ${reason}`,
+  "record.videoDeleted": (name: string) => `Deleted ${name}'s camera video.`,
+  "record.videoDeleteIncomplete": (name: string) =>
+    `Some of ${name}'s camera video couldn't be deleted.`,
+  "record.videoDeleteFailed": (name: string, reason: string) =>
+    `Could not delete ${name}'s camera video: ${reason}`,
+  "record.videoShowFailed": (name: string, reason: string) =>
+    `Could not show ${name}'s camera video: ${reason}`,
   "record.renameSessionFailed": (reason: string) =>
     `Could not rename the session: ${reason}`,
   "record.pickupGone": (kind: "replace" | "insert") =>

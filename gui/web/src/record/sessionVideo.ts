@@ -4,6 +4,7 @@ import type {
   RecordedUntil,
   RefusedVideo,
   SessionVideo,
+  UnusedVideo,
 } from "../types/api.generated";
 import { participantName } from "./participantName";
 import { takeNames } from "./takeNames";
@@ -89,6 +90,61 @@ function refusalLines(
   return lines;
 }
 
+type UnusedKind = UnusedVideo["kind"];
+
+/** Video this computer holds that the project does not use. */
+const UNUSED_COPY = {
+  not_added: (time) =>
+    `${time} is saved on this computer but isn't on the timeline.`,
+  discarded: (time) =>
+    `${time} from a discarded take is still on this computer.`,
+  // Nothing of the host's own was sent: it was recorded on this computer.
+  damaged: (time, own) =>
+    `${time} doesn't match what ${own ? "was recorded" : "they sent"}, so it wasn't added. The file is still on this computer.`,
+  unreadable: (time) =>
+    `${time} can't be read as video, so it wasn't added. The file is still on this computer.`,
+} as const satisfies Record<UnusedKind, (time: string, own: boolean) => string>;
+
+const UNUSED_KINDS: readonly UnusedKind[] = [
+  "not_added",
+  "discarded",
+  "damaged",
+  "unreadable",
+];
+
+/** One person's unused segments of one kind, which one line and its actions cover. */
+export type UnusedGroup = {
+  kind: UnusedKind;
+  /** The kind's length as a clock. */
+  time: string;
+  sizeBytes: number;
+  segments: { take_index: number; segment_index: number }[];
+  line: string;
+};
+
+export function unusedVideoGroups(
+  video: SessionVideo | null | undefined,
+  { own = false }: { own?: boolean } = {},
+): UnusedGroup[] {
+  return UNUSED_KINDS.flatMap((kind) => {
+    const held = (video?.unused ?? []).filter((one) => one.kind === kind);
+    if (held.length === 0) return [];
+    const sec = held.reduce((sum, one) => sum + one.sec, 0);
+    return [
+      {
+        kind,
+        time: length(sec),
+        sizeBytes: held.reduce((sum, one) => sum + one.size_bytes, 0),
+        segments: held.map(({ take_index, segment_index }) => ({
+          take_index,
+          segment_index,
+        })),
+        line: UNUSED_COPY[kind](`${length(sec)} of camera video`, own),
+      },
+    ];
+  });
+}
+
 /** What is saved and what is still coming, with sent and to-send apart in an open room. */
 function progressLine(
   video: SessionVideo,
@@ -119,6 +175,8 @@ function progressLine(
  * What became of a person's camera video, one plain sentence each; empty when
  * there was none. ``takes`` is how many the session has, ``live`` an open room,
  * ``removed`` someone the host took out of it, ``own`` the host themselves.
+ * ``unused`` false leaves out the video the project does not use, for a caller
+ * that shows it with its actions.
  */
 export function sessionVideoLines(
   video: SessionVideo | null | undefined,
@@ -127,17 +185,22 @@ export function sessionVideoLines(
     live = false,
     removed = false,
     own = false,
+    unused = true,
   }: {
     takes?: number;
     live?: boolean;
     removed?: boolean;
     own?: boolean;
+    unused?: boolean;
   } = {},
 ): string[] {
   if (!video) return [];
   const lines: string[] = [];
   const progress = progressLine(video, live, own);
   if (progress) lines.push(progress);
+  if (unused) {
+    lines.push(...unusedVideoGroups(video, { own }).map((group) => group.line));
+  }
   for (const { reason, sec } of video.held) {
     lines.push(HOLD_COPY[reason](`${length(sec)} of camera video`, own));
   }

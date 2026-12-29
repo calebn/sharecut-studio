@@ -7,6 +7,7 @@ import {
 } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { toastCopy } from "../../utils/toastCatalog";
+import { useUnusedVideoActions } from "./useUnusedVideoActions";
 
 type Args = {
   projectPath: string | null;
@@ -17,7 +18,7 @@ type Args = {
   refresh: () => void;
 };
 
-/** The actions that take something away from one person's row. */
+/** The actions on one person's row: its recovery link, late audio and unused camera video. */
 export function useRecoveryRowActions({
   projectPath,
   busyKey,
@@ -25,6 +26,12 @@ export function useRecoveryRowActions({
   setManualCopies,
   refresh,
 }: Args) {
+  const video = useUnusedVideoActions({
+    projectPath,
+    busyKey,
+    setBusyKey,
+    refresh,
+  });
   const announceStatus = useDawStore((s) => s.announceStatus);
   const announceError = (message: string) =>
     announceStatus(message, { tone: "error" });
@@ -96,5 +103,13 @@ export function useRecoveryRowActions({
     }
   };
 
-  return { revokeRecoveryLink, stopAddingAudio };
+  return {
+    revokeRecoveryLink,
+    stopAddingAudio,
+    videoActions: {
+      onAddVideo: video.addVideo,
+      onDeleteVideo: video.deleteVideo,
+      onShowVideo: video.showVideo,
+    },
+  };
 }

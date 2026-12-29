@@ -73,7 +73,7 @@ def _hash_ok(path: Path, expected: str) -> bool:
     return sha256_file(path).lower() == expected.lower()
 
 
-def _waits_for_audio(project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict) -> bool:
+def waits_for_audio(project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict) -> bool:
     if not row.probe_json:
         return False
     try:
@@ -107,7 +107,7 @@ def _prelock(
             return True
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
-    if _waits_for_audio(project, row, verdict):
+    if waits_for_audio(project, row, verdict):
         cycle.defer(row, _R.WAITING_AUDIO)
         return False
     for _ in range(HASH_READS):
@@ -381,4 +381,4 @@ def _lead_track(
     return _track_for(project, source_id, start, length)
 
 
-__all__ = ["land_staged_row"]
+__all__ = ["land_staged_row", "waits_for_audio"]

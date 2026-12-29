@@ -3432,6 +3432,34 @@ export interface RecordUploadStatusResponse {
   removed_send?: RecordRemovedSendResponse | null;
 }
 
+/** Wire payload for ``POST /api/record/sessions/{session_id}/video/add``. */
+export interface RecordVideoAddResponse {
+  segments: Array<RecordVideoAddedSegmentResponse>;
+}
+
+export interface RecordVideoAddedSegmentResponse {
+  take_index: number;
+  segment_index: number;
+  result: "added" | "waiting" | "failed";
+  reason: string | null;
+}
+
+/** Wire payload for ``POST /api/record/sessions/{session_id}/video/delete``. */
+export interface RecordVideoDeleteResponse {
+  segments: Array<RecordVideoDeletedSegmentResponse>;
+}
+
+export interface RecordVideoDeletedSegmentResponse {
+  take_index: number;
+  segment_index: number;
+  deleted: boolean;
+}
+
+/** Wire payload for ``POST /api/record/sessions/{session_id}/video/reveal``. */
+export interface RecordVideoRevealResponse {
+  revealed: boolean;
+}
+
 /** A take someone stopped being recorded in before Stop, and when on its clock. */
 export interface RecordedUntil {
   take_index: number;
@@ -3908,7 +3936,7 @@ export interface SessionTakesWire {
   takes: Array<SessionTakeRowWire>;
 }
 
-/** One person's camera video in a session, in seconds. A discarded take is left out. */
+/** One person's camera video in a session, in seconds. A discarded take is left out of every sum; its files are still listed in ``unused``. */
 export interface SessionVideo {
   saved_sec: number;
   arriving_sec: number;
@@ -3918,6 +3946,7 @@ export interface SessionVideo {
   unfinished_sec: number;
   failed_sec: number;
   refused: Array<RefusedVideo>;
+  unused: Array<UnusedVideo>;
 }
 
 export interface SetEdit {
@@ -4529,6 +4558,16 @@ export interface UnusableKit {
   version: number;
   missing: number;
   problem: string;
+}
+
+/** One held segment the project does not use. ``file`` is relative to the project folder. */
+export interface UnusedVideo {
+  kind: "not_added" | "discarded" | "damaged" | "unreadable";
+  take_index: number;
+  segment_index: number;
+  sec: number;
+  size_bytes: number;
+  file: string;
 }
 
 export interface UploadChunkDone {
@@ -5203,6 +5242,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
   readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
   readonly "POST /api/record/sessions/{session_id}/refuse-removed-audio": RecordRefuseRemovedAudioResponse;
+  readonly "POST /api/record/sessions/{session_id}/video/add": RecordVideoAddResponse;
+  readonly "POST /api/record/sessions/{session_id}/video/delete": RecordVideoDeleteResponse;
+  readonly "POST /api/record/sessions/{session_id}/video/reveal": RecordVideoRevealResponse;
   readonly "POST /api/record/upload": RecordUploadPartResponse;
   readonly "POST /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "POST /api/review/{token}/comments": CommentResponse;

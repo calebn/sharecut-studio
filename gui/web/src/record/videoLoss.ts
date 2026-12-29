@@ -1,6 +1,9 @@
 import type { RecordSessionSummary } from "./types";
 
-/** Seconds of an ended session's camera video that may never arrive by itself, by why. */
+/**
+ * Seconds of an ended session's camera video that may never reach the timeline
+ * by itself, by why.
+ */
 export type VideoLoss = Record<string, number>;
 
 /** What the host has dismissed, by session id. */
@@ -20,6 +23,7 @@ export function videoLoss(session: RecordSessionSummary): VideoLoss {
     ...(session.removed_people ?? []),
   ]) {
     if (!video) continue;
+    for (const { kind, sec } of video.unused) add(`unused:${kind}`, sec);
     for (const { reason, sec } of video.refused) add(`refused:${reason}`, sec);
     for (const { reason, sec } of video.held) {
       if (reason === "waiting_audio" || reason === "probe_unreadable") {

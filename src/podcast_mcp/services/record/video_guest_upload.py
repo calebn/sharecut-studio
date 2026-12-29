@@ -665,7 +665,8 @@ def guest_video_status(
             row.file_ack,
             row.landed,
             row.land_failed,
-            row.reason,
+            # That the host deleted their copy is the host's business.
+            None if row.reason == VideoSegmentReason.DELETED_BY_HOST.value else row.reason,
             row.sha256,
             row.declared_bytes,
             row.key in kept,

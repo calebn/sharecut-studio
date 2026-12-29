@@ -173,6 +173,7 @@ export const CameraVideo: Story = {
             not_agreed_sec: 0,
             unfinished_sec: 0,
             failed_sec: 0,
+            unused: [],
             held: [{ reason: "disk_full", sec: 120 }],
           },
         },
@@ -190,7 +191,44 @@ export const CameraVideo: Story = {
             not_agreed_sec: 300,
             unfinished_sec: 0,
             failed_sec: 0,
+            unused: [],
             held: [],
+          },
+        },
+      ],
+    },
+  },
+};
+
+const unused = (kind: "not_added" | "discarded", take_index: number) => ({
+  kind,
+  take_index,
+  segment_index: 0,
+  sec: 724,
+  size_bytes: 900_000_000,
+  file: `media/video_segments/s/p/take-${take_index}-seg-0-0.mp4`,
+});
+
+export const UnusedCameraVideo: Story = {
+  args: {
+    onAddVideo: fn(),
+    onDeleteVideo: fn(),
+    onShowVideo: fn(),
+    session: {
+      ...session,
+      participants: [
+        {
+          ...firstParticipant,
+          video: {
+            saved_sec: 0,
+            arriving_sec: 0,
+            sending_sec: 0,
+            refused: [],
+            not_agreed_sec: 0,
+            unfinished_sec: 0,
+            failed_sec: 0,
+            held: [],
+            unused: [unused("not_added", 0), unused("discarded", 1)],
           },
         },
       ],

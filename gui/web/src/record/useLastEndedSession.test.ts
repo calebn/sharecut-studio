@@ -151,6 +151,7 @@ describe("useLastEndedSession", () => {
         not_agreed_sec: 0,
         unfinished_sec: 0,
         failed_sec: 0,
+        unused: [],
         held: [],
       });
       const sam = {

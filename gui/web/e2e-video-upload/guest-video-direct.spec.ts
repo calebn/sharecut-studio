@@ -353,7 +353,7 @@ test("the host is told what camera video is refused or waiting, and can dismiss 
         await host.reload();
         await openHostRecordRoom(host);
         const dismiss = host.getByRole("button", {
-          name: /^Dismiss missing video from /,
+          name: /^Dismiss video notice from /,
         });
         await expect(dismiss).toBeVisible({ timeout: 60_000 });
         await shootHost(host, "kept", async () => dismiss);

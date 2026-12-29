@@ -1,0 +1,119 @@
+"""Guest camera video this computer holds that the project does not use."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence, Set
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from typing_extensions import TypedDict
+
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record.upload_direct import video_segment_relpath
+from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentReason,
+    VideoSegmentRow,
+    VideoSegmentState,
+)
+from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
+
+_S = VideoSegmentState
+
+#: ``not_added``: checked and not on the timeline. ``discarded``: its take was discarded.
+#: ``damaged``: set aside because its bytes are not the ones that were recorded.
+#: ``unreadable``: the host's own, which can't be read as video.
+UnusedKind = Literal["not_added", "discarded", "damaged", "unreadable"]
+
+
+class UnusedVideo(TypedDict):
+    """One held segment the project does not use. ``file`` is relative to the project folder."""
+
+    kind: UnusedKind
+    take_index: int
+    segment_index: int
+    sec: float
+    size_bytes: int
+    file: str
+
+
+@dataclass(frozen=True)
+class UnusedSegment:
+    row: VideoSegmentRow
+    kind: UnusedKind
+    file: str
+    size_bytes: int
+
+    def listed(self) -> UnusedVideo:
+        return {
+            "kind": self.kind,
+            "take_index": self.row.take_index,
+            "segment_index": self.row.segment_index,
+            "sec": self.row.duration_sec,
+            "size_bytes": self.size_bytes,
+            "file": self.file,
+        }
+
+
+def _kind(row: VideoSegmentRow, *, tombstoned: bool) -> UnusedKind | None:
+    match row.state:
+        case _S.LANDED | _S.LAND_FAILED:
+            if row.relpath is None:
+                return None
+            return "discarded" if tombstoned else "not_added"
+        case _S.DISCARDED:
+            return None if row.relpath is None else "discarded"
+        case _S.FAILED if not tombstoned:
+            if row.reason == VideoSegmentReason.SHA256_MISMATCH.value:
+                return "damaged"
+            # Only the host's own keeps its file here.
+            return "unreadable" if row.reason == VideoSegmentReason.NOT_VIDEO.value else None
+        case _:
+            # Still on its way; the landing worker adds or purges it.
+            return None
+
+
+@dataclass(frozen=True)
+class UnusedSegments:
+    """What the project does not use of the video this computer received."""
+
+    held: list[UnusedSegment]
+    #: Landed, named by no source, and the file is gone: neither saved nor held.
+    gone: list[VideoSegmentRow]
+
+
+def unused_segments(
+    project: EpisodeProject, rows: Sequence[VideoSegmentRow], tombstoned: Set[int]
+) -> UnusedSegments:
+    """Sort *rows* by whether a source of *project* names the file and whether it is here.
+
+    Without the media folder nothing is judged gone, since the drive may only be unmounted.
+    """
+    root = Path(project.workspace_path())
+    used = {source.path for source in project.sources}
+    judge_gone = (root / "media").is_dir()
+    found = UnusedSegments([], [])
+    for row in rows:
+        kind = _kind(row, tombstoned=row.take_index in tombstoned)
+        if kind is None:
+            continue
+        file = video_segment_relpath(
+            row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256
+        )
+        if kind == "damaged":
+            file += MISMATCH_SUFFIX
+        if file in used:
+            continue
+        path = root / file
+        try:
+            size = path.stat().st_size if path.is_file() else None
+        except OSError:
+            continue
+        if size is not None:
+            found.held.append(UnusedSegment(row, kind, file, size))
+        elif judge_gone and row.state is _S.LANDED:
+            found.gone.append(row)
+    return found
+
+
+__all__ = ["UnusedKind", "UnusedSegment", "UnusedSegments", "UnusedVideo", "unused_segments"]
