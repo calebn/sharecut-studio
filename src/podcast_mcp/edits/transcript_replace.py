@@ -18,6 +18,8 @@ from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
 
+_APOSTROPHES = str.maketrans("\u2018\u2019\u02bc", "'''")
+
 
 def _token_parts(text: str) -> tuple[str, str, str]:
     start, end = 0, len(text)
@@ -26,6 +28,12 @@ def _token_parts(text: str) -> tuple[str, str, str]:
     while end > start and unicodedata.category(text[end - 1]).startswith("P"):
         end -= 1
     return text[:start], text[start:end], text[end:]
+
+
+def _match_key(core: str, match_case: bool) -> str:
+    """What two words must share to match: a typed ``'`` finds a curly one too."""
+    straight = core.translate(_APOSTROPHES)
+    return straight if match_case else straight.casefold()
 
 
 class TranscriptReplacementMatch(BaseModel):
@@ -106,7 +114,7 @@ def plan_transcript_replacement(
             "Each replacement token must contain a letter or number.",
             code="replacement_token_invalid",
         )
-    normalized = query if match_case else tuple(token.casefold() for token in query)
+    normalized = tuple(_match_key(token, match_case) for token in query)
     matches: list[TranscriptReplacement] = []
     skipped = 0
     keys = [transcript.key for transcript in project.transcripts]
@@ -124,7 +132,7 @@ def plan_transcript_replacement(
         while index + len(query) <= len(words):
             selected = tuple(words[index : index + len(query)])
             parts = tuple(_token_parts(word.text) for word in selected)
-            values = tuple(part[1] if match_case else part[1].casefold() for part in parts)
+            values = tuple(_match_key(part[1], match_case) for part in parts)
             if any(word.suppressed or word.ignored for word in selected) or values != normalized:
                 index += 1
                 continue

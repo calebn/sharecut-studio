@@ -6,13 +6,17 @@ import type {
 
 /**
  * A word as the backend compares it (`transcript_replace.py`): edge
- * punctuation stripped, then case folded unless the match is case sensitive.
+ * punctuation stripped, a curly apostrophe read as a straight one, then case
+ * folded unless the match is case sensitive.
  * Words are compared one by one, never as one joined string, so a fold that
  * changes a word's length cannot shift a hit onto its neighbour. `toUpperCase`
  * then `toLowerCase` approximates Python's `casefold` (ß is "ss", ς is "σ").
  */
 function matchKey(text: string, caseSensitive: boolean): string {
-  const bare = text.replace(/^\p{P}+/u, "").replace(/\p{P}+$/u, "");
+  const bare = text
+    .replace(/^\p{P}+/u, "")
+    .replace(/\p{P}+$/u, "")
+    .replace(/[\u2018\u2019\u02bc]/g, "'");
   return caseSensitive ? bare : bare.toUpperCase().toLowerCase();
 }
 

@@ -16,6 +16,9 @@ from podcast_mcp.util.text import collapse_whitespace, has_meaningful_text
 
 T = TypeVar("T")
 
+_PAUSE_SEC = 0.1
+"""A gap between two words from here on is a pause, which a cut may shorten."""
+
 
 def text_source_for_writer() -> WrittenSource:
     return "agent" if agent_slug_of(current_history_author()) is not None else "person"
@@ -199,9 +202,6 @@ def build_phrase_replacement(
     carry_suppression: bool = False,
     override_deliberate: bool = False,
 ) -> list[TranscriptWord]:
-    t0 = old_words[0].start
-    t1 = old_words[-1].end
-    span = max(1e-6, t1 - t0)
     tokens = new_text.split()
     if not tokens:
         return []
@@ -222,11 +222,8 @@ def build_phrase_replacement(
         same_text=len(old_words) == 1 and new_text == old_words[0].text,
         override_deliberate=override_deliberate,
     )
-    step = span / len(tokens)
     replacement: list[TranscriptWord] = []
-    for i, tok in enumerate(tokens):
-        s = t0 + i * step
-        e = t0 + (i + 1) * step if i < len(tokens) - 1 else t1
+    for tok, (s, e) in zip(tokens, _word_times(old_words, len(tokens)), strict=True):
         replacement.append(
             TranscriptWord(
                 text=tok,
@@ -246,6 +243,32 @@ def build_phrase_replacement(
             )
         )
     return replacement
+
+
+def _word_times(old_words: Sequence[TranscriptWord], count: int) -> list[tuple[float, float]]:
+    """When each of *count* words that replace *old_words* is said.
+
+    They share the seconds in which the old words were said. None goes into a pause between
+    them, where it would be lost with the pause once that is shortened.
+    """
+    runs = [[old_words[0].start, old_words[0].end]]
+    for word in old_words[1:]:
+        if word.start - runs[-1][1] > _PAUSE_SEC:
+            runs.append([word.start, word.end])
+        else:
+            runs[-1][1] = word.end
+    while len(runs) > count:
+        at = min(range(1, len(runs)), key=lambda n: runs[n][0] - runs[n - 1][1])
+        runs[at - 1 : at + 1] = [[runs[at - 1][0], runs[at][1]]]
+    shares = [1] * len(runs)
+    for _ in range(count - len(runs)):
+        shares[max(range(len(runs)), key=lambda n: (runs[n][1] - runs[n][0]) / shares[n])] += 1
+    times: list[tuple[float, float]] = []
+    for (start, end), share in zip(runs, shares, strict=True):
+        step = max(1e-6, end - start) / share
+        times += [(start + n * step, start + (n + 1) * step) for n in range(share - 1)]
+        times.append((start + (share - 1) * step, end))
+    return times
 
 
 def _carried_timing(old_words: Sequence[TranscriptWord]) -> tuple[bool, dict[float, float]]:
