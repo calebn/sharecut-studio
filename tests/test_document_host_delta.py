@@ -48,7 +48,10 @@ from podcast_mcp.services.collaboration.review_shares import create_share
 from podcast_mcp.services.collaboration.share_capabilities import ALL_CAPABILITIES
 from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
+from podcast_mcp.services.document_sync import snapshot_cache as snapshot_module
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.page_views import PageView, page_views
+from podcast_mcp.services.document_sync.projection_delta import diff_sections, split
 from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
 from podcast_mcp.services.document_sync.word_views import word_views, words_inputs
 from podcast_mcp.services.session_sync.hub import get_hub
@@ -252,7 +255,7 @@ class Route:
         return reply
 
     def offer(self, kind: str, payload: dict[str, Any]) -> dict[str, Any] | None:
-        """The reply's snapshot, or None when the server refuses the command."""
+        """The reply's snapshot, or None when the server refuses the command or only previews it."""
         self.seq += 1
         body = {
             "command_id": f"{self.seq:032x}",
@@ -276,6 +279,8 @@ class Route:
         if response.status_code in (400, 409, 422):
             return None
         assert response.status_code == 200, response.text
+        if "snapshot" not in response.json():
+            return None
         _same(response.json()["snapshot"], returned[-1]["snapshot"])
         return response.json()["snapshot"]
 
@@ -309,6 +314,7 @@ def record_http(name: str, workspace: Path) -> dict[str, Any]:
 def _recorded(name: str, root: Path) -> dict[str, Any]:
     snapshot_cache.__init__()
     word_views.clear()
+    page_views.clear()
     if name == "http":
         return _stable(record_http(name, root / name), root / name)
     make = record_session if name in SESSION_NAMES else record
@@ -430,6 +436,7 @@ def test_a_cut_after_a_shell_read_builds_the_words_it_replaces(tmp_path):
     shell = svc.document_snapshot()
     assert "words" not in shell["project"]["transcript"]
     word_views.clear()
+    page_views.clear()
     reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
     words = next(op for op in reply["snapshot"]["delta"]["operations"] if op["type"] == "words")
     assert all("base_rev" in recording for recording in words["recordings"])
@@ -544,6 +551,7 @@ def test_words_are_held_for_two_states_of_each_of_two_projects(tmp_path):
         return str(path.resolve())
 
     word_views.clear()
+    page_views.clear()
     first = cuts("first", 3)
     assert len(word_views._data[first]) == 2
 
@@ -591,6 +599,85 @@ def test_a_host_reloads_when_the_words_of_a_side_are_not_held(tmp_path):
         reply = svc.submit(marker, actor=HOST_PERSON)
 
     assert reply["snapshot"] == {"server_seq": 1, "resync": True}
+
+
+FADER = ("SetTrackFader", {"track_id": "host", "fader_db": -3.0})
+
+
+def _marker(at: float, seq: int) -> DocumentCommand:
+    return command("AddChapter", {"time": at, "title": f"m{at}"}, seq)
+
+
+def test_a_small_command_builds_only_its_own_projection_after(tmp_path):
+    from podcast_mcp.gui import assembler
+
+    svc = DocumentSyncService.open(build(tmp_path / "small"))
+    svc.document_snapshot(projection="full")
+    real = assembler.dump_project_projection
+    built: list[str] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        built.append(str(kwargs["projection"]))
+        return real(*args, **kwargs)
+
+    with patch.object(assembler, "dump_project_projection", spy):
+        reply = svc.submit(command(*FADER), actor=HOST_PERSON)
+
+    assert built == ["mix"]
+    assert reply["snapshot"]["delta"]["projection"] == "mix"
+
+
+def test_a_host_reloads_when_its_page_was_forgotten(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "first"))
+    svc.document_snapshot(projection="full")
+    for name in ("second", "third"):
+        DocumentSyncService.open(build(tmp_path / name)).document_snapshot(projection="full")
+
+    forgotten = svc.submit(command(*FADER), actor=HOST_PERSON)["snapshot"]
+    svc.document_snapshot(projection="full")
+    reloaded = svc.submit(_marker(1.0, 2), actor=HOST_PERSON)["snapshot"]
+
+    assert forgotten == {"server_seq": 1, "resync": True}
+    assert "delta" in reloaded
+
+
+def test_a_host_reloads_after_a_patch_it_may_have_laid_over_anything(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "patched"))
+    svc.document_snapshot(projection="full")
+    svc.publish_document_changed(projection="tracks")
+
+    assert svc.submit(_marker(1.0, 1), actor=HOST_PERSON)["snapshot"]["resync"]
+
+
+def test_another_server_process_names_the_same_state_differently(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "restart"))
+    key = svc._snapshot_key("shell")
+    token = snapshot_module.state_token(key)
+
+    with patch.object(snapshot_module, "_PROCESS", "another"):
+        assert snapshot_module.state_token(key) != token
+
+
+def test_pages_that_differ_are_sent_the_section_whole():
+    def sections(**view: Any) -> Any:
+        return split({"chapters": [{"id": "a", "t": 1}], "tracks": [], **view})
+
+    held = PageView(1, frozenset({"x"}), sections())
+    late = sections(chapters=[{"id": "a", "t": 2}])
+    after = sections(chapters=[{"id": "a", "t": 2}, {"id": "b", "t": 3}])
+
+    joined = held.joined("x", late)
+
+    assert joined.sections is not None
+    assert joined.sections[("tracks", None)] == []
+    assert diff_sections(joined.sections, after, by_field=True) == [
+        {
+            "type": "replace",
+            "section": "chapters",
+            "parent": None,
+            "value": after[("chapters", None)],
+        }
+    ]
 
 
 def test_a_guest_who_joins_during_a_command_reloads(tmp_path):

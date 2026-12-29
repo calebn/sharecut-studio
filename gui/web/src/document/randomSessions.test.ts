@@ -1,6 +1,7 @@
 /**
  * Seeded random host sessions (`tests/document_sessions.py`): after every command
- * a page fed only by the replies equals a page loaded at that moment.
+ * a page fed only by the replies equals a page loaded at that moment. Pages open
+ * at the start and later on, so they can hold different views of one state.
  * `SESSIONS=<file>` replays another recording.
  */
 import { readFileSync } from "node:fs";
@@ -19,10 +20,19 @@ import type { DocumentSnapshot } from "./projectPatch";
 
 vi.mock("../api/project", () => ({ loadDocumentState: vi.fn() }));
 
-type Reads = { full: DocumentSnapshot; detail?: DocumentSnapshot };
+type Reads = {
+  full: DocumentSnapshot;
+  shell?: DocumentSnapshot;
+  detail?: DocumentSnapshot;
+};
 type Session = {
-  start: Reads & { shell: DocumentSnapshot };
-  steps: (Reads & { name: string; reply: DocumentSnapshot })[];
+  start: Reads;
+  /** `joined`: a page opens after this step, from `shell` when it is there. */
+  steps: (Reads & {
+    name: string;
+    reply: DocumentSnapshot;
+    joined?: boolean;
+  })[];
 };
 const sessions = JSON.parse(
   readFileSync(
@@ -75,43 +85,77 @@ function withoutWords(project: Record<string, unknown>) {
   };
 }
 
+/**
+ * What a small command's delta leaves out although the command can change it,
+ * by the delta's projection. The next delta of the whole view must catch it up.
+ */
+const LAGS: Record<string, string[]> = {
+  comments: [],
+  tracks: [],
+  clips: ["applied_edits"],
+  fx: [],
+  envelopes: [],
+  mix: ["pending_edits", "transcript"],
+};
+
+type Page = {
+  seed: string;
+  from: number;
+  reads: "answered" | "never answered";
+};
+
 describe("a host page fed only by command replies", () => {
-  const cases = Object.keys(sessions).flatMap((seed) => [
-    [seed, "answered"] as const,
-    [seed, "never answered"] as const,
-  ]);
-  it.each(cases)(
-    "session %s equals a fresh load, its detail reads %s",
-    async (seed, reads) => {
+  const pages = Object.entries(sessions).flatMap(([seed, { steps }]) =>
+    [-1, ...steps.flatMap((step, at) => (step.joined ? [at] : []))].flatMap(
+      (from): Page[] =>
+        from >= 0 && !steps[from]!.shell
+          ? [{ seed, from, reads: "answered" }]
+          : [
+              { seed, from, reads: "answered" },
+              { seed, from, reads: "never answered" },
+            ],
+    ),
+  );
+  it.each(pages)(
+    "session $seed equals a fresh load, opened after step $from, its detail reads $reads",
+    async ({ seed, from, reads }) => {
       const { start, steps } = sessions[seed]!;
       const fresh = steps.map((step) => loaded(step.full));
-      let now: Reads = start;
+      let now: Reads = from < 0 ? start : steps[from]!;
       const read = vi.mocked(loadDocumentState).mockReset();
       read.mockImplementation(async (_path, phase) =>
         phase === "full" || reads === "answered"
           ? structuredClone(now[phase as keyof Reads]!)
           : new Promise<never>(() => {}),
       );
-      open(`/tmp/${seed}.json`, start.shell);
+      open(`/tmp/${seed}.json`, now.shell ?? now.full);
       await settle();
-      let token = start.full.state_token;
+      let token = now.full.state_token;
+      let lagging: string[] = [];
       for (const [index, step] of steps.entries()) {
+        if (index <= from) continue;
         const label = `step ${index} ${step.name}`;
-        const delta = step.reply.delta as { base_token: string } | undefined;
+        const delta = step.reply.delta as
+          | { base_token: string; projection: string }
+          | undefined;
         const chained = !delta || delta.base_token === token;
-        token = step.reply.state_token;
+        token = step.reply.state_token ?? step.full.state_token;
         now = step;
         applyDocumentSnapshot(structuredClone(step.reply));
         const reload = pendingDocumentRecovery(documentScope());
-        if (reads === "answered") expect(reload === null, label).toBe(chained);
+        if (reads === "answered")
+          expect(reload === null, label).toBe(chained && !step.reply.resync);
         await reload;
         await settle();
         const got = page();
         const hydration = (got.meta as { hydration: object }).hydration;
         const [mine, theirs] =
           reads === "answered" || !Object.values(hydration).includes(false)
-            ? [got, fresh[index]!]
+            ? [{ ...got }, { ...fresh[index]! }]
             : [withoutWords(got), withoutWords(fresh[index]!)];
+        lagging = LAGS[delta?.projection ?? "shell"]?.concat(lagging) ?? [];
+        for (const root of lagging) delete mine[root];
+        for (const root of lagging) delete theirs[root];
         expect(mine, label).toEqual(theirs);
       }
     },

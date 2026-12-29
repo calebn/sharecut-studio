@@ -216,7 +216,7 @@ def test_document_command_applies_and_undoes(minimal_project):
         actor=HOST_PERSON,
     )
     assert res["ok"]
-    assert res["snapshot"]["delta"]["projection"] == "shell"
+    assert res["snapshot"]["delta"]["projection"] == "clips"
     row = svc.document_snapshot(projection="clips")["patch"]["clips"]["tracks"]["host"][1]
     assert row["join_in_mode"] == "crossfade"
     assert row["fade_in_ms"] == 25

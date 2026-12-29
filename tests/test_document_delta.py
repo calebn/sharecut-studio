@@ -162,11 +162,10 @@ def test_warm_submit_reuses_only_committed_certified_projection(minimal_project)
         assert hits == [False, True]
         assert second.revision != first.revision
         svc.submit(command("AddChapter", {"time": 0, "title": "Chapter"}, 3), actor=HOST_PERSON)
-        assert hits == [False, True, True]
-        assert get.call_args.args[0].projection == second.projection == "shell"
+        assert get.call_args.args[0].projection != second.projection
 
 
-def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):
+def test_a_command_after_a_full_load_needs_no_predecessor_view(minimal_project):
     from podcast_mcp.services.document_sync import service
 
     svc = DocumentSyncService.open(minimal_project)
@@ -184,8 +183,10 @@ def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):
     with patch.object(service, "snapshot_cache", cache), patch.object(cache, "get", lookup):
         svc.document_snapshot()
         assert svc.document_snapshot(projection="full")["state_token"] == full["state_token"]
-        svc.submit(command("AddChapter", {"time": 0, "title": "Chapter"}), actor=HOST_PERSON)
-    assert hits == [("shell", False), ("full", False), ("shell", True)]
+        chapter = command("AddChapter", {"time": 0, "title": "Chapter"})
+        reply = svc.submit(chapter, actor=HOST_PERSON)
+    assert hits == [("shell", False), ("full", False)]
+    assert reply["snapshot"]["delta"]["base_token"] == full["state_token"]
 
 
 def test_crash_saved_command_repairs_before_snapshot_and_next_delta(minimal_project):

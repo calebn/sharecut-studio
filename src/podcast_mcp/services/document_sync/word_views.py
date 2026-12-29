@@ -2,8 +2,8 @@
 
 A shell view and its cache entry carry no words. A host delta needs them on both sides,
 so the build that makes a shell view also hands them over (``view_with_words``). They are
-kept by ``state_token`` (``word_views``), and only the host delta puts them back
-(``with_words``). Guest views never see this store.
+kept by ``state_token`` (``word_views``), and only ``page_views`` puts them back
+(``as_page_holds``). Guest views never see this store.
 """
 
 from __future__ import annotations
@@ -40,8 +40,10 @@ class WordViews:
         self._data: OrderedDict[str, tuple[HeldWords, ...]] = OrderedDict()
         self._lock = RLock()
 
-    def remember(self, path: str, token: str | None, inputs: str, transcript: object) -> None:
-        if token is None or not isinstance(transcript, Mapping) or "words" not in transcript:
+    def remember(
+        self, path: str, token: str | None, inputs: str, transcript: Mapping[str, Any]
+    ) -> None:
+        if token is None:
             return
         with self._lock:
             others = [held for held in self._data.pop(path, ()) if held.token != token]
@@ -110,17 +112,10 @@ def _reused_or_built(
     return _page_rows(build())
 
 
-def hold_shell_words(
-    ws: ProjectWorkspace, cached: Mapping[str, Any], build: Callable[[], object]
-) -> None:
-    """Hold the words of a cached shell snapshot, which carries none."""
-    path, token = str(ws.path.resolve()), cached.get("state_token")
-    if not isinstance(token, str) or word_views.get(path, token) is not None:
-        return
-    inputs = words_inputs(ws)
-    held = word_views.built_from(path, inputs)
-    words = _reused_or_built(held, cached["project"]["transcript"], build)
-    word_views.remember(path, token, inputs, words)
+def current_transcript(ws: ProjectWorkspace, build: Callable[[], object]) -> object:
+    """The project's transcript with its words, as a host's page holds it."""
+    held = word_views.built_from(str(ws.path.resolve()), words_inputs(ws))
+    return held if held is not None else _page_rows(build())
 
 
 def view_with_words(
@@ -134,8 +129,9 @@ def view_with_words(
     A shell view built by a command builds its words too, unless some are held that were
     built from the same inputs for the same rows.
     """
-    path, inputs = str(ws.path.resolve()), words_inputs(ws)
-    held = word_views.built_from(path, inputs) if writing_shell else None
+    path = str(ws.path.resolve())
+    inputs = words_inputs(ws) if writing_shell else None
+    held = None if inputs is None else word_views.built_from(path, inputs)
     view = dump(transcript_words=writing_shell and held is None)
     words = _page_rows(view.get("transcript"))
     if writing_shell and held is None:
@@ -145,21 +141,24 @@ def view_with_words(
         words = _reused_or_built(held, words, lambda: dump(transcript_words=True)["transcript"])
 
     def remember(token: str | None) -> None:
-        word_views.remember(path, token, inputs, words)
+        if isinstance(words, Mapping) and "words" in words:
+            word_views.remember(path, token, inputs or words_inputs(ws), words)
 
     return view, remember
 
 
-def with_words(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """A shell snapshot as a full load would show it, or None when its words are not held."""
-    project = snapshot["project"]
-    transcript = project["transcript"]
-    if isinstance(transcript, Mapping) and isinstance(transcript.get("utterances"), list):
-        transcript = word_views.get(project["project_path"], snapshot.get("state_token"))
-        if transcript is None:
-            return None
-    meta = {
-        **project["meta"],
-        "hydration": {"transcript_words": True, "history_groups": True},
+def as_page_holds(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*snapshot* with its words where they are held, and as hydrated as a full load."""
+    part = "project" if "project" in snapshot else "patch"
+    view = snapshot.get(part) or {}
+    if "transcript" not in view:
+        return snapshot
+    held = None
+    if part == "project" and isinstance(view["transcript"], Mapping):
+        held = word_views.get(view["project_path"], snapshot.get("state_token"))
+    hydration = {"transcript_words": True, "history_groups": True}
+    seen = {
+        "transcript": _page_rows(view["transcript"]) if held is None else held,
+        "meta": {**view.get("meta", {}), "hydration": hydration},
     }
-    return {**snapshot, "project": {**project, "meta": meta, "transcript": transcript}}
+    return {**snapshot, part: {**view, **seen}}

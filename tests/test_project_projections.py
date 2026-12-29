@@ -311,7 +311,7 @@ def test_reorder_applied_uses_tracks_delta(minimal_project) -> None:
     )
     snap = result["snapshot"]
     assert "project" not in snap
-    assert snap["delta"]["projection"] == "shell"
+    assert snap["delta"]["projection"] == "tracks"
     assert svc.document_snapshot(projection="tracks")["patch"]["tracks"][0]["id"] == "guest"
 
 

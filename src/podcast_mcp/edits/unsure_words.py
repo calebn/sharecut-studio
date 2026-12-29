@@ -11,6 +11,7 @@ the mapped word's ``unsure`` flag, ``list_low_confidence``, the refine brief, a 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import lru_cache
 from typing import Any
 
 from typing_extensions import TypedDict
@@ -39,8 +40,12 @@ def is_unsure_word(word: TranscriptWord, threshold: float) -> bool:
     )
 
 
+@lru_cache(maxsize=16)
 def unsure_predicate(threshold: float) -> Callable[[TranscriptWord], bool]:
-    """``is_unsure_word`` bound to one threshold, for code that maps many words."""
+    """``is_unsure_word`` bound to one threshold, for code that maps many words.
+
+    One threshold gives one predicate, so it can key a cache.
+    """
     return lambda word: is_unsure_word(word, threshold)
 
 

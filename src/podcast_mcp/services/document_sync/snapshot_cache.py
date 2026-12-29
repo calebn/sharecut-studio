@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol, cast
+from uuid import uuid4
 
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
@@ -94,8 +95,12 @@ class SnapshotKey:
     dependencies: tuple[tuple[str, FileCertificate | str | None], ...]
 
 
+_PROCESS = uuid4().hex
+
+
 def state_token(key: SnapshotKey) -> str:
-    data = (key.revision, key.head, key.dependencies)
+    """Names one state of one server process, which alone knows what its pages hold of it."""
+    data = (_PROCESS, key.revision, key.head, key.dependencies)
     return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
 

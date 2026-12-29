@@ -360,7 +360,7 @@ can deliberately set both fades unconditionally through the same service.
 
 ### Document projection authority
 
-`services/document_sync/projection_delta.py` compares projections built by `gui/assembler.py`: the whole view for a host, the command's named projection for a guest. It emits closed section operations with bounded row, word, and text splices. It does not persist another document model. The assembler owns the dependency census for the process-local immutable snapshot cache. The cache holds at most four entries and 16 MiB, and command admission follows SQLite commit while project ownership is held.
+`services/document_sync/projection_delta.py` compares projections built by `gui/assembler.py`. A guest's delta starts from the server's previous view, a host's from what its open pages hold (`services/document_sync/page_views.py`). It emits closed section operations with bounded row, word, and text splices. It does not persist another document model. The assembler owns the dependency census for the process-local immutable snapshot cache. The cache holds at most four entries and 16 MiB, and command admission follows SQLite commit while project ownership is held.
 
 Document ownership uses ctime-inclusive file certificates and can force a workspace reload when the ordinary `FileRevision` signature is unchanged. The opaque state token combines those certificates with the journal head and assembler dependencies. It is independent of projection scope. The atomic state endpoint and every delta expose this token, so equal sequence numbers alone never certify an unjournaled predecessor.
 

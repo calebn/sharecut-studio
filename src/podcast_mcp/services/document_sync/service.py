@@ -76,6 +76,7 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_repeat_reply,
 )
 from podcast_mcp.services.document_sync.own_items import authorize_own_targets
+from podcast_mcp.services.document_sync.page_views import page_views
 from podcast_mcp.services.document_sync.policy import Gate, apply_scoped_sharing_gate, open_gate
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
@@ -112,7 +113,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     snapshot_cache,
     state_token,
 )
-from podcast_mcp.services.document_sync.word_views import hold_shell_words, view_with_words
+from podcast_mcp.services.document_sync.word_views import view_with_words
 from podcast_mcp.services.session_sync import (
     CommandAudit,
     JournalCommandRow,
@@ -517,14 +518,12 @@ class DocumentSyncService:
         )
 
     def _before_snapshot(self, projection: str) -> sr.DocumentSnapshot:
-        from podcast_mcp.gui.assembler import host_words_transcript
-
         cached = snapshot_cache.get(self._snapshot_key(projection))
-        if cached is None:
-            return self.document_snapshot(projection=projection)
-        if projection == ViewProjection.SHELL:
-            hold_shell_words(self.ws, cached, partial(host_words_transcript, self.ws))
-        return cast(sr.DocumentSnapshot, cached)
+        return (
+            cast(sr.DocumentSnapshot, cached)
+            if cached is not None
+            else self.document_snapshot(projection=projection)
+        )
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
@@ -588,11 +587,13 @@ class DocumentSyncService:
             self._pending_cache[key] = snapshot
         else:
             snapshot_cache.put(key, snapshot)
+            page_views.read(key.path, snapshot)
 
     def _cache_pending(self) -> None:
         for key, snapshot in self._pending_cache.items():
             if key == self._snapshot_key(key.projection):
                 snapshot_cache.put(key, snapshot)
+                page_views.read(key.path, snapshot)
 
     def comments_snapshot(self) -> sr.DocumentSnapshot:
         """Comments + history groups without a ProjectView dump."""
@@ -649,6 +650,7 @@ class DocumentSyncService:
             history_owners=history_owners or self._history_owners(),
             snapshots=snapshots,
         )
+        page_views.published(self.ws.path, api_snap, snapshots.pages if snapshots else None)
         get_hub().publish(self._project_key, published)
         from podcast_mcp.services.media import schedule_guest_object_prune
 
@@ -966,9 +968,8 @@ class DocumentSyncService:
             if guest_repeat is not None:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
             check_expected_file(command.expected_file, file_before, project_path=self.ws.path)
-            guest_proj = snap_proj if self._guests_read(audience) else None
             predecessor = hold_predecessor(
-                command.type, self.ws.project, need_snapshot, self._before_snapshot, guest_proj
+                self, command.type, need_snapshot, snap_proj, guests=self._guests_read(audience)
             )
             result_payload = approved or self._apply_saving_command(
                 command,

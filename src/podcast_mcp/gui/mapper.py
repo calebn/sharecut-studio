@@ -325,6 +325,7 @@ def map_transcript_utterances_to_timeline(
     *,
     include_words: bool = True,
     is_unsure: Callable[[Any], bool] | None = None,
+    list_unheard: bool = True,
 ) -> dict[str, Any] | None:
     """Attach timeline clocks (+ optional words) to combined transcript utterances.
 
@@ -334,6 +335,7 @@ def map_transcript_utterances_to_timeline(
 
     ``is_unsure`` decides each word's ``unsure`` flag (the document layer's one rule,
     ``TranscriptService.unsure_predicate``); without it every word reads ``unsure: false``.
+    ``list_unheard`` off leaves out ``unheard_word_indices``, which only the guest filter reads.
     """
     if transcript is None:
         return None
@@ -387,7 +389,7 @@ def map_transcript_utterances_to_timeline(
             covered = covered_word_ordinals(words, summary.raw_intervals, source_start, source_end)
             ordinals = sorted(covered.union(extra_indices))
             listed[id(row)] = (recording, ordinals)
-            unheard = recordings.unheard(recording, words, ordinals)
+            unheard = list_unheard and recordings.unheard(recording, words, ordinals)
             if unheard:
                 # Host only: the guest filter reads it and no guest row carries it.
                 row["unheard_word_indices"] = unheard

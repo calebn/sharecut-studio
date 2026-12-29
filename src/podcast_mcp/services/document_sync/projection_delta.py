@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, Final
 
 from podcast_mcp.services.document_sync.results import (
     InsertedUtterance,
@@ -87,6 +87,7 @@ PARENTS = {
     "utterances": "transcript",
     "applied_records": "applied_edits",
     "program_shots": "video",
+    "words": "transcript",
 }
 MEMBERS = {
     "records": "applied_records",
@@ -100,16 +101,31 @@ MEMBERS = {
 }
 
 
-_WORDS: tuple[str, str | None] = ("words", None)
-_ROWS: tuple[str, str | None] = ("utterances", None)
+Section = tuple[str, str | None]
+"""A section's name and, for rows kept per track, the track."""
+
+WORDS: Section = ("words", None)
+ROWS: Section = ("utterances", None)
 
 
-def split(view: Mapping[str, Any]) -> Mapping[tuple[str, str | None], Any]:
+class _Mixed:
+    """Equal to no section, so a delta sends the section whole."""
+
+
+MIXED: Final = _Mixed()
+"""What pages hold of a section when they do not all hold the same."""
+
+
+def root_of(section: Section) -> str:
+    return PARENTS.get(section[0], section[0])
+
+
+def split(view: Mapping[str, Any]) -> Mapping[Section, Any]:
     if set(view) - ROOTS:
         raise CodedValueError(
             f"Unknown projection fields: {set(view) - ROOTS}", code="projection_fields_unknown"
         )
-    sections: dict[tuple[str, str | None], Any] = {}
+    sections: dict[Section, Any] = {}
     for root, value in view.items():
         if root not in GROUPS or value is None:
             sections[(root, None)] = value
@@ -288,16 +304,23 @@ def list_delta(
 def diff_projection(
     before: dict[str, Any], after: dict[str, Any], *, by_field: bool = False
 ) -> list[dict[str, Any]]:
-    """The ops that turn *before* into *after*.
+    """The ops that turn *before* into *after*."""
+    return diff_sections(split(before), split(after), by_field=by_field)
+
+
+def diff_sections(
+    old: Mapping[Section, Any], new: Mapping[Section, Any], *, by_field: bool = False
+) -> list[dict[str, Any]]:
+    """The ops that turn *old* into *new*, for every section under a root that *new* has.
 
     ``by_field`` is the host's form: a changed row sends its changed fields, not itself,
-    and the words go only when a word or a row changed.
+    and the words go only when a word or a row changed. A :data:`MIXED` old section is
+    replaced whole.
     """
-    old, new = split(before), split(after)
-    send_words = not by_field or any(old.get(k) != new.get(k) for k in (_WORDS, _ROWS))
+    send_words = not by_field or any(old.get(k) != new.get(k) for k in (WORDS, ROWS))
     ops: list[dict[str, Any]] = []
     for key, value in new.items():
-        if key == _WORDS:
+        if key == WORDS:
             if send_words:
                 from podcast_mcp.services.collaboration import words_op
 
@@ -308,7 +331,7 @@ def diff_projection(
         section, parent = key
         # The page keeps these by track id in an object, which has its own key order.
         whole = by_field and section == "render_tracks"
-        if key in old and section in COLLECTIONS and not whole:
+        if key in old and section in COLLECTIONS and not whole and old[key] is not MIXED:
             ops.append(
                 {
                     "type": "rows",
@@ -320,7 +343,7 @@ def diff_projection(
         else:
             ops.append({"type": "replace", "section": section, "parent": parent, "value": value})
     for section, parent in old.keys() - new.keys():
-        root = PARENTS.get(section, section)
-        if root in after and (section, parent) != _WORDS:
+        root = root_of((section, parent))
+        if (root, None) in new and (section, parent) != WORDS:
             ops.append({"type": "remove", "section": section, "parent": parent})
     return ops
