@@ -63,6 +63,11 @@ describe("Vocabulary", () => {
     expect(onTermsChange).not.toHaveBeenCalled();
   });
 
+  it("counts the room that the show title takes", () => {
+    render(<Held terms={NEAR_LIMIT_TERMS} reservedChars={10} />);
+    expect(screen.getByText("13 left")).toBeInTheDocument();
+  });
+
   it("offers Re-transcribe only after transcription has run", async () => {
     const user = userEvent.setup();
     const onRetranscribe = vi.fn();

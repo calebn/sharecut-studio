@@ -52,6 +52,20 @@ describe("useVocabulary", () => {
     expect(result.current.needsRetranscribe).toBe(false);
   });
 
+  it.each([
+    ["nothing", {}, 0],
+    ["the show title", { show_title: "The Daily" }, 9],
+    ["a shorter prompt", { prompt_limit: 200 }, 200],
+    ["no prompt at all", { prompt_limit: null, show_title: "The Daily" }, 0],
+  ])("keeps room for %s", async (_what, over, chars) => {
+    load.mockResolvedValue(
+      vocab({ prompt_primer: "Podcast episode transcript.", ...over }),
+    );
+    const { result } = renderHook(() => useVocabulary("/p", ""));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.reservedChars).toBe(chars);
+  });
+
   it("saves every change at once against the last revision", async () => {
     const { result } = renderHook(() => useVocabulary("/p", ""));
     await waitFor(() => expect(result.current.ready).toBe(true));
