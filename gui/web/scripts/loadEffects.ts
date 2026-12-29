@@ -13,6 +13,7 @@ export const LOAD_EFFECTS = [
   "commands/focusOrigin.ts",
   "edit/clipPlacement.ts",
   "hooks/useGuestSync.ts",
+  "hooks/useTheme.ts",
   "keymap/remaps.ts",
   "main.tsx",
   "record/e2ee/liveCrypto.worker.ts",

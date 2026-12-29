@@ -89,6 +89,12 @@ export function setThemePreference(p: ThemePreference): void {
   notify();
 }
 
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
+    initTheme();
+  });
+
 /** Test seam: module state outlives renders, so a test starts from storage again. */
 export function __resetThemeForTests(): void {
   current = null;
