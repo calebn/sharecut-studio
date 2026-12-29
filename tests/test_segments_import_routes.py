@@ -572,6 +572,20 @@ def test_commit_and_cancel_sweep_too(client: TestClient, tmp_path: Path, staging
     assert _staged(staging_dir) == []
 
 
+def test_a_commit_sweeps_expired_files(
+    client: TestClient, tmp_path: Path, staging_dir: Path
+) -> None:
+    old = _preview(client, _file(tmp_path))["token"]
+    keep = _preview(client, _file(tmp_path, audio=b"fLaC-two"))["token"]
+    past = time.time() - STAGED_TTL_SEC - 60
+    os.utime(staging_dir / f"{old}.sharecutseg", (past, past))
+
+    res = client.post("/api/segments/import", json={"token": keep})
+
+    assert res.status_code == 200, res.text
+    assert _staged(staging_dir) == []
+
+
 def test_too_little_disk_is_refused_before_the_upload_is_written(
     client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

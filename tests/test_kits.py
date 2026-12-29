@@ -1027,6 +1027,7 @@ def test_doctor_warns_about_a_kit_whose_segments_are_missing(library: tuple[str,
     assert len(checks) == 1 and checks[0].status == "warn"
     assert kit.id in checks[0].message and library[1] in checks[0].message
     assert "Fix:" in (checks[0].extra or "") and kit.id in (checks[0].extra or "")
+    assert "import the segments (or the kit's .sharecutkit file) again" in checks[0].extra
     report = run_doctor_checks()
     assert report.passed and any(kit.id in c.message for c in report.checks)
 

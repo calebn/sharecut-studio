@@ -68,7 +68,8 @@ def kit_save_cmd(
 def kit_list_cmd(as_json: bool = typer.Option(False, "--json")) -> None:
     """List the kits in the library, newest version of each.
 
-    A kit is usable when every segment is present at its recorded size; no audio is hashed.
+    A kit is usable when every entry's segment version is in the library, its segment.json
+    reads, and its audio files are present at their recorded sizes; no audio is hashed.
     """
     rows = kit_rows(KitStore(), SegmentStore())
     if as_json:

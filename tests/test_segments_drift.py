@@ -489,3 +489,14 @@ def test_a_project_that_parses_but_is_invalid_is_project_unreadable_everywhere(
     assert http.headers["X-Sharecut-Error-Code"] == "project_unreadable"
     with pytest.raises(ProjectUnreadableError):
         tools.segment_drift_tool(str(path))
+
+
+def test_the_drift_route_pins_the_served_project(
+    make_project: Callable[..., Path], store: SegmentStore, tmp_path: Path
+) -> None:
+    path = make_project(_ref(store, _put(store, tmp_path, b"fLaC-one"), 1))
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    assert client.app.state.served_project is None
+    res = client.get("/api/segments/drift", params={"path": str(path)})
+    assert res.status_code == 200, res.text
+    assert client.app.state.served_project == path.resolve()

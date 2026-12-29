@@ -328,6 +328,7 @@ export function DawApp({
                   onClose={() => setModelsSheetOpen(false)}
                 />
               ) : null}
+              {/* Settings also opens inside an episode, so this does not wait for syncEnabled. */}
               <SegmentLibrarySheet
                 open={segmentLibraryOpen}
                 onClose={() => setSegmentLibraryOpen(false)}

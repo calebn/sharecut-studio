@@ -47,10 +47,12 @@ def segment_save_tool(
     """Save clips of an episode into the library as a copy (``podcast segment save``).
 
     Pass ``clip_ids`` or ``time_range`` (such as ``0:00-0:22``, muted tracks left out), not both.
-    A range's minutes and seconds go up to 59 and it reaches at most 24 hours. ``kind`` is
-    intro, outro, sponsor, sting or other; it is guessed from the position when omitted. The
-    episode is not changed (a project still under its retired entry-file name is not renamed). The same name with new audio becomes the next version of that
-    segment; identical audio is reported ``unchanged``. Returns ``{status, id, version}``.
+    A range time is seconds (90) or a clock time (1:30, 1:02:03) whose minutes and seconds
+    go up to 59, and reaches at most 24 hours. ``kind`` is intro, outro, sponsor, sting or
+    other; it is guessed from the position when omitted. The episode is not changed (a project
+    still under its retired entry-file name is not renamed). The same name with new audio
+    becomes the next version of that segment; identical audio is reported ``unchanged``.
+    Returns ``{status, id, version}``.
     """
     result = save_segment(
         ProjectWorkspace.open(project_path, adopt=False),
@@ -123,14 +125,15 @@ def segment_update_tool(
     apply: bool = False,
     expected_revision: str | None = None,
 ) -> str:
-    """Preview or apply a newer library version of one inserted segment clip.
+    """Preview or apply the newest library version of one inserted segment clip, when it is newer
+    than the copy's.
 
     Without ``apply`` nothing changes: the report names the versions, the unchanged placement
     and length, and a ``revision``. To apply, pass ``apply=true`` with that value as
     ``expected_revision``. Only a full, unedited single-clip non-dialogue segment on its own
-    track, with the same layout in both versions, is replaced; nothing ripples and it is one
-    undo step. An agent's apply is held for the host by default. Errors:
-    ``segment_update_preview_required``, ``segment_update_changed``,
+    track, with the same layout, duration and mix metadata in both versions, is replaced;
+    nothing ripples and it is one undo step. An agent's apply is held for the host by default.
+    Errors: ``segment_update_preview_required``, ``segment_update_changed``,
     ``segment_update_unsupported``.
     """
     return to_json(

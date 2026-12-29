@@ -206,10 +206,10 @@ def capture_segment(
 
     The audio is the clip's source window with its mute regions, ignored words and clip gain
     baked in, as the episode renders them, and with its track's volume points and what the track
-    plays below the loudest one, whose level is the segment's fader. The processing chain, the
-    transcript gate, linear fades and the other joins are not baked in. Clips with room-tone
-    fills, off-speaker mutes or bleed restore are refused (``segment_render_unsupported``),
-    since the episode would sound different.
+    plays below the loudest one, whose level is the segment's fader. The processing chain,
+    linear fades and the other joins are not baked in. Clips with a timing map, or with bleed
+    restore or room-tone fills under mutes in the saved window, are refused
+    (``segment_render_unsupported``), since the episode would sound different.
     """
     segment_id = segment_id_for(name)
     project = workspace.project

@@ -50,7 +50,7 @@ class _SegmentInsertReport(_SegmentInsertResult):
 
 
 class SegmentInsertPreview(_SegmentInsertReport):
-    """What an insert would do. Nothing was written."""
+    """What an insert would do. Nothing was written. New clips are counted; their ids are left out."""
 
     dry_run: Literal[True] = True
     timeline_duration_before_sec: float
