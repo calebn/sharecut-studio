@@ -115,34 +115,6 @@ const LISTED: readonly (readonly [string, readonly string[]])[] = [
   ["--color-clip-label", CLIP_INKS.map((name) => `var(${name})`)],
 ];
 
-/**
- * Pairs below 4.5:1 today, with their worst ratio. Fix the CSS, then delete the
- * row; the test fails on a row that no longer matches.
- */
-const KNOWN: Readonly<Record<ThemeName, readonly string[]>> = (() => {
-  const abPressed = ".sys-ab .ui-segmented > .ui-control";
-  // The A/B row of a seam sits in the Inspector sheet, on the overlay rung.
-  const ab = [
-    `${abPressed}[aria-pressed="true"] 4.16`,
-    `${abPressed}--quiet[aria-pressed="true"]:hover:not( :where(:disabled, [aria-disabled="true"]) ) 4.16`,
-  ];
-  // The M of a muted track.
-  const mute = ".trk-btn.active.mute, .trk-btn.mute.active";
-  const light = [
-    `${mute} 3.57`,
-    // No element carries `.badge` today.
-    ".badge.mute 3.96",
-    // The label's text shadow is not counted.
-    "--color-clip-label on var(--color-clip-dialogue-1) 3.34",
-    "--color-clip-label on var(--color-clip-dialogue-2) 3.86",
-  ];
-  return {
-    dark: [...ab, `${mute} 2.88`, ".badge.mute 3.41"],
-    light,
-    "light-auto": light,
-  };
-})();
-
 function worst(
   ink: string,
   ground: string,
@@ -180,6 +152,6 @@ describe("component colour pairs (WCAG 1.4.3)", () => {
         judge(`${ink} on ${ground}`, worst(`var(${ink})`, ground, theme));
       }
     }
-    expect(low.sort()).toEqual([...KNOWN[theme]].sort());
+    expect(low).toEqual([]);
   });
 });
