@@ -294,6 +294,8 @@ describe("videoIngest API adapter", () => {
       not_heard: [],
       missing: ["Guest"],
       changed: [],
+      by_timecode: [],
+      to_check: [],
     };
     expect(parseCameraSoundSync(found)).toEqual(found);
     expect(() => parseCameraSoundSync({ synced: ["Wide"] })).toThrow(
@@ -373,6 +375,8 @@ describe("videoIngest API adapter", () => {
       not_heard: [],
       missing: [],
       changed: [],
+      by_timecode: [],
+      to_check: [],
       sync_failed: false,
     };
     expect(parseCamerasImport(result)).toEqual(result);

@@ -201,12 +201,12 @@ for _mod, _syms in (
     ),
     (
         "camera_overview",
-        "CameraFileRow CameraFileState camera_file_state list_cameras "
+        "CameraFileRow CameraFileState camera_file_row list_cameras "
         "shown_media_path stored_media_path",
     ),
     (
         "camera_sync",
-        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera",
+        "SyncCameraResult SyncEvidence camera_syncs place_camera",
     ),
     ("camera_remove", "remove_camera"),
     ("video_sound_file", "add_video_sound prepare_new_track"),

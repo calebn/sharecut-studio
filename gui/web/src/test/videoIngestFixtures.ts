@@ -40,7 +40,14 @@ export function cameraImportResult(
   return {
     name: "Host camera",
     files: 1,
-    sound: { synced: ["Host camera"], not_heard: [], missing: [], changed: [] },
+    sound: {
+      synced: ["Host camera"],
+      not_heard: [],
+      missing: [],
+      changed: [],
+      by_timecode: [],
+      to_check: [],
+    },
     sync_failed: false,
     sync_cancelled: false,
     ...overrides,

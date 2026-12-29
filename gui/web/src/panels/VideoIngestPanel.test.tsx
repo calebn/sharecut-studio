@@ -369,7 +369,14 @@ describe("VideoIngestPanel", () => {
     const done = {
       ...job,
       status: "ok" as const,
-      result: { synced: ["Wide"], not_heard: [], missing: [], changed: [] },
+      result: {
+        synced: ["Wide"],
+        not_heard: [],
+        missing: [],
+        changed: [],
+        by_timecode: [],
+        to_check: [],
+      },
     };
     await act(async () => {
       useDawStore.setState({ videoJob: done });
@@ -1656,6 +1663,8 @@ describe("VideoIngestPanel", () => {
           not_heard: [],
           missing: [],
           changed: [],
+          by_timecode: [],
+          to_check: [],
           sync_failed: false,
         },
       }),
@@ -1822,6 +1831,8 @@ describe("VideoIngestPanel", () => {
         not_heard: [],
         missing: [],
         changed: [],
+        by_timecode: [],
+        to_check: [],
         sync_failed: false,
         ...result,
       },

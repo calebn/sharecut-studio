@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.camera_overview import (
         CameraFileRow,
         CameraFileState,
-        camera_file_state,
+        camera_file_row,
         list_cameras,
         shown_media_path,
         stored_media_path,
@@ -58,7 +58,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.camera_sync import (
         SyncCameraResult,
         SyncEvidence,
-        camera_file_name,
         camera_syncs,
         place_camera,
     )
@@ -545,8 +544,7 @@ __all__ = [
     "auto_reframe_camera",
     "cached_guest_cors",
     "cached_guest_put_cors",
-    "camera_file_name",
-    "camera_file_state",
+    "camera_file_row",
     "camera_label",
     "camera_of_shot",
     "camera_places",

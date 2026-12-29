@@ -18,7 +18,6 @@ from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
     ClapFlashEvidence,
     LedgerAnchor,
-    TimecodeInfo,
     measure_camera_sync,
 )
 from podcast_mcp.models import (
@@ -49,7 +48,8 @@ class SyncEvidence:
     #: What the two sounds say, measured beforehand (``sync_from_sound``).
     sound: CameraSyncMeasurement | None = None
     clap: ClapFlashEvidence | None = None
-    timecode: TimecodeInfo | None = None
+    #: What its timecode says next to files that are in place (``place_by_timecode``).
+    timecode: CameraSyncMeasurement | None = None
     #: Typed: the second of the recording at which the file starts.
     manual_offset_sec: float | None = None
     lip_offset_ms: float = 0.0
@@ -286,7 +286,7 @@ def _put_row(
         media.sync.append(row.model_copy(update={"id": row_id}))
     else:
         found = media.sync[slot]
-        if row.method == "manual" and found.usable:
+        if row.method == "manual" and (found.usable or found.method == "timecode"):
             row = _nudged(found, row)
         row = row.model_copy(update={"id": found.id})
         end = clock + (video.duration_sec if video is not None else 0.0)
@@ -410,6 +410,10 @@ class SavedSyncs:
     """The ids of the files that :func:`save_sound_syncs` saved, and of those it left alone."""
 
     saved: frozenset[str]
+    #: Those that their timecode put in place, where their sound didn't tell.
+    by_timecode: frozenset[str]
+    #: Those with a place by timecode that nothing else confirms, so the show doesn't use it yet.
+    to_check: frozenset[str]
     #: Someone changed their sync, or whom their camera follows, while they were listened to.
     changed: frozenset[str]
 
@@ -440,8 +444,13 @@ def state_since(project: EpisodeProject, file: ListenedFile) -> Literal["same", 
     return "changed" if row is not None and row.usable and row != file.before else "same"
 
 
-def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedSyncs:
-    """Save what the sounds said in one undo step.
+def save_sound_syncs(
+    ws: ProjectWorkspace,
+    found: Sequence[HeardFile],
+    unheard: Sequence[ListenedFile],
+    by_timecode: Callable[[EpisodeProject, ListenedFile], CameraSyncMeasurement | None],
+) -> SavedSyncs:
+    """Save what the sounds said in one undo step, and then what the timecodes of the rest say.
 
     The project can have changed while the sounds were compared: a file that is gone is left out,
     and so is one that someone lined up meanwhile, or that now follows another recording.
@@ -450,7 +459,8 @@ def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedS
     def apply(project: EpisodeProject) -> SavedSyncs:
         saved: set[str] = set()
         changed: set[str] = set()
-        before = camera_media_spans(project, {heard.file.media_id for heard in found})
+        files = [*(heard.file for heard in found), *unheard]
+        before = camera_media_spans(project, {file.media_id for file in files})
         for heard in found:
             file = heard.file
             state = state_since(project, file)
@@ -460,9 +470,16 @@ def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedS
                 evidence = SyncEvidence(sound=heard.measured)
                 _put_row(project, evidence, file.camera_id, file.media_id)
                 saved.add(file.media_id)
-        if saved:
-            redirect_after_media(project, saved, before)
-        return SavedSyncs(frozenset(saved), frozenset(changed))
+        placed: set[str] = set()
+        to_check: set[str] = set()
+        for file in unheard:
+            measured = by_timecode(project, file)
+            if measured is not None:
+                _put_row(project, SyncEvidence(timecode=measured), file.camera_id, file.media_id)
+                (placed if measured.director_eligible else to_check).add(file.media_id)
+        if saved or placed:
+            redirect_after_media(project, saved | placed, before)
+        return SavedSyncs(*map(frozenset, (saved, placed, to_check, changed)))
 
     return submit_camera_mutation(
         ws, "sync cameras", "synced cameras", apply, operation="sync_cameras_from_sound"

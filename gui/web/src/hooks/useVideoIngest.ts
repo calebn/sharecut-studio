@@ -6,7 +6,9 @@ import {
   planVideoImport,
   removeVideoCamera,
   type StartVideoSyncOptions,
+  type SyncVideoCamerasOptions,
   syncVideoCameras,
+  type VideoCameraMediaResponse,
   type VideoCameraPreflightResponse,
   type VideoCameraResponse,
   type VideoCamerasSnapshot,
@@ -33,6 +35,7 @@ import {
   type FolderCamera,
   parseLipOffset,
   parseManualOffset,
+  peopleToImport,
   splitLines,
   type UseVideoIngestOptions,
   type VideoIngestModel,
@@ -89,29 +92,6 @@ function listed(
     visible: answer.visible && answer.cameras.length > 0,
     cameras: answer.visible ? answer.cameras : EMPTY_CAMERAS,
   };
-}
-
-/**
- * Whose cameras an import makes, once *asked* was checked: those of a scanned folder, or the
- * new people of the form's files. A new person needs every file to be good.
- */
-function peopleToImport(
-  { people: found = [] }: VideoCameraPreflightResponse,
-  asked: readonly string[],
-  scanned?: readonly FolderCamera[],
-): readonly FolderCamera[] {
-  const people = found.map(({ label, files }) => ({
-    label,
-    sourcePaths: files.flatMap((at) => asked[at] ?? []),
-    followsTrackId: null,
-  }));
-  const good = new Set(people.flatMap((person) => person.sourcePaths));
-  return (
-    scanned?.filter(
-      ({ followsTrackId, sourcePaths }) =>
-        followsTrackId !== null || sourcePaths.every((path) => good.has(path)),
-    ) ?? people
-  );
 }
 
 /** The line for a job that was cancelled before it changed anything. Throws what else it failed with. */
@@ -697,48 +677,76 @@ export function useVideoIngest(
     [cameras, patchSnapshot, runAction],
   );
 
+  /** Starts one file at a second of its recording. *said* tells what came of it, by its name. */
+  const placeFile = useCallback(
+    (
+      cameraId: string,
+      mediaId: string | null,
+      place: () => Pick<
+        SyncVideoCamerasOptions,
+        "manualOffsetSec" | "lipOffsetMs"
+      >,
+      said: (name: string) => string,
+      onPlaced?: () => void,
+    ) =>
+      runAction(
+        async (projectPath, signal) =>
+          syncVideoCameras({
+            projectPath,
+            cameraId,
+            mediaId,
+            ...place(),
+            signal,
+          }),
+        (targetPath, _synced, refreshed) => {
+          onPlaced?.();
+          if (!refreshed) return;
+          const name = nameOf(refreshed.cameras, cameraId, mediaId);
+          patchSnapshot(targetPath, {
+            ...listed(refreshed),
+            result: [said(name)],
+          });
+        },
+      ),
+    [patchSnapshot, runAction],
+  );
+
   const syncCameras = useCallback(
     async (cameraId?: string | null, mediaId?: string | null) => {
+      const { manualOffsetText, lipOffsetText } = importDraft;
       // An offset is of one file, so it never moves every camera.
-      if (!cameraId || importDraft.manualOffsetText.trim() === "") {
+      if (!cameraId || manualOffsetText.trim() === "") {
         await syncBySound({ cameraId, mediaId, remeasure: Boolean(cameraId) });
         return;
       }
-      await runAction(
-        async (targetPath, signal) => {
-          const manualOffsetSec = parseManualOffset(
-            importDraft.manualOffsetText,
-          );
-          const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
-          return syncVideoCameras({
-            projectPath: targetPath,
-            cameraId,
-            mediaId: mediaId ?? null,
-            manualOffsetSec,
-            lipOffsetMs,
-            signal,
-          });
-        },
-        (targetPath, _synced, refreshed) => {
-          setManualOffsetText("");
-          if (!refreshed) return;
-          patchSnapshot(targetPath, {
-            ...listed(refreshed),
-            result: [
-              `Moved ${nameOf(refreshed.cameras, cameraId, mediaId)} to the offset you typed.`,
-            ],
-          });
-        },
+      await placeFile(
+        cameraId,
+        mediaId ?? null,
+        () => ({
+          manualOffsetSec: parseManualOffset(manualOffsetText),
+          lipOffsetMs: parseLipOffset(lipOffsetText),
+        }),
+        (name) => `Moved ${name} to the offset you typed.`,
+        () => setManualOffsetText(""),
       );
     },
-    [
-      patchSnapshot,
-      importDraft.lipOffsetText,
-      importDraft.manualOffsetText,
-      runAction,
-      setManualOffsetText,
-      syncBySound,
-    ],
+    [importDraft, placeFile, setManualOffsetText, syncBySound],
+  );
+
+  const acceptPlace = useCallback(
+    async (cameraId: string, media: VideoCameraMediaResponse) => {
+      const manualOffsetSec = media.start_to_check_sec;
+      if (manualOffsetSec == null) return;
+      const row = media.sync.find(({ method }) => method === "timecode");
+      await placeFile(
+        cameraId,
+        media.media_id,
+        () => ({ manualOffsetSec, lipOffsetMs: row?.lip_offset_ms }),
+        (name) =>
+          `${name} is where its timecode says now. Check the picture in Monitor, and press Undo if it's off.`,
+      );
+    },
+    [placeFile],
   );
 
   useCameraListRefresh(projectPath, scoped?.cameras ?? null, reload);
@@ -782,6 +790,7 @@ export function useVideoIngest(
     findMissing,
     removeCamera,
     syncCameras,
+    acceptPlace,
     refresh,
     reload,
   };

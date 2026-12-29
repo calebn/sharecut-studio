@@ -4546,6 +4546,7 @@ export interface VideoCameraMediaResponse {
   file_state?: "present" | "changed" | "missing" | "released";
   outside_project?: boolean;
   synced: boolean;
+  start_to_check_sec?: number | null;
   sync: Array<VideoCameraSyncSummaryResponse>;
 }
 

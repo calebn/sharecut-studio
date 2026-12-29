@@ -14,7 +14,6 @@ from podcast_mcp.engines.video_sync import (
     ClapFlashEvidence,
     LedgerAnchor,
     SyncStep,
-    TimecodeInfo,
     confirm_manual_sync,
     detect_audio_clap_peaks,
     detect_brightness_flash_peaks,
@@ -24,7 +23,7 @@ from podcast_mcp.engines.video_sync import (
     sound_measurement,
     sync_from_clap_or_flash,
     sync_from_ledger,
-    sync_from_timecode,
+    timecode_measurement,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -309,26 +308,12 @@ def test_smpte_timecode_ndf_df_and_sync_sign() -> None:
     )
     assert parse_smpte_timecode("01:00:00;00", fps_2997, drop_frame=False) == pytest.approx(3603.6)
 
-    # Sign convention: cam starts at 01:00:02:00 (2s after lead at 01:00:00:00) -> offset = +2.0
-    late = sync_from_timecode(
-        TimecodeInfo(lead_tc="01:00:00:00", cam_tc="01:00:02:00", fps=30.0),
-        media_id="cam_tc",
-        lead_source_id="lead_1",
-        lip_offset_ms=5.0,
-    )
-    assert late.method == "timecode"
-    assert late.offset_sec == pytest.approx(2.0)
-    assert late.status == "synced"
+    late = timecode_measurement("cam_tc", "lead_1", 5.0, 2.0, 0.0, sure=True)
+    assert (late.method, late.offset_sec, late.status) == ("timecode", 2.0, "synced")
     assert map_media_to_lead_sec(0.0, late) == pytest.approx(2.0)
-
-    early = sync_from_timecode(
-        TimecodeInfo(lead_tc="01:00:02:00", cam_tc="01:00:00:00", fps=30.0),
-        media_id="cam_tc",
-        lead_source_id="lead_1",
-        confidence=2.0,
-    )
-    assert early.offset_sec == pytest.approx(-2.0)
-    assert early.status == "unsynced"
+    # Without a proof that the clocks are one, it is kept for a look.
+    alone = timecode_measurement("cam_tc", "lead_1", 0.0, 2.0, 0.0, sure=False)
+    assert (alone.offset_sec, alone.status) == (2.0, "unsynced")
 
     # Invalid SMPTE inputs raise CodedValueError(code="invalid_arguments")
     invalid_cases = [
@@ -378,7 +363,8 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
     good_ledger = [LedgerAnchor(0.0, 3.0)]
     bad_clap = ClapFlashEvidence(lead_audio_peaks_sec=(5.0,), cam_audio_peaks_sec=(1.0, 3.0))
     good_clap = ClapFlashEvidence(lead_audio_peaks_sec=(5.0,), cam_flash_peaks_sec=(3.5,))
-    good_tc = TimecodeInfo("01:00:00:00", "01:00:04:00", 30.0)
+    good_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0, sure=True)
+    lone_tc = timecode_measurement("c1", "l1", 0.0, 4.0, 0.0, sure=False)
 
     # 1. Ledger wins when synced
     r1 = measure_camera_sync(
@@ -430,9 +416,8 @@ def test_manual_confirmation_and_waterfall_precedence() -> None:
         lead_source_id="l1",
         sound=no_sound,
         clap_evidence=bad_clap,
-        timecode=good_tc,
+        timecode=lone_tc,
         manual_offset_sec=-2.25,
-        confidence_gate=5.0,
         lip_offset_ms=3.5,
     )
     assert r5.method == "manual" and r5.confirmed is True and r5.director_eligible is True
@@ -465,15 +450,6 @@ def test_validation_rejects_bad_inputs_with_coded_error() -> None:
         sync_from_ledger([], media_id="c1", lead_source_id="")
     assert e2.value.code == "invalid_arguments"
 
-    with pytest.raises(CodedValueError) as e3:
-        sync_from_timecode(
-            TimecodeInfo("00:00:00:00", "00:00:01:00", 30.0),
-            media_id="c1",
-            lead_source_id="l1",
-            confidence=-0.5,
-        )
-    assert e3.value.code == "invalid_arguments"
-
     with pytest.raises(CodedValueError) as e4:
         detect_audio_clap_peaks([0.0, 1.0], True)
     assert e4.value.code == "invalid_arguments"
@@ -488,7 +464,7 @@ def test_waterfall_skips_methods_without_evidence_and_falls_to_timecode() -> Non
         media_id="cam",
         lead_source_id="lead",
         ledger_anchors=[],
-        timecode=TimecodeInfo(lead_tc="01:00:00:00", cam_tc="01:00:02:12", fps=24.0),
+        timecode=timecode_measurement("cam", "lead", 0.0, 2.5, 0.0, sure=True),
     )
     assert res.method == "timecode"
     assert res.offset_sec == pytest.approx(2.5)

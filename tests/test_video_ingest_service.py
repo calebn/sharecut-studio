@@ -34,8 +34,8 @@ from podcast_mcp.engines.video_sync import (
     ClapFlashEvidence,
     LedgerAnchor,
     SyncStep,
-    TimecodeInfo,
     sound_measurement,
+    timecode_measurement,
 )
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
@@ -1220,7 +1220,9 @@ def test_a_camera_that_comes_in_or_moves_is_seen_while_the_director_is_on(
             1.5,
         ),
         (
-            SyncEvidence(timecode=TimecodeInfo("01:00:00:00", "01:00:02:00", 25.0)),
+            SyncEvidence(
+                timecode=timecode_measurement("cam1_m1", "lead", 0.0, 2.0, 0.0, sure=True)
+            ),
             "timecode",
             2.5,
             0.5,

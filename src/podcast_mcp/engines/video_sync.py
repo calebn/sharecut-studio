@@ -31,6 +31,8 @@ _PHAT_REG_RATIO: float = 1e-4
 _CLAP_MATCH_TOL_SEC: float = 0.025
 _LEDGER_TIGHT_SPREAD_SEC: float = 0.002
 _LEDGER_BASE_CONFIDENCE: float = 10.0
+_TIMECODE_CONFIDENCE: float = 4.0
+_TIMECODE_ALONE_CONFIDENCE: float = 1.0
 _SMPTE_RE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})\Z")
 
 SyncMethod = Literal["ledger", "audio", "clap", "timecode", "manual"]
@@ -63,14 +65,6 @@ class ClapFlashEvidence:
     lead_audio_peaks_sec: tuple[float, ...] = ()
     cam_audio_peaks_sec: tuple[float, ...] = ()
     cam_flash_peaks_sec: tuple[float, ...] = ()
-
-
-@dataclass(frozen=True)
-class TimecodeInfo:
-    lead_tc: str
-    cam_tc: str
-    fps: float
-    drop_frame: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -217,6 +211,22 @@ def sound_measurement(
     """An ``audio`` measurement, synced when *confidence* clears the gate."""
     tgt = _target(media_id, lead_source_id, lip_offset_ms, SYNC_CONFIDENCE_GATE)
     return _make(tgt, offset_sec, "audio", confidence, detail, drift=drift_ppm, steps=steps)
+
+
+def timecode_measurement(
+    media_id: str,
+    lead_source_id: str,
+    lip_offset_ms: float,
+    offset_sec: float,
+    drift_ppm: float,
+    *,
+    sure: bool,
+) -> CameraSyncMeasurement:
+    """A ``timecode`` measurement. One that is not *sure* is kept for a look and stays unsynced."""
+    tgt = _target(media_id, lead_source_id, lip_offset_ms, SYNC_CONFIDENCE_GATE)
+    confidence = _TIMECODE_CONFIDENCE if sure else _TIMECODE_ALONE_CONFIDENCE
+    detail = "Its timecode fits." if sure else "Its timecode fits, and nothing else confirms it."
+    return _make(tgt, offset_sec, "timecode", confidence, detail, drift=drift_ppm)
 
 
 def sync_from_ledger(
@@ -399,26 +409,6 @@ def parse_smpte_timecode(tc: str, fps: float, *, drop_frame: bool | None = None)
     return (base_frames - drop_frames * (total_min - total_min // 10)) / actual_fps
 
 
-def sync_from_timecode(
-    tc: TimecodeInfo,
-    *,
-    media_id: str,
-    lead_source_id: str,
-    lip_offset_ms: float = 0.0,
-    confidence: float = 4.0,
-    confidence_gate: float = SYNC_CONFIDENCE_GATE,
-) -> CameraSyncMeasurement:
-    """Compute camera-to-lead offset from SMPTE start timecodes."""
-    tgt = _target(media_id, lead_source_id, lip_offset_ms, confidence_gate)
-    conf = _finite(confidence, "confidence")
-    if conf < 0.0:
-        raise _bad("confidence must be non-negative.")
-    cam_s = parse_smpte_timecode(tc.cam_tc, tc.fps, drop_frame=tc.drop_frame)
-    lead_s = parse_smpte_timecode(tc.lead_tc, tc.fps, drop_frame=tc.drop_frame)
-    msg = f"SMPTE timecode delta ({tc.cam_tc} - {tc.lead_tc} @ {tc.fps:g} fps)."
-    return _make(tgt, cam_s - lead_s, "timecode", conf, msg)
-
-
 def confirm_manual_sync(
     *,
     media_id: str,
@@ -448,7 +438,7 @@ def measure_camera_sync(
     ledger_anchors: Sequence[LedgerAnchor] | None = None,
     sound: CameraSyncMeasurement | None = None,
     clap_evidence: ClapFlashEvidence | None = None,
-    timecode: TimecodeInfo | None = None,
+    timecode: CameraSyncMeasurement | None = None,
     manual_offset_sec: float | None = None,
     lip_offset_ms: float = 0.0,
     max_offset_sec: float = DEFAULT_MAX_OFFSET_SEC,
@@ -480,7 +470,7 @@ def measure_camera_sync(
         hit := _check(sync_from_clap_or_flash(clap_evidence, max_offset_sec=max_off, **kw))
     ):
         return hit
-    if timecode is not None and (hit := _check(sync_from_timecode(timecode, **kw))):
+    if hit := _check(timecode):
         return hit
     if manual_offset_sec is not None:
         return confirm_manual_sync(
