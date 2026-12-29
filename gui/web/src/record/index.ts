@@ -40,6 +40,11 @@ export {
   withLiveKeys,
 } from "./e2ee/hostLinkKeys";
 export {
+  answerInviteKeysRequest,
+  type InviteKeysRequestMsg,
+  isInviteKeysRequest,
+} from "./e2ee/inviteKeysResponder";
+export {
   type CreateRoomHold,
   createRoomHold,
   liveRoomHold,

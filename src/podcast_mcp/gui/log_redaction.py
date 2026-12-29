@@ -31,10 +31,10 @@ _ASGI_QUERY_START_CODE = re.compile(
     rf"(?i)(query_string['\"]\s*:\s*b?['\"]{re.escape(EXCHANGE_PARAM)}{_PCT_EQ}){_QUERY_VAL}"
 )
 _DICT_HEADER = re.compile(
-    r"(?i)(b?['\"](?:authorization|set-cookie|cookie|x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token)['\"]\s*(?::|,)\s*b?)(['\"])((?:\\.|(?!\2)[^\\\r\n])*)\2"
+    r"(?i)(b?['\"](?:authorization|set-cookie|cookie|x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token|link_secret|host_fingerprint)['\"]\s*(?::|,)\s*b?)(['\"])((?:\\.|(?!\2)[^\\\r\n])*)\2"
 )
 _LINE_HEADER = re.compile(
-    r"(?i)((?:authorization|set-cookie|cookie)\s*:\s*|(?:x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token)\s*[:=]\s*)([^\r\n]+)"
+    r"(?i)((?:authorization|set-cookie|cookie)\s*:\s*|(?:x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token|link_secret|host_fingerprint)\s*[:=]\s*)([^\r\n]+)"
 )
 _IDENT_PCT = re.compile(r"%(?:25)?([0-9A-Fa-f]{2})")
 _IDENT_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")

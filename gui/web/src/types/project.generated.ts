@@ -417,6 +417,19 @@ export interface RangeInterval {
   end: number;
 }
 
+export interface RecordInviteDeliverRequest {
+  path: string;
+  role?: "guest" | "producer";
+  public_base_url?: string | null;
+  lan_host?: string | null;
+  lan_port?: number;
+  tls?: boolean;
+  reuse_existing?: boolean;
+  create_if_missing?: boolean;
+  with_video?: boolean;
+  expires_at?: string | null;
+}
+
 export interface RecordInviteReplaceRequest {
   path: string;
 }

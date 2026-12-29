@@ -32,6 +32,10 @@ from podcast_mcp.services.app import (
     WorkspaceQuiescingError,
     assert_workspace_admitted,
 )
+from podcast_mcp.services.collaboration import (
+    get_host_invite_key_broker,
+    workspace_broker_key,
+)
 from podcast_mcp.services.document import cross_process_lease
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
@@ -225,7 +229,15 @@ class _HostSocket:
             await self._handle_message(message)
 
     async def _handle_message(self, message: dict[str, Any]) -> None:
-        if message.get("type") == "Record":
+        if message.get("type") == "InviteKeysResponse":
+            get_host_invite_key_broker().fulfill_request(
+                workspace_broker_key(self.document.ws.path),
+                request_id=str(message.get("request_id") or ""),
+                session_id=str(message.get("session_id") or ""),
+                host_fingerprint=str(message.get("host_fingerprint") or ""),
+                link_secret=str(message.get("link_secret") or ""),
+            )
+        elif message.get("type") == "Record":
             self.seq = await self.attachment.handle_message(message, self.seq)
         elif message.get("type") == "ViewerState":
             echo = await self.participant.run_in_threadpool(
@@ -320,6 +332,15 @@ async def _serve_host_socket(
         subscriptions.callback(hub.unsubscribe, session_key, session_queue)
         document_queue = hub.subscribe(document_key, loop, audience="host")
         subscriptions.callback(hub.unsubscribe, document_key, document_queue)
+        broker = get_host_invite_key_broker()
+        broker_key = workspace_broker_key(workspace.path)
+        ws_host = (websocket.headers.get("host") or "").strip()
+        ws_scheme = "https" if getattr(websocket.app.state, "listen_tls", False) else "http"
+        ws_origin = f"{ws_scheme}://{ws_host}" if ws_host else None
+        broker_reg_id = broker.register_host_socket(
+            broker_key, loop, guard.send_json, origin=ws_origin
+        )
+        subscriptions.callback(broker.unregister_host_socket, broker_key, broker_reg_id)
         host_socket = _HostSocket(
             websocket,
             guard,

@@ -26,6 +26,10 @@ _SHARE_TOKEN = re.compile(
     rf"(?P<prefix>{_SLASH}(?i:{_SHARE_ROOTS}){_SEP_WITH_DOTS})"
     r"(?P<token>[A-Za-z0-9_-]{8,}(?:-[A-Za-z0-9_-]+)*)"
 )
+_E2EE_FRAGMENT = re.compile(
+    r"(?i)(?P<prefix>(?:#|%(?:25)?23)(?:[^\s\"'<>#]*?(?:&|%(?:25)?26))?e2ee(?:=|%(?:25)?3[Dd]))"
+    r"(?P<secret>[A-Za-z0-9_-]{16,}(?:\.|%(?:25)?2[Ee])[A-Za-z0-9_-]{16,})"
+)
 _BOOT_TOKEN = re.compile(
     r"(?i)(x-sharecut-boot-token)(\s*[:=]\s*)(\S+)",
 )
@@ -41,10 +45,10 @@ _SECRET_ASSIGN = re.compile(
     r"(?i)(?<!x-amz-)(?<!x-amz-security-)(secret|password|api[_-]?key|token|credential)=(\S+)",
 )
 _JSON_SECRET_FIELD = re.compile(
-    r"""(?i)(["'](?:credential|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
+    r"""(?i)(["'](?:credential|link_secret|host_fingerprint|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
 )
 _TURN_SECRET_KV = re.compile(
-    r"(?i)(\b(?:turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret|credential)\s*:\s*)(?!null\b|none\b|true\b|false\b|<redacted>)([^\s,\"'}{\]]+)"
+    r"(?i)(\b(?:link_secret|host_fingerprint|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|cloudflare_app_secret|podcast_cloudflare_sfu_app_secret|credential)\s*:\s*)(?!null\b|none\b|true\b|false\b|<redacted>)([^\s,\"'}{\]]+)"
 )
 _HOST_SESSION = re.compile(
     rf"({re.escape(SESSION_COOKIE)}=|{re.escape(EXCHANGE_PATH)}\?{EXCHANGE_PARAM}=)([^\s;&]+)"
@@ -246,7 +250,8 @@ def redact_share_paths(text: str) -> str:
     segment such as ``/r/x/../<token>`` is not.
     ``tests/test_share_path_routes.py`` fails when a mounted route puts a token somewhere else.
     """
-    return _SHARE_TOKEN.sub(lambda m: f"{m.group('prefix')}<share-token>", text)
+    masked = _SHARE_TOKEN.sub(lambda m: f"{m.group('prefix')}<share-token>", text)
+    return _E2EE_FRAGMENT.sub(lambda m: f"{m.group('prefix')}<redacted>", masked)
 
 
 def sanitize(

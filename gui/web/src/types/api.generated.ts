@@ -1650,6 +1650,14 @@ export interface HandoffPingResponse {
   version: string;
 }
 
+/** Wire payload for ``POST /api/handoff/record-invite-keys``. */
+export interface HandoffRecordInviteKeysResponse {
+  ok: boolean;
+  host_fingerprint?: string | null;
+  link_secret?: string | null;
+  code?: string | null;
+}
+
 /** Wire payload for ``GET /api/health``. */
 export interface HealthResponse {
   ok: true;
@@ -2916,6 +2924,31 @@ export interface RecordInboxItemResponse {
 export interface RecordInsertTargetResponse {
   kind: "insert";
   at_sec: number;
+}
+
+/** Wire payload for ``POST /api/shares/deliver-record``. */
+export interface RecordInviteDeliveryResponse {
+  ok?: boolean | null;
+  delivery_ready?: boolean | null;
+  has_live_keys?: boolean | null;
+  reused_existing_room?: boolean | null;
+  session_id?: string | null;
+  role?: string | null;
+  url?: string | null;
+  code?: string | null;
+  delivery?: ShareDeliveryCheckResponse | null;
+  relay_capacity?: RelayCapacityReportResponse | null;
+  share?: HostShareRowResponse | null;
+  qr_text?: string | null;
+  qr_svg?: string | null;
+  lan_launch?: LanLaunchSummaryResponse | null;
+  error?: string | null;
+  hint?: string | null;
+  status?: string | null;
+  proposal_ids?: Array<string> | null;
+  summary?: string | null;
+  message?: string | null;
+  duplicate_of?: string | null;
 }
 
 /** Landing report included when ``land_first`` lands recordings before minting. */
@@ -5050,6 +5083,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/feed/grounded-copy/decide": GroundedCopyDecideResponse;
   readonly "POST /api/feed/write": FeedServedResponse;
   readonly "POST /api/handoff/cancel": HandoffCancelResponse;
+  readonly "POST /api/handoff/record-invite-keys": HandoffRecordInviteKeysResponse;
   readonly "POST /api/kits": KitAddResultResponse;
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
@@ -5140,6 +5174,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares/approvals": DelegatedSharingApprovalResponse;
   readonly "POST /api/shares/approvals/{grant_id}/revoke": DelegatedSharingApprovalResponse;
   readonly "POST /api/shares/deliver": ShareDeliveryResponse;
+  readonly "POST /api/shares/deliver-record": RecordInviteDeliveryResponse;
   readonly "POST /api/shares/network-viewer": NetworkViewerLaunchResponse;
   readonly "POST /api/shares/record": HostRecordRoomResponse;
   readonly "POST /api/shares/record/{source_token}/replace": HostShareResponse;

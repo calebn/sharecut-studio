@@ -104,6 +104,10 @@ class StudioHost:
     #: This machine's name, written only for an address that cannot be pinged, so a file that
     #: reached another computer (a shared folder) is not probed there.
     hostname: str = ""
+    #: True when Studio serves HTTPS (``--tls``) so local same-machine callers verify local TLS.
+    tls: bool = False
+    #: Path to Studio's local TLS certificate when ``tls`` is True.
+    tls_certfile: str = ""
 
 
 class HandoffRefused(Exception):
@@ -209,6 +213,10 @@ def announce_studio_host(project_path: Path | str, host: StudioHost) -> None:
     }
     if host.hostname:
         payload["hostname"] = host.hostname
+    if host.tls:
+        payload["tls"] = True
+        if host.tls_certfile:
+            payload["tls_certfile"] = host.tls_certfile
     write_json_atomic(
         path,
         payload,
@@ -241,6 +249,8 @@ def read_studio_host(project_path: Path | str) -> StudioHost | None:
             token=str(raw["token"]),
             version=str(raw.get("version", "")),
             hostname=str(raw.get("hostname", "")),
+            tls=bool(raw.get("tls", False)),
+            tls_certfile=str(raw.get("tls_certfile", "")),
         )
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None

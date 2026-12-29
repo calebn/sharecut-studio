@@ -14,6 +14,7 @@ as well, because a request with no Origin and no Referer would otherwise pass.
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Mapping
 from urllib.parse import urlparse
 
@@ -88,13 +89,60 @@ def _host_without_port(host_header: str) -> str:
     return raw
 
 
-def host_header_is_allowed(host_header: str) -> bool:
+def _bound_literal_ip(connection: HTTPConnection) -> str | None:
+    """Return this server's explicitly bound non-loopback, non-unspecified IP literal, if any."""
+    app = getattr(connection, "app", None)
+    state = getattr(app, "state", None)
+    studio_host = getattr(state, "studio_host", None)
+    raw = getattr(studio_host, "listen_host", None) or getattr(studio_host, "bind_host", None)
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned or is_loopback_host(cleaned):
+        return None
+    try:
+        parsed = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return None
+    if parsed.is_unspecified:
+        return None
+    return str(parsed)
+
+
+def host_header_is_allowed(host_header: str, *, bound_ip: str | None = None) -> bool:
     host = _host_without_port(host_header)
     if not host:
         return False
     if is_loopback_host(host):
         return True
+    if bound_ip is not None and host == bound_ip:
+        return True
     return host in _TEST_HOSTS
+
+
+def _origin_is_bound_ip(origin: str | None, connection: HTTPConnection) -> bool:
+    """True when *origin* targets this server's explicitly bound LAN IP literal and scheme/port."""
+    bound_ip = _bound_literal_ip(connection)
+    if bound_ip is None or origin is None or not str(origin).strip():
+        return False
+    parsed = urlparse(str(origin).strip())
+    app = getattr(connection, "app", None)
+    state = getattr(app, "state", None)
+    listen_tls = bool(getattr(state, "listen_tls", False))
+    if listen_tls:
+        if parsed.scheme != "https":
+            return False
+    elif parsed.scheme not in ("http", "https"):
+        return False
+    if (parsed.hostname or "").strip().lower() != bound_ip:
+        return False
+    studio_host = getattr(state, "studio_host", None)
+    listen_port = getattr(studio_host, "port", None) or getattr(state, "listen_port", None)
+    if listen_port is not None:
+        effective_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if effective_port != int(listen_port):
+            return False
+    return True
 
 
 def origin_is_loopback(origin: str | None) -> bool:
@@ -138,7 +186,7 @@ def fetch_site_refused(headers: Mapping[str, str]) -> bool:
 
 def _origin_allowed(origin: str | None, connection: HTTPConnection) -> bool:
     if host_platform.current().loopback_is_trusted:
-        return origin_is_loopback(origin)
+        return origin_is_loopback(origin) or _origin_is_bound_ip(origin, connection)
     return origin_is_self(origin, getattr(connection.app.state, "listen_port", None))
 
 
@@ -167,7 +215,7 @@ def websocket_host_binding_denied(websocket: WebSocket) -> str | None:
     WS handlers must call this before ``accept``.
     """
     host = websocket.headers.get("host") or ""
-    if not host_header_is_allowed(host):
+    if not host_header_is_allowed(host, bound_ip=_bound_literal_ip(websocket)):
         return "invalid Host header for host GUI"
     origin = websocket.headers.get("origin")
     if not _origin_allowed(origin, websocket):
@@ -187,7 +235,7 @@ class HostOriginBindingMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if _is_bound(path):
             host = request.headers.get("host") or ""
-            if not host_header_is_allowed(host):
+            if not host_header_is_allowed(host, bound_ip=_bound_literal_ip(request)):
                 return JSONResponse(
                     {"detail": "invalid Host header for host GUI"},
                     status_code=400,

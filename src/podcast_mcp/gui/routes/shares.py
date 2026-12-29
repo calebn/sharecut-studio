@@ -6,7 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from podcast_mcp.gui.response_schemas import (
@@ -19,6 +19,7 @@ from podcast_mcp.gui.response_schemas import (
     HostShareResponse,
     HostSharesListResponse,
     NetworkViewerLaunchResponse,
+    RecordInviteDeliveryResponse,
     ShareDeliveryResponse,
     ShareQrResponse,
 )
@@ -33,6 +34,7 @@ from podcast_mcp.gui.schemas import (
     ListenUndoRequest,
     ListenUpdateRequest,
     NetworkViewerLaunchRequest,
+    RecordInviteDeliverRequest,
     RecordInviteReplaceRequest,
     RecordRoomCreateRequest,
     RecordRoomRestoreRequest,
@@ -53,6 +55,7 @@ from podcast_mcp.services.collaboration import (
     ListenConflictsError,
     MixUnavailableError,
     NotListenLinkError,
+    RecordInviteDeliveryRequest,
     RecordRoomConflictError,
     RecordStaleLinksError,
     RestoreWindowClosedError,
@@ -60,6 +63,7 @@ from podcast_mcp.services.collaboration import (
     ShareExpiredError,
     SharePauseNotLiveError,
     ShareService,
+    deliver_record_invite,
     deliver_review_share,
     grant_delegated_sharing_approval,
     launch_viewer_for_sharing,
@@ -86,6 +90,17 @@ RESTORABLE_REVOKE_SEC = 10.0
 
 def _origin(request: Request) -> str:
     return share_public_origin(str(request.base_url))
+
+
+def _delivery_origin(request: Request) -> str:
+    """Resolve the origin for share delivery / QR: prefer a ready relay, else HTTPS request origin."""
+    base = str(request.base_url).rstrip("/")
+    if getattr(request.app.state, "listen_tls", False) and base.lower().startswith("https://"):
+        from podcast_mcp.config.runtime import ready_relay_config
+
+        if ready_relay_config() is None:
+            return base
+    return _origin(request)
 
 
 def _restore_ms(restorable_until: str | None) -> int | None:
@@ -581,7 +596,7 @@ def deliver_host_share(
 ) -> dict[str, Any] | JSONResponse:
     project_path = resolve_project(body.path, request)
     ws = ProjectWorkspace.open(project_path)
-    origin = body.public_base_url or _origin(request)
+    origin = body.public_base_url or _delivery_origin(request)
     try:
         out = deliver_review_share(
             ws,
@@ -613,6 +628,50 @@ def deliver_host_share(
     return dict(out)
 
 
+@router.post(
+    "/api/shares/deliver-record",
+    response_model=RecordInviteDeliveryResponse,
+    response_model_exclude_none=True,
+)
+def deliver_host_record_invite(
+    body: RecordInviteDeliverRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any] | JSONResponse:
+    response.headers["Cache-Control"] = "no-store"
+    project_path = resolve_project(body.path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = body.public_base_url or _delivery_origin(request)
+    try:
+        out = deliver_record_invite(
+            ws,
+            RecordInviteDeliveryRequest(
+                role=body.role,
+                public_base_url=None if body.lan_host else origin,
+                lan_host=body.lan_host,
+                lan_port=body.lan_port,
+                tls=body.tls,
+                reuse_existing=body.reuse_existing,
+                create_if_missing=body.create_if_missing,
+                with_video=body.with_video,
+                expires_at=body.expires_at,
+                surface="gui",
+                verify_cafile=None if body.lan_host else _local_tls_cafile(request),
+            ),
+        )
+    except HeldForHost as held:
+        return JSONResponse(
+            status_code=202, content=held.envelope, headers={"Cache-Control": "no-store"}
+        )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except RecordStateError as exc:
+        raise coded_exception_error(409, exc, code="record_room_unavailable") from exc
+    except (CodedValueError, CodedError) as exc:
+        raise coded_exception_error(400, exc, code=exc.code or "record_invite_invalid") from exc
+    return dict(out)
+
+
 @router.get(
     "/api/shares/{share_token}/qr",
     response_model=ShareQrResponse,
@@ -622,11 +681,13 @@ def get_host_share_qr(
     share_token: str,
     path: str,
     request: Request,
+    response: Response,
     probe: bool = True,
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
-    origin = _origin(request)
+    origin = _delivery_origin(request)
     try:
         out = share_qr_for_host(
             ws,

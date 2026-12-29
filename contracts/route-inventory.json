@@ -357,6 +357,13 @@
     },
     {
       "gate": "other",
+      "handler": "podcast_mcp.gui.routes.handoff:record_invite_keys",
+      "method": "POST",
+      "path": "/api/handoff/record-invite-keys",
+      "reason": "own handoff-token check (_unauthorized)"
+    },
+    {
+      "gate": "other",
       "handler": "podcast_mcp.gui.routes.handoff:run",
       "method": "POST",
       "path": "/api/handoff/run",
@@ -1485,6 +1492,12 @@
       "handler": "podcast_mcp.gui.routes.shares:deliver_host_share",
       "method": "POST",
       "path": "/api/shares/deliver"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:deliver_host_record_invite",
+      "method": "POST",
+      "path": "/api/shares/deliver-record"
     },
     {
       "gate": "host",

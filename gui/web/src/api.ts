@@ -428,7 +428,7 @@ export {
   type SessionTakeRefusal,
   type SessionTakes,
 } from "./api/sessionTakes";
-export { getHostShareQr } from "./api/shareDelivery";
+export { deliverHostRecordInvite, getHostShareQr } from "./api/shareDelivery";
 export type {
   CreateHostShareBody,
   HostLandConflict,

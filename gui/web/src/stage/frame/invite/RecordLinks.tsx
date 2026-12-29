@@ -24,6 +24,7 @@ import {
   roomIsLocalOnly,
   rowIsLocalOnly,
 } from "./inviteLogic";
+import { ShareQrDialog } from "./ShareQrDialog";
 
 type EndProps = {
   options: ShareOptions;
@@ -231,7 +232,8 @@ function RoomLink({
   fallbackKey: string;
   noteId?: string;
 }) {
-  const { busy, copiedKey, onCopy, onReplaceInvite } = options;
+  const { busy, copiedKey, onCopy, onLoadQr, onReplaceInvite } = options;
+  const [qrOpen, setQrOpen] = useState(false);
   const labelId = useId();
   const copy = ROOM_LINK_COPY[linkRole];
   const key = shareCopyKey("link", link?.token ?? fallbackKey);
@@ -242,6 +244,13 @@ function RoomLink({
       ? "This invite is closed. Replace it to share a new link."
       : !link?.url
         ? "This link has no address to copy yet."
+        : undefined);
+  const qrReason =
+    busyReason ??
+    (link?.invite_closed
+      ? "This invite is closed. Replace it to scan a new link."
+      : !link?.url
+        ? "This link has no address to scan yet."
         : undefined);
   return (
     <div className="inv-room-link">
@@ -272,6 +281,15 @@ function RoomLink({
         >
           {copiedKey === key ? copy.copied : copy.copy}
         </Button>
+        {onLoadQr && link && !link.invite_closed ? (
+          <Button
+            disabledReason={qrReason}
+            aria-label={`Show QR code for ${copy.title}`}
+            onClick={() => setQrOpen(true)}
+          >
+            Show QR code
+          </Button>
+        ) : null}
         {link?.invite_closed ? (
           <Button
             disabledReason={busyReason}
@@ -281,6 +299,17 @@ function RoomLink({
           </Button>
         ) : null}
       </div>
+      {onLoadQr && link && !link.invite_closed ? (
+        <ShareQrDialog
+          open={qrOpen}
+          onClose={() => setQrOpen(false)}
+          token={link.token}
+          roleLabel={linkRole === "producer" ? "Producer" : "Guest"}
+          fallbackUrl={null}
+          onLoadQr={onLoadQr}
+          onCopy={(url) => onCopy("link", link.token, copy.copyLabel, url)}
+        />
+      ) : null}
     </div>
   );
 }

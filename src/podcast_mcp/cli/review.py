@@ -703,6 +703,7 @@ def review_deliver_cmd(
 
 def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     """Mount share mint/ACL commands (collaboration / ``share.cli`` only)."""
+    from podcast_mcp.cli.review_deliver_record import review_deliver_record_cmd
     from podcast_mcp.cli.review_pause import review_pause_share_cmd
 
     app = review_typer if review_typer is not None else review_app
@@ -710,6 +711,7 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     commands = (
         ("share", review_share_cmd),
         ("deliver", review_deliver_cmd),
+        ("deliver-record", review_deliver_record_cmd),
         ("list-shares", review_list_shares_cmd),
         ("update-listen-link", review_update_listen_link_cmd),
         ("pause-share", review_pause_share_cmd),

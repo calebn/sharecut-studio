@@ -17,19 +17,25 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import ipaddress
 import json
 import queue
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, cast
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from podcast_mcp import __version__, settings
 from podcast_mcp.cli.handoff import execute_command, plan_handoff
-from podcast_mcp.gui.response_schemas_media import HandoffCancelResponse, HandoffPingResponse
+from podcast_mcp.gui.response_schemas_media import (
+    HandoffCancelResponse,
+    HandoffPingResponse,
+    HandoffRecordInviteKeysResponse,
+)
 from podcast_mcp.gui.routes.deps import peer_host
 from podcast_mcp.models.actor import CLI_CLIENT_ID, cli_actor_from_wire
 from podcast_mcp.services.app import (
@@ -56,6 +62,10 @@ from podcast_mcp.services.app import keeping_announced as _keeping_announced
 from podcast_mcp.services.app import listening as _listening
 from podcast_mcp.services.app import set_served_project as _set_served_project
 from podcast_mcp.services.app import stopped as _stopped
+from podcast_mcp.services.collaboration import (
+    get_host_invite_key_broker,
+    workspace_broker_key,
+)
 from podcast_mcp.services.document import queue_room_tone_pools
 from podcast_mcp.services.session_sync import is_loopback_host
 from podcast_mcp.util.coded_error import CodedValueError
@@ -132,12 +142,24 @@ def _refuse(status: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse({"code": code, "detail": detail}, status_code=status)
 
 
+def _is_local_handoff_peer(request: Request, peer: str | None) -> bool:
+    if peer is None or is_loopback_host(peer):
+        return True
+    listen_host = _state(request.app).listen_host
+    if not listen_host or peer != listen_host:
+        return False
+    try:
+        return not ipaddress.ip_address(listen_host).is_unspecified
+    except ValueError:
+        return False
+
+
 def _unauthorized(request: Request) -> JSONResponse | None:
     state = _state(request.app)
     if is_relayed_request(request.headers):
         return _refuse(403, "relayed", "Handed-off commands are not accepted through a relay.")
     peer = peer_host(request)
-    if peer is not None and not is_loopback_host(peer):
+    if not _is_local_handoff_peer(request, peer):
         return _refuse(
             403, "not_local", "Handed-off commands are accepted from this computer only."
         )
@@ -276,11 +298,58 @@ def cancel(request: Request, run: str) -> dict[str, bool] | JSONResponse:
     return {"ok": True}
 
 
+class RecordInviteKeysBody(BaseModel):
+    path: str
+    session_id: str
+    timeout_sec: float = Field(default=5.0, ge=0.1, le=15.0)
+
+
+@router.post(
+    "/api/handoff/record-invite-keys",
+    response_model=HandoffRecordInviteKeysResponse,
+    response_model_exclude_none=True,
+)
+async def record_invite_keys(
+    request: Request,
+    body: RecordInviteKeysBody,
+    response: Response,
+) -> dict[str, Any] | JSONResponse:
+    """Obtain ephemeral live E2EE invite keys from this Studio's active hosting browser."""
+    response.headers["Cache-Control"] = "no-store"
+    denied = _unauthorized(request)
+    if denied is not None:
+        denied.headers["Cache-Control"] = "no-store"
+        return denied
+    matched = match_served_project(request.app.state.served_project, body.path)
+    if matched is None:
+        out = _refuse(409, "not_served", "This Studio is not serving that project.")
+        out.headers["Cache-Control"] = "no-store"
+        return out
+    alias = _alias_refusal(matched)
+    if alias is not None:
+        alias.headers["Cache-Control"] = "no-store"
+        return alias
+    material = await run_in_threadpool(
+        get_host_invite_key_broker().request_keys,
+        workspace_broker_key(matched.served),
+        body.session_id,
+        timeout_sec=body.timeout_sec,
+    )
+    if material is None:
+        return {"ok": False, "code": "host_browser_keys_unavailable"}
+    return {
+        "ok": True,
+        "host_fingerprint": material.host_fingerprint,
+        "link_secret": material.link_secret,
+    }
+
+
 __all__ = [
     "ANNOUNCE_CHECK_SEC",
     "BUSY_NOTICE_AFTER_SEC",
     "BUSY_NOTICE_EVERY_SEC",
     "HEARTBEAT_SEC",
+    "RecordInviteKeysBody",
     "RunBody",
     "StudioAnnouncementParticipant",
     "StudioHostState",
@@ -291,6 +360,7 @@ __all__ = [
     "keeping_announced",
     "listening",
     "ping",
+    "record_invite_keys",
     "router",
     "run",
     "set_served_project",
