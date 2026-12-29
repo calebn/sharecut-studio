@@ -519,6 +519,75 @@ class _FrameLayout:
     sources: tuple[RenderedSource, ...]
 
 
+def _translated_sources(
+    placed: tuple[RenderedSource, ...], source_rate: int, rate: int, offset: int = 0
+) -> tuple[RenderedSource, ...]:
+    return tuple(
+        RenderedSource(
+            source.source,
+            source.source_first_frame,
+            source.source_last_frame,
+            source.source_sample_rate,
+            (*source.transforms, FrameTransform(source_rate, rate, offset)),
+        )
+        for source in placed
+    )
+
+
+def _require_clock_rate(actual: int, expected: int) -> None:
+    if actual != expected:
+        raise CodedValueError(
+            "Bleed Restore consumer clock differs", code="bleed_restore_clock_invalid"
+        )
+
+
+def _place_source_leaf(
+    node: SourceAudio, clock: RenderClock, leaf_index: int, rate: int
+) -> tuple[RenderedSource, ...]:
+    trim = clock.trims[leaf_index].producer
+    trim_rate = trim.sample_rate
+    seek = MediaSeek(0, clock.seek_us[leaf_index], 0)
+    first = seek.first_sample(node.src_start, trim_rate)
+    last = min(seek.first_sample(node.src_end, trim_rate), first + trim.frames)
+    consumer = clock.trims[leaf_index].consumer.sample_rate
+    steps = (trim_rate, trim_rate, -first), (trim_rate, consumer), (consumer, rate)
+    transforms = tuple(FrameTransform(*step) for step in steps)
+    return (RenderedSource(node, first, last, trim_rate, transforms),)
+
+
+def _place_mix_audio(
+    node: MixAudio,
+    layouts: list[_FrameLayout],
+    delays: dict[tuple[int, int], BoundaryClock],
+    current_index: int,
+    rate: int,
+) -> tuple[RenderedSource, ...]:
+    ats = (node.head, *node.tail)
+    children = layouts[-len(ats) :]
+    del layouts[-len(ats) :]
+    entries: list[RenderedSource] = []
+    for child_index, (at, child) in enumerate(zip(ats, children, strict=True)):
+        if at.start_sec > 0:
+            delay = delays[current_index, child_index]
+            _require_clock_rate(child.clock.sample_rate, delay.producer.sample_rate)
+            offset = delay_frames(at.start_sec, delay.producer.sample_rate)
+            delayed = _translated_sources(
+                child.sources,
+                child.clock.sample_rate,
+                delay.producer.sample_rate,
+                offset,
+            )
+            delayed = _translated_sources(
+                delayed, delay.producer.sample_rate, delay.consumer.sample_rate
+            )
+            _require_clock_rate(delay.consumer.sample_rate, rate)
+            entries.extend(_translated_sources(delayed, delay.consumer.sample_rate, rate))
+        else:
+            _require_clock_rate(child.clock.sample_rate, rate)
+            entries.extend(_translated_sources(child.sources, child.clock.sample_rate, rate))
+    return tuple(entries)
+
+
 def rendered_sources(audio: Audio, clock: RenderClock) -> tuple[RenderedSource, ...]:
     """Carry source coordinates through observed prepared counts and ordered placements."""
     expected = tuple(node for node in postorder(audio) if not isinstance(node, MaskAudio))
@@ -535,26 +604,6 @@ def rendered_sources(audio: Audio, clock: RenderClock) -> tuple[RenderedSource, 
     node_index = 0
     delays = {(node, child): boundary for node, child, boundary in clock.delays}
 
-    def translated(
-        placed: tuple[RenderedSource, ...], source_rate: int, rate: int, offset: int = 0
-    ) -> tuple[RenderedSource, ...]:
-        return tuple(
-            RenderedSource(
-                source.source,
-                source.source_first_frame,
-                source.source_last_frame,
-                source.source_sample_rate,
-                (*source.transforms, FrameTransform(source_rate, rate, offset)),
-            )
-            for source in placed
-        )
-
-    def require_rate(actual: int, expected: int) -> None:
-        if actual != expected:
-            raise CodedValueError(
-                "Bleed Restore consumer clock differs", code="bleed_restore_clock_invalid"
-            )
-
     for node in postorder(audio):
         if isinstance(node, MaskAudio):
             continue
@@ -563,82 +612,52 @@ def rendered_sources(audio: Audio, clock: RenderClock) -> tuple[RenderedSource, 
         node_index += 1
         rate = boundary.producer.sample_rate
         placed: tuple[RenderedSource, ...]
-        entries: list[RenderedSource] = []
         match node:
             case SourceAudio():
-                trim = clock.trims[leaf_index].producer
-                trim_rate = trim.sample_rate
-                seek = MediaSeek(0, clock.seek_us[leaf_index], 0)
-                first = seek.first_sample(node.src_start, trim_rate)
-                last = min(seek.first_sample(node.src_end, trim_rate), first + trim.frames)
-                consumer = clock.trims[leaf_index].consumer.sample_rate
+                placed = _place_source_leaf(node, clock, leaf_index, rate)
                 leaf_index += 1
-                steps = (trim_rate, trim_rate, -first), (trim_rate, consumer), (consumer, rate)
-                transforms = tuple(FrameTransform(*step) for step in steps)
-                placed = (RenderedSource(node, first, last, trim_rate, transforms),)
             case SilenceAudio():
                 placed = ()
             case VarispeedAudio():
                 # The chain resamples the body to this rate, then plays it at ``node.rate``.
                 child, (base, target) = layouts.pop(), node.rates()
-                placed = translated(
-                    translated(child.sources, child.clock.sample_rate, rate), base, target
+                placed = _translated_sources(
+                    _translated_sources(child.sources, child.clock.sample_rate, rate), base, target
                 )
             case OffSpeakerAudio():
                 child = layouts.pop()
-                require_rate(child.clock.sample_rate, rate)
-                placed = translated(child.sources, child.clock.sample_rate, rate)
+                _require_clock_rate(child.clock.sample_rate, rate)
+                placed = _translated_sources(child.sources, child.clock.sample_rate, rate)
             case SequenceAudio():
                 count = len(node.tail) + 1
                 children = layouts[-count:]
                 del layouts[-count:]
                 offset = 0
-                entries = []
+                entries: list[RenderedSource] = []
                 for child in children:
-                    require_rate(child.clock.sample_rate, rate)
-                    entries.extend(translated(child.sources, child.clock.sample_rate, rate, offset))
+                    _require_clock_rate(child.clock.sample_rate, rate)
+                    entries.extend(
+                        _translated_sources(child.sources, child.clock.sample_rate, rate, offset)
+                    )
                     offset += child.clock.frames
                 placed = tuple(entries)
             case CrossfadeAudio():
                 right, left = layouts.pop(), layouts.pop()
-                require_rate(left.clock.sample_rate, rate)
-                require_rate(right.clock.sample_rate, rate)
+                _require_clock_rate(left.clock.sample_rate, rate)
+                _require_clock_rate(right.clock.sample_rate, rate)
                 overlap = MediaSeek.at(0, lead_sec=0.0).first_sample(node.overlap_sec, rate)
                 placed = (
-                    *translated(left.sources, left.clock.sample_rate, rate),
-                    *translated(
+                    *_translated_sources(left.sources, left.clock.sample_rate, rate),
+                    *_translated_sources(
                         right.sources, right.clock.sample_rate, rate, left.clock.frames - overlap
                     ),
                 )
             case MixAudio():
-                ats = (node.head, *node.tail)
-                children = layouts[-len(ats) :]
-                del layouts[-len(ats) :]
-                entries = []
-                for child_index, (at, child) in enumerate(zip(ats, children, strict=True)):
-                    if at.start_sec > 0:
-                        delay = delays[current_index, child_index]
-                        require_rate(child.clock.sample_rate, delay.producer.sample_rate)
-                        offset = delay_frames(at.start_sec, delay.producer.sample_rate)
-                        delayed = translated(
-                            child.sources,
-                            child.clock.sample_rate,
-                            delay.producer.sample_rate,
-                            offset,
-                        )
-                        delayed = translated(
-                            delayed, delay.producer.sample_rate, delay.consumer.sample_rate
-                        )
-                        require_rate(delay.consumer.sample_rate, rate)
-                        entries.extend(translated(delayed, delay.consumer.sample_rate, rate))
-                    else:
-                        require_rate(child.clock.sample_rate, rate)
-                        entries.extend(translated(child.sources, child.clock.sample_rate, rate))
-                placed = tuple(entries)
+                placed = _place_mix_audio(node, layouts, delays, current_index, rate)
         layouts.append(
             _FrameLayout(
                 boundary.consumer,
-                translated(placed, rate, boundary.consumer.sample_rate),
+                _translated_sources(placed, rate, boundary.consumer.sample_rate),
             )
         )
     return layouts[0].sources
