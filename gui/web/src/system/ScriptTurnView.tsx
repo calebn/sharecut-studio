@@ -14,6 +14,7 @@ import {
   TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
 } from "../transcript/transcriptModeCopy";
 import { tip } from "../ui/tip";
+import { spaceBetween } from "../utils/wordSpacing";
 import { SpeakerLabel } from "./ScriptSpeakerLabel";
 import { Seam, type SeamRoll } from "./Seam";
 import { Suggestion } from "./Suggestion";
@@ -33,6 +34,7 @@ import {
   type ScriptTurn,
   type ScriptWord,
   settlingBars,
+  spaceBetweenPieces,
   turnAttributes,
   type WordFound,
   within,
@@ -142,6 +144,10 @@ export const TurnView = memo(function TurnView({
               <Fragment key={w.index - turnBase}>
                 {at > 0 ? (
                   <Gap
+                    space={spaceBetween(
+                      piece.words[at - 1]?.text ?? "",
+                      w.text,
+                    )}
                     selected={gapSelected(
                       piece.words[at - 1]?.index ?? w.index,
                       w.index,
@@ -228,7 +234,10 @@ export const TurnView = memo(function TurnView({
           return (
             <Fragment key={start - turnBase}>
               {previous ? (
-                <Gap selected={gapSelected(pieceEnd(previous), start)} />
+                <Gap
+                  space={spaceBetweenPieces(previous, piece)}
+                  selected={gapSelected(pieceEnd(previous), start)}
+                />
               ) : null}
               {piece.kind === "muted" || carets.length === 0 ? null : (
                 <Carets carets={carets} from={start} to={pieceEnd(piece)} />
@@ -386,10 +395,18 @@ const RunView = memo(function RunView({
   );
 });
 
-const Gap = memo(function Gap({ selected }: { selected: boolean }) {
+/** Between two words: a space, or only a place where the line can wrap (Chinese, Thai). */
+const Gap = memo(function Gap({
+  space,
+  selected,
+}: {
+  space: "" | " ";
+  selected: boolean;
+}) {
+  if (space === "") return <wbr />;
   return (
     <span className="sys-script-gap" data-selected={selected ? "" : undefined}>
-      {" "}
+      {space}
     </span>
   );
 });

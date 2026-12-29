@@ -37,6 +37,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import collapse_whitespace
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.word_spacing import spaced
 
 log = logging.getLogger(__name__)
 
@@ -247,8 +248,8 @@ def _cross_track_captions(
                 audible.append(w.text)
         captions[tid] = {
             "speaker": _track_speaker(ctx.project, tid),
-            "audible_text": " ".join(audible),
-            "suppressed_text": " ".join(suppressed),
+            "audible_text": spaced(audible),
+            "suppressed_text": spaced(suppressed),
             "suppressed_words": suppressed_words,
         }
     return captions

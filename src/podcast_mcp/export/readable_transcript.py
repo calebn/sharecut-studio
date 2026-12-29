@@ -3,8 +3,15 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import chain
 
-_END = re.compile(r"[.!?…][\"'\u201d\u2019\)\]\}]*$")
+from podcast_mcp.util.sentences import CLOSERS, SENTENCE_MARKS
+from podcast_mcp.util.word_spacing import is_unspaced, spaced, word_count
+
+# Chinese and Japanese have no space after a sentence.
+_AFTER_SENTENCE = re.compile(
+    "(?<=[\u3002\uff01\uff1f])(?=[^\u3002\uff01\uff1f\u300d\u300f\uff09\u201d\u2019])"
+)
 
 
 @dataclass(frozen=True)
@@ -46,24 +53,30 @@ def readable_turns(entries: Iterable[ReadableEntry]) -> tuple[ReadableTurn, ...]
 def _paragraphs(fragments: tuple[str, ...]) -> tuple[str, ...]:
     paragraphs: list[str] = []
     current: list[str] = []
+    length = 0
+
+    def end_paragraph() -> None:
+        nonlocal length
+        paragraphs.append(spaced(current))
+        current.clear()
+        length = 0
 
     def append_text(text: str) -> None:
-        for word in text.split():
+        nonlocal length
+        for word in chain.from_iterable(map(_AFTER_SENTENCE.split, text.split())):
             current.append(word)
-            if len(current) >= 80 and _END.search(word):
-                paragraphs.append(" ".join(current))
-                current.clear()
+            length += max(1, word_count(word)) if is_unspaced(word) else 1
+            if length >= 80 and word.rstrip(CLOSERS).endswith(SENTENCE_MARKS):
+                end_paragraph()
 
     for fragment in fragments:
         parts = re.split(r"\n[ \t]*\n+", fragment)
         for index, part in enumerate(parts):
             append_text(part)
             if index < len(parts) - 1 and current:
-                paragraphs.append(" ".join(current))
-                current.clear()
-        if len(fragments) > 1 and len(current) >= 160:
-            paragraphs.append(" ".join(current))
-            current.clear()
+                end_paragraph()
+        if len(fragments) > 1 and length >= 160:
+            end_paragraph()
     if current:
-        paragraphs.append(" ".join(current))
+        end_paragraph()
     return tuple(paragraphs)

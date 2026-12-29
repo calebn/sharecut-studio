@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
+from zlib import crc32
 
 from podcast_mcp.edits.timeline_span import (
     map_source_span_fields,
@@ -47,6 +48,7 @@ from podcast_mcp.services.document import (
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import wordless_tracks
+from podcast_mcp.util.word_spacing import is_unspaced
 
 
 def _flagged_word_indices_for_utterance(
@@ -227,6 +229,8 @@ def _suppressed_only_rows(
                 },
             )
             row["suppressed_only"] = True
+            if is_unspaced(row["text"]):
+                row["word_split"] = _word_split(words, shown)
             listed[id(row)] = (recording, list(shown))
             ignored = [i for i in shown if bool(getattr(words[i], "ignored", False))]
             if ignored:
@@ -267,6 +271,30 @@ def _mapped_row(
     }
     row.pop("words", None)
     return row
+
+
+def _word_split(words: Sequence[Any], ordinals: Iterable[int]) -> int:
+    """Changes when these words are split otherwise, where the row's text has no spaces to show it.
+
+    A reader that holds the words of a row keeps them for as long as the row stays the same.
+    """
+    return crc32(",".join(str(len(words[i].text)) for i in ordinals).encode())
+
+
+def _attach_word_splits(
+    row: dict[str, Any], words: Sequence[Any], ordinals: Sequence[int], unheard: Collection[int]
+) -> None:
+    """The row's ``word_split``, and those of what a guest's text shows, where it hides words.
+
+    One of all the words would tell a guest how long a hidden word is.
+    """
+    shown = [i for i in ordinals if not (words[i].suppressed or words[i].ignored)]
+    heard = [i for i in shown if i not in unheard]
+    row["word_split"] = _word_split(words, ordinals)
+    if len(shown) < len(ordinals):
+        row["shown_word_split"] = _word_split(words, shown)
+    if len(heard) < len(shown):
+        row["heard_word_split"] = _word_split(words, heard)
 
 
 def _attach_row_word_flags(
@@ -385,12 +413,19 @@ def map_transcript_utterances_to_timeline(
         extra_indices = edge_suppressed.get(position, ())
         if extra_indices:
             row["edge_suppressed_word_indices"] = sorted(extra_indices)
-        if include_words:
+        unspaced = is_unspaced(str(row.get("text") or ""))
+        ordinals: list[int] = []
+        if include_words or unspaced:
             covered = covered_word_ordinals(words, summary.raw_intervals, source_start, source_end)
             ordinals = sorted(covered.union(extra_indices))
+        unheard: list[int] = []
+        if unspaced or (include_words and list_unheard):
+            unheard = recordings.unheard(recording, words, ordinals)
+        if unspaced:
+            _attach_word_splits(row, words, ordinals, unheard)
+        if include_words:
             listed[id(row)] = (recording, ordinals)
-            unheard = list_unheard and recordings.unheard(recording, words, ordinals)
-            if unheard:
+            if unheard and list_unheard:
                 # Host only: the guest filter reads it and no guest row carries it.
                 row["unheard_word_indices"] = unheard
         _attach_row_word_flags(row, words, summary, extra_indices, struck_texts, words_key)

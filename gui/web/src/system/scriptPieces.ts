@@ -1,4 +1,5 @@
 import { TRANSCRIPT_SUSPECT_HALLUCINATION_TIP } from "../transcript/transcriptModeCopy";
+import { joinWords, spaceBetween } from "../utils/wordSpacing";
 import type { PersonData } from "./personData";
 import { formatSeconds } from "./seconds";
 
@@ -176,6 +177,24 @@ export function pieceEnd(piece: ScriptPiece): number {
   }
 }
 
+/** The first (0) or last (-1) word a piece shows. A pill and the Fix text field are not words. */
+function edgeWord(piece: ScriptPiece, side: 0 | -1): string {
+  switch (piece.kind) {
+    case "word":
+      return piece.word.text;
+    case "muted":
+      return piece.words.at(side)?.text ?? "";
+    case "suggestion":
+      return piece.text;
+    default:
+      return "";
+  }
+}
+
+/** The space between two neighbouring pieces, "" where their language has none. */
+export const spaceBetweenPieces = (before: ScriptPiece, after: ScriptPiece) =>
+  spaceBetween(edgeWord(before, -1), edgeWord(after, 0));
+
 export function pieceRange(pieces: readonly ScriptPiece[]): {
   lo: number;
   hi: number;
@@ -222,7 +241,7 @@ export function piecesOf(
     const firstWord = run[0];
     const lastWord = run.at(-1);
     if (!firstWord || !lastWord) break;
-    const text = run.map((w) => w.text).join(" ");
+    const text = joinWords(run.map((w) => w.text));
     const span = { start: firstWord.index, end: lastWord.index };
     if (mark?.kind === "cut") {
       pieces.push({

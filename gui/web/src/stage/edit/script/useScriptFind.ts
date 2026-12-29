@@ -61,6 +61,9 @@ export type ScriptFind = ScriptFindState & {
 /** The current hit, or with none left the place in the text to go on from: `at`, a word. */
 type FindPlace = { model: ScriptModel; hit: FindHit | null; at: number };
 
+/** The server may join the words of a match with spaces or as they are read. */
+const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
+
 /** Where the word at *from.at*, or else the next one left, is in *model* after an edit. */
 function placeAfterEdit(from: FindPlace, model: ScriptModel): number {
   const before = selectionModelOf(from.model);
@@ -275,7 +278,7 @@ export function useScriptFind(
         match.start_word_index === where.first.wordIndex &&
         match.end_word_index === where.last.wordIndex &&
         match.start === model.starts[where.from] &&
-        match.before === shown,
+        withoutSpaces(match.before) === withoutSpaces(shown),
     );
     if (only < 0) {
       replaceBusy.current = false;

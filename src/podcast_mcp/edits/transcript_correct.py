@@ -16,6 +16,7 @@ from podcast_mcp.models.words_revision import set_word, set_words
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.text import collapse_whitespace, has_meaningful_text
+from podcast_mcp.util.word_spacing import spaced
 
 T = TypeVar("T")
 
@@ -481,9 +482,9 @@ def list_low_confidence(project: EpisodeProject, threshold: float) -> list[dict[
             if not is_unsure_word(w, threshold):
                 continue
             conf = float(w.confidence or 0.0)
-            ctx_before = " ".join(x.text for x in tr.words[max(0, i - 3) : i] if x.text)
-            ctx_after = " ".join(
-                x.text for x in tr.words[i + 1 : min(len(tr.words), i + 4)] if x.text
+            ctx_before = spaced([x.text for x in tr.words[max(0, i - 3) : i] if x.text])
+            ctx_after = spaced(
+                [x.text for x in tr.words[i + 1 : min(len(tr.words), i + 4)] if x.text]
             )
             out.append(
                 {

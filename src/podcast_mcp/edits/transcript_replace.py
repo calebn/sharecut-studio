@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -19,6 +21,7 @@ from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import straight_apostrophes
+from podcast_mcp.util.word_spacing import is_unspaced, letters_only, spaced
 
 
 def _is_edge(char: str) -> bool:
@@ -84,8 +87,8 @@ class TranscriptReplacement:
             "source_id": self.transcript.source_id,
             "start_word_index": self.start,
             "end_word_index": self.start + len(self.words) - 1,
-            "before": " ".join(word.text for word in self.words),
-            "after": " ".join(self.tokens),
+            "before": spaced([word.text for word in self.words]),
+            "after": spaced(self.tokens),
             "start": self.words[0].start,
             "end": self.words[-1].end,
             "retimes_words": len(self.words) != len(self.tokens),
@@ -110,19 +113,55 @@ class TranscriptReplacementPlan:
         )
 
 
+def _found_at(
+    words: Sequence[TranscriptWord], at: int, asked: Sequence[str], match_case: bool
+) -> int:
+    """How many words from *at* on say *asked*, a word for each; 0 when they don't."""
+    said = words[at : at + len(asked)]
+    if len(said) < len(asked) or any(word.suppressed or word.ignored for word in said):
+        return 0
+    keys = (_match_key(_token_parts(word.text)[1], match_case) for word in said)
+    return len(asked) if all(map(str.__eq__, keys, asked)) else 0
+
+
+def _found_unspaced_at(
+    words: Sequence[TranscriptWord], at: int, letters: str, match_case: bool
+) -> int:
+    """How many whole words from *at* on read as *letters*, where a language has no spaces."""
+    read = 0
+    for index in range(at, len(words)):
+        word = words[index]
+        key = letters_only(_match_key(word.text, match_case))
+        if word.suppressed or word.ignored or not letters.startswith(key, read):
+            return 0
+        if not key and not read:
+            return 0  # A mark on its own: nothing starts there.
+        read += len(key)
+        if read == len(letters):
+            return index - at + 1
+    return 0
+
+
 def plan_transcript_replacement(
     project: EpisodeProject, search: str, replacement: str, *, match_case: bool = False
 ) -> TranscriptReplacementPlan:
     query = tuple(_token_parts(token)[1] for token in search.split())
     new_tokens = tuple(replacement.split())
-    if not query or not all(query):
+    asked = tuple(_match_key(token, match_case) for token in query)
+    letters = letters_only("".join(asked))
+    unspaced = is_unspaced(letters)
+    if not letters or not (unspaced or all(query)):
         raise CodedValueError("Enter a word or phrase to find.", code="empty_text")
     if not new_tokens or not all(any(char.isalnum() for char in token) for token in new_tokens):
         raise CodedValueError(
             "Each replacement token must contain a letter or number.",
             code="replacement_token_invalid",
         )
-    normalized = tuple(_match_key(token, match_case) for token in query)
+    find = (
+        partial(_found_unspaced_at, letters=letters)
+        if unspaced
+        else partial(_found_at, asked=asked)
+    )
     matches: list[TranscriptReplacement] = []
     skipped = 0
     keys = [transcript.key for transcript in project.transcripts]
@@ -137,13 +176,13 @@ def plan_transcript_replacement(
             bool(word.suppressed or word.ignored) and not is_off_record(word) for word in words
         )
         index = 0
-        while index + len(query) <= len(words):
-            selected = tuple(words[index : index + len(query)])
-            parts = tuple(_token_parts(word.text) for word in selected)
-            values = tuple(_match_key(part[1], match_case) for part in parts)
-            if any(word.suppressed or word.ignored for word in selected) or values != normalized:
+        while index < len(words):
+            length = find(words, index, match_case=match_case)
+            if not length:
                 index += 1
                 continue
+            selected = tuple(words[index : index + length])
+            parts = tuple(_token_parts(word.text) for word in selected)
             if len(selected) == len(new_tokens):
                 tokens = tuple(
                     ("" if _token_parts(token)[0] else part[0])
@@ -162,7 +201,7 @@ def plan_transcript_replacement(
                 )
             if tokens != tuple(word.text for word in selected):
                 matches.append(TranscriptReplacement(transcript, index, selected, tokens))
-            index += len(query)
+            index += length
     fingerprint = {
         "search": search,
         "replacement": replacement,
@@ -189,14 +228,15 @@ def _replace_matches(project: EpisodeProject, plan: TranscriptReplacementPlan) -
     stored = {transcript.key: transcript for transcript in project.transcripts}
     for key, matches in grouped.items():
         transcript = stored[key]
-        if len(matches[0].words) == len(matches[0].tokens):
-            for match in matches:
+        for match in matches:
+            if len(match.words) == len(match.tokens):
                 for offset, text in enumerate(match.tokens):
                     correct_transcript_word(transcript, match.start + offset, text, source=source)
-        else:
+        rebuilt = [match for match in matches if len(match.words) != len(match.tokens)]
+        if rebuilt:
             words: list[TranscriptWord] = []
             cursor = 0
-            for match in matches:
+            for match in rebuilt:
                 words.extend(transcript.words[cursor : match.start])
                 words.extend(
                     build_phrase_replacement(

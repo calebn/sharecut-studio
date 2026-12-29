@@ -12,6 +12,7 @@ from podcast_mcp.services.collaboration.transcript_words import (
     guest_words_view,
     parse_transcript_words,
 )
+from podcast_mcp.util.word_spacing import is_unspaced
 
 GUEST_UTTERANCE_FIELDS = (
     "track_id",
@@ -20,6 +21,7 @@ GUEST_UTTERANCE_FIELDS = (
     "start",
     "end",
     "text",
+    "word_split",
     "timeline_start",
     "timeline_end",
     "timeline_spans",
@@ -47,7 +49,8 @@ def guest_transcript(
     that is not a dict with an ``utterances`` list gives None. Without ``cut_words`` (an
     Editor's) the rows and words the shared timeline does not play are left out.
     Keeps the utterance fields the guest reads or compares across projections.
-    ``text`` leaves out the host's struck (ignored) words (``text_without_ignored``).
+    ``text`` leaves out the host's struck (ignored) words (``text_without_ignored``), and so
+    does ``word_split``.
     Drops view-only ``suppressed_only`` rows (#758): their text is suppressed words,
     which guests never see. ``NONE`` drops the words. ``READING`` keeps text and times,
     ``SELECTABLE`` the full facts (``guest_words_view``). Words that do not match their rows
@@ -66,11 +69,18 @@ def guest_transcript(
             continue
         row = {key: utterance[key] for key in GUEST_UTTERANCE_FIELDS if key in utterance}
         shown = utterance.get("text_without_ignored")
+        split = utterance.get("shown_word_split")
         if not cut_words:
             shown = utterance.get("heard_text", shown)
+            split = utterance.get("heard_word_split", split)
+        if split is not None:
+            row["word_split"] = split
         if isinstance(shown, str):
             # A guest never sees struck words, so their text stays out of the row (#3798).
             row["text"] = shown
+        if not is_unspaced(str(row.get("text") or "")):
+            # The host's text may need the value for a struck word that this guest never sees.
+            row.pop("word_split", None)
         slim.append(row)
         kept.append(position)
     out: GuestTranscript = {"utterances": slim}

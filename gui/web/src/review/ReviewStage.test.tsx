@@ -530,6 +530,46 @@ describe("ReviewStage", () => {
     expect(decided()).toBe(before);
   });
 
+  it("shows the words around an unsure Chinese word without spaces", () => {
+    const body = reviewContent({
+      id: "u1",
+      kind: "unsure-word",
+      at: 1,
+      savedSeconds: 0,
+    });
+    const view = render(
+      <ReviewStage
+        items={[{ id: "u1", kind: "unsure-word", at: 1, savedSeconds: 0 }]}
+        content={() => ({
+          ...body,
+          card: {
+            ...body.card,
+            unsure: {
+              word: "播客",
+              guess: "播客",
+              context: {
+                before: ["用", "iPhone", "录"],
+                focus: "播客",
+                after: ["很", "好"],
+              },
+            },
+          },
+        })}
+        duration={3000}
+        filter="all"
+        looksRight={new Set<string>()}
+        onSelect={vi.fn()}
+        onFilter={vi.fn()}
+        onLooksRight={vi.fn()}
+        onDecide={vi.fn()}
+        selectedId="u1"
+      />,
+    );
+    expect(
+      view.container.querySelector(".sys-decision-excerpt")?.textContent,
+    ).toBe("用 iPhone 录播客很好");
+  });
+
   it("renders the exact unsure occurrence inline and refreshes it when the standalone target advances", () => {
     const items: ReviewItem[] = [
       { id: "u1", kind: "unsure-word", at: 1, savedSeconds: 0 },

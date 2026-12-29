@@ -16,6 +16,7 @@ from podcast_mcp.edits.session_suggestions import (
 from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, StagedTake, TranscriptWord
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.word_spacing import spaced
 
 SNIPPET_MAX_WORDS = 14
 SNIPPET_MAX_CHARS = 120
@@ -38,7 +39,7 @@ def _take_words(project: EpisodeProject, takes: list[StagedTake]) -> list[Transc
 
 
 def _snippet(words: list[TranscriptWord]) -> str:
-    text = " ".join(word.text.strip() for word in words[:SNIPPET_MAX_WORDS]).strip()
+    text = spaced([word.text.strip() for word in words[:SNIPPET_MAX_WORDS]]).strip()
     clipped = len(words) > SNIPPET_MAX_WORDS
     if len(text) > SNIPPET_MAX_CHARS:
         text, clipped = text[:SNIPPET_MAX_CHARS].rstrip(), True

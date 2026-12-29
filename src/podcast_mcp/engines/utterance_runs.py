@@ -26,6 +26,7 @@ from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
+from podcast_mcp.util.word_spacing import spaced
 
 UTTERANCE_GAP_SEC = 0.8
 """A new combined utterance starts when a word begins more than this long after the previous one ends."""
@@ -68,8 +69,8 @@ def utterance_speaker(project: EpisodeProject, track_id: str) -> str:
 
 
 def utterance_text(words: Sequence[TranscriptWord]) -> str:
-    """Combined-utterance text for ``words``: their texts space-joined and stripped."""
-    return " ".join([w.text for w in words]).strip()
+    """Combined-utterance text for ``words``, as a person reads them."""
+    return spaced([w.text for w in words]).strip()
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,7 @@ def _track_merged_spans(words: Sequence[TranscriptWord]) -> tuple[tuple[float, f
         (
             kept[run.start].start,
             kept[run.stop - 1].end,
-            " ".join([kept[i].text for i in run]).strip(),
+            utterance_text([kept[i] for i in run]),
         )
         for run in utterance_runs(kept)
     )
@@ -475,12 +476,14 @@ def row_word_ordinals(
     if not boundary:
         return ordered
     including_boundary = set(ordered)
+    written = "".join(text.split())
     for index in boundary:
         if index in including_boundary:
             continue
         including_boundary.add(index)
         candidate = sorted(including_boundary)
-        if utterance_text([words[i] for i in candidate]) == text:
+        # An older project has a space between letters that read without one.
+        if "".join(utterance_text([words[i] for i in candidate]).split()) == written:
             ordered = candidate
             break
     return ordered

@@ -5,6 +5,7 @@ import type { StageId } from "../../types/stage";
 import type { ModelNeeded } from "../../utils/apiError";
 import { nextChapterTitle } from "../../utils/chapterRules";
 import { type LoudnessId, loudnessOf } from "../../utils/loudness";
+import { SENTENCE_END } from "../../utils/wordSpacing";
 import { type ClipWord, normaliseWords } from "./clipTrim";
 
 export type FormatId = string;
@@ -613,8 +614,6 @@ export function retimeChapter(
 ): Chapter[] {
   return chapters.map((c) => (c.id === id ? { ...c, at } : c)).sort(byTime);
 }
-
-const SENTENCE_END = /[.?!\u2026]["'\u201d\u2019)\]]*$/;
 
 /** The first word and each word after one that ends a sentence; `words` need not be sorted. */
 export function sentenceStarts(

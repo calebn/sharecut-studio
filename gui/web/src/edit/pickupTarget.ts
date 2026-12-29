@@ -5,6 +5,7 @@ import type {
 } from "../state/stageSlice";
 import type { ProjectView, Selection } from "../types/project";
 import { transcriptSpanText } from "../utils/transcript";
+import { closeSpaces } from "../utils/wordSpacing";
 import type { EditSpan } from "./editSelection";
 
 /** The longest line shown under the Session target chip; a longer selection is cut and ends with the ellipsis. */
@@ -142,14 +143,15 @@ export function scriptOf(
   project: ProjectView | null,
 ): string | undefined {
   if (selection?.kind !== "transcriptRange") return undefined;
-  const text = transcriptSpanText(
+  const spaced = transcriptSpanText(
     project,
     selection.trackId,
     selection.startWordIndex,
     selection.endWordIndex,
     selection.sourceId,
   )?.trim();
-  if (!text) return undefined;
+  if (!spaced) return undefined;
+  const text = closeSpaces(spaced);
   const line =
     text.length > SCRIPT_MAX_CHARS
       ? text.slice(0, SCRIPT_MAX_CHARS).trimEnd()

@@ -18,10 +18,10 @@ from podcast_mcp.engines.utterance_runs import (
     placement_ids,
     utterance_runs,
 )
-from podcast_mcp.engines.video_caption_text import spaced
 from podcast_mcp.export.caption_neighbours import split_at_pauses
 from podcast_mcp.export.heard_runs import HeardWord, heard_word_runs
 from podcast_mcp.models import EpisodeProject, Transcript
+from podcast_mcp.util.word_spacing import spaced
 
 
 class Recorded(NamedTuple):

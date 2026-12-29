@@ -317,6 +317,7 @@ function overlayTranscriptWords(
     if (
       !prior?.words ||
       prior.text !== utterance.text ||
+      prior.word_split !== utterance.word_split ||
       !sameClipMapping(prior, utterance) ||
       !samePlacementTranslation(prior, utterance) ||
       !sameIgnoredWords(prior, utterance) ||

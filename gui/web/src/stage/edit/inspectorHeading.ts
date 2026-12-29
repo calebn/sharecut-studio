@@ -10,6 +10,7 @@ import {
 } from "../../utils/clipLabels";
 import { sortedVolumePoints } from "../../utils/envelopes";
 import { transcriptSpanText } from "../../utils/transcript";
+import { joinWords } from "../../utils/wordSpacing";
 import { inspectorRename } from "./inspectorRename";
 import { kindOf } from "./trackKind";
 import { episodePeople, personId } from "./trackPeople";
@@ -111,7 +112,7 @@ function wordsName(
   if (!text) return wordNoun(selection);
   if (startWordIndex === endWordIndex) return text;
   const words = text.split(" ");
-  const shown = words.slice(0, HEADING_WORDS).join(" ");
+  const shown = joinWords(words.slice(0, HEADING_WORDS));
   return `${endWordIndex - startWordIndex + 1} words: ${shown}${words.length > HEADING_WORDS ? "…" : ""}`;
 }
 

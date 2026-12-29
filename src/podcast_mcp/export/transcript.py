@@ -22,8 +22,6 @@ from podcast_mcp.engines.utterance_runs import (
 from podcast_mcp.engines.video_caption_text import (
     columns,
     from_vtt_cues,
-    spaced,
-    spaces_before,
     vtt_cue_text,
 )
 from podcast_mcp.export.caption_neighbours import (
@@ -45,7 +43,9 @@ from podcast_mcp.export.readable_placements import ReadablePlacements, inserted_
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.sentences import CLAUSE_MARKS, CLOSERS, SENTENCE_MARKS
 from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.word_spacing import spaced, spaces_before
 
 # Common caption guidance: at most ~2 lines of ~42 characters, at most ~7s on screen.
 DEFAULT_CAPTION_MAX_DURATION_SEC = 7.0
@@ -56,9 +56,6 @@ DEFAULT_CAPTION_MAX_LINES = 2
 DEFAULT_CAPTION_MIN_DURATION_SEC = 1.0
 # Largest gap to a same-track neighbour a sub-minimum cue may still merge across.
 DEFAULT_CAPTION_MERGE_MAX_GAP_SEC = 1.5
-
-_SENTENCE_END_PUNCT = (".", "!", "?", "…")
-_PHRASE_END_PUNCT = (",", ";", ":")
 
 
 @dataclass(frozen=True)
@@ -258,7 +255,7 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
                 groups.setdefault(part, []).append(play)
             entries.extend(
                 ReadableEntry(
-                    run.speaker, plays[0].start, " ".join(run.words[p.index].text for p in plays)
+                    run.speaker, plays[0].start, spaced([run.words[p.index].text for p in plays])
                 )
                 for plays in groups.values()
             )
@@ -411,7 +408,7 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
     out = [
         TimelineUtterance(
             speaker=speaker,
-            text=" ".join(w.text for w in words),
+            text=spaced([w.text for w in words]),
             start=words[0].start,
             end=words[-1].end,
         )
@@ -541,10 +538,10 @@ def _split_run_into_cues(
                 break
             last_good = j
             if j < total and j - i >= 2:
-                last_text = candidate[-1].text
-                if last_text.endswith(_SENTENCE_END_PUNCT):
+                last_text = candidate[-1].text.rstrip(CLOSERS)
+                if last_text.endswith(SENTENCE_MARKS):
                     sentence_break = j
-                elif last_text.endswith(_PHRASE_END_PUNCT):
+                elif last_text.endswith(CLAUSE_MARKS):
                     phrase_break = j
             j += 1
         end = (sentence_break or phrase_break or last_good) if truncated else last_good

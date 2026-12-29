@@ -303,6 +303,72 @@ describe("findMatches", () => {
   });
 });
 
+describe("findMatches for a language without spaces", () => {
+  const turn = (texts: string[]): ScriptTurn => ({
+    ...first(SCRIPT_TURNS),
+    words: texts.map((text, index) => ({ index, text })),
+  });
+  const found = (texts: string[], query: string) =>
+    findMatches([turn(texts)], query, false).map((hit) => hit.indices);
+
+  it("finds a run of whole words, whatever the spaces in the query", () => {
+    const texts = ["播", "客", "剪辑", "播客", "播客剪辑"];
+    expect(found(texts, "播客")).toEqual([[0, 1], [3]]);
+    expect(found(texts, "播 客")).toEqual([[0, 1], [3]]);
+    expect(found(texts, "播客剪辑")).toEqual([[0, 1, 2], [4]]);
+    expect(found(["สวัสดี", "ครับ"], "สวัสดีครับ")).toEqual([[0, 1]]);
+  });
+
+  it("finds words of two languages side by side", () => {
+    expect(found(["用", "iPhone", "拍"], "用 iphone 拍")).toEqual([[0, 1, 2]]);
+  });
+
+  it("does not match part of a word", () => {
+    expect(found(["播客", "剪辑"], "客剪辑")).toEqual([]);
+    expect(found(["播客", "剪辑"], "播客剪")).toEqual([]);
+    expect(found(["播客"], "播")).toEqual([]);
+  });
+
+  it("ignores the marks at the edges of each word, and a mark on its own", () => {
+    expect(found(["《播", "客》。"], "播客！")).toEqual([[0, 1]]);
+    expect(found(["你", "好，", "世", "界"], "你好，世界")).toEqual([
+      [0, 1, 2, 3],
+    ]);
+    expect(found(["你", "好"], "，")).toEqual([]);
+    expect(found(["，", "播", "，", "客"], "播客")).toEqual([[1, 2, 3]]);
+  });
+
+  it("does not overlap hits, and goes on after each one", () => {
+    expect(found(["哈", "哈", "哈", "哈", "哈"], "哈哈")).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+    expect(found(["播", "播", "客"], "播客")).toEqual([[1, 2]]);
+  });
+
+  it("breaks on a muted word and between two transcripts", () => {
+    const muted = turn(["播", "嗯", "客"]);
+    const words = muted.words.map((word) =>
+      word.index === 1 ? { ...word, mark: { kind: "muted" as const } } : word,
+    );
+    expect(findMatches([{ ...muted, words }], "播客", false)).toEqual([]);
+    expect(
+      findMatches(
+        [side("a:s:0", 0, "播"), side("b:s:0", 1, "客")],
+        "播客",
+        false,
+      ),
+    ).toEqual([]);
+  });
+
+  it("stays fast when every word starts a hit that fails", () => {
+    const texts = Array.from({ length: 50_000 }, () => "哈");
+    const before = performance.now();
+    expect(found(texts, `${"哈".repeat(40)}啊`)).toEqual([]);
+    expect(performance.now() - before).toBeLessThan(2000);
+  });
+});
+
 describe("findMatches over turns it has searched before", () => {
   const queries = ["room", "Room", "the", "small room", "so um", "one. Thanks"];
 
@@ -399,6 +465,17 @@ describe("replacementChanges", () => {
       { indices: [0, 1] },
     ]);
     expect(replacementChanges(turns, all, "small")).toEqual(all);
+  });
+
+  it("reads a Chinese replacement without spaces as one word", () => {
+    const turns = [turn(["播", "客，", "播客"])];
+    const all = hits(turns, "播客");
+    expect(all).toEqual([{ indices: [0, 1] }, { indices: [2] }]);
+    expect(replacementChanges(turns, all, "博客")).toEqual(all);
+    expect(replacementChanges(turns, all, "播客")).toEqual([
+      { indices: [0, 1] },
+    ]);
+    expect(replacementChanges(turns, all, "播 客")).toEqual([{ indices: [2] }]);
   });
 
   it("changes nothing when the backend would refuse the replacement", () => {

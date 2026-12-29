@@ -75,6 +75,28 @@ describe("after-cut navigation", () => {
     expect([pick?.ordinal, pick?.total]).toEqual([1, 2]);
   });
 
+  it("finds the words of a Chinese cut again and names them without spaces", () => {
+    const chinese = minimalProject({
+      tracks: [sampleTrack({ id: "host", speaker: "Maya" })],
+      transcript: {
+        utterances: [
+          scriptUtterance("host", "Maya", [
+            scriptWord("就，", 0, 10),
+            scriptWord("是", 1, 11),
+            scriptWord("就是", 2, 12),
+          ]),
+        ],
+      },
+    });
+    const pick = afterCutPick(
+      chinese,
+      cut({ words: "就， 是", cutNames: [name("host", 10, "就，")] }),
+      "next",
+    );
+    expect(pick?.at).toEqual(name("host", 12, "就是"));
+    expect(pick?.words).toBe("就，是");
+  });
+
   it("goes on from the visited hit and wraps at the end", () => {
     const next = afterCutPick(
       project(),

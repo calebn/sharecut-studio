@@ -24,6 +24,16 @@ describe("scriptOf", () => {
     ).toBeUndefined();
   });
 
+  it("reads Chinese words without spaces", () => {
+    const project = editFixtureProject();
+    const word = project.transcript?.utterances[0]?.words?.find(
+      (entry) => entry.word_index === 2,
+    );
+    if (!word) throw new Error("fixture word missing");
+    word.text = "我 们";
+    expect(scriptOf(EDIT_SELECTIONS.liveWords, project)).toBe("…我们…");
+  });
+
   it("cuts a long selection to the cap and keeps the closing ellipsis", () => {
     const project = editFixtureProject();
     const word = project.transcript?.utterances[0]?.words?.find(

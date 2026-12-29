@@ -25,7 +25,6 @@ from podcast_mcp.engines.video_caption_text import (
     escape_srt_text,
     escape_vtt_text,
     marked_line,
-    spaced,
     text_width,
     unbreakable_parts,
     wrapped,
@@ -34,6 +33,7 @@ from podcast_mcp.engines.video_fonts import INTER, VideoFontFace
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, intersect_intervals
+from podcast_mcp.util.word_spacing import spaced
 
 CaptionFormat = Literal["ass", "srt", "vtt"]
 _T = TypeVar("_T")

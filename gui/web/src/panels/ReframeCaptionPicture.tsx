@@ -6,6 +6,7 @@ import {
 } from "../api";
 import { useCaptionCues } from "../hooks/useCaptionCues";
 import { useDawStore } from "../state/dawStore";
+import { joinWords } from "../utils/wordSpacing";
 import { type CaptionsDraft, captionToShow } from "../video/captionPreview";
 import type { AspectRatio } from "../video/compositorLayout";
 import { createDrawnPictures } from "../video/drawnPictures";
@@ -82,7 +83,7 @@ export function ReframeCaptionPicture({
     <img
       className="video-reframe-caption-picture"
       src={url}
-      alt={shown.caption.lines.join(" ")}
+      alt={joinWords(shown.caption.lines)}
     />
   );
 }

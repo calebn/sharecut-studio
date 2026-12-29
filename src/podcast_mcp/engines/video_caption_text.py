@@ -7,11 +7,8 @@ import unicodedata
 from collections.abc import Sequence
 from itertools import accumulate, pairwise
 
-# Chinese and Japanese have no spaces between words. Korean letters are as wide, but it has them.
-_UNSPACED = (
-    "\u2e80-\u2fdf\u3001-\u312f\u3190-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
-    "\uff01-\uff60\U00020000-\U0003ffff"
-)
+from podcast_mcp.util.word_spacing import HAN_AND_KANA, spaced, spaces_before
+
 # No line starts with closing punctuation, a small kana or a mark that belongs to the letter before.
 _NOT_FIRST = (
     "\u3001\u3002\u3005\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301f"
@@ -28,19 +25,15 @@ _WIDE_CHARS = frozenset(
     "MWmw@%\u2014\u2026\u0428\u0429\u0416\u041c\u042e\u0424\u0448\u0449\u0436\u043c\u044e\u0444"
 )
 
-_BREAK_RE = re.compile(f" |(?<=[{_UNSPACED}])(?<![{_NOT_LAST}])(?=[{_UNSPACED}])(?![{_NOT_FIRST}])")
-_UNSPACED_RE = re.compile(f"[{_UNSPACED}]")
+_BREAK_RE = re.compile(
+    f" |(?<=[{HAN_AND_KANA}])(?<![{_NOT_LAST}])(?=[{HAN_AND_KANA}])(?![{_NOT_FIRST}])"
+)
 _RLM = "\u200f"
 
 _ARROW_RUN_RE = re.compile(r"-{2,}>")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _WORD_JOINER = "\u2060"
 _RIGHT_ARROW = "\u2192"
-
-
-def is_unspaced(text: str) -> bool:
-    """Whether *text* holds letters of Chinese or Japanese, which has no spaces between words."""
-    return _UNSPACED_RE.search(text) is not None
 
 
 def clean_text(raw: str) -> str:
@@ -87,23 +80,13 @@ def wrapped(texts: Sequence[str], room: int, max_lines: int) -> list[tuple[int, 
     return None if len(starts) > max_lines else list(pairwise([*starts, len(texts)]))
 
 
-def spaces_before(texts: Sequence[str]) -> list[str]:
-    """What stands before each of *texts* in a line: a space, or nothing."""
-    joints = (
-        "" if _UNSPACED_RE.match(before[-1:]) and _UNSPACED_RE.match(after) else " "
-        for before, after in pairwise(texts)
-    )
-    return ["", *joints][: len(texts)]
-
-
-def spaced(texts: Sequence[str]) -> str:
-    """One line of *texts*."""
-    return "".join(map("".join, zip(spaces_before(texts), texts, strict=True)))
-
-
 def columns(text: str) -> int:
     """How many Latin letters take about the room of *text*."""
-    return sum(2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in text)
+    return sum(
+        2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
+        for char in text
+        if unicodedata.category(char) not in {"Mn", "Me"}
+    )
 
 
 def _char_width(char: str) -> float:
@@ -196,8 +179,6 @@ __all__ = [
     "escape_vtt_text",
     "from_vtt_cues",
     "marked_line",
-    "spaced",
-    "spaces_before",
     "text_width",
     "unbreakable_parts",
     "vtt_cue_text",
