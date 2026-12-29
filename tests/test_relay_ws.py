@@ -817,9 +817,9 @@ def _held_tunnel(monkeypatch):
 
 
 def test_one_links_frames_cannot_fill_the_hosts_tunnel_that_is_not_draining(monkeypatch):
-    """One record link floods small frames and reconnects while the host reads nothing. The
-    review link on the same host still gets in, and the tunnel stays open."""
-    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "1")
+    """One record link floods small frames while the host reads nothing. The review link on the
+    same host still gets in without waiting out the flood, and every flooded frame arrives."""
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
     reset_relay_limiters_for_tests()
     with live_relay(monkeypatch) as base:
         with ws_connect(f"{base}/tunnel", open_timeout=5, close_timeout=5) as tunnel:
@@ -833,20 +833,24 @@ def test_one_links_frames_cannot_fill_the_hosts_tunnel_that_is_not_draining(monk
             _ws_send(tunnel, {"type": "register", "shares": claimed})
             assert _ws_recv(tunnel)["ok"]
             with _held_tunnel(monkeypatch) as release:
-                for _ in range(80):
-                    with ws_connect(f"{base}/api/rec/rec/ws", open_timeout=5) as flood:
-                        with contextlib.suppress(ConnectionClosed):
-                            for _ in range(200):
-                                flood.send("x" * 64)
-                        assert _closed_with(flood) == (1013, "tunnel busy")
-                with ws_connect(f"{base}/api/review/rev/daw/ws", open_timeout=5) as review:
-                    review.send("hello")
-                    release.set()
-                    flooded = 0
-                    while (text := _ws_recv(tunnel).get("text")) != "hello":
-                        flooded += text == "x" * 64
-                    quarter_of_backlog, already_being_written = 64, 1
-                    assert 0 < flooded <= quarter_of_backlog + already_being_written
+                floods = [ws_connect(f"{base}/api/rec/rec/ws", open_timeout=5) for _ in range(2)]
+                try:
+                    for flood in floods:
+                        for _ in range(900):
+                            flood.send("x" * 64)
+                    with ws_connect(f"{base}/api/review/rev/daw/ws", open_timeout=5) as review:
+                        review.send("hello")
+                        release.set()
+                        before = 0
+                        while (text := _ws_recv(tunnel).get("text")) != "hello":
+                            before += text == "x" * 64
+                        assert before < 900
+                        flooded = before
+                        while flooded < 1800:
+                            flooded += _ws_recv(tunnel).get("text") == "x" * 64
+                finally:
+                    for flood in floods:
+                        flood.close()
     reset_relay_limiters_for_tests()
 
 
@@ -901,7 +905,7 @@ def test_a_review_link_keeps_its_own_socket_limit_beside_record_links(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_guest_frames_stop_at_half_the_backlog_and_close_only_that_guest():
+async def test_guest_frames_leave_room_for_host_replies_and_never_close_the_tunnel():
     class Socket:
         def __init__(self):
             self.closed = []
@@ -914,20 +918,17 @@ async def test_guest_frames_stop_at_half_the_backlog_and_close_only_that_guest()
 
     socket = Socket()
     session = TunnelSession(host_id="halves", websocket=socket)
-    frame = {"type": "ws_data", "id": "stream", "text": "x"}
+    frame = {"type": "ws_data", "text": "x" * 4096}
     size = len(json.dumps(frame))
-    taken = 0
-    while any(session.enqueue_guest_frame(frame, size, f"link-{n}") for n in range(8)):
-        taken += 1
-    assert taken == session.to_host.maxsize // 2
-    assert socket.closed == []
-    big = {"type": "ws_data", "id": "s", "text": "x" * (session.to_host.max_bytes // 2)}
-    session2 = TunnelSession(host_id="halves2", websocket=Socket())
-    assert not session2.enqueue_guest_frame(big, len(json.dumps(big)), "link")
-    assert session2.to_host.qsize() == 0
-    # The host's own frames still have the other half.
+    for n in range(8):
+        while session.enqueue_guest_frame(frame, size, f"link-{n}"):
+            pass
+    backlog = session.to_host
+    assert backlog.queued_bytes <= backlog.guest_bytes + 8 * backlog.reserved_bytes
     await session.enqueue_to_host({"type": "ws_close", "id": "stream", "code": 1013, "reason": ""})
-    assert session.to_host.qsize() == taken + 1 and socket.closed == []
+    await session.enqueue_to_host({"type": "pong"})
+    assert session.to_host.get_nowait() == {"type": "pong"}
+    assert socket.closed == []
 
 
 def test_record_ws_relays_invite_closed_error_before_4403(monkeypatch):
@@ -1415,6 +1416,7 @@ def test_shared_tunnel_send_deadline_closes_and_releases_streams(monkeypatch):
         await real_send(websocket, data, mode=mode)
 
     monkeypatch.setattr(WebSocket, "send_json", blocked_send)
+    monkeypatch.setattr("podcast_relay.state.TUNNEL_STALL_TIMEOUT_S", 1.0)
     with live_relay(monkeypatch, app=app) as base:
         with _tunnel_hello_register(
             base, host_id="bounded-tunnel", token="deadline-bounded", capabilities=["view"]
@@ -1428,7 +1430,7 @@ def test_shared_tunnel_send_deadline_closes_and_releases_streams(monkeypatch):
                 with pytest.raises(ConnectionClosed) as error:
                     tunnel.recv(timeout=8)
                 assert error.value.rcvd.code == 1013
-                assert 4.5 <= time.monotonic() - start[0] <= 8
+                assert 0.9 <= time.monotonic() - start[0] <= 8
                 with pytest.raises(ConnectionClosed) as error:
                     guest.recv(timeout=5)
                 assert error.value.rcvd.code == 1013
@@ -1448,7 +1450,8 @@ async def test_replaced_tunnel_releases_backlogs_and_cannot_advertise_for_new_ow
     stream = GuestWsStream()
     stream.queue.put_nowait("retained guest frame")
     old.ws_streams["old-stream"] = stream
-    old.to_host.put_nowait({"type": "ws_data", "text": "retained host frame"})
+    old.to_host.put_control({"type": "pong", "text": "retained host frame"})
+    assert old.enqueue_guest_frame({"type": "ws_data", "id": "old-stream"}, 40, "old")
     await state.register_tunnel(old)
     await state.update_shares("same", [{"token": "old"}], expected_session=old)
     replacement = TunnelSession(host_id="same", websocket=AsyncMock())
@@ -1664,3 +1667,26 @@ async def test_pending_abort_before_headers_returns_no_store_gateway_response():
     assert pending.status == 502
     assert pending.headers == {"cache-control": "no-store"}
     assert await pending.queue.get() is None
+
+
+def test_a_link_past_its_share_pauses_its_guest_and_loses_nothing(monkeypatch):
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    reset_relay_limiters_for_tests()
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="h-pause", token="tok", capabilities=["view"]
+        ) as tunnel:
+            with _held_tunnel(monkeypatch) as release:
+                with ws_connect(f"{base}/api/review/tok/daw/ws", close_timeout=5) as guest:
+                    for n in range(600):
+                        guest.send(str(n))
+                    with pytest.raises(TimeoutError):
+                        guest.recv(timeout=0.3)
+                    release.set()
+                    got = []
+                    while len(got) < 600:
+                        frame = _ws_recv(tunnel)
+                        if frame["type"] == "ws_data":
+                            got.append(frame["text"])
+                    assert got == [str(n) for n in range(600)]
+    reset_relay_limiters_for_tests()

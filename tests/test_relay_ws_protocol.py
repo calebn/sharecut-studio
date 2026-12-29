@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
+
+from podcast_relay import ws_protocol
+from podcast_relay.ws_protocol import (
+    TRANSPORT_EXTENSION,
+    TUNNEL_PING_TIMEOUT_S,
+    RelayWsProtocol,
+)
+
+
+def _connected(path: str, monkeypatch: Any) -> RelayWsProtocol:
+    def connect(self: Any, _event: Any) -> None:
+        self.scope = {"path": path, "extensions": {}}
+
+    monkeypatch.setattr(WebSocketsSansIOProtocol, "handle_connect", connect)
+    protocol = RelayWsProtocol.__new__(RelayWsProtocol)
+    protocol.transport = MagicMock()
+    protocol.ping_timeout = 20.0
+    protocol.handle_connect(SimpleNamespace())
+    return protocol
+
+
+def test_only_the_tunnel_waits_longer_for_a_pong_and_gets_its_backlog(monkeypatch: Any) -> None:
+    tunnel = _connected("/tunnel", monkeypatch)
+    guest = _connected("/api/rec/tok/ws", monkeypatch)
+
+    assert tunnel.ping_timeout == TUNNEL_PING_TIMEOUT_S
+    assert tunnel.scope["extensions"][TRANSPORT_EXTENSION] == (
+        tunnel.transport.get_write_buffer_size,
+        tunnel.transport.abort,
+    )
+    assert guest.ping_timeout == 20.0
+    assert TRANSPORT_EXTENSION not in guest.scope["extensions"]
+
+
+def test_a_socket_the_relay_stopped_reading_is_not_timed_out(monkeypatch: Any) -> None:
+    timed_out = MagicMock()
+    monkeypatch.setattr(ws_protocol.WebSocketsSansIOProtocol, "keepalive_timeout", timed_out)
+    protocol = RelayWsProtocol.__new__(RelayWsProtocol)
+    protocol.transport = MagicMock()
+    protocol.transport.is_closing.return_value = False
+    protocol.loop = MagicMock()
+    protocol.ping_timeout = 20.0
+    protocol.read_paused = True
+
+    protocol.keepalive_timeout()
+    timed_out.assert_not_called()
+    protocol.loop.call_later.assert_called_once_with(20.0, protocol.keepalive_timeout)
+
+    protocol.read_paused = False
+    protocol.keepalive_timeout()
+    timed_out.assert_called_once()

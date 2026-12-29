@@ -15,10 +15,12 @@ from podcast_mcp.util.body_limits import relay_ws_max_size
 from podcast_mcp.util.relay_protocol.guest_ws_log import log_guest_ws_close
 from podcast_mcp.util.relay_protocol.lease import LeaseRefusal
 from podcast_mcp.util.relay_protocol.protocol import msg
-from podcast_mcp.util.ws_delivery import SerializedWsWriter, WsFrameQueue
+from podcast_mcp.util.ws_delivery import TUNNEL_STALL_TIMEOUT_S, SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
+from podcast_relay.backlog import HostBacklog
 from podcast_relay.caps import RelayMeter, SessionMeter, Tier
 from podcast_relay.policy import RelayPolicy
+from podcast_relay.ws_protocol import TRANSPORT_EXTENSION
 
 
 def close_relay_guest_stream(
@@ -76,6 +78,16 @@ def queued_bytes(frame: dict[str, Any]) -> int:
     return len(json.dumps(frame).encode("utf-8"))
 
 
+def host_backlog() -> HostBacklog:
+    frame = relay_ws_max_size()
+    return HostBacklog(
+        queued_bytes,
+        guest_bytes=frame,
+        link_bytes=frame // 4,
+        reserved_bytes=min(64 * 1024, frame // 16),
+    )
+
+
 @dataclass
 class TunnelSession:
     host_id: str
@@ -98,9 +110,7 @@ class TunnelSession:
     # Guest/HTTP → host frames. A dedicated pump task drains this so guest
     # handlers never await tunnel send_json directly (avoids TestClient nested
     # WebSocket deadlocks and keeps the tunnel receive loop responsive).
-    to_host: WsFrameQueue[dict[str, Any]] = field(
-        default_factory=lambda: WsFrameQueue(queued_bytes, max_bytes=2 * relay_ws_max_size())
-    )
+    to_host: HostBacklog = field(default_factory=host_backlog)
     writer: SerializedWsWriter[dict[str, Any]] = field(init=False, repr=False)
     connected_at: float = field(default_factory=time.time)
 
@@ -111,33 +121,39 @@ class TunnelSession:
         async def close(code: int, reason: str) -> None:
             await self.websocket.close(code=code, reason=reason)
 
-        # Every guest request and stream to this host shares the tunnel, so time only the write in
-        # progress: a busy link queues writes instead of closing all of them as a slow consumer.
-        self.writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
+        # Every guest request and stream to this host shares the tunnel, so it closes only when
+        # the write in progress stops draining, never because writes queued behind it.
+        scope = getattr(self.websocket, "scope", None)
+        extensions = scope.get("extensions") if isinstance(scope, dict) else None
+        progress, abort = (extensions or {}).get(TRANSPORT_EXTENSION, (None, None))
+        self.writer = SerializedWsWriter(
+            write,
+            close,
+            timeout=TUNNEL_STALL_TIMEOUT_S,
+            deadline_includes_queue=False,
+            progress=progress,
+            abort=abort,
+        )
 
     async def enqueue_to_host(self, payload: dict[str, Any], *, link: str = "") -> None:
-        """Queue a frame that must reach the host. *link* is the share token whose guest it
-        is about, so it counts toward that link's share of the backlog."""
+        """Queue a frame that must reach the host. A ``ws_close`` follows its stream's frames
+        in *link*'s turn and is always taken; a full queue of host replies closes the tunnel."""
+        if payload.get("type") == "ws_close":
+            self.to_host.put_close(payload, link=link)
+            return
         try:
-            self.to_host.put_nowait(payload, key=link)
+            self.to_host.put_control(payload)
         except asyncio.QueueFull:
             await self.writer.close(1013, "tunnel backlog full")
             raise
 
     def enqueue_guest_frame(self, payload: dict[str, Any], size: int, link: str) -> bool:
-        """Queue a frame a guest socket caused (*size* from ``queued_bytes``) only while guests'
-        frames leave half the backlog free and *link*'s leave a quarter of it to other links.
-        ``False`` means the caller closes that guest's socket: a flood of guest frames must not
-        reach the full backlog, which closes the whole tunnel and every guest on every share."""
-        if self.to_host.held_by(link) >= self.to_host.maxsize // 4:
-            return False
-        return self.to_host.put_within(
-            payload,
-            maxsize=self.to_host.maxsize // 2,
-            max_bytes=self.to_host.max_bytes // 2,
-            size=size,
-            key=link,
-        )
+        """Queue a frame a guest socket caused (*size* from ``queued_bytes``) if *link* has room.
+        ``False`` means the caller stops reading that socket until ``guest_frame_room``."""
+        return self.to_host.try_put(payload, link=link, size=size)
+
+    async def guest_frame_room(self, payload: dict[str, Any], size: int, link: str) -> bool:
+        return await self.to_host.put_when_room(payload, link=link, size=size)
 
     async def send(self, payload: dict[str, Any]) -> None:
         await self.writer.send(payload)

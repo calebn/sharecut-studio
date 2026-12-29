@@ -7,6 +7,7 @@ import base64
 import contextlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1159,17 +1160,24 @@ async def _live_session(client: TunnelClient, ws: _LiveRelayWs):
 
 @pytest.mark.asyncio
 async def test_tunnel_writer_times_each_write_not_the_queue_behind_it():
-    """Parallel responses queue on the shared tunnel; only a stalled write counts as slow."""
-    from podcast_mcp.util.ws_delivery import SerializedWsWriter
+    """Parallel responses queue on the shared tunnel; only a write that stops draining is slow."""
+    from podcast_mcp.util.ws_delivery import TUNNEL_STALL_TIMEOUT_S, SerializedWsWriter
 
     client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))
     with patch(
         "podcast_mcp.services.collaboration.tunnel.SerializedWsWriter", wraps=SerializedWsWriter
     ) as writer_cls:
-        async with _live_session(client, _LiveRelayWs()):
+        relay_ws = _LiveRelayWs()
+        relay_ws.transport = SimpleNamespace(get_write_buffer_size=lambda: 0, abort=lambda: None)
+        async with _live_session(client, relay_ws):
             pass
     writer_cls.assert_called_once()
-    assert writer_cls.call_args.kwargs == {"deadline_includes_queue": False}
+    assert writer_cls.call_args.kwargs == {
+        "timeout": TUNNEL_STALL_TIMEOUT_S,
+        "deadline_includes_queue": False,
+        "progress": relay_ws.transport.get_write_buffer_size,
+        "abort": relay_ws.transport.abort,
+    }
 
 
 @pytest.mark.asyncio

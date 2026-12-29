@@ -159,7 +159,10 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                 if lease_exp
                 else None
             )
-            try:
+
+            async def _serve_host() -> None:
+                nonlocal registered
+                assert session is not None
                 while True:
                     data = await websocket.receive_json()
                     mtype = data.get("type")
@@ -249,9 +252,16 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         pass
                     else:
                         await _reply(msg("error", detail=f"unknown type {mtype!r}"))
+
+            serving = asyncio.create_task(_serve_host())
+            given_up = asyncio.create_task(session.writer.wait_closed())
+            try:
+                await asyncio.wait({serving, given_up}, return_when=asyncio.FIRST_COMPLETED)
+                if serving.done():
+                    serving.result()
             finally:
                 session.to_host.close(discard=True)
-                for task in filter(None, (host_pump, expiry)):
+                for task in filter(None, (serving, given_up, host_pump, expiry)):
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):
                         await task

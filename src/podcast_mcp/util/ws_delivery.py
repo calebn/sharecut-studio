@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Generic, TypeVar
@@ -11,6 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 from podcast_mcp.util.body_limits import relay_ws_max_size
 
 WS_SEND_TIMEOUT_S = 5.0
+TUNNEL_STALL_TIMEOUT_S = 45.0
 T = TypeVar("T")
 
 
@@ -29,8 +29,8 @@ class SerializedWsWriter(Generic[T]):
 
     By default a send's deadline includes waiting behind other writes, so one socket's backlog
     counts as a slow consumer. Both ends of the host tunnel pass ``deadline_includes_queue=False``:
-    many streams share it, so only the write in progress is timed, and a busy link queues
-    writes instead of closing every stream on it.
+    many streams share it, so only the write in progress is timed, and ``progress``, the bytes
+    still unsent, restarts that time whenever it falls.
     """
 
     def __init__(
@@ -40,10 +40,14 @@ class SerializedWsWriter(Generic[T]):
         *,
         timeout: float = WS_SEND_TIMEOUT_S,
         deadline_includes_queue: bool = True,
+        progress: Callable[[], int] | None = None,
+        abort: Callable[[], None] | None = None,
     ) -> None:
         self._write = write
         self._close = close
         self._timeout = timeout
+        self._progress = progress
+        self._abort = abort
         self._queue_timeout = timeout if deadline_includes_queue else None
         self._lock = asyncio.Lock()
         self._active: asyncio.Task[object] | None = None
@@ -66,8 +70,7 @@ class SerializedWsWriter(Generic[T]):
                         return
                     self._active = asyncio.current_task()
                     try:
-                        async with asyncio.timeout(self._timeout):
-                            await self._write(payload)
+                        await self._write_while_moving(payload)
                     except WebSocketDisconnect:
                         if not self._closed:
                             self._closed = True
@@ -77,6 +80,29 @@ class SerializedWsWriter(Generic[T]):
         except TimeoutError:
             await self.close(1013, "slow consumer")
             raise
+
+    async def _write_while_moving(self, payload: T) -> None:
+        async with asyncio.timeout(self._timeout) as deadline:
+            if self._progress is None:
+                await self._write(payload)
+                return
+            watch = asyncio.create_task(self._extend_while_draining(deadline, self._progress))
+            try:
+                await self._write(payload)
+            finally:
+                watch.cancel()
+
+    async def _extend_while_draining(
+        self, deadline: asyncio.Timeout, progress: Callable[[], int]
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        unsent = progress()
+        while True:
+            await asyncio.sleep(self._timeout / 8)
+            now = progress()
+            if now < unsent and not deadline.expired():
+                deadline.reschedule(loop.time() + self._timeout)
+            unsent = now
 
     async def wait_closed(self) -> None:
         """Wait until the initiated close attempt completes, fails, or times out."""
@@ -91,17 +117,18 @@ class SerializedWsWriter(Generic[T]):
         if active is not None and active is not asyncio.current_task():
             active.cancel()
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(min(self._timeout, WS_SEND_TIMEOUT_S)):
                 await self._close(*ws_close_details(code, reason))
         except TimeoutError:
+            if self._abort is not None:
+                self._abort()
             return
         finally:
             self._close_complete.set()
 
 
 class WsFrameQueue(Generic[T]):
-    """A single-consumer queue bounded by frame count and encoded bytes. A frame put with a
-    ``key`` counts as that key's until it is taken, so a caller can bound one sender's share."""
+    """A single-consumer queue bounded by frame count and encoded bytes."""
 
     def __init__(
         self,
@@ -113,8 +140,7 @@ class WsFrameQueue(Generic[T]):
         self.maxsize = maxsize
         self.max_bytes = max_bytes
         self._frame_bytes = frame_bytes
-        self._queue: asyncio.Queue[tuple[T, int, str] | None] = asyncio.Queue()
-        self._held: Counter[str] = Counter()
+        self._queue: asyncio.Queue[tuple[T, int] | None] = asyncio.Queue()
         self._bytes = 0
         self._closed = False
 
@@ -131,53 +157,24 @@ class WsFrameQueue(Generic[T]):
     def full(self) -> bool:
         return self.qsize() >= self.maxsize or self._bytes >= self.max_bytes
 
-    def held_by(self, key: str) -> int:
-        """How many queued frames were put with *key*."""
-        return self._held[key]
-
-    def _put(self, frame: T, size: int, key: str) -> None:
-        self._queue.put_nowait((frame, size, key))
-        self._bytes += size
-        if key:
-            self._held[key] += 1
-
-    def put_nowait(self, frame: T | None, *, key: str = "") -> None:
+    def put_nowait(self, frame: T | None) -> None:
         if frame is None:
             self.close()
             return
         size = self._frame_bytes(frame)
         if self._closed or self.qsize() >= self.maxsize or self._bytes + size > self.max_bytes:
             raise asyncio.QueueFull
-        self._put(frame, size, key)
+        self._queue.put_nowait((frame, size))
+        self._bytes += size
 
     async def put(self, frame: T | None) -> None:
         self.put_nowait(frame)
 
-    def put_within(
-        self, frame: T, *, maxsize: int, max_bytes: int, size: int | None = None, key: str = ""
-    ) -> bool:
-        """Queue *frame* only if the queue then stays within these bounds as well as its own.
-        ``False`` leaves it out and changes nothing; so does a closed queue. *size* saves measuring
-        a frame the caller already measured with the queue's own measure."""
-        size = self._frame_bytes(frame) if size is None else size
-        if (
-            self._closed
-            or self.qsize() >= min(maxsize, self.maxsize)
-            or self._bytes + size > min(max_bytes, self.max_bytes)
-        ):
-            return False
-        self._put(frame, size, key)
-        return True
-
-    def _take(self, item: tuple[T, int, str] | None) -> T | None:
+    def _take(self, item: tuple[T, int] | None) -> T | None:
         if item is None:
             return None
-        frame, size, key = item
+        frame, size = item
         self._bytes -= size
-        if key:
-            self._held[key] -= 1
-            if not self._held[key]:
-                del self._held[key]
         return frame
 
     async def get(self) -> T | None:
@@ -195,7 +192,6 @@ class WsFrameQueue(Generic[T]):
             while not self._queue.empty():
                 self._queue.get_nowait()
             self._bytes = 0
-            self._held.clear()
         if not self._closed or discard:
             self._closed = True
             self._queue.put_nowait(None)
