@@ -190,6 +190,11 @@ def _forward_compatible() -> list[Vector]:
             access=("read_only",),
         ),
         with_workspaces(
+            "read_only with an unknown ceiling stays read_only",
+            workspace("c", access="read_only", plan="pro", why="closing", ceiling="archive"),
+            access=("read_only",),
+        ),
+        with_workspaces(
             "no access with a plan",
             workspace("c", access="none", why="no_plan", plan="pro"),
             access=("none",),
@@ -258,9 +263,32 @@ def _claim_rules() -> list[Vector]:
             ("starting with a digit", "1pro"),
             ("with a trailing mark", "pro!"),
             ("of 33 characters", "p" * 33),
+            ("null", None),
         ):
             entry = workspace("b", **fields | {member: value})
             cases.append(one(f"{label} {flaw}", "invalid", entry))
+    for flaw, value in (
+        ("starting with a capital", "Pro"),
+        ("with a later capital", "pRo"),
+        ("starting with an underscore", "_pro"),
+        ("starting with a hyphen", "-pro"),
+        ("with a dot", "pro.v2"),
+        ("with a space", "pro v2"),
+    ):
+        entry = workspace("b", **writable | {"plan": value})
+        cases.append(one(f"read_write plan {flaw}", "invalid", entry))
+    cases.append(
+        one(
+            "plan of one character",
+            "valid",
+            workspace("b", **writable | {"plan": "p"}),
+            "read_write",
+        )
+    )
+    for access, fields in (("read_write", writable), ("read_only", lapsed), ("no access", closed)):
+        cases.append(one(f"{access} without a workspace id", "invalid", dict(fields)))
+        for flaw, value in (("null", None), ("short", "ws_short")):
+            cases.append(one(f"{access} workspace id {flaw}", "invalid", {"id": value} | fields))
     longest = "p" + "a1_-" * 7 + "a1_"
     cases.append(
         one(
@@ -278,7 +306,12 @@ def _claim_rules() -> list[Vector]:
         )
     )
     cases.append(one("ceiling null", "invalid", workspace("b", **writable | {"ceiling": None})))
-    cases.append(one("missing workspace id", "invalid", dict(closed)))
+    cases.append(
+        one("ceiling not a string", "invalid", workspace("b", **writable | {"ceiling": 5}))
+    )
+    unsaid = workspace("b", plan="pro", ceiling="archive", why="no_plan")
+    cases.append(one("missing access", "invalid", unsaid))
+    cases.append(one("unknown access without a workspace id", "invalid", {"access": "admin"}))
 
     tail = "a" * 25
     for flaw, suffix in (
@@ -309,6 +342,8 @@ def _claim_rules() -> list[Vector]:
         body = claims()
         del body[member]
         cases.append(_signed(f"missing {member}", "invalid", body=body))
+    for member in ("sub", "iat", "exp", "grace_until", "workspaces"):
+        cases.append(_signed(f"{member} null", "invalid", body=claims(**{member: None})))
     return cases
 
 
@@ -479,6 +514,8 @@ def _cases() -> list[Vector]:
             ("embedded key", header(jwk={"kty": "EC"})),
             ("missing typ", {"alg": "ES256", "kid": PINNED_KID}),
             ("wrong typ", header(typ="JWT")),
+            ("typ with text after it", header(typ="sharecut-lease+jwt2")),
+            ("alg that sorts before ES256", header(alg="ES255")),
             ("kid not a string", header(kid=1)),
         )
     ]
@@ -533,6 +570,15 @@ def _cases() -> list[Vector]:
         *_ambiguous_json(),
         *_other_pinned_points(good),
         _signed("unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED),
+        _signed(
+            "unknown kid", "unknown_key", head=header(kid=OTHER_KID), seed=OTHER_SEED
+        ).model_copy(
+            update={
+                "name": "payload outside ASCII under an unknown kid",
+                "payload": "é",
+                "state": "invalid",
+            }
+        ),
         _signed("signed by another key under the pinned kid", "invalid", seed=OTHER_SEED),
         *bad_headers,
         *bad_claims,

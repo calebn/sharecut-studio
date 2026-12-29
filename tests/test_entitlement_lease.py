@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from types import ModuleType
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import ValidationError
 
 from podcast_mcp.util.entitlement_lease import (
     MAX_LEASE_CHARS,
@@ -76,6 +78,41 @@ def test_current_lease_carries_typed_claims() -> None:
     assert (writable.access, writable.ceiling) == ("read_write", "hybrid")
     assert (lapsed.access, lapsed.why) == ("read_only", "lapsed")
     assert (none.access, none.why) == ("none", "no_plan")
+
+
+def test_a_degraded_workspace_says_it_is_unsupported() -> None:
+    body = gen.claims(workspaces=[gen.workspace("b", access="admin")])
+    token = _token(gen.encode_json(gen.header()), gen.encode_json(body))
+
+    lease = check_lease(token, KEYS, now=gen.IAT)
+
+    assert isinstance(lease, CurrentLease)
+    assert [(w.access, w.why) for w in lease.claims.workspaces] == [("none", "unsupported")]
+
+
+def test_a_checked_lease_cannot_be_edited() -> None:
+    lease = check_lease(VECTORS.cases[0].token, KEYS, now=gen.IAT)
+    assert isinstance(lease, CurrentLease)
+
+    for result in (lease, UnusableLease(LeaseState.ABSENT)):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            result.state = LeaseState.VALID
+    with pytest.raises(ValidationError):
+        lease.claims.exp = gen.GRACE_UNTIL
+    with pytest.raises(ValidationError):
+        lease.claims.workspaces[0].plan = "pro"
+
+
+def test_the_states_keep_their_spelling() -> None:
+    assert [state.value for state in LeaseState] == [
+        "valid",
+        "grace",
+        "expired",
+        "unknown_key",
+        "invalid",
+        "no_verifier",
+        "absent",
+    ]
 
 
 def test_fraction_of_a_second_before_exp_is_still_valid() -> None:
@@ -201,12 +238,17 @@ def test_a_pinned_key_that_is_not_bytes_is_not_usable(point) -> None:
     assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
 
 
-def test_a_hybrid_point_is_refused_even_if_the_crypto_backend_takes_it(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "respell",
+    [_hybrid, lambda point: b"\x02" + point[1:], lambda point: point + b"\x00"],
+    ids=["hybrid", "compressed prefix", "too long"],
+)
+def test_a_wrong_point_is_refused_even_if_the_crypto_backend_takes_it(monkeypatch, respell) -> None:
     point = KEYS[gen.PINNED_KID]
     key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
     monkeypatch.setattr(ec.EllipticCurvePublicKey, "from_encoded_point", lambda *_: key)
 
-    lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: _hybrid(point)}, now=gen.IAT)
+    lease = check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: respell(point)}, now=gen.IAT)
 
     assert lease == UnusableLease(LeaseState.UNKNOWN_KEY)
 

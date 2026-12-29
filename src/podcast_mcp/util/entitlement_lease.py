@@ -3,9 +3,10 @@
 A lease is a compact JWS (RFC 7515) signed with ES256. Its header is UTF-8 JSON with exactly
 ``alg``, ``typ`` and ``kid``; the caller supplies the public keys it pins, by ``kid``, as 65-byte
 uncompressed P-256 points. So that an older build keeps working as the service grows, unknown
-claims and workspace members are ignored, and a workspace whose ``access`` or ``ceiling`` this
-build does not know reads as no access. A lease is a label that tells an offline host what to show.
-It is never a credential: hosted services ask the account service on every request.
+claims and workspace members are ignored. A workspace reads as no access when its ``access`` is a
+string this build does not know, or when its ``access`` is ``read_write`` and its ``ceiling`` is a
+string this build does not know. A lease is a label that tells an offline host what to show. It is
+never a credential: hosted services ask the account service on every request.
 
 ``cryptography`` is not available on iOS, so it is imported only when a lease is verified, and
 a host without it gets ``LeaseState.NO_VERIFIER``.
