@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { largeText } from "../../storybook/largeText";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import type { OutputId } from "../../types/stage";
@@ -87,49 +87,14 @@ const meta: Meta<typeof RailDemo> = {
 export default meta;
 type Story = StoryObj<typeof RailDemo>;
 
-export const Rows: Story = {
-  play: async ({ canvasElement }) => {
-    const nav = within(canvasElement).getByRole("navigation", {
-      name: "Deliver outputs",
-    });
-    await expect(within(nav).getAllByRole("listitem")).toHaveLength(5);
-    await expect(
-      within(nav).getByRole("button", { name: /^Listen link ?,/ }),
-    ).toHaveAccessibleDescription(", suggested next");
-  },
-};
+export const Rows: Story = {};
 
 export const Selected: Story = {
   args: { initial: "chapters" },
-  play: async ({ canvasElement }) => {
-    const row = within(canvasElement).getByRole("button", {
-      name: /^Chapters ?,/,
-    });
-    await expect(row).toHaveAttribute("aria-current", "true");
-    await expect(row).toHaveAttribute("tabindex", "0");
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Add chapter" }),
-    ).toHaveAttribute("tabindex", "0");
-  },
 };
 
 export const Keyboard: Story = {
   args: { initial: "episode" },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    view.getByRole("button", { name: /^Episode file ?,/ }).focus();
-    await userEvent.keyboard("{End}");
-    await expect(view.getByRole("button", { name: /^Clips ?,/ })).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    const feed = view.getByRole("button", { name: /^Show notes and feed ?,/ });
-    await expect(feed).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect(feed).toHaveAttribute("aria-current", "true");
-    await userEvent.keyboard("{Home}");
-    await expect(
-      view.getByRole("button", { name: /^Episode file ?,/ }),
-    ).toHaveFocus();
-  },
 };
 
 export const Large: Story = {

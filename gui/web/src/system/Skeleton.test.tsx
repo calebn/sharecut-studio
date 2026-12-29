@@ -176,3 +176,62 @@ describe("Skeleton waitedMs", () => {
     );
   });
 });
+
+describe("Skeleton phases and layouts", () => {
+  const blocksIn = (root: HTMLElement) =>
+    root.querySelectorAll(".sys-skeleton-block");
+
+  it("draws no blocks and no status while blank", () => {
+    const { container } = render(<Skeleton elapsedMs={100} />);
+    expect(blocksIn(container)).toHaveLength(0);
+    expect(container.querySelector("[aria-busy='true']")).toHaveAttribute(
+      "data-phase",
+      "blank",
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it.each([
+    ["list", undefined, 4],
+    ["cards", 6, 6],
+  ] as const)("draws the %s blocks with no status", (layout, rows, count) => {
+    const { container } = render(
+      <Skeleton elapsedMs={1000} layout={layout} rows={rows} />,
+    );
+    expect(blocksIn(container)).toHaveLength(count);
+    expect(
+      container.querySelector(`.sys-skeleton-blocks--${layout}`),
+    ).not.toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("keeps the blocks under Still loading…", () => {
+    const { container } = render(<Skeleton elapsedMs={5000} />);
+    expect(screen.getByText("Still loading…")).toBeVisible();
+    expect(blocksIn(container)).toHaveLength(4);
+  });
+
+  it("runs real timers from blank to blocks to Still loading…", async () => {
+    const { container } = render(<Skeleton blankMs={50} retryMs={400} />);
+    await waitFor(() => expect(blocksIn(container)).toHaveLength(4));
+    expect(screen.queryByText("Still loading…")).toBeNull();
+    expect(await screen.findByText("Still loading…")).toBeVisible();
+  });
+
+  it("draws the guest frame's parts with no status", () => {
+    const { container } = render(<Skeleton layout="guest" elapsedMs={1000} />);
+    for (const part of ["header", "player", "queue", "center"])
+      expect(
+        container.querySelector(`.sys-skeleton-block--${part}`),
+      ).not.toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("offers Retry over the guest frame when slow", async () => {
+    const onRetry = vi.fn();
+    render(<Skeleton layout="guest" elapsedMs={5000} onRetry={onRetry} />);
+    expect(screen.getByText("Still loading…")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});

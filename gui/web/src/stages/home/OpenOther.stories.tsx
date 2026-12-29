@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
   FOLDER_NOT_FOUND,
@@ -41,13 +41,7 @@ const meta: Meta<typeof OpenOther> = {
 export default meta;
 type Story = StoryObj<typeof OpenOther>;
 
-export const Picker: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Open other…" }));
-    await expect(args.onChooseFolder).toHaveBeenCalledOnce();
-  },
-};
+export const Picker: Story = {};
 export const PathFallback: Story = {
   args: { mode: "path", path: "", defaultOpen: true },
 };

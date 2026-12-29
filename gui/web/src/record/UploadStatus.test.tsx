@@ -1,5 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations, expectOutsideLiveRegions } from "../test/a11y";
 import {
   KEEPER_RECLAIM_FAILED_COPY,
@@ -9,6 +13,7 @@ import {
   uploadProgressCopy,
 } from "./types";
 import { UploadStatus } from "./UploadStatus";
+import * as stories from "./UploadStatus.stories";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 
 function keeperActions(
@@ -868,5 +873,61 @@ describe("UploadStatus", () => {
       );
       await expectNoA11yViolations(container);
     });
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { UploadFailed, PartialKeeper, RecoveryBusy, FingerprintMismatch } =
+  composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("UploadStatus stories", () => {
+  it("resumes a failed save", async () => {
+    const canvasElement = await runStory(UploadFailed);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Resume saving" }),
+    );
+    expect(UploadFailed.args.onResume).toHaveBeenCalledOnce();
+  });
+
+  it("recovers a partial take", async () => {
+    const canvasElement = await runStory(PartialKeeper);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Recover partial take",
+      }),
+    );
+    expect(PartialKeeper.args.actions?.recover).toHaveBeenCalledOnce();
+  });
+
+  it("holds the recovery button while busy", async () => {
+    const canvasElement = await runStory(RecoveryBusy);
+    expect(
+      within(canvasElement).getByRole("button", {
+        name: "Recovering partial take…",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("downloads the full-quality recording", async () => {
+    const canvasElement = await runStory(FingerprintMismatch);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Download full-quality recording",
+      }),
+    );
+    expect(FingerprintMismatch.args.actions?.download).toHaveBeenCalledOnce();
   });
 });

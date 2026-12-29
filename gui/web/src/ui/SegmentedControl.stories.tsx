@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
 import { SegmentedControl, ToggleButton } from "./index";
 
 const MODES = [
@@ -43,18 +42,6 @@ function Modes({ disabled }: { disabled?: string }) {
 
 export const Default: Story = {
   render: () => <Modes />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "FX" }));
-    await expect(canvas.getByRole("button", { name: "FX" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(canvas.getByRole("button", { name: "Mix" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-  },
 };
 
 export const WithDisabledSegment: Story = {

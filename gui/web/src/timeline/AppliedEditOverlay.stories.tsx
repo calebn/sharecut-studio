@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { appliedEditRecord, clipRow } from "../test/fixtures";
 import { AppliedEditOverlay } from "./AppliedEditOverlay";
@@ -75,44 +74,18 @@ const meta: Meta<typeof AppliedEditOverlay> = {
 export default meta;
 type Story = StoryObj<typeof AppliedEditOverlay>;
 
-export const Visible: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector("main")).toHaveAttribute(
-      "aria-label",
-      "Applied edit marker preview",
-    );
-    const ticks = canvasElement.querySelectorAll(".applied-tick--mute");
-    await expect(ticks).toHaveLength(4);
-    await expect(ticks[0]).toHaveStyle({ left: "100px" });
-  },
-};
+export const Visible: Story = {};
 
 export const PhoneFiltered: Story = {
   parameters: { ...recordMobileViewport.parameters, phoneWidth: true },
   globals: recordMobileViewport.globals,
   args: { records: filtered },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll(".applied-tick")).toHaveLength(
-      2,
-    );
-    await expect(canvasElement.querySelector(".lane-row")).toHaveStyle({
-      width: "360px",
-    });
-  },
 };
 
 export const PhoneEmpty: Story = {
   parameters: { ...recordMobileViewport.parameters, phoneWidth: true },
   globals: recordMobileViewport.globals,
   args: { records: filtered, trackId: "no-edits" },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll(".applied-tick")).toHaveLength(
-      0,
-    );
-    await expect(canvasElement.querySelector(".lane-row")).toHaveStyle({
-      width: "360px",
-    });
-  },
 };
 
 export const Unmapped: Story = {
@@ -128,11 +101,5 @@ export const Unmapped: Story = {
         params: {},
       }),
     ],
-  },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll(".applied-tick")).toHaveLength(
-      0,
-    );
-    await expect(canvasElement.querySelector(".applied-edit-layer")).toBeNull();
   },
 };

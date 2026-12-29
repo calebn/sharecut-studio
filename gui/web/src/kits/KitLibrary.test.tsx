@@ -1,6 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import * as api from "../api/kits";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -16,6 +19,7 @@ import {
   UNUSABLE,
 } from "./fixtures";
 import { KitLibrary } from "./KitLibrary";
+import * as stories from "./KitLibrary.stories";
 import { useKitLibrary } from "./useKitLibrary";
 
 vi.mock("../api/kits", async (importOriginal) => ({
@@ -517,5 +521,113 @@ describe("KitLibrary", () => {
   it("is axe-clean", async () => {
     const { container } = await ready();
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  Populated,
+  Unusable,
+  Unreadable,
+  Damaged,
+  Empty,
+  LoadFailed,
+  Phone,
+  Sheet,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("KitLibrary stories", () => {
+  it("lists saved kits with their versions and segments", async () => {
+    const canvasElement = await runStory(Populated);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("list", { name: "Saved kits" })).toBeVisible();
+    expect(canvas.getByText("v3 · 3 versions")).toBeVisible();
+    expect(canvas.getByText("2 segments")).toBeVisible();
+  });
+
+  it("explains an unusable kit and offers no actions", async () => {
+    const canvasElement = await runStory(Unusable);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Can't be added to an episode yet")).toBeVisible();
+    expect(canvas.getByText(UNUSABLE.problem as string)).toBeVisible();
+    expect(
+      canvas.getByText(
+        "It can't be exported until its segments are back in the library.",
+      ),
+    ).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: "More actions for Launch week" }),
+    ).toBeNull();
+  });
+
+  it("explains an unreadable kit and keeps actions on the healthy one", async () => {
+    const canvasElement = await runStory(Unreadable);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText(UNREADABLE.problem as string)).toBeVisible();
+    expect(
+      canvas.getByText("It can't be exported until that is fixed."),
+    ).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: "More actions for Bumper set" }),
+    ).toBeNull();
+    expect(
+      canvas.getByRole("button", { name: "More actions for Show Kit" }),
+    ).toBeVisible();
+  });
+
+  it("names a damaged kit and offers no actions", async () => {
+    const canvasElement = await runStory(Damaged);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Unreadable kit")).toBeVisible();
+    expect(canvas.getByText("Can't be read")).toBeVisible();
+    expect(canvas.getByText(DAMAGED.problem)).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: `More actions for ${DAMAGED.id}` }),
+    ).toBeNull();
+  });
+
+  it("says there are no kits", async () => {
+    const canvasElement = await runStory(Empty);
+    expect(within(canvasElement).getByText(/No kits yet/)).toBeVisible();
+  });
+
+  it("retries a failed load", async () => {
+    const canvasElement = await runStory(LoadFailed);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Try again to load the kits",
+      }),
+    );
+    expect(LoadFailed.args.library?.reload).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the list on a phone", async () => {
+    const canvasElement = await runStory(Phone);
+    expect(
+      within(canvasElement).getByRole("list", { name: "Saved kits" }),
+    ).toBeVisible();
+  });
+
+  it("shows the list in the library sheet", async () => {
+    await runStory(Sheet);
+    const sheet = within(document.body).getByRole("dialog", {
+      name: "Segment library",
+    });
+    expect(
+      within(sheet).getByRole("list", { name: "Saved kits" }),
+    ).toBeVisible();
   });
 });

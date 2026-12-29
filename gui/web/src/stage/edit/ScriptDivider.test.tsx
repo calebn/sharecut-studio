@@ -1,7 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { ScriptDivider } from "./ScriptDivider";
+import * as storyModule from "./ScriptDivider.stories";
 
 function mount(widthRem = 25) {
   const onResize = vi.fn();
@@ -70,5 +73,27 @@ describe("ScriptDivider", () => {
     fireEvent.pointerUp(divider, { pointerId: 1 });
     fireEvent.pointerMove(divider, { pointerId: 1, clientX: 600 });
     expect(onResize).toHaveBeenCalledTimes(1);
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("ScriptDivider with a clamping pane", () => {
+  it("stops widening at the largest width", async () => {
+    const canvas = within(await runStory(composed.AtWidest));
+    expect(
+      canvas.getByRole("separator", { name: "Resize Script" }),
+    ).toHaveAttribute("aria-valuenow", "40");
   });
 });

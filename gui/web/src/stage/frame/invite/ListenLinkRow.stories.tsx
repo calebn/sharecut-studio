@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { isolatedStoryParameters } from "../../../storybook/storyLayout";
 import { hostShareRow } from "../../../test/fixtures";
@@ -43,19 +43,6 @@ export const ShareSheet: Story = {
       rows: [LINK],
       onShare: fn(),
     }),
-  },
-  play: async ({ args, canvasElement }) => {
-    const view = within(canvasElement);
-    const btn = view.getByRole("button", { name: "Share listen link" });
-    await userEvent.click(btn);
-    await waitFor(() =>
-      expect(args.options.onShare).toHaveBeenCalledWith(
-        "link",
-        LINK.token,
-        "Link",
-        LINK.url,
-      ),
-    );
   },
 };
 

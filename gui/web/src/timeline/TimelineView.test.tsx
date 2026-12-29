@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Profiler, type ReactNode, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import {
   type ClipBleedInspection,
   loadClipBleedInspection,
@@ -54,6 +56,7 @@ import {
 import { domToLogicalScrollLeft } from "../utils/timelineViewport";
 import type { HitRoutingOptions } from "./hitRouting";
 import { TimelineView } from "./TimelineView";
+import * as stories from "./TimelineView.stories";
 import { useTimelineMetrics } from "./timelineMetrics";
 
 vi.mock("../api/clipBleed", () => ({
@@ -2869,5 +2872,84 @@ describe("TimelineView automatic reduction inspection", () => {
     });
     expect(clipBleedSession.getSnapshot()).toBeNull();
     expect(container.querySelector(".bleed-attenuation-band")).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("TimelineView stories", () => {
+  it("arranged story", async () => {
+    const { canvasElement } = await show(stories.Arranged);
+    expect(
+      await within(canvasElement).findByRole("button", {
+        name: "Mira",
+      }),
+    ).toBeVisible();
+    expect(
+      canvasElement.querySelectorAll(".clip-block").length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(canvasElement).queryByRole("button", {
+        name: /^Select .* clip/,
+        pressed: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("clip selected story", async () => {
+    const { canvasElement } = await show(stories.ClipSelected);
+    expect(
+      await within(canvasElement).findByRole("button", {
+        name: "Mira",
+      }),
+    ).toBeVisible();
+    expect(
+      within(canvasElement).getByRole("button", {
+        name: /^Select Mira clip/,
+        pressed: true,
+      }),
+    ).toBeVisible();
+  });
+
+  it("with recorded sessions story", async () => {
+    const { canvasElement } = await show(stories.WithRecordedSessions);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("button", { name: "Mira" })).toBeVisible();
+  });
+
+  it("sessions loading story", async () => {
+    const { canvasElement } = await show(stories.SessionsLoading);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("button", { name: "Mira" })).toBeVisible();
+    expect(canvas.queryByText("S1")).toBeNull();
+  });
+
+  it("sessions error story", async () => {
+    const { canvasElement } = await show(stories.SessionsError);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("button", { name: "Mira" })).toBeVisible();
+    expect(canvas.queryByText("S1")).toBeNull();
+  });
+
+  it("guest no sessions story", async () => {
+    const { canvasElement } = await show(stories.GuestNoSessions);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("button", { name: "Mira" })).toBeVisible();
+    expect(canvas.queryByText("S1")).toBeNull();
   });
 });

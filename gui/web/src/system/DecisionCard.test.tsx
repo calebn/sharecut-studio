@@ -1,11 +1,14 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { FILLER_EXCERPT, FILLER_WAVEFORM } from "../storybook/reviewFixtures";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { DecisionCard, type DecisionCardProps } from "./DecisionCard";
+import * as storyModule from "./DecisionCard.stories";
 import { Suggestion } from "./Suggestion";
 
 const base = (): DecisionCardProps => ({
@@ -138,6 +141,24 @@ describe("DecisionCard", () => {
     expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: "Looks right" }));
     expect(onLooksRight).toHaveBeenCalled();
+  });
+
+  it("sends the corrected word on Enter", async () => {
+    const onFix = vi.fn();
+    render(
+      <DecisionCard
+        {...base()}
+        kind="unsure-word"
+        unsure={{ word: "uncle", guess: "uncle", onFix }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Fix text" }));
+    const field = screen.getByRole("textbox", {
+      name: "Corrected text for “uncle”",
+    });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Uncle{Enter}");
+    expect(onFix).toHaveBeenCalledWith("Uncle");
   });
 
   it("offers Hear on an unsure word and saves no empty text", async () => {
@@ -1047,4 +1068,89 @@ describe("DecisionCard compact fields", () => {
       expect(onKeep).not.toHaveBeenCalled();
     },
   );
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("DecisionCard stories", () => {
+  it("decides, keeps and defers a filler cut", async () => {
+    const { Filler } = composed;
+    const canvas = within(await runStory(Filler));
+    expect(canvas.getByRole("heading", { name: /um, you know/ })).toBeVisible();
+    expect(canvas.getByText("Saves 0.8 s")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Cut" }));
+    expect(Filler.args.onVerb).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
+    expect(Filler.args.onKeep).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Later" }));
+    expect(Filler.args.onLater).toHaveBeenCalledOnce();
+  });
+
+  it("replaces or skips a pickup", async () => {
+    const { Pickup } = composed;
+    const canvas = within(await runStory(Pickup));
+    expect(canvas.getByText("Pickup")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Replace" }));
+    expect(Pickup.args.onVerb).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Skip" }));
+    expect(Pickup.args.onKeep).toHaveBeenCalledOnce();
+  });
+
+  it("offers Looks right until the word is edited", async () => {
+    const canvas = within(await runStory(composed.UnsureWordWithHear));
+    expect(canvas.getByRole("button", { name: "Looks right" })).toBeEnabled();
+  });
+
+  it("explains an empty correction and keeps focus in the field", async () => {
+    const { UnsureWordEmptySave } = composed;
+    const canvas = within(await runStory(UnsureWordEmptySave));
+    expect(canvas.getByRole("alert")).toHaveTextContent(
+      "Type the corrected word.",
+    );
+    expect(
+      canvas.getByRole("textbox", { name: "Corrected text for “uncle”" }),
+    ).toHaveFocus();
+    expect(UnsureWordEmptySave.args.unsure?.onFix).not.toHaveBeenCalled();
+  });
+
+  it.each(["Comment", "CompactComment"] as const)(
+    "%s offers Resolve and counts the replies",
+    async (name) => {
+      const canvas = within(await runStory(composed[name]));
+      expect(canvas.getByRole("button", { name: "Resolve" })).toBeVisible();
+      expect(canvas.getByText("2 replies")).toBeVisible();
+    },
+  );
+
+  it("says who suggested a guest's cut", async () => {
+    const canvas = within(await runStory(composed.GuestSuggestion));
+    expect(canvas.getByText("Suggested by Rosa")).toBeVisible();
+  });
+
+  it("keeps Keep and Cut in the phone dock", async () => {
+    const canvas = within(await runStory(composed.Phone));
+    const dock = within(canvas.getByRole("group", { name: "Actions" }));
+    expect(dock.getByRole("button", { name: "Keep" })).toBeVisible();
+    expect(dock.getByRole("button", { name: "Cut" })).toBeVisible();
+  });
+
+  it("decides and keeps from the compact card", async () => {
+    const { CompactInEdit } = composed;
+    const canvas = within(await runStory(CompactInEdit));
+    await userEvent.click(canvas.getByRole("button", { name: "Cut" }));
+    expect(CompactInEdit.args.onVerb).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
+    expect(CompactInEdit.args.onKeep).toHaveBeenCalledOnce();
+  });
 });

@@ -8,3 +8,8 @@ it("announces loading without requiring focus", async () => {
   expect(screen.getByRole("status")).toHaveTextContent("Loading studio…");
   await expectNoA11yViolations(container);
 });
+
+it("says Loading… when given no label", () => {
+  render(<LoadingScreen />);
+  expect(screen.getByText("Loading…")).toBeVisible();
+});

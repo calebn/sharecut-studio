@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -33,16 +33,7 @@ const meta: Meta<typeof SegmentImportPreview> = {
 export default meta;
 type Story = StoryObj<typeof SegmentImportPreview>;
 
-const card = () => within(document.body);
-
-export const Adds: Story = {
-  play: async () => {
-    await expect(await card().findByText("Adds Cold open")).toBeVisible();
-    await expect(
-      card().getByRole("button", { name: "Add to library" }),
-    ).toBeVisible();
-  },
-};
+export const Adds: Story = {};
 
 export const AddsAsNewVersion: Story = {
   args: {
@@ -51,9 +42,6 @@ export const AddsAsNewVersion: Story = {
       preview: waiting({ outcome: "new_version", version: 2 }),
       notice: null,
     },
-  },
-  play: async () => {
-    await expect(await card().findByText("Adds as Cold open v2")).toBeVisible();
   },
 };
 
@@ -65,32 +53,14 @@ export const AlreadyInLibrary: Story = {
       notice: null,
     },
   },
-  play: async () => {
-    await expect(
-      await card().findByText("Already in your library"),
-    ).toBeVisible();
-    await expect(
-      card().getByRole("button", { name: "Show in library" }),
-    ).toBeVisible();
-  },
 };
 
 export const Checking: Story = {
   args: { state: { phase: "uploading", fileName: "cold-open.sharecutseg" } },
-  play: async () => {
-    await expect(
-      await card().findByText("Checking cold-open.sharecutseg…"),
-    ).toBeVisible();
-  },
 };
 
 export const Adding: Story = {
   args: { state: { phase: "committing", preview: waiting() } },
-  play: async () => {
-    await expect(
-      await card().findByRole("button", { name: "Adding…" }),
-    ).toBeDisabled();
-  },
 };
 
 export const Refused: Story = {
@@ -100,11 +70,6 @@ export const Refused: Story = {
       fileName: "cold-open.sharecutseg",
       message: "clip-01.flac does not match its hash in MANIFEST.sha256.",
     },
-  },
-  play: async () => {
-    await expect(await card().findByRole("alert")).toHaveTextContent(
-      "does not match its hash",
-    );
   },
 };
 

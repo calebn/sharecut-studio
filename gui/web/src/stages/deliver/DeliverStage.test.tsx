@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { deliverChapterAdd } from "../../commands/deliverChapterAdd";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
@@ -25,6 +27,7 @@ import {
 } from "../../test/renderWithModels";
 import type { OutputId } from "../../types/stage";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
+import * as storyModule from "./DeliverStage.stories";
 import {
   CHAPTERS,
   CLEAR_FACTS,
@@ -5897,5 +5900,62 @@ describe("chapter guards", () => {
         screen.getByRole("button", { name: "Copy link to the episode" }),
       ).toBeInTheDocument();
     });
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("DeliverStage stories", () => {
+  it("shows the files of an export whose settings could not be checked", async () => {
+    const canvasElement = await runStory(
+      composed.ExportedWithUnconfirmedSettings,
+    );
+    const view = within(canvasElement);
+    expect(view.getByText("Exported 2 files to export/")).toBeVisible();
+    expect(
+      view.getByText("Current export settings could not be checked."),
+    ).toBeVisible();
+    expect(
+      view.getByText("Measured −16.1 LUFS, true peak −2.1 dB."),
+    ).toBeVisible();
+    for (const file of [
+      /^Download field-notes\.mp3/,
+      /^Download field-notes\.wav/,
+    ])
+      expect(view.getByRole("link", { name: file })).toBeVisible();
+    await userEvent.click(
+      view.getByRole("button", { name: /^Listen link ?,/ }),
+    );
+    expect(
+      view.getByRole("button", { name: "Copy listen link" }),
+    ).toBeEnabled();
+    expect(canvasElement.querySelector("[data-highlight]")).toBeNull();
+  });
+
+  it("reveals the last export of a reopened project", async () => {
+    const { ReopenedExported } = composed;
+    const view = within(await runStory(ReopenedExported));
+    const section = within(view.getByRole("region", { name: "Last export" }));
+    expect(
+      section.getByRole("heading", { name: "Last export" }),
+    ).toBeInTheDocument();
+    expect(section.getByText("Last export 2 h ago")).toBeInTheDocument();
+    await userEvent.click(
+      section.getByRole("button", {
+        name: "Reveal last export, field-notes.mp3",
+      }),
+    );
+    expect(ReopenedExported.args.files?.onReveal).toHaveBeenCalledOnce();
   });
 });

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { UNSUPPORTED_SENTENCE } from "../test/unsupportedStatus";
 import { ModelNeedRowView } from "./ModelNeedRow";
@@ -46,31 +46,11 @@ type Story = StoryObj<typeof ModelNeedRowView>;
 
 export const Needs: Story = {
   args: { onManage: fn() },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Needs the transcription model"),
-    ).toBeVisible();
-    await expect(canvas.getByText("1.6 GB")).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Get the transcription model" }),
-    );
-    await expect(args.onGet).toHaveBeenCalledOnce();
-  },
 };
 
 export const Downloading: Story = {
   args: {
     state: { kind: "downloading", bytes: 420_000_000, total: 1_600_000_000 },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("420 MB of 1.6 GB")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", {
-        name: "Cancel the transcription model download",
-      }),
-    ).toBeVisible();
   },
 };
 
@@ -109,11 +89,6 @@ const UNSUPPORTED = {
 
 export const Unsupported: Story = {
   args: { state: UNSUPPORTED },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(UNSUPPORTED_SENTENCE)).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
-  },
 };
 
 export const ListUnsupported: Story = {

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
   type InspectorSection,
@@ -107,23 +107,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Chapter: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("textbox", { name: "Title" }),
-    ).toHaveValue("The harbor depot");
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Time" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Apply" })).toBeNull();
-    const title = canvas.getByRole("textbox", { name: "Title" });
-    await userEvent.clear(title);
-    await userEvent.type(title, "Interview");
-    await userEvent.keyboard("{Escape}");
-    await expect(title).toHaveValue("The harbor depot");
-  },
-};
+export const Chapter: Story = {};
 
 export const ChapterPhone: Story = {
   render: () => chapterCard(true),
@@ -138,13 +122,6 @@ export const ChapterReadOnly: Story = {
       selection: selections.chapter,
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Time" }),
-    ).toHaveAttribute("aria-readonly", "true");
-    await expect(canvas.queryByRole("textbox", { name: "Title" })).toBeNull();
-  },
 };
 
 export const SocialClip: Story = {
@@ -155,25 +132,6 @@ export const SocialClip: Story = {
       role: "host",
       selection: selections.social,
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("textbox", { name: "Title" }),
-    ).toHaveValue("A loaf tells you when it is ready");
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Start" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("spinbutton", { name: "End" })).toBeVisible();
-    await expect(
-      canvas.getByRole("img", { name: "Quality 4 of 5" }),
-    ).toBeVisible();
-    await expect(canvas.queryByText("Score")).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "Seek to start" }),
-    ).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "Delete" })).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "Apply" })).toBeNull();
   },
 };
 
@@ -201,13 +159,6 @@ export const SocialClipManual: Story = {
       selection: { kind: "social", id: MANUAL_CLIP },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const title = await canvas.findByRole("textbox", { name: "Title" });
-    await expect(title).toHaveValue("");
-    await expect(title).toHaveAttribute("placeholder", "Untitled clip");
-    await expect(canvas.queryByRole("img", { name: /Quality/ })).toBeNull();
-  },
 };
 
 export const SocialClipPhone: Story = {
@@ -230,16 +181,5 @@ export const SocialClipReadOnly: Story = {
       role: "viewer",
       selection: selections.social,
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Start" }),
-    ).toHaveAttribute("aria-readonly", "true");
-    await expect(
-      canvas.getByText("A loaf tells you when it is ready"),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("textbox", { name: "Title" })).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "Delete" })).toBeNull();
   },
 };

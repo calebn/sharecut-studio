@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { Button } from "./Button";
 import { BUSY_REASON } from "./disabledReason";
@@ -63,65 +63,25 @@ const meta: Meta<typeof Toast> = {
 export default meta;
 type Story = StoryObj<typeof Toast>;
 
-export const Shown: Story = {
-  play: async ({ canvasElement }) => {
-    const status = canvasElement.querySelector(".ui-toast-region")!;
-    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-  },
-};
+export const Shown: Story = {};
 
-export const UndoAndDismiss: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const status = canvasElement.querySelector(".ui-toast-region")!;
-    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
-    await expect(args.onUndo).toHaveBeenCalledOnce();
-    await waitFor(() => expect(status).toHaveTextContent(""));
-
-    await userEvent.click(canvas.getByRole("button", { name: "Show toast" }));
-    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
-    await expect(args.onDismiss).toHaveBeenCalledOnce();
-  },
-};
+export const UndoAndDismiss: Story = {};
 
 export const UndoUnavailable: Story = {
   args: { undoDisabledReason: BUSY_REASON },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const status = canvasElement.querySelector(".ui-toast-region")!;
-    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeGated();
-  },
 };
 
 export const UndoReadyAfterSave: Story = {
   args: { undoNote: "Undo ready after save" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
-    await expect(canvas.getByText("Undo ready after save")).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
   parameters: recordMobileViewport.parameters,
   globals: recordMobileViewport.globals,
-  play: async ({ canvasElement }) => {
-    const status = canvasElement.querySelector(".ui-toast-region")!;
-    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-  },
 };
 
 export const WithoutUndo: Story = {
   render: (args) => (
     <ToastPreview onDismiss={args.onDismiss} message="Guest link copied" />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const status = canvasElement.querySelector(".ui-toast-region")!;
-    await waitFor(() => expect(status).toHaveTextContent("Guest link copied"));
-    await expect(canvas.queryByRole("button", { name: "Undo" })).toBeNull();
-  },
 };

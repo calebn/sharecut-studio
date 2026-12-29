@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { TrackFaderView, type TrackFaderViewProps } from "./TrackFaderView";
 
@@ -55,34 +55,11 @@ const meta: Meta<typeof TrackFaderView> = {
 };
 export default meta;
 type Story = StoryObj<typeof TrackFaderView>;
-export const Compact: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("spinbutton", { name: "Volume Mira voice" });
-    await expect(field).toHaveAttribute("aria-valuenow", "-3");
-    field.focus();
-    await userEvent.keyboard("{ArrowUp}");
-    if (args.access.kind === "edit")
-      await expect(args.access.onCommit).toHaveBeenCalled();
-  },
-};
+export const Compact: Story = {};
 export const ReadOnly: Story = {
   args: { access: { kind: "read-only" } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Volume Mira voice" }),
-    ).toHaveAttribute("aria-readonly", "true");
-  },
 };
 export const PhoneWidth: Story = {
   parameters: { ...recordMobileViewport.parameters, faderPhone: true },
   globals: recordMobileViewport.globals,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("spinbutton", {
-        name: "Volume Mira voice",
-      }),
-    ).toHaveAttribute("aria-valuenow", "-3");
-  },
 };

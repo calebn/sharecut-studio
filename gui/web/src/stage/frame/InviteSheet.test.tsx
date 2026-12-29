@@ -1,11 +1,15 @@
-import { act, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
+import { LISTEN_CHOICES } from "../../stages/deliver/shareLogic";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { expectTip } from "../../test/expectTip";
 import { hostShareRow } from "../../test/fixtures";
 import { InviteSheetView } from "./InviteSheet";
+import * as storyModule from "./InviteSheet.stories";
 
 describe("InviteSheet S2 polish", () => {
   beforeEach(() => {
@@ -140,5 +144,141 @@ describe("InviteSheet S2 polish", () => {
         .getByRole("dialog", { name: "Invite" })
         .querySelector(".sys-sheet-takeover"),
     ).not.toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("InviteSheet stories", () => {
+  async function open(Story: Parameters<typeof runStory>[0]) {
+    await runStory(Story);
+    return within(await screen.findByRole("dialog", { name: "Invite" }));
+  }
+
+  it("offers ready rows and makes a link on Copy", async () => {
+    const { Fresh } = composed;
+    const view = await open(Fresh);
+    expect(
+      view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["Review links", "Record links", "Listen link"]);
+    expect(view.queryByRole("button", { name: /Create review/ })).toBeNull();
+    await userEvent.click(
+      view.getByRole("button", { name: "Copy new Commenter link" }),
+    );
+    expect(Fresh.args.options?.onCreate).toHaveBeenCalledOnce();
+    await userEvent.click(
+      view.getByRole("button", { name: "Copy listen link" }),
+    );
+    expect(Fresh.args.options?.onCreate).toHaveBeenLastCalledWith(
+      LISTEN_CHOICES,
+    );
+  });
+
+  it("lists the made links in their groups", async () => {
+    const view = await open(composed.WithLinks);
+    expect(
+      view.getByRole("button", { name: "Copied Commenter link" }),
+    ).toBeVisible();
+    expect(
+      view.getByRole("button", { name: "Copy listen link" }),
+    ).toBeVisible();
+    expect(view.getByText("Record room")).toBeVisible();
+  });
+
+  it("warns about storage without raising an alert", async () => {
+    const view = await open(composed.LinkWarning);
+    expect(
+      view.getByRole("link", {
+        name: "How to set up your cloud storage for guests (opens in a new tab)",
+      }),
+    ).toBeVisible();
+    expect(view.getByText("Review link created and copied")).toBeVisible();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("points at setup for online sharing without raising an alert", async () => {
+    const view = await open(composed.LinkWarningNotSetUp);
+    expect(
+      view.getByRole("link", {
+        name: "How to turn on online sharing (opens in a new tab)",
+      }),
+    ).toBeVisible();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens with focus on Record links", async () => {
+    const view = await open(composed.AtRecordLinks);
+    const heading = view.getByRole("heading", { name: "Record links" });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("says record links stay on this computer", async () => {
+    const view = await open(composed.RecordLinksLocalOnly);
+    expect(
+      view.getByText(/Online sharing isn't set up on this computer/),
+    ).toBeVisible();
+    expect(
+      view.getByRole("link", { name: /How to turn on online sharing/ }),
+    ).toBeVisible();
+  });
+
+  it("opens the Record stage from the room", async () => {
+    const { RecordRoomOpenRecord } = composed;
+    const view = await open(RecordRoomOpenRecord);
+    await userEvent.click(
+      view.getByRole("button", { name: "Open Record stage" }),
+    );
+    expect(
+      RecordRoomOpenRecord.args.options?.onOpenRecord,
+    ).toHaveBeenCalledOnce();
+  });
+
+  it("leaves ending the current room to the header", async () => {
+    const view = await open(composed.EndRoomIsInTheHeaderForTheCurrentRoom);
+    expect(view.queryByRole("button", { name: "End room" })).toBeNull();
+  });
+
+  it("says which key copies when the clipboard is blocked", async () => {
+    const view = await open(composed.ClipboardBlocked);
+    expect(view.getByRole("button", { name: /^Press / })).toBeVisible();
+  });
+
+  it("explains a network-only link from its glyph", async () => {
+    const view = await open(composed.OfflineOnly);
+    expect(view.getByText("Online sharing is off")).toBeVisible();
+    expect(
+      view.getByText(/Only people on this network can open it/),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["OnlineSharingReconnecting", /^Reconnecting…/],
+    ["OnlineSharingNotReachable", /^Not reachable online/],
+  ] as const)("%s says so", async (name, headline) => {
+    const view = await open(composed[name]);
+    expect(view.getByText(headline)).toBeVisible();
+  });
+
+  it("holds Copy while busy", async () => {
+    const view = await open(composed.Busy);
+    expect(
+      view.getByRole("button", { name: "Copy Commenter link" }),
+    ).toBeGated();
+  });
+
+  it("lists the listen link in the phone sheet", async () => {
+    const view = await open(composed.Phone);
+    expect(view.getByRole("heading", { name: "Listen link" })).toBeVisible();
   });
 });

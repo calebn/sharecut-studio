@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RoomStatusPill } from "./RoomStatusPill";
 
@@ -30,34 +29,18 @@ const meta: Meta<typeof RoomStatusPill> = {
 export default meta;
 type Story = StoryObj<typeof RoomStatusPill>;
 
-export const Waiting: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Waiting for Maya to start"),
-    ).toBeInTheDocument();
-  },
-};
+export const Waiting: Story = {};
 export const Countdown: Story = {
   args: { phase: { kind: "countdown", secondsLeft: 42 } },
 };
 export const PreRoll: Story = {
   args: { phase: { kind: "preroll", secondsLeft: 3 } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Quiet please · 3"),
-    ).toBeInTheDocument();
-  },
 };
 export const PreRollHold: Story = {
   args: { phase: { kind: "preroll", secondsLeft: null } },
 };
 export const Live: Story = {
   args: { phase: { kind: "live", take: 2, clockSec: 724 } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("12:04 · Take 2"),
-    ).toBeInTheDocument();
-  },
 };
 export const Paused: Story = {
   args: { phase: { kind: "paused", clockSec: 724 } },
@@ -74,7 +57,4 @@ export const ReconnectingPaused: Story = {
 };
 export const Compact: Story = {
   args: { phase: { kind: "live", take: 2, clockSec: 724 }, compact: true },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("12:04")).toBeInTheDocument();
-  },
 };

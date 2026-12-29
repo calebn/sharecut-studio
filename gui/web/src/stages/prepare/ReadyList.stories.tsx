@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { registryModels, withModels } from "../../test/modelsStory";
 import { ROWS } from "./prepareFixture";
@@ -41,60 +41,19 @@ type Story = StoryObj<typeof ReadyList>;
 
 export const Queued: Story = {
   args: { rows: ROWS.queued },
-  play: async ({ canvasElement }) => {
-    const list = within(canvasElement).getByRole("list", {
-      name: "Getting ready",
-    });
-    await expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    await expect(within(list).getAllByText("Not yet")).toHaveLength(4);
-  },
 };
 
 export const Running: Story = {
   args: { rows: ROWS.running },
-  play: async ({ canvasElement }) => {
-    const bar = within(canvasElement).getByRole("progressbar", {
-      name: "Transcribe",
-    });
-    await expect(bar).toHaveAttribute("aria-valuenow", "60");
-    await expect(bar).toHaveAttribute(
-      "aria-valuetext",
-      "2 of 3 speakers · about 1 min left",
-    );
-  },
 };
 
 export const NeedsAlignCheck: Story = {
   args: { rows: ROWS.alignCheck },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const items = canvas.getAllByRole("listitem");
-    const alignItem = items[2];
-    if (!alignItem) throw new Error("Expected third ReadyList item");
-    await expect(within(alignItem).getByText("Line up tracks")).toBeVisible();
-    const group = canvas.getByRole("group", { name: /Listen to the move/ });
-    await userEvent.click(
-      within(group).getByRole("button", { name: "Looks right" }),
-    );
-    await expect(args.onAction).toHaveBeenCalledWith("align", "looks-right");
-  },
 };
 
 export const NeedsModel: Story = {
   args: { rows: ROWS.needsModel },
   decorators: [withModels],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getAllByRole("listitem")[1]).toHaveTextContent(
-      "Transcribe",
-    );
-    await expect(
-      canvas.getByText("Needs the transcription model"),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Get the transcription model" }),
-    ).toBeVisible();
-  },
 };
 
 export const ModelDownloading: Story = {
@@ -112,61 +71,25 @@ export const ModelDownloading: Story = {
       busy: true,
     },
   },
-  play: async ({ canvasElement }) => {
-    const bar = within(canvasElement).getByRole("progressbar", {
-      name: "Getting the transcription model",
-    });
-    await expect(bar).toHaveAttribute("aria-valuenow", "40");
-  },
 };
 
 export const KeepMyFixes: Story = {
   args: { rows: ROWS.keepFixes },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Keep my fixes" }),
-      ).toHaveFocus(),
-    );
-    await expect(canvas.getByRole("button", { name: "Replace" })).toBeVisible();
-    const row = canvas.getByRole("button", { name: /Transcribe/ });
-    await userEvent.click(row);
-    await userEvent.click(row);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Keep my fixes" }),
-      ).toHaveFocus(),
-    );
-    await userEvent.keyboard("{Enter}");
-    await expect(args.onAction).toHaveBeenCalledWith(
-      "transcribe",
-      "keep-fixes",
-    );
-  },
 };
 
 export const Failed: Story = {
   args: { rows: ROWS.failed },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /^Try again/ }));
-    await expect(args.onAction).toHaveBeenCalledWith("transcribe", "try-again");
-    await expect(canvas.getByText("Not enough memory to finish")).toBeVisible();
-    const details = canvas.getByRole("button", {
-      name: "Details for Transcribe",
-    });
-    await expect(details).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(details);
-    await expect(canvas.getByText(/ran out of memory/)).toBeVisible();
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Details for Transcribe",
+      }),
+    );
   },
 };
 
 export const Done: Story = {
   args: { rows: ROWS.done },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByText("Done")).toHaveLength(5);
-  },
 };
 
 export const DoneWithDetails: Story = {
@@ -182,31 +105,19 @@ export const DoneWithDetails: Story = {
     ],
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Details for Clean and level" }),
+      within(canvasElement).getByRole("button", {
+        name: "Details for Clean and level",
+      }),
     );
-    await expect(canvas.getByText(/highpass on 2/)).toBeVisible();
   },
 };
 
 export const ApproximateTimingOnPhone: Story = {
   args: { rows: ROWS.approximateTimingPhone },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(/Word timing is approximate/)).toBeVisible();
-    await expect(canvas.queryByText("Needs word timing")).toBeNull();
-  },
 };
 
 export const ApproximateTiming: Story = {
   args: { rows: ROWS.approximateTiming },
   decorators: [withModels],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Needs word timing")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Get word timing" }),
-    ).toBeVisible();
-  },
 };

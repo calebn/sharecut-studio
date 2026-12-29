@@ -1,5 +1,7 @@
-import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import {
@@ -8,6 +10,7 @@ import {
   type PresenceProps,
   type PresenceSelection,
 } from "./Presence";
+import * as stories from "./Presence.stories";
 import { presenceFlags } from "./presenceMath";
 
 const drawn = vi.hoisted(() => ({ count: 0 }));
@@ -423,5 +426,83 @@ describe("Presence drawing", () => {
       <Presence {...base} flags={flagsOf(people, { hit: 44 })} hit={44} />,
     );
     expect(drawn.count).toBeGreaterThan(before);
+  });
+});
+
+setProjectAnnotations(preview);
+
+afterEach(() => {
+  for (const canvas of document.querySelectorAll("[data-story-canvas]"))
+    canvas.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  canvasElement.dataset.storyCanvas = "";
+  await story.run({ canvasElement });
+  return canvasElement;
+}
+
+const laneStories = composeStories(stories);
+
+describe("Presence over the ruler and lanes", () => {
+  const count = (canvas: HTMLElement, selector: string) =>
+    canvas.querySelectorAll(selector).length;
+
+  it("draws a line and a button flag per remote person, under a usable ruler", async () => {
+    const canvas = await show(laneStories.TwoRemote);
+    expect(
+      screen.getByRole("slider", { name: "Timeline position" }),
+    ).toBeVisible();
+    expect(count(canvas, ".sys-presence-line")).toBe(2);
+    expect(count(canvas, ".sys-presence-flag")).toBe(2);
+    expect(count(canvas, ".sys-presence button")).toBe(2);
+  });
+
+  it("covers only the ruler label a flag touches", async () => {
+    const canvas = await show(laneStories.FlagOverLabel);
+    const label = [...canvas.querySelectorAll(".sys-ruler-tick-label")].find(
+      (el) => el.textContent === "0:05",
+    );
+    expect(label).toHaveAttribute("data-covered");
+    expect(count(canvas, ".sys-ruler-tick-label[data-covered]")).toBe(1);
+  });
+
+  it("shares one +3 flag between close people", async () => {
+    const canvas = await show(laneStories.Cluster);
+    expect(count(canvas, ".sys-presence-line")).toBe(3);
+    const flags = canvas.querySelectorAll(".sys-presence-flag");
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toHaveTextContent("+3");
+  });
+
+  it("flips a flag at the right edge", async () => {
+    const canvas = await show(laneStories.EdgeFlipsLeft);
+    expect(canvas.querySelector(".sys-presence-hit")).toHaveAttribute(
+      "data-side",
+      "left",
+    );
+  });
+
+  it("draws plain marks when nobody can be jumped to", async () => {
+    const canvas = await show(laneStories.GuestPlainMarks);
+    expect(count(canvas, ".sys-presence-flag")).toBe(2);
+    expect(canvas.querySelector(".sys-presence button")).toBeNull();
+  });
+
+  it("outlines remote selections", async () => {
+    const canvas = await show(laneStories.RemoteSelection);
+    expect(count(canvas, ".sys-presence-sel")).toBe(2);
+  });
+
+  it("draws nothing of the followed person", async () => {
+    const canvas = await show(laneStories.FollowedHidden);
+    expect(canvas.querySelector('[data-person="maya"]')).toBeNull();
+    expect(count(canvas, ".sys-presence-line")).toBe(1);
+    expect(count(canvas, ".sys-presence-sel")).toBe(1);
   });
 });

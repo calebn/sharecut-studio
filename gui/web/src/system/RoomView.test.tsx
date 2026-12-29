@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -10,6 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { first } from "../test/at";
 import { expectTip } from "../test/expectTip";
@@ -20,6 +22,7 @@ import { DeclinedScrim, type DeclinedScrimProps } from "./DeclinedScrim";
 import type { NoteItem } from "./notesRailModel";
 import { HOLD_TO_STOP_MS } from "./RecordButton";
 import { RoomView, type RoomViewProps } from "./RoomView";
+import * as stories from "./RoomView.stories";
 import type { RoomPerson } from "./roomViewModel";
 import { UnreadStore } from "./useUnreadNotes";
 
@@ -2286,5 +2289,518 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
     view.update({ notes: [guestNote("1"), guestNote("2")] });
     expect(badge()).toHaveTextContent("2");
     await expectNoA11yViolations(document.body);
+  });
+});
+
+describe("RoomView stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  const dockNames = (root: HTMLElement) =>
+    within(root.querySelector<HTMLElement>(".sys-dock") ?? root)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+  const hostDock = (root: HTMLElement) =>
+    dockNames(root).filter((name) => !name?.startsWith("Comments"));
+  const count = (root: HTMLElement, selector: string) =>
+    root.querySelectorAll(selector).length;
+  const peekText = (root: HTMLElement) =>
+    root.querySelector(".sys-room-view-peek")?.textContent ?? "";
+  const declinedBar = (root: HTMLElement) =>
+    within(root.querySelector<HTMLElement>(".sys-declined-bar") ?? root);
+
+  const GUEST_LIVE = ["Mute", "Comment", "Comments", "Leave room"];
+  const HOST_LIVE = ["Mute", "Comment", "Stop take", "Pause take", "More"];
+
+  interface Seat {
+    story: keyof typeof composed;
+    texts?: string[];
+    tiles?: number;
+    dock?: string[];
+    hostDock?: string[];
+    alertRows?: number;
+    peek?: string;
+  }
+
+  it.each<Seat>([
+    {
+      story: "GuestWaiting",
+      texts: ["Waiting for Maya to start"],
+      tiles: 2,
+      dock: ["Mute", "Comments", "Leave room"],
+      alertRows: 0,
+    },
+    {
+      story: "GuestLive",
+      texts: ["12:04 · Take 1"],
+      tiles: 3,
+      dock: GUEST_LIVE,
+      alertRows: 0,
+    },
+    {
+      story: "GuestLiveMuted",
+      dock: ["Unmute", "Comment", "Comments", "Leave room"],
+    },
+    {
+      story: "GuestLiveMutedSpeaking",
+      texts: ["You're muted."],
+      alertRows: 1,
+    },
+    { story: "GuestMicLost", texts: ["Your mic stopped."], alertRows: 1 },
+    {
+      story: "GuestHostOffline",
+      texts: [
+        "Maya Okafor dropped. You're still recording on this device.",
+        "Reconnecting…",
+      ],
+      alertRows: 1,
+    },
+    {
+      story: "GuestPaused",
+      texts: ["Paused · 20:30", "Paused. Comments land at the pause."],
+      dock: GUEST_LIVE,
+    },
+    {
+      story: "GuestLiveFourPeople",
+      texts: ["Rosa Diaz, listening"],
+      tiles: 4,
+    },
+    {
+      story: "GuestDisconnected",
+      texts: [
+        "0:43 · Reconnecting…",
+        "Lost connection to the room. You're still recording on this device.",
+      ],
+    },
+    { story: "GuestSameName", tiles: 4 },
+    {
+      story: "ProducerWaiting",
+      texts: [
+        "You, listening",
+        "No comments yet. Comments pin to the recording time.",
+      ],
+      tiles: 3,
+      dock: ["Comments", "Leave room"],
+    },
+    {
+      story: "ProducerLive",
+      texts: ["12:04 · Take 1", "Jon's mic drops out here."],
+      dock: ["Comment", "Comments", "Leave room"],
+    },
+    {
+      story: "GuestWaitingPhone",
+      tiles: 2,
+      peek: "No comments yet",
+      dock: ["Mute", "Leave room"],
+    },
+    {
+      story: "GuestLivePhone",
+      tiles: 3,
+      peek: "Jon: My own note, kept for me.",
+      dock: ["Mute", "Comment", "Leave room"],
+    },
+    {
+      story: "ProducerPhone",
+      texts: ["You, listening"],
+      tiles: 3,
+      peek: "Jon: My own note, kept for me.",
+      dock: ["Comment", "Leave room"],
+    },
+    { story: "GuestLandscape", tiles: 4, dock: GUEST_LIVE },
+    {
+      story: "HostEmpty",
+      tiles: 4,
+      hostDock: ["Mute", "Record", "More"],
+    },
+    { story: "HostLiveGuestNotInTake", texts: ["Not in this take yet"] },
+    { story: "HostCountdown", texts: ["Stay quiet · 0:42"] },
+    { story: "HostLive", texts: ["12:04 · Take 1"], hostDock: HOST_LIVE },
+    {
+      story: "HostPhone",
+      tiles: 4,
+      hostDock: ["Mute", "Record", "More"],
+    },
+    {
+      story: "HostPhoneLive",
+      tiles: 4,
+      peek: "Jon: My own note, kept for me.",
+      hostDock: HOST_LIVE,
+    },
+  ])("$story shows its seat", async ({ story, ...want }) => {
+    const { canvasElement, canvas } = await show(story);
+    for (const text of want.texts ?? []) {
+      expect(canvas.getByText(text)).toBeInTheDocument();
+    }
+    if (want.tiles !== undefined) {
+      expect(count(canvasElement, ".sys-room-tile")).toBe(want.tiles);
+    }
+    if (want.dock) expect(dockNames(canvasElement)).toEqual(want.dock);
+    if (want.hostDock) {
+      expect(hostDock(canvasElement)).toEqual(want.hostDock);
+    }
+    if (want.alertRows !== undefined) {
+      expect(count(canvasElement, ".sys-room-alert-live .sys-status")).toBe(
+        want.alertRows,
+      );
+    }
+    if (want.peek) expect(peekText(canvasElement)).toContain(want.peek);
+  });
+
+  it("names the muted guest's tile and offers to reconnect a lost mic", async () => {
+    const muted = await show("GuestLiveMuted");
+    expect(
+      muted.canvas.getByRole("group", { name: /Jon, you, muted/ }),
+    ).toBeInTheDocument();
+    const lost = await show("GuestMicLost");
+    expect(
+      lost.canvas.getByRole("button", { name: "Reconnect mic" }),
+    ).toBeInTheDocument();
+  });
+
+  it("never says a host dropped when the guest's own connection is lost", async () => {
+    const { canvas } = await show("GuestDisconnected");
+    expect(canvas.queryByText(/dropped/)).toBeNull();
+  });
+
+  it("offers Done in place of Leave room once a guest's recording is saved", async () => {
+    const { canvas } = await show("GuestSaved");
+    expect(
+      canvas.getByText("Saved to project. You can close this page."),
+    ).toBeInTheDocument();
+    expect(canvas.getByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(canvas.queryByRole("button", { name: "Leave room" })).toBeNull();
+  });
+
+  it("holds the composer with its reason before the take", async () => {
+    const { canvas } = await show("GuestNotesClosed");
+    expect(canvas.getByLabelText("Add a comment")).toBeDisabled();
+    expect(
+      canvas.getByText("Comments open when the take starts."),
+    ).toBeVisible();
+  });
+
+  it("shows Everyone to a producer and to a host with Comments open", async () => {
+    const producer = await show("ProducerLive");
+    expect(
+      producer.canvas.getByRole("button", { name: "Everyone" }),
+    ).toBeInTheDocument();
+    const host = await show("HostLiveNotesOpen");
+    expect(
+      host.canvas.getByText("Lift Jon before the break."),
+    ).toBeInTheDocument();
+    expect(
+      host.canvas.getByRole("button", { name: "Everyone" }),
+    ).toBeInTheDocument();
+  });
+
+  it("gives a departed producer no tile and no Left label", async () => {
+    const { canvas } = await show("ProducerLeftListener");
+    expect(canvas.queryByRole("group", { name: /^Pat Lee/ })).toBeNull();
+    expect(canvas.queryByText("Left")).toBeNull();
+  });
+
+  it("says who is looking in on a phone", async () => {
+    const { canvas } = await show("LookingInPhone");
+    expect(
+      canvas.getByText("3 people with the producer link are looking in"),
+    ).toBeVisible();
+  });
+
+  it("draws no alert row and no Loading words while loading", async () => {
+    const { canvasElement, canvas } = await show("Loading");
+    expect(count(canvasElement, ".sys-room-alert-live .sys-status")).toBe(0);
+    expect(canvas.queryByText(/Loading/)).not.toBeInTheDocument();
+  });
+
+  it("draws placeholder tiles and no peek line while a phone loads", async () => {
+    const { canvasElement } = await show("LoadingPhone");
+    expect(count(canvasElement, ".sys-room-tile--skeleton")).toBe(4);
+    expect(canvasElement.querySelector(".sys-room-view-peek")).toBeNull();
+  });
+
+  it("keeps a long title whole in the phone heading", async () => {
+    const { canvas } = await show("GuestWaitingPhoneLongTitle");
+    expect(canvas.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Aligned dialogue and the long road",
+    );
+  });
+
+  it("opens the phone Comments sheet with one Post button", async () => {
+    await show("GuestLivePhoneNotesSheet");
+    const dialog = screen.getByRole("dialog", { name: "Comments" });
+    expect(within(dialog).getByText("Jon's mic drops out here.")).toBeVisible();
+    expect(
+      within(dialog).getAllByRole("button", { name: "Post" }),
+    ).toHaveLength(1);
+  });
+
+  it("gives the host's phone Comments sheet the Everyone toggle", async () => {
+    await show("HostPhoneNotesSheet");
+    expect(
+      within(screen.getByRole("dialog", { name: "Comments" })).getByRole(
+        "button",
+        { name: "Everyone" },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("drops the peek in guest landscape and keeps Comments in host landscape", async () => {
+    const guest = await show("GuestLandscape");
+    expect(guest.canvasElement.querySelector(".sys-room-view-peek")).toBeNull();
+    const host = await show("HostLandscape");
+    expect(count(host.canvasElement, ".sys-room-tile")).toBe(4);
+    expect(
+      host.canvas.getByRole("button", { name: "Comments" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each<[keyof typeof composed, number]>([
+    ["HostEmpty", 3],
+    ["HostWaitingTwoGuests", 1],
+    ["HostPhone", 2],
+    ["HostLive", 0],
+    ["HostSolo", 0],
+  ])("%s shows %i Invite tiles", async (story, invites) => {
+    const { canvas } = await show(story);
+    expect(canvas.queryAllByRole("button", { name: "Invite" })).toHaveLength(
+      invites,
+    );
+  });
+
+  it("enables Record for a waiting host, with no Comment button", async () => {
+    const empty = await show("HostEmpty");
+    expect(empty.canvas.getByRole("button", { name: "Record" })).toBeEnabled();
+    const two = await show("HostWaitingTwoGuests");
+    expect(two.canvas.getByRole("button", { name: "Record" })).toBeEnabled();
+    expect(
+      two.canvas.queryByRole("button", { name: "Comment" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("describes Record by who has not joined yet", async () => {
+    const { canvas } = await show("HostWaitingConsentPending");
+    expect(canvas.getByText("Joining…")).toBeInTheDocument();
+    const record = canvas.getByRole("button", { name: "Record" });
+    expect(record).toBeEnabled();
+    expect(record).toHaveAccessibleDescription(
+      "Jon hasn't joined and won't be recorded.",
+    );
+  });
+
+  it("focuses Wait in the start prompt and offers to start without them", async () => {
+    const one = await show("HostStartPromptOneName");
+    const group = within(
+      one.canvas.getByRole("group", {
+        name: "Jon hasn't joined and won't be recorded.",
+      }),
+    );
+    expect(group.getByRole("button", { name: "Wait" })).toHaveFocus();
+    expect(
+      group.getByRole("button", { name: "Start without Jon" }),
+    ).toBeEnabled();
+    const two = await show("HostStartPromptTwoNames");
+    expect(
+      two.canvas.getByRole("button", {
+        name: "Start without Jon and Anneke de Vries",
+      }),
+    ).toBeEnabled();
+  });
+
+  it.each<keyof typeof composed>([
+    "HostPreRoll",
+    "GuestPreRoll",
+    "ProducerPreRoll",
+    "HostPreRollPhone",
+  ])("%s counts down over every seated tile", async (story) => {
+    const { canvasElement, canvas } = await show(story);
+    expect(canvas.getByText("Quiet please · 3")).toBeInTheDocument();
+    const numerals = [...canvasElement.querySelectorAll(".sys-room-numeral")];
+    expect(numerals).toHaveLength(
+      count(canvasElement, ".sys-room-tile") -
+        count(canvasElement, ".sys-room-tile--placeholder"),
+    );
+    for (const numeral of numerals) {
+      expect(numeral).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("offers the host Start now during the pre-roll", async () => {
+    const { canvas } = await show("HostPreRoll");
+    expect(
+      canvas.getByRole("button", { name: "Start now, 3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no h1 or main when embedded, and pairs Comments with Takes", async () => {
+    const { canvas } = await show("HostEmbedded");
+    expect(canvas.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+    expect(canvas.queryByRole("main")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("tab", { name: "Takes" }));
+    expect(canvas.getByText("Takes list goes here.")).toBeVisible();
+  });
+
+  it("keeps End room armed after a failed end", async () => {
+    const { canvas } = await show("HostEndRoomFailed");
+    expect(
+      canvas.getByText("Couldn't stop the take. The room is still open."),
+    ).toBeInTheDocument();
+    expect(canvas.getByRole("button", { name: "End room" })).toBeEnabled();
+  });
+
+  it("lays out End room for a phone", async () => {
+    const tall = await show("HostEndRoomPhone");
+    expect(
+      tall.canvas
+        .getByRole("button", { name: "End room" })
+        .closest(".sys-room-view"),
+    ).toHaveAttribute("data-width", "phone");
+    const short = await show("HostEndRoomShortPhone");
+    expect(
+      short.canvas.getByRole("button", { name: "End room" }),
+    ).toBeVisible();
+  });
+
+  it("offers Resume while the host is paused", async () => {
+    const { canvas } = await show("HostPaused");
+    expect(canvas.getByText("Paused · 20:30")).toBeInTheDocument();
+    expect(
+      canvas.getByRole("button", { name: "Resume recording" }),
+    ).toBeInTheDocument();
+  });
+
+  it("replaces Record with the saving line, then enables it once saved", async () => {
+    const saving = await show("HostSaving");
+    expect(saving.canvas.getByText("Saving · 1 of 3")).toBeInTheDocument();
+    expect(
+      saving.canvas.getByText("Saving · 1 of 3 · keep this page open"),
+    ).toBeInTheDocument();
+    expect(
+      saving.canvas.queryByRole("button", { name: "Record" }),
+    ).not.toBeInTheDocument();
+    const saved = await show("HostSaved");
+    expect(
+      within(saved.canvasElement).getAllByText("Saved").length,
+    ).toBeGreaterThan(0);
+    expect(saved.canvas.getByRole("button", { name: "Record" })).toBeEnabled();
+  });
+
+  it("keeps one tile and Stop take for a solo host", async () => {
+    const { canvasElement } = await show("HostSolo");
+    expect(count(canvasElement, ".sys-room-tile")).toBe(1);
+    expect(hostDock(canvasElement)).toContain("Stop take");
+  });
+
+  it("counts unread comments on the collapsed phone peek", async () => {
+    const { canvasElement } = await show("HostPhoneLiveUnread");
+    const peek = canvasElement.querySelector(".sys-room-view-peek");
+    expect(peek).toHaveAttribute("aria-expanded", "false");
+    expect(peek).toHaveAccessibleName(/2 ?unread$/);
+    expect(peek?.querySelector(".sys-dock-badge--inline")).toHaveTextContent(
+      "2",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  const IDLE = ["more", "mute"];
+  const LIVE_SLOTS = ["more", "mute", "comment", "pause"];
+
+  it.each<[keyof typeof composed, string[]]>([
+    ["HostLandscapeEmbeddedIdle", IDLE],
+    ["HostLandscapeEmbeddedLive", LIVE_SLOTS],
+    ["HostLandscapeEmbeddedLiveWide", LIVE_SLOTS],
+    ["HostLandscapeEmbeddedPaused", ["more", "mute", "comment", "stop"]],
+    ["HostLandscapeEmbeddedSaving", ["more"]],
+    ["HostLandscapeEmbeddedSaved", IDLE],
+    ["HostLandscapeEmbeddedLongLockedChip", LIVE_SLOTS],
+  ])("%s keeps one peek and its rail slots", async (story, slots) => {
+    const { canvasElement } = await show(story);
+    expect(count(canvasElement, ".sys-room-tile")).toBe(4);
+    expect(peekText(canvasElement)).toContain("Comments");
+    const railSlots = [
+      ...canvasElement.querySelectorAll(".sys-dock [data-slot]"),
+    ]
+      .map((el) => el.getAttribute("data-slot"))
+      .filter((slot) => slot !== "notes");
+    expect(railSlots.sort()).toEqual([...slots].sort());
+    expect(count(canvasElement, ".sys-room-view-peek")).toBe(1);
+  });
+
+  it("prints Record's reason in the landscape rail with a long name", async () => {
+    const { canvasElement, canvas } = await show(
+      "HostLandscapeEmbeddedReasonLongName",
+    );
+    expect(canvasElement.querySelector(".sys-dock-reason")).toHaveTextContent(
+      "Alexandria",
+    );
+    expect(canvas.getByRole("button", { name: "Record" })).toBeGated();
+  });
+
+  it("holds Join recording during a take and marks the declined tile", async () => {
+    const { canvasElement, canvas } = await show("GuestDeclinedDuringTake");
+    const bar = declinedBar(canvasElement);
+    expect(bar.getByText("You're not being recorded.")).toBeVisible();
+    expect(bar.getByRole("button", { name: "Join recording" })).toBeGated();
+    expect(bar.getByText("You can join after this take.")).toBeVisible();
+    expect(
+      canvas.getByRole("group", { name: /Jon, declined/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("joins a declined guest once the room is waiting", async () => {
+    const { canvasElement } = await show("GuestDeclinedCanRejoin");
+    const join = declinedBar(canvasElement).getByRole("button", {
+      name: "Join recording",
+    });
+    expect(join).toBeEnabled();
+    await userEvent.click(join);
+    expect(
+      composed.GuestDeclinedCanRejoin.args.declined?.onJoin,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a producer Join to listen", async () => {
+    const { canvas } = await show("ProducerNotNow");
+    expect(
+      canvas.getByRole("region", { name: "Not in the room" }),
+    ).toBeVisible();
+    expect(
+      canvas.getByText("You're not in the room yet. You won't be recorded."),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Join to listen" }),
+    ).toBeEnabled();
+  });
+
+  it("leaves a declined phone room inert behind its bar", async () => {
+    const producer = await show("ProducerNotNowPhone");
+    expect(
+      producer.canvas.getByRole("button", { name: "Join to listen" }),
+    ).toBeEnabled();
+    expect(
+      producer.canvasElement.querySelector(".sys-room-view-body"),
+    ).toHaveAttribute("inert");
+    const guest = await show("GuestDeclinedPhone");
+    expect(
+      declinedBar(guest.canvasElement).getByRole("button", {
+        name: "Join recording",
+      }),
+    ).toBeGated();
+    expect(
+      guest.canvasElement.querySelector(".sys-room-view-body"),
+    ).toHaveAttribute("inert");
   });
 });

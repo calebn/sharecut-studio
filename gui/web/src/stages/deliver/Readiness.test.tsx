@@ -1,11 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { CLEAR_FACTS, OPEN_FACTS } from "./deliverFixture";
 import { type ReadinessRow, readinessRows } from "./deliverLogic";
 import { Readiness } from "./Readiness";
+import * as stories from "./Readiness.stories";
 
 function Rail({
   rows,
@@ -157,5 +161,70 @@ describe("Readiness as a section", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(
       readinessRows(CLEAR_FACTS).length,
     );
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { AllClear, ItemsOpen, AfterExport, RailItemsOpen, RailAllClear } =
+  composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("Readiness stories", () => {
+  it("says ready with nothing to press", async () => {
+    const canvasElement = await runStory(AllClear);
+    expect(
+      within(canvasElement).getByText("Ready to export"),
+    ).toBeInTheDocument();
+    expect(within(canvasElement).queryByRole("button")).toBeNull();
+  });
+
+  it("sends Fix to the stage that owns the item", async () => {
+    const canvasElement = await runStory(ItemsOpen);
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getByRole("button", { name: "Fix unsure words" }),
+    );
+    expect(ItemsOpen.args.onFix).toHaveBeenCalledWith("review", "unsure-words");
+  });
+
+  it("shows the measured loudness", async () => {
+    const canvasElement = await runStory(AfterExport);
+    expect(within(canvasElement).getByText("−16.1 LUFS")).toBeInTheDocument();
+  });
+
+  it("opens the rail header with items and closes it", async () => {
+    const canvasElement = await runStory(RailItemsOpen);
+    const view = within(canvasElement);
+    const toggle = within(view.getByRole("heading", { level: 2 })).getByRole(
+      "button",
+    );
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      view.getByRole("button", { name: "Resolve comments" }),
+    ).toBeVisible();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(view.queryByRole("button", { name: "Resolve comments" })).toBeNull();
+  });
+
+  it("keeps the rail header closed when all clear", async () => {
+    const canvasElement = await runStory(RailAllClear);
+    const view = within(canvasElement);
+    expect(
+      view.getByRole("button", { name: "Ready to export" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(view.queryByRole("list")).toBeNull();
   });
 });

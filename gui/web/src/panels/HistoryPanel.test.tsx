@@ -1,12 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { loadCorrectionReport, loadHistoryDiff } from "../api";
 import { executePointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
@@ -23,6 +26,7 @@ import {
 } from "../types/project";
 import { historyGroupKey } from "../utils/historyGroupKey";
 import { HistoryPanel } from "./HistoryPanel";
+import * as stories from "./HistoryPanel.stories";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -770,5 +774,57 @@ describe("HistoryPanel in plain words", () => {
   it("passes axe with the markers on", async () => {
     const { container } = show("e2");
     await expectNoA11yViolations(container);
+  });
+});
+
+describe("HistoryPanel stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  it("counts the steps and offers Undo but not Redo", async () => {
+    const { canvas } = await show("Populated");
+    expect(await canvas.findByText("3 steps")).toBeVisible();
+    expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(canvas.getByRole("button", { name: "Redo" })).toBeGated();
+  });
+
+  it("says there are no edits yet", async () => {
+    const { canvas } = await show("Empty");
+    expect(await canvas.findByText("No edits yet")).toBeVisible();
+  });
+
+  it("marks the previewed step pressed and holds Undo", async () => {
+    vi.mocked(loadHistoryDiff).mockResolvedValue({
+      summary: ["Removed 0.8 s from Mira"],
+      diff: {},
+      to_label: "after Cut 20.4 to 21.2 s on Mira",
+    } as never);
+    const { canvas } = await show("Previewing");
+    expect(
+      canvas.getByRole("button", { name: /Cut "the false start"/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Undo" })).toBeGated(),
+    );
+  });
+
+  it("lists named snapshots", async () => {
+    const { canvas } = await show("Snapshots");
+    expect(await canvas.findByText("Rough cut")).toBeVisible();
+    expect(canvas.getByText("Before the cuts")).toBeVisible();
   });
 });

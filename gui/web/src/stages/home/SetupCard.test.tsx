@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -556,5 +556,80 @@ describe("SetupCard downloading", () => {
     render(card());
     expect(screen.getByText("Downloading")).toBeVisible();
     expect(screen.queryByText(/%/)).toBeNull();
+  });
+});
+
+describe("SetupCard actions", () => {
+  const card = (over: Partial<React.ComponentProps<typeof SetupCard>>) => (
+    <SetupCard
+      state="needed"
+      sizeLabel="about 2 GB"
+      onGetReady={noop}
+      onChoose={noop}
+      onCancel={noop}
+      onRetry={noop}
+      onNotNow={noop}
+      {...over}
+    />
+  );
+
+  it("reports Get ready, Choose… and Not now from the more menu", async () => {
+    const user = userEvent.setup();
+    const onGetReady = vi.fn();
+    const onChoose = vi.fn();
+    const onNotNow = vi.fn();
+    render(card({ onGetReady, onChoose, onNotNow }));
+    await user.click(screen.getByRole("button", { name: "Get ready" }));
+    expect(onGetReady).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Choose…" }));
+    expect(onChoose).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "More about setup" }));
+    await user.click(screen.getByRole("menuitem", { name: "Not now" }));
+    expect(onNotNow).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("reports a cancelled download", async () => {
+    const onCancel = vi.fn();
+    render(card({ state: "downloading", progress: 0.55, onCancel }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel the download" }),
+    );
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("draws neither the title nor a Checking box while checking", () => {
+    render(card({ state: "checking", sizeLabel: "" }));
+    expect(screen.queryByText("Get ShareCut ready")).toBeNull();
+    expect(screen.queryByText(/Checking/)).toBeNull();
+  });
+
+  it.each([false, true])(
+    "offers Check again, not Get ready, with the tools missing (desktop %s)",
+    async (desktop) => {
+      const onRetry = vi.fn();
+      render(card({ state: "tools-missing", sizeLabel: "", desktop, onRetry }));
+      expect(screen.queryByRole("button", { name: "Get ready" })).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Check again" }),
+      );
+      expect(onRetry).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    undefined,
+    {
+      kind: "unsupported",
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed: "9.0.2",
+    } as const,
+  ])("links the setup guide as a text button (%#)", (versionProblem) => {
+    render(card({ state: "tools-missing", sizeLabel: "", versionProblem }));
+    const guide = screen.getByRole("link", {
+      name: "Setup guide for the audio tools",
+    });
+    expect(guide).toHaveAttribute("href", expect.stringContaining("setup.md"));
+    expect(guide).toHaveClass("sys-text-btn");
   });
 });

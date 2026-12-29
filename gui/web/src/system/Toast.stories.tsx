@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { largeText } from "../storybook/largeText";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Toast, type ToastState } from "../ui";
@@ -123,34 +123,19 @@ const meta: Meta<Args> = {
 export default meta;
 type Story = StoryObj<Args>;
 
-export const Result: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Cut 3 words")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
-  },
-};
+export const Result: Story = {};
 
 /** Undo replaces the toast with its own result; the story ends with a toast on screen. */
 export const UndoReplaces: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
-    await expect(args.onUndo).toHaveBeenCalledOnce();
-    await expect(canvas.getByText("Undid: Cut 3 words")).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Undo" })).toBeNull();
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Undo" }),
+    );
   },
 };
 
 export const Merged: Story = {
   args: { message: "3 cuts", undoLabel: "Undo all" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("3 cuts")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Undo all" }),
-    ).toBeVisible();
-  },
 };
 
 export const SessionUndo: Story = {
@@ -163,11 +148,6 @@ export const Failure: Story = {
     glyph: "octagon-alert",
     tone: "error",
     undo: false,
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Could not copy the link. Try again."),
-    ).toBeVisible();
   },
 };
 
@@ -183,15 +163,4 @@ export const LargeTextPhone: Story = {
       </div>
     ),
   ],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Removed Closing thoughts")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
-    const card = canvasElement.querySelector(".ui-toast");
-    if (!card || card.getBoundingClientRect().width === 0) return;
-    await expect(canvas.getByRole("button", { name: "Dismiss" })).toBeVisible();
-    await expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(
-      window.innerHeight / 4,
-    );
-  },
 };

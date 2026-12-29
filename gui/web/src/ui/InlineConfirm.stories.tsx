@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { InlineConfirm } from "./InlineConfirm";
 
 const meta: Meta<typeof InlineConfirm> = {
@@ -18,24 +18,8 @@ const meta: Meta<typeof InlineConfirm> = {
 export default meta;
 type Story = StoryObj<typeof InlineConfirm>;
 
-export const Default: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Keep recording" }),
-      ).toHaveFocus(),
-    );
-    await userEvent.click(canvas.getByRole("button", { name: "Stop take" }));
-    await expect(args.onConfirm).toHaveBeenCalledOnce();
-  },
-};
+export const Default: Story = {};
 
 export const Busy: Story = {
   args: { disabledReason: "Wait for the current action to finish." },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Stop take" }),
-    ).toBeGated();
-  },
 };

@@ -371,3 +371,31 @@ describe("InspectorSeekFooterView", () => {
     expect(screen.getByRole("button", { name: "Seek" })).not.toBeDisabled();
   });
 });
+
+it("tabs through blocked preview modes, which ignore presses while Current reports", async () => {
+  const onMode = vi.fn();
+  const reason = "A split does not change the mix until you delete a side.";
+  render(
+    <InspectorSeekFooterView
+      onSeek={vi.fn()}
+      onPlay={vi.fn()}
+      previewMode="current"
+      onPreviewModeChange={onMode}
+      suggestDisabledReason={reason}
+    />,
+  );
+  const current = screen.getByRole("button", { name: "Current" });
+  current.focus();
+  for (const name of ["Suggested", "A/B"]) {
+    const mode = screen.getByRole("button", { name });
+    await userEvent.tab();
+    expect(mode).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("[Space]");
+    await userEvent.click(mode);
+    expect(onMode).not.toHaveBeenCalled();
+  }
+  expect(current).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(current);
+  expect(onMode).toHaveBeenCalledExactlyOnceWith("current");
+});

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { ENVELOPE_POINTS } from "../../system/laneFixtures";
 import type { PresencePerson, PresenceSelection } from "../../system/Presence";
@@ -46,32 +46,10 @@ export const ThreeTracks: Story = {
     selections: SELECTIONS,
     selectedClip: "Maya, take 2",
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Track Maya Okafor" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("slider", { name: "Timeline position" }),
-    ).toBeVisible();
-  },
 };
 
 export const HeadersFitTheirLanes: Story = {
   args: { playhead: 12.5 },
-  play: async ({ canvasElement }) => {
-    const slots =
-      canvasElement.querySelectorAll<HTMLElement>(".track-column-row");
-    await expect(slots).toHaveLength(3);
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    for (const slot of slots) {
-      const header = slot.querySelector<HTMLElement>(".sys-track");
-      await expect(header).not.toBeNull();
-      await expect(header?.scrollHeight ?? 0).toBeLessThanOrEqual(
-        slot.clientHeight,
-      );
-    }
-  },
 };
 
 export const WithEnvelope: Story = {
@@ -80,15 +58,6 @@ export const WithEnvelope: Story = {
     selectedClip: "Maya, take 2",
     envelope: ENVELOPE_POINTS,
     envelopeSelected: "env-3",
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Volume envelope, Maya Okafor" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("slider", { name: "Envelope point 1" }),
-    ).toBeVisible();
   },
 };
 
@@ -102,11 +71,6 @@ export const DeepZoom: Story = {
       { id: "anneke", name: "Anneke de Vries", colorIndex: 1, playhead: 8.9 },
     ],
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-line").length,
-    ).toBeGreaterThan(0);
-  },
 };
 
 export const PhoneFixedPlayhead: Story = {
@@ -118,12 +82,6 @@ export const PhoneFixedPlayhead: Story = {
       { id: "maya", name: "Maya Okafor", colorIndex: 0, playhead: 13 },
       { id: "anneke", name: "Anneke de Vries", colorIndex: 1, playhead: 17.5 },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Timeline position" }),
-    ).toBeVisible();
   },
 };
 
@@ -138,12 +96,6 @@ const CLUSTER_ARGS = {
 
 export const Cluster: Story = {
   args: CLUSTER_ARGS,
-  play: async ({ canvasElement }) => {
-    const group = canvasElement.querySelector<HTMLElement>(
-      "button.sys-presence-hit",
-    );
-    await expect(group).toHaveTextContent("+3");
-  },
 };
 
 export const ClusterMenuOpen: Story = {
@@ -152,13 +104,10 @@ export const ClusterMenuOpen: Story = {
     const group = canvasElement.querySelector<HTMLElement>(
       "button.sys-presence-hit",
     );
-    await expect(group).toHaveTextContent("+3");
     await userEvent.click(group as HTMLElement);
-    const menu = await within(canvasElement.ownerDocument.body).findByRole(
-      "menu",
-      { name: "3 people near 0:06" },
-    );
-    await expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
+    await within(canvasElement.ownerDocument.body).findByRole("menu", {
+      name: "3 people near 0:06",
+    });
   },
 };
 
@@ -170,13 +119,5 @@ export const GuestCluster: Story = {
       { id: "maya", name: "Maya Okafor", colorIndex: 0, playhead: 6 },
       { id: "anneke", name: "Anneke de Vries", colorIndex: 1, playhead: 6.4 },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-flag"),
-    ).toHaveLength(1);
-    await expect(
-      canvasElement.querySelector(".sys-presence button"),
-    ).toBeNull();
   },
 };

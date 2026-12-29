@@ -1,7 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import type { DeliverExportStatus } from "../../api";
 import { expectNoA11yViolations } from "../../test/a11y";
 import {
@@ -18,6 +20,7 @@ import {
 } from "./deliverFixture";
 import type { EpisodeSettings, ExportState } from "./deliverLogic";
 import { EpisodeFile } from "./EpisodeFile";
+import * as storyModule from "./EpisodeFile.stories";
 
 it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
   "keeps a missing choice removable before exporting remaining $remaining",
@@ -474,4 +477,37 @@ it("keeps Export the primary and names the folder when only Parts exist after an
   expect(screen.queryByRole("button", { name: "Reveal in folder" })).toBeNull();
   expect(screen.getByRole("group", { name: "Parts" })).toBeVisible();
   expect(screen.getByText("Field Notes/export")).toBeVisible();
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("EpisodeFile stories", () => {
+  it("offers the project's formats and says when loudness drops the captions", async () => {
+    const view = within(await runStory(composed.WithProjectFormats));
+    expect(view.getByRole("button", { name: "WAV" })).toBeGated();
+    expect(view.getByRole("button", { name: /^M4A/ })).toBeVisible();
+    const pick = async (name: RegExp | string) => {
+      await userEvent.click(
+        view.getByRole("button", { name: "Change loudness" }),
+      );
+      const group = within(view.getByRole("radiogroup", { name: "Loudness" }));
+      await userEvent.click(group.getByRole("radio", { name }));
+    };
+    await pick(/^Broadcast/);
+    expect(view.getByText("This export includes audio only.")).toBeVisible();
+    await pick("Project default");
+    expect(view.queryByRole("radiogroup", { name: "Loudness" })).toBeNull();
+    expect(view.queryByRole("group", { name: "Range" })).toBeNull();
+  });
 });

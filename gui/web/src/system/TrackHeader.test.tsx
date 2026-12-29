@@ -856,3 +856,28 @@ describe("TrackHeader accessibility", () => {
     expect(root).not.toHaveAttribute("data-track-id");
   });
 });
+
+describe("TrackHeader states read off the controls", () => {
+  it("reads the level in dB", () => {
+    setup({ level: 0 });
+    expect(
+      screen.getByRole("spinbutton", { name: "Maya level" }),
+    ).toHaveAttribute("aria-valuetext", "0.0 dB");
+  });
+
+  it("presses the select button of a selected track and Mute of a saved mute", () => {
+    setup({ selected: true, mute: "saved" });
+    expect(select()).toHaveAttribute("aria-pressed", "true");
+    expect(mute()).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("opens no tip when a name that fits takes keyboard focus", async () => {
+    stubClipped(false);
+    focusVisible();
+    const user = userEvent.setup();
+    setup();
+    await user.tab();
+    expect(select()).toHaveFocus();
+    expect(bubble()).toBeNull();
+  });
+});

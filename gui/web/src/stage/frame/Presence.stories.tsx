@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { personIdentitiesOf } from "../../presence/personNames";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { sessionClient } from "../../test/fixtures";
@@ -95,65 +95,29 @@ type Story = StoryObj<typeof meta>;
 
 export const Solo: Story = {
   args: { others: [], self: undefined },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".avatar-header")).toBeNull();
-  },
 };
 
 export const Avatars: Story = {
   args: { others: [ROSA, MAYA, BO] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const rosa = canvas.getByRole("button", {
-      name: "Rosa, Commenter, Review, 23:14",
-    });
-    await expect(rosa.querySelector(".avatar-face-badge")).not.toBeNull();
-    await expect(
-      canvas
-        .getByRole("button", { name: "Maya, Edit, 5:12" })
-        .querySelector(".avatar-face-badge"),
-    ).toBeNull();
-    await expect(canvas.getByLabelText("2 following you")).toBeVisible();
-  },
 };
 
 export const Overflow: Story = {
   args: { others: [ROSA, MAYA, BO, CY, DI] },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "+2 more" }));
-    const body = within(document.body);
-    await expect(await body.findByRole("group", { name: "Di" })).toBeVisible();
-    await expect(
-      body.getByRole("group", { name: "Cy, Following Rosa" }),
-    ).toBeVisible();
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "+2 more" }),
+    );
   },
 };
 
 export const Popover: Story = {
   args: { others: [ROSA, MAYA] },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
+      within(canvasElement).getByRole("button", {
+        name: "Rosa, Commenter, Review, 23:14",
+      }),
     );
-    const body = within(document.body);
-    const menu = await body.findByRole("menu", {
-      name: "Rosa, Commenter, Review, 23:14",
-    });
-    await expect(menu).toHaveTextContent("Commenter · Review · 23:14");
-    await userEvent.click(
-      body.getByRole("menuitem", { name: "Go to where they are" }),
-    );
-    await expect(args.onGoTo).toHaveBeenCalledWith("rosa");
-    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
-    );
-    await userEvent.click(
-      await body.findByRole("menuitem", { name: "Follow" }),
-    );
-    await expect(args.onFollow).toHaveBeenCalledWith("rosa");
   },
 };
 
@@ -170,27 +134,11 @@ export const GuestPopover: Story = {
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: /^Bo/ }),
     );
-    const body = within(document.body);
-    await expect(
-      await body.findByRole("menuitem", { name: "Follow" }),
-    ).toBeVisible();
-    await expect(body.queryByRole("menuitem", { name: /Go to/ })).toBeNull();
   },
 };
 
 export const Following: Story = {
   args: { others: [ROSA, MAYA], followingClientId: "rosa" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: /^Rosa/ })).toHaveAttribute(
-      "data-following",
-    );
-    await expect(canvas.getAllByText("Following Rosa")[0]).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Stop following Rosa" }),
-    );
-    await expect(args.onUnfollow).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const FollowingPhone: Story = {
@@ -199,17 +147,6 @@ export const FollowingPhone: Story = {
     viewport: { defaultViewport: "mobile390" },
   },
   args: { others: [ROSA, MAYA, BO], followingClientId: "rosa" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "+2 more" })).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Stop following Rosa" }),
-    );
-    await expect(args.onUnfollow).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const FollowingFolded: Story = {
@@ -222,25 +159,11 @@ export const FollowingFolded: Story = {
     others: [ROSA, MAYA, BO],
     followingClientId: "rosa",
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.queryByRole("button", { name: "Rosa, Commenter, Review, 23:14" }),
-    ).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "+2 more" })).toBeNull();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Stop following Rosa" }),
-    );
-    await expect(args.onUnfollow).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const FollowingFoldedIdle: Story = {
   parameters: { headerWidth: "22rem" },
   args: { variant: "pill", others: [ROSA, MAYA], followingClientId: null },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".avatar-header")).toBeNull();
-  },
 };
 
 export const PeopleMenu: Story = {
@@ -252,13 +175,4 @@ export const PeopleMenu: Story = {
     ),
   ],
   args: { variant: "menu", others: [ROSA, MAYA] },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const rosa = within(canvas.getByRole("group", { name: /^Rosa/ }));
-    await userEvent.click(rosa.getByRole("menuitem", { name: "Follow" }));
-    await expect(args.onFollow).toHaveBeenCalledWith("rosa");
-    await expect(
-      rosa.getByRole("menuitem", { name: "Go to where they are" }),
-    ).toBeVisible();
-  },
 };

@@ -1,12 +1,17 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { loadWaveformSnap, setClipFade, trimClipEdge } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import { _resetHistoryMovesForTests } from "../commands/history";
@@ -26,6 +31,7 @@ import {
 import type { ClipRow, ProjectView } from "../types/project";
 import { _resetCoachTipsForTests, coachTipOwner } from "../utils/coachTip";
 import { ClipBlock } from "./ClipBlock";
+import * as stories from "./ClipBlock.stories";
 import { ClipBlockView, MIN_UNSELECTED_HANDLE_WIDTH_PX } from "./ClipBlockView";
 import { clipBlockGeometry } from "./clipBlockGeometry";
 import { HitRouterProvider } from "./hitRouterContext";
@@ -3770,4 +3776,92 @@ describe("ClipBlock Space-plays mark", () => {
       }
     },
   );
+});
+
+setProjectAnnotations(preview);
+
+const {
+  Editable,
+  TimedClip,
+  SelectedCrossfadeJoin,
+  TrimPreview,
+  FadeReadout,
+  ReadOnly,
+  PhoneWidth,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("ClipBlock stories", () => {
+  it("draws handles and regions unpressed and reports a click", async () => {
+    const canvasElement = await runStory(Editable);
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", {
+      name: "Select Dialogue clip at 00:04.000, 7s",
+    });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(canvasElement.querySelectorAll(".trim-handle")).toHaveLength(2);
+    expect(canvasElement.querySelector(".clip-mute-region")).not.toBeNull();
+    expect(canvasElement.querySelector(".clip-clipping-region")).not.toBeNull();
+    await userEvent.click(button);
+    expect(Editable.args.hitHandlers?.onClick).toHaveBeenCalled();
+  });
+
+  it("draws both mute regions on a timed clip", async () => {
+    const canvasElement = await runStory(TimedClip);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", {
+        name: "Select Dialogue clip at 00:04.000, 8s",
+      }),
+    ).toBeInTheDocument();
+    expect(canvasElement.querySelectorAll(".clip-mute-region")).toHaveLength(2);
+  });
+
+  it("marks a selected crossfade join", async () => {
+    const canvasElement = await runStory(SelectedCrossfadeJoin);
+    expect(
+      canvasElement.querySelector(".clip-block.selected.join-crossfade"),
+    ).not.toBeNull();
+  });
+
+  it("sizes the trim ghost", async () => {
+    const canvasElement = await runStory(TrimPreview);
+    expect(
+      canvasElement.querySelector(".clip-block.trim-dragging"),
+    ).not.toBeNull();
+    const ghost = canvasElement.querySelector(
+      ".clip-trim-ghost",
+    ) as HTMLElement;
+    expect(ghost).toHaveStyle({ width: "60px" });
+  });
+
+  it("reads the fade length", async () => {
+    const canvasElement = await runStory(FadeReadout);
+    expect(canvasElement.querySelector(".fade-readout.in")).toHaveTextContent(
+      "600 ms",
+    );
+  });
+
+  it("draws no trim handles read-only", async () => {
+    const canvasElement = await runStory(ReadOnly);
+    expect(canvasElement.querySelectorAll(".trim-handle")).toHaveLength(0);
+  });
+
+  it("labels the clip with its track", async () => {
+    const canvasElement = await runStory(PhoneWidth);
+    expect(canvasElement.querySelector(".clip-label")).toHaveTextContent(
+      "Mira",
+    );
+  });
 });

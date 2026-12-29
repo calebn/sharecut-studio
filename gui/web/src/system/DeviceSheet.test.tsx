@@ -1,9 +1,12 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { DeviceSheet, type DeviceSheetProps } from "./DeviceSheet";
+import * as storyModule from "./DeviceSheet.stories";
 import type { DeviceMic } from "./deviceSheetModel";
 
 const READY = {
@@ -591,5 +594,66 @@ describe("DeviceSheet", () => {
     );
     expect(onHeadphonesChange).toHaveBeenCalledWith("off");
     expect(screen.queryByText(/Others may hear their own echo/)).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("DeviceSheet stories", () => {
+  const joinState = () =>
+    document.querySelector("[data-state].sys-join")?.getAttribute("data-state");
+
+  it.each([
+    ["Ready", "ready"],
+    ["Denied", "denied"],
+    ["InputLost", "input-lost"],
+    ["NoInput", "no-input"],
+    ["RoomToneTooShort", "ready"],
+  ] as const)("the %s sheet is in the %s state", async (name, state) => {
+    await runStory(composed[name]);
+    expect(joinState()).toBe(state);
+  });
+
+  it("names a blocked microphone", async () => {
+    await runStory(composed.Denied);
+    expect(screen.getByText("Microphone blocked")).toBeVisible();
+  });
+
+  it("says a short room tone needs longer and leaves Record on", async () => {
+    await runStory(composed.RoomToneTooShort);
+    expect(
+      screen.getByText("Too short, record at least 10 seconds"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Record 1 minute of room tone" }),
+    ).toBeEnabled();
+  });
+
+  it("opens the input menu inside the phone sheet", async () => {
+    await runStory(composed.Phone);
+    const dialog = within(screen.getByRole("dialog", { name: "Devices" }));
+    await userEvent.click(dialog.getByRole("button", { name: /^Input:/ }));
+    const menu = dialog.getByRole("menu", { name: "Input" });
+    expect(within(menu).getAllByRole("menuitemradio").length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("presses the toggle while headphones are off", async () => {
+    await runStory(composed.PhoneNotWearingHeadphones);
+    expect(
+      screen.getByRole("button", { name: "I'm not wearing headphones" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });

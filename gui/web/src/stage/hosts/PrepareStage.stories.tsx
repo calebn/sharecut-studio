@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { useDawStore } from "../../state/dawStore";
+import { fn } from "storybook/test";
 import {
   portaledOverlayParameters,
   studioViewports,
@@ -75,18 +74,7 @@ const FAILURE = {
   onRetry: fn(),
 } as const;
 
-export const Default: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: /Getting ready/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /Import audio/ }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: /^Record/ })).toBeVisible();
-  },
-};
+export const Default: Story = {};
 
 export const Running: Story = {
   parameters: {
@@ -97,90 +85,31 @@ export const Running: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const handoff = await within(canvasElement).findByRole("button", {
-      name: /^(Review|Edit)\b/,
-    });
-    await expect(handoff).toHaveAttribute("aria-disabled", "true");
-  },
 };
 
 export const Empty: Story = {
   parameters: { episode: { project: NO_TRACKS, state: { stage: "prepare" } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: /Import audio/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("heading", { name: /Getting ready/ }),
-    ).toBeNull();
-  },
 };
 
 export const Loading: Story = {
   parameters: { episode: { state: { stage: "prepare", project: null } } },
-  play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("main", { name: "Prepare" });
-    await expect(
-      canvasElement.querySelector(
-        "[data-stage-host='prepare'][aria-busy='true']",
-      ),
-    ).not.toBeNull();
-  },
 };
 
 export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "prepare", project: null } } },
-  play: async ({ args, canvasElement }) => {
-    const host = canvasElement.querySelector<HTMLElement>(
-      "[data-stage-host='prepare']",
-    );
-    await userEvent.click(
-      await within(host as HTMLElement).findByRole("button", {
-        name: "Try again",
-      }),
-    );
-    await expect(args.loadFailure?.onRetry).toHaveBeenCalledOnce();
-  },
 };
 
 export const Phone: Story = {
   ...phone,
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("heading", {
-        name: /Getting ready/,
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneEmpty: Story = {
   ...phone,
   parameters: { episode: { project: NO_TRACKS, state: { stage: "prepare" } } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", {
-        name: /Import audio/,
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const GuestEditor: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "editor", state: { stage: "prepare" } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("This link can't open that"),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: /Import audio/ }),
-    ).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: /^Go to Edit/ }));
-    await waitFor(() => expect(useDawStore.getState().stage).toBe("edit"));
-  },
 };

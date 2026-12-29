@@ -1,9 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { StatusGlyph } from "./StatusGlyph";
 import { StatusRow } from "./StatusRow";
+import * as storyModule from "./StatusRow.stories";
 
 describe("StatusRow progress", () => {
   it.each([
@@ -455,5 +458,38 @@ describe("StatusRow row control", () => {
     // @ts-expect-error a row control row takes no children
     const bad = <StatusRow state="done" title="x" onOpen={() => {}} expanded />;
     expect(bad).toBeTruthy();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("StatusRow stories", () => {
+  it.each([
+    ["Queued", "Not yet"],
+    ["Running", "Running"],
+    ["Done", "Done"],
+  ] as const)("the %s row says %s", async (name, state) => {
+    const canvas = within(await runStory(composed[name]));
+    expect(canvas.getByText(state)).toBeInTheDocument();
+  });
+
+  it("opens and closes an expandable row", async () => {
+    const canvas = within(await runStory(composed.Expandable));
+    const toggle = () =>
+      canvas.getByRole("button", { name: /Uploading takes/ });
+    expect(canvas.getByText("Rosa")).toBeVisible();
+    await userEvent.click(toggle());
+    expect(canvas.queryByText("Rosa")).toBeNull();
   });
 });

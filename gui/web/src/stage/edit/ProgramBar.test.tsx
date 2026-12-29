@@ -1,6 +1,8 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { seekTransport } from "../../commands/seek";
@@ -19,6 +21,7 @@ import type { ProgramView } from "../../types/project.generated";
 import { sendProgramCommand } from "../../video/programCommands";
 import { InspectorHost } from "./InspectorHost";
 import { ProgramBar } from "./ProgramBar";
+import * as programBarStories from "./ProgramBar.stories";
 
 vi.mock("../../video/programCommands", () => ({
   sendProgramCommand: vi.fn(),
@@ -531,5 +534,50 @@ describe("ProgramBar", () => {
       screen.getByRole("region", { name: "Program in Video studio" }),
     ).toBeInTheDocument();
     await expectNoA11yViolations(document.body);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const { ReviewingSaving, Phone, DirectTheShowPhone } =
+  composeStories(programBarStories);
+
+describe("ProgramBar stories", () => {
+  it("says Saving… on Mark reviewed while its send is in flight", async () => {
+    const { canvas } = await show(ReviewingSaving);
+    expect(
+      canvas.getByRole("button", { name: /^Mark reviewed/ }),
+    ).toHaveAttribute("data-tip", "Saving…");
+  });
+
+  it("drops the key caps on a phone", async () => {
+    const { canvas, canvasElement } = await show(Phone);
+    expect(
+      canvas.getByRole("button", { name: /^Mark reviewed/ }),
+    ).toBeVisible();
+    expect(canvasElement.querySelector(".program-bar-cap")).toBeNull();
+  });
+
+  it("offers Direct the show on a phone", async () => {
+    const { canvas } = await show(DirectTheShowPhone);
+    expect(
+      canvas.getByRole("button", { name: "Direct the show" }),
+    ).toBeVisible();
   });
 });

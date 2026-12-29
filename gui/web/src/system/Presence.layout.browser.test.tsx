@@ -1,3 +1,5 @@
+import { composeStories } from "@storybook/react-vite";
+import { screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import {
   forcedColors,
@@ -9,6 +11,7 @@ import {
 } from "../test/timelineBrowser";
 import { Lane } from "./Lane";
 import { Presence } from "./Presence";
+import * as stories from "./Presence.stories";
 import { presenceFlags } from "./presenceMath";
 
 afterEach(unmount);
@@ -77,5 +80,30 @@ it("keeps the lane edge, the line and a dashed selection as borders under forced
     expect(outline.borderTopStyle).toBe("dashed");
   } finally {
     await forcedColors("none");
+  }
+});
+
+const S = composeStories(stories);
+
+it("keeps the flags on the top edge of a vertical scroll while the lines move", async () => {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  try {
+    await S.FlagPinnedUnderScroll.run({ canvasElement });
+    const scroller = screen.getByTestId("presence-scroller");
+    await expect.poll(() => scroller.scrollTop).toBe(40);
+    const flag = one(".sys-presence-hit").getBoundingClientRect();
+    const line = one(".sys-presence-line").getBoundingClientRect();
+    const top = scroller.getBoundingClientRect().top;
+    expect(Math.abs(flag.top - top)).toBeLessThan(1);
+    scroller.scrollTop = 0;
+    await expect
+      .poll(
+        () => one(".sys-presence-line").getBoundingClientRect().top - line.top,
+      )
+      .toBeGreaterThan(39);
+  } finally {
+    canvasElement.remove();
   }
 });

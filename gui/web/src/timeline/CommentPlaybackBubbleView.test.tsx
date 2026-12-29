@@ -1,9 +1,13 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen } from "@testing-library/react";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { sampleComment } from "../test/fixtures";
 import { CommentPlaybackBubbleView } from "./CommentPlaybackBubbleView";
+import * as stories from "./CommentPlaybackBubbleView.stories";
 
 describe("CommentPlaybackBubbleView", () => {
   it("renders the comment, positioned by start time and zoom, and calls onSelect", async () => {
@@ -57,5 +61,44 @@ describe("CommentPlaybackBubbleView", () => {
       />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { Playing, LongBody, NoActiveComment } = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("CommentPlaybackBubbleView stories", () => {
+  it("places the bubble and selects its comment", async () => {
+    const canvasElement = await runStory(Playing);
+    const button = canvasElement.querySelector(
+      ".comment-playback-bubble",
+    ) as HTMLElement;
+    expect(button).toHaveStyle({ left: "60px" });
+    button.click();
+    expect(Playing.args.onSelect).toHaveBeenCalledWith(Playing.args.comment);
+  });
+
+  it("cuts a long body with an ellipsis", async () => {
+    const canvasElement = await runStory(LongBody);
+    const body = canvasElement.querySelector(".comment-playback-bubble-body");
+    expect(body?.textContent).toBe(`${"x".repeat(79)}…`);
+  });
+
+  it("draws nothing without a comment", async () => {
+    const canvasElement = await runStory(NoActiveComment);
+    expect(canvasElement.querySelector(".comment-playback-bubble")).toBeNull();
   });
 });

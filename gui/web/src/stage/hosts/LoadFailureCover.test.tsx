@@ -140,6 +140,22 @@ describe("the studio's own load-failure cover, for a guest", () => {
   );
 });
 
+describe("a guest's cover title", () => {
+  it.each([
+    [{ kind: "rate-limited", retryAfterSec: 60 }, "edit"],
+    [{ kind: "unavailable" }, "edit"],
+    [{ kind: "intercepted" }, "edit"],
+    [{ kind: "server" }, "review"],
+  ] as const)("titles %j on %s", (failure, stage) => {
+    show(shell({ audience: "guest", failure }, { name: "" }), stage);
+    expect(screen.getByRole("heading")).toHaveTextContent(
+      stage === "review"
+        ? "The transcript didn't load"
+        : "Could not load the project",
+    );
+  });
+});
+
 describe("a press on the cover's button", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

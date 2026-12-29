@@ -133,3 +133,14 @@ describe("ExportedFiles", () => {
     await expectNoA11yViolations(container);
   });
 });
+
+it("reports a started download", async () => {
+  const onStarted = vi.fn();
+  render(
+    <ExportedFiles files={files} access="download" onStarted={onStarted} />,
+  );
+  const link = screen.getByRole("link", { name: /^Download episode.wav,/ });
+  link.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(link);
+  expect(onStarted).toHaveBeenCalledOnce();
+});

@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { PersonAvatar, PersonTile } from "./Person";
+import * as storyModule from "./Person.stories";
+import { PERSON_STATES } from "./personStates";
 
 const MAYA = { name: "Maya Okafor", colorIndex: 0 };
 
@@ -35,5 +39,27 @@ describe("PersonAvatar", () => {
     const rule = css.match(/\.sys-person-state--success \{([^}]*)\}/)?.[1];
     expect(rule).toContain("color: var(--color-success);");
     expect(rule).not.toContain("success-strong");
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("PersonTile states", () => {
+  it("says every state in words", async () => {
+    const canvas = within(await runStory(composed.TileStates));
+    for (const { text } of Object.values(PERSON_STATES)) {
+      expect(canvas.getByText(text)).toBeVisible();
+    }
   });
 });

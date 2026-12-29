@@ -1,6 +1,9 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import type { BootstrapStatus } from "../api";
 import * as api from "../api";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -13,6 +16,7 @@ import {
   modelsWrapper,
   registryRows,
 } from "../test/renderWithModels";
+import { openDialogByLauncher } from "../test/storyDialog";
 import {
   UNSUPPORTED_SENTENCE,
   UNSUPPORTED_STATUS,
@@ -20,6 +24,7 @@ import {
 import { stubViewportShell } from "../test/viewportShell";
 import { ModelsProvider } from "./ModelsProvider";
 import { ModelsSheet } from "./ModelsSheet";
+import * as stories from "./ModelsSheet.stories";
 
 const tauri = vi.hoisted(() => ({ on: false }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => tauri.on }));
@@ -882,5 +887,114 @@ describe("ModelsSheet on an iPhone", () => {
     expect(
       screen.getByRole("group", { name: "Transcription, Less accurate" }),
     ).toBeVisible();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const openSheet = (canvasElement: HTMLElement) =>
+  openDialogByLauncher(canvasElement, {
+    launcherName: "Open models",
+    dialogName: "Models",
+  });
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("ModelsSheet stories", () => {
+  it("fresh install story", async () => {
+    const { canvasElement } = await show(stories.FreshInstall);
+    const sheet = await openSheet(canvasElement);
+    expect(
+      within(sheet).getAllByRole("button", { name: /^Get / }),
+    ).toHaveLength(4);
+    expect(
+      within(sheet).getByRole("button", { name: /^Best/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await storyUser.click(
+      within(sheet).getByRole("button", { name: /^Balanced/ }),
+    );
+  });
+
+  it("i phone transcription story", async () => {
+    const { canvasElement } = await show(stories.IPhoneTranscription);
+    const sheet = await openSheet(canvasElement);
+    expect(
+      within(sheet).getByRole("button", { name: "Recommended 190 MB" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(sheet).getByRole("button", { name: "Less accurate 60 MB" }),
+    ).toBeVisible();
+    expect(within(sheet).queryByRole("button", { name: /^Best/ })).toBeNull();
+    const firstCatalog = IOS_WHISPER_CATALOG[0];
+    if (!firstCatalog) throw new Error("Expected iOS Whisper catalog entry");
+    expect(within(sheet).getByText(firstCatalog.description)).toBeVisible();
+  });
+
+  it("unsupported device story", async () => {
+    const { canvasElement } = await show(stories.UnsupportedDevice);
+    const sheet = await openSheet(canvasElement);
+    expect(
+      within(sheet).getByText(
+        "ShareCut can't process audio on this device yet.",
+      ),
+    ).toBeVisible();
+    expect(within(sheet).queryByRole("button", { name: /^Get / })).toBeNull();
+    expect(within(sheet).queryByRole("group", { name: "Size" })).toBeNull();
+  });
+
+  it("mixed story", async () => {
+    const { canvasElement } = await show(stories.Mixed);
+    const sheet = await openSheet(canvasElement);
+    expect(
+      within(sheet).queryByRole("button", { name: "Update Noise reduction" }),
+    ).toBeNull();
+    await storyUser.click(
+      within(sheet).getByRole("button", { name: "More for Noise reduction" }),
+    );
+    expect(
+      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
+        name: "Update Noise reduction",
+      }),
+    ).toBeEnabled();
+    await storyUser.keyboard("{Escape}");
+    expect(
+      within(sheet).getByRole("button", { name: "Try again Speaker split" }),
+    ).toBeEnabled();
+  });
+
+  it("downloading story", async () => {
+    const { canvasElement } = await show(stories.Downloading);
+    const sheet = await openSheet(canvasElement);
+    expect(within(sheet).getByText("420 MB of 1.6 GB")).toBeVisible();
+    expect(
+      within(sheet).getByRole("button", { name: "Get Noise reduction" }),
+    ).toBeGated();
+  });
+
+  it("failed story", async () => {
+    const { canvasElement } = await show(stories.Failed);
+    const sheet = await openSheet(canvasElement);
+    expect(
+      within(sheet).getByRole("button", { name: "Try again Transcription" }),
+    ).toBeEnabled();
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const sheet = await openSheet(canvasElement);
+    expect(within(sheet).getByText("Installed · 1.6 GB")).toBeVisible();
   });
 });

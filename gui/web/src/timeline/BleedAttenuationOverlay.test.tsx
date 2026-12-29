@@ -1,7 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, useRef, useState } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import {
   type BleedAttenuationRegion,
   bleedAttenuationRegionKey,
@@ -10,6 +13,7 @@ import { LONG_PRESS_MS } from "../hooks/gestureConstants";
 import { expectNoA11yViolations } from "../test/a11y";
 import { place } from "../test/hitDom";
 import { BleedAttenuationOverlay } from "./BleedAttenuationOverlay";
+import * as stories from "./BleedAttenuationOverlay.stories";
 import {
   attachHitRouting,
   type ChooserView,
@@ -362,5 +366,40 @@ describe("BleedAttenuationOverlay through central hit routing", () => {
       vi.runAllTimers();
     });
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("trim");
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("BleedAttenuationOverlay stories", () => {
+  it("selectable regions story", async () => {
+    const { canvasElement, args } = await show(stories.SelectableRegions);
+    const button = within(canvasElement).getByRole("button", {
+      name: /^Automatic reduction,/,
+    });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    await storyUser.click(button);
+    expect(args.onSelect).toHaveBeenCalledWith(
+      bleedAttenuationRegionKey(
+        args.regions?.[0]?.region as Parameters<
+          typeof bleedAttenuationRegionKey
+        >[0],
+      ),
+    );
   });
 });

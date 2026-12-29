@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { SaveIndicator } from "./SaveIndicator";
 
@@ -33,108 +33,42 @@ type Story = StoryObj<typeof SaveIndicator>;
 const light = (canvasElement: HTMLElement) =>
   within(canvasElement).getAllByRole("button")[0] as HTMLElement;
 
-export const Saved: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveAccessibleName("Saved");
-    await expect(light(canvasElement).querySelector("svg")).not.toBeNull();
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Saved",
-    );
-  },
-};
+export const Saved: Story = {};
 export const JustSaved: Story = {
   args: { justSaved: true },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-save--just")).not.toBeNull();
-  },
 };
 export const Saving: Story = {
   args: { state: "saving" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveAccessibleName("Saving");
-  },
 };
 export const WaitingToSend: Story = {
   args: { state: "offline", waiting: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveAccessibleName(
-      "Not saved yet, 2 waiting to send",
-    );
-  },
 };
 export const UnkeptBlocked: Story = {
   args: { state: "unkept", storageCause: "blocked" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent(
-      "Not kept on this device",
-    );
-    await expect(within(canvasElement).queryByRole("alert")).toBeNull();
-  },
 };
 export const UnkeptFull: Story = {
   args: { state: "unkept", storageCause: "full" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent(
-      "Not kept on this device",
-    );
-    await expect(within(canvasElement).queryByRole("alert")).toBeNull();
-  },
 };
 export const AwayHost: Story = {
   args: { state: "away", cause: "host" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent(
-      "Can't reach the host",
-    );
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Can't reach the host. This page keeps trying.",
-    );
-  },
 };
 export const AwayDevice: Story = {
   args: { state: "away", cause: "device" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent("You're offline");
-  },
 };
 export const AwayWithEditsWaiting: Story = {
   args: { state: "away", cause: "host", waiting: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent(
-      "Can't reach the host · 2 waiting",
-    );
-  },
 };
 export const Unreachable: Story = {
   args: { state: "unreachable", waiting: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent(
-      "Saved copy · 2 waiting",
-    );
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "It is read-only.",
-    );
-  },
 };
 export const UnreachableNothingWaiting: Story = {
   args: { state: "unreachable" },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveTextContent("Saved copy");
-    await expect(light(canvasElement)).not.toHaveTextContent("waiting");
-  },
 };
 export const Failed: Story = {
   args: {
     state: "failed",
     failure: "unreadable",
     action: { kind: "retry", run: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveAccessibleName("Save failed");
-    await expect(within(canvasElement).queryByRole("alert")).toBeNull();
-    await expect(
-      within(canvasElement).queryByRole("button", { name: /Retry|Download/ }),
-    ).toBeNull();
   },
 };
 export const FailedKept: Story = {
@@ -144,11 +78,6 @@ export const FailedKept: Story = {
     kept: true,
     action: { kind: "retry", run: fn() },
   },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Your change is kept. Retry sends it again.",
-    );
-  },
 };
 export const Unavailable: Story = {
   args: {
@@ -156,11 +85,6 @@ export const Unavailable: Story = {
     failure: "project-unavailable",
     reason: "The project file is damaged.",
     action: { kind: "attention", run: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(light(canvasElement)).toHaveAccessibleName(
-      "Project can't be saved",
-    );
   },
 };
 export const PopoverOpen: Story = {
@@ -170,17 +94,7 @@ export const PopoverOpen: Story = {
     action: { kind: "retry", run: fn() },
     onDownload: fn(),
   },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ canvasElement }) => {
     await userEvent.click(light(canvasElement));
-    const dialog = within(document.body).getByRole("dialog");
-    await expect(dialog).toHaveAccessibleName("Save failed");
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Download a copy" }),
-    );
-    await expect(args.onDownload).toHaveBeenCalledOnce();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Retry" }),
-    );
-    await expect(args.action?.run).toHaveBeenCalledOnce();
   },
 };

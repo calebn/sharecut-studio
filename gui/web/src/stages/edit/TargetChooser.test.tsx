@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { SYSTEM_ICON_NAMES } from "../../system/icons";
 import { SystemIcon } from "../../system/SystemIcon";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -22,6 +30,7 @@ import {
   TargetChooser,
   type TargetChooserProps,
 } from "./TargetChooser";
+import * as stories from "./TargetChooser.stories";
 
 const renders = vi.hoisted(() => ({ icons: 0 }));
 
@@ -939,5 +948,49 @@ describe("TargetChooser in a parent that renders again", () => {
     expect(first).toBeGreaterThanOrEqual(3);
     fireEvent.click(screen.getByRole("button", { name: "Unrelated" }));
     expect(renders.icons).toBe(first);
+  });
+});
+
+describe("TargetChooser stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  const labels = async (story: keyof typeof composed) => {
+    const { canvas } = await show(story);
+    return canvas
+      .getAllByRole("menuitem")
+      .map((el) => el.getAttribute("aria-label"));
+  };
+
+  it("names chapter, comment and social clip chips", async () => {
+    expect(await labels("MarkerTargets")).toEqual([
+      "Chapter, 00:05.000",
+      "Comment, Check the level here",
+      "Social clip, Opening hook at 00:12.000",
+    ]);
+  });
+
+  it("names a clip's edges apart from a seam", async () => {
+    expect(await labels("EdgeKinds")).toEqual([
+      "Trim end at 00:10.000",
+      "Fade out at 00:10.000",
+      "Seam, Cut at 12:04.3",
+      "Fade in at 00:10.000",
+      "Trim start at 00:10.000",
+    ]);
   });
 });

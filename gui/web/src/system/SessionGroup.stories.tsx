@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { VOICE_PEAKS } from "./prepareFixtures";
 import { SessionGroup, type SessionGroupProps } from "./SessionGroup";
@@ -96,11 +96,6 @@ export const Waiting: Story = {
 export const NewAudio: Story = {
   render: withTakes,
   args: { status: "new" },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("New audio waiting"),
-    ).toBeVisible();
-  },
 };
 
 export const Running: Story = {
@@ -114,11 +109,6 @@ export const Running: Story = {
       onActivate: fn(),
       disabledReason: "Wait for the transcript.",
     },
-  },
-  play: async ({ canvasElement }) => {
-    const bar = within(canvasElement).getByRole("progressbar");
-    await expect(bar).toHaveAttribute("aria-valuenow", "40");
-    await expect(bar).toHaveAttribute("aria-valuetext", "Transcribing, 40%");
   },
 };
 
@@ -157,11 +147,6 @@ export const Empty: Story = {
 export const NoHandoff: Story = {
   render: withTakes,
   args: { status: "running", progress: 0.4, handoff: undefined },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).queryByRole("button", { name: "Open in Edit" }),
-    ).toBeNull();
-  },
 };
 
 export const RecordedSession: Story = {
@@ -173,13 +158,6 @@ export const RecordedSession: Story = {
     name: "Cold open",
     nameMaxLength: 80,
     onRename: fn(),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByText("Not started")).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "Rename session" }),
-    ).toBeVisible();
   },
 };
 

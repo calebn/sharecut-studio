@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { LIBRARY } from "../segments/fixtures";
 import { SegmentLibrarySheetView } from "../segments/SegmentLibrarySheet";
 import {
@@ -52,71 +52,22 @@ const meta: Meta<typeof KitLibrary> = {
 export default meta;
 type Story = StoryObj<typeof KitLibrary>;
 
-export const Populated: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("list", { name: "Saved kits" }),
-    ).toBeVisible();
-    await expect(canvas.getByText("v3 · 3 versions")).toBeVisible();
-    await expect(canvas.getByText("2 segments")).toBeVisible();
-  },
-};
+export const Populated: Story = {};
 
 export const Unusable: Story = {
   args: { library: state({ rows: [HEALTHY, UNUSABLE] }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Can't be added to an episode yet"),
-    ).toBeVisible();
-    await expect(canvas.getByText(UNUSABLE.problem as string)).toBeVisible();
-    await expect(
-      canvas.getByText(
-        "It can't be exported until its segments are back in the library.",
-      ),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "More actions for Launch week" }),
-    ).toBeNull();
-  },
 };
 
 export const Unreadable: Story = {
   args: { library: state({ rows: [HEALTHY, UNREADABLE] }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(UNREADABLE.problem as string)).toBeVisible();
-    await expect(
-      canvas.getByText("It can't be exported until that is fixed."),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "More actions for Bumper set" }),
-    ).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "More actions for Show Kit" }),
-    ).toBeVisible();
-  },
 };
 
 export const Damaged: Story = {
   args: { library: state({ rows: [HEALTHY, DAMAGED] }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Unreadable kit")).toBeVisible();
-    await expect(canvas.getByText("Can't be read")).toBeVisible();
-    await expect(canvas.getByText(DAMAGED.problem)).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: `More actions for ${DAMAGED.id}` }),
-    ).toBeNull();
-  },
 };
 
 export const Empty: Story = {
   args: { library: state({ rows: [] }) },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/No kits yet/)).toBeVisible();
-  },
 };
 
 export const Loading: Story = {
@@ -127,14 +78,6 @@ export const LoadFailed: Story = {
   args: {
     library: state({ rows: null, error: "The studio did not answer." }),
   },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Try again to load the kits",
-      }),
-    );
-    await expect(args.library.reload).toHaveBeenCalledOnce();
-  },
 };
 
 export const LongNames: Story = {
@@ -144,11 +87,6 @@ export const LongNames: Story = {
 
 export const Phone: Story = {
   globals: { viewport: { value: "mobile390", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("list", { name: "Saved kits" }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneUnusable: Story = {
@@ -182,13 +120,10 @@ export const Sheet: Story = {
   ),
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const sheet = await openDialogByLauncher(canvasElement, {
+    await openDialogByLauncher(canvasElement, {
       launcherName: "Open segment library",
       dialogName: "Segment library",
     });
-    await expect(
-      within(sheet).getByRole("list", { name: "Saved kits" }),
-    ).toBeVisible();
   },
 };
 

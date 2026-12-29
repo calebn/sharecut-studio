@@ -1,3 +1,4 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   cleanup,
@@ -10,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { pendingEditBaseline } from "../../api/documentEdits";
 import { hostFetch } from "../../api/documentTransport";
 import {
@@ -44,6 +46,7 @@ import {
 } from "../../utils/apiError";
 import { pendingEditTimingFieldId } from "../../utils/pendingEditTimingField";
 import { PendingEditBody } from "./PendingEditBody";
+import * as stories from "./PendingEditBody.stories";
 
 const createComment = vi.fn();
 const addCommentReply = vi.fn();
@@ -1979,5 +1982,65 @@ describe("PendingEditBody", () => {
       expect(screen.getByText("4")).toBeVisible();
       expect(screen.queryByRole("spinbutton")).toBeNull();
     });
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("PendingEditBody stories", () => {
+  it("suggestion low confidence story", async () => {
+    const { canvasElement } = await show(stories.SuggestionLowConfidence);
+    const canvas = within(canvasElement);
+    expect(
+      await canvas.findByRole("img", { name: "Confidence 2 of 5" }),
+    ).toBeVisible();
+    expect(
+      await canvas.findByRole("spinbutton", { name: "Source start" }),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("region", { name: "Ask about this edit" }),
+    ).toBeVisible();
+  });
+
+  it("suggestion guest story", async () => {
+    const { canvasElement } = await show(stories.SuggestionGuest);
+    const canvas = within(canvasElement);
+    const ask = await canvas.findByRole("region", {
+      name: "Ask about this edit",
+    });
+    expect(
+      within(ask).getByRole("textbox", { name: "Your name" }),
+    ).toBeVisible();
+    expect(
+      within(ask).getByRole("textbox", { name: "Your question" }),
+    ).toBeVisible();
+  });
+
+  it("comment guest story", async () => {
+    const { canvasElement } = await show(stories.CommentGuest);
+    const canvas = within(canvasElement);
+    const ask = await canvas.findByRole("region", {
+      name: "Ask about this edit",
+    });
+    expect(within(ask).getByText("Why shorten this pause?")).toBeVisible();
+    expect(
+      within(ask).getByRole("textbox", { name: "Reply to Ines" }),
+    ).toBeVisible();
+    expect(within(ask).queryByRole("button", { name: "Resolve" })).toBeNull();
   });
 });

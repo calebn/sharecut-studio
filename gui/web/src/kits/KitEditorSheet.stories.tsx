@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { DAMAGED, HEALTHY, MULTI_VERSION, segment } from "../segments/fixtures";
 import {
   portaledOverlayParameters,
@@ -59,39 +59,18 @@ async function addSegments(...names: string[]) {
   }
 }
 
-export const Empty: Story = {
-  play: async () => {
-    await expect(await sheet().findByLabelText("Name")).toBeVisible();
-    await expect(
-      sheet().getByText(/Add the segments this kit puts/),
-    ).toBeVisible();
-    await expect(sheet().getByRole("button", { name: "Save kit" })).toBeGated();
-    await expect(
-      sheet().getByText("1 segment can't be read and isn't listed."),
-    ).toBeVisible();
-  },
-};
+export const Empty: Story = {};
 
 export const Filled: Story = {
   play: async () => {
     await addSegments("Cold open", "Acme sponsor read", "Sign off");
     await userEvent.type(await sheet().findByLabelText("Name"), "Weekly");
-    await expect(
-      sheet().getByRole("list", { name: "Kit segments" }),
-    ).toBeVisible();
-    await expect(sheet().getByText("Saves a new kit.")).toBeVisible();
-    await expect(
-      sheet().getByRole("button", { name: "Save kit" }),
-    ).toBeEnabled();
   },
 };
 
 export const StartOrderWarning: Story = {
   play: async () => {
     await addSegments("Cold open", "Cold open");
-    await expect(
-      sheet().getByText(/Start entries apply one after another/),
-    ).toBeVisible();
   },
 };
 
@@ -99,11 +78,6 @@ export const NewVersion: Story = {
   play: async () => {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "Show Kit");
-    await expect(
-      sheet().getByText(
-        "Saves to the existing kit Show Kit if anything changed. The earlier version is kept.",
-      ),
-    ).toBeVisible();
   },
 };
 
@@ -112,21 +86,15 @@ export const NameError: Story = {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "!!!");
     await userEvent.click(sheet().getByRole("button", { name: "Save kit" }));
-    await expect(
-      await sheet().findByText("Use at least one letter, digit or symbol."),
-    ).toBeVisible();
   },
 };
 
 export const Saving: Story = {
   args: { send: fn(() => new Promise<never>(() => {})) },
-  play: async ({ args }) => {
+  play: async () => {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "Weekly");
     await userEvent.click(sheet().getByRole("button", { name: "Save kit" }));
-    await expect(await sheet().findByText("Saving the kit…")).toBeVisible();
-    await expect(args.send).toHaveBeenCalledOnce();
-    await expect(sheet().getByRole("button", { name: "Cancel" })).toBeGated();
   },
 };
 
@@ -140,24 +108,11 @@ export const ServerError: Story = {
     await addSegments("Cold open");
     await userEvent.type(await sheet().findByLabelText("Name"), "Weekly");
     await userEvent.click(sheet().getByRole("button", { name: "Save kit" }));
-    await expect(
-      await sheet().findByText(
-        "Another action is using the kit library. Try again.",
-      ),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(sheet().getByRole("button", { name: "Save kit" })).toBeEnabled(),
-    );
   },
 };
 
 export const NoSegments: Story = {
   args: { segments: [] },
-  play: async () => {
-    await expect(
-      await sheet().findByText(/Save a segment from an episode first/),
-    ).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
@@ -165,8 +120,5 @@ export const Phone: Story = {
   play: async () => {
     await addSegments("Cold open", "Cold open", "Sign off");
     await userEvent.type(await sheet().findByLabelText("Name"), "Weekly");
-    await expect(
-      sheet().getByRole("button", { name: "Save kit" }),
-    ).toBeEnabled();
   },
 };

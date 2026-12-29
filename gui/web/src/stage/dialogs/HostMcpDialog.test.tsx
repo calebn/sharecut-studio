@@ -1,17 +1,22 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { fetchHostMcpActivity } from "../../api/hostMcp";
+import { openDialogViaLauncher } from "../../storybook/openDialog";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
 import { ApiError } from "../../utils/apiError";
 import { HostMcpDialog } from "./HostMcpDialog";
+import * as stories from "./HostMcpDialog.stories";
 import {
   ACTIVITY_POLL_MS,
   COPY_FAILED_MESSAGE,
@@ -1016,5 +1021,198 @@ describe("HostMcpDialog last-used line", () => {
         true;
     });
     await expectNoA11yViolations(baseElement);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const previewUrl = "http://127.0.0.1:8765/mcp";
+
+function stubClipboard(writeText: () => Promise<void>): () => void {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  return () => {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  };
+}
+
+async function openDialog(canvasElement: HTMLElement) {
+  const dialog = await openDialogViaLauncher(
+    canvasElement,
+    "Open agent connection",
+    "Connect agent",
+  );
+  await waitFor(() => expect(dialog).toBeVisible());
+  return dialog;
+}
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("HostMcpDialog stories", () => {
+  it("ready story", async () => {
+    const { args, canvasElement } = await show(stories.Ready);
+    const dialog = await openDialogViaLauncher(
+      canvasElement,
+      "Open agent connection",
+      "Connect agent",
+    );
+    expect(within(dialog).getByLabelText("Connection address")).toHaveValue(
+      previewUrl,
+    );
+    expect(within(dialog).getByLabelText("JSON configuration")).toHaveValue(
+      mcpClientSnippet(previewUrl),
+    );
+    expect(args.onClose).not.toHaveBeenCalled();
+  });
+
+  it("copy failed story", async () => {
+    const { canvasElement } = await show(stories.CopyFailed);
+    const restore = stubClipboard(() =>
+      Promise.reject(new DOMException("denied", "NotAllowedError")),
+    );
+    try {
+      const dialog = await openDialogViaLauncher(
+        canvasElement,
+        "Open agent connection",
+        "Connect agent",
+      );
+      await waitFor(() => expect(dialog).toBeVisible());
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Copy JSON" }),
+      );
+      await waitFor(() =>
+        expect(within(dialog).getByText(COPY_FAILED_MESSAGE)).toBeVisible(),
+      );
+      expect(within(dialog).queryByText(/denied/)).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it("no episode story", async () => {
+    const { canvasElement } = await show(stories.NoEpisode);
+    const dialog = await openDialogViaLauncher(
+      canvasElement,
+      "Open agent connection",
+      "Connect agent",
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByText(/Open an episode first/)).toBeVisible(),
+    );
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const dialog = await openDialogViaLauncher(
+      canvasElement,
+      "Open agent connection",
+      "Connect agent",
+    );
+    await waitFor(() => expect(dialog).toBeVisible());
+  });
+
+  it("never used story", async () => {
+    const { canvasElement } = await show(stories.NeverUsed);
+    const dialog = await openDialog(canvasElement);
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText(
+          "No app has used this address since ShareCut Studio started.",
+        ),
+      ).toBeVisible(),
+    );
+  });
+
+  it("used just now story", async () => {
+    const { canvasElement } = await show(stories.UsedJustNow);
+    const dialog = await openDialog(canvasElement);
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("An app used this address just now."),
+      ).toBeVisible(),
+    );
+  });
+
+  it("used minutes ago story", async () => {
+    const { canvasElement } = await show(stories.UsedMinutesAgo);
+    const dialog = await openDialog(canvasElement);
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("An app used this address 3 minutes ago."),
+      ).toBeVisible(),
+    );
+  });
+
+  it("last used hours ago story", async () => {
+    const { canvasElement } = await show(stories.LastUsedHoursAgo);
+    const dialog = await openDialog(canvasElement);
+    await waitFor(() =>
+      expect(within(dialog).getByText("Last used 3 hours ago.")).toBeVisible(),
+    );
+  });
+
+  it("unavailable story", async () => {
+    const { canvasElement } = await show(stories.Unavailable);
+    const dialog = await openDialog(canvasElement);
+    await waitFor(() =>
+      expect(within(dialog).getByText(UNAVAILABLE_MESSAGE)).toBeVisible(),
+    );
+    expect(
+      within(dialog).queryByRole("button", { name: "Copy address" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("link", { name: /Setup guide/ }),
+    ).toBeVisible();
+  });
+
+  it("address large text story", async () => {
+    const { canvasElement } = await show(stories.AddressLargeText);
+    try {
+      const dialog = await openDialog(canvasElement);
+      const address = within(dialog).getByLabelText("Connection address");
+      expect(address.tagName).toBe("TEXTAREA");
+      expect(address).toHaveValue(previewUrl);
+    } finally {
+      document.documentElement.style.fontSize = "";
+    }
+  });
+
+  it("config open story", async () => {
+    const { canvasElement } = await show(stories.ConfigOpen);
+    const dialog = await openDialog(canvasElement);
+    const summary = within(dialog).getByText("Use a configuration file");
+    expect(
+      within(dialog).getByLabelText("JSON configuration"),
+    ).not.toBeVisible();
+    fireEvent.click(summary);
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
+    );
+  });
+
+  it("phone config open story", async () => {
+    const { canvasElement } = await show(stories.PhoneConfigOpen);
+    const dialog = await openDialog(canvasElement);
+    fireEvent.click(within(dialog).getByText("Use a configuration file"));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
+    );
   });
 });

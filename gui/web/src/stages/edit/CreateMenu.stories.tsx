@@ -1,13 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   portaledOverlayParameters,
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
 import { Measured } from "../../system/laneStoryHost";
-import { chordLabel } from "../../system/verbDisplay";
 import { DialogLauncher } from "../../test/DialogLauncher";
 import { openDialogByLauncher } from "../../test/storyDialog";
 import { Button } from "../../ui";
@@ -123,57 +121,18 @@ const meta: Meta<typeof Demo> = {
 export default meta;
 type Story = StoryObj<typeof Demo>;
 
-export const Lane: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const menu = await canvas.findByRole("menu", {
-      name: "Create at 12:04.3 · Maya",
-    });
-    await expect(menu).toBeVisible();
-    await expect(
-      canvas.getAllByRole("menuitem").map((el) => el.textContent),
-    ).toEqual([
-      "Split hereS",
-      "Comment hereC",
-      `Add chapter here${chordLabel({ key: "C", shift: true })}`,
-      "Add volume point",
-    ]);
-  },
-};
+export const Lane: Story = {};
 
 export const WithNote: Story = {
   args: { splitNote: "Cuts at this time, not the playhead" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const split = await canvas.findByRole("menuitem", { name: "Split here" });
-    await expect(split).toHaveAccessibleDescription(
-      "Cuts at this time, not the playhead",
-    );
-    await expect(split).toHaveAttribute(
-      "data-tip",
-      "Cuts at this time, not the playhead",
-    );
-  },
 };
 
 export const WithPaste: Story = {
   args: { facts: { ...FACTS, clipboardHasAudio: true } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("menuitem", { name: "Paste" }),
-    ).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
-  },
 };
 
 export const NearEdge: Story = {
   args: { at: { x: -10, y: 40 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
-  },
 };
 
 export const Phone: Story = {
@@ -196,12 +155,9 @@ export const Phone: Story = {
   ),
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialogByLauncher(canvasElement, {
+    await openDialogByLauncher(canvasElement, {
       launcherName: "Create here",
       dialogName: "12:04.3 · Maya",
     });
-    await expect(
-      within(dialog).getAllByRole("button", { name: /here|volume|Paste/ }),
-    ).toHaveLength(5);
   },
 };

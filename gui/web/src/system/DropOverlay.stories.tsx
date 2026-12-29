@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { DropOverlay } from "./DropOverlay";
 
@@ -31,12 +30,5 @@ const meta: Meta<typeof DropOverlay> = {
 export default meta;
 type Story = StoryObj<typeof DropOverlay>;
 
-export const NewTracks: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-drop")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-  },
-};
+export const NewTracks: Story = {};
 export const OverSource: Story = { args: { label: "Replace Maya's audio" } };

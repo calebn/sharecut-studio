@@ -1,11 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { stubMatchMedia } from "../test/matchMedia";
 import { Composer, type ComposerProps } from "./Composer";
+import * as stories from "./Composer.stories";
 import { composerBlock } from "./composerBlock";
 
 function Harness(props: Partial<ComposerProps> & { start?: string }) {
@@ -852,5 +856,59 @@ describe("Composer", () => {
       </>,
     );
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { Anchored, HeldEnterAfterName } = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("Composer stories", () => {
+  it("pins on the first keystroke and re-anchors from the chip", async () => {
+    const canvasElement = await runStory(Anchored);
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Comment" }),
+      "Hm",
+    );
+    expect(Anchored.args.onAnchor).toHaveBeenCalledWith("pin");
+    await userEvent.click(canvas.getByRole("button", { name: /^Pinned at/ }));
+    expect(Anchored.args.onAnchor).toHaveBeenLastCalledWith("here");
+  });
+
+  it("does not post on a held Enter that moved from the name", async () => {
+    const canvasElement = await runStory(HeldEnterAfterName);
+    const canvas = within(canvasElement);
+    const body = canvas.getByRole("textbox", { name: "Comment" });
+    await userEvent.click(canvas.getByRole("textbox", { name: "Your name" }));
+    await userEvent.keyboard("{Enter}");
+    expect(body).toHaveFocus();
+    expect(HeldEnterAfterName.args.onSubmit).not.toHaveBeenCalled();
+    body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        bubbles: true,
+        cancelable: true,
+        repeat: true,
+      }),
+    );
+    expect(body).toHaveFocus();
+    expect(HeldEnterAfterName.args.onSubmit).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(HeldEnterAfterName.args.onSubmit).toHaveBeenCalledTimes(1);
+    expect(body).toHaveValue("");
   });
 });

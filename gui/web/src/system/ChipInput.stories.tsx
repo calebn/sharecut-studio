@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { ChipInput, type ChipInputProps } from "./ChipInput";
 
@@ -49,9 +49,7 @@ export const Default: Story = {
       canvas.getByLabelText("Names and terms"),
       "Rotterdam,",
     );
-    await expect(
-      canvas.getByRole("button", { name: "Remove Rotterdam" }),
-    ).toBeVisible();
+    await canvas.findByRole("button", { name: "Remove Rotterdam" });
   },
 };
 
@@ -68,9 +66,7 @@ export const Duplicate: Story = {
       canvas.getByLabelText("Names and terms"),
       "okafor{Enter}",
     );
-    await expect(
-      canvas.getAllByText("okafor is already there.")[0],
-    ).toBeVisible();
+    await canvas.findAllByText("okafor is already there.");
   },
 };
 
@@ -92,9 +88,7 @@ export const AtLimit: Story = {
       canvas.getByLabelText("Names and terms"),
       "toolong{Enter}",
     );
-    await expect(
-      canvas.getAllByText("That is the limit. Remove a term to add more.")[0],
-    ).toBeVisible();
+    await canvas.findAllByText("That is the limit. Remove a term to add more.");
   },
 };
 

@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -9,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
@@ -30,6 +32,7 @@ import {
   resetEditStakesForTests,
 } from "../../utils/editStakes";
 import { StageFrame } from "./StageFrame";
+import * as storyModule from "./StageFrame.stories";
 import { STAGE_PLAYER_ID, StageFrameView } from "./StageFrameView";
 
 vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
@@ -1081,5 +1084,40 @@ describe("StageFrame skip to player", () => {
       screen.getByRole("region", { name: "Playback controls" }),
     ).toHaveFocus();
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("StageFrame stories", () => {
+  it("holds Play and marks the page busy while loading", async () => {
+    const canvasElement = await runStory(composed.Loading);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("main", { name: "Edit" })).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Play" }),
+    ).toHaveAccessibleDescription("Loading…");
+    expect(canvasElement.querySelector("[aria-busy='true']")).not.toBeNull();
+  });
+
+  it("badges the Record tab Live while a take records", async () => {
+    const canvas = within(await runStory(composed.RecordingLive));
+    const [tabs] = canvas.getAllByRole("tablist", { name: "Stages" });
+    expect(
+      await within(tabs as HTMLElement).findByRole("tab", {
+        name: /Record.*Live/,
+      }),
+    ).toBeVisible();
   });
 });

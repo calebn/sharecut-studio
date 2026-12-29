@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   createEvent,
@@ -10,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { ScriptDivider } from "../stage/edit/ScriptDivider";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
@@ -17,6 +19,7 @@ import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
 import { Dialog } from "../ui";
 import { AppHeader, type AppHeaderProps } from "./AppHeader";
+import * as storyModule from "./AppHeader.stories";
 import { ROLES } from "./linkRoles";
 import type { SaveIndicatorProps } from "./SaveIndicator";
 import { ScrubField } from "./ScrubField";
@@ -2274,4 +2277,102 @@ describe("AppHeader focus after a menu row opens a dialog", () => {
       }
     },
   );
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("AppHeader stories", () => {
+  it("lets a host's people control take the place of the list", async () => {
+    const canvas = within(await runStory(composed.PeopleSlot));
+    expect(
+      canvas.getByRole("button", { name: "People here, 3" }),
+    ).toBeVisible();
+    expect(canvas.queryByRole("list", { name: "People here" })).toBeNull();
+  });
+
+  it("opens the history from Undo's context menu", async () => {
+    const { UndoHistory } = composed;
+    const canvas = within(await runStory(UndoHistory));
+    fireEvent.contextMenu(canvas.getByRole("button", { name: "Undo" }));
+    expect(UndoHistory.args.onHistory).toHaveBeenCalledOnce();
+  });
+
+  it("gives a commenter no Invite and no Undo", async () => {
+    const canvas = within(await runStory(composed.Guest));
+    expect(canvas.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(canvas.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it.each([
+    ["GuestFollowing", "Follows the latest version"],
+    ["GuestFrozen", "Pinned to this version"],
+  ] as const)("%s says %s", async (name, label) => {
+    const canvas = within(await runStory(composed[name]));
+    expect(canvas.getByRole("img", { name: label })).toBeVisible();
+    expect(canvas.queryByRole("button", { name: /New version/ })).toBeNull();
+  });
+
+  it("folds a phone editor's search into More and keeps Undo and Redo", async () => {
+    const canvas = within(await runStory(composed.GuestEditorPhone));
+    expect(canvas.getByRole("button", { name: "More" })).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeNull();
+    expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(canvas.getByRole("button", { name: "Redo" })).toBeVisible();
+  });
+
+  it("keeps the Stage menu and Undo on a narrow editor's bar", async () => {
+    const canvas = within(await runStory(composed.GuestEditorNarrow));
+    expect(canvas.getByRole("button", { name: /^Stage menu, / })).toBeVisible();
+    expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
+  });
+
+  it("keeps Undo focusable but off while loading, with no save status", async () => {
+    const canvas = within(await runStory(composed.Loading));
+    expect(canvas.getByRole("button", { name: /Episode 14/ })).toBeVisible();
+    const undo = canvas.getByRole("button", { name: "Undo" });
+    expect(undo).toHaveAttribute("aria-disabled", "true");
+    undo.focus();
+    expect(undo).toHaveFocus();
+    expect(canvas.queryByRole("status")).toBeNull();
+  });
+
+  it("counts what waits while offline", async () => {
+    const canvas = within(await runStory(composed.Offline));
+    expect(canvas.getByRole("status")).toHaveTextContent("2 waiting");
+  });
+
+  it("says a save failed, with no Retry beside it", async () => {
+    const canvas = within(await runStory(composed.Failed));
+    expect(canvas.getByRole("status")).toHaveTextContent("Save failed");
+    expect(canvas.getByRole("button", { name: "Save failed" })).toBeVisible();
+    expect(canvas.queryByRole("button", { name: /Retry/ })).toBeNull();
+  });
+
+  it("keeps every stage tab and the name on a tablet", async () => {
+    const canvas = within(await runStory(composed.TabletLabels));
+    for (const label of ["Record", "Prepare", "Edit", "Review", "Deliver"]) {
+      expect(
+        canvas.getByRole("tab", { name: new RegExp(`^${label}\\b`) }),
+      ).toBeInTheDocument();
+    }
+    expect(canvas.getAllByText("Episode Eleven").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the failed Save light on a tablet", async () => {
+    const canvas = within(await runStory(composed.TabletSaveFailed));
+    expect(canvas.getByRole("button", { name: "Save failed" })).toBeVisible();
+  });
 });

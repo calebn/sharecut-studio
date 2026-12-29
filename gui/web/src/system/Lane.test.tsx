@@ -1,7 +1,10 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { Lane, LaneItem, type LaneProps } from "./Lane";
+import * as laneStories from "./Lane.stories";
 
 const base: LaneProps = {
   name: "Maya Okafor",
@@ -137,5 +140,43 @@ describe("LaneItem", () => {
     expect(() => render(item({ at: 0, duration: 1 }))).toThrow(
       "LaneItem belongs inside a Lane",
     );
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const { Empty, ThreeTracks } = composeStories(laneStories);
+
+describe("Lane stories", () => {
+  it("draws a lane with no clips and no controls", async () => {
+    const { canvas } = await show(Empty);
+    expect(canvas.getByRole("group", { name: "Track Joss" })).toBeVisible();
+    expect(canvas.queryByRole("button")).toBeNull();
+  });
+
+  it("marks the selected clip pressed across lanes", async () => {
+    const { canvas } = await show(ThreeTracks);
+    expect(
+      canvas.getByRole("group", { name: "Track Music bed" }),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Maya, take 2" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });

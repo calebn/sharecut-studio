@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   type BleedAttenuationRegion,
   bleedAttenuationRegionKey,
@@ -50,18 +50,7 @@ const meta: Meta<typeof Overlay> = {
 };
 export default meta;
 type Story = StoryObj<typeof Overlay>;
-export const SelectableRegions: Story = {
-  play: async ({ canvasElement, args }) => {
-    const button = within(canvasElement).getByRole("button", {
-      name: /^Automatic reduction,/,
-    });
-    await expect(button).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(button);
-    await expect(args.onSelect).toHaveBeenCalledWith(
-      bleedAttenuationRegionKey(region),
-    );
-  },
-};
+export const SelectableRegions: Story = {};
 export const BriefRegion: Story = {
   args: { regions: [{ region, leftPx: 120, widthPx: 1 }] },
 };

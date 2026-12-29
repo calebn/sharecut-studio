@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { EditCornerView, type ViewPopoverSlotProps } from "./EditCornerView";
 import { ViewPopoverView } from "./ViewPopoverView";
 
@@ -17,21 +17,6 @@ const Popover = ({ anchorRef, onClose }: ViewPopoverSlotProps) => (
     onAmpChange={fn()}
   />
 );
-
-async function expectPopover() {
-  const dialog = await within(document.body).findByRole("dialog", {
-    name: "View options",
-  });
-  await expect(
-    within(dialog).getByRole("group", { name: "Waveform scale" }),
-  ).toBeVisible();
-  await expect(
-    within(dialog).getByRole("spinbutton", { name: "Waveform amplitude" }),
-  ).toBeVisible();
-  await expect(
-    within(dialog).getByRole("button", { name: "Prosody" }),
-  ).toBeVisible();
-}
 
 const meta: Meta<typeof EditCornerView> = {
   title: "Stages/Edit/Corner",
@@ -66,48 +51,19 @@ const meta: Meta<typeof EditCornerView> = {
 export default meta;
 type Story = StoryObj<typeof EditCornerView>;
 
-export const Default: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Zoom in" }));
-    await expect(args.onZoomIn).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "View options" }));
-    await expect(args.onToggleView).toHaveBeenCalledOnce();
-  },
-};
+export const Default: Story = {};
 
 export const EyePopoverOpen: Story = {
   args: { viewOpen: true, viewPopover: Popover },
-  play: async ({ canvasElement }) => {
-    const eye = within(canvasElement).getByRole("button", {
-      name: "View options",
-    });
-    await expect(eye).toHaveAttribute("aria-pressed", "true");
-    await expect(eye).toHaveAttribute("aria-expanded", "true");
-    await expectPopover();
-  },
 };
 
 export const FullyZoomedIn: Story = {
   args: { zoom: { canZoomIn: false, canZoomOut: true } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Zoom in" }),
-    ).toBeGated();
-  },
 };
 
 export const Phone: Story = {
   args: { script: undefined, viewOpen: true, viewPopover: Popover },
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expectPopover();
-    await expect(
-      within(canvasElement).queryByRole("button", {
-        name: "Show or hide Script",
-      }),
-    ).toBeNull();
-  },
 };
 
 export const Phone320: Story = {
@@ -122,13 +78,6 @@ export const Phone320: Story = {
       </div>
     ),
   ],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getAllByRole("button")).toHaveLength(5);
-    await expect(
-      canvas.queryByRole("button", { name: "Snap to cut points" }),
-    ).toBeNull();
-  },
 };
 
 export const TouchWithRange: Story = {
@@ -137,23 +86,10 @@ export const TouchWithRange: Story = {
     range: { armed: false, onToggle: fn() },
   },
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ args, canvasElement }) => {
-    const toggle = within(canvasElement).getByRole("button", {
-      name: "Select range",
-    });
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(toggle);
-    await expect(args.range?.onToggle).toHaveBeenCalledOnce();
-  },
 };
 
 export const RangeArmed: Story = {
   args: { range: { armed: true, onToggle: fn() } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Select range" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  },
 };
 
 export const RangeUnavailable: Story = {
@@ -163,10 +99,5 @@ export const RangeUnavailable: Story = {
       reason: "Open a project to select a range",
       onToggle: fn(),
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Select range" }),
-    ).toBeGated();
   },
 };

@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import {
   evictVideoStorage,
   fetchActiveVideoQuickFps,
@@ -53,6 +55,7 @@ import {
   writeLastStage,
 } from "../utils/stagePref";
 import { OPEN_SETTINGS_EVENT, SettingsHost } from "./SettingsHost";
+import * as stories from "./SettingsSheet.stories";
 
 const tauri = vi.hoisted(() => ({ on: false }));
 const queued = vi.hoisted(() => ({ count: 0 }));
@@ -1296,4 +1299,57 @@ describe("native Settings menu item", () => {
       await screen.findByRole("dialog", { name: "Settings" }),
     ).toBeInTheDocument();
   });
+});
+
+describe("SettingsSheet stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  const sheet = async (story: keyof typeof composed) => {
+    await show(story);
+    return within(await screen.findByRole("dialog", { name: "Settings" }));
+  };
+
+  it("shortens a long folder and keeps the whole path in its tip", async () => {
+    const path = (await sheet("LongFolder")).getByText(/Season 2\/ep-12$/);
+    expect(path).toHaveAttribute(
+      "data-tip",
+      expect.stringContaining("CloudDocs"),
+    );
+    expect(path.textContent).toContain("…");
+  });
+
+  it("takes Move away while a move is unconfirmed", async () => {
+    const open = await sheet("MoveUnconfirmed");
+    expect(open.queryByRole("button", { name: "Move…" })).toBeNull();
+  });
+
+  it.each([
+    ["JoinFadeLimitPhone", "spinbutton", "Longest automatic join fade"],
+    ["Phone", "button", "Commands and shortcuts"],
+    [
+      "AssistantsPhone",
+      "switch",
+      "Let AI assistants apply edits without asking",
+    ],
+  ] as const)(
+    "%s keeps its %s in the phone sheet",
+    async (story, role, name) => {
+      expect((await sheet(story)).getByRole(role, { name })).toBeVisible();
+    },
+  );
 });

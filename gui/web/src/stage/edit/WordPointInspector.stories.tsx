@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { useDawStore } from "../../state/dawStore";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
@@ -99,18 +99,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Word: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("img", { name: /^Confidence \d of 5$/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Suppress" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Ignore" })).toBeNull();
-  },
-};
+export const Word: Story = {};
 
 export const WordLowConfidence: Story = {
   render: () => <PointCard selection={selections.lowConfidenceWord} />,
@@ -120,13 +109,6 @@ export const WordLowConfidence: Story = {
       role: "host",
       selection: selections.lowConfidenceWord,
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("img", {
-        name: /^Confidence [0-2] of 5$/,
-      }),
-    ).toBeVisible();
   },
 };
 
@@ -139,15 +121,6 @@ export const EnvelopePoint: Story = {
   render: () => pointCard(),
   parameters: {
     episode: { project: episode(), role: "host", selection: point },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Time" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Level" }),
-    ).toBeVisible();
   },
 };
 

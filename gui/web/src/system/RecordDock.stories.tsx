@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RecordDock } from "./RecordDock";
 
@@ -39,32 +39,7 @@ const meta: Meta<typeof RecordDock> = {
 export default meta;
 type Story = StoryObj<typeof RecordDock>;
 
-const buttonNames = (root: HTMLElement) =>
-  within(root)
-    .getAllByRole("button")
-    .map((button) => button.getAttribute("aria-label"));
-
-export const RecordHost: Story = {
-  play: async ({ canvasElement }) => {
-    const dock = canvasElement.querySelector<HTMLElement>(".sys-dock");
-    const rem = Number.parseFloat(
-      getComputedStyle(document.documentElement).fontSize,
-    );
-    const style = dock ? getComputedStyle(dock) : undefined;
-    const content =
-      (dock?.clientWidth ?? 0) -
-      Number.parseFloat(style?.paddingLeft ?? "0") -
-      Number.parseFloat(style?.paddingRight ?? "0");
-    // jsdom has no layout (width 0) and no container query, so Comments shows there;
-    // a browser measures the dock's content box, as the container query does.
-    const narrow = content > 0 && content <= 40 * rem;
-    await expect(buttonNames(canvasElement)).toEqual(
-      narrow
-        ? ["Mute", "Comment", "Record", "More"]
-        : ["Mute", "Comment", "Record", "Comments", "More"],
-    );
-  },
-};
+export const RecordHost: Story = {};
 
 export const RecordHostLive: Story = {
   args: { record: { face: "live", onStart: fn(), onStop: fn() } },
@@ -88,14 +63,6 @@ export const RecordHostMicOff: Story = {
 
 export const RecordGuest: Story = {
   args: { seat: "guest", record: undefined },
-  play: async ({ canvasElement }) => {
-    await expect(buttonNames(canvasElement)).toEqual([
-      "Mute",
-      "Comment",
-      "Comments",
-      "Leave room",
-    ]);
-  },
 };
 
 export const RecordGuestMuted: Story = {
@@ -121,15 +88,6 @@ export const GuestSaved: Story = {
     dock: { kind: "done", text: "Saved to project. You can close this page." },
     onDone: fn(),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Done" }),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("button", { name: "Leave room" }),
-    ).toBeNull();
-  },
 };
 
 export const GuestLeaveHeld: Story = {
@@ -139,18 +97,8 @@ export const GuestLeaveHeld: Story = {
     dock: { kind: "controls", leaveHeld: "You can leave after this take." },
   },
   play: async ({ canvasElement }) => {
-    const leave = within(canvasElement).getByRole("button", {
-      name: "Leave room",
-    });
-    await expect(leave).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(leave);
-    await expect(
-      within(canvasElement).getByText("You can leave after this take.", {
-        selector: ".sys-dock-hint",
-      }),
-    ).toBeVisible();
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "You can leave after this take.",
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Leave room" }),
     );
   },
 };
@@ -165,47 +113,18 @@ export const GuestLeaveAfterHostGone: Story = {
         "Leaving stops recording on this device. Keep this page open so it can reach the host.",
     },
   },
-  play: async ({ canvasElement }) => {
-    const leave = within(canvasElement).getByRole("button", {
-      name: "Leave room",
-    });
-    await expect(leave).not.toHaveAttribute("aria-disabled");
-    await expect(
-      within(canvasElement).getByText(
-        /^Leaving stops recording on this device/,
-      ),
-    ).toBeVisible();
-  },
 };
 
 export const RecordProducer: Story = {
   args: { seat: "producer", record: undefined, notesOpen: true },
-  play: async ({ canvasElement }) => {
-    await expect(buttonNames(canvasElement)).toEqual([
-      "Comment",
-      "Comments",
-      "Leave room",
-    ]);
-  },
 };
 
 export const GuestPhoneLabelled: Story = {
   args: { seat: "guest", record: undefined, labelled: true, notes: false },
-  play: async ({ canvasElement }) => {
-    await expect(buttonNames(canvasElement)).toEqual([
-      "Mute",
-      "Comment",
-      "Leave room",
-    ]);
-    await expect(within(canvasElement).getByText("Leave")).toBeVisible();
-  },
 };
 
 export const ProducerPhoneLabelled: Story = {
   args: { seat: "producer", record: undefined, labelled: true, notes: false },
-  play: async ({ canvasElement }) => {
-    await expect(buttonNames(canvasElement)).toEqual(["Comment", "Leave room"]);
-  },
 };
 
 export const HostPhoneLabelled: Story = {

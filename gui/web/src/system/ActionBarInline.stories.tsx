@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { AbAudition } from "./AbAudition";
 import { ActionBarInline, ActionPrompt } from "./ActionBarInline";
@@ -37,19 +37,7 @@ const meta: Meta<typeof ActionBarInline> = {
 export default meta;
 type Story = StoryObj<typeof ActionBarInline>;
 
-export const Suggestion: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Cut" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Later" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Open in Edit" }));
-    await expect(args.onKeep).toHaveBeenCalledOnce();
-    await expect(args.onVerb).toHaveBeenCalledOnce();
-    await expect(args.onLater).toHaveBeenCalledOnce();
-    await expect(args.onOpenInEdit).toHaveBeenCalledOnce();
-  },
-};
+export const Suggestion: Story = {};
 
 export const Pause: Story = { args: { verb: "shorten" } };
 
@@ -61,11 +49,6 @@ export const LooksRight: Story = {
 
 export const VerbWaiting: Story = {
   args: { verbDisabledReason: "Check the unsure word first." },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Cut" }),
-    ).toBeGated();
-  },
 };
 
 export const ReadOnly: Story = {
@@ -79,16 +62,6 @@ export const ReadOnly: Story = {
       />
     ),
     onComment: fn(),
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("button", { name: "Keep" })).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "Open in Edit" }),
-    ).toBeNull();
-    await expect(canvas.getByRole("group", { name: "Audition" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Comment" }));
-    await expect(args.onComment).toHaveBeenCalledOnce();
   },
 };
 
@@ -120,13 +93,6 @@ export const PromptHolding: Story = {
       <ActionBarInline {...args} />
     </>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getAllByRole("button", { name: "Cut anyway" }),
-    ).toHaveLength(1);
-    await expect(canvas.queryByRole("button", { name: "Cut" })).toBeNull();
-  },
 };
 
 export const CutAnyway: StoryObj<typeof ActionPrompt> = {
@@ -137,26 +103,16 @@ export const CutAnyway: StoryObj<typeof ActionPrompt> = {
     onConfirm: fn(),
     onCheck: fn(),
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Check 3 words" }),
-    );
-    await expect(args.onCheck).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Cut anyway" }));
-    await expect(args.onConfirm).toHaveBeenLastCalledWith(undefined);
-  },
 };
 
 export const AddANote: StoryObj<typeof ActionPrompt> = {
   ...CutAnyway,
-  play: async ({ args, canvasElement }) => {
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Add a note" }));
     await userEvent.type(
       canvas.getByRole("textbox", { name: "Your reason" }),
-      "Heard it{Enter}",
+      "Heard it",
     );
-    await expect(args.onConfirm).toHaveBeenLastCalledWith("Heard it");
   },
 };

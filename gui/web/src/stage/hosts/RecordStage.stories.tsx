@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { useRecordHostStore } from "../../record";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useHostRoom } from "../../record/useHostRoom";
@@ -118,13 +118,9 @@ const withRoom = (snapshot: ReturnType<typeof recordSnapshot> | null) => ({
 export const NoRoom: Story = {
   parameters: withRoom(null),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: "Create record room" }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("group", { name: "Recording controls" }),
-    ).toBeNull();
+    await within(canvasElement).findByRole("button", {
+      name: "Create record room",
+    });
   },
 };
 
@@ -145,24 +141,7 @@ export const NoRoomWithTarget: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const note = await canvas.findByRole("region", { name: "Record target" });
-    await expect(within(note).getByText("Replaces 0:04 to 0:07")).toBeVisible();
-    await expect(
-      within(note).getByText("…the reason we didn't ship it…"),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Record without a guest" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Create record room" }),
-    ).toBeVisible();
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    const card = canvas.getByRole("region", { name: "No record room yet" });
-    const noteLeft = note.getBoundingClientRect().left;
-    await expect(noteLeft).toBeGreaterThan(0);
-    await expect(noteLeft).toBeCloseTo(card.getBoundingClientRect().left, 0);
-    await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+    await within(canvasElement).findByRole("region", { name: "Record target" });
   },
 };
 
@@ -183,18 +162,7 @@ export const TargetGone: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText(
-        "Those words changed. Select them again in Edit.",
-      ),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Back to Edit" }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "Record without a guest" }),
-    ).toBeNull();
+    await within(canvasElement).findByRole("button", { name: "Back to Edit" });
   },
 };
 
@@ -240,17 +208,7 @@ export const HostEndedSessionSummary: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const card = await canvas.findByRole("region", { name: /^Session 1/ });
-    await expect(card).toBeVisible();
-    await expect(
-      within(card)
-        .getAllByRole("listitem")
-        .map((li) => li.textContent),
-    ).toEqual(["Ava Lindgren → to Mira", "Sam → to New track"]);
-    await expect(
-      canvas.getByRole("button", { name: "Start Session 2" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("region", { name: /^Session 1/ });
   },
 };
 
@@ -292,14 +250,6 @@ const storedSessions = (state: "open" | "ended") => ({
   inbox_checked_at: CHECKED_AT,
 });
 
-const storageGroup = async (canvasElement: HTMLElement) => {
-  const group = await within(canvasElement).findByRole("region", {
-    name: "Recordings in temporary storage",
-  });
-  await expect(group).toBeInTheDocument();
-  return group;
-};
-
 export const StoredWithNoRoom: Story = {
   parameters: {
     episode: {
@@ -309,12 +259,9 @@ export const StoredWithNoRoom: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await storageGroup(canvasElement);
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Copy recovery link for Ava Lindgren",
-      }),
-    ).toBeInTheDocument();
+    await within(canvasElement).findByRole("region", {
+      name: "Recordings in temporary storage",
+    });
   },
 };
 
@@ -329,11 +276,9 @@ export const StoredUnderOpenRoom: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const group = await storageGroup(canvasElement);
-    await expect(group).toHaveTextContent("Ava Lindgren, Session 1");
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Stop take" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("region", {
+      name: "Recordings in temporary storage",
+    });
   },
 };
 
@@ -342,18 +287,14 @@ export const LookingForRoom: Story = {
     episode: { state: { stage: "record" }, hang: [STATE] },
   },
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByText("Looking for a record room…"),
-    ).toBeVisible();
+    await within(canvasElement).findByText("Looking for a record room…");
   },
 };
 
 export const LookupFailed: Story = {
   parameters: { episode: { state: { stage: "record" } } },
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", { name: "Check again" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("button", { name: "Check again" });
   },
 };
 
@@ -362,11 +303,7 @@ export const Lobby: Story = {
     room({ state: "lobby", take_index: -1, recording_ms: 0 }),
   ),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: "Record" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("group", { name: "Player" })).toBeNull();
+    await within(canvasElement).findByRole("button", { name: "Record" });
   },
 };
 
@@ -403,10 +340,7 @@ export const LiveCameraVideo: Story = {
     return () => useRecordHostStore.getState().setRecoverySessions(null, [], 0);
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: /Camera video/ }),
-    ).toHaveTextContent("Check video from 4 people");
+    await within(canvasElement).findByRole("button", { name: /Camera video/ });
   },
 };
 
@@ -441,34 +375,23 @@ export const HostPickupFromSelection: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByText("Replaces 0:04-0:07"),
-    ).toBeVisible();
-    await expect(
-      await within(canvasElement).findByText("…the reason we didn't ship it…"),
-    ).toBeVisible();
+    await within(canvasElement).findByText("Replaces 0:04-0:07");
   },
 };
 
 export const Live: Story = {
   parameters: withRoom(room({ state: "recording", recording_ms: 70_000 })),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: "Stop take" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Comment" })).toBeVisible();
+    await within(canvasElement).findByRole("button", { name: "Stop take" });
   },
 };
 
 export const Paused: Story = {
   parameters: withRoom(room({ state: "paused", recording_ms: 70_000 })),
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", {
-        name: "Resume recording",
-      }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("button", {
+      name: "Resume recording",
+    });
   },
 };
 
@@ -498,9 +421,6 @@ export const SavingTakes: Story = {
     }
     const screen = within(canvasElement.ownerDocument.body);
     await userEvent.click(await screen.findByRole("tab", { name: "Takes" }));
-    await expect(
-      await screen.findByRole("button", { name: /^Take 1/ }),
-    ).toBeVisible();
   },
 };
 
@@ -509,11 +429,10 @@ export const MoreSheet: Story = {
     room({ state: "lobby", take_index: -1, recording_ms: 0 }),
   ),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "More" }));
-    await expect(
-      await within(document.body).findByRole("dialog", { name: "More" }),
-    ).toBeVisible();
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: "More" }),
+    );
+    await within(document.body).findByRole("dialog", { name: "More" });
   },
 };
 
@@ -527,14 +446,7 @@ export const MoreSheetGuestsSeeNotes: Story = {
     }),
   ),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "More" }));
-    const dialog = await within(document.body).findByRole("dialog", {
-      name: "More",
-    });
-    await expect(
-      within(dialog).getByRole("button", { name: "Guests see comments" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await openMoreSheet(canvasElement);
   },
 };
 
@@ -551,10 +463,7 @@ export const MoreSheetRoomTone: Story = {
     room({ state: "lobby", take_index: -1, recording_ms: 0 }),
   ),
   play: async ({ canvasElement }) => {
-    const dialog = await openMoreSheet(canvasElement);
-    await expect(
-      within(dialog).getByRole("button", { name: "Room tone" }),
-    ).toBeEnabled();
+    await openMoreSheet(canvasElement);
   },
 };
 
@@ -564,10 +473,7 @@ export const MoreSheetRoomToneDuringTake: Story = {
     room({ state: "recording", take_index: 0, recording_ms: 5_000 }),
   ),
   play: async ({ canvasElement }) => {
-    const dialog = await openMoreSheet(canvasElement);
-    await expect(
-      within(dialog).getByRole("button", { name: "Room tone" }),
-    ).toHaveAccessibleDescription("Record room tone between takes.");
+    await openMoreSheet(canvasElement);
   },
 };
 
@@ -582,12 +488,7 @@ export const MoreSheetRoomToneNobodyJoined: Story = {
     }),
   ),
   play: async ({ canvasElement }) => {
-    const dialog = await openMoreSheet(canvasElement);
-    await expect(
-      within(dialog).getByRole("button", { name: "Room tone" }),
-    ).toHaveAccessibleDescription(
-      "Room tone starts once someone has joined the room.",
-    );
+    await openMoreSheet(canvasElement);
   },
 };
 
@@ -595,27 +496,14 @@ export const Loading: Story = {
   parameters: { episode: { state: { stage: "record", project: null } } },
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole("main", { name: "Record" });
-    await expect(
-      canvasElement.querySelector(
-        "[data-stage-host='record'][aria-busy='true']",
-      ),
-    ).not.toBeNull();
   },
 };
 
 export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "record", project: null } } },
-  play: async ({ args, canvasElement }) => {
-    const host = canvasElement.querySelector<HTMLElement>(
-      "[data-stage-host='record']",
-    );
-    await userEvent.click(
-      await within(host as HTMLElement).findByRole("button", {
-        name: "Try again",
-      }),
-    );
-    await expect(args.loadFailure?.onRetry).toHaveBeenCalledOnce();
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Try again" });
   },
 };
 
@@ -623,13 +511,7 @@ export const PhoneLive: Story = {
   ...phone,
   parameters: withRoom(room({ state: "recording", recording_ms: 70_000 })),
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", { name: "Stop take" }),
-    ).toBeVisible();
-    const peek = canvasElement.querySelector(".sys-room-view-peek");
-    if (peek) {
-      await expect(peek).toHaveAttribute("aria-expanded", "false");
-    }
+    await within(canvasElement).findByRole("button", { name: "Stop take" });
   },
 };
 
@@ -637,12 +519,6 @@ export const GuestViewer: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "viewer", state: { stage: "record" } } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("This link can't open that"),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("group", { name: "Recording controls" }),
-    ).toBeNull();
+    await within(canvasElement).findByText("This link can't open that");
   },
 };

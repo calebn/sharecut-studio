@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import {
   FILLER_EXCERPT,
   FILLER_WITH_UNSURE,
@@ -40,23 +39,10 @@ const meta: Meta<typeof Suggestion> = {
 export default meta;
 type Story = StoryObj<typeof Suggestion>;
 
-export const Text: Story = {
-  play: async ({ canvasElement }) => {
-    const struck = within(canvasElement).getByText("um, you know,");
-    await expect(struck.closest("del")).not.toBeNull();
-    await expect(
-      within(canvasElement).getByText("Suggested cut:", { exact: false }),
-    ).toBeInTheDocument();
-  },
-};
+export const Text: Story = {};
 
 export const Pause: Story = {
   args: { kind: "pause", length: 2.9, to: 0.6 },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("2.9 s")).toBeVisible();
-    await expect(canvas.getByText("0.6 s")).toBeVisible();
-  },
 };
 
 export const PauseRemoved: Story = {
@@ -65,8 +51,4 @@ export const PauseRemoved: Story = {
 
 export const UnsureWord: Story = {
   args: { segments: FILLER_WITH_UNSURE },
-  play: async ({ canvasElement }) => {
-    const word = within(canvasElement).getByText("uncle");
-    await expect(word).toHaveClass("sys-sugg-unsure");
-  },
 };

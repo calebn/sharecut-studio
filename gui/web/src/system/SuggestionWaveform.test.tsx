@@ -177,3 +177,16 @@ describe("SuggestionWaveform and a page interrupt", () => {
     expect(onAdjust).toHaveBeenCalledOnce();
   });
 });
+
+describe("SuggestionWaveform keyboard and read-only state", () => {
+  it("reports the adjustment start when an arrow moves a handle", () => {
+    const { onAdjustStart } = setup();
+    fireEvent.keyDown(end(), { key: "ArrowRight" });
+    expect(onAdjustStart).toHaveBeenCalled();
+  });
+
+  it("marks a guest's handle read-only", () => {
+    setup({ readOnly: true });
+    expect(end()).toHaveAttribute("aria-readonly", "true");
+  });
+});

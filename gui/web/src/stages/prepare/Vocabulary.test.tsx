@@ -1,9 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { NEAR_LIMIT_TERMS, SOME_TERMS, SPEAKER_NAMES } from "./prepareFixture";
 import { Vocabulary, type VocabularyProps } from "./Vocabulary";
+import * as stories from "./Vocabulary.stories";
 
 function Held(props: Partial<VocabularyProps>) {
   const [terms, setTerms] = useState<readonly string[]>(props.terms ?? []);
@@ -94,5 +98,77 @@ describe("Vocabulary", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
     expect(onRetranscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("Vocabulary stories", () => {
+  it("empty story", async () => {
+    const { args, canvasElement } = await show(stories.Empty);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("heading", { level: 2, name: "Help the transcriber" }),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("listitem", { name: "Maya Okafor, speaker" }),
+    ).toBeVisible();
+    const field = canvas.getByRole("textbox", { name: "Names and terms" });
+    await storyUser.type(field, "Quetzalcoatlus{Enter}");
+    expect(args.onTermsChange).toHaveBeenLastCalledWith(["Quetzalcoatlus"]);
+    expect(canvas.queryByText(/ left$/)).toBeNull();
+  });
+
+  it("with chips story", async () => {
+    const { canvasElement } = await show(stories.WithChips);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", { name: "Remove Tessellate Systems" }),
+    ).toBeVisible();
+    expect(canvas.queryByRole("button", { name: /Remove Maya/ })).toBeNull();
+  });
+
+  it("near limit story", async () => {
+    const { canvasElement } = await show(stories.NearLimit);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("25 left")).toBeVisible();
+    const field = canvas.getByRole("textbox", { name: "Names and terms" });
+    await storyUser.type(field, "Another very long term indeed{Enter}");
+    expect(
+      canvas.getAllByText("That is the limit. Remove a term to add more.")[0],
+    ).toBeVisible();
+  });
+
+  it("after transcribe story", async () => {
+    const { args, canvasElement } = await show(stories.AfterTranscribe);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("Applies next time words are transcribed."),
+    ).toBeVisible();
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Re-transcribe" }),
+    );
+    expect(args.onRetranscribe).toHaveBeenCalled();
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "Re-transcribe" })).toBeVisible();
   });
 });

@@ -1,10 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { Ruler, type RulerProps } from "./Ruler";
+import * as stories from "./Ruler.stories";
 import { rulerStep, rulerTicks, tickKey } from "./rulerMath";
 
 const base: RulerProps = {
@@ -1016,5 +1020,71 @@ describe("Ruler covered labels", () => {
     expect(marked(container)).toEqual([first?.label]);
     rerender(<Ruler {...base} covered={new Set([tickKey(second!)])} />);
     expect(marked(container)).toEqual([second?.label]);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { ResizingSelection, ReadOnly, Phone, DeepZoom } =
+  composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("Ruler stories", () => {
+  it("resizes the selection by dragging its end knob", async () => {
+    const canvasElement = await runStory(ResizingSelection);
+    const canvas = within(canvasElement);
+    const end = canvas.getByRole("slider", { name: "Selection end" });
+    expect(
+      canvas.getByRole("slider", { name: "Selection start" }),
+    ).toHaveAttribute("aria-valuetext", "10:08.000");
+    expect(ResizingSelection.args.onSelectionDragEnd).toHaveBeenCalledWith(
+      "end",
+      true,
+    );
+    expect(end).toHaveAttribute("aria-valuenow", "616");
+  });
+
+  it("gives a read-only ruler no selection handles", async () => {
+    const canvasElement = await runStory(ReadOnly);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("slider", { name: "Timeline position" }),
+    ).toBeVisible();
+    expect(
+      canvas.queryByRole("slider", { name: "Selection start" }),
+    ).toBeNull();
+  });
+
+  it("marks the phone ruler as touch and keeps its handles", async () => {
+    const canvasElement = await runStory(Phone);
+    const canvas = within(canvasElement);
+    expect(canvasElement.querySelector(".sys-ruler")).toHaveAttribute(
+      "data-touch",
+      "true",
+    );
+    expect(canvas.getByRole("slider", { name: "Selection end" })).toBeVisible();
+  });
+
+  it("labels a deep zoom to the millisecond", async () => {
+    const canvasElement = await runStory(DeepZoom);
+    const labels = [...canvasElement.querySelectorAll(".sys-ruler-tick")]
+      .map((tick) => tick.textContent ?? "")
+      .filter(Boolean);
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) expect(label).toMatch(/^\d+:\d{2}\.\d{3}$/);
+    expect(
+      within(canvasElement).getByRole("slider", { name: "Timeline position" }),
+    ).toHaveAttribute("aria-valuetext", "29:59.950");
   });
 });

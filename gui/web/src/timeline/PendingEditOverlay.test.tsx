@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   cleanup,
@@ -5,9 +6,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { updatePendingEdit } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import {
@@ -50,6 +53,7 @@ import type { PendingEditView } from "../types/project";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../utils/pendingEditLabels";
 import { laneEntries } from "./laneEntries";
 import { PendingEditOverlay } from "./PendingEditOverlay";
+import * as overlayStories from "./PendingEditOverlay.stories";
 import { PendingEditOverlayView } from "./PendingEditOverlayView";
 import { lanePendingHitAreas } from "./pendingHitAreas";
 import { pendingHitMinPx } from "./pendingOverlayViewport";
@@ -1664,5 +1668,53 @@ describe("PendingEditOverlayView for timeline-clock pending proposals", () => {
       }),
     ).toBeInTheDocument();
     expect(container.textContent).not.toContain("source bounds unavailable");
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const { Kinds, Selected, FilteredTrack } = composeStories(overlayStories);
+
+describe("PendingEditOverlay stories", () => {
+  it("draws one overlay per kind, placed by zoom", async () => {
+    const { canvasElement } = await show(Kinds);
+    for (const kind of ["remove", "mute", "split"])
+      expect(
+        canvasElement.querySelectorAll(`.pending-overlay.${kind}`),
+      ).toHaveLength(1);
+    expect(canvasElement.querySelector(".pending-overlay.remove")).toHaveStyle({
+      left: "100px",
+    });
+  });
+
+  it("presses the selected suggestion and reports a click on it", async () => {
+    const { canvas } = await show(Selected);
+    const button = canvas.getByRole("button", {
+      name: "Suggested mute 1.0 s, 0:04",
+    });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button);
+    expect(Selected.args.onSelect).toHaveBeenCalledWith("pending-mute");
+  });
+
+  it("draws nothing on another track", async () => {
+    const { canvasElement } = await show(FilteredTrack);
+    expect(canvasElement.querySelectorAll(".pending-overlay")).toHaveLength(0);
   });
 });

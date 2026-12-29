@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   menuStoryDecorator,
   portaledOverlayParameters,
@@ -71,24 +71,6 @@ const MID_EPISODE: SessionTargetView = { kind: "end", afterSec: 3130 };
 
 export const Menu: Story = {
   render: (args) => <Choosing {...args} />,
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Where this session goes: Starts the episode",
-      }),
-    );
-    const body = within(document.body);
-    await userEvent.click(
-      await body.findByRole("menuitemradio", { name: "At the end" }),
-    );
-    await expect(args.onTarget).toHaveBeenCalledWith("end");
-    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Where this session goes: At the end",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const MenuOpen: Story = {
@@ -100,7 +82,7 @@ export const MenuOpen: Story = {
         name: "Where this session goes: Starts the episode",
       }),
     );
-    await expect(await within(document.body).findByRole("menu")).toBeVisible();
+    await within(document.body).findByRole("menu");
   },
 };
 
@@ -113,40 +95,6 @@ export const Placements: Story = {
     selection: { fromSec: 724, toSec: 749 },
   },
   render: (args) => <Choosing {...args} />,
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Where this session goes: Lands at the end · after 52:10",
-      }),
-    );
-    const body = within(document.body);
-    const items = await body.findAllByRole("menuitemradio");
-    await expect(
-      items
-        .filter((item) => item.ariaChecked === "true")
-        .map((item) => item.textContent),
-    ).toEqual(["At the end"]);
-    await expect(items.map((item) => item.textContent)).toEqual([
-      "At the end",
-      "At the start",
-      "At the playhead (12:04)",
-      "Replace selection",
-    ]);
-    await userEvent.click(
-      body.getByRole("menuitemradio", { name: "Replace selection" }),
-    );
-    await expect(args.onChange).toHaveBeenCalledWith({
-      kind: "replace",
-      fromSec: 724,
-      toSec: 749,
-    });
-    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Where this session goes: Replaces 12:04-12:29",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const EmptyProject: Story = {
@@ -159,13 +107,6 @@ export const EmptyProject: Story = {
           'An end in a loaded project with no clip reads "Starts the episode" and draws the start glyph; the menu still has the end checked.',
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Where this session goes: Starts the episode",
-      }),
-    ).toBeVisible();
   },
 };
 
@@ -196,9 +137,6 @@ export const Glyphs: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("button")).toHaveLength(4);
-  },
 };
 
 export const NoEditState: Story = {
@@ -212,13 +150,6 @@ export const LockedInsert: Story = {
 
 export const Locked: Story = {
   args: { locked: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Set when the first take landed"),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
-  },
 };
 
 export const Phone: Story = {

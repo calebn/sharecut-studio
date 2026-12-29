@@ -1,9 +1,12 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { at, first } from "../test/at";
 import { StatusList } from "./StatusList";
+import * as storyModule from "./StatusList.stories";
 import { StatusRow } from "./StatusRow";
 
 describe("StatusList", () => {
@@ -321,5 +324,40 @@ describe("StatusList as a roving nav", () => {
     );
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByRole("list", { name: "Getting ready" })).toBeVisible();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("StatusList Deliver rail", () => {
+  it("names each row control, roves to it and opens it", async () => {
+    const canvas = within(await runStory(composed.Rail));
+    const nav = canvas.getByRole("navigation", { name: "Deliver outputs" });
+    const episode = within(nav).getByRole("button", {
+      name: /^Episode file\s*,\s+Exported 2 h ago$/,
+    });
+    expect(episode).toHaveAttribute("aria-current", "true");
+    episode.focus();
+    await userEvent.keyboard("{End}");
+    expect(within(nav).getByRole("button", { name: /^Clips/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    const listen = within(nav).getByRole("button", { name: /^Listen link/ });
+    expect(listen).toHaveFocus();
+    expect(within(nav).getByText("Next")).toBeVisible();
+    expect(listen).toHaveAccessibleDescription(", suggested next");
+    await userEvent.keyboard("{Enter}");
+    expect(listen).toHaveAttribute("aria-current", "true");
+    expect(episode).not.toHaveAttribute("aria-current");
   });
 });

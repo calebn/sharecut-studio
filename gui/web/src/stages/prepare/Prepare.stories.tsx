@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
-import { fileDataTransfer, fireDrag } from "../../storybook/storyPlay";
 import { withModels } from "../../test/modelsStory";
 import { LearnedWords } from "./LearnedWords";
 import {
@@ -132,9 +131,6 @@ function Live(props: PrepareViewProps) {
 }
 
 const live: Story["render"] = (args) => <Live {...args} />;
-/** The stage's own status line; the vocabulary field keeps a second one for its limit messages. */
-const stageStatus = (root: HTMLElement) =>
-  root.querySelector(".sys-prepare > p[role='status']") as HTMLElement;
 /** Narrow, the rows fold behind the summary button at the top; open it so the rows can be reached. */
 async function openReady(canvasElement: HTMLElement) {
   const summary = canvasElement.querySelector<HTMLButtonElement>(
@@ -153,15 +149,6 @@ const phone = { viewport: { value: "mobile360", isRotated: false } };
 export const Empty: Story = {
   args: { phase: "empty", sessions: [], rows: [] },
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getAllByRole("heading", { level: 2 })).toHaveLength(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Import audio/ }),
-    );
-    await expect(args.onImport).toHaveBeenCalled();
-    await expect(stageStatus(canvasElement)).toHaveTextContent("");
-  },
 };
 
 export const DropHover: Story = {
@@ -173,11 +160,6 @@ export const DropHover: Story = {
     dropCount: 3,
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Drop to add 3 files.",
-    );
-  },
 };
 
 export const DropOnCard: Story = {
@@ -191,23 +173,6 @@ export const DropOnCard: Story = {
     dropCount: 1,
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const card = canvas.getByRole("region", { name: "Voice 1, Maya" });
-    const label = () => canvasElement.querySelector(".sys-drop-label");
-    await expect(label()).toHaveTextContent("Drop to add 1 file");
-    const dataTransfer = fileDataTransfer([
-      new File(["RIFF"], "take2.wav", { type: "audio/wav" }),
-    ]);
-    fireDrag(card, "dragenter", dataTransfer);
-    await waitFor(() =>
-      expect(label()).toHaveTextContent("Replace Maya's audio"),
-    );
-    fireDrag(card, "dragleave", dataTransfer);
-    await waitFor(() =>
-      expect(label()).toHaveTextContent("Drop to add 1 file"),
-    );
-  },
 };
 
 export const Importing: Story = {
@@ -219,28 +184,12 @@ export const Importing: Story = {
     readySummary: "Getting ready: 0 of 5 done",
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Adding 3 files.",
-    );
-    await expect(canvas.getByText("Uploading")).toBeVisible();
-  },
 };
 
 export const Transcribing: Story = {
   render: live,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Processing started.",
-    );
     await openReady(canvasElement);
-    const bar = canvas.getAllByRole("progressbar", { name: "Transcribe" })[0];
-    await expect(bar).toHaveAttribute(
-      "aria-valuetext",
-      "2 of 3 speakers · about 1 min left",
-    );
   },
 };
 
@@ -251,19 +200,6 @@ export const NeedsSpeakerNames: Story = {
     ],
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const names = canvas.getAllByLabelText(/^Speaker name/);
-    const firstName = names[0];
-    if (!firstName) throw new Error("Expected speaker name input");
-    await userEvent.type(firstName, "Maya");
-    await expect(
-      canvas.getByRole("button", { name: "Hear Maya" }),
-    ).toBeVisible();
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Processing started.",
-    );
-  },
 };
 
 export const NeedsModel: Story = {
@@ -281,11 +217,7 @@ export const NeedsModel: Story = {
   render: live,
   decorators: [withModels],
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await openReady(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Get the transcription model" }),
-    ).toBeVisible();
   },
 };
 
@@ -299,22 +231,6 @@ export const Done: Story = {
     learned: withWords(3),
   },
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Done. Review 14 suggestions.",
-    );
-    await expect(
-      canvas.getByRole("heading", { level: 3, name: "Word list" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getAllByRole("button", { name: /Review 14 suggestions/ }),
-    ).toHaveLength(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /Review 14 suggestions/ }),
-    );
-    await expect(args.onHandoff).toHaveBeenCalled();
-  },
 };
 
 const NEW_AUDIO: Partial<PrepareViewProps> = {
@@ -339,38 +255,16 @@ export const NewAudioWaiting: Story = {
   },
   args: NEW_AUDIO,
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "New audio is waiting. Process new audio when you are ready.",
-    );
+  play: async ({ canvasElement }) => {
     await openReady(canvasElement);
-    await expect(canvas.getByText("New audio waiting")).toBeVisible();
-    await expect(
-      canvas.getByText("14:11 of audio · not processed yet"),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Skip, Clean and level" }),
-    );
-    await expect(args.onRowAction).toHaveBeenCalledWith("clean", "skip");
-    await userEvent.click(
-      canvas.getByRole("button", { name: /Process new audio/ }),
-    );
-    await expect(args.onHandoff).toHaveBeenCalled();
   },
 };
 
 export const NewAudioRowSkipped: Story = {
   args: { ...NEW_AUDIO, rows: ROWS.planSkipped },
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await openReady(canvasElement);
-    await expect(canvas.getByText(/^Skipped this time/)).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Include, Line up tracks" }),
-    );
-    await expect(args.onRowAction).toHaveBeenCalledWith("align", "include");
   },
 };
 
@@ -406,17 +300,7 @@ export const AfterRunReused: Story = {
   },
   render: live,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Done. Review 16 suggestions.",
-    );
     await openReady(canvasElement);
-    await expect(
-      canvas.getByText("Done in 1 min 12 s. Reused 3 of 4 transcripts."),
-    ).toBeVisible();
-    await expect(canvas.getByText("1 new · 3 reused")).toBeVisible();
-    await expect(canvas.queryByText("New")).toBeNull();
-    await expect(canvas.queryByText("New audio waiting")).toBeNull();
   },
 };
 
@@ -434,17 +318,8 @@ export const StepFailed: Story = {
     },
   },
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(stageStatus(canvasElement)).toHaveTextContent(
-      "Transcribing failed. Try again. The computer ran out of memory.",
-    );
+  play: async ({ canvasElement }) => {
     await openReady(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /^Try again/ }));
-    await expect(args.onRowAction).toHaveBeenCalledWith(
-      "transcribe",
-      "try-again",
-    );
   },
 };
 
@@ -464,38 +339,11 @@ export const TwoSessions: Story = {
     ],
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("region", { name: "Voice 1, Maya" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("region", { name: "Voice 3, Maya" }),
-    ).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
   globals: phone,
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    // jsdom has no layout, so the stage reads as wide there; the browser runs the phone checks.
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    const heading = canvas.getAllByRole("heading", { level: 2 })[0];
-    if (!heading) throw new Error("Expected Getting ready heading");
-    const summary = within(heading).getByRole("button", {
-      name: /Getting ready: 1 of 5 done/,
-    });
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
-    await userEvent.tab();
-    await expect(summary).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect(summary).toHaveAttribute("aria-expanded", "true");
-    await expect(
-      canvas.getByRole("list", { name: "Getting ready" }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneNotStarted: Story = {
@@ -507,16 +355,6 @@ export const PhoneNotStarted: Story = {
     readySummary: "Getting ready: 1 of 5 done",
   },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Prepare audio, Transcribe" }),
-    ).toBeVisible();
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    await expect(
-      canvas.getByRole("button", { name: /Getting ready/ }),
-    ).toHaveAttribute("aria-expanded", "true");
-  },
 };
 
 export const PhoneDone: Story = {

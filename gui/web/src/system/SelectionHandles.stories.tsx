@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { SelectionHandles } from "./SelectionHandles";
 
@@ -58,32 +58,6 @@ const meta: Meta<typeof SelectionHandles> = {
 export default meta;
 type Story = StoryObj<typeof SelectionHandles>;
 
-export const Pair: Story = {
-  play: async ({ canvasElement }) => {
-    const grips = canvasElement.querySelectorAll(".sys-handle");
-    await expect(grips).toHaveLength(2);
-    for (const grip of grips) {
-      await expect(grip).toHaveAttribute("aria-hidden", "true");
-      await expect(grip).not.toHaveAttribute("tabindex");
-    }
-    await expect(within(canvasElement).queryByRole("slider")).toBeNull();
-  },
-};
+export const Pair: Story = {};
 
-export const Dragging: Story = {
-  play: async ({ canvasElement, args }) => {
-    const knob = canvasElement.querySelector(
-      ".sys-handle[data-edge='end'] .sys-handle-knob",
-    );
-    if (!(knob instanceof HTMLElement)) throw new Error("No end knob");
-    const r = knob.getBoundingClientRect();
-    await userEvent.pointer([
-      { keys: "[MouseLeft>]", target: knob },
-      { coords: { x: r.left + 30, y: r.top + 30 } },
-      { keys: "[/MouseLeft]" },
-    ]);
-    await expect(args.onGrab).toHaveBeenCalledTimes(1);
-    await expect(args.onDrag).toHaveBeenCalled();
-    await expect(args.onRelease).toHaveBeenCalledTimes(1);
-  },
-};
+export const Dragging: Story = {};

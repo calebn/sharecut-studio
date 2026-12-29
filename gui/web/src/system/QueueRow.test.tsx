@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectTip } from "../test/expectTip";
 import {
   dragInterrupts,
@@ -11,6 +13,7 @@ import {
 import { bubble, restOn, withTooltips } from "../test/tooltip";
 import { KIND_META } from "./decisionKinds";
 import { QueueRow } from "./QueueRow";
+import * as storyModule from "./QueueRow.stories";
 
 const swipe = (el: Element, dx: number) => {
   fireEvent.pointerDown(el, {
@@ -271,5 +274,39 @@ describe("QueueRow swipe and a page interrupt", () => {
     expect(tracked.live()).toBe(0);
     dragInterrupts.blur();
     expect(onVerb).toHaveBeenCalledOnce();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("QueueRow stories", () => {
+  it("prints the row's value", async () => {
+    const canvas = within(await runStory(composed.Filler));
+    expect(canvas.getByText("0.8 s")).toBeVisible();
+  });
+
+  it("underlines the unsure word inside a suggestion", async () => {
+    const canvas = within(await runStory(composed.FillerWithUnsureWord));
+    expect(canvas.getByText("uncle")).toHaveClass("sys-sugg-unsure");
+  });
+
+  it("keeps a decided comment selectable and marked current", async () => {
+    const { DecidedComment } = composed;
+    const canvas = within(await runStory(DecidedComment));
+    const row = canvas.getByRole("button", { name: /Resolved/ });
+    expect(row).toHaveAttribute("aria-current", "true");
+    await userEvent.click(row);
+    expect(DecidedComment.args.onSelect).toHaveBeenCalledOnce();
   });
 });

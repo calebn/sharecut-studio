@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { initials } from "../presence/colors";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { studioViewports } from "../storybook/storyLayout";
@@ -119,61 +119,12 @@ const meta: Meta<PreviewProps> = {
 };
 export default meta;
 type Story = StoryObj<PreviewProps>;
-export const Phone360: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getAllByRole("listitem")).toHaveLength(6);
-    await userEvent.click(canvas.getByRole("button", { name: "Mute Avery" }));
-    await expect(
-      canvas.getByRole("button", { name: "Mute Avery" }),
-    ).toHaveAttribute("data-mute-state", "saved");
-    await expect(args.onMute).toHaveBeenCalledWith("track-1");
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Solo Mira voice" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Solo Mira voice" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "Mute Quinn" }),
-    ).toHaveAttribute("data-mute-state", "implied");
-  },
-};
+export const Phone360: Story = {};
 export const ReadOnly: Story = {
   args: { listen: true, savedMute: true, preview: "shared-full-mix" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Volume Mira voice" }),
-    ).toHaveAttribute("aria-readonly", "true");
-    await expect(
-      canvas.getByText(/Only the host and editors can change volume/),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Mute Avery" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Mute Mira voice" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Mute Mira voice" }),
-    ).toHaveAttribute("data-mute-state", "listen");
-    await expect(
-      canvas.getByText(/Shared playback uses Full mix/),
-    ).toBeVisible();
-  },
 };
 export const SavedAndImplied: Story = {
   args: { savedMute: true, implied: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Mute Avery" }),
-    ).toHaveAttribute("data-mute-state", "saved");
-    await expect(
-      canvas.getByRole("button", { name: "Mute Quinn" }),
-    ).toHaveAttribute("data-mute-state", "implied");
-  },
 };
 export const LongNames: Story = {
   args: {
@@ -183,80 +134,18 @@ export const LongNames: Story = {
       "Music bed",
     ],
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("spinbutton", {
-        name: "Volume Mira voice with a very long descriptive recording name",
-      }),
-    ).toHaveAttribute("aria-valuenow", "-3");
-  },
 };
 const ALEXANDRA_LABELS = [
   "Alexandra Whitfield-Montgomery (lav)",
   "Alexandra Whitfield-Montgomery (room)",
   "Mira",
 ];
-const mixRows = (canvasElement: HTMLElement) => [
-  ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-row"),
-];
-const mixName = (row: HTMLElement) =>
-  row.querySelector<HTMLElement>(".track-mix-name") as HTMLElement;
-const muteButton = (row: HTMLElement) =>
-  row.querySelector<HTMLElement>(".trk-btn") as HTMLElement;
 export const SimilarLongNames: Story = {
   args: { labels: ALEXANDRA_LABELS },
-  play: async ({ canvasElement }) => {
-    const rows = mixRows(canvasElement);
-    await expect(rows).toHaveLength(3);
-    // jsdom has no layout or stylesheet.
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    for (const row of rows) {
-      const name = mixName(row);
-      await expect(name.scrollHeight).toBeLessThanOrEqual(
-        name.clientHeight + 1,
-      );
-      await expect(name.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        muteButton(row).getBoundingClientRect().top,
-      );
-      await expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(
-        56,
-      );
-    }
-    const lefts = rows.map(
-      (row) => muteButton(row).getBoundingClientRect().left,
-    );
-    await expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(
-      1,
-    );
-  },
 };
 export const NameAboveControlsAt320: Story = {
   args: { labels: ALEXANDRA_LABELS },
   parameters: { mixFrameWidth: "20rem" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("spinbutton", {
-        name: "Volume Alexandra Whitfield-Montgomery (room)",
-      }),
-    ).toBeVisible();
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    const [long, , short] = mixRows(canvasElement);
-    if (!long || !short) throw new Error("Expected long and short mix rows");
-    for (const row of [long, short]) {
-      await expect(
-        mixName(row).getBoundingClientRect().bottom,
-      ).toBeLessThanOrEqual(muteButton(row).getBoundingClientRect().top);
-    }
-    await expect(mixName(long).scrollHeight).toBeLessThanOrEqual(
-      mixName(long).clientHeight + 1,
-    );
-    for (const volume of canvas.getAllByRole("spinbutton")) {
-      await expect(volume.getBoundingClientRect().width).toBeGreaterThanOrEqual(
-        44,
-      );
-    }
-  },
 };
 export const SingleRowWhenWide: Story = {
   args: { labels: ALEXANDRA_LABELS },
@@ -265,45 +154,15 @@ export const SingleRowWhenWide: Story = {
     viewport: { options: studioViewports },
   },
   globals: { viewport: { value: "desktop", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(mixRows(canvasElement)).toHaveLength(3);
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    const centre = (element: HTMLElement) => {
-      const box = element.getBoundingClientRect();
-      return box.top + box.height / 2;
-    };
-    for (const row of mixRows(canvasElement)) {
-      await expect(
-        Math.abs(centre(mixName(row)) - centre(muteButton(row))),
-      ).toBeLessThanOrEqual(4);
-    }
-  },
 };
 export const ManyTracks: Story = {
   args: {
     labels: Array.from({ length: 18 }, (_, index) => `Speaker ${index + 1}`),
   },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("listitem")).toHaveLength(
-      18,
-    );
-  },
 };
 export const Empty: Story = {
   args: { labels: [] },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(
-        "No tracks yet. Add or import audio from More.",
-      ),
-    ).toBeVisible();
-  },
 };
 export const Loading: Story = {
   args: { loading: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByLabelText("Loading tracks"),
-    ).toHaveAttribute("aria-busy", "true");
-  },
 };

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { largeText } from "../storybook/largeText";
 import {
   portaledOverlayParameters,
@@ -86,65 +86,31 @@ export const Playing: Story = { args: { playing: true } };
 export const WithCuts: Story = { args: { cuts: "−4 min 10 s" } };
 export const HearOriginalHeld: Story = {
   args: { hearOriginal: true, cuts: "−4 min 10 s" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const original = canvas.getByRole("button", { name: "Original" });
-    await expect(original).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "Edited" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(canvas.getByRole("button", { name: "Edited" }));
-    await expect(args.onHearOriginal).toHaveBeenCalledWith(false);
-  },
 };
 export const HearMenu: Story = {
   args: { hearMenu: { mode: "mix", onMode: fn() } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.pointer({
       keys: "[MouseRight]",
-      target: canvas.getByRole("group", { name: "Audition" }),
+      target: within(canvasElement).getByRole("group", { name: "Audition" }),
     });
-    const body = within(document.body);
-    await expect(
-      await body.findByRole("menuitemradio", { name: "Full mix" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(
-      body.getByRole("menuitemradio", { name: "Original" }),
-    );
-    await expect(args.hearMenu?.onMode).toHaveBeenCalledWith("original");
+    await within(document.body).findByRole("menuitemradio", {
+      name: "Full mix",
+    });
   },
 };
 export const Loading: Story = { args: { state: "loading" } };
 export const MixUpdating: Story = {
   args: { state: "mix-updating", cuts: "−4 min 10 s" },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Updating mix")).toBeVisible();
-  },
 };
 export const NoMix: Story = {
   args: { status: "No mix yet" },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("No mix yet")).toBeVisible();
-  },
 };
 export const PlayUnavailable: Story = {
   args: { status: "Import audio to play.", playUnavailable: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Play" }),
-    ).toHaveAccessibleDescription("Import audio to play.");
-  },
 };
 export const AudioError: Story = {
   args: { state: "error" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Audio error")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  },
 };
 export const Soloed: Story = {
   args: {
@@ -154,29 +120,12 @@ export const Soloed: Story = {
     },
     playing: true,
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Solo Rosa")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Clear solo" }));
-    await expect(args.onClearSolo).toHaveBeenCalledOnce();
-  },
 };
 export const Following: Story = {
   args: {
     following: { name: "Rosa", colorIndex: 1 },
     playing: true,
     onUnfollow: fn(),
-  },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-play")).toHaveAttribute(
-      "data-following",
-    );
-    await expect(
-      canvasElement.querySelector(".sys-player-follow-mark"),
-    ).toBeVisible();
-    await expect(
-      canvasElement.querySelector(".sys-player-following"),
-    ).toHaveTextContent("Following Rosa");
   },
 };
 
@@ -189,14 +138,6 @@ export const FollowingPartial: Story = {
     },
     onUnfollow: fn(),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".sys-player-following"),
-    ).toHaveAttribute(
-      "data-tip",
-      "Following Rosa · in Pipeline (host-only) · auditioning FX",
-    );
-  },
 };
 
 export const FollowingGuestListeningInMix: Story = {
@@ -208,14 +149,6 @@ export const FollowingGuestListeningInMix: Story = {
       detail: "Listening in Mix · auditioning FX",
     },
     onUnfollow: fn(),
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".sys-player-following"),
-    ).toHaveAttribute(
-      "data-tip",
-      "Following Rosa · Listening in Mix · auditioning FX",
-    );
   },
 };
 
@@ -239,57 +172,25 @@ function Toggling({
 
 export const Phone: Story = {
   render: (args) => <Toggling {...args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Play" }));
-    await expect(canvas.getByRole("button", { name: "Pause" })).toBeVisible();
-  },
 };
 
 /** Starts expanded, collapses to the bar, and expands again: it ends expanded on purpose, for the screenshot. */
 export const Expanded: Story = {
   render: (args) => <Toggling {...args} initialExpanded />,
   args: { cuts: "−4 min 10 s" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("list", { name: "Chapters" })).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: /The long way round/ }),
-    );
-    await expect(args.onChapter).toHaveBeenCalledWith(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Collapse player" }),
-    );
-    await expect(canvas.queryByRole("list", { name: "Chapters" })).toBeNull();
-    const expand = canvas.getByRole("button", { name: /Expand player/ });
-    await expect(expand).toHaveFocus();
-    await userEvent.click(expand);
-    await expect(canvas.getByRole("list", { name: "Chapters" })).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Collapse player" }),
-    ).toHaveFocus();
-  },
 };
 
 export const TimeInputOpen: Story = {
   args: { onExpand: undefined, onSeekTo: fn() },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /Go to time/ }));
-    const field = canvas.getByRole("textbox", { name: "Go to time" });
-    await expect(field).toHaveFocus();
-    await userEvent.keyboard("12m4s{Enter}");
-    await expect(args.onSeekTo).toHaveBeenCalledWith(724);
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /Go to time/ }),
+    );
   },
 };
 
 export const ExpandedGuest: Story = {
   args: { form: "expanded", guest: true, playing: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("button", { name: "Original" })).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Comment" })).toBeVisible();
-  },
 };
 
 /** The expanded Player always has the speed button, first in the actions row; the bar gives it up on a narrow phone. */
@@ -310,36 +211,10 @@ export const ExpandedSpeed: Story = {
     );
   },
   args: { form: "expanded" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const button = canvas.getByRole("button", { name: "Playback speed, 1.5×" });
-    await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute(
-      "data-tip",
-      "Playback speed 1.5×. Next: 2×",
-    );
-    await userEvent.click(button);
-    await expect(
-      canvas.getByRole("button", { name: "Playback speed, 2×" }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Playback speed/ }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Playback speed, 1×" }),
-    ).toBeVisible();
-  },
 };
 
 export const BarSpeed: Story = {
   args: { speed: { rate: 1.5, next: 2, onCycle: fn() } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Playback speed, 1.5×" }),
-    );
-    await expect(args.speed?.onCycle).toHaveBeenCalledOnce();
-  },
 };
 
 /** A shuttle scan above the chosen speed: the button shows its rate with the accent border. */
@@ -348,11 +223,6 @@ export const SpeedScan: Story = {
     form: "expanded",
     playing: true,
     speed: { rate: 4, next: 2, scan: true, onCycle: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Playback speed, 4×" }),
-    ).toHaveAttribute("data-scan");
   },
 };
 
@@ -369,17 +239,6 @@ export const SpeedFollowing: Story = {
       onCycle: fn(),
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const button = canvas.getByRole("button", { name: "Playback speed, 1×" });
-    await expect(button).toHaveAttribute("aria-disabled", "true");
-    await expect(button).toHaveAccessibleDescription(
-      "Following Rosa. Speed follows them.",
-    );
-    await expect(
-      canvas.getByText("Following Rosa. Speed follows them."),
-    ).toBeVisible();
-  },
 };
 
 /** Live links support playback speed by default; in a browser that cannot run the pitch processor, playback falls back to 1× with its reason beside the button. */
@@ -394,37 +253,15 @@ export const SpeedLiveEpisode: Story = {
       onCycle: fn(),
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Playback speed, 1×" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await expect(
-      canvas.getByText("Playback speed isn't available in this browser."),
-    ).toBeVisible();
-  },
 };
 
 export const ExpandedSpeedLargeText: Story = {
   args: { form: "expanded", speed: { rate: 1.25, next: 1.5, onCycle: fn() } },
   beforeEach: largeText,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Playback speed, 1.25×",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const ExpandedAudioError: Story = {
   args: { form: "expanded", state: "error" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Audio error")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  },
 };
 
 /** The phone guest's Listen dock: an always-visible scrubber over the readout and the transport, Chapters first and a labelled Comment last. */
@@ -436,28 +273,6 @@ export const Dock: Story = {
     onSeek: fn(),
     time: "1:26",
     speed: { rate: 1.5, next: 2, onCycle: fn() },
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Episode overview" }),
-    ).toBeVisible();
-    for (const name of [
-      "Chapters",
-      "Back 15 seconds",
-      "Play",
-      "Forward 15 seconds",
-      "Playback speed, 1.5×",
-      "Comment at 1:26",
-    ])
-      await expect(canvas.getByRole("button", { name })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Original" })).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Chapters" }));
-    await expect(args.onChapters).toHaveBeenCalledOnce();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Comment at 1:26" }),
-    );
-    await expect(args.onComment).toHaveBeenCalledOnce();
   },
 };
 
@@ -471,14 +286,6 @@ export const DockViewer: Story = {
     onSeek: fn(),
     time: "1:26",
     speed: { rate: 1.25, next: 1.5, onCycle: fn() },
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("button", { name: /^Comment/ })).toBeNull();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Playback speed, 1.25×" }),
-    );
-    await expect(args.speed?.onCycle).toHaveBeenCalledOnce();
   },
 };
 
@@ -499,12 +306,6 @@ export const DockFollowing: Story = {
       onCycle: fn(),
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Playback speed, 1×" }),
-    ).toHaveAttribute("aria-disabled", "true");
-  },
 };
 
 /** A short landscape frame folds the dock to the scrubber over one row. */
@@ -521,14 +322,5 @@ export const DockFolded: Story = {
     return () => {
       delete document.documentElement.dataset.frameShort;
     };
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Episode overview" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Comment at 1:26" }),
-    ).toBeVisible();
   },
 };

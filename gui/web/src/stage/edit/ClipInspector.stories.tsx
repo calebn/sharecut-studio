@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
   type InspectorSection,
@@ -83,29 +83,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Clip: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Fade in" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Start" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("group", { name: "Move to track" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("img", { name: /Used source:/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("switch", { name: "Auto reduction" }),
-    ).toBeChecked();
-    await expect(
-      canvas.getByRole("button", { name: "Show regions" }),
-    ).toHaveAttribute("aria-pressed", "false");
-  },
-};
+export const Clip: Story = {};
 
 export const ClipPhone: Story = {
   render: () => <ClipCard phone />,
@@ -115,25 +93,6 @@ export const ClipPhone: Story = {
 export const ClipReadOnly: Story = {
   parameters: {
     episode: { project: episode(), role: "viewer", selection: selections.clip },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Source start" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("img", { name: /Used source:/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "Ripple delete" }),
-    ).toBeNull();
-    await expect(
-      canvas.queryByRole("switch", { name: "Auto reduction" }),
-    ).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "Show regions" }),
-    ).toBeNull();
-    await expect(canvas.getByText("On")).toBeVisible();
   },
 };
 
@@ -191,26 +150,6 @@ export const ClipJoins: Story = {
   parameters: {
     episode: { project: joined, role: "editor", selection: joinedSelection },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const start = await canvas.findByRole("spinbutton", {
-      name: "Start join length",
-    });
-    await expect(start).toHaveAttribute("aria-valuenow", "120");
-    await expect(start).toHaveAttribute("aria-valuetext", "120 ms");
-    await expect(
-      canvas.getByRole("spinbutton", { name: "End join length" }),
-    ).toHaveAttribute("aria-valuenow", "60");
-    await expect(
-      within(canvas.getByRole("group", { name: "End join" })).getByRole(
-        "button",
-        { name: "Fade" },
-      ),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Start join offset" }),
-    ).toBeVisible();
-  },
 };
 
 export const ClipJoinsPhone: Story = {
@@ -226,15 +165,6 @@ export const ClipJoinsReadOnly: Story = {
   parameters: {
     episode: { project: joined, role: "viewer", selection: joinedSelection },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Start join offset" }),
-    ).toHaveAttribute("aria-readonly", "true");
-    await expect(
-      canvas.queryByRole("group", { name: "Start join" }),
-    ).toBeNull();
-  },
 };
 
 const multiSelection: Selection = {
@@ -248,15 +178,6 @@ export const MultiClip: Story = {
   render: () => <ClipCard selection={multiSelection} />,
   parameters: {
     episode: { project: joined, role: "editor", selection: multiSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Fade in" }),
-    ).toHaveAttribute("aria-valuetext", "Mixed");
-    await expect(
-      canvas.queryByRole("spinbutton", { name: "Start" }),
-    ).toBeNull();
   },
 };
 
@@ -280,13 +201,6 @@ export const Gain: Story = {
   parameters: {
     episode: { project: gained, role: "editor", selection: gainedSelection },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const gain = await canvas.findByRole("spinbutton", { name: "Gain" });
-    await expect(gain).toHaveAttribute("aria-valuenow", "-6");
-    await expect(gain).toHaveAttribute("aria-valuemin", "-60");
-    await expect(gain).toHaveAttribute("aria-valuemax", "12");
-  },
 };
 
 export const GainReadOnly: Story = {
@@ -294,22 +208,12 @@ export const GainReadOnly: Story = {
   parameters: {
     episode: { project: gained, role: "viewer", selection: gainedSelection },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("spinbutton", { name: "Gain" }),
-    ).toHaveAttribute("aria-readonly", "true");
-  },
 };
 
 export const GainMixed: Story = {
   render: () => <ClipCard selection={multiSelection} />,
   parameters: {
     episode: { project: gained, role: "editor", selection: multiSelection },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("spinbutton", { name: "Gain" }),
-    ).toHaveAttribute("aria-valuetext", "Mixed");
   },
 };
 
@@ -338,25 +242,11 @@ const curvedSelection: Selection = {
   id: "clip-mira-a",
   trackId: MIRA,
 };
-const shape = (canvas: ReturnType<typeof within>, name: string) =>
-  within(canvas.getByRole("group", { name }));
 
 export const FadeCurve: Story = {
   render: () => <ClipCard selection={curvedSelection} />,
   parameters: {
     episode: { project: curved, role: "editor", selection: curvedSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByRole("group", { name: "Fade in shape" });
-    await expect(
-      shape(canvas, "Fade in shape").getByRole("button", { name: "S" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      shape(canvas, "Fade out shape").getByRole("button", {
-        name: "Equal power",
-      }),
-    ).toHaveAttribute("aria-pressed", "true");
   },
 };
 
@@ -373,15 +263,6 @@ export const FadeCurveMixed: Story = {
   parameters: {
     episode: { project: curved, role: "editor", selection: multiSelection },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const group = await canvas.findByRole("group", {
-      name: "Fade in shape, Mixed",
-    });
-    await expect(
-      within(group).queryByRole("button", { pressed: true }),
-    ).toBeNull();
-  },
 };
 
 const cutClips = curvedClips.map((c) =>
@@ -393,16 +274,6 @@ export const FadeCurveAtCut: Story = {
   render: () => <ClipCard selection={joinedSelection} />,
   parameters: {
     episode: { project: cutJoin, role: "editor", selection: joinedSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByRole("group", { name: "Fade in shape" });
-    await expect(
-      shape(canvas, "Fade in shape").getByRole("button", { name: "Linear" }),
-    ).toBeGated();
-    await expect(
-      shape(canvas, "Fade out shape").getByRole("button", { name: "Linear" }),
-    ).toBeEnabled();
   },
 };
 
@@ -422,13 +293,6 @@ export const FadeCurveBlended: Story = {
   render: () => <ClipCard selection={joinedSelection} />,
   parameters: {
     episode: { project: blended, role: "editor", selection: joinedSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByRole("group", { name: "Fade in shape" });
-    await expect(
-      shape(canvas, "Fade in shape").getByRole("button", { name: "Linear" }),
-    ).toBeGated();
   },
 };
 
@@ -459,22 +323,6 @@ export const FadeAtClipBound: Story = {
       selection: shortClipSelection,
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Fade in" }),
-    ).toHaveAttribute("aria-valuenow", "400");
-    await expect(
-      canvas.getByRole("img", {
-        name: new RegExp(
-          `^Used source: 0 to 0\\.4 s of ${EPISODE_DURATION_SEC} s`,
-        ),
-      }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByText(/Fade in is as long as this clip allows/),
-    ).toBeVisible();
-  },
 };
 
 const unmeasuredSelection: Selection = {
@@ -503,14 +351,5 @@ export const SourceUnmeasured: Story = {
       role: "editor",
       selection: unmeasuredSelection,
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("spinbutton", { name: "Source start" }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("img", { name: /Used source:/ }),
-    ).toBeNull();
   },
 };

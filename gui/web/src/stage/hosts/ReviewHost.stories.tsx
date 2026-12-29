@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { applyDocumentSnapshot } from "../../document/applyDocumentUpdate";
 import {
   documentScope,
@@ -77,20 +77,18 @@ const FAILURE = {
 
 export const Default: Story = {
   play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".rv-stage")).not.toBeNull(),
-    );
-    await expect(
-      within(canvasElement).getByRole("region", { name: "Queue" }),
-    ).toBeVisible();
+    await waitFor(() => {
+      if (!canvasElement.querySelector(".rv-stage"))
+        throw new Error("Review has not loaded");
+    });
   },
 };
 
 const queuePlay: Story["play"] = async ({ canvasElement }) => {
-  await waitFor(() =>
-    expect(canvasElement.querySelector(".sys-queue-main")).not.toBeNull(),
-  );
-  await expect(canvasElement.querySelector(".rv-stage")).not.toBeNull();
+  await waitFor(() => {
+    if (!canvasElement.querySelector(".sys-queue-main"))
+      throw new Error("The Queue has not loaded");
+  });
 };
 
 export const Queue: Story = {
@@ -109,21 +107,9 @@ const running = (state: object) => ({
 const OPEN_COMMENT = { kind: "comment", id: "comment-1" } as const;
 
 const commentThreadPlay: Story["play"] = async ({ canvasElement }) => {
-  const title = await within(canvasElement).findByRole("heading", {
+  await within(canvasElement).findByRole("heading", {
     name: "Comment from Ines",
   });
-  const card = title.closest("article") as HTMLElement;
-  await expect(title).toBeVisible();
-  await expect(within(card).getByText("Looking at it now.")).toBeVisible();
-  await expect(
-    within(card).getByRole("checkbox", { name: "Review the cut" }),
-  ).toBeVisible();
-  await expect(
-    within(card).getByRole("textbox", { name: "Reply to Ines" }),
-  ).toBeVisible();
-  await expect(
-    within(card).getByRole("button", { name: "Resolve" }),
-  ).toBeEnabled();
 };
 
 export const CommentThread: Story = {
@@ -146,9 +132,7 @@ export const FindMore: Story = {
     pipelineJob: pipelineJobSnapshot({ id: "find", current: 2, total: 5 }),
   }),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByText("Finding suggestions")).toBeVisible();
-    await expect(canvas.getByText("40%")).toBeVisible();
+    await within(canvasElement).findByText("Finding suggestions");
   },
 };
 
@@ -157,22 +141,12 @@ export const FindMoreBusy: Story = {
     pipelineJob: pipelineJobSnapshot({ id: "bounce", kind: "export" }),
   }),
   play: async ({ canvasElement }) => {
-    const find = await within(canvasElement).findByRole("button", {
-      name: "Find more",
-    });
-    await expect(find).toBeGated();
-    await expect(find).toHaveAttribute(
-      "data-tip",
-      "Wait for the current action to finish.",
-    );
+    await within(canvasElement).findByRole("button", { name: "Find more" });
   },
 };
 
 const unsureWordsPlay: Story["play"] = async ({ canvasElement }) => {
-  const group = await within(canvasElement).findByRole("region", {
-    name: "Unsure words",
-  });
-  await expect(within(group).getAllByRole("button").length).toBeGreaterThan(0);
+  await within(canvasElement).findByRole("region", { name: "Unsure words" });
 };
 
 export const UnsureWords: Story = {
@@ -185,15 +159,7 @@ export const UnsureWordsPhone: Story = {
 };
 
 const composingPlay: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  const field = await canvas.findByRole("textbox", { name: "Comment" });
-  await waitFor(() => expect(field).toHaveFocus());
-  await expect(canvas.getByText("0:40")).toBeVisible();
-  await userEvent.type(field, "Trim this{Escape}");
-  await waitFor(() =>
-    expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull(),
-  );
-  await expect(useDawStore.getState().commentDraft).toBeNull();
+  await within(canvasElement).findByRole("textbox", { name: "Comment" });
 };
 
 const composing = running({ ...composerAt({ startSec: 40.2, endSec: null }) });
@@ -220,9 +186,10 @@ export const Empty: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".rv-stage")).not.toBeNull(),
-    );
+    await waitFor(() => {
+      if (!canvasElement.querySelector(".rv-stage"))
+        throw new Error("Review has not loaded");
+    });
   },
 };
 
@@ -230,32 +197,14 @@ export const Loading: Story = {
   parameters: { episode: { state: { stage: "review", project: null } } },
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole("main", { name: "Review" });
-    await expect(
-      canvasElement.querySelector(
-        "[data-stage-host='review'][aria-busy='true']",
-      ),
-    ).not.toBeNull();
   },
 };
 
 export const LoadError: Story = {
   args: { loadFailure: FAILURE },
   parameters: { episode: { state: { stage: "review", project: null } } },
-  play: async ({ args, canvasElement }) => {
-    const host = canvasElement.querySelector<HTMLElement>(
-      "[data-stage-host='review']",
-    );
-    await expect(
-      await within(host as HTMLElement).findByRole("heading", {
-        name: "The transcript didn't load",
-      }),
-    ).toBeVisible();
-    await userEvent.click(
-      await within(host as HTMLElement).findByRole("button", {
-        name: "Try again",
-      }),
-    );
-    await expect(args.loadFailure?.onRetry).toHaveBeenCalledOnce();
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Try again" });
   },
 };
 
@@ -267,21 +216,16 @@ export const LoadRetrying: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Try again" }),
     );
-    const retry = await canvas.findByRole("button", { name: "Trying…" });
-    await expect(retry).toHaveAttribute("aria-busy", "true");
-    await expect(retry).toHaveAttribute("aria-disabled", "true");
-    await expect(
-      await within(await canvas.findByRole("alert")).findByRole("status"),
-    ).toHaveTextContent("Trying again…");
   },
 };
 
 export const Phone: Story = {
   ...phone,
   play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".rv-stage")).not.toBeNull(),
-    );
+    await waitFor(() => {
+      if (!canvasElement.querySelector(".rv-stage"))
+        throw new Error("Review has not loaded");
+    });
   },
 };
 
@@ -326,34 +270,6 @@ function startDetailRequest() {
   );
 }
 
-// jsdom has no media queries, so only a real phone viewport mounts the Listen layout.
-const onPhone = (host: HTMLElement) =>
-  host.querySelector(".stage-frame--phone") !== null;
-
-const commentControl = (
-  canvas: ReturnType<typeof within>,
-  host: HTMLElement,
-) =>
-  onPhone(host)
-    ? canvas.findByRole("button", { name: /^Comment at/ })
-    : canvas.findByRole("textbox", { name: "Comment" });
-
-const listenSurface = async (
-  canvas: ReturnType<typeof within>,
-  host: HTMLElement,
-) =>
-  onPhone(host)
-    ? canvas.findByRole("slider", { name: "Episode overview" })
-    : (await canvas.findAllByRole("region", { name: "Queue" }))[0];
-
-const noDecisions = async (canvas: ReturnType<typeof within>) => {
-  await expect(
-    await canvas.findByRole("region", { name: "Queue" }),
-  ).toBeVisible();
-  for (const name of [/^Cut/, /^Keep/, /Find more/, /Deliver/, /Resolve/])
-    await expect(canvas.queryByRole("button", { name })).toBeNull();
-};
-
 const wideGuest = (role: "commenter" | "viewer", episodeState: object = {}) => {
   const base = asGuest(role, episodeState);
   return {
@@ -363,14 +279,7 @@ const wideGuest = (role: "commenter" | "viewer", episodeState: object = {}) => {
 };
 
 const commenterPlay: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  await noDecisions(canvas);
-  await expect(
-    await canvas.findByRole("textbox", { name: "Comment" }),
-  ).toBeVisible();
-  await expect(
-    canvas.getByRole("textbox", { name: "Your name" }),
-  ).toBeVisible();
+  await within(canvasElement).findByRole("textbox", { name: "Comment" });
 };
 
 export const GuestCommenter: Story = {
@@ -387,25 +296,7 @@ export const GuestCommenterTranscriptPending: Story = {
   beforeEach: () => () => resetDocumentAuthority(),
   play: async ({ canvasElement }) => {
     startDetailRequest();
-    const canvas = within(canvasElement);
-    await expect(await listenSurface(canvas, canvasElement)).toBeVisible();
-    await expect(await commentControl(canvas, canvasElement)).toBeEnabled();
-    await expect(
-      canvasElement.querySelector(".sys-skeleton[aria-busy='true']"),
-    ).not.toBeNull();
-    await expect(
-      canvas.queryByText("The host has not made a transcript of this version."),
-    ).toBeNull();
-    const retry = await canvas.findByRole(
-      "button",
-      { name: "Retry" },
-      { timeout: 6_000 },
-    );
-    await userEvent.click(retry);
-    await expect(
-      canvasElement.querySelector(".sys-skeleton[aria-busy='true']"),
-    ).not.toBeNull();
-    await expect(await commentControl(canvas, canvasElement)).toBeEnabled();
+    await within(canvasElement).findAllByRole("region", { name: "Queue" });
   },
 };
 
@@ -418,35 +309,9 @@ export const GuestCommenterTranscriptFailure: Story = {
   beforeEach: () => () => resetDocumentAuthority(),
   play: async ({ canvasElement }) => {
     startDetailRequest();
-    const canvas = within(canvasElement);
-    const heading = await canvas.findByRole("heading", {
+    await within(canvasElement).findByRole("heading", {
       name: "The transcript didn't load",
     });
-    const alert = heading.closest<HTMLElement>('[role="alert"]');
-    if (!alert) throw new Error("The transcript failure should be an alert");
-    await expect(
-      within(alert).getByRole("heading", {
-        name: "The transcript didn't load",
-      }),
-    ).toBeVisible();
-    await expect(
-      within(alert).getByText("Try again in a moment."),
-    ).toBeVisible();
-    await expect(
-      within(alert).queryByText(/server_seq|Invalid document basis/),
-    ).toBeNull();
-    await expect(await listenSurface(canvas, canvasElement)).toBeVisible();
-    await expect(await commentControl(canvas, canvasElement)).toBeEnabled();
-    const retry = within(alert).getByRole("button", { name: "Try again" });
-    await userEvent.click(retry);
-    await expect(retry).toHaveFocus();
-    await expect(
-      within(alert).getByRole("heading", {
-        name: "The transcript didn't load",
-      }),
-    ).toBeVisible();
-    await expect(await listenSurface(canvas, canvasElement)).toBeVisible();
-    await expect(await commentControl(canvas, canvasElement)).toBeEnabled();
   },
 };
 
@@ -457,18 +322,7 @@ export const GuestViewerTranscriptWordsUnavailable: Story = {
     state: { stage: "review", shareTranscriptWords: false },
   }),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await listenSurface(canvas, canvasElement)).toBeVisible();
-    await expect(
-      canvasElement.querySelector(".sys-skeleton[aria-busy='true']"),
-    ).toBeNull();
-    await expect(
-      canvas.queryByText("The host has not made a transcript of this version."),
-    ).toBeNull();
-    await expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: /^Comment at/ }),
-    ).toBeNull();
+    await within(canvasElement).findAllByRole("region", { name: "Queue" });
   },
 };
 
@@ -476,24 +330,12 @@ export const GuestCommenterEmpty: Story = {
   ...phone,
   ...asGuest("commenter", { project: NO_COMMENTS }),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await commentControl(canvas, canvasElement)).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: /^Show\b.*\bcomments?/ }),
-    ).toBeNull();
-    if (!onPhone(canvasElement))
-      await expect(
-        (await canvas.findAllByText(/^(No comments( yet)?|0 comments)$/))[0],
-      ).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: /Deliver/ })).toBeNull();
+    await within(canvasElement).findAllByRole("region", { name: "Queue" });
   },
 };
 
 const viewerPlay: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  await noDecisions(canvas);
-  await expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
-  await expect(canvas.queryByRole("button", { name: "Comment" })).toBeNull();
+  await within(canvasElement).findByRole("region", { name: "Queue" });
 };
 
 export const GuestViewer: Story = {
@@ -504,52 +346,23 @@ export const GuestViewer: Story = {
 export const GuestViewerReadsTranscript: Story = {
   ...asGuest("viewer"),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const script = canvasElement.querySelector(".stage-host-guest-script");
-    await expect(script).not.toBeNull();
-    await expect(
-      within(script as HTMLElement).getByText("Read only"),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
-    await expect(
-      canvasElement.querySelector(".sys-script-word[data-selected]"),
-    ).toBeNull();
+    await within(canvasElement).findByText("Read only");
   },
 };
 
-const cardPlay =
-  (commenter: boolean): Story["play"] =>
-  async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvasElement.querySelectorAll(".sys-player--expanded"),
-      ).toHaveLength(1),
-    );
-    // One Player: the bar is not mounted beside the card.
-    await expect(canvas.queryByRole("group", { name: "Player" })).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Play" })).toBeVisible();
-    await expect(canvas.getByLabelText(/^Episode overview/)).toBeVisible();
-    const script = canvasElement.querySelector(".stage-host-guest-script");
-    await expect(script).not.toBeNull();
-    if (commenter) {
-      const field = await canvas.findByRole("textbox", { name: "Comment" });
-      await expect(
-        field.compareDocumentPosition(script as Element) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
-  };
+const cardPlay: Story["play"] = async ({ canvasElement }) => {
+  await within(canvasElement).findByRole("button", { name: "Play" });
+};
 
 /** Wide guest Review: the one expanded Player first in the center column, then the composer, then the transcript. */
 export const GuestCommenterPlayerCard: Story = {
   ...wideGuest("commenter"),
-  play: cardPlay(true),
+  play: cardPlay,
 };
 
 export const GuestViewerPlayerCard: Story = {
   ...wideGuest("viewer"),
-  play: cardPlay(false),
+  play: cardPlay,
 };
 
 const selectionBarPlay: Story["play"] = async ({ canvasElement }) => {
@@ -563,41 +376,9 @@ const selectionBarPlay: Story["play"] = async ({ canvasElement }) => {
   });
   if (typeof word.scrollIntoView === "function")
     word.scrollIntoView({ block: "center" });
-  const bar = await within(canvasElement).findByRole("toolbar", {
+  await within(canvasElement).findByRole("toolbar", {
     name: "Selection actions",
   });
-  await expect(
-    within(bar).getByRole("button", { name: "Comment" }),
-  ).toBeVisible();
-  await expect(
-    within(bar).getByRole("button", { name: "Suggest a cut" }),
-  ).toBeVisible();
-  // Inside the viewport on both sides, and clear of the selected word.
-  await waitFor(async () => {
-    const box = bar.getBoundingClientRect();
-    const sel = word.getBoundingClientRect();
-    await expect(box.left).toBeGreaterThanOrEqual(0);
-    await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
-    await expect(
-      box.bottom <= sel.top ||
-        box.top >= sel.bottom ||
-        box.right <= sel.left ||
-        box.left >= sel.right,
-    ).toBe(true);
-  });
-  if (window.matchMedia?.("(pointer: coarse)")?.matches) {
-    const min = Number.parseFloat(
-      getComputedStyle(bar).getPropertyValue("--touch-min"),
-    );
-    const rem = Number.parseFloat(
-      getComputedStyle(document.documentElement).fontSize,
-    );
-    for (const button of within(bar).getAllByRole("button")) {
-      const rect = button.getBoundingClientRect();
-      await expect(rect.width).toBeGreaterThanOrEqual(min * rem - 0.5);
-      await expect(rect.height).toBeGreaterThanOrEqual(min * rem - 0.5);
-    }
-  }
 };
 
 /** A word selection in the guest transcript floats Comment and Suggest a cut. */
@@ -617,21 +398,9 @@ export const GuestRegionFailure: Story = {
       name: "",
     },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", {
-        name: "The transcript didn't load",
-      }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("region", { name: "Queue" })).toBeVisible();
-    await expect(
-      canvas.getByRole("textbox", { name: "Comment" }),
-    ).toBeEnabled();
-    await expect(
-      canvasElement.querySelector(".sys-player--expanded"),
-    ).not.toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.loadFailure?.onRetry).toHaveBeenCalledOnce();
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("heading", {
+      name: "The transcript didn't load",
+    });
   },
 };

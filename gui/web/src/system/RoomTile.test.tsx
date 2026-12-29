@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { first } from "../test/at";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { getByTip, queryByTip } from "../test/tipQueries";
 import { ListenerAvatar, ListenerRow, RoomTile } from "./RoomTile";
+import * as stories from "./RoomTile.stories";
 import {
   clampLevel,
   clipCount,
@@ -421,5 +424,40 @@ describe("RoomTile countdown numeral", () => {
     );
     const plain = render(<RoomTile {...live({})} />);
     expect(plain.container.querySelector(".sys-room-numeral")).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+afterEach(() => {
+  for (const canvas of document.querySelectorAll("[data-story-canvas]"))
+    canvas.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  canvasElement.dataset.storyCanvas = "";
+  await story.run({ canvasElement });
+  return canvasElement;
+}
+
+const tileStories = composeStories(stories);
+
+describe("RoomTile stories", () => {
+  it("names a live person and their good connection", async () => {
+    await show(tileStories.Live);
+    expect(screen.getByText("Maya Okafor")).toBeVisible();
+    expect(getByTip(document.body, "Good connection")).toBeInTheDocument();
+  });
+
+  it("names a speaking host", async () => {
+    await show(tileStories.HostSpeaking);
+    expect(
+      screen.getByRole("group", { name: "Maya Okafor, host, speaking" }),
+    ).toBeVisible();
   });
 });

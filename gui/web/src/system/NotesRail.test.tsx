@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
@@ -10,6 +12,7 @@ import { SRC_ROOT } from "../test/sourceFiles";
 import { getByTip } from "../test/tipQueries";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { NotesRail, type NotesRailProps } from "./NotesRail";
+import * as railStories from "./NotesRail.stories";
 import type { NoteItem } from "./notesRailModel";
 
 const ITEMS: NoteItem[] = [
@@ -474,5 +477,36 @@ describe("NotesRail takes", () => {
   it("guard: shows no divider when no row names a take", () => {
     const { container } = setup();
     expect(container.querySelector(".sys-notes-take")).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const { GuestViewerSettingOff } = composeStories(railStories);
+
+describe("NotesRail stories", () => {
+  it("keeps a guest's own hosts-only note and hides another's", async () => {
+    const { canvas } = await show(GuestViewerSettingOff);
+    expect(
+      canvas.getByRole("button", { name: /Jon's mic drops out here/ }),
+    ).toBeVisible();
+    expect(canvas.getByRole("button", { name: /Marker/ })).toBeVisible();
+    expect(canvas.queryByText(/Jon's level is low/)).toBeNull();
   });
 });

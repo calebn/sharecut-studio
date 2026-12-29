@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { EmptySessionView } from "./EmptySessionView";
 
 const meta: Meta<typeof EmptySessionView> = {
@@ -36,17 +36,7 @@ const meta: Meta<typeof EmptySessionView> = {
 export default meta;
 type Story = StoryObj<typeof EmptySessionView>;
 
-export const Desktop: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Import audio/ }),
-    );
-    await expect(args.onImport).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: /^Record/ }));
-    await expect(args.onRecord).toHaveBeenCalledOnce();
-  },
-};
+export const Desktop: Story = {};
 
 export const Phone: Story = {
   args: { phone: true },

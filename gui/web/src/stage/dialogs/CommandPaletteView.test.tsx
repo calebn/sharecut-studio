@@ -1,11 +1,15 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
 import { waitForDialogFocus } from "../../test/dialogFocus";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { CommandPaletteView } from "./CommandPaletteView";
+import * as stories from "./CommandPaletteView.stories";
 import {
   PALETTE_GESTURES,
   type PaletteCommand,
@@ -1023,5 +1027,190 @@ describe("CommandPaletteView", () => {
     );
     await user.keyboard("{Enter}");
     expect(props.onRun).not.toHaveBeenCalled();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  Empty,
+  Groups,
+  HomeHelp,
+  Recent,
+  Search,
+  NoMatch,
+  Phone,
+  GesturesHome,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("CommandPaletteView stories", () => {
+  it("greys unavailable rows and runs only an available one", async () => {
+    await runStory(Empty);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(within(dialog).getByText("Fit session width")).toBeVisible(),
+    );
+    expect(
+      within(dialog).getByRole("option", {
+        name: "Report a problem… Project create/open is host-only",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+    const range = within(dialog).getByRole("option", {
+      name: "Select a range A range is already selected",
+    });
+    expect(range).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(range);
+    expect(Empty.args.onRun).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("option", { name: "Fit session width \\" }),
+    );
+    expect(Empty.args.onRun).toHaveBeenCalledWith("view.fit");
+  });
+
+  it("groups stages, entries and gestures and runs what is picked", async () => {
+    await runStory(Groups);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    for (const name of [
+      "Stages",
+      "Projects",
+      "People",
+      "Chapters",
+      "Gestures",
+      "Help",
+    ]) {
+      await waitFor(() =>
+        expect(within(dialog).getByRole("group", { name })).toBeVisible(),
+      );
+    }
+    expect(
+      within(dialog).getByRole("option", {
+        name: "Go to Deliver Ctrl+5 Not available on this link",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(
+      within(dialog).getByRole("option", { name: "Go to Edit Ctrl+3" }),
+    );
+    expect(Groups.args.onRun).toHaveBeenCalledWith("stage.edit");
+    await userEvent.click(
+      within(dialog).getByRole("option", { name: "Cold open 1:02" }),
+    );
+    expect(Groups.args.onRunEntry).toHaveBeenCalledWith(
+      Groups.args.entries?.[2],
+    );
+    const gestures = within(dialog).getByRole("group", { name: "Gestures" });
+    expect(within(gestures).queryAllByRole("option")).toHaveLength(0);
+    const undo = within(gestures).getAllByRole("listitem")[0];
+    if (!undo) throw new Error("Expected gesture list item");
+    expect(undo).toHaveTextContent("Two-finger tap: Undo");
+    await userEvent.click(undo);
+    expect(Groups.args.onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("leads with Help on Home", async () => {
+    await runStory(HomeHelp);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(within(dialog).getByRole("group", { name: "Help" })).toBeVisible(),
+    );
+    expect(within(dialog).queryByText("Play / pause")).toBeNull();
+    await userEvent.click(
+      within(dialog).getByRole("option", { name: "Guides" }),
+    );
+    expect(HomeHelp.args.onRun).toHaveBeenCalledWith("help.guides");
+  });
+
+  it("shows Recent until Search has text", async () => {
+    await runStory(Recent);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    const recent = within(dialog).getByRole("group", { name: "Recent" });
+    expect(within(recent).getAllByRole("option")).toHaveLength(2);
+    await userEvent.type(
+      within(dialog).getByRole("combobox", { name: "Search commands" }),
+      "fit",
+    );
+    expect(within(dialog).queryByRole("group", { name: "Recent" })).toBeNull();
+  });
+
+  it("announces the single match and runs it on Enter", async () => {
+    await runStory(Search);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "1 command. Enter runs Export deliverables…. Tab remaps",
+    );
+    expect(within(dialog).queryByText("Split at playhead")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(Search.args.onRun).toHaveBeenCalledWith("export.deliverables");
+  });
+
+  it("offers Clear search on a miss", async () => {
+    await runStory(NoMatch);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Clear search" }),
+      ).toBeVisible(),
+    );
+  });
+
+  it("starts on Close on a phone and focuses Search on a click", async () => {
+    await runStory(Phone);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"]',
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(within(dialog).getByText("Play / pause")).toBeVisible(),
+    );
+    expect(
+      within(dialog).getByRole("group", { name: "Gestures" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Close" }),
+      ).toHaveFocus(),
+    );
+    const search = within(dialog).getByRole("combobox", {
+      name: "Search commands",
+    });
+    expect(search).not.toHaveFocus();
+    await userEvent.click(search);
+    expect(search).toHaveFocus();
+  });
+
+  it("describes Home's own gestures", async () => {
+    await runStory(GesturesHome);
+
+    const rows = within(document.body).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Hold a project: Open its menu");
   });
 });

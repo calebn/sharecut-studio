@@ -1,7 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
@@ -9,6 +11,7 @@ import { expectTip } from "../../test/expectTip";
 import { getByTip } from "../../test/tipQueries";
 import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
+import * as storyModule from "./FeedSection.stories";
 import {
   AGENT_PIN,
   CHAPTER_ONE,
@@ -1402,5 +1405,68 @@ describe("chapter trouble leads the strip", () => {
     expect(
       screen.getByRole("menuitem", { name: /^Checks \(/ }),
     ).toBeInTheDocument();
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("FeedSection stories", () => {
+  it("says a pinned value changed underneath", async () => {
+    const view = within(await runStory(composed.DriftedPin));
+    expect(
+      view.getByText(/This changed since you edited it\./),
+    ).toBeInTheDocument();
+  });
+
+  it("groups the checks by app", async () => {
+    const view = within(await runStory(composed.Checks));
+    expect(view.getAllByText("Apple")).toHaveLength(2);
+    expect(view.getByText("Spotify")).toBeInTheDocument();
+  });
+
+  it.each(["ChapterTrouble", "ChapterTroublePhone"] as const)(
+    "%s lists both chapter problems and jumps to Chapters",
+    async (name) => {
+      const Story = composed[name];
+      const view = within(await runStory(Story));
+      expect(
+        view.getByRole("button", {
+          name: "Edit chapters, A chapter at 5:12 has no title",
+        }),
+      ).toBeVisible();
+      expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
+      await userEvent.click(
+        view.getByRole("button", {
+          name: "Edit chapters: A chapter at 5:12 has no title",
+        }),
+      );
+      expect(Story.args.onOpenSource).toHaveBeenCalledWith("chapters");
+    },
+  );
+
+  it("shows the item XML from the more menu", async () => {
+    const view = within(await runStory(composed.XmlView));
+    expect(view.getByLabelText("Item XML")).toHaveTextContent(
+      "<itunes:duration>3120</itunes:duration>",
+    );
+  });
+
+  it("names an unreadable show file in Checks", async () => {
+    const view = within(await runStory(composed.UnreadableShow));
+    expect(
+      view.getAllByText("The show file the-long-river.yaml cannot be used.")
+        .length,
+    ).toBeGreaterThan(0);
   });
 });

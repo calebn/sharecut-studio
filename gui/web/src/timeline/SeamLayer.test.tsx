@@ -1,7 +1,17 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import * as api from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
@@ -16,6 +26,7 @@ import {
 } from "../test/fixtures";
 import { replayPointer } from "./hitReplay";
 import { SeamLayer } from "./SeamLayer";
+import * as stories from "./SeamLayer.stories";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -273,5 +284,65 @@ describe("SeamLayer", () => {
   it("has no axe violations", async () => {
     const { container } = mount();
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("SeamLayer stories", () => {
+  it("seam kinds story", async () => {
+    const { canvasElement } = await show(stories.SeamKinds);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", { name: /^Split at 0:04\.0/ }),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: /^Cut at 0:09\.0/ }),
+    ).toBeVisible();
+  });
+
+  it("select by seam story", async () => {
+    const { canvasElement, args } = await show(stories.SelectBySeam);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", { name: /^Split at 0:04\.0/ }),
+    );
+    expect(args.onSelect).toHaveBeenCalledWith("eb:a:b");
+  });
+
+  it("rolling story", async () => {
+    const { canvasElement } = await show(stories.Rolling);
+    const hit = within(canvasElement).getByRole("button", {
+      name: /^Split at 0:04\.0/,
+    });
+    fireEvent.pointerDown(hit, { pointerId: 1, button: 0, clientX: 160 });
+    fireEvent.pointerMove(hit, { pointerId: 1, clientX: 180 });
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector(".sys-seam-readout"),
+      ).toHaveTextContent("+500 ms"),
+    );
+    fireEvent.pointerCancel(hit, { pointerId: 1 });
+  });
+
+  it("dense seams story", async () => {
+    const { canvasElement } = await show(stories.DenseSeams);
+    expect(
+      within(canvasElement).getAllByRole("button", { name: /^Split at/ }),
+    ).toHaveLength(7);
   });
 });

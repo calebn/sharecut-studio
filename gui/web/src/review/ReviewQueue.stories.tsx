@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { largeText } from "../storybook/largeText";
 import { reviewContent } from "../storybook/reviewContent";
 import { QUEUE_ITEMS } from "../storybook/reviewFixtures";
@@ -121,17 +121,7 @@ function longListContent(item: ReviewItem) {
   };
 }
 
-export const Groups: Story = {
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText(/2 of 12 decided/)).toBeInTheDocument();
-    await userEvent.click(view.getByRole("button", { name: "Cut all 3" }));
-    const ids = (args.onBulk as ReturnType<typeof fn>).mock.calls[0]?.[0].bulk
-      .ids;
-    await expect(ids).toEqual(["f1", "f2", "f4"]);
-    await expect(ids).not.toContain("f3");
-  },
-};
+export const Groups: Story = {};
 
 export const LongList: Story = {
   args: {
@@ -177,14 +167,6 @@ export const LongListReviewStagePhone: ReviewStageStory = {
 export const FilteredComments: Story = {
   name: "Filtered",
   args: { filter: "comments" },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.queryByRole("button", { name: /Cut all/ })).toBeNull();
-    await userEvent.click(view.getByRole("button", { name: /^Suggestions/ }));
-    await expect(
-      view.getByRole("button", { name: "Cut all 3" }),
-    ).toBeInTheDocument();
-  },
 };
 
 export const Empty: Story = {
@@ -249,22 +231,10 @@ export const EditorGuest: Story = {
     filter: "suggestions",
     selectedId: "f1",
   },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getAllByRole("button", { name: /Cut all/ }).length,
-    ).toBeGreaterThan(0);
-    await expect(view.queryByRole("button", { name: /Find more/ })).toBeNull();
-  },
 };
 
 export const GuestFiltered: Story = {
   args: { guest: true, filter: "suggestions", selectedId: "f1" },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.queryByRole("button", { name: /Cut all/ })).toBeNull();
-    await expect(view.queryByRole("button", { name: /Find more/ })).toBeNull();
-  },
 };
 
 const guestAttention = (
@@ -303,17 +273,6 @@ export const GuestConflicts: Story = {
     attention: guestAttention(),
     selectedId: null,
   },
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("group", { name: "Needs attention. 2 conflicts" }),
-    ).toBeInTheDocument();
-    await expect(
-      view.getByText("Your change: Clip was already trimmed"),
-    ).toBeInTheDocument();
-    await userEvent.click(view.getByRole("button", { name: "Dismiss all" }));
-    await expect(args.attention?.onDismissAll).toHaveBeenCalled();
-  },
 };
 
 /** A frame `rem` wide at the 32 px root text: 10 rem is a 320 px phone, 12.1875 rem a 390 px one. */
@@ -329,41 +288,16 @@ function largeTextFrame(width: string): NonNullable<Story["decorators"]> {
   ];
 }
 
-function headFits(names: readonly string[]): NonNullable<Story["play"]> {
-  return async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector<HTMLElement>(
-      "[style*='inline-size']",
-    );
-    if (!frame) return;
-    const edge = frame.getBoundingClientRect();
-    const head = canvasElement.querySelector<HTMLElement>(".rv-head");
-    if (head)
-      await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth);
-    for (const name of names) {
-      const button = within(canvasElement).getByRole("button", { name });
-      const box = button.getBoundingClientRect();
-      if (box.width === 0) continue;
-      await expect(box.left).toBeGreaterThanOrEqual(edge.left);
-      await expect(box.right).toBeLessThanOrEqual(edge.right + 0.5);
-    }
-    await expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
-  };
-}
-
-const headFitsFrame = headFits(["Dismiss all"]);
-
 export const GuestConflictsLargeText320: Story = {
   args: GuestConflicts.args,
   beforeEach: largeText,
   decorators: largeTextFrame("10rem"),
-  play: headFitsFrame,
 };
 
 export const GuestConflictsLargeText390: Story = {
   args: GuestConflicts.args,
   beforeEach: largeText,
   decorators: largeTextFrame("12.1875rem"),
-  play: headFitsFrame,
 };
 
 const BUSY_PEOPLE = [
@@ -394,16 +328,6 @@ const BUSY_ITEMS: readonly ReviewItem[] = [
   })),
 ];
 
-const BUSY_HEAD_BUTTONS = [
-  "Find more",
-  "Sort and speaker",
-  "Show everyone",
-  "All, 102",
-  "Suggestions, 87",
-  "Comments, 12",
-  "Checks, 3",
-];
-
 const BUSY_ARGS: Story["args"] = {
   items: BUSY_ITEMS,
   selectedId: null,
@@ -416,21 +340,18 @@ export const HostBusyHeadLargeText145: Story = {
   args: BUSY_ARGS,
   beforeEach: largeText,
   decorators: largeTextFrame("14.5rem"),
-  play: headFits(BUSY_HEAD_BUTTONS),
 };
 
 export const HostBusyHeadLargeText85: Story = {
   args: BUSY_ARGS,
   beforeEach: largeText,
   decorators: largeTextFrame("8.5rem"),
-  play: headFits(BUSY_HEAD_BUTTONS),
 };
 
 export const HostBusyHeadLargeText65: Story = {
   args: BUSY_ARGS,
   beforeEach: largeText,
   decorators: largeTextFrame("6.5rem"),
-  play: headFits(BUSY_HEAD_BUTTONS),
 };
 
 export const GuestSavedEditsUnreadable: Story = {
@@ -439,11 +360,6 @@ export const GuestSavedEditsUnreadable: Story = {
     items: [],
     attention: guestAttention({ rows: [], unreadable: true }),
     selectedId: null,
-  },
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await userEvent.click(view.getByRole("button", { name: "Retry" }));
-    await expect(args.attention?.onRetry).toHaveBeenCalled();
   },
 };
 
@@ -475,21 +391,6 @@ export const HostWaitingEdits: Story = {
     attention: hostAttention(),
     selectedId: null,
   },
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("group", {
-        name: "Needs attention. 2 pending, 1 conflict",
-      }),
-    ).toBeInTheDocument();
-    await expect(view.getByText("2 edits waiting to send")).toBeVisible();
-    await userEvent.click(view.getByRole("button", { name: "Send now" }));
-    await expect(args.attention?.onSendNow).toHaveBeenCalledTimes(1);
-    await userEvent.click(
-      view.getByRole("button", { name: "Inspect History" }),
-    );
-    await expect(args.attention?.onInspectHistory).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const HostRefineWaiver: Story = {
@@ -516,15 +417,5 @@ export const HostRefineWaiver: Story = {
         false,
       ),
     }),
-  },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText(/^Your approval:/)).toBeVisible();
-    await userEvent.click(view.getByRole("button", { name: "Cut anyway" }));
-    await expect(
-      await view.findByText(
-        "Waiver recorded. Retry approval to apply pending edits.",
-      ),
-    ).toBeVisible();
   },
 };

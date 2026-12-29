@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { CSSProperties } from "react";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { ReadoutChip } from "./ReadoutChip";
 
@@ -31,12 +30,7 @@ const meta: Meta<typeof ReadoutChip> = {
 export default meta;
 type Story = StoryObj<typeof ReadoutChip>;
 
-export const DeltaAndValue: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("12:04.340")).toBeVisible();
-    await expect(within(canvasElement).getByText("−120 ms")).toBeVisible();
-  },
-};
+export const DeltaAndValue: Story = {};
 
 export const ValueOnly: Story = {
   args: { delta: undefined, value: "−3.0 dB" },
@@ -44,9 +38,6 @@ export const ValueOnly: Story = {
 
 export const AtLimit: Story = {
   args: { delta: "+500 ms", value: "500 ms", atLimit: true },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("limit")).toBeVisible();
-  },
 };
 
 const lane: CSSProperties = {

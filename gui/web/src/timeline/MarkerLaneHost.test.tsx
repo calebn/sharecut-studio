@@ -1,5 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { resolvePresenceAnchor } from "../presence/anchors";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
@@ -11,6 +19,7 @@ import type {
 } from "../types/project";
 import { chapterMarkerId, laneMarkers, movedMarker } from "./laneMarkers";
 import { MarkerLaneHost } from "./MarkerLaneHost";
+import * as storyModule from "./MarkerLaneHost.stories";
 
 const chapters = [{ time: 2, title: "Intro" }] as ChapterMarker[];
 const socialClips = [
@@ -444,5 +453,48 @@ describe("MarkerLaneHost", () => {
       ],
     });
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("MarkerLaneHost stories", () => {
+  it("presses the selected comment's marker", async () => {
+    const canvas = within(await runStory(composed.SelectedComment));
+    expect(
+      canvas.getByRole("button", { name: /^Comment by Mira/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("marks a read-only lane", async () => {
+    const canvasElement = await runStory(composed.ReadOnly);
+    expect(canvasElement.querySelector(".sys-markers")).toHaveAttribute(
+      "data-readonly",
+      "true",
+    );
+  });
+
+  it("draws no marker row when every kind is off", async () => {
+    const canvasElement = await runStory(composed.Empty);
+    expect(canvasElement.querySelector(".marker-lane.empty")).not.toBeNull();
+    expect(canvasElement.querySelector(".marker-row")).toBeNull();
+  });
+
+  it("sizes the lane to the width it is given", async () => {
+    const canvasElement = await runStory(composed.PhoneWidth);
+    expect(canvasElement.querySelector(".marker-lane")).toHaveStyle({
+      width: "360px",
+    });
   });
 });

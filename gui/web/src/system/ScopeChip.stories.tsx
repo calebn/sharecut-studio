@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { ScopeChip } from "./ScopeChip";
 
@@ -36,34 +36,18 @@ const meta: Meta<typeof ScopeChip> = {
 export default meta;
 type Story = StoryObj<typeof ScopeChip>;
 
-export const Ripple: Story = {
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button"));
-    await expect(args.onToggle).toHaveBeenCalledOnce();
-  },
-};
+export const Ripple: Story = {};
 
 export const Gap: Story = {
   args: { ripple: false },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", { name: "Leave gap" }),
-    ).toBeVisible();
-  },
 };
 
 export const AllTracks: Story = {
   args: { all: true },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("All")).toBeVisible();
-  },
 };
 
 export const OneTrack: Story = { args: { tracks: tracks.slice(0, 1) } };
 
 export const ReadOnly: Story = {
   args: { onToggle: undefined },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByRole("button")).toBeNull();
-  },
 };

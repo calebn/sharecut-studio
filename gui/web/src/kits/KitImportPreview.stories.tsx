@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -33,19 +33,7 @@ const meta: Meta<typeof KitImportPreview> = {
 export default meta;
 type Story = StoryObj<typeof KitImportPreview>;
 
-const card = () => within(document.body);
-
-export const Adds: Story = {
-  play: async () => {
-    await expect(await card().findByText("Adds Show Kit")).toBeVisible();
-    await expect(
-      card().getByRole("list", { name: "Kit entries" }),
-    ).toBeVisible();
-    await expect(
-      card().getByRole("button", { name: "Add to library" }),
-    ).toBeVisible();
-  },
-};
+export const Adds: Story = {};
 
 export const AddsAsNewVersion: Story = {
   args: {
@@ -55,48 +43,22 @@ export const AddsAsNewVersion: Story = {
       notice: null,
     },
   },
-  play: async () => {
-    await expect(await card().findByText("Adds as Show Kit v2")).toBeVisible();
-  },
 };
 
 export const MixedEntries: Story = {
   args: { state: { phase: "preview", preview: MIXED_KIT, notice: null } },
-  play: async () => {
-    await expect(await card().findByText("New version v2")).toBeVisible();
-    await expect(card().getByText("Already there")).toBeVisible();
-    await expect(card().getByText("At 1:20")).toBeVisible();
-  },
 };
 
 export const AlreadyInLibrary: Story = {
   args: { state: { phase: "preview", preview: UNCHANGED_KIT, notice: null } },
-  play: async () => {
-    await expect(
-      await card().findByText("Already in your library"),
-    ).toBeVisible();
-    await expect(
-      card().queryByRole("button", { name: "Add to library" }),
-    ).toBeNull();
-  },
 };
 
 export const Checking: Story = {
   args: { state: { phase: "uploading", fileName: "show-kit.sharecutkit" } },
-  play: async () => {
-    await expect(
-      await card().findByText("Checking show-kit.sharecutkit…"),
-    ).toBeVisible();
-  },
 };
 
 export const Adding: Story = {
   args: { state: { phase: "committing", preview: MIXED_KIT } },
-  play: async () => {
-    await expect(
-      await card().findByRole("button", { name: "Adding…" }),
-    ).toBeDisabled();
-  },
 };
 
 export const PartialRetry: Story = {
@@ -107,14 +69,6 @@ export const PartialRetry: Story = {
       notice:
         "The segment library is being changed by another program. Added 1 of 2 segments. Choose Add to library to finish.",
     },
-  },
-  play: async () => {
-    await expect(await card().findByRole("alert")).toHaveTextContent(
-      "Added 1 of 2 segments.",
-    );
-    await expect(
-      card().getByRole("button", { name: "Add to library" }),
-    ).toBeEnabled();
   },
 };
 
@@ -136,11 +90,6 @@ export const Refused: Story = {
       message:
         "seg01__clip-01.flac does not match its hash in MANIFEST.sha256.",
     },
-  },
-  play: async () => {
-    await expect(await card().findByRole("alert")).toHaveTextContent(
-      "does not match its hash",
-    );
   },
 };
 

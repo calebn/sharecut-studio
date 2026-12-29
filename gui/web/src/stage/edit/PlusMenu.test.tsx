@@ -1,6 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import {
   clearRegisteredCommands,
   registerCommand,
@@ -11,6 +13,7 @@ import { useDawStore } from "../../state/dawStore";
 import { editFixtureProject } from "../../test/actionBarFixtures";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { PlusMenu } from "./PlusMenu";
+import * as stories from "./PlusMenu.stories";
 
 beforeEach(() => {
   clearRegisteredCommands();
@@ -97,5 +100,45 @@ describe("PlusMenu", () => {
   it("labels a file drop as new tracks", () => {
     render(<PlusMenu dropOver fileCount={2} />);
     expect(screen.getByRole("button", { name: /2/ })).toBeInTheDocument();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { Open, DropOver, GuestCommenter } = composeStories(stories);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  onTestFinished(() => canvasElement.remove());
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("PlusMenu stories", () => {
+  it("opens with Import audio", async () => {
+    await runStory(Open);
+    expect(
+      await within(document.body).findByRole("menuitem", {
+        name: /Import audio/,
+      }),
+    ).toBeVisible();
+  });
+
+  it("shows the dropped file count", async () => {
+    const canvasElement = await runStory(DropOver);
+    expect(
+      await within(canvasElement).findByRole("button", { name: /2/ }),
+    ).toBeVisible();
+  });
+
+  it("gives a commenting guest no plus button", async () => {
+    const canvasElement = await runStory(GuestCommenter);
+    expect(
+      within(canvasElement).queryByRole("button", { name: "+" }),
+    ).toBeNull();
   });
 });

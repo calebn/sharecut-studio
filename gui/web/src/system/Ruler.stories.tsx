@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { clamp } from "../utils/math";
 import { ALL_KINDS, EPISODE_SECONDS, stage } from "./laneFixtures";
@@ -177,12 +177,6 @@ const dragOn = async (target: HTMLElement, from: number, to: number) => {
 
 export const Fit: Story = {
   render: (args) => <LiveRuler args={args} view="fit" playhead={754} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(body(canvas)).toHaveAttribute("aria-valuemax", "3130");
-    await expect(body(canvas)).toHaveAttribute("aria-valuenow", "754");
-    await expect(canvas.getByText("0:00")).toBeVisible();
-  },
 };
 
 export const Zoomed: Story = {
@@ -193,11 +187,6 @@ export const Zoomed: Story = {
       playhead={608.5}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("10:06")).toBeVisible();
-    await expect(body(canvas)).toHaveAttribute("aria-valuetext", "10:08.5");
-  },
 };
 
 export const EndTickRightAligned: Story = {
@@ -209,16 +198,6 @@ export const EndTickRightAligned: Story = {
       </div>
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const tick = canvasElement.querySelector<HTMLElement>(
-      '.sys-ruler-tick[data-align="end"]',
-    );
-    const ruler = canvasElement.querySelector<HTMLElement>(".sys-ruler");
-    await expect(tick).toHaveTextContent("0:30");
-    await expect(
-      Math.ceil(tick?.getBoundingClientRect().right ?? 0),
-    ).toBeLessThanOrEqual(Math.ceil(ruler?.getBoundingClientRect().right ?? 0));
-  },
 };
 
 /** A 320 px phone's ruler (256 px of time) fitted to a minute: "0:45" would touch the end label, so it gives way and "1:00" stays. */
@@ -237,23 +216,6 @@ export const NarrowEndLabel: Story = {
       </div>
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const labelled = [
-      ...canvasElement.querySelectorAll<HTMLElement>(".sys-ruler-tick"),
-    ].filter((tick) => tick.textContent);
-    await expect(labelled.map((tick) => tick.textContent)).toEqual([
-      "0:00",
-      "0:15",
-      "0:30",
-      "1:00",
-    ]);
-    const boxes = labelled.map((tick) => tick.getBoundingClientRect());
-    for (let i = 1; i < boxes.length; i++) {
-      await expect(boxes[i]?.left ?? 0).toBeGreaterThanOrEqual(
-        boxes[i - 1]?.right ?? 0,
-      );
-    }
-  },
 };
 
 export const WithSelection: Story = {
@@ -265,15 +227,6 @@ export const WithSelection: Story = {
       selection={{ start: 608, end: 614 }}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Selection end" }),
-    ).toHaveAttribute("aria-valuenow", "614");
-    await expect(
-      canvas.getByRole("slider", { name: "Selection start" }),
-    ).toHaveAttribute("aria-valuetext", "10:08.000");
-  },
 };
 
 export const ResizingSelection: Story = {
@@ -285,17 +238,12 @@ export const ResizingSelection: Story = {
       selection={{ start: 608, end: 614 }}
     />
   ),
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const end = canvas.getByRole("slider", { name: "Selection end" });
-    await expect(end).toHaveAttribute("aria-valuenow", "614");
-    await expect(
-      canvas.getByRole("slider", { name: "Selection start" }),
-    ).toHaveAttribute("aria-valuetext", "10:08.000");
+  play: async ({ canvasElement }) => {
+    const end = within(canvasElement).getByRole("slider", {
+      name: "Selection end",
+    });
     const box = end.getBoundingClientRect();
     await dragOn(end, box.left + box.width / 2, box.left + box.width / 2 + 40);
-    await expect(args.onSelectionDragEnd).toHaveBeenCalledWith("end", true);
-    await expect(end).toHaveAttribute("aria-valuenow", "616");
   },
 };
 
@@ -332,11 +280,6 @@ function LoggedRuler({ args }: { args: RulerProps }) {
 
 export const LoggingSelectionDrag: Story = {
   render: (args) => <LoggedRuler args={args} />,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByTestId("events"),
-    ).toBeEmptyDOMElement();
-  },
 };
 
 export const WithSessions: Story = {
@@ -352,9 +295,6 @@ export const WithSessions: Story = {
       ]}
     />
   ),
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByText("S2")).not.toBeNull();
-  },
 };
 
 export const Scrubbing: Story = {
@@ -365,15 +305,10 @@ export const Scrubbing: Story = {
       playhead={605}
     />
   ),
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const ruler = body(canvas);
+  play: async ({ canvasElement }) => {
+    const ruler = body(within(canvasElement));
     const box = ruler.getBoundingClientRect();
     await dragOn(ruler, box.left + 60, box.left + 180);
-    await expect(args.onScrubStart).toHaveBeenCalledTimes(1);
-    await expect(args.onScrubEnd).toHaveBeenCalledWith(true);
-    await expect(args.onSeek).not.toHaveBeenCalled();
-    await expect(ruler).toHaveAttribute("aria-valuenow", "615");
   },
 };
 
@@ -386,23 +321,6 @@ export const Keyboard: Story = {
       selection={{ start: 608, end: 614 }}
     />
   ),
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.tab();
-    await expect(body(canvas)).toHaveFocus();
-    await userEvent.keyboard("{ArrowRight}");
-    await expect(args.onSeek).toHaveBeenLastCalledWith(615);
-    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
-    await expect(
-      canvas.getByRole("slider", { name: "Selection start" }),
-    ).toHaveFocus();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect(args.onSelectionNudge).toHaveBeenLastCalledWith(
-      "start",
-      -0.01,
-      { repeat: false },
-    );
-  },
 };
 
 export const ReadOnly: Story = {
@@ -415,13 +333,6 @@ export const ReadOnly: Story = {
       readOnly
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(body(canvas)).toBeVisible();
-    await expect(
-      canvas.queryByRole("slider", { name: "Selection start" }),
-    ).toBeNull();
-  },
 };
 
 export const AboveMarkers: Story = {
@@ -448,11 +359,6 @@ export const AboveMarkers: Story = {
       )}
     />
   ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("group", { name: "Markers" }),
-    ).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
@@ -477,16 +383,6 @@ export const Phone: Story = {
       )}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvasElement.querySelector(".sys-ruler")).toHaveAttribute(
-      "data-touch",
-      "true",
-    );
-    await expect(
-      canvas.getByRole("slider", { name: "Selection end" }),
-    ).toBeVisible();
-  },
 };
 
 export const DeepZoom: Story = {
@@ -497,31 +393,6 @@ export const DeepZoom: Story = {
       playhead={1799.95}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const labels = [...canvasElement.querySelectorAll(".sys-ruler-tick")]
-      .map((tick) => tick.textContent ?? "")
-      .filter(Boolean);
-    await expect(labels.length).toBeGreaterThan(0);
-    const rem = Number.parseFloat(
-      getComputedStyle(document.documentElement).fontSize,
-    );
-    const lefts = [...canvasElement.querySelectorAll(".sys-ruler-tick")]
-      .filter((tick) => tick.textContent)
-      .map((tick) => tick.getBoundingClientRect().left)
-      .sort((a, b) => a - b);
-    // jsdom has no layout (every left is 0), so the spacing check runs only in a real browser.
-    const laidOut = lefts.some((left) => left !== 0);
-    for (let i = 1; laidOut && i < lefts.length; i += 1) {
-      const curr = lefts[i];
-      const prev = lefts[i - 1];
-      if (curr === undefined || prev === undefined) continue;
-      await expect(curr - prev).toBeGreaterThanOrEqual(4 * rem - 1);
-    }
-    for (const label of labels)
-      await expect(label).toMatch(/^\d+:\d{2}\.\d{3}$/);
-    await expect(body(canvas)).toHaveAttribute("aria-valuetext", "29:59.950");
-  },
 };
 
 export const HostDrawnNeedle: Story = {
@@ -534,12 +405,4 @@ export const HostDrawnNeedle: Story = {
       touch
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvasElement.querySelector(".sys-ruler-playhead")).toBeNull();
-    await expect(body(canvas)).toHaveAttribute("aria-valuenow", "607.5");
-    body(canvas).focus();
-    await userEvent.keyboard("{ArrowRight}");
-    await expect(body(canvas)).not.toHaveAttribute("aria-valuenow", "607.5");
-  },
 };

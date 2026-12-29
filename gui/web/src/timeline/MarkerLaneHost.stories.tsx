@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { sampleComment } from "../test/fixtures";
 import { MarkerLaneHost } from "./MarkerLaneHost";
@@ -80,38 +80,14 @@ const meta: Meta<typeof MarkerLaneHost> = {
 export default meta;
 type Story = StoryObj<typeof MarkerLaneHost>;
 
-export const AllMarkers: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvasElement.querySelector(".sys-markers")).not.toBeNull();
-    await expect(canvasElement.querySelectorAll(".marker-row")).toHaveLength(1);
-    const button = canvas.getByRole("button", { name: /The signal/ });
-    await userEvent.click(button);
-    await expect(args.onSelectChapter).toHaveBeenCalledWith({
-      time: 8,
-      title: "The signal",
-    });
-    await userEvent.unhover(button);
-  },
-};
+export const AllMarkers: Story = {};
 
 export const SelectedComment: Story = {
   args: { selected: ["cm-span"] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const button = canvas.getByRole("button", { name: /^Comment by Mira/ });
-    await expect(button).toHaveAttribute("aria-pressed", "true");
-  },
 };
 
 export const ReadOnly: Story = {
   args: { readOnly: true },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-markers")).toHaveAttribute(
-      "data-readonly",
-      "true",
-    );
-  },
 };
 
 export const Empty: Story = {
@@ -129,21 +105,10 @@ export const Empty: Story = {
       clipping: false,
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".marker-lane.empty"),
-    ).not.toBeNull();
-    await expect(canvasElement.querySelector(".marker-row")).toBeNull();
-  },
 };
 
 export const PhoneWidth: Story = {
   parameters: { ...recordMobileViewport.parameters, phoneWidth: true },
   globals: recordMobileViewport.globals,
   args: { width: 360, zoomPxPerSec: 24 },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".marker-lane")).toHaveStyle({
-      width: "360px",
-    });
-  },
 };

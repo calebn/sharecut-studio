@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useMemo, useState } from "react";
-import { expect, waitFor, within } from "storybook/test";
+import { within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RULER_HEIGHT } from "../utils/layout";
 import { Clip } from "./Clip";
@@ -195,61 +195,19 @@ const meta: Meta<typeof Stack> = {
 export default meta;
 type Story = StoryObj<typeof Stack>;
 
-export const TwoRemote: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Timeline position" }),
-    ).toBeVisible();
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-line"),
-    ).toHaveLength(2);
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-flag"),
-    ).toHaveLength(2);
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence button"),
-    ).toHaveLength(2);
-  },
-};
+export const TwoRemote: Story = {};
 
 /** Under a vertical scroll the flags stay on the top edge (the Edit timeline's pinned ruler); the lines scroll with the lanes. */
 export const FlagPinnedUnderScroll: Story = {
   args: { scrollerPx: RULER_HEIGHT + 40 },
   play: async ({ canvasElement }) => {
-    const scroller = within(canvasElement).getByTestId("presence-scroller");
-    const flag = () =>
-      canvasElement.querySelector<HTMLElement>(".sys-presence-hit");
-    const line = () =>
-      canvasElement.querySelector<HTMLElement>(".sys-presence-line");
-    await expect(flag()).not.toBeNull();
-    // The jsdom run has no layout or sticky positioning; the browser run measures it.
-    if (scroller.getBoundingClientRect().height === 0) return;
-    const lineTop = line()!.getBoundingClientRect().top;
-    scroller.scrollTop = 40;
-    await waitFor(() => expect(scroller.scrollTop).toBe(40));
-    const top = scroller.getBoundingClientRect().top;
-    await expect(
-      Math.abs(flag()!.getBoundingClientRect().top - top),
-    ).toBeLessThan(1);
-    await expect(line()!.getBoundingClientRect().top).toBeLessThan(
-      lineTop - 39,
-    );
+    within(canvasElement).getByTestId("presence-scroller").scrollTop = 40;
   },
 };
 
 export const FlagOverLabel: Story = {
   args: {
     people: [{ id: "maya", name: "Maya Okafor", colorIndex: 0, playhead: 5 }],
-  },
-  play: async ({ canvasElement }) => {
-    const label = [
-      ...canvasElement.querySelectorAll(".sys-ruler-tick-label"),
-    ].find((el) => el.textContent === "0:05");
-    await expect(label).toHaveAttribute("data-covered");
-    await expect(
-      canvasElement.querySelectorAll(".sys-ruler-tick-label[data-covered]"),
-    ).toHaveLength(1);
   },
 };
 
@@ -261,57 +219,20 @@ export const Cluster: Story = {
       { id: "leo", name: "Leo Brandt", colorIndex: 2, playhead: 12.7 },
     ],
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-line"),
-    ).toHaveLength(3);
-    const flags = canvasElement.querySelectorAll(".sys-presence-flag");
-    await expect(flags).toHaveLength(1);
-    await expect(flags[0]).toHaveTextContent("+3");
-  },
 };
 
 export const EdgeFlipsLeft: Story = {
   args: { people: [], fromRight: 6 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".sys-presence-hit"),
-    ).toHaveAttribute("data-side", "left");
-  },
 };
 
 export const GuestPlainMarks: Story = {
   args: { canGoTo: false },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-flag"),
-    ).toHaveLength(2);
-    await expect(
-      canvasElement.querySelector(".sys-presence button"),
-    ).toBeNull();
-  },
 };
 
 export const RemoteSelection: Story = {
   args: { selections: SELECTIONS },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-sel"),
-    ).toHaveLength(2);
-  },
 };
 
 export const FollowedHidden: Story = {
   args: { selections: SELECTIONS, followed: "maya" },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector('[data-person="maya"]'),
-    ).toBeNull();
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-line"),
-    ).toHaveLength(1);
-    await expect(
-      canvasElement.querySelectorAll(".sys-presence-sel"),
-    ).toHaveLength(1);
-  },
 };

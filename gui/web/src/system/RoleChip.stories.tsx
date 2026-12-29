@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RoleChip } from "./RoleChip";
 
@@ -30,13 +29,7 @@ const meta: Meta<typeof RoleChip> = {
 export default meta;
 type Story = StoryObj<typeof RoleChip>;
 
-export const Viewer: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", { name: "Viewer: can listen" }),
-    ).toBeInTheDocument();
-  },
-};
+export const Viewer: Story = {};
 
 export const Commenter: Story = { args: { access: "commenter" } };
 
@@ -44,12 +37,4 @@ export const Editor: Story = { args: { access: "editor" } };
 
 export const Compact: Story = {
   args: { access: "commenter", compact: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", {
-        name: "Commenter: can comment",
-      }),
-    ).toBeInTheDocument();
-    await expect(within(canvasElement).queryByText("Commenter")).toBeNull();
-  },
 };

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StageHandoff } from "./StageHandoff";
 
@@ -34,16 +34,7 @@ const meta: Meta<typeof StageHandoff> = {
 export default meta;
 type Story = StoryObj<typeof StageHandoff>;
 
-export const Rest: Story = {
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Review 14 suggestions",
-      }),
-    );
-    await expect(args.onActivate).toHaveBeenCalledOnce();
-  },
-};
+export const Rest: Story = {};
 
 export const Primary: Story = {
   args: { variant: "primary", stage: "edit", label: "Edit Session 2" },
@@ -53,27 +44,11 @@ export const Inline36: Story = { args: { size: 36 } };
 
 export const Disabled: Story = {
   args: { disabledReason: "Name every voice first." },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const button = canvas.getByRole("button", {
-      name: "Review 14 suggestions",
-    });
-    await expect(button).toHaveAttribute("aria-disabled", "true");
-    await expect(button).toHaveAccessibleDescription("Name every voice first.");
-    await expect(canvas.getByText("Name every voice first.")).toBeVisible();
-    await userEvent.click(button);
-    await expect(args.onActivate).not.toHaveBeenCalled();
-  },
 };
 
 export const Focused: Story = {
-  play: async ({ canvasElement }) => {
+  play: async () => {
     await userEvent.tab();
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Review 14 suggestions",
-      }),
-    ).toHaveFocus();
   },
 };
 

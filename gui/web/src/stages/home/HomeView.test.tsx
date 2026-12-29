@@ -1,11 +1,21 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { StartTile } from "../../system/StartTile";
 import { first } from "../../test/at";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { HomeView, type HomeViewProps } from "./HomeView";
+import * as stories from "./HomeView.stories";
 import { RECENTS } from "./homeFixture";
 import { OpenOther } from "./OpenOther";
 
@@ -977,4 +987,158 @@ describe("StartTile size 80", () => {
       expect(onActivate).not.toHaveBeenCalled();
     },
   );
+});
+
+setProjectAnnotations(preview);
+
+const {
+  SetupDismissedWaiting,
+  EmptySetupNeeded,
+  WithRecents,
+  Opening,
+  CardMenu,
+  AppMenu,
+  FolderMoved,
+  PhoneFolderMoved,
+  Loading,
+  LoadingSlow,
+  LoadFailed,
+  WithSegmentLibrary,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("HomeView stories", () => {
+  it("reports the episodes waiting for setup and reopens it", async () => {
+    const canvasElement = await runStory(SetupDismissedWaiting);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("2 episodes are waiting for setup.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Show setup" }));
+    expect(SetupDismissedWaiting.args.onReopenSetup).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Import audio primary while setup is needed", async () => {
+    const canvasElement = await runStory(EmptySetupNeeded);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: /^Import audio/ })).toHaveClass(
+      "sys-start--primary",
+    );
+    expect(canvas.getByRole("button", { name: "Get ready" })).not.toHaveClass(
+      "primary",
+    );
+  });
+
+  it("opens a recent episode at its stage", async () => {
+    const canvasElement = await runStory(WithRecents);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Rosa and Maya, week 42/ }),
+    );
+    expect(WithRecents.args.onOpenProject).toHaveBeenCalledWith(
+      "rosa",
+      "review",
+    );
+  });
+
+  it("marks the episode being opened as busy", async () => {
+    const canvasElement = await runStory(Opening);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Opening…")).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: /^Rosa and Maya, week 42/ }),
+    ).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("offers the card menu on right click and removes from the list", async () => {
+    await runStory(CardMenu);
+    expect(
+      await within(document.body).findByRole("menuitem", { name: "Open" }),
+    ).toBeVisible();
+    for (const name of ["Reveal in folder", "Duplicate", "Remove from list"]) {
+      expect(
+        within(document.body).getByRole("menuitem", { name }),
+      ).toBeVisible();
+    }
+    await userEvent.click(
+      within(document.body).getByRole("menuitem", { name: "Remove from list" }),
+    );
+    expect(CardMenu.args.onRemoveProject).toHaveBeenCalledWith(
+      CardMenu.args.projects?.[0]?.id,
+    );
+  });
+
+  it("lists the app menu rows", async () => {
+    const canvasElement = await runStory(AppMenu);
+    const canvas = within(canvasElement);
+    const menu = within(canvas.getByRole("menu", { name: "App menu" }));
+    expect(menu.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(
+      ["Settings", "Connect agent", "Help"],
+    );
+    await userEvent.click(menu.getByRole("menuitem", { name: "Help" }));
+    expect(AppMenu.args.onHelp).toHaveBeenCalledOnce();
+  });
+
+  it("removes a moved episode without opening it", async () => {
+    const canvasElement = await runStory(FolderMoved);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+    expect(FolderMoved.args.onRemoveProject).toHaveBeenCalledWith("audit");
+    expect(FolderMoved.args.onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("removes a moved episode on a phone", async () => {
+    const canvasElement = await runStory(PhoneFolderMoved);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+    expect(PhoneFolderMoved.args.onRemoveProject).toHaveBeenCalledWith("audit");
+  });
+
+  it("keeps the import tile inert while loading", async () => {
+    const canvasElement = await runStory(Loading);
+    const importTile = canvasElement.querySelector(".sys-start--import");
+    expect(importTile).not.toBeNull();
+    expect(importTile?.closest("[inert]")).not.toBeNull();
+  });
+
+  it("offers Retry when loading is slow", async () => {
+    const canvasElement = await runStory(LoadingSlow);
+    const canvas = within(canvasElement);
+    expect(
+      await canvas.findByRole("button", { name: /^Import audio/ }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    expect(LoadingSlow.args.onRetryLoad).toHaveBeenCalledOnce();
+  });
+
+  it("retries a failed load", async () => {
+    const canvasElement = await runStory(LoadFailed);
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    expect(LoadFailed.args.onRetryLoad).toHaveBeenCalledOnce();
+  });
+
+  it("shows the segment library with its rows", async () => {
+    const canvasElement = await runStory(WithSegmentLibrary);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("heading", { name: "Segment library" }),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Play Cold open" }),
+    ).toBeVisible();
+  });
 });

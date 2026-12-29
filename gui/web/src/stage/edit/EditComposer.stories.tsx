@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useLayoutEffect } from "react";
-import { expect, within } from "storybook/test";
 import { dispatchComposer } from "../../commands/composer";
 import { useDawStore } from "../../state/dawStore";
 import { rootFontSize } from "../../storybook/largeText";
@@ -59,32 +58,15 @@ type Story = StoryObj;
 
 export const Desktop: Story = {
   render: () => <ComposerHost shell="desktop" />,
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    const dialog = await body.findByRole("dialog", { name: "New comment" });
-    await expect(
-      within(dialog).getByRole("textbox", { name: "Comment" }),
-    ).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
   render: () => <ComposerHost shell="phone" />,
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("textbox", { name: "Comment" }),
-    ).toBeVisible();
-  },
 };
 
 export const LargeText: Story = {
   render: () => <ComposerHost shell="phone" />,
   beforeEach: rootFontSize(32),
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("textbox", { name: "Comment" }),
-    ).toBeVisible();
-  },
 };

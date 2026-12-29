@@ -981,3 +981,12 @@ describe("a gated RecordButton", () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 });
+
+describe("RecordButton while busy and idle", () => {
+  it("holds the disc", () => {
+    render(
+      <RecordButton face="idle" busy onStart={vi.fn()} onStop={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "Record" })).toBeGated();
+  });
+});

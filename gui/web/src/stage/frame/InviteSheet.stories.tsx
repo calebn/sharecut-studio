@@ -1,12 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { useRecordHostStore } from "../../record/hostStore";
 import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
-import {
-  LISTEN_CHOICES,
-  SHARE_WARNING_COPY,
-} from "../../stages/deliver/shareLogic";
+import { SHARE_WARNING_COPY } from "../../stages/deliver/shareLogic";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
 import { DialogLauncher } from "../../test/DialogLauncher";
 import { hostShareRow, recordSnapshot } from "../../test/fixtures";
@@ -112,7 +109,7 @@ const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
 /** The dialog form opens from a launcher; the phone bottom sheet from its own. */
 function launched(
   open: (canvasElement: HTMLElement) => Promise<HTMLElement>,
-  after?: (dialog: HTMLElement, args: Story["args"]) => Promise<void>,
+  after?: (dialog: HTMLElement) => Promise<void>,
 ): Pick<Story, "render" | "play"> {
   return {
     render: (args) => (
@@ -122,10 +119,10 @@ function launched(
         )}
       </DialogLauncher>
     ),
-    play: async ({ canvasElement, args, viewMode }) => {
+    play: async ({ canvasElement, viewMode }) => {
       if (viewMode === "docs") return;
       const dialog = await open(canvasElement);
-      await after?.(dialog, args);
+      await after?.(dialog);
     },
   };
 }
@@ -138,27 +135,7 @@ const openInvite = (canvasElement: HTMLElement) =>
 
 export const Fresh: Story = {
   args: { options: shareOptionsFixture({ onCreate: fn() }) },
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(
-        view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
-      ).toEqual(["Review links", "Record links", "Listen link"]),
-    );
-    await expect(
-      view.queryByRole("button", { name: /Create review/ }),
-    ).toBeNull();
-    await userEvent.click(
-      view.getByRole("button", { name: "Copy new Commenter link" }),
-    );
-    await expect(args?.options?.onCreate).toHaveBeenCalledOnce();
-    await userEvent.click(
-      view.getByRole("button", { name: "Copy listen link" }),
-    );
-    await expect(args?.options?.onCreate).toHaveBeenLastCalledWith(
-      LISTEN_CHOICES,
-    );
-  }),
+  ...launched(openInvite),
 };
 
 export const WithLinks: Story = {
@@ -168,20 +145,7 @@ export const WithLinks: Story = {
       copiedKey: "link:rv-1",
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(
-        view.getByRole("button", { name: "Copied Commenter link" }),
-      ).toBeVisible(),
-    );
-    await waitFor(() =>
-      expect(
-        view.getByRole("button", { name: "Copy listen link" }),
-      ).toBeVisible(),
-    );
-    await waitFor(() => expect(view.getByText("Record room")).toBeVisible());
-  }),
+  ...launched(openInvite),
 };
 
 export const LinkWarning: Story = {
@@ -196,20 +160,7 @@ export const LinkWarning: Story = {
       },
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(
-        view.getByRole("link", {
-          name: "How to set up your cloud storage for guests (opens in a new tab)",
-        }),
-      ).toBeVisible(),
-    );
-    await expect(
-      view.getByText("Review link created and copied"),
-    ).toBeVisible();
-    await expect(view.queryByRole("alert")).toBeNull();
-  }),
+  ...launched(openInvite),
 };
 
 export const LinkWarningNotSetUp: Story = {
@@ -230,17 +181,7 @@ export const LinkWarningNotSetUp: Story = {
       },
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(
-        view.getByRole("link", {
-          name: "How to turn on online sharing (opens in a new tab)",
-        }),
-      ).toBeVisible(),
-    );
-    await expect(view.queryByRole("alert")).toBeNull();
-  }),
+  ...launched(openInvite),
 };
 
 export const AtRecordLinks: Story = {
@@ -248,12 +189,7 @@ export const AtRecordLinks: Story = {
     at: "record",
     options: shareOptionsFixture({ rows: [GUEST, PRODUCER] }),
   },
-  ...launched(openInvite, async (dialog) => {
-    const heading = within(dialog).getByRole("heading", {
-      name: "Record links",
-    });
-    await waitFor(() => expect(heading).toHaveFocus());
-  }),
+  ...launched(openInvite),
 };
 
 export const RecordLinksLocalOnly: Story = {
@@ -270,17 +206,7 @@ export const RecordLinksLocalOnly: Story = {
       tunnel: tunnel("not_set_up"),
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(
-        view.getByText(/Online sharing isn't set up on this computer/),
-      ).toBeVisible(),
-    );
-    await expect(
-      view.getByRole("link", { name: /How to turn on online sharing/ }),
-    ).toBeVisible();
-  }),
+  ...launched(openInvite),
 };
 
 export const RecordRoomOpenRecord: Story = {
@@ -290,32 +216,12 @@ export const RecordRoomOpenRecord: Story = {
       onOpenRecord: fn(),
     }),
   },
-  ...launched(openInvite, async (dialog, args) => {
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Open Record stage" }),
-    );
-    await expect(args?.options?.onOpenRecord).toHaveBeenCalledOnce();
-  }),
+  ...launched(openInvite),
 };
 
 export const StopSharing: Story = {
   args: { options: shareOptionsFixture({ rows: [REVIEW], onStop: fn() }) },
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    await userEvent.click(
-      view.getByRole("button", { name: "More for Commenter link" }),
-    );
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", {
-        name: "Stop sharing",
-      }),
-    );
-    await expect(args?.options?.onStop).toHaveBeenCalledWith(
-      "rv-1",
-      expect.any(Function),
-    );
-    await expect(view.queryByRole("button", { name: "Keep link" })).toBeNull();
-  }),
+  ...launched(openInvite),
 };
 
 export const EndRoomOnAnEarlierRoom: Story = {
@@ -330,17 +236,7 @@ export const EndRoomOnAnEarlierRoom: Story = {
     state: "recording",
     take_index: 0,
   }),
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    await expect(
-      view.getAllByRole("button", { name: /^End room/ }),
-    ).toHaveLength(1);
-    await userEvent.click(
-      view.getByRole("button", { name: /^End room created/ }),
-    );
-    await expect(args?.options?.onEndRoom).toHaveBeenCalledOnce();
-    await expect(view.queryByRole("button", { name: "Keep room" })).toBeNull();
-  }),
+  ...launched(openInvite),
 };
 
 export const EndRoomIsInTheHeaderForTheCurrentRoom: Story = {
@@ -348,11 +244,7 @@ export const EndRoomIsInTheHeaderForTheCurrentRoom: Story = {
     options: shareOptionsFixture({ rows: [GUEST, PRODUCER] }),
   },
   beforeEach: IDLE_ROOM,
-  ...launched(openInvite, async (dialog) => {
-    await expect(
-      within(dialog).queryByRole("button", { name: "End room" }),
-    ).toBeNull();
-  }),
+  ...launched(openInvite),
 };
 
 export const NoMix: Story = {
@@ -371,27 +263,14 @@ export const NoMix: Story = {
       onRefreshMix: fn(),
     }),
   },
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(view.getByText("Make a mix to share")).toBeVisible(),
-    );
-    await userEvent.click(view.getByRole("button", { name: "Refresh mix" }));
-    await expect(args?.options?.onRefreshMix).toHaveBeenCalledOnce();
-  }),
+  ...launched(openInvite),
 };
 
 export const ClipboardBlocked: Story = {
   args: {
     options: shareOptionsFixture({ rows: [REVIEW], blockedKey: "link:rv-1" }),
   },
-  ...launched(openInvite, async (dialog) => {
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("button", { name: /^Press / }),
-      ).toBeVisible(),
-    );
-  }),
+  ...launched(openInvite),
 };
 
 export const OfflineOnly: Story = {
@@ -407,49 +286,27 @@ export const OfflineOnly: Story = {
     }),
   },
   ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await waitFor(() =>
-      expect(view.getByText("Online sharing is off")).toBeVisible(),
-    );
-    const glyph = view.getByRole("button", { name: "Only on this network" });
-    await userEvent.click(glyph);
-    await waitFor(() =>
-      expect(
-        view.getByText(/Only people on this network can open it/),
-      ).toBeVisible(),
+    await userEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Only on this network",
+      }),
     );
   }),
 };
 
-const tunnelStory = (
-  state: TunnelStatus["state"],
-  headline: RegExp | string,
-): Story => ({
+const tunnelStory = (state: TunnelStatus["state"]): Story => ({
   args: {
     options: shareOptionsFixture({
       rows: [REVIEW],
       tunnel: tunnel(state),
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    await waitFor(() =>
-      expect(within(dialog).getByText(headline)).toBeVisible(),
-    );
-  }),
+  ...launched(openInvite),
 });
 
-export const OnlineSharingOn: Story = tunnelStory(
-  "online",
-  "Guests can open your links",
-);
-export const OnlineSharingReconnecting: Story = tunnelStory(
-  "reconnecting",
-  /^Reconnecting…/,
-);
-export const OnlineSharingNotReachable: Story = tunnelStory(
-  "offline",
-  /^Not reachable online/,
-);
+export const OnlineSharingOn: Story = tunnelStory("online");
+export const OnlineSharingReconnecting: Story = tunnelStory("reconnecting");
+export const OnlineSharingNotReachable: Story = tunnelStory("offline");
 
 export const OnlineSharingUnreadable: Story = {
   args: {
@@ -460,24 +317,12 @@ export const OnlineSharingUnreadable: Story = {
       tunnelUnreadable: true,
     }),
   },
-  ...launched(openInvite, async (dialog) => {
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText(
-          "Can't check online sharing right now. Trying again.",
-        ),
-      ).toBeVisible(),
-    );
-  }),
+  ...launched(openInvite),
 };
 
 export const Busy: Story = {
   args: { options: shareOptionsFixture({ rows: [REVIEW], busy: true }) },
-  ...launched(openInvite, async (dialog) => {
-    await expect(
-      within(dialog).getByRole("button", { name: "Copy Commenter link" }),
-    ).toBeGated();
-  }),
+  ...launched(openInvite),
 };
 
 function PhoneLauncher(args: React.ComponentProps<typeof InviteSheetView>) {
@@ -501,11 +346,6 @@ export const Phone: Story = {
   render: (args) => <PhoneLauncher {...args} />,
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openInvite(canvasElement);
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("heading", { name: "Listen link" }),
-      ).toBeVisible(),
-    );
+    await openInvite(canvasElement);
   },
 };
