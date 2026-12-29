@@ -509,6 +509,7 @@ HANDOFF = {
     "video.captions": "video captions --file srt",
     "speaker.enroll": "speaker enroll",
     "ingest.consolidate": "ingest consolidate --audio-dir {out} --manifest {out}",
+    "review.deliver": "review deliver --lan-host 192.168.1.20",
 }
 
 
