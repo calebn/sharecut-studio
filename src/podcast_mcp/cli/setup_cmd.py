@@ -9,8 +9,6 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.cli.busy import _debug_enabled
-from podcast_mcp.config.defaults import cache_dir, repo_root
-from podcast_mcp.engines import FFmpegEngine
 from podcast_mcp.services.pipeline import (
     DEFAULT_WHISPER_MODEL,
     MODELS,
@@ -20,13 +18,21 @@ from podcast_mcp.services.pipeline import (
     ModelSpec,
     install_model,
     model_status,
-    persist_whisper_model,
-    resolve_whisper_model,
     unexpected_text,
     validate_whisper_model,
     video_models,
 )
-from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.services.support import (
+    GlobalSkillsMissingError,
+    WhisperPreferenceError,
+    WhisperPreferenceWriteError,
+    build_doctor_bundle,
+    collect_setup_environment,
+    echo_doctor_report,
+    link_global_skills,
+    run_doctor_checks,
+    save_whisper_preference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,64 +56,56 @@ def setup(
     ),
 ) -> None:
     """Check dependencies, prepare cache, optionally link global skills."""
-    cache_dir()
     if whisper_model is not None:
         try:
-            chosen = persist_whisper_model(whisper_model)
-        except ValueError as exc:
+            chosen = save_whisper_preference(whisper_model)
+        except WhisperPreferenceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(2) from exc
-        except OSError as exc:
-            typer.echo(f"Couldn't save the Whisper model preference: {exc}", err=True)
+        except WhisperPreferenceWriteError as exc:
+            typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
         typer.echo(f"Whisper model preference: {chosen}")
-    try:
-        ok, msg = FFmpegEngine().check_available()
-    except FFmpegPairResolutionError as exc:
-        ok, msg = False, str(exc)
-    if ok:
-        typer.echo(f"FFmpeg: {msg}")
+    env = collect_setup_environment()
+    if env.ffmpeg_ok:
+        typer.echo(f"FFmpeg: {env.ffmpeg_message}")
     else:
-        typer.echo(f"FFmpeg missing: {msg}", err=True)
+        typer.echo(f"FFmpeg missing: {env.ffmpeg_message}", err=True)
         typer.echo(
             "Fix: install a matching FFmpeg 9.0.2 or later 9.x pair; see docs/setup.md",
             err=True,
         )
 
     typer.echo("Models:")
-    whisper = resolve_whisper_model()
-    for spec in (*MODELS, *video_models()):
-        status = model_status(spec.id, whisper if spec.id == "whisper" else None)
+    for entry in env.models:
+        status = entry.status
         if status["state"] == "installed":
-            typer.echo(f"  {spec.id}: ready ({spec.purpose})")
+            typer.echo(f"  {entry.model_id}: ready ({entry.purpose})")
         elif status["state"] == "unsupported":
-            typer.echo(f"  {spec.id}: unsupported ({spec.purpose}, {status['size']})")
+            typer.echo(f"  {entry.model_id}: unsupported ({entry.purpose}, {status['size']})")
             typer.echo(f"    {status['hint']}")
         else:
             word = "update needed" if status["state"] == "update_needed" else "missing"
             typer.echo(
-                f"  {spec.id}: {word} ({spec.purpose}, {status['size']}). "
+                f"  {entry.model_id}: {word} ({entry.purpose}, {status['size']}). "
                 f"Fix: {status['bootstrap']}"
             )
             if hint := status.get("hint"):
                 typer.echo(f"    {hint}")
 
-    typer.echo(f"Cache: {cache_dir()}")
-    typer.echo(f"Python: {sys.version.split()[0]}")
-    mcp_config = repo_root() / ".agents" / "mcp.json"
-    if mcp_config.is_file():
-        typer.echo(f"MCP config: {mcp_config}")
+    typer.echo(f"Cache: {env.cache_path}")
+    typer.echo(f"Python: {env.python_version}")
+    if env.mcp_config_path is not None:
+        typer.echo(f"MCP config: {env.mcp_config_path}")
     else:
         typer.echo('MCP server entry: {"command": "podcast-mcp", "args": []}')
 
     if global_skills:
-        if not _skills_root().is_dir():
-            typer.echo(
-                "No skills to link: skills ship with the repository checkout, not the installed package.",
-                err=True,
-            )
-            raise typer.Exit(1)
-        _link_global_skills()
+        try:
+            link_global_skills()
+        except GlobalSkillsMissingError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
         typer.echo("Linked skills to ~/.agents/skills/")
 
 
@@ -140,23 +138,8 @@ def doctor(
     ),
 ) -> None:
     """Health check for FFmpeg, cache, and package import."""
-    from podcast_mcp.services.support import (
-        DiagnosticsService,
-        default_bundle_dir,
-        echo_doctor_report,
-        run_doctor_checks,
-    )
-
     if bundle:
-        from podcast_mcp.project.io import adopt_retired_entry_file, open_project
-
-        ep = None
-        if project is not None:
-            _, ep = open_project(adopt_retired_entry_file(project))
-        report = DiagnosticsService().build_bundle(
-            ep,
-            out_dir=out.expanduser() if out is not None else default_bundle_dir(),
-        )
+        report = build_doctor_bundle(project, out=out)
         typer.echo(str(report.path))
         typer.echo(report.support_url)
         if open_issue:
@@ -295,20 +278,3 @@ def bootstrap(
     if not ok:
         raise typer.Exit(1)
     typer.echo("Bootstrap complete.")
-
-
-def _skills_root() -> Path:
-    return repo_root() / ".agents" / "skills"
-
-
-def _link_global_skills() -> None:
-    src_root = _skills_root()
-    dest_root = Path.home() / ".agents" / "skills"
-    dest_root.mkdir(parents=True, exist_ok=True)
-    for skill_dir in src_root.iterdir():
-        if not skill_dir.is_dir():
-            continue
-        dest = dest_root / skill_dir.name
-        if dest.exists() or dest.is_symlink():
-            dest.unlink()
-        dest.symlink_to(skill_dir.resolve())

@@ -6,8 +6,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-from podcast_mcp.cli.setup_cmd import _link_global_skills, setup_app
+from podcast_mcp.cli.setup_cmd import setup_app
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.services.support.setup_ops import link_global_skills
 
 runner = CliRunner()
 
@@ -83,7 +84,7 @@ def test_setup_prints_the_hint_of_an_unsupported_model(tmp_path, monkeypatch):
 def test_setup_says_update_needed_for_a_pin_mismatch(tmp_path, monkeypatch):
     monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
     monkeypatch.setattr(
-        "podcast_mcp.cli.setup_cmd.model_status",
+        "podcast_mcp.services.support.setup_ops.model_status",
         lambda model_id, variant=None: {
             "state": "update_needed" if model_id == "rnnoise" else "installed",
             "size": "~0.3 MB",
@@ -101,7 +102,7 @@ def test_setup_says_update_needed_for_a_pin_mismatch(tmp_path, monkeypatch):
 def test_setup_ffmpeg_missing(tmp_path, monkeypatch):
     monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
     with patch(
-        "podcast_mcp.cli.setup_cmd.FFmpegEngine.check_available",
+        "podcast_mcp.services.support.setup_ops.FFmpegEngine.check_available",
         return_value=(False, "not found"),
     ):
         result = runner.invoke(setup_app, ["setup"])
@@ -160,16 +161,16 @@ def test_link_global_skills(tmp_path, monkeypatch):
 
     dest_root = tmp_path / "home" / ".agents" / "skills"
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    with patch("podcast_mcp.cli.setup_cmd.repo_root", return_value=tmp_path / "repo"):
-        _link_global_skills()
+    with patch("podcast_mcp.services.support.setup_ops.repo_root", return_value=tmp_path / "repo"):
+        link_global_skills()
 
     dest = dest_root / "demo-skill"
     assert dest.is_symlink()
     assert dest.resolve() == skill.resolve()
     assert not (dest_root / "README.md").exists()
 
-    with patch("podcast_mcp.cli.setup_cmd.repo_root", return_value=tmp_path / "repo"):
-        _link_global_skills()
+    with patch("podcast_mcp.services.support.setup_ops.repo_root", return_value=tmp_path / "repo"):
+        link_global_skills()
     assert dest.is_symlink()
     assert dest.resolve() == skill.resolve()
 
@@ -180,9 +181,9 @@ def test_setup_installed_build_without_repo_files(tmp_path, monkeypatch):
     empty = tmp_path / "site-packages-parent"
     empty.mkdir()
     with (
-        patch("podcast_mcp.cli.setup_cmd.repo_root", return_value=empty),
+        patch("podcast_mcp.services.support.setup_ops.repo_root", return_value=empty),
         patch(
-            "podcast_mcp.cli.setup_cmd.FFmpegEngine.check_available",
+            "podcast_mcp.services.support.setup_ops.FFmpegEngine.check_available",
             return_value=(True, "ffmpeg 9.0.2"),
         ),
     ):
@@ -421,7 +422,7 @@ def test_setup_says_when_the_model_choice_cannot_be_saved(tmp_path, monkeypatch)
     def refuse(_model: str) -> str:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("podcast_mcp.cli.setup_cmd.persist_whisper_model", refuse)
+    monkeypatch.setattr("podcast_mcp.services.support.setup_ops.persist_whisper_model", refuse)
     result = runner.invoke(setup_app, ["setup", "--whisper-model", "small.en"])
     assert result.exit_code == 1
     assert "Couldn't save the Whisper model preference" in result.output
