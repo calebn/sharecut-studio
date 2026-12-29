@@ -3,7 +3,11 @@
 A small JSON most-recently-used list next to the other per-install config
 (``PODCAST_CONFIG_DIR``, default ``~/.config/podcast_mcp``). It holds only
 ``{path, opened_at}`` entries, newest first, deduplicated by resolved path and
-capped at :data:`RECENT_LIMIT`. The list is a convenience: a missing, unreadable
+capped at :data:`KNOWN_LIMIT`; Home shows the first :data:`RECENT_LIMIT`, and
+:func:`known_projects` gives all of them. An entry that was removed from Home stays with
+``hidden: true`` until the episode is opened again, so that no older one takes its place and its
+previews are still found; a version that doesn't know the key shows it. The list is a
+convenience: a missing, unreadable
 or corrupt file reads as empty, an entry whose path JSON cannot carry (a lone
 surrogate) is skipped on read and dropped at the next write, and a failed write never
 fails the open or create that triggered it. Project state stays in the project file.
@@ -68,6 +72,8 @@ log = logging.getLogger(__name__)
 
 RECENT_FILENAME = "recent_projects.json"
 RECENT_LIMIT = 20
+#: Older ones stay in the file, so that what they left on the disk can still be found.
+KNOWN_LIMIT = 200
 
 _WINDOWS_RESERVED = frozenset(
     {
@@ -94,6 +100,8 @@ _SUMMARIES_LOCK = threading.Lock()
 class RecentEntry:
     path: str
     opened_at: str
+    #: Removed from Home.
+    hidden: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,8 +137,9 @@ def _parse(raw: object) -> list[RecentEntry]:
         if path is None or path in seen:
             continue
         seen.add(path)
-        entries.append(RecentEntry(path, opened_at if isinstance(opened_at, str) else ""))
-    return entries[:RECENT_LIMIT]
+        opened_at = opened_at if isinstance(opened_at, str) else ""
+        entries.append(RecentEntry(path, opened_at, item.get("hidden") is True))
+    return entries[:KNOWN_LIMIT]
 
 
 def _adopted(entries: list[RecentEntry]) -> list[RecentEntry]:
@@ -146,7 +155,7 @@ def _adopted(entries: list[RecentEntry]) -> list[RecentEntry]:
         if path.name == RETIRED_PROJECT_FILENAME:
             adopted = path.with_name(EPISODE_PROJECT_FILENAME)
             if adopted.is_file():
-                entry = RecentEntry(str(adopted), entry.opened_at)
+                entry = replace(entry, path=str(adopted))
         kept = merged.get(entry.path)
         if kept is None or entry.opened_at > kept.opened_at:
             merged[entry.path] = entry
@@ -166,12 +175,17 @@ def _read_for_write() -> list[RecentEntry]:
     return _adopted(_parse(raw))
 
 
-def read_recent() -> list[RecentEntry]:
-    """The saved list for showing it: empty as well while the file refuses to open."""
+def known_projects() -> list[RecentEntry]:
+    """Every episode in the saved list, newest first: empty as well while it refuses to open."""
     try:
         return _read_for_write()
     except OSError:
         return []
+
+
+def read_recent() -> list[RecentEntry]:
+    """The part of the saved list that Home shows."""
+    return [entry for entry in known_projects()[:RECENT_LIMIT] if not entry.hidden]
 
 
 def _write(entries: list[RecentEntry]) -> None:
@@ -179,7 +193,9 @@ def _write(entries: list[RecentEntry]) -> None:
         {
             "version": 1,
             "projects": [
-                {"path": host_platform.to_stored(e.path), "opened_at": e.opened_at} for e in entries
+                {"path": host_platform.to_stored(e.path), "opened_at": e.opened_at}
+                | ({"hidden": True} if e.hidden else {})
+                for e in entries
             ],
         },
         indent=2,
@@ -197,21 +213,32 @@ def record_recent(project_path: Path | str, *, now: datetime | None = None) -> N
         retired = str(Path(resolved).with_name(RETIRED_PROJECT_FILENAME))
         with _LOCK:
             kept = [e for e in _read_for_write() if e.path not in (resolved, retired)]
-            _write([RecentEntry(resolved, stamp), *kept][:RECENT_LIMIT])
+            _write([RecentEntry(resolved, stamp), *kept][:KNOWN_LIMIT])
     except (OSError, ValueError) as exc:
         log.warning("Cannot save the recent projects list at %s: %s", recent_projects_path(), exc)
 
 
 def forget_recent(project_path: Path | str) -> bool:
-    """Drop one entry (Find replaced it, or the person removed it). True when it was listed."""
+    """Drop one entry, such as of an episode that was moved. True when it was listed."""
+    return _change_entry(project_path, lambda _entry: None)
+
+
+def hide_recent(project_path: Path | str) -> bool:
+    """Take one entry off Home (Find replaced it, or the person removed it). True when it was there."""
+    return _change_entry(project_path, lambda entry: replace(entry, hidden=True))
+
+
+def _change_entry(
+    project_path: Path | str, change: Callable[[RecentEntry], RecentEntry | None]
+) -> bool:
     try:
         resolved = str(Path(project_path).expanduser().resolve())
         with _LOCK:
             entries = _read_for_write()
-            kept = [e for e in entries if e.path != resolved]
-            if len(kept) == len(entries):
+            changed = [change(e) if e.path == resolved else e for e in entries]
+            if changed == entries:
                 return False
-            _write(kept)
+            _write([e for e in changed if e is not None])
             return True
     except (OSError, ValueError) as exc:
         log.warning("Cannot save the recent projects list at %s: %s", recent_projects_path(), exc)

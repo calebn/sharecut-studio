@@ -656,11 +656,15 @@ export {
 export type {
   EvictVideoStorageOptions,
   VideoCacheEvictionResponse,
+  VideoOtherPreviewsClearResponse,
+  VideoOtherPreviewsResponse,
   VideoProxyStorageResponse,
 } from "./api/videoStorage";
 export {
+  clearOtherPreviews,
   evictVideoStorage,
   fetchActiveVideoQuickFps,
+  fetchOtherPreviews,
   fetchVideoStorage,
 } from "./api/videoStorage";
 export type { WaveformSnapPayload } from "./api/waveform";

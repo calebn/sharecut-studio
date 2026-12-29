@@ -70,6 +70,8 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 |---|---|---|---|
 | `GET` | `/api/video/storage` | `host_gate` | Inspect derived video cache budget, volume space, and per-tier byte usage; without cameras, `visible` only while there is something that can be cleared. A project in a synced folder also counts what its own `artifacts/video` still has |
 | `POST` | `/api/video/storage/evict` | `host_gate` | Evict reclaimable derived assets while pinning `active_quick_fps`, and what a project in a synced folder still has in its own `artifacts/video` |
+| `GET` | `/api/video/storage/others` | `host_gate` | What the previews of all other episodes take, by a count of the last minutes or, with `again=true`, a new one |
+| `POST` | `/api/video/storage/others/clear` | `host_gate` | Clear the previews of all other episodes that nothing needs |
 | `GET` | `/api/video/timeline` | `host_gate` | Map show time to camera file time, after cuts and camera sync, and name the cameras on screen |
 | `GET` | `/api/video/frame` | `media_host_gate` | Small JPEG of what the edited show has on screen at `at_sec` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | Read proxy/sprite manifest for a camera media fingerprint |

@@ -82,6 +82,7 @@ if TYPE_CHECKING:
         session_meta,
         session_server_seq_at,
         sync_db_path,
+        sync_db_path_for_workspace,
         wire_session_event,
     )
     from podcast_mcp.services.session_sync.snapshot import wire_full_snapshot, wire_snapshot
@@ -187,6 +188,7 @@ __all__ = [
     "strip_link_roles",
     "submit_client_command",
     "sync_db_path",
+    "sync_db_path_for_workspace",
     "wait_store_operations_idle",
     "wire_full_snapshot",
     "wire_session_event",
@@ -272,6 +274,7 @@ _MODULE_BY_NAME = {
     "session_meta": "service",
     "session_server_seq_at": "service",
     "sync_db_path": "service",
+    "sync_db_path_for_workspace": "service",
     "wire_snapshot": "snapshot",
     "wire_full_snapshot": "snapshot",
     "wire_session_event": "service",

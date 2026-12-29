@@ -137,6 +137,8 @@ def build_gui_server(
     log_redaction.install()
     collect_garbage_less_often()
     server = uvicorn.Server(config)
+    if state is not None:  # for a request that waits for a slow drive
+        state.is_closing = lambda: server.should_exit
     _stop_background_work_on_exit(server, app)
     return server
 

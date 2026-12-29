@@ -46,7 +46,10 @@ import { minimalProject } from "../test/fixtures";
 import { openH264Status } from "../test/openh264Fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { getByTip } from "../test/tipQueries";
-import { videoStorageStatus } from "../test/videoStorageFixtures";
+import {
+  otherPreviews,
+  videoStorageStatus,
+} from "../test/videoStorageFixtures";
 import { ApiError } from "../utils/apiError";
 import {
   readDeliverOutput,
@@ -74,6 +77,7 @@ vi.mock("../api", async (importOriginal) => ({
   setJoinFadeLimitCommand: vi.fn(async () => ({})),
   fetchOpenH264Status: vi.fn(),
   fetchVideoStorage: vi.fn(async () => ({ visible: false })),
+  fetchOtherPreviews: vi.fn(async () => otherPreviews()),
   fetchActiveVideoQuickFps: vi.fn(async () => []),
   evictVideoStorage: vi.fn(),
   listRecentProjects: vi.fn(async () => []),

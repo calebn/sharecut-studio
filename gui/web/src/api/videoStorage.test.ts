@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  otherPreviews,
   videoEvictionResult,
   videoStorageStatus,
 } from "../test/videoStorageFixtures";
 import {
+  clearOtherPreviews,
   evictVideoStorage,
   fetchActiveVideoQuickFps,
+  fetchOtherPreviews,
   fetchVideoStorage,
 } from "./videoStorage";
 
@@ -195,4 +198,38 @@ describe("videoStorage API adapter", () => {
       evictVideoStorage({ projectPath: PROJECT_PATH }),
     ).rejects.toThrow(/unreadable/);
   });
+
+  it("reads and clears the previews of other episodes for the open one", async () => {
+    const others = otherPreviews({ episodes: 2, bytes: 10 });
+    const read = reply(others);
+    await expect(fetchOtherPreviews(PROJECT_PATH)).resolves.toEqual(others);
+    expect(read.mock.calls[0]![0]).toBe(
+      `/api/video/storage/others?${PATH_QUERY}`,
+    );
+    const again = reply(others);
+    await fetchOtherPreviews(PROJECT_PATH, undefined, true);
+    expect(again.mock.lastCall![0]).toBe(
+      `/api/video/storage/others?${PATH_QUERY}&again=true`,
+    );
+    const done = { bytes_freed: 7, episodes_not_reached: 1 };
+    const cleared = reply(done);
+    await expect(clearOtherPreviews(PROJECT_PATH)).resolves.toEqual(done);
+    const [url, init] = cleared.mock.lastCall!;
+    expect(url).toBe(`/api/video/storage/others/clear?${PATH_QUERY}`);
+    expect(init?.method).toBe("POST");
+  });
+
+  it.each([null, { visible: false }, { episodes: 1, bytes: "2" }])(
+    "rejects unreadable answers about other episodes: %j",
+    async (payload) => {
+      reply(payload);
+      await expect(fetchOtherPreviews(PROJECT_PATH)).rejects.toThrow(
+        /unreadable/,
+      );
+      reply(payload);
+      await expect(clearOtherPreviews(PROJECT_PATH)).rejects.toThrow(
+        /unreadable/,
+      );
+    },
+  );
 });

@@ -63,6 +63,15 @@ def project_clip_quick_fps(project: EpisodeProject, workspace: Path) -> tuple[st
     return tuple(clip.quick_fp for _ref, clip, _overlays in _clips(project, workspace))
 
 
+def clip_files_here(
+    project: EpisodeProject, workspace: Path
+) -> tuple[frozenset[str], frozenset[str]]:
+    """The files that b-roll shows and that are here, and the ids of the sources that aren't."""
+    here = {ref: clip.quick_fp for ref, clip, _overlays in _clips(project, workspace)}
+    used = {ref for ref in _uses(project) if (source := project.source_by_id(ref)) and source.video}
+    return frozenset(here.values()), frozenset(used - here.keys())
+
+
 def broll_watch_paths(project: EpisodeProject, workspace: Path) -> tuple[Path, ...]:
     """Contained b-roll media file paths referenced by *project* for stat invalidation."""
     paths: list[Path] = []

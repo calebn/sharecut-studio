@@ -48,6 +48,7 @@ def _leaves(command: Any, path: tuple[str, ...] = ()) -> dict[str, Any]:
 
 LEAVES = _leaves(typer.main.get_command(app))
 APPLY = (
+    "storage.clear-other-previews",
     "storage.collect",
     "storage.release-local",
     "storage.set-mode",
@@ -388,6 +389,7 @@ def test_an_agent_shares_and_opens_a_room(project: Path) -> None:
     [
         "speaker attribute --project {p}",
         "speaker gate-track --project {p}",
+        "storage clear-other-previews {p}",
         "storage collect {p}",
         "storage release-local {p}",
         "storage set-mode {p} local",

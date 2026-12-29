@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_collect import collect_media
 from podcast_mcp.services.media.storage_modes import (
     check_profile,
@@ -22,6 +23,9 @@ from podcast_mcp.services.media.storage_restore import restore_local
 from podcast_mcp.services.media.storage_summary import StorageFiles, read_status
 from podcast_mcp.services.media.storage_sync import sync_project
 from podcast_mcp.services.media.storage_tool_ops import run_storage_set_mode
+from podcast_mcp.services.media.video_other_episodes import clear_other_previews, other_previews
+from podcast_mcp.services.media.video_proxies import VideoProxyService
+from podcast_mcp.util.text import count_noun
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,55 @@ def storage_status_cli_view(project: str) -> StorageCliView:
         *((f"Warning: {warning}", False) for warning in status.warnings),
     ]
     return StorageCliView(lines=tuple(lines), json_payload=status.wire())
+
+
+def _silent_lines(verb: str, episodes: int) -> tuple[tuple[str, bool], ...]:
+    if not episodes:
+        return ()
+    line = (
+        f"Couldn't {verb} {count_noun(episodes, 'episode')}. "
+        "Check that the drive is connected, then run this again."
+    )
+    return ((line, False),)
+
+
+def storage_previews_cli_view(project: str) -> StorageCliView:
+    """Say what the camera previews of this episode and of all other episodes take."""
+    workspace = ProjectWorkspace.open(project, adopt=False).path.parent
+    own = VideoProxyService(workspace).inspect_video_cache_storage().total_used_bytes
+    others = other_previews(workspace)
+    return StorageCliView(
+        lines=(
+            (f"Previews of this episode: {own} bytes.", False),
+            (
+                f"Previews of other episodes: {others.bytes} bytes in "
+                f"{count_noun(others.episodes, 'episode')}, "
+                f"{others.freeable_bytes} can be cleared.",
+                False,
+            ),
+            *_silent_lines("count", others.episodes_not_counted),
+        ),
+        json_payload={"bytes": own, "other_episodes": asdict(others)},
+    )
+
+
+def storage_clear_other_previews_cli_view(project: str, *, apply: bool = False) -> StorageCliView:
+    """Clear the camera previews of all other episodes, or say what that would free."""
+    workspace = ProjectWorkspace.open(project, adopt=False).path.parent
+    if apply:
+        done = clear_other_previews(workspace)
+        freed, silent = done.bytes_freed, done.episodes_not_reached
+        lines = [(f"Cleared {freed} bytes of previews of other episodes.", False)]
+    else:
+        others = other_previews(workspace)
+        freed, silent = others.freeable_bytes, others.episodes_not_counted
+        lines = [(f"Would clear {freed} bytes of previews of other episodes.", False)]
+        if freed:
+            lines.append(("Run again with --apply to clear them.", False))
+    return StorageCliView(
+        lines=(*lines, *_silent_lines("reach" if apply else "count", silent)),
+        json_payload={"applied": apply, "bytes": freed, "episodes_not_reached": silent},
+    )
 
 
 def storage_set_mode_cli_view(
@@ -308,6 +361,8 @@ class StorageCliService:
     forgotten_message = staticmethod(forgotten_missing_project_message)
     originals_line = staticmethod(format_storage_originals_line)
     status = staticmethod(storage_status_cli_view)
+    previews = staticmethod(storage_previews_cli_view)
+    clear_other_previews = staticmethod(storage_clear_other_previews_cli_view)
     set_mode = staticmethod(storage_set_mode_cli_view)
     sync = staticmethod(storage_sync_cli_view)
     restore = staticmethod(storage_restore_cli_view)

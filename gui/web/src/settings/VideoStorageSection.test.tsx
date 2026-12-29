@@ -1,10 +1,19 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelVideoPrepare,
+  clearOtherPreviews,
   evictVideoStorage,
   fetchActiveVideoQuickFps,
+  fetchOtherPreviews,
   fetchVideoStorage,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -15,6 +24,7 @@ import { expectTip } from "../test/expectTip";
 import { minimalProject } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
+  otherPreviews,
   videoEvictionResult,
   videoStorageStatus,
 } from "../test/videoStorageFixtures";
@@ -26,6 +36,8 @@ vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoStorage: vi.fn(),
   fetchActiveVideoQuickFps: vi.fn(),
+  fetchOtherPreviews: vi.fn(),
+  clearOtherPreviews: vi.fn(),
   evictVideoStorage: vi.fn(),
   cancelVideoPrepare: vi.fn(),
 }));
@@ -56,6 +68,7 @@ function renderSection(video = true) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(fetchOtherPreviews).mockResolvedValue(otherPreviews());
   localStorage.clear();
   useDawStore.setState({ project: null, projectPath: "", guestMode: null });
 });
@@ -97,12 +110,16 @@ describe("VideoStorageSection", () => {
     expect(fetchVideoStorage).not.toHaveBeenCalled();
   });
 
-  it("renders nothing when the host reports visible=false (audio-only episode)", async () => {
+  it("renders nothing in an audio-only episode while no other one has previews to clear", async () => {
     setHostProject();
     vi.mocked(fetchVideoStorage).mockResolvedValue({ visible: false });
+    const counting = deferred<ReturnType<typeof otherPreviews>>();
+    vi.mocked(fetchOtherPreviews).mockReturnValue(counting.promise);
     const { container } = renderSection(true);
-    await waitFor(() => expect(fetchVideoStorage).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
+    await waitFor(() => expect(fetchOtherPreviews).toHaveBeenCalledTimes(1));
+    expect(container).toBeEmptyDOMElement();
+    counting.resolve(otherPreviews({ episodes: 2, bytes: 3 * MB }));
+    await act(() => counting.promise);
     expect(container).toBeEmptyDOMElement();
     expect(fetchActiveVideoQuickFps).not.toHaveBeenCalled();
   });
@@ -555,5 +572,248 @@ describe("VideoStorageSection", () => {
     expect(clearBtn).toBeEnabled();
     expect(refreshBtn).toHaveFocus();
     await expectNoA11yViolations(section);
+  });
+});
+
+describe("Previews of other episodes", () => {
+  const sizeOf = (section: HTMLElement) =>
+    within(section).getByText("Previews of other episodes").nextSibling;
+  const others = otherPreviews({
+    episodes: 6,
+    bytes: 14.2 * GB,
+    freeable_bytes: 12 * GB,
+    counted_bytes: 14.2 * GB,
+  });
+
+  async function open(
+    status: ReturnType<typeof videoStorageStatus> = videoStorageStatus({
+      total_used_bytes: 4 * GB,
+    }),
+  ) {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(status);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+    renderSection(true);
+    return screen.findByRole("region", { name: "Video cache" });
+  }
+
+  it("shows the rest while it counts, then their size against the one limit", async () => {
+    const counting = deferred<typeof others>();
+    vi.mocked(fetchOtherPreviews).mockReturnValue(counting.promise);
+    const section = await open();
+    expect(
+      within(section).getByText("This episode").nextSibling,
+    ).toHaveTextContent("4.0 GB");
+    expect(section).toHaveTextContent("4.0 GB of 20.0 GB");
+    expect(sizeOf(section)).toHaveTextContent("Counting…");
+    expect(
+      within(section).getByRole("button", { name: "Clear unused cache" }),
+    ).toBeEnabled();
+
+    counting.resolve(others);
+    await waitFor(() =>
+      expect(sizeOf(section)).toHaveTextContent("14.2 GB in 6 episodes"),
+    );
+    expect(section).toHaveTextContent("18.2 GB of 20.0 GB");
+    expect(section).toHaveTextContent("Near budget");
+    expect(
+      within(section).getByRole("button", {
+        name: "Clear previews of other episodes",
+      }),
+    ).toHaveAccessibleDescription(
+      /^Frees 12\.0 GB\. Previews are made again when you open their episode\./,
+    );
+    await expectNoA11yViolations(section);
+  });
+
+  it("offers nothing to clear when there are none, and counts again on Refresh", async () => {
+    const section = await open();
+    await waitFor(() => expect(sizeOf(section)).toHaveTextContent("None"));
+    expect(
+      within(section).queryByRole("button", { name: /other episodes/ }),
+    ).not.toBeInTheDocument();
+    vi.mocked(fetchOtherPreviews).mockResolvedValue(
+      otherPreviews({ episodes: 1, bytes: 3 * MB, counted_bytes: 3 * MB }),
+    );
+    await userEvent
+      .setup()
+      .click(within(section).getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(sizeOf(section)).toHaveTextContent("3.0 MB in 1 episode"),
+    );
+    expect(
+      vi.mocked(fetchOtherPreviews).mock.calls.map(([, , again]) => again),
+    ).toEqual([false, true]);
+    const clear = within(section).getByRole("button", {
+      name: "Clear previews of other episodes",
+    });
+    expect(clear).toBeGated();
+    expectTip(
+      clear,
+      "Review links or open episodes use these previews, or their camera files are missing.",
+    );
+  });
+
+  it("says in the row that they couldn't be counted, and keeps the rest", async () => {
+    vi.mocked(fetchOtherPreviews).mockRejectedValue(new Error("offline"));
+    const section = await open();
+    await waitFor(() =>
+      expect(sizeOf(section)).toHaveTextContent("Couldn't count them"),
+    );
+    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    expect(section).toHaveTextContent("4.0 GB of 20.0 GB");
+  });
+
+  it.each([
+    {
+      episodes: 6,
+      silent: 2,
+      size: "14.2 GB in 6 episodes",
+      said: "2 episodes",
+    },
+    { episodes: 0, silent: 1, size: "Couldn't count them", said: "1 episode" },
+  ])(
+    "says how many it couldn't count: $silent",
+    async ({ episodes, silent, size, said }) => {
+      vi.mocked(fetchOtherPreviews).mockResolvedValue(
+        otherPreviews({
+          ...(episodes > 0 ? others : {}),
+          episodes_not_counted: silent,
+        }),
+      );
+      const section = await open();
+      expect(
+        await within(section).findByText(
+          `Couldn't count ${said}. Check that the drive is connected, then open Settings again.`,
+        ),
+      ).toBeInTheDocument();
+      expect(sizeOf(section)).toHaveTextContent(size);
+    },
+  );
+
+  it("says how many episodes a clearing didn't reach, once", async () => {
+    vi.mocked(fetchOtherPreviews).mockResolvedValue({
+      ...others,
+      episodes_not_counted: 2,
+    });
+    vi.mocked(clearOtherPreviews).mockResolvedValue({
+      bytes_freed: 12 * GB,
+      episodes_not_reached: 2,
+    });
+    const section = await open();
+    await userEvent.setup().click(
+      await within(section).findByRole("button", {
+        name: "Clear previews of other episodes",
+      }),
+    );
+    expect(await within(section).findByRole("status")).toHaveTextContent(
+      "Cleared 12.0 GB of previews of other episodes. Couldn't reach 2 episodes. Check that the drive is connected, then open Settings again.",
+    );
+    expect(section).not.toHaveTextContent("Couldn't count");
+  });
+
+  it("clears them from an audio-only episode, which has no cache of its own", async () => {
+    vi.mocked(fetchOtherPreviews)
+      .mockResolvedValueOnce(others)
+      .mockResolvedValue(otherPreviews());
+    vi.mocked(clearOtherPreviews).mockResolvedValue({
+      bytes_freed: 12 * GB,
+      episodes_not_reached: 0,
+    });
+    const section = await open({ visible: false });
+    expect(sizeOf(section)).toHaveTextContent("14.2 GB in 6 episodes");
+    expect(section).not.toHaveTextContent("This episode");
+    expect(within(section).queryByRole("switch")).not.toBeInTheDocument();
+    await expectNoA11yViolations(section);
+    const [clear, ...more] = within(section).getAllByRole("button");
+    expect(more).toEqual([]);
+    expect(clear).toHaveAccessibleName("Clear previews of other episodes");
+    await userEvent.setup().click(clear!);
+    expect(await within(section).findByRole("status")).toHaveTextContent(
+      "Cleared 12.0 GB of previews of other episodes.",
+    );
+    await waitFor(() => expect(sizeOf(section)).toHaveTextContent("None"));
+    expect(section).toBeInTheDocument();
+  });
+
+  it("clears them, says what it freed, and moves the focus there when the button goes", async () => {
+    vi.mocked(fetchOtherPreviews)
+      .mockResolvedValueOnce(others)
+      .mockResolvedValue(otherPreviews());
+    const clearing = deferred<Awaited<ReturnType<typeof clearOtherPreviews>>>();
+    vi.mocked(clearOtherPreviews).mockReturnValue(clearing.promise);
+    const section = await open();
+    const clear = await within(section).findByRole("button", {
+      name: "Clear previews of other episodes",
+    });
+    await userEvent.setup().click(clear);
+    expect(clearOtherPreviews).toHaveBeenCalledExactlyOnceWith(PROJECT_PATH);
+    expect(
+      within(section).getByRole("button", {
+        name: "Clearing previews of other episodes…",
+      }),
+    ).toBeGated();
+    clearing.resolve({ bytes_freed: 12 * GB, episodes_not_reached: 0 });
+    expect(await within(section).findByRole("status")).toHaveTextContent(
+      "Cleared 12.0 GB of previews of other episodes.",
+    );
+    await waitFor(() => expect(sizeOf(section)).toHaveTextContent("None"));
+    expect(within(section).getByRole("status")).toHaveFocus();
+    expect(evictVideoStorage).not.toHaveBeenCalled();
+  });
+
+  it("reads the whole section again after clearing, so the disk is no longer low", async () => {
+    vi.mocked(fetchOtherPreviews)
+      .mockResolvedValueOnce(others)
+      .mockResolvedValue(otherPreviews());
+    vi.mocked(clearOtherPreviews).mockResolvedValue({
+      bytes_freed: 12 * GB,
+      episodes_not_reached: 0,
+    });
+    const section = await open(
+      videoStorageStatus({ volume_free_bytes: 1 * GB }),
+    );
+    expect(section).toHaveTextContent("Low disk space");
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    await userEvent.setup().click(
+      await within(section).findByRole("button", {
+        name: "Clear previews of other episodes",
+      }),
+    );
+    await waitFor(() => expect(section).toHaveTextContent("Within budget"));
+    expect(section).not.toHaveTextContent("Low disk space");
+  });
+
+  it("tells the host to stop counting when Settings closes", async () => {
+    vi.mocked(fetchOtherPreviews).mockReturnValue(
+      deferred<typeof others>().promise,
+    );
+    await open();
+    await waitFor(() => expect(fetchOtherPreviews).toHaveBeenCalled());
+    const signal = vi.mocked(fetchOtherPreviews).mock.lastCall![1]!;
+    expect(signal.aborted).toBe(false);
+    cleanup();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("says so when nothing could go, and shows an error in words", async () => {
+    vi.mocked(fetchOtherPreviews).mockResolvedValue(others);
+    vi.mocked(clearOtherPreviews)
+      .mockResolvedValueOnce({ bytes_freed: 0, episodes_not_reached: 0 })
+      .mockRejectedValueOnce(
+        new ApiError("Video editing is disabled", "video_disabled", 403),
+      );
+    const section = await open();
+    const user = userEvent.setup();
+    const name = "Clear previews of other episodes";
+    await user.click(await within(section).findByRole("button", { name }));
+    expect(await within(section).findByRole("status")).toHaveTextContent(
+      "No previews of other episodes were cleared.",
+    );
+    await user.click(within(section).getByRole("button", { name }));
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "Video editing is disabled",
+    );
+    expect(within(section).queryByRole("status")).not.toBeInTheDocument();
   });
 });

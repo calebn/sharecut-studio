@@ -325,6 +325,12 @@ if TYPE_CHECKING:
         check_camera_import,
         import_video_camera,
     )
+    from podcast_mcp.services.media.video_other_episodes import (
+        ClearedPreviews,
+        OtherPreviews,
+        clear_other_previews,
+        other_previews,
+    )
     from podcast_mcp.services.media.video_overlay_files import (
         OverlayMediaKind,
         keep_overlay_file,
@@ -445,6 +451,7 @@ __all__ = [
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
+    "ClearedPreviews",
     "CorsStatus",
     "DownloadBusy",
     "DownloadCancelled",
@@ -473,6 +480,7 @@ __all__ = [
     "OpenH264Service",
     "OpenH264ServiceMutation",
     "OpenH264ServiceStatus",
+    "OtherPreviews",
     "OverlayEditOutcome",
     "OverlayMediaKind",
     "PictureOver",
@@ -580,6 +588,7 @@ __all__ = [
     "check_video_export",
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
+    "clear_other_previews",
     "clear_pieces",
     "cloud_only_paths",
     "coerce_enrollment",
@@ -649,6 +658,7 @@ __all__ = [
     "original_proxy_chunk_path",
     "original_proxy_manifest",
     "originals_to_copy",
+    "other_previews",
     "overlay_file_types",
     "overlay_label",
     "parse_mode",

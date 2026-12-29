@@ -54,7 +54,7 @@ from podcast_mcp.services.app import (
     default_workspace_reservation,
     duplicate_episode_project,
     fetch_track_topology,
-    forget_recent,
+    hide_recent,
     load_history_diff,
     load_history_preview,
     load_project_archive_bundle,
@@ -290,11 +290,11 @@ def list_recent_projects(
 )
 def forget_recent_project(
     request: Request,
-    path: str = Query(..., description="Path of the entry to drop from the list"),
+    path: str = Query(..., description="Path of the entry to take off the list"),
 ) -> dict[str, bool]:
     """Remove one entry from the recent list; the project itself is never touched."""
     _require_recent_access(request)
-    return {"removed": forget_recent(path)}
+    return {"removed": hide_recent(path)}
 
 
 @router.post(

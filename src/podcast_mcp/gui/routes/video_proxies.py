@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from starlette.concurrency import run_in_threadpool
 
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.deps import (
@@ -22,11 +25,14 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService
 from podcast_mcp.services.media import (
     CameraVideoSource,
+    OtherPreviews,
     PrepareState,
     VideoProxyService,
     camera_timelines,
+    clear_other_previews,
     clear_pieces,
     draw_shown_frame,
+    other_previews,
     picture_rows,
     piece_storage,
     project_clip_quick_fps,
@@ -43,6 +49,9 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, projec
 router = APIRouter()
 media_router = APIRouter()
 _T = TypeVar("_T")
+
+#: How often a long count looks whether the browser still waits for it.
+_GONE_CHECK_SEC = 0.5
 
 _NOT_FOUND_CODES = frozenset({"camera_media_missing", "not_found"})
 _CONFLICT_CODES = frozenset(
@@ -143,6 +152,23 @@ class VideoCacheEvictionResponse(_FromAttr):
     export_pieces_bytes_freed: int = 0
 
 
+class VideoOtherPreviewsResponse(_FromAttr):
+    """The previews of the other episodes. ``counted_bytes`` of them count against the
+    ``budget_bytes`` of ``/api/video/storage``. The drives of ``episodes_not_counted`` more
+    didn't answer."""
+
+    episodes: int
+    bytes: int
+    freeable_bytes: int
+    counted_bytes: int
+    episodes_not_counted: int
+
+
+class VideoOtherPreviewsClearResponse(_FromAttr):
+    bytes_freed: int
+    episodes_not_reached: int
+
+
 class VideoManifestSegmentResponse(_FromAttr):
     index: int
     start_sec: float
@@ -221,11 +247,16 @@ def _active_project_path(request: Request, path: str | None) -> Path | None:
     return resolve_project(str(served), request) if served is not None else None
 
 
-def _load_active_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
-    """The open project and its file."""
+def _require_project_path(request: Request, path: str | None) -> Path:
     project_path = _active_project_path(request, path)
     if project_path is None:
         raise coded_http_error(400, "No active project is open.", code="no_active_project")
+    return project_path
+
+
+def _load_active_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
+    """The open project and its file."""
+    project_path = _require_project_path(request, path)
     return load_project(project_path), project_path
 
 
@@ -316,6 +347,51 @@ def video_storage_evict(
             "export_pieces_bytes_freed": clear_pieces(workspace),
         }
     )
+
+
+def _open_workspace(request: Request, path: str | None) -> Path:
+    _require_video_enabled()
+    return _require_project_path(request, path).parent
+
+
+def _studio_closes(request: Request) -> Callable[[], bool]:
+    """Tells whether the server was asked to quit, which waits for every open request."""
+    closes: Callable[[], bool] | None = getattr(request.app.state, "is_closing", None)
+    return closes or (lambda: False)
+
+
+@router.get("/api/video/storage/others", response_model=VideoOtherPreviewsResponse)
+async def video_other_previews(
+    request: Request, path: str | None = Query(None), again: bool = Query(False)
+) -> VideoOtherPreviewsResponse:
+    """What the previews of all other episodes take, by a count of the last minutes or *again*.
+
+    It reads their folders, so it can be slow. It stops when the browser no longer waits for it.
+    """
+    gone = threading.Event()
+    closes = _studio_closes(request)
+
+    def count() -> OtherPreviews:
+        workspace = _open_workspace(request, path)
+        return other_previews(workspace, again=again, should_stop=lambda: gone.is_set() or closes())
+
+    counting = asyncio.ensure_future(run_in_threadpool(count))
+    try:
+        while not (await asyncio.wait({counting}, timeout=_GONE_CHECK_SEC))[0]:
+            if await request.is_disconnected():
+                gone.set()
+        return VideoOtherPreviewsResponse.model_validate(counting.result())
+    finally:
+        gone.set()
+
+
+@router.post("/api/video/storage/others/clear", response_model=VideoOtherPreviewsClearResponse)
+def video_other_previews_clear(
+    request: Request, path: str | None = Query(None)
+) -> VideoOtherPreviewsClearResponse:
+    """Clear the previews of all other episodes, but for what links or open episodes need."""
+    done = clear_other_previews(_open_workspace(request, path), should_stop=_studio_closes(request))
+    return VideoOtherPreviewsClearResponse.model_validate(done)
 
 
 @router.get("/api/video/manifest/{quick_fp}", response_model=VideoManifestResponse)

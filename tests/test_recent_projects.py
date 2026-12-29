@@ -72,6 +72,17 @@ def test_record_caps_the_list_at_twenty(tmp_path):
     assert len(entries) == recent.RECENT_LIMIT
     assert entries[0].path.endswith("p22/episode.sharecut")
     assert not any(e.path.endswith("p0/episode.sharecut") for e in entries)
+    # Home shows the last twenty; what older ones left on the disk can still be found.
+    known = recent.known_projects()
+    assert len(known) == recent.RECENT_LIMIT + 3
+    assert known[: recent.RECENT_LIMIT] == entries
+
+
+def test_the_file_itself_has_a_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(recent, "KNOWN_LIMIT", 4)
+    for i in range(6):
+        recent.record_recent(tmp_path / f"p{i}" / "episode.sharecut")
+    assert len(json.loads(recent.recent_projects_path().read_text())["projects"]) == 4
 
 
 @pytest.mark.parametrize(
@@ -131,6 +142,35 @@ def test_forget_removes_only_the_named_entry(tmp_path):
     assert recent.forget_recent(a) is True
     assert recent.forget_recent(a) is False
     assert [e.path for e in recent.read_recent()] == [str(b.resolve())]
+
+
+def test_what_was_removed_from_home_stays_known_and_nothing_older_comes_up(tmp_path):
+    projects = [_make(tmp_path, f"p{i}") for i in range(recent.RECENT_LIMIT + 2)]
+    for project in projects:
+        recent.record_recent(project)
+    shown = recent.read_recent()
+    assert recent.hide_recent(projects[-1]) is True
+    assert recent.hide_recent(projects[-1]) is False
+    assert recent.read_recent() == shown[1:]
+    assert len(recent.known_projects()) == len(projects)
+
+    rows = json.loads(recent.recent_projects_path().read_text(encoding="utf-8"))["projects"]
+    assert [row.keys() - {"path", "opened_at"} for row in rows[:2]] == [{"hidden"}, set()], (
+        "a version that doesn't know the key reads the rest"
+    )
+    recent.record_recent(projects[-1])
+    assert recent.read_recent()[0].path == str(projects[-1].resolve())
+
+
+def test_a_removed_entry_stays_removed_under_its_new_file_name(tmp_path):
+    project = _make(tmp_path, "old")
+    retired = project.with_name(recent.RETIRED_PROJECT_FILENAME)
+    project.rename(retired)
+    recent.record_recent(retired)
+    recent.hide_recent(retired)
+    retired.rename(project)
+    assert recent.read_recent() == []
+    assert [entry.path for entry in recent.known_projects()] == [str(project.resolve())]
 
 
 def _stored_paths() -> list[str]:

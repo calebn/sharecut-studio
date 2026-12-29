@@ -19,7 +19,9 @@ from podcast_mcp.engines.video_cache import (
     cache_in_project,
     drop_entry,
     evict_lru,
+    is_entry,
     missing_free_bytes,
+    read_entry_timestamps,
     resolve_video_cache_location,
     scan_cache_entries,
     validate_cache_root,
@@ -28,6 +30,16 @@ from podcast_mcp.engines.video_cache import (
 #: What a review link plays. The stills beside it only stand in for a pause.
 _LINK_BUCKETS: tuple[CacheBucket, ...] = ("proxies_540p", "proxies_360p")
 _PART = ".previews-"
+
+
+def last_used_ms(cache_root: Path, *, workspace_root: Path) -> int:
+    """When any previews in *cache_root* were last used, without measuring them; 0 for none."""
+    if not cache_root.exists():
+        return 0
+    root = validate_cache_root(cache_root, workspace_root)
+    return max(
+        (read_entry_timestamps(entry)[0] for entry in root.iterdir() if is_entry(entry)), default=0
+    )
 
 
 def move_previews(
