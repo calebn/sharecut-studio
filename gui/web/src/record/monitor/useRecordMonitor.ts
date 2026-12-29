@@ -152,7 +152,8 @@ type MonitorObservation =
   | { kind: "stale-links"; ids: readonly string[] }
   | { kind: "cant-hear"; marks: CantHearMarks }
   | { kind: "refused"; refused: boolean }
-  | { kind: "failure"; message: string | null };
+  | { kind: "failure"; message: string }
+  | { kind: "recovered"; message: string };
 
 class MonitorResources {
   private inputs: MonitorInputs;
@@ -420,8 +421,10 @@ class MonitorResources {
           message: errorMessage(err, "signal failed"),
         });
       },
-      onRecovered: () => {
-        if (!cancelled) this.observe({ kind: "failure", message: null });
+      onRecovered: (err) => {
+        if (cancelled) return;
+        const message = errorMessage(err, "signal failed");
+        this.observe({ kind: "recovered", message });
       },
       onLinkKeys: (id, ok) => {
         if (!cancelled) this.markLinkKeys(id, ok);
@@ -693,6 +696,10 @@ export function useRecordMonitor({
               break;
             case "failure":
               setError(event.message);
+              break;
+            case "recovered":
+              // Only the media's own error: a key error since then stays up.
+              setError((shown) => (shown === event.message ? null : shown));
               break;
           }
         },
