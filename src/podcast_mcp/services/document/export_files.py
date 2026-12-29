@@ -16,7 +16,7 @@ from typing import IO, Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
-from podcast_mcp.export.chapters import render_chapters_json
+from podcast_mcp.export.chapters import chapters_in_show, render_chapters_json
 from podcast_mcp.export.clip_audio import ClipAudio
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.held_audio import recorded_plays
@@ -514,7 +514,8 @@ class ExportFilesService:
             if transcript_files
             else {}
         )
-        chapters_text = render_chapters_json(project.chapters) if project.chapters else None
+        chapters = chapters_in_show(project)
+        chapters_text = render_chapters_json(chapters) if chapters else None
         feed_current: bool | None = None
         record: dict[str, Any] | None = None
         record_read = False

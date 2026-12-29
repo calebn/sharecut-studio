@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
 from podcast_mcp.feed import extras
-from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS
+from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS, late_chapters
 from podcast_mcp.feed.field_resolvers import (
     BOOL_ADAPTER,
     CHOOSE_ART,
@@ -442,7 +442,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         tags=(Tag("podcast:chapters"),),
         derive=derive_chapters,
         section="chapters",
-        checks=CHAPTER_CHECKS,
+        checks=(*CHAPTER_CHECKS, late_chapters),
     ),
     FieldSpec(
         key="item.transcript",

@@ -17,7 +17,7 @@ from podcast_mcp.export.audio import (
     render_audio_formats,
     resolve_export_formats,
 )
-from podcast_mcp.export.chapters import render_chapters_json
+from podcast_mcp.export.chapters import chapters_in_show, render_chapters_json
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import (
@@ -113,10 +113,11 @@ def episode_destinations(
     stem = project.export_dir() / sanitize_export_stem(project.name)
     extensions = [spec.ext for spec in resolve_episode_audio_plan(export_cfg)]
     extensions += _sidecar_formats(project, stem)
-    if project.chapters:
+    chapters = chapters_in_show(project)
+    if chapters:
         extensions.append("chapters.json")
     written = [stem.with_name(f"{stem.name}.{ext}") for ext in dict.fromkeys(extensions)]
-    removed = [] if project.chapters else [stem.with_name(f"{stem.name}.chapters.json")]
+    removed = [] if chapters else [stem.with_name(f"{stem.name}.chapters.json")]
     return written, removed
 
 
@@ -131,8 +132,8 @@ def _sidecar_contents(
         for fmt, content in rendered.items():
             sidecars[stem.with_name(f"{stem.name}.{fmt}")] = content
     chapters_path = stem.with_name(f"{stem.name}.chapters.json")
-    if project.chapters:
-        sidecars[chapters_path] = render_chapters_json(project.chapters)
+    if chapters := chapters_in_show(project):
+        sidecars[chapters_path] = render_chapters_json(chapters)
     return sidecars
 
 

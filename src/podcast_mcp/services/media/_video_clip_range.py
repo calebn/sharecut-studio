@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -22,22 +22,34 @@ def _saved(project: EpisodeProject, clip_id: str) -> SocialClipCandidate | None:
     return next((c for c in project.social_clip_candidates if c.id == clip_id), None)
 
 
+def _heard_at(clip: Clip, at: float) -> float:
+    """How far into its recording a clip is at a time that it plays, its edges included."""
+    if at >= clip.timeline_end - _SAME_SEC:
+        return clip.source_end - (clip.timeline_end - at)
+    source = clip.timeline_to_source(at)
+    return clip.source_start + at - clip.timeline_start if source is None else source
+
+
 def _playing(project: EpisodeProject, start: float, end: float) -> list[_Piece]:
     """What plays between the two: the tracks' recordings and how far into them each is."""
     pieces: list[_Piece] = []
+    before: Clip | None = None
     for clip in sorted(project.clips, key=lambda c: (c.track_id, c.timeline_start)):
         first, last = max(start, clip.timeline_start), min(end, clip.timeline_end)
         if last - first <= _SAME_SEC:
             continue
-        lag = clip.timeline_start - clip.source_start
-        if pieces:
+        heard = _heard_at(clip, first)
+        if pieces and before is not None:
             track_id, source_id, begun, until, late = pieces[-1]
             if (track_id, source_id) == (clip.track_id, clip.source_id) and (
-                abs(until - first) <= _SAME_SEC and abs(late - lag) <= _SAME_SEC
+                abs(until - first) <= _SAME_SEC
+                and abs(_heard_at(before, until) - heard) <= _SAME_SEC
             ):  # split, and nothing taken out
                 pieces[-1] = (track_id, source_id, begun, last, late)
+                before = clip
                 continue
-        pieces.append((clip.track_id, clip.source_id, first, last, lag))
+        pieces.append((clip.track_id, clip.source_id, first, last, first - heard))
+        before = clip
     return pieces
 
 

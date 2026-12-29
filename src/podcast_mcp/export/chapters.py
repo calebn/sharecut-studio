@@ -7,7 +7,8 @@ from typing import NotRequired
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.models import ChapterMarker
+from podcast_mcp.engines.timeline_render import heard_duration_sec
+from podcast_mcp.models import ChapterMarker, EpisodeProject
 
 CHAPTERS_JSON_VERSION = "1.2.0"
 START_TIME_DECIMALS = 3
@@ -24,6 +25,15 @@ class ChaptersDocument(TypedDict):
 
     version: str
     chapters: list[ChapterEntry]
+
+
+_END_SLACK_SEC = 0.01
+
+
+def chapters_in_show(project: EpisodeProject) -> list[ChapterMarker]:
+    """The chapters that something plays after; one at the end or past it is in no export."""
+    ends = heard_duration_sec(project)
+    return [c for c in project.chapters if ends <= 0 or c.time < ends - _END_SLACK_SEC]
 
 
 def _start_time(seconds: float) -> int | float:
