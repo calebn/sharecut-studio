@@ -385,11 +385,84 @@ class NetworkViewerLaunchResponse(BaseModel):
     static_built: bool | None = None
     error: str | None = None
     hint: str | None = None
+    tls: bool | None = None
+    tls_certfile: str | None = None
+    tls_fingerprint_sha256: str | None = None
     status: str | None = None
     proposal_ids: list[str] | None = None
     summary: str | None = None
     message: str | None = None
     duplicate_of: str | None = None
+
+
+class RelayCapacityReportResponse(BaseModel):
+    state: str
+    limit: str | None = None
+    share_count: int | None = None
+    at_capacity: bool
+    public_base_url: str | None = None
+    summary: str
+
+
+class LanLaunchSummaryResponse(BaseModel):
+    ok: bool
+    url: str
+    host: str
+    port: int
+    already_running: bool
+    tls: bool
+    tls_fingerprint_sha256: str | None = None
+    error: str | None = None
+    hint: str | None = None
+
+
+class ShareDeliveryCheckResponse(BaseModel):
+    ok: bool
+    delivery_ready: bool
+    url: str | None = None
+    scheme: str | None = None
+    is_https: bool
+    is_loopback: bool
+    reachable: bool
+    http_status: int | None = None
+    code: str
+    message: str
+    hint: str | None = None
+    relay_capacity: RelayCapacityReportResponse
+    tls_fingerprint_sha256: str | None = None
+
+
+class ShareDeliveryResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/deliver``."""
+
+    ok: bool | None = None
+    delivery_ready: bool | None = None
+    url: str | None = None
+    role: str | None = None
+    code: str | None = None
+    delivery: ShareDeliveryCheckResponse | None = None
+    relay_capacity: RelayCapacityReportResponse | None = None
+    share: HostShareRowResponse | None = None
+    qr_text: str | None = None
+    qr_svg: str | None = None
+    lan_launch: LanLaunchSummaryResponse | None = None
+    error: str | None = None
+    hint: str | None = None
+    status: str | None = None
+    proposal_ids: list[str] | None = None
+    summary: str | None = None
+    message: str | None = None
+    duplicate_of: str | None = None
+
+
+class ShareQrResponse(BaseModel):
+    """Wire payload for ``GET /api/shares/{share_token}/qr``."""
+
+    token: str
+    url: str | None = None
+    role: str | None = None
+    svg: str | None = None
+    delivery: ShareDeliveryCheckResponse
 
 
 class HostListenUpdateResponse(BaseModel):
@@ -643,8 +716,14 @@ __all__ = [
     "KitImportPreviewResponse",
     "KitListRowResponse",
     "KitSummaryRowResponse",
+    "LanLaunchSummaryResponse",
+    "NetworkViewerLaunchResponse",
     "RecordLandResultSummary",
+    "RelayCapacityReportResponse",
     "SegmentAddResultResponse",
+    "ShareDeliveryCheckResponse",
+    "ShareDeliveryResponse",
+    "ShareQrResponse",
     "SpeakerDoctorResponse",
     "SpeakerLaneMuteRegionResponse",
     "SpeakerMoveLaneSpanResponse",

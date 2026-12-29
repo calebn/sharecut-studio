@@ -67,6 +67,7 @@ _ALLOWED_ACTIVITY_DETAIL_KEYS = frozenset(
         "role",
         "session_id",
         "share_id",
+        "tls",
     }
 )
 _VALID_ACTIONS: frozenset[str] = frozenset(
@@ -406,6 +407,21 @@ def require_delegated_sharing_allowed(
     return decision
 
 
+_SUPPRESS_NESTED_ACTIVITY: ContextVar[bool] = ContextVar(
+    "delegated_sharing_suppress_nested_activity", default=False
+)
+
+
+@contextmanager
+def suppress_nested_sharing_activity() -> Iterator[None]:
+    """Suppress redundant inner Activity rows while an outer composite share action logs once."""
+    token = _SUPPRESS_NESTED_ACTIVITY.set(True)
+    try:
+        yield
+    finally:
+        _SUPPRESS_NESTED_ACTIVITY.reset(token)
+
+
 def record_delegated_sharing_activity(
     ws: ProjectWorkspace,
     *,
@@ -418,6 +434,8 @@ def record_delegated_sharing_activity(
     details: Mapping[str, str | int | bool | None] | None = None,
     now: datetime | None = None,
 ) -> DelegatedSharingActivityWire | None:
+    if _SUPPRESS_NESTED_ACTIVITY.get():
+        return None
     resolved_actor = peek_actor() if actor is None else actor
     actor_kind, actor_author = _actor_identity(resolved_actor)
     store = open_delegated_sharing_store(ws.project, create=True)
@@ -587,6 +605,15 @@ def _launch_result_from_payload(payload: Mapping[str, Any]) -> GuiLaunchResult:
         static_built=bool(payload.get("static_built", True)),
         error=None if payload.get("error") is None else str(payload["error"]),
         hint=None if payload.get("hint") is None else str(payload["hint"]),
+        tls=bool(payload.get("tls", False)),
+        tls_certfile=(
+            None if payload.get("tls_certfile") is None else str(payload["tls_certfile"])
+        ),
+        tls_fingerprint_sha256=(
+            None
+            if payload.get("tls_fingerprint_sha256") is None
+            else str(payload["tls_fingerprint_sha256"])
+        ),
     )
 
 
@@ -597,6 +624,7 @@ def launch_viewer_for_sharing(
     port: int = 8765,
     open_browser: bool = True,
     wait_sec: float = 8.0,
+    tls: bool = False,
     surface: DelegatedSharingSurface = "internal",
     now: datetime | None = None,
 ) -> GuiLaunchResult:
@@ -620,7 +648,12 @@ def launch_viewer_for_sharing(
                 outcome="refused",
                 scope_key=decision.scope_key,
                 actor=actor,
-                details={"host": normalize_bind_host(host), "port": port, "code": decision.code},
+                details={
+                    "host": normalize_bind_host(host),
+                    "port": port,
+                    "tls": tls,
+                    "code": decision.code,
+                },
                 now=now,
             )
         raise CodedPermissionError(decision.reason, code=decision.code)
@@ -632,6 +665,7 @@ def launch_viewer_for_sharing(
             port=port,
             open_browser=open_browser,
             wait_sec=wait_sec,
+            tls=tls,
         )
 
     if isinstance(actor, HostAgent):
@@ -641,6 +675,7 @@ def launch_viewer_for_sharing(
             "host": host,
             "port": port,
             "open_browser": open_browser,
+            "tls": tls,
         }
         result_map = submit_host_command_result(
             project_path,
@@ -656,6 +691,7 @@ def launch_viewer_for_sharing(
         port=port,
         open_browser=open_browser,
         wait_sec=wait_sec,
+        tls=tls,
     )
     ws = _open_project_quiet(project_path)
     if ws is not None:
@@ -670,6 +706,7 @@ def launch_viewer_for_sharing(
             details={
                 "host": normalize_bind_host(host),
                 "port": port,
+                "tls": tls,
                 "already_running": result.already_running,
                 "ok": result.ok,
             },

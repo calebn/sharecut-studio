@@ -10,12 +10,16 @@ def open_gui_tool(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    tls: bool = False,
 ) -> str:
     """Start the DAW web viewer (background) and return its URL.
 
     Idempotent: if a healthy viewer is already listening on host:port, reuses it
     and optionally opens the browser to this project. Requires the ``gui`` extra
     (``uv sync --extra gui``) and a built ``gui/web`` dist for the HTML UI.
+
+    Pass ``tls=True`` to serve HTTPS using a local self-signed TLS certificate
+    covering ``host`` (required for iPhone/Safari audio playback on a LAN IP).
 
     Loopback binds run immediately. Non-loopback binds obey the shared
     delegated-sharing authorization policy: they run directly for the host,
@@ -29,6 +33,7 @@ def open_gui_tool(
         host=host,
         port=port,
         open_browser=open_browser,
+        tls=tls,
         surface="mcp",
     ).to_json()
 

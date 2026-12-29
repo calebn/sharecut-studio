@@ -138,6 +138,7 @@ _HOST_REVIEW_TOOLS: frozenset[str] = frozenset(
         # Review shares, versions, live approval, and guest session suggestions
         "accept_session_suggestion_tool",
         "create_review_share_tool",
+        "deliver_review_share_tool",
         "hear_session_suggestion_tool",
         "list_review_versions_tool",
         "list_session_suggestions_tool",

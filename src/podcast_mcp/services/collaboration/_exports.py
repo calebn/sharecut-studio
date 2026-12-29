@@ -249,6 +249,11 @@ _SHARE_EXPORTS = {
         "revoke_share_acl"
     ),
     "share_comments": "share_add_comment share_add_reply share_set_action_done",
+    "share_delivery": (
+        "LanLaunchSummary ProbeFn ProbeOutcome RelayCapacityReport ReviewShareDeliveryRequest "
+        "ShareDeliveryCheck ShareDeliveryResult ShareQrResult assess_share_delivery "
+        "deliver_review_share relay_capacity_report share_qr_for_host"
+    ),
     "share_playback": (
         "resolve_share_audio_redirect share_audio_path share_daw_audio_path "
         "share_daw_waveform_snap share_daw_waveform_status share_daw_waveform_tiles "

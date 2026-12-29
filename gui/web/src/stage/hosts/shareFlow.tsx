@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createHostShare, type HostRevoked } from "../../api";
+import { createHostShare, getHostShareQr, type HostRevoked } from "../../api";
 import { execute } from "../../commands/execute";
 import type { ExecuteResult } from "../../commands/types";
 import { useHasFeature } from "../../extensions/FeaturesContext";
@@ -1098,6 +1098,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       replaceInvite,
       endRoom,
       endRoomAsync,
+      loadQr: (token: string) => getHostShareQr(projectPath, token),
     }),
     [
       rows,
@@ -1130,6 +1131,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       replaceInvite,
       endRoom,
       endRoomAsync,
+      projectPath,
     ],
   );
   return <Flow.Provider value={value}>{children}</Flow.Provider>;

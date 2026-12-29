@@ -15,6 +15,7 @@ from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.delegated_sharing import (
     record_delegated_sharing_activity,
     require_delegated_sharing_allowed,
+    suppress_nested_sharing_activity,
 )
 from podcast_mcp.services.collaboration.review_shares import (
     drop_share,
@@ -133,7 +134,8 @@ class ShareRoomRevocation(ShareRevocation):
             if not token:
                 continue
             try:
-                self.revoke(token)
+                with suppress_nested_sharing_activity():
+                    self.revoke(token)
                 revoked.append(token)
             except KeyError:
                 continue  # ended meanwhile (a sweep or another revoke): nothing left to do

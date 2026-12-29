@@ -301,6 +301,10 @@ class OpenNetworkViewerPayload(BaseModel):
     open_browser: bool = Field(
         default=False, description="Whether to open the local browser after starting."
     )
+    tls: bool = Field(
+        default=False,
+        description="Serve HTTPS using a local self-signed TLS certificate for LAN playback.",
+    )
 
 
 class OpenNetworkViewerCommand(DocumentCommandEnvelope):

@@ -439,9 +439,55 @@ def set_review_share_paused_tool(
     )
 
 
+def deliver_review_share_tool(
+    project_path: str,
+    role: str = "editor",
+    public_base_url: str = "",
+    lan_host: str = "",
+    lan_port: int = 8765,
+    tls: bool = True,
+    with_mcp: bool = False,
+    version_id: str = "",
+    pin: bool = False,
+    existing_token: str = "",
+) -> str:
+    """Deliver a verified role-scoped HTTPS review/editor link and QR code.
+
+    Checks live reachability and reports relay capacity truthfully. Plain HTTP
+    LAN links and links returning HTTP 503 never report ``ok=True``. Pass
+    ``lan_host`` (with ``tls=True``) to launch an explicit host-authorized HTTPS
+    LAN listener via the shared delegated-sharing policy (which honors active
+    scoped host approvals or waits in Studio's Review Queue without rerunning).
+    """
+    from podcast_mcp.services.collaboration import (
+        ReviewShareDeliveryRequest,
+        deliver_review_share,
+    )
+
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        deliver_review_share(
+            ws,
+            ReviewShareDeliveryRequest(
+                role=role,
+                public_base_url=public_base_url or None,
+                lan_host=lan_host or None,
+                lan_port=lan_port,
+                tls=tls,
+                with_mcp=with_mcp,
+                review_version_id=version_id or None,
+                pin=pin,
+                existing_token=existing_token or None,
+                surface="mcp",
+            ),
+        )
+    )
+
+
 def register_share(mcp: MCPServer) -> None:
     """Share minting - registered only when the collaboration extension loads."""
     mcp.tool()(create_review_share_tool)
+    mcp.tool()(deliver_review_share_tool)
     mcp.tool()(update_listen_link_tool)
     mcp.tool()(set_review_share_paused_tool)
     mcp.tool()(create_record_room_tool)

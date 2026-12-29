@@ -17,6 +17,13 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Pin served project path (reject other ?path= values)",
     )
+    parser.add_argument(
+        "--tls",
+        action="store_true",
+        help="Serve HTTPS using a local self-signed TLS certificate for this host",
+    )
+    parser.add_argument("--ssl-certfile", type=Path, default=None)
+    parser.add_argument("--ssl-keyfile", type=Path, default=None)
     args = parser.parse_args(argv)
 
     from podcast_mcp.gui.bind import gui_server_deps_available, run_gui_server
@@ -26,9 +33,16 @@ def main(argv: list[str] | None = None) -> None:
 
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
+    from podcast_mcp.services.app import ensure_local_tls_cert
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
     ensure_non_loopback_session_auth(args.host)
+    certfile: Path | None = args.ssl_certfile
+    keyfile: Path | None = args.ssl_keyfile
+    if args.tls and (certfile is None or keyfile is None):
+        tls_cert = ensure_local_tls_cert(args.host)
+        certfile = tls_cert.certfile
+        keyfile = tls_cert.keyfile
     served = args.project.resolve() if args.project is not None else None
     if served is not None:
         try:
@@ -41,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
         host=args.host,
         port=args.port,
         log_level=args.log_level,
+        ssl_certfile=certfile,
+        ssl_keyfile=keyfile,
     )
 
 

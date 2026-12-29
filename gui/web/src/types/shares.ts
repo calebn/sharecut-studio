@@ -66,6 +66,39 @@ export type HostSharesResponse = {
   public_origin: string;
 };
 
+export type ShareRelayCapacity = {
+  state: string;
+  limit?: string | null;
+  share_count?: number | null;
+  at_capacity: boolean;
+  public_base_url?: string | null;
+  summary: string;
+};
+
+export type ShareDeliveryCheck = {
+  ok: boolean;
+  delivery_ready: boolean;
+  url?: string | null;
+  scheme?: string | null;
+  is_https: boolean;
+  is_loopback: boolean;
+  reachable: boolean;
+  http_status?: number | null;
+  code: string;
+  message: string;
+  hint?: string | null;
+  relay_capacity: ShareRelayCapacity;
+  tls_fingerprint_sha256?: string | null;
+};
+
+export type HostShareQrResponse = {
+  token: string;
+  url?: string | null;
+  role?: string | null;
+  svg?: string | null;
+  delivery: ShareDeliveryCheck;
+};
+
 export type HostRecordRoom = {
   session_id: string;
   guest: HostShareRow;

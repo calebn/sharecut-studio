@@ -440,4 +440,5 @@ def describe_open_network_viewer(payload: Mapping[str, Any]) -> Summary:
     raw_host = str(payload.get("host") or "").strip()
     label = "all interfaces" if _is_unspecified_bind(raw_host) else raw_host
     port = int(payload.get("port", 8765))
-    return Summary(_clip(f"Open Studio on {label}:{port}"), None, ())
+    suffix = " over HTTPS" if payload.get("tls") else ""
+    return Summary(_clip(f"Open Studio on {label}:{port}{suffix}"), None, ())

@@ -87,7 +87,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | `times_head_id` (string \| null) |
-| `OpenNetworkViewer` | `host` (string) | `open_browser` (boolean), `port` (integer) |
+| `OpenNetworkViewer` | `host` (string) | `open_browser` (boolean), `port` (integer), `tls` (boolean) |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]), `levels` (object \| null), `times_head_id` (string \| null) |
 | `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null), `times_head_id` (string \| null), `watched` (array[object]) |
 | `PrecorrectTranscript` | — | — |

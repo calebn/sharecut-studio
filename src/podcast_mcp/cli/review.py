@@ -616,6 +616,86 @@ def review_backup_registry_cmd(
     typer.echo(json.dumps({"source": str(src), "backup": str(out)}, indent=2))
 
 
+def review_deliver_cmd(
+    project: Path = typer.Option(..., "--project"),
+    role: str = typer.Option(
+        "editor",
+        "--role",
+        help="Review link role: viewer, commenter, or editor (default: editor)",
+    ),
+    base_url: str | None = typer.Option(
+        None,
+        "--base-url",
+        help="Explicit HTTPS public origin (defaults to configured relay origin)",
+    ),
+    lan_host: str | None = typer.Option(
+        None,
+        "--lan-host",
+        help="Explicit LAN IP/host to launch Studio on for direct HTTPS delivery",
+    ),
+    lan_port: int = typer.Option(8765, "--lan-port", help="Port for explicit HTTPS LAN launch"),
+    tls: bool = typer.Option(
+        True,
+        "--tls/--no-tls",
+        help="Use local HTTPS certificate for --lan-host (required for iPhone Safari playback)",
+    ),
+    with_mcp: bool = typer.Option(
+        False,
+        "--with-mcp/--no-with-mcp",
+        help="Also mint an MCP URL with this link's permissions",
+    ),
+    version: str | None = typer.Option(
+        None,
+        "--version",
+        help="Review mix version id to freeze the link on",
+    ),
+    pin: bool = typer.Option(False, "--pin", help="Freeze the link on the active version"),
+    existing_token: str | None = typer.Option(
+        None,
+        "--existing-token",
+        help="Verify and generate a QR code for an existing review share token",
+    ),
+) -> None:
+    """Deliver a verified role-scoped HTTPS editor link + QR code with truthful reachability."""
+    from podcast_mcp.services.collaboration import (
+        ReviewShareDeliveryRequest,
+        deliver_review_share,
+    )
+
+    try:
+        ws = ProjectWorkspace.open(project)
+        result = deliver_review_share(
+            ws,
+            ReviewShareDeliveryRequest(
+                role=role,
+                public_base_url=base_url,
+                lan_host=lan_host,
+                lan_port=lan_port,
+                tls=tls,
+                with_mcp=with_mcp,
+                review_version_id=version,
+                pin=pin,
+                existing_token=existing_token,
+                surface="cli",
+            ),
+        )
+    except (KeyError, ValueError, CodedError) as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result, indent=2))
+    if result.get("qr_text"):
+        typer.echo(f"\nShare URL ({result['role']}): {result['url']}", err=True)
+        typer.echo(f"\n{result['qr_text']}", err=True)
+    else:
+        typer.echo(
+            f"\nDelivery not ready ({result['code']}): {result.get('error') or ''}", err=True
+        )
+        typer.echo(f"Relay capacity: {result['relay_capacity']['summary']}", err=True)
+        if result.get("hint"):
+            typer.echo(f"Hint: {result['hint']}", err=True)
+    raise typer.Exit(0 if result["ok"] else 1)
+
+
 def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     """Mount share mint/ACL commands (collaboration / ``share.cli`` only)."""
     from podcast_mcp.cli.review_pause import review_pause_share_cmd
@@ -624,6 +704,7 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     existing = {command.name for command in app.registered_commands}
     commands = (
         ("share", review_share_cmd),
+        ("deliver", review_deliver_cmd),
         ("list-shares", review_list_shares_cmd),
         ("update-listen-link", review_update_listen_link_cmd),
         ("pause-share", review_pause_share_cmd),

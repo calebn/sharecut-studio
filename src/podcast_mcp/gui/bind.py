@@ -102,6 +102,8 @@ def build_gui_server(
     log_level: str = "info",
     access_log: bool = True,
     graceful_shutdown_sec: int | None = None,
+    ssl_certfile: str | Path | None = None,
+    ssl_keyfile: str | Path | None = None,
 ) -> Any:
     """The uvicorn server both entries run: the CLI sidecar and a host process that embeds Studio.
 
@@ -117,6 +119,9 @@ def build_gui_server(
     if state is not None:
         state.listen_port = int(sock.getsockname()[1])
         state.listen_host = str(sock.getsockname()[0])
+        has_tls = bool(ssl_certfile and ssl_keyfile)
+        state.listen_tls = has_tls
+        state.listen_tls_certfile = str(ssl_certfile) if has_tls else None
     config = uvicorn.Config(
         app,
         log_level=log_level,
@@ -126,6 +131,8 @@ def build_gui_server(
         ws_ping_interval=20.0,
         ws_ping_timeout=20.0,
         timeout_graceful_shutdown=graceful_shutdown_sec,
+        ssl_certfile=None if ssl_certfile is None else str(ssl_certfile),
+        ssl_keyfile=None if ssl_keyfile is None else str(ssl_keyfile),
     )
     log_redaction.install()
     collect_garbage_less_often()
@@ -140,6 +147,8 @@ def run_gui_server(
     host: str,
     port: int,
     log_level: str = "info",
+    ssl_certfile: str | Path | None = None,
+    ssl_keyfile: str | Path | None = None,
 ) -> None:
     """Bind exclusively, optionally write the listen file, then run uvicorn."""
     sock = exclusive_listen_socket(host, resolved_bind_port(port))
@@ -150,7 +159,13 @@ def run_gui_server(
             dest = Path(listen)
             write_listen_file(dest, port=int(sock.getsockname()[1]), pid=os.getpid())
             listen_written = dest
-        build_gui_server(app, sock, log_level=log_level).run(sockets=[sock])
+        build_gui_server(
+            app,
+            sock,
+            log_level=log_level,
+            ssl_certfile=ssl_certfile,
+            ssl_keyfile=ssl_keyfile,
+        ).run(sockets=[sock])
     finally:
         if listen_written is not None:
             listen_written.unlink(missing_ok=True)

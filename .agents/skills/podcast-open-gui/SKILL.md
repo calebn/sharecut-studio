@@ -43,6 +43,7 @@ podcast gui --project /path/to/episode.sharecut
 ## Rules
 
 - Loopback `open_gui_tool` / `podcast gui` binds run immediately; non-loopback binds obey the shared delegated-sharing policy across GUI, CLI, and MCP (allowed for the host, under an active scoped host approval, or at `agent_review: off`; held as `OpenNetworkViewer` in Studio's Review Queue at `agent_review: required` and resumed automatically on approval without rerunning).
+- Pass `tls=True` (CLI `--tls`) for non-loopback LAN sharing so iPhone Safari gets a secure HTTPS context for AudioWorklet playback, or use `deliver_review_share_tool` / `podcast review deliver` to get a reachability-verified role-scoped HTTPS link + QR code with truthful relay-capacity reporting.
 - Do not block the agent on a foreground `podcast gui` process — use `open_gui_tool` or `--background`.
 - One viewer process can serve a project via `?project=`; on loopback you may omit `--project` for the New/Open home, then navigate into a project.
 - Session sync tools need the viewer (or a prior play/seek) for a useful shared state file.

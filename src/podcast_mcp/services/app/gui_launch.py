@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import http.client
 import json
+import ssl
 import sys
 import time
 import urllib.error
@@ -12,6 +14,7 @@ from typing import Protocol
 
 from podcast_mcp import settings
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
+from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
 
@@ -55,9 +58,16 @@ class GuiLaunchResult:
     static_built: bool = True
     error: str | None = None
     hint: str | None = None
+    tls: bool = False
+    tls_certfile: str | None = None
+    tls_fingerprint_sha256: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
+
+
+def _format_url_host(host: str) -> str:
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
 def viewer_url(
@@ -66,23 +76,68 @@ def viewer_url(
     project_path: Path,
     *,
     session_token: str | None = None,
+    tls: bool = False,
 ) -> str:
     from urllib.parse import urlencode
 
     q = {"project": str(project_path.resolve())}
     if session_token:
         q["session_token"] = session_token
-    return f"http://{host}:{port}/?{urlencode(q)}"
+    scheme = "https" if tls else "http"
+    return f"{scheme}://{_format_url_host(host)}:{port}/?{urlencode(q)}"
 
 
-def is_viewer_up(host: str, port: int, *, timeout_sec: float = 0.4) -> bool:
+def _is_https_viewer_up(
+    host: str,
+    port: int,
+    *,
+    timeout_sec: float,
+    cafile: str | Path | None,
+    boot_token: str | None,
+    boot_header: str,
+) -> bool:
+    context = ssl.create_default_context()
+    if cafile is not None:
+        context.load_verify_locations(cafile=str(cafile))
+    conn = http.client.HTTPSConnection(host, port, timeout=timeout_sec, context=context)
+    try:
+        headers = {boot_header: boot_token} if boot_token else {}
+        conn.request("GET", "/api/health", headers=headers)
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return False
+        body = json.loads(resp.read().decode("utf-8"))
+        return bool(body.get("ok"))
+    except (http.client.HTTPException, TimeoutError, json.JSONDecodeError, OSError):
+        return False
+    finally:
+        conn.close()
+
+
+def is_viewer_up(
+    host: str,
+    port: int,
+    *,
+    timeout_sec: float = 0.4,
+    tls: bool = False,
+    cafile: str | Path | None = None,
+) -> bool:
     try:
         from podcast_mcp.gui.bind import BOOT_TOKEN_ENV, BOOT_TOKEN_HEADER
 
-        # Constructed from host/port only; never file: or attacker-controlled schemes.
-        health_url = f"http://{host}:{port}/api/health"
-        req = urllib.request.Request(health_url, method="GET")
         token = settings.text(BOOT_TOKEN_ENV)
+        if tls:
+            return _is_https_viewer_up(
+                host,
+                port,
+                timeout_sec=timeout_sec,
+                cafile=cafile,
+                boot_token=token,
+                boot_header=BOOT_TOKEN_HEADER,
+            )
+        # Constructed from host/port only; never file: or attacker-controlled schemes.
+        health_url = f"http://{_format_url_host(host)}:{port}/api/health"
+        req = urllib.request.Request(health_url, method="GET")
         if token:
             req.add_header(BOOT_TOKEN_HEADER, token)
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # nosec B310
@@ -111,6 +166,8 @@ class _ViewerLaunchContext:
     open_browser: bool
     static_built: bool
     hint: str | None
+    tls: bool = False
+    tls_cert: LocalTlsCert | None = None
 
 
 def _launch_failure(
@@ -123,6 +180,8 @@ def _launch_failure(
     pid: int | None = None,
     static_built: bool = True,
     hint: str | None = None,
+    tls: bool = False,
+    tls_cert: LocalTlsCert | None = None,
 ) -> GuiLaunchResult:
     return GuiLaunchResult(
         ok=False,
@@ -136,6 +195,9 @@ def _launch_failure(
         static_built=static_built,
         error=error,
         hint=hint,
+        tls=tls,
+        tls_certfile=None if tls_cert is None else str(tls_cert.certfile),
+        tls_fingerprint_sha256=None if tls_cert is None else tls_cert.fingerprint_sha256,
     )
 
 
@@ -167,10 +229,12 @@ def _prepare_launch_context(
     host: str,
     port: int,
     open_browser: bool,
+    tls: bool = False,
 ) -> _ViewerLaunchContext:
     from podcast_mcp.gui.static_assets import missing_bundle_message, static_bundle_ready
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
+    tls_cert = ensure_local_tls_cert(host) if tls else None
     session_token = ensure_non_loopback_session_auth(host)
     if session_token is not None:
         import logging
@@ -181,7 +245,7 @@ def _prepare_launch_context(
             host,
         )
 
-    url = viewer_url(host, port, path, session_token=session_token)
+    url = viewer_url(host, port, path, session_token=session_token, tls=tls)
     dist = resolve_gui_static_root()
     static_built = static_bundle_ready(dist)
     missing_hint = None if static_built else missing_bundle_message(dist)
@@ -193,6 +257,8 @@ def _prepare_launch_context(
         open_browser=open_browser,
         static_built=static_built,
         hint=missing_hint,
+        tls=tls,
+        tls_cert=tls_cert,
     )
 
 
@@ -201,6 +267,13 @@ class _ViewerProcess(Protocol):
     def pid(self) -> int | None: ...
 
     def poll(self) -> int | None: ...
+
+
+def _health_up(ctx: _ViewerLaunchContext) -> bool:
+    if not ctx.tls:
+        return is_viewer_up(ctx.host, ctx.port)
+    cafile = None if ctx.tls_cert is None else ctx.tls_cert.certfile
+    return is_viewer_up(ctx.host, ctx.port, tls=True, cafile=cafile)
 
 
 def _await_viewer_ready(
@@ -220,8 +293,10 @@ def _await_viewer_ready(
                 pid=proc.pid,
                 static_built=ctx.static_built,
                 hint=ctx.hint,
+                tls=ctx.tls,
+                tls_cert=ctx.tls_cert,
             )
-        if is_viewer_up(ctx.host, ctx.port):
+        if _health_up(ctx):
             opened = bool(webbrowser.open(ctx.url)) if ctx.open_browser else False
             return GuiLaunchResult(
                 ok=True,
@@ -234,6 +309,11 @@ def _await_viewer_ready(
                 pid=proc.pid,
                 static_built=ctx.static_built,
                 hint=ctx.hint,
+                tls=ctx.tls,
+                tls_certfile=None if ctx.tls_cert is None else str(ctx.tls_cert.certfile),
+                tls_fingerprint_sha256=(
+                    None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256
+                ),
             )
         time.sleep(0.15)
 
@@ -246,6 +326,8 @@ def _await_viewer_ready(
         pid=proc.pid,
         static_built=ctx.static_built,
         hint="Check that the gui extra is installed and the port is free",
+        tls=ctx.tls,
+        tls_cert=ctx.tls_cert,
     )
 
 
@@ -256,6 +338,7 @@ def ensure_viewer(
     port: int = 8765,
     open_browser: bool = True,
     wait_sec: float = 8.0,
+    tls: bool = False,
 ) -> GuiLaunchResult:
     """Start the read-only DAW viewer in the background if it is not already up."""
     validated = _validate_viewer_project(project_path, host, port)
@@ -267,9 +350,10 @@ def ensure_viewer(
         host=host,
         port=port,
         open_browser=open_browser,
+        tls=tls,
     )
 
-    if is_viewer_up(host, port):
+    if _health_up(ctx):
         opened = bool(webbrowser.open(ctx.url)) if open_browser else False
         return GuiLaunchResult(
             ok=True,
@@ -281,6 +365,11 @@ def ensure_viewer(
             opened_browser=opened,
             static_built=ctx.static_built,
             hint=ctx.hint,
+            tls=ctx.tls,
+            tls_certfile=None if ctx.tls_cert is None else str(ctx.tls_cert.certfile),
+            tls_fingerprint_sha256=(
+                None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256
+            ),
         )
 
     if _port_in_use(host, port):
@@ -292,6 +381,8 @@ def ensure_viewer(
             url=ctx.url,
             static_built=ctx.static_built,
             hint="Pass a different port, or stop the other process",
+            tls=ctx.tls,
+            tls_cert=ctx.tls_cert,
         )
 
     from podcast_mcp.gui.bind import gui_server_deps_available
@@ -305,20 +396,33 @@ def ensure_viewer(
             url=ctx.url,
             static_built=ctx.static_built,
             hint="Install with: uv sync --extra gui",
+            tls=ctx.tls,
+            tls_cert=ctx.tls_cert,
         )
 
+    argv = [
+        sys.executable,
+        "-m",
+        "podcast_mcp.gui.serve",
+        "--host",
+        host,
+        "--port",
+        str(port),
+        "--project",
+        str(validated),
+    ]
+    if ctx.tls and ctx.tls_cert is not None:
+        argv.extend(
+            [
+                "--tls",
+                "--ssl-certfile",
+                str(ctx.tls_cert.certfile),
+                "--ssl-keyfile",
+                str(ctx.tls_cert.keyfile),
+            ]
+        )
     proc = popen(
-        [
-            sys.executable,
-            "-m",
-            "podcast_mcp.gui.serve",
-            "--host",
-            host,
-            "--port",
-            str(port),
-            "--project",
-            str(validated),
-        ],
+        argv,
         stdout=DEVNULL,
         stderr=DEVNULL,
         start_new_session=True,

@@ -1986,6 +1986,18 @@ export interface KitSummaryRowResponse {
   problem?: string | null;
 }
 
+export interface LanLaunchSummaryResponse {
+  ok: boolean;
+  url: string;
+  host: string;
+  port: number;
+  already_running: boolean;
+  tls: boolean;
+  tls_fingerprint_sha256?: string | null;
+  error?: string | null;
+  hint?: string | null;
+}
+
 export interface LandConflictEntry {
   take_index: number;
   participant_id: string;
@@ -2069,6 +2081,9 @@ export interface NetworkViewerLaunchResponse {
   static_built?: boolean | null;
   error?: string | null;
   hint?: string | null;
+  tls?: boolean | null;
+  tls_certfile?: string | null;
+  tls_fingerprint_sha256?: string | null;
   status?: string | null;
   proposal_ids?: Array<string> | null;
   summary?: string | null;
@@ -3346,6 +3361,15 @@ export interface RefusedVideo {
   may_arrive: boolean;
 }
 
+export interface RelayCapacityReportResponse {
+  state: string;
+  limit?: string | null;
+  share_count?: number | null;
+  at_capacity: boolean;
+  public_base_url?: string | null;
+  summary: string;
+}
+
 /** A removed person's row as the route answers it. */
 export interface RemovedPerson {
   participant_id: string;
@@ -3804,6 +3828,53 @@ export interface SetEdit {
   key: string;
   value: string | number | boolean | Array<string>;
   link?: boolean;
+}
+
+export interface ShareDeliveryCheckResponse {
+  ok: boolean;
+  delivery_ready: boolean;
+  url?: string | null;
+  scheme?: string | null;
+  is_https: boolean;
+  is_loopback: boolean;
+  reachable: boolean;
+  http_status?: number | null;
+  code: string;
+  message: string;
+  hint?: string | null;
+  relay_capacity: RelayCapacityReportResponse;
+  tls_fingerprint_sha256?: string | null;
+}
+
+/** Wire payload for ``POST /api/shares/deliver``. */
+export interface ShareDeliveryResponse {
+  ok?: boolean | null;
+  delivery_ready?: boolean | null;
+  url?: string | null;
+  role?: string | null;
+  code?: string | null;
+  delivery?: ShareDeliveryCheckResponse | null;
+  relay_capacity?: RelayCapacityReportResponse | null;
+  share?: HostShareRowResponse | null;
+  qr_text?: string | null;
+  qr_svg?: string | null;
+  lan_launch?: LanLaunchSummaryResponse | null;
+  error?: string | null;
+  hint?: string | null;
+  status?: string | null;
+  proposal_ids?: Array<string> | null;
+  summary?: string | null;
+  message?: string | null;
+  duplicate_of?: string | null;
+}
+
+/** Wire payload for ``GET /api/shares/{share_token}/qr``. */
+export interface ShareQrResponse {
+  token: string;
+  url?: string | null;
+  role?: string | null;
+  svg?: string | null;
+  delivery: ShareDeliveryCheckResponse;
 }
 
 export interface ShareRestoreResponse {
@@ -4906,6 +4977,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/shares": HostSharesListResponse;
   readonly "GET /api/shares/activity": DelegatedSharingActivityResponse;
   readonly "GET /api/shares/approvals": DelegatedSharingApprovalsResponse;
+  readonly "GET /api/shares/{share_token}/qr": ShareQrResponse;
   readonly "GET /api/speaker/doctor": SpeakerDoctorResponse;
   readonly "GET /api/transcript/glossary": GlossaryListResponse;
   readonly "GET /api/transcript/language-status": TranscriptLanguageStatusResponse;
@@ -5051,6 +5123,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares": HostShareResponse;
   readonly "POST /api/shares/approvals": DelegatedSharingApprovalResponse;
   readonly "POST /api/shares/approvals/{grant_id}/revoke": DelegatedSharingApprovalResponse;
+  readonly "POST /api/shares/deliver": ShareDeliveryResponse;
   readonly "POST /api/shares/network-viewer": NetworkViewerLaunchResponse;
   readonly "POST /api/shares/record": HostRecordRoomResponse;
   readonly "POST /api/shares/record/{source_token}/replace": HostShareResponse;

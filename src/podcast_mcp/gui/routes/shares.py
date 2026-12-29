@@ -19,6 +19,8 @@ from podcast_mcp.gui.response_schemas import (
     HostShareResponse,
     HostSharesListResponse,
     NetworkViewerLaunchResponse,
+    ShareDeliveryResponse,
+    ShareQrResponse,
 )
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
@@ -38,6 +40,7 @@ from podcast_mcp.gui.schemas import (
     RoomRestoreResponse,
     RoomRevokeResponse,
     ShareCreateRequest,
+    ShareDeliverRequest,
     SharePauseRequest,
     ShareRestoreRequest,
     ShareRestoreResponse,
@@ -53,15 +56,18 @@ from podcast_mcp.services.collaboration import (
     RecordRoomConflictError,
     RecordStaleLinksError,
     RestoreWindowClosedError,
+    ReviewShareDeliveryRequest,
     ShareExpiredError,
     SharePauseNotLiveError,
     ShareService,
+    deliver_review_share,
     grant_delegated_sharing_approval,
     launch_viewer_for_sharing,
     list_delegated_sharing_activity,
     list_delegated_sharing_approvals,
     revoke_delegated_sharing_approval,
     share_public_origin,
+    share_qr_for_host,
     validate_listen_create_options,
 )
 from podcast_mcp.services.document_sync import HeldForHost
@@ -544,6 +550,7 @@ def launch_host_network_viewer(
             host=body.host,
             port=body.port,
             open_browser=body.open_browser,
+            tls=body.tls,
             surface="gui",
         )
     except HeldForHost as held:
@@ -553,3 +560,83 @@ def launch_host_network_viewer(
     except CodedValueError as exc:
         raise coded_exception_error(400, exc, code=exc.code) from exc
     return asdict(result)
+
+
+def _local_tls_cafile(request: Request) -> str | None:
+    state = getattr(request.app, "state", None)
+    if not getattr(state, "listen_tls", False):
+        return None
+    certfile = getattr(state, "listen_tls_certfile", None)
+    return str(certfile) if certfile else None
+
+
+@router.post(
+    "/api/shares/deliver",
+    response_model=ShareDeliveryResponse,
+    response_model_exclude_none=True,
+)
+def deliver_host_share(
+    body: ShareDeliverRequest,
+    request: Request,
+) -> dict[str, Any] | JSONResponse:
+    project_path = resolve_project(body.path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = body.public_base_url or _origin(request)
+    try:
+        out = deliver_review_share(
+            ws,
+            ReviewShareDeliveryRequest(
+                role=body.role.value,
+                public_base_url=None if body.lan_host else origin,
+                lan_host=body.lan_host,
+                lan_port=body.lan_port,
+                tls=body.tls,
+                with_mcp=body.with_mcp,
+                mcp_profile=body.mcp_profile,
+                review_version_id=body.review_version_id,
+                pin=body.pin,
+                existing_token=body.existing_token,
+                surface="gui",
+                verify_cafile=None if body.lan_host else _local_tls_cafile(request),
+            ),
+        )
+    except HeldForHost as held:
+        return JSONResponse(status_code=202, content=held.envelope)
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedKeyError as exc:
+        raise coded_exception_error(404, exc, code=exc.code or "share_not_found") from exc
+    except MixUnavailableError as exc:
+        raise coded_http_error(409, str(exc), code=exc.code) from exc
+    except (CodedValueError, CodedError) as exc:
+        raise _listen_error(exc) from exc
+    return dict(out)
+
+
+@router.get(
+    "/api/shares/{share_token}/qr",
+    response_model=ShareQrResponse,
+    response_model_exclude_none=True,
+)
+def get_host_share_qr(
+    share_token: str,
+    path: str,
+    request: Request,
+    probe: bool = True,
+) -> dict[str, Any]:
+    project_path = resolve_project(path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = _origin(request)
+    try:
+        out = share_qr_for_host(
+            ws,
+            share_token,
+            public_base_url=origin,
+            probe=probe,
+            verify_cafile=_local_tls_cafile(request),
+        )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "actor_not_permitted") from exc
+    except CodedKeyError as exc:
+        raise coded_exception_error(404, exc, code=exc.code or "share_not_found") from exc
+    return dict(out)
