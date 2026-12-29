@@ -47,7 +47,7 @@ def _summaries(tmp_path: Path, audio: dict[str, np.ndarray], runs: int = 1) -> l
 
 def test_a_lane_no_other_mic_hears_is_named_as_not_checked(tmp_path: Path) -> None:
     for summary in _summaries(tmp_path, _session(0.005, 0.23), runs=2):
-        assert "lana: timing not checked, too little sound carried over" in summary
+        assert "lana: timing not checked, no clear reading against the other mics" in summary
         assert "move the clips of one that sounds early or late" in summary
 
 

@@ -312,9 +312,9 @@ def unverified_note(
     notes = []
     if unchecked:
         notes.append(
-            f"{', '.join(unchecked)}: timing not checked, too little sound carried over to or "
-            "from the other mics to measure it (listen where voices answer each other, and move "
-            "the clips of one that sounds early or late)"
+            f"{', '.join(unchecked)}: timing not checked, no clear reading against the other "
+            "mics (listen where voices answer each other, and move the clips of one that sounds "
+            "early or late)"
         )
     if clock and clock.steady:
         off = _off_lanes(project, result, clock, settings)
