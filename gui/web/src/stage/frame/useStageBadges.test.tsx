@@ -130,7 +130,7 @@ describe("the host's video stops while another stage is open", () => {
     act(() =>
       useRecordHostStore
         .getState()
-        .setHostCamera({ on: false, lost: true, faulty: false }),
+        .setHostCamera({ ...NO_HOST_CAMERA, lost: true }),
     );
     expect(result.current.record).toMatchObject({ alert: true });
     expect(said()).toMatch(/^Your video isn't being recorded\./);
@@ -363,7 +363,7 @@ describe("useRecordBadge mic", () => {
     act(() =>
       useRecordHostStore
         .getState()
-        .setHostCamera({ on: true, lost: false, faulty: false }),
+        .setHostCamera({ ...NO_HOST_CAMERA, on: true }),
     );
     expect(away.result.current).toEqual({ kind: "mic", camera: true });
     act(() => useRecordHostStore.getState().setHostCamera(NO_HOST_CAMERA));

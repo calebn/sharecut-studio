@@ -19,7 +19,9 @@ export function useHostVideoAlert(): string | null {
       ? hostVideoAlert({
           declined: !hostRecordsMic(snapshot),
           takeOpen: liveTakeOpen(snapshot.state),
-          stopped: stoppedInTake(hostVideo, snapshot.take_index),
+          stopped:
+            stoppedInTake(hostVideo, snapshot.take_index) ??
+            hostCamera.overloaded,
           faulty: hostCamera.faulty,
         })
       : null,

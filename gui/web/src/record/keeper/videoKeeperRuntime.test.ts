@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { VideoRungId } from "./videoCapabilities";
 import { validateSyncLedger } from "./videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
@@ -233,9 +232,7 @@ describe("segment header", () => {
     await push(150);
     await push(150);
     await push(2);
-    await h.runtime.reportSignals({
-      computePressure: "critical",
-    });
+    await h.runtime.lowerTo("720p30", "busy");
     await push(2);
     await h.runtime.stop();
 
@@ -374,10 +371,8 @@ describe("K3 lifecycle", () => {
     const h = createHarness({ probe: K3_PROBE, rungInput: RUNG_1080 });
     await h.runtime.start();
     await pushMany(h, 1);
-    const status = await h.runtime.reportSignals({
-      computePressure: "critical",
-    });
-    expect(status).toMatchObject({
+    await h.runtime.lowerTo("720p30", "busy");
+    expect(h.runtime.status()).toMatchObject({
       rung: "720p30",
       reducedRecoveryBadge: true,
     });
@@ -645,96 +640,108 @@ describe("segment rotation and pressure ladder", () => {
     await h.push({ durationSec: 1 });
     expect(h.runtime.status().pendingBytes).toBe(100);
 
-    const first = await h.runtime.reportSignals({
-      computePressure: "critical",
+    expect(h.runtime.nextRung(null)).toBe("1080p60");
+    await h.runtime.lowerTo("1080p60", "busy");
+    const first = h.runtime.status();
+    expect(first).toMatchObject({
+      rung: "1080p60",
+      load: { rung: "1080p60", reason: "busy" },
+      durableLenBytes: 0,
     });
-    expect(first.rung).toBe("1080p60");
     expect(h.sealed[0]).toMatchObject({
       rung: "4k30",
       rotationReason: "rung_change",
       durableLenBytes: 100,
     });
-    expect(first.durableLenBytes).toBe(0);
 
     await h.push();
-    const second = await h.runtime.reportSignals({
-      computePressure: "critical",
-    });
-    expect(second.rung).toBe("1080p30");
+    await h.runtime.lowerTo("1080p30", "busy");
+    expect(h.runtime.status().rung).toBe("1080p30");
     expect(h.sealed[1]).toMatchObject({ rung: "1080p60" });
     expect(h.fake.state.opens.map(([, codec]) => codec)).toEqual([
       "avc1.640033",
       "avc1.64002a",
       "avc1.640028",
     ]);
-
-    const calm = await h.runtime.reportSignals({
-      computePressure: "nominal",
-      encodeQueueDepth: 0,
-      droppedFrameRatio: 0,
-      batteryLevel: 1,
-      batteryCharging: true,
-    });
-    expect(calm.rung).toBe("1080p30");
-    expect(h.sealed).toHaveLength(2);
-    expect(first.notices.some((n) => n.code === "rung_step_down")).toBe(true);
   });
 
-  const stepDownTo = async (h: Harness, rung: VideoRungId) => {
-    while (h.runtime.status().rung !== rung) {
-      await h.runtime.reportSignals({ computePressure: "critical" });
-    }
-    return h.runtime.status();
-  };
+  it("goes on in the open file when nothing is in it yet", async () => {
+    const opened: OpenedSegment[] = [];
+    const h = createHarness({
+      probe: K3_PROBE,
+      rungInput: RUNG_1080,
+      overrides: { rotateSec: 2, onSegmentOpened: (s) => opened.push(s) },
+    });
+    await h.runtime.start();
+    await h.push();
+    await h.runtime.lowerTo("720p30", "busy");
+    await h.push();
+    expect(h.fake.state.opens.map(([index]) => index)).toEqual([0, 1, 2]);
+    expect(h.sealed.map((s) => [s.segmentIndex, s.rung])).toEqual([
+      [0, "1080p30"],
+      [1, "720p30"],
+    ]);
+    expect(opened.map((s) => [s.segmentIndex, s.rung])).toEqual([
+      [0, "1080p30"],
+      [1, "1080p30"],
+      [1, "720p30"],
+      [2, "720p30"],
+    ]);
+  });
 
-  it("stops video below the lowest rung while audio keeps running", async () => {
+  it("starts where the take's video had already gone down to", async () => {
+    const load = { rung: "360p30", reason: "battery" } as const;
+    const h = createHarness({
+      probe: K3_PROBE,
+      rungInput: RUNG_1080,
+      overrides: { load },
+    });
+    expect(await h.runtime.start()).toMatchObject({ rung: "360p30", load });
+    expect(h.runtime.nextRung(null)).toBe("audio-only");
+  });
+
+  it("stops video while audio keeps running", async () => {
     const h = createHarness();
     await h.runtime.start();
     await h.push();
-    await h.runtime.reportSignals({
-      computePressure: "critical",
-    });
-    await h.push();
-
-    const stopped = await stepDownTo(h, "audio-only");
-    expect(stopped).toMatchObject({
+    await h.runtime.stopVideo("battery");
+    expect(h.runtime.status()).toMatchObject({
       rung: "audio-only",
+      load: { rung: "audio-only", reason: "battery" },
       videoStopped: true,
       phase: "recording",
     });
-    expect(stopped.notices.at(-1)?.code).toBe("video_stopped");
-    expect(stopped.notices.at(-1)?.message).toBe(
-      "Stopped video to keep your audio recording steady under heavy device load.",
-    );
-    expect(h.sealed.map((s) => s.rotationReason)).toEqual([
-      "rung_change",
-      "rung_change",
-    ]);
+    expect(h.sealed.map((s) => s.rotationReason)).toEqual(["stop"]);
 
     const opensBefore = h.fake.state.opens.length;
     await expect(h.push()).resolves.toEqual({ accepted: false });
-    const later = await h.runtime.reportSignals({});
-    expect(later.rung).toBe("audio-only");
+    await h.runtime.lowerTo("360p30", "busy");
+    expect(h.runtime.status().rung).toBe("audio-only");
     expect(h.fake.state.opens).toHaveLength(opensBefore);
 
     await h.runtime.stop();
-    expect(h.sealed).toHaveLength(2);
+    expect(h.sealed).toHaveLength(1);
     expect(h.wake.released).toBe(1);
   });
 
-  it("stops video even when sealing the last segment fails", async () => {
-    const h = createHarness();
-    await h.runtime.start();
-    await stepDownTo(h, "360p30");
-    await h.push();
-    h.digest.mockRejectedValueOnce(new Error("digest failed"));
-    await expect(stepDownTo(h, "audio-only")).rejects.toThrow(NOT_SAVED);
-    expect(h.runtime.status()).toMatchObject({
-      videoStopped: true,
-      rung: "audio-only",
-    });
-    await expect(h.push()).resolves.toEqual({ accepted: false });
-  });
+  it.each([
+    ["stopping", (h: Harness) => h.runtime.stopVideo("busy")],
+    ["a smaller picture", (h: Harness) => h.runtime.lowerTo("720p30", "busy")],
+  ])(
+    "stops video even when the last segment can't be saved: %s",
+    async (_name, step) => {
+      const h = createHarness();
+      await h.runtime.start();
+      await h.push();
+      h.digest.mockRejectedValue(new Error("digest failed"));
+      await expect(step(h)).rejects.toThrow(NOT_SAVED);
+      expect(h.runtime.status()).toMatchObject({
+        videoStopped: true,
+        rung: "audio-only",
+      });
+      await expect(h.push()).resolves.toEqual({ accepted: false });
+    },
+  );
 });
 
 describe("wake lock and storage persist", () => {
@@ -980,34 +987,6 @@ describe("RangeError guards", () => {
     ).rejects.toBeInstanceOf(RangeError);
   });
 
-  it("rejects malformed pressure signals", async () => {
-    const h = createHarness();
-    await h.runtime.start();
-    const bad: unknown[] = [
-      null,
-      "critical",
-      [],
-      { encodeQueueDepth: -1 },
-      { encodeQueueDepth: 1.5 },
-      { droppedFrameRatio: 2 },
-      { droppedFrameRatio: Number.NaN },
-      { batteryLevel: -0.1 },
-      { batteryLevel: 1.1 },
-      { batteryCharging: "yes" },
-      { computePressure: "extreme" },
-      { computePressure: "constructor" },
-      { computePressure: "toString" },
-      { computePressure: "__proto__" },
-      { computePressure: 3 },
-    ];
-    for (const signals of bad) {
-      await expect(
-        h.runtime.reportSignals(signals as never),
-      ).rejects.toBeInstanceOf(RangeError);
-    }
-    expect(h.runtime.status().rung).toBe("4k30");
-  });
-
   it("rejects malformed upload reads", async () => {
     const h = createHarness();
     await h.runtime.start();
@@ -1046,7 +1025,10 @@ describe("RangeError guards", () => {
   it("uses plain errors for calls made in the wrong state and RangeError for a missing journal", async () => {
     const h = createHarness();
     await expect(h.push()).rejects.toThrow("Not recording");
-    await expect(h.runtime.reportSignals({})).rejects.toThrow("Not recording");
+    // A step can come after Stop: there is nothing left to lower then.
+    await h.runtime.lowerTo("720p30", "busy");
+    await h.runtime.stopVideo("busy");
+    expect(h.runtime.status()).toMatchObject({ load: null });
     expect(() => h.runtime.snapshot()).toThrow(RangeError);
   });
 });

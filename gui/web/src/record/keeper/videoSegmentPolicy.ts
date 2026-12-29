@@ -5,15 +5,13 @@
  * Rules:
  * - Closed-GOP fMP4 fragments default to `2 s` (`VIDEO_SEGMENT_FRAGMENT_SEC`).
  * - Rotates cleanly to a new standalone playable segment every `300 s` (5 min),
- *   on any pressure-ladder rung step-down (`requiresNewSegment`), on `pause`, on
- *   `rejoin`, and before exceeding the `4 GiB` per-segment cap.
+ *   when a busy computer lowers the picture, on `pause`, on `rejoin`, and before exceeding the `4 GiB` per-segment cap.
  * - Stops cleanly before exceeding the `2x` projected session quota.
  * - Produces monotonic `segmentIndex` values, `CameraMedia` handoff metadata,
  *   and flush-time crash-recovery boundary markers so interrupted takes never
  *   overwrite or corrupt prior segments.
  */
 
-import type { PressureStepDecision } from "./pressureLadder";
 import {
   VIDEO_CAPTURE_FRAGMENT_SEC,
   VIDEO_CAPTURE_SEGMENT_SEC,
@@ -484,53 +482,6 @@ export function recordVideoFragment(
     accepted: true,
     rejectedReason: null,
     crashMarker: marker,
-  };
-}
-
-export function applyPressureToSegments(
-  state: VideoSegmentPolicyState,
-  decision: PressureStepDecision,
-  atMs: number,
-  codecOverride?: string | null,
-): SegmentPolicyTransition {
-  if (!decision.requiresNewSegment && decision.nextRung === state.currentRung) {
-    return {
-      state,
-      rotated: false,
-      sealedSegment: null,
-      openedSegmentIndex: null,
-      accepted: true,
-      rejectedReason: null,
-      crashMarker: state.lastCrashMarker,
-    };
-  }
-
-  const sealed = sealOpenSegment(state, atMs, "rung_change");
-  const nextCodec = resolveVideoCodecForRung(
-    sealed.state.tier,
-    decision.nextRung,
-    codecOverride,
-  );
-  const nextStopped =
-    decision.nextRung === "audio-only" || nextCodec === null
-      ? "audio_only"
-      : sealed.state.stoppedReason;
-
-  const nextState: VideoSegmentPolicyState = {
-    ...sealed.state,
-    currentRung: decision.nextRung,
-    currentCodec: nextCodec,
-    stoppedReason: nextStopped,
-  };
-
-  return {
-    state: nextState,
-    rotated: sealed.sealedSegment !== null,
-    sealedSegment: sealed.sealedSegment,
-    openedSegmentIndex: null,
-    accepted: true,
-    rejectedReason: null,
-    crashMarker: sealed.crashMarker,
   };
 }
 

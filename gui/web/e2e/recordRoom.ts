@@ -24,7 +24,9 @@ export const E2E_AUDIO_RESERVE_BYTES = 8 * 1024 * 1024;
 /**
  * Opt a page into the in-app E2E hooks. They only activate when the page URL
  * also carries `?e2e=1` (see `src/record/monitor/e2eHook.ts`). The audio's
- * reserve is small there: a test's browser may keep its files in memory.
+ * reserve is small there: a test's browser may keep its files in memory. A test
+ * computer is always busy, so the page can't see that: it would record on with a
+ * smaller picture, in files of its own, whenever the test takes long.
  */
 export async function markSharecutE2e(page: Page): Promise<void> {
   await page.addInitScript((reserveBytes) => {
@@ -32,6 +34,18 @@ export async function markSharecutE2e(page: Page): Promise<void> {
       __SHARECUT_E2E: true,
       __SHARECUT_E2E_AUDIO_RESERVE_BYTES: reserveBytes,
     });
+    Reflect.deleteProperty(window, "PressureObserver");
+    const classes = window as unknown as Record<
+      string,
+      { readonly prototype: object } | undefined
+    >;
+    for (const [name, signal] of [
+      ["MediaStreamTrack", "stats"],
+      ["Navigator", "getBattery"],
+    ] as const) {
+      const { prototype } = classes[name] ?? {};
+      if (prototype) Reflect.deleteProperty(prototype, signal);
+    }
   }, E2E_AUDIO_RESERVE_BYTES);
 }
 

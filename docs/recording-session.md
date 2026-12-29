@@ -657,9 +657,10 @@ peer to peer, with no SFU. The camera never touches the audio path:
   cap included. A camera past the 4-camera cap, without consent or in Audio
   only sends nothing. An engine that refuses the full limits gets the bit rate
   ceiling alone; limits refused before negotiation are applied again once the
-  peer answers. The plan also lowers or stops video under compute pressure or
-  a tight uplink, but the room does not feed it those figures yet: today it
-  plans at nominal pressure with an assumed 2.5 Mbps uplink.
+  peer answers. The plan also lowers or stops video on a busy computer
+  ([below](#a-computer-that-cant-keep-up-6040-6043)) or on
+  a tight uplink, but the room does not feed it the uplink yet: today it
+  plans with an assumed 2.5 Mbps.
 - **An offer with a camera is larger.** Chromium's is about 5,400 characters
   (5,800 with its ICE candidates), against about 1,300 for audio alone. A
   description may be 12 KiB and a `Signal` frame 16 KiB
@@ -833,12 +834,33 @@ When presign answers `mode: "peer"`, the guest's page hands each part to the hos
 - **What people see:** The guest's camera panel has a line for each of the three reasons. The host's Record stage has one line for the video on its way (`directVideo/arrivals.ts`, `stage/hosts/videoArrivalNotes.ts`), which goes 15 s after the last part or as soon as the room hears that nothing of their video is left ([`video_left`](#session-kind-and-urls) is 0 for every take that isn't discarded), and one for each guest whose video broke off and did not come back within 15 s, which goes then too. The **Camera video** line under the room ([Post-session upload recovery](#post-session-upload-recovery)) reads what the server holds, so a segment on this way counts as still to send until it is complete. A part that the guest's page left for audio (`paused`) broke nothing off, however long the audio takes: the line goes after 15 s and nothing takes its place. The amount counts what this page has stored since it was opened; once the take has stopped, what is to go is added from `video_left`, when it is known for everyone in the line. A guest's first arrival in the room and each stop are read aloud once.
 - **End room** (`endRoomVideo.ts`), with a bucket or without: ending the room closes the guests' links, so presign and `complete` answer 404 from then on and no more video can be sent either way (what had arrived whole is still landed). So End room looks at `video_left` once all audio is saved. If a guest who wasn't removed has video left of a take that isn't discarded, their page gets up to 5 s to send the end of it; then End room asks once, about everyone whose video is still left, those who have left the room included. When nothing is left it neither waits nor asks. A guest whose page is older than `VideoReport` isn't asked about.
 
+### A computer that can't keep up (#6040, #6043)
+
+While a camera records, its page watches whether the computer keeps up, and takes load off it before the audio suffers. The audio path is never touched. It is the same for a guest and for the host (`useVideoPressure.ts`), and it runs only while `MediaRecorder` records: never without a camera, between takes or in an audio-only room.
+
+- **What it goes by** (`keeper/pressureFeed.ts`), looked at once a second. Only what a browser tells:
+
+  | Signal | Where | Serious | Critical |
+  | --- | --- | --- | --- |
+  | `PressureObserver`, the processor | Chrome and Edge 125 or later, on a computer | `serious` | `critical` |
+  | `track.stats`, the camera's pictures that were neither delivered nor left out on purpose | Chrome and Edge 120 or later | 8% of a second's | 25% |
+  | `getBattery`, while it doesn't charge | Chrome and Edge | 15% left | 5% left |
+
+  Safari and the app on a Mac or Linux have none of them, so nothing changes there. No browser tells how far behind `MediaRecorder` is.
+- **When.** Serious counts once it has lasted for 15 looks in a row, critical for 6. For the 20 looks after the recorder started, and after each step, nothing counts, critical included: both are heavy, and a step needs time to help. Looks are counted, not time, so a computer that slept was not busy all the while.
+- **What it does,** one step at a time: a smaller live picture (200 kbps, 10 fps), then a smaller recorded one, 720p and then 360p, then no live pictures on this page, sent or shown, and last no recorded video. A size that isn't smaller than what the camera gives is left out, and so is the live picture when nobody else is in the room. A battery that is only low takes the live picture and the recorded one down once each; one that is almost empty goes on to the end.
+- **Back up.** Never within a take, also not after a pause or when the camera is turned off and on (`TakeProgress.load`); only a reload forgets it. The live pictures come back when the take ends, and the next take starts at the full picture.
+- **A step in the recording.** A `MediaRecorder` can't change its size, so the page makes a smaller copy of the camera's track (`keeper/smallerPicture.ts`), starts a second recorder on it and stops the first in the same turn, both with the same [sync sound](#the-sync-sound-in-a-cameras-file-6040). What the first still holds goes into its file, which is closed like after 5 minutes (`rung_change`); the next file starts where the first ended, plus what the second recorder took to its first picture, measured as at the start of a take. A size that the browser can't record is passed over.
+- **What people read.** A guest reads it in the camera panel, the host under their camera, and it is read aloud once: "This device is busy, so your video is now 720p. Your audio isn't affected." When the host's video ends, the Alert slot and the Record tab say so. The host isn't told of a guest's step: the room has no place for the state of a guest's camera.
+
+Not tried yet in a real browser: whether the camera's copy gets smaller without the live picture blinking, what lies between the two files, and how much each step helps.
+
 ### The host's own camera (#6042)
 
 The host's page and its server are on one computer, so the host's camera is written into the project as it is recorded. Nothing of it is kept in the browser: the packaged app has a new origin at every launch, and a page in WebKit before 26 can't write its own storage. It lands as a camera on the host's own track ("Host camera" on the track "Host"), lined up with their sound and cut to by the director like every other.
 
 - **Page.** The keeper is the guest's: `MediaRecorder` MP4 in fragments of 2 s and segments of 5 minutes, at 1080p30. In place of the OPFS writer it has `record/hostVideoWriter.ts`, which sends each fragment as it comes, one request of at most 4 MiB at a time. There is no upload queue, no pacer, no digest and no read back. A server that is away or busy is asked again after 0.5 s, then at longer intervals up to 5 s, and what is recorded meanwhile waits in memory, at most 64 MiB (about 50 s). When that is full, or the server refuses, the video stops with an alert that says why, and the audio and the live picture go on. A pause or the end of the take lets it try again, also when the refusal comes only after that. A segment that the server has closed meanwhile (below) loses only its own end, and the host reads that. What waits in memory outlives the room: the page asks before it closes, and so does the desktop app, until all of it is written, also after Stop and after End room (`useHostCloseGuard.ts`).
-- **Load.** The live picture and the recording are two encoders. The keeper's pressure ladder (encoder, dropped frames, processor, battery) is there, but no page feeds it any signals yet, for a guest or for the host, so nothing lowers the picture by itself.
+- **Load.** The live picture and the recording are two encoders. A computer that can't keep up lowers both by itself, as a guest's does ([below](#a-computer-that-cant-keep-up-6040-6043)). The app on a Mac or Linux tells nothing of its load, so nothing is lowered there.
 - **Routes** (`gui/routes/record_host_video.py`, host gate, `Cache-Control: no-store`; no guest and nothing relayed reaches them), under `/api/record/sessions/{session_id}/host-video`:
   - `POST` opens a segment (`take_index`, `start_session_sec` on the take's clock, `rung_id`) and gives its number. It checks the session, a discarded take, the host's consent at that moment, the room for one more segment of 4 GiB in the 64 GiB a person has in a session, and the disk.
   - `PUT …/{take_index}/{segment_index}?offset=` appends the body and answers the file's `size`. Bytes that are there already may come again. An offset past the end is `video_gap`, whose message tells the size.

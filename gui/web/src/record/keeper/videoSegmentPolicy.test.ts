@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  createPressureLadderState,
-  evaluatePressureStep,
-} from "./pressureLadder";
-import {
-  applyPressureToSegments,
   computeVideoSessionQuotaBytes,
   createVideoSegmentPolicyState,
   pauseVideoSegments,
@@ -80,76 +75,6 @@ describe("videoSegmentPolicy", () => {
     });
     expect(rollover.state.openSegment?.segmentIndex).toBe(1);
     expect(rollover.state.openSegment?.fragmentCount).toBe(1);
-  });
-
-  it("rotates on pressure rung step-down and closes cleanly on audio-only fallback", () => {
-    let ladder = createPressureLadderState("K2", "4k30");
-    let segState = createVideoSegmentPolicyState({
-      cameraId: "cam-guest",
-      takeIndex: 2,
-      tier: "K2",
-      initialRung: ladder.currentRung,
-    });
-
-    segState = recordVideoFragment(segState, {
-      bytes: 9_000_000,
-      isKeyframe: true,
-      atMs: 1_000,
-    }).state;
-
-    // Moderate queue pressure steps 4k30 -> 1080p60 with requiresNewSegment=true.
-    const decision1 = evaluatePressureStep(
-      ladder,
-      { encodeQueueDepth: 8 },
-      10_000,
-    );
-    expect(decision1.requiresNewSegment).toBe(true);
-    ladder = decision1.state;
-
-    const afterStep1 = applyPressureToSegments(segState, decision1, 10_000);
-    expect(afterStep1.rotated).toBe(true);
-    expect(afterStep1.sealedSegment).toMatchObject({
-      segmentIndex: 0,
-      rung: "4k30",
-      codec: "avc1.640033",
-      rotationReason: "rung_change",
-      standalonePlayable: true,
-    });
-    segState = afterStep1.state;
-    expect(segState.currentRung).toBe("1080p60");
-    expect(segState.currentCodec).toBe("avc1.64002a");
-
-    // Write under the new rung -> opens monotonic segmentIndex 1 with new codec.
-    const fragNext = recordVideoFragment(segState, {
-      bytes: 3_750_000,
-      isKeyframe: true,
-      atMs: 12_000,
-    });
-    expect(fragNext.accepted).toBe(true);
-    expect(fragNext.openedSegmentIndex).toBe(1);
-    segState = fragNext.state;
-
-    // Below the lowest rung video stops -> seals segment 1 cleanly.
-    const decisionStop = evaluatePressureStep(
-      { ...ladder, currentRung: "360p30" },
-      { encodeQueueDepth: 20 },
-      14_000,
-    );
-    expect(decisionStop.action).toBe("stop_video");
-    const afterStop = applyPressureToSegments(segState, decisionStop, 14_000);
-    expect(afterStop.rotated).toBe(true);
-    expect(afterStop.sealedSegment?.segmentIndex).toBe(1);
-    expect(afterStop.sealedSegment?.rung).toBe("1080p60");
-    expect(afterStop.state.stoppedReason).toBe("audio_only");
-
-    // Subsequent video fragment is cleanly rejected while audio continues safely.
-    const rejected = recordVideoFragment(afterStop.state, {
-      bytes: 1_000_000,
-      isKeyframe: true,
-      atMs: 16_000,
-    });
-    expect(rejected.accepted).toBe(false);
-    expect(rejected.rejectedReason).toBe("audio_only");
   });
 
   it("rotates cleanly on pause, resume, and rejoin without emitting 0-byte segments", () => {

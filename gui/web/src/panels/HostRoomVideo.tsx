@@ -31,7 +31,7 @@ function CurrentRoomVideo({
   const slot = useRecordHostStore((s) => s.liveVideoSlot);
   const speaking = useRecordHostStore((s) => s.speakingIds);
   const state = useRecordHostStore((s) => s.hostVideo);
-  const { faulty } = useRecordHostStore((s) => s.hostCamera);
+  const { faulty, overloaded } = useRecordHostStore((s) => s.hostCamera);
   const setHostCamera = useRecordHostStore((s) => s.setHostCamera);
   const viewerWidth = roomViewerWidth(useViewportClass(), useLandscape());
   const { writer, adapter, status } = useHostVideoRecording(
@@ -54,7 +54,7 @@ function CurrentRoomVideo({
       videoWriter={writer}
       holdRecording={state.held}
       onCameraChange={setHostCamera}
-      recordingNote={({ cameraOn, preflight }) => (
+      recordingNote={({ cameraOn, preflight, load }) => (
         <HostRecordingNote
           lines={hostVideoLines({
             declined: !hostRecordsMic(snapshot),
@@ -65,9 +65,10 @@ function CurrentRoomVideo({
             preflight,
             saving: state.saving,
             stuck: state.stuck,
-            stopped: stoppedInTake(state, snapshot.take_index),
+            stopped: stoppedInTake(state, snapshot.take_index) ?? overloaded,
             status,
             faulty,
+            load,
           })}
         />
       )}

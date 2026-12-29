@@ -22,7 +22,6 @@ const VIDEO_NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const VIDEO_NO_ROOM =
   "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again.";
-const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type OpenedSegment = {
   readonly segmentIndex: number;
@@ -99,6 +98,8 @@ export type VideoKeeperRuntimeDeps = {
   readonly takeIndex: number;
   readonly initialSegmentIndex?: number;
   readonly initialTotalDurableBytes?: number;
+  /** How far this take's video already went down: it never goes up again in a take. */
+  readonly load?: Ladder.VideoLoad | null;
   readonly rungInput: Omit<Capabilities.InitialRungInput, "capabilities">;
   readonly probeCapabilities: () => Promise<VideoKeeperProbe>;
   readonly nowMs: () => number;
@@ -146,27 +147,6 @@ function checkNumber(
     value <= max &&
     (integer ? Number.isSafeInteger(value) : Number.isFinite(value));
   return ok ? value || 0 : fail(`${label} is out of range`);
-}
-
-function parseSignals(raw: unknown): Ladder.PressureTelemetry {
-  if (!isRecord(raw)) return fail("signals must be an object");
-  const num = (key: string, max: number, int: boolean) =>
-    raw[key] == null ? undefined : checkNumber(raw[key], key, max, int);
-  const level = raw.computePressure ?? null;
-  const charging = raw.batteryCharging ?? null;
-  if (level !== null && !COMPUTE_LEVELS.includes(level as string)) {
-    fail("computePressure is not a known level");
-  }
-  if (charging !== null && typeof charging !== "boolean") {
-    fail("batteryCharging must be boolean");
-  }
-  return {
-    encodeQueueDepth: num("encodeQueueDepth", MAX_INT, true),
-    droppedFrameRatio: num("droppedFrameRatio", 1, false),
-    computePressure: level as Ladder.ComputePressureLevel | null,
-    batteryLevel: num("batteryLevel", 1, false) ?? null,
-    batteryCharging: charging,
-  };
 }
 
 function parseDeps(raw: unknown): VideoKeeperRuntimeDeps {
@@ -217,7 +197,8 @@ class VideoKeeperRuntimeImpl {
   private startDelaySec = 0;
   /** The writer was told where the open segment starts. */
   private announced = false;
-  private ladder: Ladder.PressureLadderState | null = null;
+  private rung: Capabilities.VideoRungId | null = null;
+  private load: Ladder.VideoLoad | null;
   private videoStopped = false;
   /** No video of this take is written from then on. */
   private outOfRoom = false;
@@ -235,6 +216,7 @@ class VideoKeeperRuntimeImpl {
 
   constructor(deps: VideoKeeperRuntimeDeps) {
     this.deps = deps;
+    this.load = deps.load ?? null;
   }
 
   /** Runs async work one step at a time so a flush never races a rotation. */
@@ -266,10 +248,10 @@ class VideoKeeperRuntimeImpl {
     const j = this.journal;
     return {
       phase: this.phase,
+      takeIndex: this.deps.takeIndex,
       tier: this.caps?.tier ?? null,
-      rung: this.videoStopped
-        ? "audio-only"
-        : (this.ladder?.currentRung ?? null),
+      rung: this.videoStopped ? "audio-only" : this.rung,
+      load: this.load,
       reducedRecoveryBadge: this.caps?.badge === "Reduced recovery",
       videoStopped: this.videoStopped,
       segmentIndex: j?.segmentIndex ?? this.deps.initialSegmentIndex ?? 0,
@@ -309,12 +291,13 @@ class VideoKeeperRuntimeImpl {
           : null),
     });
     if (caps.tier === "K1") fail("The browser keeper does not run native K1");
-    const rung = Capabilities.selectInitialVideoRung({
+    const chosen = Capabilities.selectInitialVideoRung({
       ...this.deps.rungInput,
       capabilities: caps,
     }).rung.id;
+    const rung = caps.tier === "K4" ? chosen : (this.load?.rung ?? chosen);
     this.caps = caps;
-    this.ladder = Ladder.createPressureLadderState(caps.tier, rung);
+    this.rung = rung;
     this.phase = "recording";
     if (caps.tier === "K4" || rung === "audio-only") {
       this.videoStopped = true;
@@ -581,36 +564,43 @@ class VideoKeeperRuntimeImpl {
     this.deps.onSegmentSealed?.(sealed);
   }
 
-  reportSignals(signals: Ladder.PressureTelemetry) {
+  /** The next smaller picture for a camera of *cameraLines*; "audio-only" below the smallest. */
+  nextRung(cameraLines: number | null): Capabilities.VideoRungId {
+    const { caps, rung } = this;
+    if (!caps || !rung) return "audio-only";
+    return Ladder.lowerRung(caps.tier, rung, cameraLines);
+  }
+
+  /** Ends the open file, with all that came so far, and goes on in one of *rung*. */
+  lowerTo(rung: Journal.ActiveVideoRungId, reason: Ladder.PressureReason) {
     return this.serial(async () => {
-      const telemetry = parseSignals(signals);
-      const { journal, ladder } = this;
-      if (this.phase !== "recording") throw new Error("Not recording");
-      if (this.videoStopped || !journal || !ladder) return this.status();
-      const step = Ladder.evaluatePressureStep(
-        ladder,
-        telemetry,
-        this.deps.nowMs(),
-      );
-      if (!step.changed) return this.status();
-      const stopVideo = step.nextRung === "audio-only";
-      const nextRung = stopVideo
-        ? journal.rung
-        : (step.nextRung as Journal.ActiveVideoRungId);
-      let sealed = false;
+      if (this.phase !== "recording" || this.videoStopped) return;
       try {
-        await this.seal("rung_change", nextRung, !stopVideo);
-        sealed = true;
-      } finally {
-        // Audio is never put at risk: video stops even when sealing fails.
-        if (stopVideo) this.videoStopped = true;
-        if (stopVideo || sealed) {
-          this.ladder = step.state;
-          const code = stopVideo ? "video_stopped" : "rung_step_down";
-          this.notify(code, step.visibleNotice ?? "Video was lowered.");
+        const { journal } = this;
+        if (journal && journal.durableLenBytes + journal.pendingBytes === 0) {
+          // Nothing is in the open file yet, as right after a change of files.
+          this.journal = Journal.withRung(journal, rung);
+          this.deps.onSegmentOpened?.(this.openedSegment(this.journal));
+        } else {
+          await this.seal("rung_change", rung, true);
         }
+      } catch (error) {
+        this.videoStopped = true;
+        await this.sealLast().catch(noop);
+        throw error;
       }
-      return this.status();
+      this.rung = rung;
+      this.load = { rung, reason };
+    });
+  }
+
+  /** Ends the video of this take, so that the computer has room for the audio. */
+  stopVideo(reason: Ladder.PressureReason) {
+    return this.serial(async () => {
+      if (this.phase !== "recording" || this.videoStopped) return;
+      this.videoStopped = true;
+      this.load = { rung: "audio-only", reason };
+      await this.sealLast();
     });
   }
 

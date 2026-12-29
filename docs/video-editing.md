@@ -49,8 +49,9 @@ decision below:
 - **Rung.** One step of capture quality, a resolution and frame rate such as
   4K30 or 1080p30.
 - **Pressure ladder.** The keeper's rules for stepping down one rung during a
-  take when the encode queue, dropped frames, heat, battery or storage get
-  worse. Video turns off before audio is at risk.
+  take when the processor, lost pictures or the battery get worse
+  ([recording-session.md](recording-session.md#a-computer-that-cant-keep-up-6040-6043)).
+  Video turns off before audio is at risk.
 - **Script cut.** An edit made by cutting words in the Script. It ripples every
   track.
 - **Direct the show card.** A one-time card shown when a second camera appears.
@@ -720,8 +721,8 @@ and export on a phone.
 | Export | Match source: 4K when the dominant camera has 2160 lines or more. A phone renders 4K only when `os_proc_available_memory` reports 1.2 GB or more. Otherwise the host renders it. |
 | Shares and review | Proxies only: 540p, or 360p over a tunnel. Originals leave only through Collect media or a host "Send original" link. |
 
-The probe picks only the first rung. When heat, battery or storage changes
-during a take, the keeper's pressure ladder steps down from there.
+The probe picks only the first rung. When the computer gets too busy or its battery runs
+low during a take, the keeper's pressure ladder steps down from there.
 
 ### HDR cameras
 

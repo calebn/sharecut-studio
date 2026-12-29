@@ -5,7 +5,6 @@ import type {
   LiveVideoTopology,
 } from "./keeper/liveVideoPolicy";
 import type { ComputePressureLevel } from "./keeper/pressureLadder";
-import type { VideoRungId } from "./keeper/videoCapabilities";
 import type { VideoSegmentReclaimInput } from "./keeper/videoReclaim";
 import { participantName } from "./participantName";
 import type { RecordParticipant, RecordSnapshot } from "./types";
@@ -35,7 +34,6 @@ export type MapRoomToLiveVideoInput = {
   readonly audioBitrateBps?: number;
   readonly keeperUploadReserveBps?: number;
   readonly pressureLevel?: ComputePressureLevel;
-  readonly pressureRung?: VideoRungId;
   readonly preflightInput?: GuestVideoPreflightInput | null;
   readonly keeperSegments?: readonly VideoSegmentReclaimInput[];
   readonly audioPriorityOnlyOverride?: boolean;
@@ -247,7 +245,6 @@ export function mapRoomToLiveVideo(
       audioBitrateBps: input.audioBitrateBps,
       keeperUploadReserveBps: input.keeperUploadReserveBps,
       pressureLevel: input.pressureLevel,
-      pressureRung: input.pressureRung,
       preflightInput: null,
       keeperSegments: input.keeperSegments,
       localParticipantId: normalizedLocalId,
@@ -304,7 +301,6 @@ export function mapRoomToLiveVideo(
     receiveOnlyPeers,
     topology: input.liveMedia,
     pressureLevel: input.pressureLevel,
-    pressureRung: input.pressureRung,
     online: input.online ?? true,
     roomWidthPx,
     roomHeightPx,
