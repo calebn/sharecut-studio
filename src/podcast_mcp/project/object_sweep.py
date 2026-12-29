@@ -5,8 +5,8 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
 ``sweep_objects`` runs at the end of ``ProjectStore.commit``, under the commit lock, and:
 
 1. removes snapshot files no history entry names (a tail cut or rollback left them), so the
-   blobs they alone named can be freed;
-2. marks every 64-hex sha256 quoted in the roots: the project file just written, the
+   blobs they alone named can be freed, unless there is a second project file;
+2. marks every 64-hex sha256 quoted in the roots: the project files in the folder, the
    snapshots the history index names (plus any snapshot file it cannot prove orphaned) and
    every ``history/saved`` file. The scan is over the JSON bytes (a compressed snapshot is
    inflated first), so it does not depend on the JSON shape; it also matches media hashes,
@@ -19,8 +19,9 @@ A compressed snapshot must be one whole zlib stream, and a plain one (2.30 and o
 parse as whole JSON. Any root that cannot be read, inflated or parsed aborts the sweep before
 it deletes any blob, and a history folder that is a link skips it: a link whose
 target is away (an unplugged drive) would read as no snapshots, and their blobs would go.
-Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a backup
-copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
+A second project file in the folder (a backup, or the conflicted copy a synced folder makes
+when two computers saved) is a root too, and while there is one no snapshot file goes: the
+words only that file has can be the only copy of someone's edits.
 The sweep runs at most once an hour, tracked by the modified time of
 ``artifacts/objects.swept`` (beside the commit lock; ``objects/`` holds only blobs).
 """
@@ -45,6 +46,7 @@ from podcast_mcp.project.object_store import (
 )
 from podcast_mcp.project.snapshot_objects import decode_whole_snapshot
 from podcast_mcp.project.workspace_folders import HISTORY_FOLDERS, SNAPSHOTS_DIR, owned_folder
+from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
 
 log = logging.getLogger(__name__)
 
@@ -123,8 +125,36 @@ def remove_orphan_snapshots(workspace: Path, history: ProjectHistory) -> int:
     return removed
 
 
+def _other_project_files(project_file: Path) -> list[Path]:
+    """The project files beside *project_file*, also one whose content is not on this computer.
+
+    A folder named like one is none, nor is macOS's ``._`` metadata file. iCloud leaves
+    ``.<name>.icloud`` in place of a file that it moved off the computer.
+    """
+    suffix = f".{PROJECT_FILE_EXTENSION}"
+    return sorted(
+        path
+        for path in project_file.parent.iterdir()
+        if path.name != project_file.name
+        and (
+            _is_moved_off(path) or (path.suffix.lower() == suffix and not path.name.startswith("."))
+        )
+        and (path.is_file() or path.is_symlink())
+    )
+
+
+def _is_moved_off(path: Path) -> bool:
+    return path.name.startswith(".") and path.name.lower().endswith(
+        f".{PROJECT_FILE_EXTENSION}.icloud"
+    )
+
+
 def _root_files(project_file: Path, history_dir: Path) -> Iterable[tuple[Path, bool]]:
     yield project_file, False
+    for path in _other_project_files(project_file):
+        if _is_moved_off(path):
+            raise unavailable_error(f"a project file is not on this computer: {path.name}")
+        yield path, False
     for path in _json_files(history_dir / "snapshots"):
         yield path, True
     for path in _json_files(history_dir / "saved"):
@@ -132,7 +162,7 @@ def _root_files(project_file: Path, history_dir: Path) -> Iterable[tuple[Path, b
 
 
 def mark(project_file: Path, history_dir: Path) -> set[str]:
-    """The hashes the project file, its history snapshots and its saved snapshots name."""
+    """The hashes the project files, the history snapshots and the saved snapshots name."""
     marked: set[str] = set()
     for path, snapshot in _root_files(project_file, history_dir):
         marked |= referenced_hashes(_read_root(path, snapshot=snapshot))
@@ -181,7 +211,8 @@ def sweep_objects(
         log.warning("Skipped the object sweep: the history folder of %s is a link", workspace)
         return SweepResult(0, 0, 0, 0)
     history_dir = workspace / "history"
-    removed_snapshots = remove_orphan_snapshots(workspace, history)
+    alone = not _other_project_files(project_file)
+    removed_snapshots = remove_orphan_snapshots(workspace, history) if alone else 0
     marked = mark(project_file, history_dir)
     cutoff = (time.time() if now is None else now) - grace_sec
     removed, size = _sweep_unmarked(objects_dir, marked, cutoff)
