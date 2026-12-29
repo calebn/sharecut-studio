@@ -26,8 +26,8 @@ export type HistoryPreviewState = Readonly<{
 export const HISTORY_PREVIEW_REASON =
   "You're viewing an earlier point. Go back to this, or Return to now.";
 
-// The preview is not played by proxy: that transport is the guest's and checks its
-// manifest against the server's current basis, not the previewed step.
+// The preview is not played by proxy: the proxy transport checks its manifest against
+// the server's current basis, not the previewed step.
 export const HISTORY_PREVIEW_PLAY_REASON =
   "You're viewing an earlier point. Return to now to play.";
 
