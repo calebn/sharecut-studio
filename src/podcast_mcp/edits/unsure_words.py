@@ -1,8 +1,8 @@
 """Unsure words: the one rule, and which of them sit inside a pending cut.
 
 A transcript word is *unsure* when its ASR confidence is below
-``analysis.unsure_word_confidence`` (``config.defaults.unsure_word_confidence``) and it is not
-suppressed. A word with no confidence is not unsure, and a word the transcript review
+``analysis.unsure_word_confidence`` (``config.defaults.unsure_word_confidence``) and it is
+neither suppressed nor muted: nobody hears or reads such a word. A word with no confidence is not unsure, and a word the transcript review
 confirmed (``confidence = 1.0``) stops being one. Every surface reads :func:`is_unsure_word`:
 the mapped word's ``unsure`` flag, ``list_low_confidence``, the refine brief, a pending cut's
 ``unsure_words`` and the ``skip_unsure`` bulk-approve guard.
@@ -31,9 +31,11 @@ class UnsureWord(TypedDict):
 
 
 def is_unsure_word(word: TranscriptWord, threshold: float) -> bool:
-    """Whether ``word`` is below the unsure line (suppressed words never count)."""
+    """Whether ``word`` is below the unsure line (suppressed and muted words never count)."""
     return (
-        not word.suppressed and word.confidence is not None and float(word.confidence) < threshold
+        not (word.suppressed or word.ignored)
+        and word.confidence is not None
+        and float(word.confidence) < threshold
     )
 
 
