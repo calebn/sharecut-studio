@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { AdvancedSteps, type AdvancedStepsProps } from "./AdvancedSteps";
 import { GROUPS, RUNNING } from "./advancedFixture";
@@ -67,6 +67,15 @@ const phone = { viewport: { value: "mobile360", isRotated: false } };
 
 export const List: Story = {
   render: live(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const gaps = canvas.getByRole("switch", {
+      name: "Fill gaps from the recorder's noise gate",
+    });
+
+    await userEvent.click(gaps);
+  },
 };
 
 export const StepSelected: Story = {
@@ -85,6 +94,18 @@ export const Phone: Story = {
 
 export const ScanForSounds: Story = {
   render: live("apply_sound_actions"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const project = canvas.getByRole("switch", { name: "Apply sound actions" });
+    await userEvent.click(project);
+
+    const mine = canvas.getByRole("group", {
+      name: "New projects start with this",
+    });
+
+    await userEvent.click(within(mine).getByRole("button", { name: "On" }));
+  },
 };
 
 export const PhoneScanForSounds: Story = {
@@ -95,4 +116,12 @@ export const PhoneScanForSounds: Story = {
 export const PhoneStep: Story = {
   render: live("transcribe"),
   globals: phone,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const language = canvas.getByRole("combobox", { name: "Language" });
+
+    await userEvent.click(language);
+    await userEvent.keyboard("span");
+    await userEvent.click(canvas.getByRole("option", { name: "Spanish" }));
+  },
 };

@@ -164,7 +164,13 @@ export const Clipped: Story = {
   },
 };
 
-export const Reordering: Story = {};
+export const Reordering: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    header(canvas, "Mira").focus();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  },
+};
 
 export const Loading: Story = {
   parameters: { episode: { state: { project: null } } },

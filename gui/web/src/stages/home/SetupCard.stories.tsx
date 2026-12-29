@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -46,7 +46,26 @@ export const NeededOnPhone: Story = {
   args: { sizeLabel: "about 190 MB", onPhone: true },
 };
 
-export const Needed: Story = {};
+export const Needed: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Get ready" }));
+
+    await userEvent.click(canvas.getByRole("button", { name: "Choose…" }));
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "More about setup" }),
+    );
+    const body = within(document.body);
+    await userEvent.click(body.getByRole("menuitem", { name: "Not now" }));
+
+    await waitFor(() => {
+      if (body.queryByRole("menu") !== null) {
+        throw new Error("Story is still settling");
+      }
+    });
+  },
+};
 export const Downloading: Story = {
   args: {
     state: "downloading",

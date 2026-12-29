@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import type { PreviewMode } from "../utils/playRange";
 import {
@@ -63,6 +63,11 @@ export const SeekOnly: Story = {
 export const PreviewModes: Story = {
   args: { previewMode: "suggested", onPreviewModeChange: fn() },
   render: (args) => <PreviewModesPreview {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "A/B" }));
+  },
 };
 
 const splitPreviewReason =

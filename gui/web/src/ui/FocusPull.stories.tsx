@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { userEvent, within } from "storybook/test";
+import { userEvent, waitFor, within } from "storybook/test";
 import { Button } from "./Button";
 import { FocusPull } from "./FocusPull";
 
@@ -33,8 +33,16 @@ export const Initial: Story = {};
 
 export const Transition: Story = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Switch view" }),
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Switch view" }));
+    await waitFor(
+      async () => {
+        await canvas.findByText("Second view");
+        if (canvas.queryByText("First view") !== null) {
+          throw new Error("Story is still settling");
+        }
+      },
+      { timeout: 2000 },
     );
   },
 };

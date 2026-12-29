@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import {
   menuStoryDecorator,
   portaledOverlayParameters,
@@ -71,6 +71,23 @@ const MID_EPISODE: SessionTargetView = { kind: "end", afterSec: 3130 };
 
 export const Menu: Story = {
   render: (args) => <Choosing {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Where this session goes: Starts the episode",
+      }),
+    );
+    const body = within(document.body);
+    await userEvent.click(
+      await body.findByRole("menuitemradio", { name: "At the end" }),
+    );
+
+    await waitFor(() => {
+      if (body.queryByRole("menu") !== null) {
+        throw new Error("Story is still settling");
+      }
+    });
+  },
 };
 
 export const MenuOpen: Story = {
@@ -95,6 +112,24 @@ export const Placements: Story = {
     selection: { fromSec: 724, toSec: 749 },
   },
   render: (args) => <Choosing {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Where this session goes: Lands at the end · after 52:10",
+      }),
+    );
+    const body = within(document.body);
+
+    await userEvent.click(
+      body.getByRole("menuitemradio", { name: "Replace selection" }),
+    );
+
+    await waitFor(() => {
+      if (body.queryByRole("menu") !== null) {
+        throw new Error("Story is still settling");
+      }
+    });
+  },
 };
 
 export const EmptyProject: Story = {

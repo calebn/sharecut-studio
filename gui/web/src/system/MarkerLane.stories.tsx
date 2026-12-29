@@ -254,11 +254,15 @@ export const Dense: Story = {
   args: { markers: DENSE },
   render: (args) => <LiveLane args={args} markers={DENSE} withRuler />,
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getAllByRole("button", {
-        name: /more markers?$/,
-      })[0] as HTMLElement,
-    );
+    const canvas = within(canvasElement);
+    const chip = canvas.getAllByRole("button", { name: /more markers?$/ })[0];
+    if (!chip) throw new Error("No stack chip");
+    await userEvent.click(chip);
+    const rows = within(document.body).getAllByRole("menuitem");
+
+    const first = rows[0];
+    if (!first) throw new Error("No list row");
+    await userEvent.click(first);
   },
 };
 
@@ -272,6 +276,25 @@ export const Dragging: Story = {
 
 export const Moving: Story = {
   render: (args) => <LiveLane args={args} selected={["ch-interview"]} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const chapter = hit(canvas, /^Chapter Interview/);
+    const box = chapter.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const x = box.left + 6;
+    const user = userEvent.setup();
+    await user.pointer([
+      {
+        keys: "[MouseLeft>]",
+        target: chapter,
+        coords: { clientX: x, clientY: y },
+      },
+      { target: chapter, coords: { clientX: x + 30, clientY: y } },
+      { target: chapter, coords: { clientX: x + 60, clientY: y } },
+    ]);
+
+    await user.pointer({ keys: "[/MouseLeft]", target: chapter });
+  },
 };
 
 export const AddingChapter: Story = {
@@ -310,6 +333,12 @@ export const TouchTargets: Story = {
 
 export const ReadOnly: Story = {
   render: (args) => <LiveLane args={args} readOnly selected={["sc-joke"]} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(hit(canvas, /^Chapter Cold open/));
+    await userEvent.unhover(hit(canvas, /^Chapter Cold open/));
+  },
 };
 
 export const Phone: Story = {

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { ClipsRow } from "./ClipsRow";
 import { CLIPS, PEAKS, TOTAL, WORDS } from "./deliverFixture";
@@ -106,9 +106,24 @@ export const Used: Story = {
 
 export const UnuseClip: Story = {
   args: { clips: CLIPS.map((clip) => ({ ...clip, approved: true })) },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await userEvent.click(
+      view.getAllByRole("button", { name: /^Don't use / })[0] as HTMLElement,
+    );
+  },
 };
 
-export const OpenInEdit: Story = {};
+export const OpenInEdit: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "More for Cold open" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Open in Edit" }),
+    );
+  },
+};
 
 export const Empty: Story = {
   args: { clips: [] },

@@ -139,6 +139,13 @@ export const GuestPopover: Story = {
 
 export const Following: Story = {
   args: { others: [ROSA, MAYA], followingClientId: "rosa" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Stop following Rosa" }),
+    );
+  },
 };
 
 export const FollowingPhone: Story = {
@@ -147,6 +154,13 @@ export const FollowingPhone: Story = {
     viewport: { defaultViewport: "mobile390" },
   },
   args: { others: [ROSA, MAYA, BO], followingClientId: "rosa" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Stop following Rosa" }),
+    );
+  },
 };
 
 export const FollowingFolded: Story = {

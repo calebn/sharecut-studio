@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, userEvent } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { withModels } from "../../test/modelsStory";
 import { LearnedWords } from "./LearnedWords";
@@ -256,7 +256,17 @@ export const NewAudioWaiting: Story = {
   args: NEW_AUDIO,
   render: live,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
     await openReady(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Skip, Clean and level" }),
+    );
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Process new audio/ }),
+    );
   },
 };
 

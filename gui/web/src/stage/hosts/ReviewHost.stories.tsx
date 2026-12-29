@@ -75,6 +75,25 @@ const FAILURE = {
   onRetry: fn(),
 } as const;
 
+const listenSurface = async (
+  canvas: ReturnType<typeof within>,
+  host: HTMLElement,
+) =>
+  onPhone(host)
+    ? canvas.findByRole("slider", { name: "Episode overview" })
+    : (await canvas.findAllByRole("region", { name: "Queue" }))[0];
+
+const onPhone = (host: HTMLElement) =>
+  host.querySelector(".stage-frame--phone") !== null;
+
+const commentControl = (
+  canvas: ReturnType<typeof within>,
+  host: HTMLElement,
+) =>
+  onPhone(host)
+    ? canvas.findByRole("button", { name: /^Comment at/ })
+    : canvas.findByRole("textbox", { name: "Comment" });
+
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => {
@@ -296,7 +315,18 @@ export const GuestCommenterTranscriptPending: Story = {
   beforeEach: () => () => resetDocumentAuthority(),
   play: async ({ canvasElement }) => {
     startDetailRequest();
-    await within(canvasElement).findAllByRole("region", { name: "Queue" });
+    const canvas = within(canvasElement);
+    await listenSurface(canvas, canvasElement);
+    await commentControl(canvas, canvasElement);
+
+    const retry = await canvas.findByRole(
+      "button",
+      { name: "Retry" },
+      { timeout: 6_000 },
+    );
+    await userEvent.click(retry);
+
+    await commentControl(canvas, canvasElement);
   },
 };
 
@@ -309,9 +339,20 @@ export const GuestCommenterTranscriptFailure: Story = {
   beforeEach: () => () => resetDocumentAuthority(),
   play: async ({ canvasElement }) => {
     startDetailRequest();
-    await within(canvasElement).findByRole("heading", {
+    const canvas = within(canvasElement);
+    const heading = await canvas.findByRole("heading", {
       name: "The transcript didn't load",
     });
+    const alert = heading.closest<HTMLElement>('[role="alert"]');
+    if (!alert) throw new Error("The transcript failure should be an alert");
+
+    await listenSurface(canvas, canvasElement);
+    await commentControl(canvas, canvasElement);
+    const retry = within(alert).getByRole("button", { name: "Try again" });
+    await userEvent.click(retry);
+
+    await listenSurface(canvas, canvasElement);
+    await commentControl(canvas, canvasElement);
   },
 };
 

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 import { SegmentedControl, ToggleButton } from "./index";
 
 const MODES = [
@@ -42,6 +43,10 @@ function Modes({ disabled }: { disabled?: string }) {
 
 export const Default: Story = {
   render: () => <Modes />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "FX" }));
+  },
 };
 
 export const WithDisabledSegment: Story = {

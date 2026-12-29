@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { PersonPicker, type PersonPickerProps } from "./PersonPicker";
 import { ALIKE, PEOPLE } from "./prepareFixtures";
@@ -48,6 +48,11 @@ function Picking(props: PersonPickerProps) {
 
 export const NoneYet: Story = {
   render: (args) => <Picking {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("radio", { name: /^Anneke/ }));
+  },
 };
 
 export const Chosen: Story = {

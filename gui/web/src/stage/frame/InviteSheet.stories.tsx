@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { useRecordHostStore } from "../../record/hostStore";
 import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
 import { SHARE_WARNING_COPY } from "../../stages/deliver/shareLogic";
@@ -109,7 +109,7 @@ const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
 /** The dialog form opens from a launcher; the phone bottom sheet from its own. */
 function launched(
   open: (canvasElement: HTMLElement) => Promise<HTMLElement>,
-  after?: (dialog: HTMLElement) => Promise<void>,
+  after?: (dialog: HTMLElement, args: Story["args"]) => Promise<void>,
 ): Pick<Story, "render" | "play"> {
   return {
     render: (args) => (
@@ -119,10 +119,10 @@ function launched(
         )}
       </DialogLauncher>
     ),
-    play: async ({ canvasElement, viewMode }) => {
+    play: async ({ canvasElement, args, viewMode }) => {
       if (viewMode === "docs") return;
       const dialog = await open(canvasElement);
-      await after?.(dialog);
+      await after?.(dialog, args);
     },
   };
 }
@@ -145,7 +145,12 @@ export const WithLinks: Story = {
       copiedKey: "link:rv-1",
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByRole("button", { name: "Copied Commenter link" });
+    await view.findByRole("button", { name: "Copy listen link" });
+    await view.findByText("Record room");
+  }),
 };
 
 export const LinkWarning: Story = {
@@ -160,7 +165,12 @@ export const LinkWarning: Story = {
       },
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByRole("link", {
+      name: "How to set up your cloud storage for guests (opens in a new tab)",
+    });
+  }),
 };
 
 export const LinkWarningNotSetUp: Story = {
@@ -181,7 +191,12 @@ export const LinkWarningNotSetUp: Story = {
       },
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByRole("link", {
+      name: "How to turn on online sharing (opens in a new tab)",
+    });
+  }),
 };
 
 export const AtRecordLinks: Story = {
@@ -189,7 +204,16 @@ export const AtRecordLinks: Story = {
     at: "record",
     options: shareOptionsFixture({ rows: [GUEST, PRODUCER] }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const heading = within(dialog).getByRole("heading", {
+      name: "Record links",
+    });
+    await waitFor(() => {
+      if (document.activeElement !== heading) {
+        throw new Error("Story is still settling");
+      }
+    });
+  }),
 };
 
 export const RecordLinksLocalOnly: Story = {
@@ -206,7 +230,10 @@ export const RecordLinksLocalOnly: Story = {
       tunnel: tunnel("not_set_up"),
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByText(/Online sharing isn't set up on this computer/);
+  }),
 };
 
 export const RecordRoomOpenRecord: Story = {
@@ -221,7 +248,17 @@ export const RecordRoomOpenRecord: Story = {
 
 export const StopSharing: Story = {
   args: { options: shareOptionsFixture({ rows: [REVIEW], onStop: fn() }) },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Commenter link" }),
+    );
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", {
+        name: "Stop sharing",
+      }),
+    );
+  }),
 };
 
 export const EndRoomOnAnEarlierRoom: Story = {
@@ -236,7 +273,13 @@ export const EndRoomOnAnEarlierRoom: Story = {
     state: "recording",
     take_index: 0,
   }),
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+
+    await userEvent.click(
+      view.getByRole("button", { name: /^End room created/ }),
+    );
+  }),
 };
 
 export const EndRoomIsInTheHeaderForTheCurrentRoom: Story = {
@@ -244,7 +287,7 @@ export const EndRoomIsInTheHeaderForTheCurrentRoom: Story = {
     options: shareOptionsFixture({ rows: [GUEST, PRODUCER] }),
   },
   beforeEach: IDLE_ROOM,
-  ...launched(openInvite),
+  ...launched(openInvite, async () => {}),
 };
 
 export const NoMix: Story = {
@@ -263,14 +306,20 @@ export const NoMix: Story = {
       onRefreshMix: fn(),
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await view.findByText("Make a mix to share");
+    await userEvent.click(view.getByRole("button", { name: "Refresh mix" }));
+  }),
 };
 
 export const ClipboardBlocked: Story = {
   args: {
     options: shareOptionsFixture({ rows: [REVIEW], blockedKey: "link:rv-1" }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    await within(dialog).findByRole("button", { name: /^Press / });
+  }),
 };
 
 export const OfflineOnly: Story = {
@@ -286,11 +335,11 @@ export const OfflineOnly: Story = {
     }),
   },
   ...launched(openInvite, async (dialog) => {
-    await userEvent.click(
-      await within(dialog).findByRole("button", {
-        name: "Only on this network",
-      }),
-    );
+    const view = within(dialog);
+    await view.findByText("Online sharing is off");
+    const glyph = view.getByRole("button", { name: "Only on this network" });
+    await userEvent.click(glyph);
+    await view.findByText(/Only people on this network can open it/);
   }),
 };
 
@@ -317,12 +366,16 @@ export const OnlineSharingUnreadable: Story = {
       tunnelUnreadable: true,
     }),
   },
-  ...launched(openInvite),
+  ...launched(openInvite, async (dialog) => {
+    await within(dialog).findByText(
+      "Can't check online sharing right now. Trying again.",
+    );
+  }),
 };
 
 export const Busy: Story = {
   args: { options: shareOptionsFixture({ rows: [REVIEW], busy: true }) },
-  ...launched(openInvite),
+  ...launched(openInvite, async () => {}),
 };
 
 function PhoneLauncher(args: React.ComponentProps<typeof InviteSheetView>) {

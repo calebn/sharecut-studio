@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { useArgState } from "../test/storyDialog";
 import { DeviceSheet, type DeviceSheetProps } from "./DeviceSheet";
@@ -104,24 +104,79 @@ const meta: Meta<DeviceSheetProps> = {
 export default meta;
 type Story = StoryObj<DeviceSheetProps>;
 
+const sheet = async () => {
+  const dialog = await within(document.body).findByRole("dialog", {
+    name: "Devices",
+  });
+
+  return within(dialog);
+};
+
 export const Ready: Story = {
   args: { headphones: "on" },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(dialog.getByRole("button", { name: /^Input:/ }));
+    await userEvent.click(
+      await within(document.body).findByRole("menuitemradio", {
+        name: "Shure MV7",
+      }),
+    );
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Record 1 minute of room tone" }),
+    );
+  },
 };
 
 export const Denied: Story = {
   args: { mic: { status: "denied" } },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "How to allow the microphone" }),
+    );
+  },
 };
 
 export const PromptSlow: Story = {
   args: { mic: { status: "prompting", slow: true } },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Retry microphone" }),
+    );
+  },
 };
 
 export const InputLost: Story = {
   args: { mic: { status: "lost", detail: "Microphone disconnected." } },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Retry microphone" }),
+    );
+  },
 };
 
 export const NoInput: Story = {
   args: { mic: { status: "none" } },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Retry microphone" }),
+    );
+  },
 };
 
 export const RoomToneTooLoud: Story = {
@@ -155,6 +210,14 @@ export const RoomToneCapturing: Story = {
     onEndRoomToneEarly: fn(),
     onCancelRoomTone: fn(),
   },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+
+    await userEvent.click(dialog.getByRole("button", { name: "End early" }));
+
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  },
 };
 
 export const Phone: Story = {
@@ -173,6 +236,13 @@ export const PhoneNotWearingHeadphones: Story = {
 
 export const WithSpeaker: Story = {
   args: { output: OUTPUT_READY },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    const menu = dialog.getByRole("combobox", { name: "Speaker" });
+
+    await userEvent.selectOptions(menu, "builtin");
+  },
 };
 
 export const SpeakerFellBack: Story = {

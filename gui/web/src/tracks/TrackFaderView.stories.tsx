@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { TrackFaderView, type TrackFaderViewProps } from "./TrackFaderView";
 
@@ -55,7 +55,15 @@ const meta: Meta<typeof TrackFaderView> = {
 };
 export default meta;
 type Story = StoryObj<typeof TrackFaderView>;
-export const Compact: Story = {};
+export const Compact: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("spinbutton", { name: "Volume Mira voice" });
+
+    field.focus();
+    await userEvent.keyboard("{ArrowUp}");
+  },
+};
 export const ReadOnly: Story = {
   args: { access: { kind: "read-only" } },
 };

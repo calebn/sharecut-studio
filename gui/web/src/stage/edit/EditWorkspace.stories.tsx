@@ -273,7 +273,11 @@ export const PhoneScript: Story = {
 export const PhoneMix: Story = {
   ...phone,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("group", { name: "Tracks" });
+    const canvas = within(canvasElement);
+    await canvas.findByRole("group", { name: "Tracks" });
+    if (!onPhone(canvasElement)) return;
+    const mix = canvas.getByRole("button", { name: "Mix" });
+    await userEvent.click(mix);
   },
 };
 

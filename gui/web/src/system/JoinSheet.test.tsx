@@ -497,6 +497,9 @@ describe("JoinSheet first focus", () => {
 
   it("opens on Allow microphone when the name is already known", async () => {
     render(<Harness name="Jon" mic={{ status: "idle" }} />);
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue(
+      "Jon",
+    );
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Allow microphone" }),

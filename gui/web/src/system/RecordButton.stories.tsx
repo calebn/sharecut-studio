@@ -52,6 +52,12 @@ export const Paused: Story = {
 
 export const Holding: Story = {
   args: { face: "live" },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", {
+      name: "Stop take",
+    });
+    await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
+  },
 };
 
 export const ReleasedEarly: Story = {

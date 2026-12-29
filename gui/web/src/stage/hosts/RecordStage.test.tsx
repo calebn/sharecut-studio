@@ -1521,6 +1521,9 @@ describe("Record stage", () => {
     });
     expect(screen.getByText("No record room yet")).toBeInTheDocument();
     expect(
+      screen.queryByRole("group", { name: "Recording controls" }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole("button", { name: "Record" }),
     ).not.toBeInTheDocument();
     exec.mockImplementationOnce(async () => {

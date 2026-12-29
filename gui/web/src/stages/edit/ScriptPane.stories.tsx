@@ -220,6 +220,7 @@ export const FixTextRefused: Story = {
     });
     await userEvent.clear(field);
     await userEvent.type(field, "stale{Enter}");
+    await within(canvasElement).findByRole("alert");
   },
 };
 

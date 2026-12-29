@@ -155,9 +155,14 @@ export const UnsureWord: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Fix text" }),
-    );
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Fix text" }));
+    const field = canvas.getByRole("textbox", {
+      name: "Corrected text for “uncle”",
+    });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Uncle{Enter}");
   },
 };
 

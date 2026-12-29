@@ -193,6 +193,15 @@ export const Drafting: Story = {
     onSend: fn(),
   },
   render: (args) => <LiveRail {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The row for the 12:04 comment shares the time, so scope to the composer's chip.
+
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Add a comment" }),
+      "Is this under three seconds of dead air?{enter}",
+    );
+  },
 };
 
 export const DraftingTwoLines: Story = {

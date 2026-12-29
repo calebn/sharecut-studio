@@ -321,6 +321,15 @@ export const Keyboard: Story = {
       selection={{ start: 608, end: 614 }}
     />
   ),
+  play: async () => {
+    await userEvent.tab();
+
+    await userEvent.keyboard("{ArrowRight}");
+
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+
+    await userEvent.keyboard("{ArrowLeft}");
+  },
 };
 
 export const ReadOnly: Story = {
@@ -405,4 +414,10 @@ export const HostDrawnNeedle: Story = {
       touch
     />
   ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    body(canvas).focus();
+    await userEvent.keyboard("{ArrowRight}");
+  },
 };

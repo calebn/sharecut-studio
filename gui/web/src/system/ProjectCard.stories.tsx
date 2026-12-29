@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { ProjectCardList } from "./ProjectCard";
 import { MISSING, MISSING_LONG, PROJECTS } from "./projectCardFixtures";
@@ -37,13 +37,24 @@ const meta: Meta<typeof ProjectCardList> = {
 export default meta;
 type Story = StoryObj<typeof ProjectCardList>;
 
-export const Cards: Story = {};
+export const Cards: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^The garden episode/ }),
+    );
+  },
+};
 const firstProject = PROJECTS[0];
 if (!firstProject) throw new Error("Expected first project fixture");
 
 export const Rows: Story = { args: { variant: "row" } };
 export const FolderMoved: Story = {
   args: { projects: [firstProject, MISSING] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Find/ }));
+  },
 };
 export const FolderMovedRemoves: Story = {
   args: { projects: [firstProject, MISSING] },

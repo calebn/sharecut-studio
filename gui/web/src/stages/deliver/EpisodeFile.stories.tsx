@@ -70,14 +70,30 @@ const meta: Meta<typeof EpisodeFile> = {
 export default meta;
 type Story = StoryObj<typeof EpisodeFile>;
 
-export const Settings: Story = {};
+export const Settings: Story = {
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const mp3 = view.getByRole("button", { name: /^MP3/ });
+
+    await userEvent.click(mp3);
+    await userEvent.click(view.getByRole("button", { name: /^WAV/ }));
+
+    await userEvent.click(view.getByRole("button", { name: /^FLAC/ }));
+  },
+};
 
 export const PartOfEpisode: Story = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
     await userEvent.click(view.getByRole("button", { name: "Part…" }));
-    await userEvent.click(view.getByRole("spinbutton", { name: "Out" }));
+    const out = view.getByRole("spinbutton", { name: "Out" });
+    await userEvent.click(out);
     await userEvent.keyboard("0:30{Enter}");
+
+    await userEvent.click(view.getByRole("button", { name: "Part…" }));
+
+    await userEvent.click(view.getByRole("spinbutton", { name: "In" }));
+    await userEvent.keyboard("9:00{Enter}");
   },
 };
 

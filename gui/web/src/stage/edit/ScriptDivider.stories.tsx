@@ -36,7 +36,17 @@ const meta: Meta<typeof ScriptDivider> = {
 export default meta;
 type Story = StoryObj<typeof ScriptDivider>;
 
-export const SideBySide: Story = {};
+export const SideBySide: Story = {
+  play: async ({ canvasElement }) => {
+    const divider = within(canvasElement).getByRole("separator", {
+      name: "Resize Script",
+    });
+    divider.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+
+    await userEvent.keyboard("{Enter}");
+  },
+};
 
 export const AtWidest: Story = {
   play: async ({ canvasElement }) => {

@@ -198,6 +198,26 @@ const rollable = {
 
 export const TextPillRolling: Story = {
   render: () => <Paragraph roll={rollable} />,
+  play: async ({ canvasElement }) => {
+    const edge = canvasElement.querySelector<HTMLElement>(
+      '.sys-seam-edge[data-side="right"]',
+    );
+    if (!edge) throw new Error("The pill has no edge to drag");
+    const box = edge.getBoundingClientRect();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await userEvent.pointer([
+      {
+        keys: "[MouseLeft>]",
+        target: edge,
+        coords: { clientX: x, clientY: y },
+      },
+      { coords: { clientX: x + 8, clientY: y } },
+      { coords: { clientX: x + 24, clientY: y } },
+    ]);
+
+    await userEvent.pointer({ keys: "[/MouseLeft]" });
+  },
 };
 
 export const TextPillSelected: Story = {

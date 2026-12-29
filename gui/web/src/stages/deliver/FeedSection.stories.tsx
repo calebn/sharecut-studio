@@ -110,11 +110,18 @@ export const Checks: Story = {
 
 const chapterTroublePlay: Story["play"] = async ({ canvasElement }) => {
   const view = within(canvasElement);
+
   await userEvent.click(
     view.getByRole("button", { name: "More for Show notes and feed" }),
   );
   await userEvent.click(
     await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+  );
+
+  await userEvent.click(
+    view.getByRole("button", {
+      name: "Edit chapters: A chapter at 5:12 has no title",
+    }),
   );
 };
 
@@ -191,6 +198,16 @@ export const EditorGuest: Story = {
 
 export const EditorGuestShowIsHosts: Story = {
   args: { view: FIRST_RUN, access: "editor" },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
+  },
 };
 
 const checklistPlay: Story["play"] = async ({ canvasElement }) => {
@@ -264,9 +281,10 @@ function WriteDemo() {
 export const WriteSucceeded: Story = {
   render: () => <WriteDemo />,
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Write" }),
-    );
+    const view = within(canvasElement);
+    await userEvent.click(view.getByRole("button", { name: "Write" }));
+    await view.findByText("Feed file is up to date.");
+    await view.findByText("Wrote the feed file.");
   },
 };
 

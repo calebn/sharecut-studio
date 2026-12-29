@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { clipRow } from "../test/fixtures";
 import { ClipBlockView } from "../timeline/ClipBlockView";
@@ -59,12 +60,24 @@ function Demo({ placement }: { placement: "below" | "above" }) {
 
 export const Below: Story = {
   render: () => <Demo placement="below" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss hint" }));
+
+    // The close button unmounted with the tip; focus goes back to the anchor.
+  },
 };
 
 export const Above: Story = { render: () => <Demo placement="above" /> };
 
 export const DismissedByAction: Story = {
   render: () => <Demo placement="below" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Solo" }));
+  },
 };
 
 function UndoDemo() {

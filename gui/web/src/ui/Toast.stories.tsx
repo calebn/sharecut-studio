@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { Button } from "./Button";
 import { BUSY_REASON } from "./disabledReason";
@@ -65,7 +65,32 @@ type Story = StoryObj<typeof Toast>;
 
 export const Shown: Story = {};
 
-export const UndoAndDismiss: Story = {};
+export const UndoAndDismiss: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => {
+      if (!status.textContent?.includes(MESSAGE)) {
+        throw new Error("Story is still settling");
+      }
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => {
+      if (!status.textContent?.includes("")) {
+        throw new Error("Story is still settling");
+      }
+    });
+
+    await userEvent.click(canvas.getByRole("button", { name: "Show toast" }));
+    await waitFor(() => {
+      if (!status.textContent?.includes(MESSAGE)) {
+        throw new Error("Story is still settling");
+      }
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+  },
+};
 
 export const UndoUnavailable: Story = {
   args: { undoDisabledReason: BUSY_REASON },

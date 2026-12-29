@@ -50,7 +50,7 @@ export const Populated: Story = {};
 export const Playing: Story = {
   // The story has no studio behind it, so a real audition would fail (no audio
   // at the segment URL, or a play the browser refuses) and drop back to Play
-  // before the Stop check ran (#4837). Playback is stubbed so it holds.
+  // before the story was seen (#4837). Playback is stubbed so it holds.
   beforeEach: () => {
     const src = spyOn(HTMLMediaElement.prototype, "src", "set");
     src.mockImplementation(() => {});
@@ -68,6 +68,9 @@ export const Playing: Story = {
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "Play Cold open" }),
     );
+    await within(canvasElement).findByRole("button", {
+      name: "Stop Cold open",
+    });
   },
 };
 
