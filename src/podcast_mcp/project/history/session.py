@@ -107,6 +107,12 @@ def run_mutation(
     params: dict[str, Any] | None = None,
     on_failure: Callable[[RollbackOutcome], None] | None = None,
 ) -> T:
+    """Record ``mutate`` as one history step and commit it; a failure restores what did not land.
+
+    The restore covers the in-memory model and history only: a file that ``mutate`` or the
+    audio bookkeeping writes outside ``episode.sharecut`` and ``history/`` is not restored
+    here; ``on_failure`` is where a caller removes it.
+    """
     with workspace_operation(project_ref(project)), project_state_lock(project):
         return _run_mutation_locked(
             store,

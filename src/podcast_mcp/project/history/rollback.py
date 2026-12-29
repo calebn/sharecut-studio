@@ -38,7 +38,9 @@ class RollbackOutcome(StrEnum):
     """What ``roll_back_history`` found and did to history after a failed record/commit step.
 
     Only ``project.history`` is handled here; the caller decides what other in-memory state
-    to keep (``rolled_back_on_failure``'s ``on_not_landed``).
+    to keep (``rolled_back_on_failure``'s ``on_not_landed``). After ``KEPT`` or ``UNKNOWN``, a
+    caller that keeps the project object reloads it before its next commit, or that commit can
+    overwrite another writer's change or a save that landed but could not be verified.
     """
 
     LANDED = "landed"  # the commit replaced the project file: its history is kept

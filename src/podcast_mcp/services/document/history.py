@@ -207,6 +207,7 @@ class HistoryService:
     def goto(
         self, index: int, *, rerender: bool = False
     ) -> HistoryMoveResult | HistoryMoveRerenderedResult:
+        """Jump to ``index``. Internal (A/B play, suggested actions): no adapter exposes it."""
         return self._move(
             "goto", lambda project: self._mgr.apply_goto(project, index), rerender=rerender
         )
@@ -309,6 +310,7 @@ class HistoryService:
         snapshot_id: str | None,
         expected_head_id: str,
     ) -> RestorePlan:
+        # Decision D-history-go-back-is-a-step (docs/history.md): a new step, never a cursor move.
         require_edit_head(project.history, "go back", expected_head_id)
         if merge_base_in_progress(project.workspace_path()):
             raise CodedValueError(

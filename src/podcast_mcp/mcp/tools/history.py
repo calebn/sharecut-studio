@@ -25,7 +25,9 @@ def history_undo(
 
     Pass expected_head_id (history_status_tool's head_id) to undo only the change you
     looked at: if another edit landed since, the call refuses with error_code
-    history_stale and nothing changes.
+    history_stale and nothing changes. Only the audio the move changed goes stale;
+    rerender=True also rebuilds the preview. If that fails (rerender_failed or
+    merge_conflict) the undo is saved: re-render, don't undo again.
     """
     return to_json(
         submit_host_history_command(
@@ -42,7 +44,8 @@ def history_redo(
 ) -> str:
     """Redo the last undone project mutation; host only by default (an agent is refused; with agent review off it may redo only its own head step).
 
-    expected_head_id guards it like history_undo (error_code history_stale).
+    expected_head_id guards it like history_undo (error_code history_stale), and rerender
+    behaves the same way.
     """
     return to_json(
         submit_host_history_command(
@@ -55,13 +58,19 @@ def history_redo(
 
 
 def history_list(project_path: str) -> str:
-    """List the project's history entries (index, label, mutation type) and saved snapshots."""
+    """List history entries, the cursor, grouped mutations and saved snapshots.
+
+    history_restore_tool takes a group's entry ids.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).list_entries().model_dump())
 
 
 def history_status_tool(project_path: str) -> str:
-    """Report history cursor, total, undo/redo availability, and current label."""
+    """Report history cursor, total, undo/redo availability, current label and head_id.
+
+    head_id names the current entry ("root" before any): pass it as expected_head_id.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).status().model_dump())
 
@@ -71,7 +80,13 @@ def history_diff_tool(
     from_index: int | None = None,
     to_index: int | None = None,
 ) -> str:
-    """Diff two history indices, showing what changed between them."""
+    """Diff two history indices, showing what changed between them.
+
+    Without indices, the current entry is compared with the one before it. An empty history
+    gives an empty diff; a single entry refuses with history_index_out_of_range. Clips and
+    pending edit decisions are reported as added, removed or changed; a re-proposed Tighten
+    hit keeps its id, so moved edges show under changed. summary lists the changes in words.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).diff(from_index=from_index, to_index=to_index).model_dump())
 
@@ -150,18 +165,28 @@ _DESCRIPTIONS = {
         "expected_head_id (history_status_tool head_id) to refuse with history_stale if "
         "another edit landed. Refuses history_job_running during a pipeline run or export, "
         "history_restore_target_required unless exactly one target is given, and "
-        "history_already_here when nothing would change. Re-render the preview afterwards."
+        "history_already_here when nothing would change. Re-render the preview afterwards. "
+        "An agent is refused this call at every agent review setting."
     ),
     "history_snapshot_save_tool": (
         "Save the current state (or entry_id's state) as a named snapshot. Snapshots are "
         "bookmarks: they add no step, survive pruning and undo, and names are unique ignoring "
-        "case (snapshot_name_taken)."
+        "case (snapshot_name_taken). An agent may save one."
     ),
-    "history_snapshot_rename_tool": "Rename a saved snapshot (history_list snapshots).",
+    "history_snapshot_rename_tool": (
+        "Rename a saved snapshot (history_list snapshots). With agent review required, an "
+        "agent's call is held for the host; with agent review off it renames only snapshots "
+        "it saved."
+    ),
     "history_snapshot_delete_tool": (
-        "Delete a saved snapshot. history_snapshot_undelete_tool brings it back for ten minutes."
+        "Delete a saved snapshot. history_snapshot_undelete_tool brings it back for ten minutes. "
+        "With agent review required, an agent's call is held for the host; with agent review "
+        "off it deletes only snapshots it saved."
     ),
-    "history_snapshot_undelete_tool": "Bring back a snapshot deleted in the last ten minutes.",
+    "history_snapshot_undelete_tool": (
+        "Bring back a snapshot deleted in the last ten minutes. An agent's call is held for "
+        "the host unless agent review is off."
+    ),
 }
 
 

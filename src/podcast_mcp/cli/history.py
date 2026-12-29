@@ -29,6 +29,7 @@ def _move_payload(rerender: bool, expected_head: str | None) -> dict[str, object
 def history_list(
     project: Path = typer.Option(..., "--project"),
 ) -> None:
+    """List history entries (> marks the current one) and saved snapshots, with their ids."""
     ws = ProjectWorkspace.open(project)
     mgr = ws.history()
     status = mgr.status(ws.project)
@@ -45,6 +46,10 @@ def history_diff(
     from_index: int | None = typer.Option(None, "--from-index"),
     to_index: int | None = typer.Option(None, "--to-index"),
 ) -> None:
+    """Print what changed between two history entries, as JSON.
+
+    By default the current entry is compared with the one before it.
+    """
     ws = ProjectWorkspace.open(project)
     try:
         typer.echo(
@@ -69,6 +74,11 @@ def undo_cmd(
     rerender: bool = typer.Option(False, "--rerender", help="Rebuild premix after undo"),
     expected_head: str | None = typer.Option(None, "--expected-head", help=_EXPECTED_HEAD_HELP),
 ) -> None:
+    """Undo the latest change. Only the audio it changed goes stale.
+
+    If --rerender fails after the move is saved, re-render the preview; don't undo again.
+    An agent session is refused unless agent review is off, and then undoes only its own step.
+    """
     try:
         status = submit_host_history_command(
             project,
@@ -91,6 +101,11 @@ def redo_cmd(
     rerender: bool = typer.Option(False, "--rerender", help="Rebuild premix after redo"),
     expected_head: str | None = typer.Option(None, "--expected-head", help=_EXPECTED_HEAD_HELP),
 ) -> None:
+    """Redo the last undone change. Only the audio it changed goes stale.
+
+    If --rerender fails after the move is saved, re-render the preview; don't redo again.
+    An agent session is refused unless agent review is off, and then redoes only its own step.
+    """
     try:
         status = submit_host_history_command(
             project,
@@ -111,6 +126,7 @@ def redo_cmd(
 def history_status_cmd(
     project: Path = typer.Option(..., "--project"),
 ) -> None:
+    """Print the history cursor, head_id and can_undo / can_redo as JSON."""
     ws = ProjectWorkspace.open(project)
     typer.echo(json.dumps(HistoryService(ws).status().model_dump(), indent=2))
 
@@ -122,6 +138,11 @@ def history_restore(
     snapshot: str | None = typer.Option(None, "--snapshot", help="Snapshot name"),
     expected_head: str | None = typer.Option(None, "--expected-head", help=_EXPECTED_HEAD_HELP),
 ) -> None:
+    """Go back to a step or a saved snapshot, as one new undoable step.
+
+    Pass exactly one of --step or --snapshot. Run render-preview afterwards to hear it.
+    Agent sessions are refused.
+    """
     if (step is None) == (snapshot is None):
         typer.echo("Pass exactly one of --step or --snapshot.", err=True)
         raise typer.Exit(2)
@@ -179,6 +200,7 @@ def snapshot_save(
     name: str = typer.Option(..., "--name", help="Snapshot name (unique, 1-80 characters)"),
     step: str | None = typer.Option(None, "--step", help="Save this history entry instead"),
 ) -> None:
+    """Save the current state as a named snapshot. It adds no step and outlives undo."""
     payload: dict[str, object] = {"name": name}
     if step is not None:
         payload["entry_id"] = step
@@ -191,6 +213,7 @@ def snapshot_rename(
     snapshot: str = typer.Option(..., "--snapshot", help="Current snapshot name"),
     name: str = typer.Option(..., "--name", help="New name"),
 ) -> None:
+    """Rename a saved snapshot."""
     _snapshot_command(
         project, "RenameSnapshot", {"snapshot_id": _snapshot_id(project, snapshot), "name": name}
     )
@@ -201,6 +224,7 @@ def snapshot_delete(
     project: Path = typer.Option(..., "--project"),
     snapshot: str = typer.Option(..., "--snapshot", help="Snapshot name"),
 ) -> None:
+    """Delete a saved snapshot. `snapshot undelete` brings it back for ten minutes."""
     _snapshot_command(project, "DeleteSnapshot", {"snapshot_id": _snapshot_id(project, snapshot)})
 
 
@@ -209,4 +233,5 @@ def snapshot_undelete(
     project: Path = typer.Option(..., "--project"),
     snapshot_id: str = typer.Option(..., "--id", help="Id printed by snapshot delete"),
 ) -> None:
+    """Bring back a snapshot deleted in the last ten minutes."""
     _snapshot_command(project, "UndeleteSnapshot", {"snapshot_id": snapshot_id})

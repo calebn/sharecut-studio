@@ -24,7 +24,12 @@ import { registerHistoryWentBack } from "../commands/historyUndoneHost";
 import { registerDawCommands } from "../commands/register";
 import { activateDocumentScope } from "../document/authorityState";
 import { submitHistoryRestore } from "../services/historyRestore";
-import { canApplyPass12, canEditMix } from "../shareMode";
+import {
+  canApplyPass12,
+  canComment,
+  canEditMix,
+  canSuggestStructural,
+} from "../shareMode";
 import { HistoryPreviewBanner } from "../stage/frame/HistoryPreviewBanner";
 import { useDawStore } from "../state/dawStore";
 import { noteSaveLanded } from "../state/documentSendOrder";
@@ -175,6 +180,18 @@ describe("History go back", () => {
     ).toBeTruthy();
     expect(vi.mocked(submitHistoryRestore)).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
+  });
+
+  it("opens no preview for the current step, and returns to now while viewing", async () => {
+    const { container } = renderPanel();
+    fireEvent.click(rowAt(container, 2)!);
+    expect(useDawStore.getState().historyPreview).toBeNull();
+    expect(vi.mocked(loadHistoryPreview)).not.toHaveBeenCalled();
+
+    fireEvent.click(rowAt(container, 0)!);
+    await screen.findByText("Go back to this");
+    fireEvent.click(rowAt(container, 2)!);
+    expect(useDawStore.getState().historyPreview).toBeNull();
   });
 
   it("disables editing while viewing an earlier point", async () => {
@@ -435,6 +452,94 @@ describe("History preview", () => {
       useDawStore.getState().setHistoryPreview(null);
     });
     expect(canApplyPass12("/tmp/p.json", null, null)).toBe(true);
+  });
+
+  it("withholds the suggest and comment permissions while viewing", async () => {
+    const { container } = renderPanel();
+    // A link with each capability on its own, so "edit" cannot answer for it.
+    const granted = () => [
+      canSuggestStructural("share:t", "comment", ["suggest"]),
+      canComment("share:t", "comment", ["comment"]),
+    ];
+    expect(granted()).toEqual([true, true]);
+    await viewRow(container, 0);
+    expect(granted()).toEqual([false, false]);
+  });
+
+  it("refuses a mutating command other than Undo and Redo while viewing", async () => {
+    const { container } = renderPanel();
+    await viewRow(container, 0);
+    await expect(
+      execute("comment.resolve", { commentId: "c1" }),
+    ).resolves.toEqual({
+      status: "disabled",
+      reason: HISTORY_PREVIEW_REASON,
+    });
+  });
+
+  it("still sends a replayed document command while viewing", async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ detail: "Adjust the fade again." }), {
+          status: 409,
+          headers: { "X-Sharecut-Error-Code": "clip_fade_changed" },
+        }),
+    );
+    const { container } = renderPanel();
+    await viewRow(container, 0);
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(
+        submitDocumentCommand(
+          "/tmp/p.json",
+          "AddChapter" as never,
+          {},
+          {
+            replaying: true,
+            command_id: "saved-chapter",
+            client_id: "host",
+            client_seq: 1,
+          },
+        ),
+      ).rejects.toThrow("Adjust the fade again.");
+      expect(fetchSpy).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("pauses playback when a preview opens", () => {
+    const { container } = renderPanel();
+    act(() => useDawStore.getState().setIsPlaying(true));
+    fireEvent.click(rowAt(container, 0)!);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+  });
+
+  it("saves the viewed step as a snapshot", async () => {
+    vi.mocked(saveSnapshot).mockResolvedValue({
+      id: "s2",
+      name: "Rough cut",
+      created_at: "",
+      author: "host",
+      entry_id: "after-0" as HistoryEntryId,
+    });
+    const { container } = renderPanel();
+    await viewRow(container, 0);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save this point as a snapshot" }),
+    );
+    const input = screen.getByLabelText("Snapshot name");
+    fireEvent.change(input, { target: { value: "Rough cut" } });
+    await act(async () => {
+      fireEvent.submit(input.closest("form")!);
+    });
+    await waitFor(() =>
+      expect(vi.mocked(saveSnapshot)).toHaveBeenCalledWith(
+        "/tmp/p.json",
+        "Rough cut",
+        "after-0",
+      ),
+    );
   });
 
   it("sends the head this tab's own save left after the preview opened", async () => {

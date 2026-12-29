@@ -4982,3 +4982,20 @@ def test_discard_before_landing_marks_rows_and_marking_failure_does_not_fail_it(
     RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(0)
     assert landing_video.log is not None
     assert store.get(other).state is VideoSegmentState.OPEN
+
+
+def test_landing_again_after_an_undo_places_nothing_and_redo_brings_the_takes_back(
+    minimal_project, sample_wav, tmp_workspace
+):
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room, _landed = _land_session(ws)
+    landed = _session_clips(ws, room["session_id"])
+    HistoryService(ws).undo()
+
+    again = RecordLandingService(ws).land(align=lambda _p: None)
+
+    assert landed and again["clips"] == []
+    assert _session_clips(ws, room["session_id"]) == []
+    HistoryService(ws).redo()
+    assert _session_clips(ws, room["session_id"]) == landed

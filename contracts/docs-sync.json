@@ -588,10 +588,9 @@
     {
       "id": "gui-timeline-inspector-apis",
       "when": "GUI / timeline inspector APIs",
-      "update": "`docs/gui-integration.md`, `docs/history.md` (`history_diff`)",
+      "update": "`docs/gui-integration.md`",
       "docs": [
         "docs/gui-integration.md",
-        "docs/history.md",
         "docs/gui-viewer.md"
       ],
       "advisory": {

@@ -18,7 +18,12 @@ from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.models.transcript import ArchivedTranscriptWord
 from podcast_mcp.project.history import HistoryManager
-from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
+from podcast_mcp.project.history import manager as history_manager
+from podcast_mcp.project.object_store import (
+    OBJECTS_DIRNAME,
+    ObjectStore,
+    ObjectUnavailableError,
+)
 from podcast_mcp.project.snapshot_objects import (
     publish_snapshot,
     read_snapshot_file,
@@ -33,6 +38,7 @@ from podcast_mcp.project.store import (
 from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import history as history_service
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document_sync import submit_host_history_command
 from podcast_mcp.util.coded_error import CodedValueError
@@ -527,3 +533,31 @@ def test_cat_refuses_a_snapshot_it_cannot_read_in_one_line(tmp_path: Path, damag
     assert result.stderr.startswith(f"Cannot read snapshot {snapshot_id}: ")
     assert result.stderr.count("\n") == 1
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("move", ["undo", "preview"])
+def test_a_blob_swept_after_the_snapshot_was_read_gets_one_more_read(
+    move: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    ws.record_snapshot("base", force=True)
+    base = ws.project.history.head_id()
+    ws.mutate("before rename", "after rename", lambda p: setattr(p.meta, "name", "Renamed"))
+    module = history_manager if move == "undo" else history_service
+    real = module.apply_snapshot_to_project
+    reads: list[int] = []
+
+    def swept_once(*args, **kwargs):
+        reads.append(1)
+        if len(reads) == 1:
+            raise ObjectUnavailableError("swept")
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(module, "apply_snapshot_to_project", swept_once)
+
+    if move == "undo":
+        ws.undo()
+    else:
+        HistoryService(ws).preview_project(entry_id=base, snapshot_id=None)
+
+    assert len(reads) == 2

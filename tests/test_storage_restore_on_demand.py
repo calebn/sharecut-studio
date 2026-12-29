@@ -581,6 +581,29 @@ def _edit_then_undo(path: Path) -> None:
     assert undone.exit_code == 0, undone.output
 
 
+def test_an_undo_without_rerender_downloads_nothing(freed: Freed, store: MemStore) -> None:
+    _edit_then_undo(freed[0])
+
+    _untouched(freed, store)
+
+
+def test_an_undo_with_rerender_moves_nothing_when_the_original_cannot_be_fetched(
+    freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    ClipService(ProjectWorkspace.open(path)).add_manual(track_id="host", start=0.1, end=1.0)
+    head = load_project(path).history.head_id()
+
+    def offline(key: str, dest: Any) -> None:
+        raise OSError("offline")
+
+    store.download_file = offline  # type: ignore[method-assign]
+    result = runner.invoke(app, ["undo", "--rerender", "--project", str(path)])
+
+    assert result.exit_code != 0, result.output
+    assert load_project(path).history.head_id() == head
+
+
 def test_an_undo_then_a_play_keeps_redo(freed: Freed, store: MemStore) -> None:
     path = freed[0]
     _edit_then_undo(path)

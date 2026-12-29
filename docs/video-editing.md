@@ -1036,7 +1036,7 @@ one that was there all along is. A drag of a clip or a cut that leaves silence m
 that a move took apart becomes two; the reply names the one it ended in. It may lie across time that
 was put in since, as a pin that was there can. Anywhere else its camera needs a picture, like for a pin
 made now. What lies past the end of a show that was cut shorter is left out. Every step keeps what it
-moved ([history.md](history.md)), so Undo, Redo and going back to an earlier point count too. The
+moved (`project/history/moves.py`), so Undo, Redo and going back to an earlier point count too. The
 command is refused with `times_cut` when less than 0.05 s of it is left, and with `times_unknown` when
 History no longer holds the step, or when one of the steps in between is from an older version of the
 app, which did not keep what moved. Times that were wrong when they were read, as an end before its start,

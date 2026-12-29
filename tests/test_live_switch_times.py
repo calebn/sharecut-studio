@@ -337,3 +337,55 @@ def test_moves_between_skips_pruned_restore_target() -> None:
         assert baseline_entry_id(history.entries) is None
         moved = moves_between(history, "e0901", "e0903")
         assert moved == (Opened(4.0, 2.0), CutOut(((12.0, 13.0),)))
+
+
+def _step(entry_id: str, moves: Any, operation: str = "cut", **target: Any) -> Any:
+    from podcast_mcp.models.history import HistoryEntry
+    from podcast_mcp.project.history.moves import with_moves
+
+    return HistoryEntry(
+        id=entry_id,
+        label="initial" if entry_id == "e0" else operation,
+        operation=operation,
+        snapshot_file="s.json",
+        params={**with_moves(None, moves, []), **target},
+    )
+
+
+def test_moves_between_routes_a_restored_snapshot_through_the_step_it_was_saved_at() -> None:
+    from podcast_mcp.edits.timeline_moves import CutOut, Opened
+    from podcast_mcp.models.history import ProjectHistory, SavedSnapshot
+    from podcast_mcp.project.history.moves import moves_between
+
+    saved = SavedSnapshot(
+        id="snap", name="Start", snapshot_file="n.json", author="host", entry_id="e0"
+    )
+    later = CutOut(((1.0, 2.0),))
+    history = ProjectHistory(
+        cursor=3,
+        entries=[
+            _step("e0", ()),
+            _step("e1", (CutOut(((4.0, 6.0),)),)),
+            _step("e2", (Opened(4.0, 2.0),), "restore_history", snapshot_id="snap"),
+            _step("e3", (later,)),
+        ],
+        snapshots=[saved],
+    )
+
+    assert moves_between(history, "e0", "e3") == (later,)
+
+
+def test_moves_between_is_unknown_when_a_step_under_a_restore_kept_no_moves() -> None:
+    from podcast_mcp.models.history import ProjectHistory
+    from podcast_mcp.project.history.moves import moves_between
+
+    history = ProjectHistory(
+        cursor=2,
+        entries=[
+            _step("e0", ()),
+            _step("e1", None),
+            _step("e2", (), "restore_history", to_entry_id="e0"),
+        ],
+    )
+
+    assert moves_between(history, "e0", "e2") is None

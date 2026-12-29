@@ -287,6 +287,8 @@ def _later_mute_may_cover(record: AppliedEditRecord, span: UnmuteSpan, off_speak
 
     Restoring ``span`` would unmute what that mute also silenced, and it cannot be taken
     back on its own, so anything not provably disjoint in source seconds counts.
+    Mutes written with no record (a speaker split's lane moves) are not seen here, so they
+    cannot block a restore.
     """
     params = record.params
     # "action" is written by range edits, "mute" by the approved-mute path (_apply_mute_edit).

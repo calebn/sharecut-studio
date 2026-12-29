@@ -505,7 +505,7 @@ def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -
 
     Takes no lock of its own. Callers hold ``project_commit_lock``, or read unlocked
     (``ProjectWorkspace.open``, ``HistoryManager.status`` and ``list_entries``) and rely on
-    the publication order in docs/history.md: a snapshot is written before the atomic
+    the publication order: a snapshot is written before the atomic
     ``index.json`` replace that lists it, and only a locked commit prunes one. An unlocked
     caller outside that order can see a pruned current snapshot as unreadable.
     """

@@ -104,6 +104,8 @@ class ReviewService:
                 # attach atomic within this process.
                 from podcast_mcp.services.collaboration.frozen_view import verified_premix_stamp
 
+                # The premix is not checked again under the file lock: another process may
+                # re-render it. The version's sha256 still matches its own copy.
                 staged = verified_premix_stamp(self.ws)
                 ver = stage_version(
                     project,
@@ -170,6 +172,7 @@ class ReviewService:
                         if public is None:
                             discard_created_version(recorded[0], recorded[1])
                         else:
+                            # Saved state or redo history may still reference the media.
                             log.warning(
                                 "Keeping review version media without rollback outcome: %s", public
                             )

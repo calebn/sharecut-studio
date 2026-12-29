@@ -28,6 +28,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.edit import EditService
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _decision(did: str, reason: str, start: float) -> EditDecision:
@@ -530,3 +531,62 @@ def test_a_guest_revise_leaves_a_pending_agent_item_alone(
 
     assert _bytes_on_disk(path) == before
     assert agent_id in _pending(path)
+
+
+def test_revise_is_refused_before_anything_moves_when_the_batch_step_cannot_be_read(
+    tmp_path, sample_wav
+) -> None:
+    path = _project(tmp_path, sample_wav)
+    EditService(ProjectWorkspace.open(path)).apply_suggested_actions(["um"])
+    history = load_project(Path(path)).history
+    (Path(path).parent / history.entries[history.cursor].snapshot_file).unlink()
+    applied_layout = _layout(path)
+
+    with pytest.raises(CodedValueError) as refused:
+        EditService(ProjectWorkspace.open(path)).apply_suggested_actions(
+            overrides={"um": "leave"}, revise=True
+        )
+
+    assert refused.value.code == "history_step_missing"
+    assert load_project(Path(path)).history == history
+    assert _layout(path) == applied_layout
+
+
+def test_revise_still_works_when_only_a_preview_render_followed_the_batch(
+    tmp_path, sample_wav
+) -> None:
+    path = _project(tmp_path, sample_wav)
+    EditService(ProjectWorkspace.open(path)).apply_suggested_actions(["um"])
+    ProjectWorkspace.open(path).mutate(
+        "before render preview",
+        "after render preview",
+        lambda p: setattr(p.timeline, "join_fade_max_ms", 40),
+        operation="render_preview",
+    )
+
+    EditService(ProjectWorkspace.open(path)).apply_suggested_actions(
+        overrides={"um": "leave"}, revise=True
+    )
+
+    assert _batch_sounds(path)["um"]["action"] == "leave"
+
+
+def test_revise_puts_the_batch_back_when_the_reapply_fails(
+    tmp_path, sample_wav, monkeypatch
+) -> None:
+    path = _project(tmp_path, sample_wav)
+    EditService(ProjectWorkspace.open(path)).apply_suggested_actions(["um"])
+    applied = load_project(Path(path)).history
+    applied_layout = _layout(path)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("reapply")
+
+    monkeypatch.setattr("podcast_mcp.services.document.edit.apply_suggested_to_project", broken)
+    with pytest.raises(RuntimeError, match="reapply"):
+        EditService(ProjectWorkspace.open(path)).apply_suggested_actions(
+            overrides={"um": "leave"}, revise=True
+        )
+
+    assert load_project(Path(path)).history.head_id() == applied.head_id()
+    assert _layout(path) == applied_layout

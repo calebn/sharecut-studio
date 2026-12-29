@@ -288,7 +288,10 @@ class HistoryManager:
         """Step back one edit in memory and the history index; with ``expected_head_id``, only
         while that entry is the head. A ``guest`` (their ``share:<id>``) may take back only a
         step they wrote (``nothing_of_yours_to_undo``). Does not commit:
-        ``ProjectWorkspace.undo`` or the caller does."""
+        ``ProjectWorkspace.undo`` or the caller does.
+
+        The on-disk index is adopted before the head is compared, both under the commit lock,
+        so a head another writer moved refuses as ``StaleHistoryError``."""
         with project_commit_lock(project):
             return self._undo_locked(project, expected_head_id, guest)
 
