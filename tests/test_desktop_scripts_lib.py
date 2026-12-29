@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def test_every_desktop_script_sources_lib_and_keeps_none_of_its_duplicates(scrip
     assert code[0] == SOURCE_LINE
     assert "set -euo pipefail" not in text
     assert "cleanup()" not in text
+    assert not [line for line in code if re.search(r"\btrap\b.*\s(EXIT|0)\b", line)]
     assert 'ROOT="$(cd "$(dirname "$0")' not in text
     assert 'CALLER_DIR="$PWD"' not in text
     assert "pwd -P" not in text

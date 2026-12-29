@@ -175,7 +175,11 @@ def _assemble(root: Path, runner: Runner, spec: Spec) -> list[str]:
 
 
 def replace(new: Path, target: Path) -> None:
-    """Put ``new`` at ``target``; the old one comes back if the move fails."""
+    """Put ``new`` at ``target``; the old one comes back if the move fails.
+
+    A process killed between the two renames leaves no ``target`` and the old copy hidden as
+    ``.<name>.old.<pid>``. For an xcframework, run ``make ios-<tool>-device`` or ``-sim`` again.
+    """
     aside = target.with_name(f".{target.name}.old.{os.getpid()}")
     shutil.rmtree(aside, ignore_errors=True)
     if target.exists():

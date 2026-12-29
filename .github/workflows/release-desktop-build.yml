@@ -857,6 +857,8 @@ jobs:
               raise SystemExit("restored extension entry-point metadata does not match preparation")
           PY
 
+      # Stays after both `npm ci` steps, so dependencies are cached and installed (install
+      # scripts included) before any signing material is unpacked.
       - name: Import Apple signing material
         if: ${{ needs.verify-source.outputs.trusted == 'true' && inputs.sign && matrix.bundle == 'app' && steps.signing.outputs.apple == 'yes' }}
         env:

@@ -102,6 +102,8 @@ download_pinned_deb "$DEB_DIR/sensible-utils_all.deb" \
   "https://archive.ubuntu.com/ubuntu/pool/main/s/sensible-utils/sensible-utils_0.0.17_all.deb" \
   "68fa82f5a319ffe48f51ea874117be3d6781c5f6b2ac4f172485fa690ebde4a3"
 
+# The sidecar is a Linux volume, not a bind mount: on a case-insensitive Mac filesystem the
+# runtime's terminfo/N and n collide and Tauri's resource walk fails.
 echo "==> docker run AppImage (Linux volumes for sidecar + cargo; Mac FS is case-insensitive)"
 emulated=0
 docker_arch="$(docker info --format '{{.Architecture}}')"

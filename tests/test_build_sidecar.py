@@ -766,6 +766,21 @@ def test_codesign_only_admits_pair_before_signing_and_clears_marker_on_failure(
     assert not (runtime / ".freeze-complete").exists()
 
 
+def test_runtime_signing_leaves_the_ffmpeg_pair_to_the_importer(monkeypatch, tmp_path):
+    mod = _load_build_sidecar()
+    runtime = tmp_path / "sharecut-runtime"
+    pair = runtime / "ffmpeg/bin/ffmpeg"
+    other = runtime / "python/lib/module.so"
+    for path in (pair, other):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\xcf\xfa\xed\xfe")
+    signed = []
+    monkeypatch.setattr(mod.subprocess, "check_call", lambda argv: signed.append(argv[-1]))
+
+    assert mod.codesign_runtime(runtime, "Developer ID fixture") == 1
+    assert signed == [str(other)]
+
+
 def test_sidecar_forwards_only_selected_prebuilt_inputs(monkeypatch, tmp_path):
     mod = _load_build_sidecar()
     monkeypatch.setenv("PODCAST_FFMPEG_CATALOG", str(tmp_path / "catalog.json"))

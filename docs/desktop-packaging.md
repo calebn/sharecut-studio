@@ -15,7 +15,7 @@ bundled native Python dependencies require this minimum.
 | FOSS share (mint + guest against **any** relay) | FOSS — share routes / tunnel **client**; the packaged app runs the tunnel client in-process (`TunnelSupervisor`) against its own ephemeral listen port, so no `podcast tunnel` is needed |
 | Generic `podcast-relay` Compose | FOSS — `deploy/relay` (self-host) |
 | Tauri **source** | FOSS — [`gui/desktop/`](../gui/desktop/) |
-| Reusable installer build [`release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | FOSS YAML; Environment `desktop-signing` secret **values** stay funnel |
+| Reusable installer build [`release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | FOSS YAML; secret values live only in the calling repository's `desktop-signing` Environment |
 | Hosted relay, release publishing, download pages, and account operations | **Private** operations repo |
 
 Rule: if Maya can edit offline, it belongs in the `.app`. If a guest on the
@@ -59,7 +59,7 @@ PODCAST_DISTRIBUTION_PROFILE=./distribution.json make desktop-build
 
 ```bash
 make test-desktop    # scaffold + sidecar launcher (rustfmt/clippy/rustc --test) + rustfmt + clippy --lib + cargo test --lib
-make desktop-build   # freeze sidecar, then .dmg/.nsis/AppImage; signs+notarizes on macOS if APPLE_* is set
+make desktop-build   # freeze sidecar, then the platform's bundles (.app and DMG; MSI and NSIS; AppImage and .deb); signs+notarizes on macOS if APPLE_* is set
 ```
 
 `make test-desktop` runs [`scripts/desktop/check_desktop.sh`](../scripts/desktop/check_desktop.sh),
@@ -90,7 +90,9 @@ returns `{ok, freed_bytes, model}`, and 409 while a download or job runs.
 
 Default speech model is **large-v3-turbo**. Users can pick a smaller size in the Models sheet or via `./install.sh --whisper-model` / `podcast bootstrap --whisper-model`.
 
-First run checks the bundled FFmpeg pair and downloads Whisper, with the recommended RNNoise, word aligner and speaker model offered by Get ready.
+First run checks the bundled FFmpeg pair; nothing downloads until you ask. Get ready on Home, or
+a bare `podcast bootstrap`, downloads Whisper with the recommended RNNoise, word aligner and
+speaker model (and the face finder where video is on).
 
 The desktop sidecar includes the locked AAF writer for editable session export in Deliver. The freeze verifies that the writer imports. Linux and macOS supply the required atomic directory publication.
 
@@ -123,15 +125,17 @@ and never gets permission to destroy a window. Do not widen
 `capabilities/default.json` or add `remote.urls` to support this guard.
 
 Pinned bootstrap assets, when a distributor elects to mirror them, are described
-by [`contracts/bootstrap-assets.json`](../contracts/bootstrap-assets.json). Every
-Hugging Face row in that manifest is commit-pinned (no unpinned `"main"` rows),
-and third-party model and library licenses are summarized in
+by [`contracts/bootstrap-assets.json`](../contracts/bootstrap-assets.json). Its
+Hugging Face rows are commit-pinned except the two iPhone whisper.cpp model files,
+which track `main` and are held by their sha256 and size pins. Third-party model and
+library licenses are summarized in
 [`THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES). The
-manifest lists only assets a consumer build requires, plus the recommended
-speaker model, which carries an `owner_path` on the owner CDN instead of a host:
+manifest lists the Whisper mirror plan, RNNoise, the speaker model, the video face
+finder and the two iPhone whisper.cpp files. The speaker model carries an
+`owner_path` on the owner CDN instead of a host:
 official builds embed the CDN origin at build time (see
 [Owner CDN base](#owner-cdn-base)), so they download it with no mirror (a mirror
-copy is optional) and a source build has no default; the recommended word
+copy is optional) and a source build has no default. The recommended word
 aligner is intentionally absent and downloads from its upstream pin via
 `podcast bootstrap --component word-aligner`; Studio's Get ready card and Pipeline tab
 also download `word-aligner` through `/api/bootstrap/run`.
@@ -171,9 +175,9 @@ is no sidecar process. It builds for iOS 17.0 or later. Projects live in the app
 folder and show in the Files app. No team ID, certificate or profile is in the repository:
 the Simulator build takes a placeholder team from `APPLE_DEVELOPMENT_TEAM`.
 
-- **Without the audio framework.** In a build where `FFmpeg.framework` is not linked, status
+- **Without the audio framework.** If the engine cannot use the in-process FFmpeg library, status
   reports the tools `missing` and every model `unsupported`, and Home refuses Import audio and
-  Record, so such a build cannot make a project in the UI.
+  Record.
 - **Models on the phone.** The word aligner and speaker model are ONNX models and the phone
   has no onnxruntime, so they stay unsupported. Transcription runs in-process through
   whisper.cpp with the two model files in
@@ -196,9 +200,9 @@ the Simulator build takes a placeholder team from `APPLE_DEVELOPMENT_TEAM`.
 - **Start and layout.** [`lifecycle.rs`](../gui/desktop/src-tauri/src/lifecycle.rs) holds the
   start and foreground-recheck deadlines and what a person sees when they pass.
 - **Store metadata and privacy.** The template's Info.plist sets `ITSAppUsesNonExemptEncryption`
-  to `false`; the name under the icon is the build's `productName` (the release tool sets it from
-  the profile's `short_name`) (owner declaration, 2026-11-14: the
-  app uses only the system and Python TLS stacks for HTTPS and ships no other cryptography).
+  to `false` (owner declaration, 2026-11-14: the app uses only the system and Python TLS stacks for
+  HTTPS and ships no other cryptography). In a release-tool build the name under the icon is the profile's `short_name`,
+  else its `product_name`.
   The required-reason codes in the privacy manifests were written from memory;
   `contracts/ios-privacy.json` records that they are not confirmed against Apple's page, so
   validate and Apple's processing mail are the check. The app manifest
@@ -214,9 +218,15 @@ the Simulator build takes a placeholder team from `APPLE_DEVELOPMENT_TEAM`.
   `scripts/ios/build_payload.py` assembles the Python payload from the pins in
   `contracts/ios-runtime.json`; `make ios-ffmpeg-device`/`-sim` and `make ios-whisper-device`/`-sim`
   build the native frameworks; `gui/desktop/src-tauri/ios/project.yml` is the Xcode template.
-  A device-only framework assemble drops the Simulator slice until the `-sim` target runs again.
-- **Build-machine paths.** `python3 scripts/ios/private_paths.py scan <app-or-ipa>...` fails on
-  any path of the build machine in an `.app` folder or an unpacked `.ipa`. The `dSYM` Xcode
+  `assemble` puts every slice already built into the xcframework, so a device-only build keeps an
+  earlier Simulator slice; a checkout that never ran the `-sim` target has none. A release build
+  sets the Rust remap flags in the Xcode template's Rust build phase, not only in
+  `CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS` as the iOS stage 2 spec line has it: Xcode hands a
+  script phase only its own build settings, never the caller's `RUSTFLAGS`. The release tool does
+  not set that variable.
+- **Build-machine paths.** `python3 scripts/ios/private_paths.py scan <app-or-ipa>...` fails when
+  an `.app` folder or `.ipa` names this machine's home, user, build cache, Cargo or rustup home,
+  checkout or temporary directory. The `dSYM` Xcode
   writes beside the archive still names the machine and is not part of the app or the `.ipa`;
   never ship it.
 - **Proof.** `make ios-sim-proof` launches the app and asserts what it can from the Mac
@@ -224,8 +234,8 @@ the Simulator build takes a placeholder team from `APPLE_DEVELOPMENT_TEAM`.
   project checks are made in the Simulator UI
   ([testing.md § iOS Simulator lane](testing.md#ios-simulator-lane)). In `results.json` each
   assertion is `observed`, `partly_observed` (`gap` names what the script cannot see),
-  `not_observed` (not driven from here) or `failed`, and only `failed` makes the run exit
-  non-zero. The proof reads the debug build's request audit,
+  `not_observed` (not driven from here) or `failed`; the run exits non-zero when an assertion
+  is `failed` or the engine never served. The proof reads the debug build's request audit,
   `Library/Logs/ShareCut/request-audit.jsonl`
   ([`request_audit.py`](../src/podcast_mcp/gui/request_audit.py) says what it records).
 
@@ -271,7 +281,7 @@ and App Store validation need a Mac and an owner key.
 owner's bundle identifier, checks it, validates it with App Store Connect and uploads it to
 TestFlight only with a confirmation bound to that file. `make ios-testflight` runs `build` then
 `validate` and can never upload. `make ios-release-rehearsal` is `build --unsigned`: every local
-check, and it never contacts Apple. It was run with outside network access denied (loopback
+check of the build except the signature check, and it never contacts Apple. It was run with outside network access denied (loopback
 allowed, because the Tauri CLI binds a local WebSocket), and its steps, including the
 `xcodebuild archive`, contacted no outside host. The one step that run did not cover is the Swift
 package compile inside cargo's build, since SwiftPM applies its own sandbox and cannot run inside
@@ -281,8 +291,8 @@ another; it needs its dependencies already built or fetched. A cold checkout nee
 `<home>`, `<checkout>`) and runs none. FFmpeg is rebuilt from source on each run, so a build
 is long.
 
-- **Inputs.** `PODCAST_DISTRIBUTION_PROFILE` names a distribution profile outside the repository
-  (the checked-in dev profile is refused). Its `bundle_identifier` is the app's identifier and
+- **Inputs.** `PODCAST_DISTRIBUTION_PROFILE` names a distribution profile; one with the
+  development identifier is refused. Its `bundle_identifier` is the app's identifier and
   its optional `short_name` (1 to 15 characters) is the name under the icon; with no
   `short_name` the `product_name` must itself fit 15 characters. The team, App Store Connect key
   id, issuer and key path come from a private file, mode `0600`, owned by you and outside the
@@ -291,7 +301,7 @@ is long.
   key path defaults to `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`). The environment
   overrides the file. The tool checks the key file's mode and location and never opens it.
   Every problem is reported together, before anything runs. `build --unsigned` needs none of
-  these values and never reads the key.
+  the team or key values and never reads the key.
 - **Manual export profile.** Two more optional names, accepted in the same private file and
   overridden by the environment:
   - `APPLE_PROVISIONING_PROFILE=` is the installed App Store profile's name.
@@ -309,13 +319,13 @@ is long.
     Without it Xcode needs a signed-in account and fails with "No Accounts".
 - **Build number.** The build number is `year.(month*100+day).(hour*10000+minute*100+second)` in
   UTC (`2026.1114.153045`) and must be newer than every number recorded for this marketing
-  version; a clock set into the future makes later numbers look older, and only a new marketing
-  version fixes that. The marketing version is the repository's own.
+  version; a clock set into the future makes later numbers look older, and a new marketing
+  version fixes that (or removing the record of a build never uploaded). The marketing version is the repository's own.
 - **Output.** Each build lands in `gui/desktop/src-tauri/target/ios-release/<build>/` with
   redacted logs and `release.json` (public facts only) once every check has passed.
 - **Upload guard.** `validate` prints `upload --confirm <build>:<first 12 hex of the IPA's
-  sha256>`. `upload` refuses unless the token matches the file, the tree is clean and `HEAD` is
-  the build's commit, every local check and Apple's validation pass again, and no earlier attempt
+  sha256>`. `upload` refuses unless the token matches the file, no tracked file has
+  uncommitted changes and `HEAD` is the build's commit, every local check and Apple's validation pass again, and no earlier attempt
   for that file delivered or was reported as a duplicate. An upload attempt counts as finished
   only on an answer Apple itself gave. An attempt with no recorded answer (an interrupted run,
   or no answer from Apple) blocks a later `upload` for that file, because the bytes may already
@@ -354,10 +364,10 @@ Owner runbook. A step marked Apple contacts Apple.
 
 Honest limits. Remapping does not cover host-built build scripts and proc macros; the scan is the
 guarantee, and it covers the home, user name, build cache, cargo and rustup homes, the checkout
-and `TMPDIR`. DWARF and dSYMs are not scanned and are never uploaded. What the scan cannot read is
-`Assets.car` (lzfse) and a few members inside bundled Python test archives (unreadable test
-certificates, a sparse archive part); they are listed as `unseen` in the record and shown as a
-warning. The privacy check sees C symbols only, not Objective-C selectors
+and `TMPDIR`. dSYMs are outside the `.ipa` and are never uploaded. The scan unpacks zip archives
+only (to a fixed nesting depth); it cannot read compressed content in `Assets.car` (lzfse) or other
+archive formats. `Assets.car` files and zip members it cannot open (such as a few in bundled Python
+test archives) are listed as `unseen` in the record and shown as a warning. The privacy check sees C symbols only, not Objective-C selectors
 or `NSURL...Key` constants, so validate and Apple's processing mail are the second signal. The
 reason codes and the symbol table in `contracts/ios-privacy.json` are from memory, not from Apple's
 page. The altool JSON shapes and xcodebuild phrases the classifiers read are not yet seen against a
@@ -368,11 +378,11 @@ The public check workflow is deliberately limited:
 
 | Workflow | When it runs | What it does |
 |----------|----------------|--------------|
-| [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) | PR job selection; full nightly and manual | Desktop scaffold, Windows and de-bleed kernel checks; no installer. An explicit manual option also runs the [unsigned packaged CLI smoke](#packaged-cli). |
+| [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) | PR job selection; full nightly and manual | Desktop scaffold, Windows, de-bleed kernel and FFmpeg payload checks, which build no installer. An explicit manual option also runs the [unsigned packaged CLI smoke](#packaged-cli). |
 | [`.github/workflows/release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | Reusable `workflow_call` | Builds installer artifacts for a caller. A private operations repository owns production publishing and manifests. |
-| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it publishes nothing and deletes its own run artifacts. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
+| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it publishes nothing. After a successful run with `sign` or `sign_updater` it keeps the installers and updater bundles for one day; it deletes the other run artifacts. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
 
-Do not put certs, `.p8` files, or `APPLE_*` / Authenticode **values** in this FOSS tree. Both macOS legs (Intel on `macos-15-intel`, Apple Silicon on `macos-15`) stay unsigned unless the funnel secrets are present. An operator can still build and notarize an Apple Silicon DMG locally (see [§ Local codesign and notarization](#local-codesign-and-notarization)).
+Do not put certs, `.p8` files, or `APPLE_*` / Authenticode **values** in this FOSS tree. Both macOS legs (Intel on `macos-15-intel`, Apple Silicon on `macos-15`) are unsigned unless dispatched with `sign=true`, which fails the leg when the Apple secrets are incomplete. An operator can still build and notarize an Apple Silicon DMG locally (see [§ Local codesign and notarization](#local-codesign-and-notarization)).
 
 The Intel sidecar uses the locked Intel wheel of ONNX Runtime 1.23.2. The
 ONNX Runtime library requires macOS 13.4 or later. The full desktop package
@@ -410,9 +420,9 @@ That builds [`gui/desktop/Dockerfile.linux-appimage`](../gui/desktop/Dockerfile.
 the Linux x64 CI release path also calls. AppImages copy to gitignored
 `gui/desktop/dist-linux/`. Apple Silicon uses Docker emulation (`linux/amd64`), and the output
 AppImage retains its original bytes. Set `REBUILD_SIDECAR=1` on that make target to redo the
-volume freeze (new `sidecar_launcher` / `PYTHONHOME` / `.python-home`); otherwise a complete
-freeze is reused. Skipping smoke with `SKIP_APPIMAGE_SMOKE=1` is for local iteration only; a
-reused freeze can still ship a stale launcher that never rewrites `pyvenv.cfg`.
+volume freeze (Python runtime and `.python-home`); otherwise a complete freeze is reused.
+`SKIP_APPIMAGE_SMOKE=1` skips the smoke only when `build_linux_appimage.sh` is run directly (the
+Docker wrapper does not pass it into the container); use it for local iteration only.
 
 CI and the sidecar freeze acquire the same catalog-pinned FFmpeg payload. Offline builds may
 supply `PODCAST_FFMPEG_ARCHIVE` and `PODCAST_FFMPEG_CATALOG`; see
@@ -421,7 +431,7 @@ supply `PODCAST_FFMPEG_ARCHIVE` and `PODCAST_FFMPEG_CATALOG`; see
 ## Frozen sidecar
 
 Testers do not have `podcast` on PATH. [`scripts/build_sidecar.py`](../scripts/build_sidecar.py)
-freezes a standalone CPython, a venv (`--extra gui`, no torch), the web build, the pinned FFmpeg
+freezes a standalone CPython, a venv (`--extra gui --extra aaf`, no torch), the web build, the pinned FFmpeg
 pair and compiled launchers **on each OS** (native `faster-whisper` / CTranslate2 wheels); first
 run never downloads FFmpeg. Each build machine needs `rustc` and a C compiler (gcc, Xcode clang
 or MSVC) for the [compiled de-bleed kernels](setup.md#compiled-de-bleed-kernel). Run
@@ -453,8 +463,11 @@ Mac frozen-sidecar check (not yet run on a Mac; the Mac release-candidate lane s
 
 ### De-bleed workers
 
-De-bleed runs its blocks in child processes, `sys.executable -P -m podcast_mcp.engines.debleed_workers`
-([audio-engineering.md § De-bleed child processes](audio-engineering.md#de-bleed-child-processes)). A child that cannot start or dies is replaced by in-process work, so a broken frozen start shows as a slow run and a `de-bleed worker` warning, not a failure. **Not yet run on a packaged Mac or Windows build**: the release-candidate lane should run a de-bleed of more than 30 s of audio through the launcher, confirm the log has no such warning, and compare its WAVs with a run on the same machine that has one usable core.
+When there is more than one block, at least two usable cores, known free RAM for two children and
+a host that can start programs, de-bleed runs its blocks in child processes,
+`sys.executable -P -m podcast_mcp.engines.debleed_workers`
+([audio-engineering.md § De-bleed child processes](audio-engineering.md#de-bleed-child-processes));
+otherwise it runs them in process. A child that cannot start or dies is replaced by in-process work, so a broken frozen start shows as a slow run and a `de-bleed worker` warning, not a failure. **Not yet run on a packaged Mac or Windows build**: the release-candidate lane should run a de-bleed of more than 30 s of audio through the launcher, confirm the log has no such warning, and compare its WAVs with a run on the same machine that has one usable core.
 
 ### Packaged CLI
 
@@ -482,7 +495,7 @@ A packaged CLI call refuses `gui` (exit 2) and tells the person to launch or foc
 
 Differences from the app-spawned sidecar: packaged CLI calls do not receive Tauri's `PODCAST_DISTRIBUTION_*` / `PODCAST_BOOTSTRAP_CDN_BASE`, so `podcast doctor` reports default distribution metadata and `podcast bootstrap` fetches from upstream URLs (content is still hash-pinned). The owner CDN base needs no such forwarding, so the packaged CLI downloads the speaker model like the app does. On **Windows** the GUI-subsystem sidecar rejects `--cli` with exit 2; use the dedicated console launchers instead.
 
-The native window loads a **splash** (`gui/desktop/splash/`) until the packaged sidecar is verified as the process listening on its loopback port and healthy; only then does the WebView navigate to `http://127.0.0.1:<discovered-port>/`, never a baked `:8765`. Packaged **release** does not fall back to PATH `podcast`/`uv` on `:8765` if the bundled sidecar fails to spawn; the splash errors instead (`tauri dev` still may). Sidecar stdout/stderr append to `%LOCALAPPDATA%\SharecutStudio\sidecar.log` (Windows), `~/Library/Logs/Sharecut Studio/sidecar.log` (macOS), or `~/.local/state/SharecutStudio/sidecar.log` (Linux). Edit the splash CSP in [`tauri.conf.json`](../gui/desktop/src-tauri/tauri.conf.json) together with the engine's `GUI_CSP` in [`middleware_security_headers.py`](../src/podcast_mcp/gui/middleware_security_headers.py).
+The native window loads a **splash** (`gui/desktop/splash/`) until the packaged sidecar is verified as the process listening on its loopback port and healthy; only then does the WebView navigate to `http://127.0.0.1:<discovered-port>/`, never a baked `:8765`. Packaged **release** does not fall back to PATH `podcast`/`uv` on `:8765` if the bundled sidecar fails to spawn; the splash errors instead (`tauri dev` still may). Sidecar stdout/stderr append to `%LOCALAPPDATA%\SharecutStudio\sidecar.log` (Windows), `~/Library/Logs/ShareCut Studio/sidecar.log` (macOS), or `~/.local/state/SharecutStudio/sidecar.log` (Linux). Edit the splash CSP in [`tauri.conf.json`](../gui/desktop/src-tauri/tauri.conf.json) together with the engine's `GUI_CSP` in [`middleware_security_headers.py`](../src/podcast_mcp/gui/middleware_security_headers.py).
 
 `make desktop-build` and reusable CI builds freeze the sidecar before `tauri build`, and `beforeBuildCommand` runs `--ensure` again, so a raw `npm run tauri -- build` cannot ship an empty runtime. On macOS, `APPLE_SIGNING_IDENTITY` also signs the nested Mach-O in `sharecut-runtime` so Apple notarization accepts it; `--codesign-only` re-signs an existing freeze.
 
@@ -506,8 +519,9 @@ operated privately and intentionally have no runbook in this repository.
 ## Local codesign and notarization
 
 Direct-download DMGs need a **Developer ID Application** certificate (not Apple
-Development, not App Store Distribution) and Apple notarization. Public CI in
-this repo does **not** hold those secrets.
+Development, not App Store Distribution) and Apple notarization. The secrets are
+never stored in the tree; signed CI runs read them from the `desktop-signing`
+Environment.
 
 On a Mac that already has the cert in the **login** keychain and an App Store
 Connect API `.p8` at `~/.appstoreconnect/private_keys/AuthKey_<KeyID>.p8`:
@@ -533,8 +547,8 @@ do not set the leaf to Always Trust.
 After a successful build:
 
 ```bash
-APP="gui/desktop/src-tauri/target/release/bundle/macos/Sharecut Studio.app"
-DMG=$(ls -1 gui/desktop/src-tauri/target/release/bundle/dmg/Sharecut*Studio*.dmg | head -1)
+APP=$(ls -d gui/desktop/src-tauri/target/release/bundle/macos/*.app | head -1)
+DMG=$(ls -1 gui/desktop/src-tauri/target/release/bundle/dmg/*.dmg | head -1)
 codesign --verify --deep --strict --verbose=2 "$APP"
 spctl --assess --type execute --verbose "$APP"
 xcrun stapler validate "$APP"
@@ -578,9 +592,11 @@ when Environment `desktop-signing` is populated.
 | Input | Type | Role |
 |-------|------|------|
 | `version` | string | Informational run label. Bundle version stays `tauri.conf.json`. |
-| `sign` | boolean | When true, macOS/Windows legs **fail** unless the source SHA is reachable from protected `main` and that platform's secrets are complete. `sign=false` permits unsigned dogfood builds from a feature branch. Linux has no OS code signing. With an updater profile, the Linux leg also needs the `TAURI_SIGNING_PRIVATE_KEY` secret (updater signing, separate from OS code signing), joins `desktop-signing`, and fails closed without it. |
+| `sign` | boolean | When true, macOS/Windows legs **fail** unless the source SHA is reachable from protected `main` and that platform's secrets are complete (for the Windows leg, the secrets are required only while `require_windows_signing` is true, the default). `sign=false` permits unsigned dogfood builds from a feature branch. Linux has no OS code signing. With an updater profile, the Linux leg also needs the `TAURI_SIGNING_PRIVATE_KEY` secret (updater signing, separate from OS code signing), joins `desktop-signing`, and fails closed without it. |
+| `sign_updater` | boolean | Default `false`. Signs only the Windows NSIS and Linux AppImage updater bundles with the updater key, which needs an updater profile and a source SHA reachable from `main`; see [§ In-app updates](#in-app-updates). |
+| `require_windows_signing` | boolean | Default `true`. With `sign=true`, the Windows leg fails when the Authenticode secrets are missing. |
 | `platforms` | string | Legs to build. Default `all`; otherwise a comma list of `linux`, `windows`, `macos-intel`, `macos-arm64`. Empty or whitespace-only means `all`. An unknown name fails before any runner starts. |
-| `source_repository` / `source_ref` | string | Optional checkout of another `owner/name` + ref so a private funnel can build this tree. When `source_repository` is set, `source_ref` is required (prefer a full commit SHA). |
+| `source_repository` / `source_ref` | string | Checkout coordinates. The repository must be `calebn/sharecut-studio` and the ref a 40-character commit SHA; empty values mean the caller's repository and SHA, which must pass the same check. |
 | `distribution_profile_json` | string | Public, validated distribution profile supplied by a private release caller. Empty uses the checked-in development profile. Secret-shaped fields are rejected. |
 | `extension_artifact_name` / `extension_wheel_sha256` | string | Optional private extension wheel artifact and its exact SHA-256. A nonempty artifact name requires the SHA. The wheel is installed and frozen only in an unsigned, no-permissions Linux/Windows/macOS preparation matrix; signing jobs download its prepared runtime and do not install or import the wheel. |
 | `extension_from_store` / `extension_environment` | boolean / string | Optional (default `false`). When true and the source SHA is reachable from `main`, the preparation job attaches the named environment (reviewer-gated, holds the `EXTENSION_STORE_*` secrets) and fetches the wheel from the private object store instead of downloading the artifact, so the wheel file is never a run artifact. The object key is the `EXTENSION_STORE_OBJECT_KEY` environment secret, not an input, so the key and wheel name never appear in the public run page; the fetch step masks them before anything else. The key must be a relative `.whl` path. `extension_artifact_name` must still be nonempty to enable the extension runtime. |
@@ -610,7 +626,7 @@ the job. The matrix has a native Apple Silicon leg (`macos-15`, artifact
 
 **Windows:** [`sign_windows_authenticode.sh`](../scripts/desktop/sign_windows_authenticode.sh)
 signs the launcher `.exe` files before `tauri build` and the NSIS `*_x64-setup.exe` after. The
-inner `SharecutStudio.exe` payload stays **unsigned** (this repo does not set
+inner `sharecut.exe` payload stays **unsigned** (this repo does not set
 `windows.certificateThumbprint` in `tauri.conf.json`, which would bake a
 thumbprint into FOSS config). Installer SmartScreen can pass while the launched
 binary is still unknown-publisher — a tester residual until a post-compile
@@ -633,12 +649,15 @@ Private funnel caller (pin the reusable workflow `@` to a full SHA, not
 ```yaml
 jobs:
   bundle:
+    permissions:
+      contents: read
+      actions: write
     uses: calebn/sharecut-studio/.github/workflows/release-desktop-build.yml@0123456789abcdef0123456789abcdef01234567
     with:
       version: "0.1.0"
       sign: true
       source_repository: calebn/sharecut-studio
-      source_ref: abc1234567890abcdef1234567890abcdef12345678
+      source_ref: abc1234567890abcdef1234567890abcdef12345
       distribution_profile_json: ${{ vars.DISTRIBUTION_PROFILE_JSON }}
       extension_artifact_name: private-extension-wheel
       extension_wheel_sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -657,8 +676,8 @@ operations repo requires all four platforms at publish time
 built `mac-arm64` and `mac-x64` DMGs through the ops repo's local publish script
 (`scripts/publish_desktop_release.sh`).
 
-`source_repository`, when set, must be `calebn/sharecut-studio` and `source_ref`
-must be a 40-character commit SHA. Before any checked-out repository code, package install,
+The checkout repository must be `calebn/sharecut-studio` and the ref a 40-character
+commit SHA (empty inputs fall back as in the table above). Before any checked-out repository code, package install,
 or secret-bearing step runs, the workflow checks that exact SHA is reachable from the protected
 `main` branch. Checkout uses `persist-credentials: false`; a supplied read-only checkout key is
 removed before the unsigned extension preparation installs a wheel. A source SHA outside `main` can build
@@ -802,11 +821,11 @@ its own run:
 
 ```bash
 BASE=https://cdn.sharecut.studio/desktop/0.2.0
-scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
+python3 scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
   --notes-file RELEASE_NOTES.md \
   --platform darwin-x86_64=dl/ShareCutStudio_0.2.0_x64.app.tar.gz \
   --output latest.json
-scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
+python3 scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
   --platform darwin-aarch64=dl/ShareCutStudio_0.2.0_aarch64.app.tar.gz \
   --merge latest.json --output latest.json
 ```
@@ -830,8 +849,9 @@ export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sharecut-updater.key   # path or conte
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD='…'
 PODCAST_DISTRIBUTION_PROFILE=./distribution.json make desktop-build
 UPD=gui/desktop/src-tauri/target/release/bundle/updater
-scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
-  --platform darwin-aarch64=$UPD/*_aarch64.app.tar.gz --merge latest.json --output latest.json
+BUNDLE=$(ls "$UPD"/*_aarch64.app.tar.gz)
+python3 scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
+  --platform darwin-aarch64="$BUNDLE" --merge latest.json --output latest.json
 ```
 
 A Linux AppImage from `make desktop-linux-appimage-docker` is signed afterward
@@ -944,9 +964,9 @@ engine origin `http://127.0.0.1:{port}`
 Record-in-browser is the supported Linux guest path. Porting
 `decide_webview_media` onto WebKitGTK is follow-up.
 
-Do **not** widen `capabilities/default.json` or add `remote.urls`. Full
-deny-by-default for geolocation / notifications remains
-[v1](../ROADMAP.md#packaging--trust). Handler install failures log to stderr
+Do **not** widen `capabilities/default.json` or add `remote.urls`. The Windows
+handler denies every other permission kind; deny-by-default on the other WebViews
+remains [v1](../ROADMAP.md#packaging--trust). Handler install failures log to stderr
 (`Sharecut Studio: failed to install WebView media handler`).
 
 ## Deep links
