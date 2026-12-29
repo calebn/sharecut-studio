@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from functools import cached_property
+from functools import cached_property, partial
+from itertools import dropwhile
 from typing import Any
 
-from podcast_mcp.edits.comment_versions import seen_episode
+from podcast_mcp.edits.comment_versions import Version, seen_episode
 from podcast_mcp.models.editorial import EditorialSection, SocialSection
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.feed import FeedSection
@@ -14,6 +15,7 @@ from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectStateSnapshot, ba
 from podcast_mcp.models.timeline import TimelineSection
 from podcast_mcp.models.transcript import TranscriptsSection
 from podcast_mcp.project.history.manager import HistoryManager
+from podcast_mcp.project.history.moves import moves_between, steps_near_undone
 from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.project.transcript_objects import hydrate_section, pack_section
 
@@ -47,6 +49,15 @@ class Past:
         if said is project.transcript_data:
             return then
         return then.model_copy(update={"transcript_data": said})
+
+    def near_undone(self, step: str) -> list[Version]:
+        """The versions that may play what the undone *step* did. The first one can be read."""
+        history = self.project.history
+        versions = [
+            Version(partial(self.episode, near), partial(moves_between, history, step, near))
+            for near in steps_near_undone(history, step)
+        ]
+        return list(dropwhile(lambda it: it.moves is None or it.episode is None, versions))
 
     def saved(self, step: str) -> EpisodeProject | None:
         """*project* with the name, timeline, notes, social clips and listing it had at *step*.

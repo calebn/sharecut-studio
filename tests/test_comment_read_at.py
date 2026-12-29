@@ -99,10 +99,10 @@ def test_the_times_typed_in_it_are_those_of_its_view(show) -> None:
 
 
 def _reply(show: Show, body: str, **more: Any) -> list[tuple[str, float, bool]]:
-    [comment] = show.sync.ws.project.comments
-    reply = {"comment_id": comment.id, "body": body, "author": "Ben"}
+    comment_id = show.sync.ws.project.comments[-1].id
+    reply = {"comment_id": comment_id, "body": body, "author": "Ben"}
     show.send("AddReply", {**reply, "times_head_id": show.seen, **more})
-    [comment] = show.sync.ws.project.comments
+    [comment] = [c for c in show.sync.ws.project.comments if c.id == comment_id]
     return [
         (m.original_text, round(m.timeline_sec, 2), m.audio_removed)
         for m in comment.time_mentions
@@ -367,3 +367,65 @@ def test_a_guests_kept_posts_go_with_the_cuts_made_while_it_waited(
     )
     assert reply.status_code == 200, reply.text
     assert [m["timeline_sec"] for m in reply.json()["time_mentions"]] == [pytest.approx(52)]
+
+
+def _restore(show: Show) -> None:
+    first = show.sync.ws.project.editorial.edit_log[0]
+    reply = show.send("RestoreAppliedEdit", {"ids": [first.id]})
+    assert reply["command"]["payload"]["result"]["status"] == "restored"
+
+
+def _turn_down(show: Show) -> None:
+    show.send("SetTrackFader", {"track_id": "guest", "fader_db": -7.0})
+
+
+def _go_back_before_the_cut(show: Show) -> None:
+    head = show.sync.ws.project.history.head_id()
+    show.send("RestoreHistory", {"target": {"entry_id": show.seen}, "expected_head_id": head})
+
+
+@pytest.fixture
+def put_back(show) -> str:
+    """A step at which a cut had been restored. It was undone, so the words are cut again."""
+    show.cut(60, 64)
+    return _undone_step(show, _restore)
+
+
+@pytest.mark.parametrize(
+    ("edits", "start"),
+    [
+        pytest.param([_restore], 61, id="restored-again"),
+        pytest.param([_turn_down, _restore], 61, id="restored-again-later"),
+        pytest.param([_go_back_before_the_cut], 61, id="gone-back"),
+        pytest.param([_cut(10, 15), _restore], 56, id="restored-again-after-a-cut"),
+        pytest.param([_segment_to(50.0), _restore], 61, id="restored-again-after-a-move"),
+    ],
+)
+def test_a_comment_begun_on_words_put_back_twice_is_on_them(show, put_back, edits, start) -> None:
+    for edit in edits:
+        edit(show)
+    comment = _comment(show, 61, 63, body="see 1:02", times_head_id=put_back)
+    assert _place(comment) == (start, start + 2, [], False, [("1:02", start + 1, False)])
+    assert _place(_comment(show, 61, times_head_id=put_back))[:4] == (start, None, [], False)
+    assert _reply(show, "Or 1:03", times_head_id=put_back) == [("1:03", start + 2, False)]
+
+
+def test_a_comment_begun_on_words_put_back_and_cut_again_says_so(show, put_back) -> None:
+    _turn_down(show)
+    for start, end in [(61, 63), (61, None)]:
+        gone = _comment(show, start, end, body="see 1:02", times_head_id=put_back)
+        assert _place(gone) == (60, None, [], True, [("1:02", 60, True)])
+    across = _comment(show, 62, 65, body="see 1:04", times_head_id=put_back)
+    assert _place(across) == (60, 61, [], False, [("1:04", 60, False)])
+    assert _reply(show, "Or 1:03", times_head_id=put_back) == [("1:03", 60, True)]
+
+    _restore(show)
+    places = [_place(c)[:4] for c in show.sync.ws.project.comments]
+    assert places == [(61, 63, [], False), (61, None, [], False), (62, 65, [], False)]
+
+
+def test_a_comment_begun_in_a_pause_that_was_taken_back_says_that_it_is_gone(show) -> None:
+    step = _undone_step(show, _send("InsertGap", at_time=62.0, duration_sec=4.0))
+    _turn_down(show)
+    gone = _comment(show, 63, 65, body="see 1:04", times_head_id=step)
+    assert _place(gone) == (62, None, [], True, [("1:04", 62, True)])

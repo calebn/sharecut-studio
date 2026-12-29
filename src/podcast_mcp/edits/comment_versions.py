@@ -10,9 +10,9 @@ from __future__ import annotations
 import logging
 import math
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import cached_property
-from typing import Any
+from typing import Any, NamedTuple
 
 from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
@@ -22,10 +22,10 @@ from podcast_mcp.edits.comment_anchor_points import (
 )
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.edits.comment_time_mentions import (
+    TypedTime,
     extract_comment_time_mentions,
-    resolve_comment_time_mentions,
 )
-from podcast_mcp.edits.timeline_moves import TimelineMove, ranges_after, time_after
+from podcast_mcp.edits.timeline_moves import TimelineMove, is_taken_out, ranges_after, time_after
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     Clip,
@@ -178,26 +178,31 @@ class CommentMap:
                 "timeline_start": start,
                 "timeline_end": end if end > start + _EPS else None,
                 "timeline_spans": sorted(spans, key=lambda span: span.start),
-                "time_mentions": self.mentions(
-                    comment.time_mentions, comment.body, comment.replies
-                ),
+                "time_mentions": [
+                    mention.model_copy(update={"timeline_sec": self.second(mention.timeline_sec)})
+                    for mention in comment.time_mentions
+                ],
             }
         )
         return resolve_comment_from_anchors(self._there, moved, timeline=self._to)
 
-    def mentions(
-        self, typed: Sequence[CommentTimeMention], body: str, replies: Sequence[CommentReply]
-    ) -> list[CommentTimeMention]:
-        """The times *typed* in a comment's *body* or *replies* on ``here``, on ``there``."""
-        return resolve_comment_time_mentions(
-            self._to,
-            body,
-            replies,
-            [
-                mention.model_copy(update={"timeline_sec": self.second(mention.timeline_sec)})
-                for mention in typed
-            ],
+    def anchors(self, comment: TimelineComment) -> list[CommentSourceAnchor]:
+        """The audio that ``here`` plays at the times of *comment*."""
+        return anchor_interval_to_sources(
+            self._here,
+            comment.timeline_start,
+            comment.timeline_end,
+            timeline_spans=comment.timeline_spans,
+            track_ids=comment.track_ids,
+            timeline=self._from,
         )
+
+    def typed(self, sec: float) -> TypedTime:
+        """The time on ``there`` of a time typed on ``here``."""
+        anchors = anchor_interval_to_sources(self._here, sec, None, timeline=self._from)
+        near = self.second(sec)
+        hit = resolve_point_anchors(self._to, anchors, near) if anchors else None
+        return TypedTime(near if hit is None else hit, anchors, bool(anchors) and hit is None)
 
     def _range(self, start: float, end: float | None) -> tuple[float, float]:
         first = self.second(start)
@@ -276,37 +281,125 @@ class CommentMap:
         return sorted(found)
 
 
-def anchor_to_heard(
-    project: EpisodeProject,
-    comment: TimelineComment,
-    heard: EpisodeProject,
-    taken_back: Sequence[TimelineMove] = (),
-) -> TimelineComment:
-    """Keep *comment*, just added with seconds of *heard*, at the audio they name there.
+class Version:
+    """An episode that may play what a post is about, looked up only when it is needed.
 
-    With *taken_back* they are seconds of a step after *heard*, and it leads back from there.
+    ``moves`` lead there from the show that the times of the post were read on. Either is None
+    when History doesn't know it.
     """
-    comment = _read_at(comment, taken_back)
-    timeline = SessionTimeline(heard, frozen=True)
-    typed = comment.model_copy(
-        update={
-            "source_anchors": anchor_interval_to_sources(
-                heard,
-                comment.timeline_start,
-                comment.timeline_end,
-                timeline_spans=comment.timeline_spans,
-                track_ids=comment.track_ids,
-                timeline=timeline,
-            ),
-            "time_mentions": extract_comment_time_mentions(
-                heard,
-                comment.body,
-                timeline=timeline,
-                placed=lambda sec: time_after(sec, taken_back),
-            ),
-        }
-    )
-    placed = CommentMap(heard, project).place(typed)
+
+    def __init__(
+        self,
+        episode: Callable[[], EpisodeProject | None],
+        moves: Callable[[], Sequence[TimelineMove] | None] = tuple,
+    ) -> None:
+        self._episode = episode
+        self._moves = moves
+
+    @cached_property
+    def episode(self) -> EpisodeProject | None:
+        return self._episode()
+
+    @cached_property
+    def moves(self) -> Sequence[TimelineMove] | None:
+        return self._moves()
+
+
+class _Heard(NamedTuple):
+    """What a post is about, in the version that plays the most of it."""
+
+    places: CommentMap
+    moves: Sequence[TimelineMove]
+
+
+class _Post:
+    """Takes the times of a post to *project*, each from the first of *versions* that plays it.
+
+    The first one can be read. The others are for what it doesn't play.
+    """
+
+    def __init__(self, project: EpisodeProject, versions: Sequence[Version]) -> None:
+        self._project = project
+        self._versions = versions
+        self._maps: dict[Version, CommentMap] = {}
+
+    def _heard(self, version: Version) -> _Heard | None:
+        if version.moves is None or version.episode is None:
+            return None
+        if version not in self._maps:
+            self._maps[version] = CommentMap(version.episode, self._project)
+        return _Heard(self._maps[version], version.moves)
+
+    def _best(self, left: Callable[[Sequence[TimelineMove]], float], whole: float) -> _Heard | None:
+        """The first version with the *whole* of something *left*, or else the one with the most."""
+        best, most = None, 0.0
+        for version in self._versions:
+            part = 0.0 if version.moves is None else left(version.moves)
+            if part > most + _EPS and (heard := self._heard(version)) is not None:
+                best, most = heard, part
+                if part >= whole - _EPS:
+                    break
+        return best
+
+    def _playing(self, sec: float) -> _Heard | None:
+        return self._best(lambda moves: 0.0 if is_taken_out(sec, moves) else 1.0, 1.0)
+
+    def _seam(self, sec: float) -> float:
+        """Where the audio at *sec* was, which is cut now."""
+        first = self._heard(self._versions[0])
+        return sec if first is None else first.places.second(time_after(sec, first.moves))
+
+    def comment(self, comment: TimelineComment) -> TimelineComment:
+        ranges = _ranges_of(comment)
+        heard = (
+            self._best(lambda moves: _long(ranges_after(ranges, moves)), _long(ranges))
+            if ranges
+            else self._playing(comment.timeline_start)
+        )
+        anchors: list[CommentSourceAnchor] = []
+        if heard is not None:
+            moved = _read_at(comment, heard.moves)
+            anchors = heard.places.anchors(moved)
+            placed = heard.places.place(
+                moved.model_copy(update={"source_anchors": anchors, "time_mentions": []})
+            )
+            if not placed.audio_removed:
+                return placed
+        return comment.model_copy(
+            update={
+                "timeline_start": self._seam(comment.timeline_start),
+                "timeline_end": None,
+                "timeline_spans": [],
+                "source_anchors": anchors,
+                "audio_removed": True,
+                "time_mentions": [],
+            }
+        )
+
+    def typed(self, text: str, reply_id: str | None = None) -> list[CommentTimeMention]:
+        return extract_comment_time_mentions(
+            self._project, text, reply_id=reply_id, look_up=self._time
+        )
+
+    def _time(self, sec: float) -> TypedTime:
+        heard = self._playing(sec)
+        at = (
+            TypedTime(sec, [], True)
+            if heard is None
+            else heard.places.typed(time_after(sec, heard.moves))
+        )
+        return at._replace(sec=self._seam(sec)) if at.audio_removed else at
+
+
+def anchor_to_heard(
+    project: EpisodeProject, comment: TimelineComment, versions: Sequence[Version]
+) -> TimelineComment:
+    """Keep *comment*, just added with seconds of another show, at the audio they name there.
+
+    *versions* are episodes that may play it, the likeliest first. That one can be read.
+    """
+    post = _Post(project, versions)
+    placed = post.comment(comment).model_copy(update={"time_mentions": post.typed(comment.body)})
     project.comments = sorted(
         (placed if row.id == comment.id else row for row in project.comments),
         key=lambda row: (row.timeline_start, row.created_at),
@@ -318,37 +411,34 @@ def anchor_reply_to_heard(
     project: EpisodeProject,
     comment: TimelineComment,
     reply: CommentReply,
-    heard: EpisodeProject,
-    taken_back: Sequence[TimelineMove] = (),
+    versions: Sequence[Version],
 ) -> None:
-    """Point the times typed in *reply* at the audio that *heard* plays there.
-
-    *taken_back* is that of :func:`anchor_to_heard`.
-    """
-    places = CommentMap(heard, project)
-    typed = extract_comment_time_mentions(
-        heard, reply.body, reply_id=reply.id, placed=lambda sec: time_after(sec, taken_back)
-    )
+    """Point the times typed in *reply* at the audio they name, as :func:`anchor_to_heard` does."""
     others = [mention for mention in comment.time_mentions if mention.reply_id != reply.id]
-    comment.time_mentions = others + places.mentions(typed, comment.body, [reply])
+    comment.time_mentions = others + _Post(project, versions).typed(reply.body, reply.id)
+
+
+def _ranges_of(comment: TimelineComment) -> list[tuple[float, float]]:
+    if comment.timeline_end is None or comment.timeline_end <= comment.timeline_start + _EPS:
+        return []
+    asked = [(span.start, span.end) for span in comment.timeline_spans]
+    return asked or [(comment.timeline_start, comment.timeline_end)]
+
+
+def _long(ranges: Sequence[tuple[float, float]]) -> float:
+    return sum(end - start for start, end in ranges)
 
 
 def _read_at(comment: TimelineComment, moves: Sequence[TimelineMove]) -> TimelineComment:
     """*comment* with its times taken along with *moves*. A range torn apart becomes several."""
     if not moves:
         return comment
-    if comment.timeline_end is None:
+    ranges = ranges_after(_ranges_of(comment), moves)
+    if not ranges:
         return comment.model_copy(
             update={"timeline_start": time_after(comment.timeline_start, moves)}
         )
-    asked = [(span.start, span.end) for span in comment.timeline_spans]
-    ranges = ranges_after(asked or [(comment.timeline_start, comment.timeline_end)], moves)
-    if not ranges:
-        start = time_after(comment.timeline_start, moves)
-        return comment.model_copy(
-            update={"timeline_start": start, "timeline_end": None, "timeline_spans": []}
-        )
-    several = bool(asked) or len(ranges) > 1
+    several = bool(comment.timeline_spans) or len(ranges) > 1
     return comment.model_copy(
         update={
             "timeline_start": ranges[0][0],

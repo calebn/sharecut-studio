@@ -13,6 +13,7 @@ from podcast_mcp.edits.comment_anchors import (
 )
 from podcast_mcp.edits.comment_versions import (
     CommentMap,
+    Version,
     anchor_to_heard,
     comments_in_version,
     heard_episode,
@@ -570,7 +571,7 @@ def _comment(start: float, *anchors: CommentSourceAnchor) -> TimelineComment:
 def _post_on(live: EpisodeProject, view: dict, start: float) -> TimelineComment:
     live.review = live.review.model_copy(update={"comments": []})
     comment = add_comment(live, body="b", author="a", timeline_start=start)
-    return anchor_to_heard(live, comment, heard_episode(live, view))
+    return anchor_to_heard(live, comment, [Version(lambda: heard_episode(live, view))])
 
 
 @pytest.mark.parametrize("copied", [True, False])
@@ -640,7 +641,9 @@ def test_a_long_range_on_a_tightened_version_can_be_saved(project, live_clips) -
     comment = add_comment(
         live, body="all of this", author="Ana", timeline_start=0.0, timeline_end=600.0
     )
-    placed = anchor_to_heard(live, comment, heard_episode(live, _view(*_tightened(600))))
+    placed = anchor_to_heard(
+        live, comment, [Version(lambda: heard_episode(live, _view(*_tightened(600))))]
+    )
 
     assert len(placed.source_anchors) <= 256
     assert TimelineComment.model_validate(placed.model_dump()) == placed

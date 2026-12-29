@@ -26,7 +26,12 @@ from podcast_mcp.models.history import (
     ProjectHistory,
     baseline_entry_id,
 )
-from podcast_mcp.project.history.put_back import PutBack, without_restored_cuts
+from podcast_mcp.project.history.put_back import (
+    PutBack,
+    plain,
+    taken_back,
+    without_restored_cuts,
+)
 
 _RESTORE_OP = "restore_history"
 _RESTORE_CUT_OP = "revert_applied_edit"
@@ -74,8 +79,10 @@ def _made_by(entries: Sequence[HistoryEntry]) -> _Moves:
 
 def _moves_of(entry: HistoryEntry) -> _Moves:
     moves = _read((entry.params or {}).get(MOVES_PARAM))
-    if entry.operation != _RESTORE_CUT_OP:
-        return moves
+    return _restored(moves) if entry.operation == _RESTORE_CUT_OP else moves
+
+
+def _restored(moves: _Moves) -> _Moves:
     return tuple(PutBack(m.at, m.duration) if isinstance(m, Opened) else m for m in moves)
 
 
@@ -118,7 +125,7 @@ def _all_moves(history: ProjectHistory, first: int, last: int) -> _Moves:
     if first == last:
         return ()
     if last < first:
-        return undone(_step_moves(history, last, first))
+        return taken_back(_step_moves(history, last, first))
     entries = history.entries
     for r in range(last, first, -1):
         target_id = _restore_target_id(history, entries[r])
@@ -142,24 +149,29 @@ def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves
     try:
         first, out = _place(history, start_id)
         last, into = _place(history, end_id)
-        return without_restored_cuts((*undone(out), *_all_moves(history, first, last), *into))
+        # Nothing tells whether an undone step was a Restore. Taking a gap for one as well
+        # matters only to a time in the gap itself.
+        back = taken_back(_restored(out))
+        return plain(without_restored_cuts((*back, *_all_moves(history, first, last), *into)))
     except _Unknown:
         return None
 
 
-def way_back(history: ProjectHistory, step_id: str) -> tuple[str, _Moves] | None:
-    """The last step that History still has before *step_id*, which was undone, and the moves back.
+def steps_near_undone(history: ProjectHistory, step_id: str) -> list[str]:
+    """The steps that may play what *step_id* played, which was undone, the likeliest first.
 
-    None for a step that History still has, or knows nothing of.
+    Audio that it had put back isn't in the last step before it. It is in the show now when it
+    was put back again, and in the one from before its cut. There are none for a step that
+    History still has, or knows nothing of.
     """
     if any(entry.id == step_id for entry in history.entries):
-        return None
+        return []
     try:
-        index, made = _place(history, step_id)
+        index, _ = _place(history, step_id)
     except _Unknown:
-        return None
-    before = history.entries[index].id if index >= 0 else HISTORY_ROOT_ID
-    return before, undone(made)
+        return []
+    before = [HISTORY_ROOT_ID, *(entry.id for entry in history.entries[: index + 1])]
+    return [before.pop(), history.head_id(), *reversed(before)]
 
 
 def joined_moves(
