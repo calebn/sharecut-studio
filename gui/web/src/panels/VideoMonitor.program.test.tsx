@@ -7,6 +7,7 @@ import {
   fetchVideoManifest,
   fetchVideoStill,
   type ShowPictureRow,
+  type ShowTimelines,
 } from "../api";
 import { ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -16,6 +17,7 @@ import { programCamera, programShot } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   showTimelines,
+  timelineWithPicture,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -60,10 +62,12 @@ async function openMonitor(
   playheadSec: number,
   {
     picture = PICTURE,
+    cameras = {},
     program = {},
     onOpenReframe,
   }: {
     readonly picture?: readonly ShowPictureRow[] | "loading";
+    readonly cameras?: ShowTimelines["cameras"];
     readonly program?: Partial<ProgramView>;
     readonly onOpenReframe?: (cameraId: string) => void;
   } = {},
@@ -71,7 +75,7 @@ async function openMonitor(
   vi.mocked(fetchCameraTimelines).mockReturnValue(
     picture === "loading"
       ? new Promise(() => undefined)
-      : Promise.resolve(showTimelines({}, picture)),
+      : Promise.resolve(showTimelines(cameras, picture)),
   );
   showEpisode(PATH, { cameras: CAMERAS, shots: SHOTS, ...program });
   useDawStore.setState({
@@ -215,6 +219,37 @@ describe("VideoMonitor playing the show", () => {
     expect(viewport).toHaveAttribute("data-layout", "split_2up");
     expect(place()[0]).toBeGreaterThan(50);
     expect(videoOf(viewport, "cam-a")).toBe(host);
+  });
+
+  it("closes a live grid up too, before its shot is saved", async () => {
+    const { viewport } = await openMonitor(1, {
+      cameras: {
+        "cam-a": timelineWithPicture("fp-cam-a", [0, 20]),
+        "cam-b": timelineWithPicture("fp-cam-b", [0, 2], [4, 20]),
+      },
+    });
+    act(() =>
+      useDawStore.getState().patchProgramSession({
+        livePin: {
+          kind: "grid",
+          pick: { cam: "cam-b", also: ["cam-a"] },
+          startedAtSec: 1,
+        },
+      }),
+    );
+    expect(viewport).toHaveAttribute("data-layout", "split_2up");
+    await loaded(viewport, "cam-a", "cam-b");
+    const guest = videoOf(viewport, "cam-b");
+
+    playTo(3);
+    expect(viewport).toHaveAttribute("data-layout", "single");
+    expect(shown(viewport)).toEqual(["Host"]);
+    expect(viewport).not.toHaveTextContent("No picture here");
+    expect(videoOf(viewport, "cam-b")).toBe(guest);
+
+    playTo(4);
+    expect(viewport).toHaveAttribute("data-layout", "split_2up");
+    expect(shown(viewport)).toEqual(expect.arrayContaining(["Host", "Guest"]));
   });
 
   it("keeps the next camera's video through the cut", async () => {

@@ -34,10 +34,16 @@ export type ShowPictureRow = NonNullable<
   VideoTimelineResponse["picture"]
 >[number];
 
+/** Where a camera is away: what a live switch shows there when none of its own has a picture. */
+export type StandInRow = NonNullable<
+  VideoTimelineResponse["stand_ins"]
+>[number];
+
 export type ShowTimelines = {
   /** Where the show reads each camera's files, by `camera_id`. */
   readonly cameras: Readonly<Record<string, VideoCameraTimelineResponse>>;
   readonly picture: readonly ShowPictureRow[];
+  readonly standIns: readonly StandInRow[];
 };
 
 const CAMERAS_PATH = "/api/video/cameras";
@@ -213,6 +219,16 @@ function isValidPictureRow(row: unknown): row is ShowPictureRow {
   );
 }
 
+function isValidStandIn(row: unknown): row is StandInRow {
+  return (
+    Array.isArray(row) &&
+    row.length === 3 &&
+    isFiniteNonNeg(row[0]) &&
+    isFiniteNonNeg(row[1]) &&
+    (row[2] === null || typeof row[2] === "string")
+  );
+}
+
 /** Where the edited show reads each camera's files, and what it has on screen. */
 export async function fetchCameraTimelines(
   projectPath: string,
@@ -224,20 +240,25 @@ export async function fetchCameraTimelines(
     { signal, cache: "no-store" },
   );
   const body: unknown = await res.json();
-  const { cameras = [], picture = [] } = isRecord(body)
-    ? body
-    : { cameras: null, picture: null };
+  const {
+    cameras = [],
+    picture = [],
+    stand_ins: standIns = [],
+  } = isRecord(body) ? body : { cameras: null };
   if (
     !Array.isArray(cameras) ||
     !cameras.every(isValidTimeline) ||
     !Array.isArray(picture) ||
-    !picture.every(isValidPictureRow)
+    !picture.every(isValidPictureRow) ||
+    !Array.isArray(standIns) ||
+    !standIns.every(isValidStandIn)
   ) {
     throw new Error("The camera timing was unreadable.");
   }
   return {
     cameras: Object.fromEntries(cameras.map((row) => [row.camera_id, row])),
     picture,
+    standIns,
   };
 }
 

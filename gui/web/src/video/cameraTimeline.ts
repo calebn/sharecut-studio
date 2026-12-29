@@ -69,6 +69,15 @@ export function fileTimeAt(
   };
 }
 
+/** Whether the show can use a picture of this camera at `showSec`, as its saved shots do. */
+export function hasPictureAt(
+  timeline: CameraTimeline,
+  showSec: number,
+): boolean {
+  const span = timeline.spans[spanIndexAt(timeline.spans, showSec)];
+  return timeline.synced && span !== undefined && showSec < span[1];
+}
+
 /** Where the stretch at `showSec` starts; undefined for a file that runs with the show. */
 export function filePlaceAt(
   timeline: CameraTimeline | null | undefined,

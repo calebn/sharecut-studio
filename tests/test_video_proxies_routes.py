@@ -198,7 +198,7 @@ def test_no_open_project_hides_storage_and_refuses_camera_routes(
     assert resp.json()["visible"] is False
     hidden: dict[str, Any] = {"visible": False, "cameras": []}
     assert client.get("/api/video/prepare").json() == hidden
-    assert client.get("/api/video/timeline").json() == {**hidden, "picture": []}
+    assert client.get("/api/video/timeline").json() == {**hidden, "picture": [], "stand_ins": []}
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
@@ -226,7 +226,7 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
     assert storage.json()["total_used_bytes"] == 0
     hidden: dict[str, Any] = {"visible": False, "cameras": []}
     assert client.get("/api/video/prepare").json() == hidden
-    assert client.get("/api/video/timeline").json() == {**hidden, "picture": []}
+    assert client.get("/api/video/timeline").json() == {**hidden, "picture": [], "stand_ins": []}
     assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
 
     freed = client.post("/api/video/storage/evict", json={}).json()
@@ -820,6 +820,7 @@ def test_the_timeline_route_and_prepare_follow_cuts_and_sync(
             }
         ],
         "picture": [[0.0, 14.0, "cam1", []]],
+        "stand_ins": [],
     }
     # At 10 s the show reads the camera at 18 s, so its second 10 s file is built first.
     client.post("/api/video/prepare", json={"playhead_sec": 10.0})

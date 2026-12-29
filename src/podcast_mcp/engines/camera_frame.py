@@ -644,6 +644,15 @@ def _shot_at(shots: Iterable[Shot], t: float) -> Shot | None:
     return next((s for s in shots if s.start - _EDGE <= t < s.end - _EDGE), None)
 
 
+def _add_picture(spans: list[PictureSpan], start: float, end: float, picture: Picture) -> None:
+    """Add *picture* to *spans*, or make the last of them longer if it goes on."""
+    piece = PictureSpan(start, end, picture.kind, picture.camera_id, picture.also)
+    if spans and spans[-1].end == start and replace(spans[-1], start=start, end=end) == piece:
+        spans[-1] = replace(spans[-1], end=end)
+    else:
+        spans.append(piece)
+
+
 def _usable(frame: CameraFrame | Hole, *, allow_hold: bool) -> CameraFrame | None:
     if isinstance(frame, Hole):
         return None
@@ -748,26 +757,39 @@ class CameraFrameMixin:
                 order.append(cam)
         return order
 
-    def picture_spans(self, start: float, end: float) -> list[PictureSpan]:
+    def _picture_edges(self, shots: Sequence[Shot], start: float, end: float) -> list[float]:
+        """Every time in between at which the picture can become another one."""
         points = {start, end}
         for cam in self._project.timeline.cameras:
             for edge in self.camera_spans(cam, start, end):
                 points.update((edge.timeline_start, edge.timeline_end))
-        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
         points.update(p for s in shots for p in (s.start, s.end) if start < p < end)
+        return sorted(points)
+
+    def picture_spans(self, start: float, end: float) -> list[PictureSpan]:
+        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
         out: list[PictureSpan] = []
         ended = 0
-        for lo, hi in pairwise(sorted(points)):
+        for lo, hi in pairwise(self._picture_edges(shots, start, end)):
             mid = (lo + hi) / 2.0
             while ended < len(shots) and shots[ended].end - _EDGE <= mid:
                 ended += 1
             current = _shot_at(islice(shots, ended, None), mid)
             picture = self._picture_at(mid, shots, current)
-            piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, picture.also)
-            if out and replace(out[-1], end=hi) == replace(piece, start=out[-1].start):
-                out[-1] = replace(out[-1], end=hi)
-            else:
-                out.append(piece)
+            _add_picture(out, lo, hi, picture)
+        return out
+
+    def stand_in_spans(self, start: float, end: float) -> list[PictureSpan]:
+        """Where some synced camera has no picture: what a shot shows there that has none itself."""
+        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
+        cameras = [
+            cam for cam in self._project.timeline.cameras if camera_syncs(self._project, cam)
+        ]
+        out: list[PictureSpan] = []
+        for lo, hi in pairwise(self._picture_edges(shots, start, end)):
+            mid = (lo + hi) / 2.0
+            if any(isinstance(self.camera_frame_at(cam, mid), Hole) for cam in cameras):
+                _add_picture(out, lo, hi, self._picture_at(mid, shots, None))
         return out
 
     def no_camera_spans(self, start: float, end: float) -> list[tuple[float, float]]:

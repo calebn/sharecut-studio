@@ -403,6 +403,7 @@ export function useVideoMonitor(
   const {
     timelines,
     picture,
+    show,
     error: timelineError,
   } = useCameraTimelines(Boolean(scoped?.visible), projectPath, reloadEpoch);
   const readTargetSec = useCallback(
@@ -418,7 +419,7 @@ export function useVideoMonitor(
       (chosenLayout === "program" && cameraViewPath !== projectPath));
   const shownPicture = useShownPicture(
     playsShow ? program : null,
-    picture,
+    show,
     readTargetSec,
   );
   const cameraLayout = layoutForCameras(

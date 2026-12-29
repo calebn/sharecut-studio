@@ -143,10 +143,22 @@ export function cutTimeline(
   };
 }
 
+/** A camera whose file runs with the show, and has a picture from when to when. */
+export function timelineWithPicture(
+  quickFp: string,
+  ...rows: readonly (readonly [number, number])[]
+): VideoCameraTimelineResponse {
+  return cutTimeline({
+    files: [quickFp],
+    spans: rows.map(([start, end]) => [start, end, 0, start, 1]),
+  });
+}
+
 /** The host's answer about the show: each camera's files and what is on screen. */
 export function showTimelines(
   cameras: ShowTimelines["cameras"] = {},
   picture: readonly ShowPictureRow[] = [],
+  standIns: ShowTimelines["standIns"] = [],
 ): ShowTimelines {
-  return { cameras, picture };
+  return { cameras, picture, standIns };
 }

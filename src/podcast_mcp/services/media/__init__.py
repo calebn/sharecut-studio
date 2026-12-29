@@ -67,6 +67,7 @@ if TYPE_CHECKING:
         camera_places,
         camera_timelines,
         picture_rows,
+        stand_in_rows,
     )
     from podcast_mcp.services.media.camera_use_changed import check_changed_file, use_changed_file
     from podcast_mcp.services.media.daw_session import (
@@ -727,6 +728,7 @@ __all__ = [
     "shown_media_path",
     "social_clip_request",
     "sole_sync",
+    "stand_in_rows",
     "stored_media_path",
     "submit_held_transfer",
     "suggest_alignment_for_manifest",

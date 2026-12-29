@@ -49,6 +49,7 @@ describe("useCameraTimelines", () => {
     expect(result.current).toEqual({
       timelines: null,
       picture: null,
+      show: null,
       error: null,
     });
     await waitFor(() => expect(result.current.timelines).toBe(first.cameras));
@@ -108,6 +109,7 @@ describe("useCameraTimelines", () => {
       expect(result.current).toEqual({
         timelines: null,
         picture: null,
+        show: null,
         error: "The camera timing was unreadable.",
       }),
     );
@@ -188,15 +190,16 @@ describe("useShownPicture", () => {
 
   it("renders again only at a cut", () => {
     const program = programView();
+    const show = showTimelines({}, [
+      [0, 10, "camA", []],
+      [10, 20, "camB", ["camA"]],
+    ]);
     let renders = 0;
     const { result } = renderHook(() => {
       renders += 1;
       return useShownPicture(
         program,
-        [
-          [0, 10, "camA", []],
-          [10, 20, "camB", ["camA"]],
-        ],
+        show,
         () => useDawStore.getState().playheadSec,
       );
     });

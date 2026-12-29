@@ -39,6 +39,7 @@ from podcast_mcp.services.media import (
     project_has_cameras,
     project_preview_quick_fps,
     resolve_preview_source,
+    stand_in_rows,
     video_prepare_queue,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -89,11 +90,13 @@ class VideoCameraTimelineResponse(_FromAttr):
 
 class VideoTimelineResponse(BaseModel):
     """``picture`` rows are show start, show end, the lead camera (null: no picture), and the
-    cameras tiled beside it."""
+    cameras tiled beside it. ``stand_ins`` rows are show start, show end, and the camera that a
+    live switch shows there when none of its own has a picture. They cover where one has none."""
 
     visible: bool = False
     cameras: list[VideoCameraTimelineResponse] = Field(default_factory=list)
     picture: list[tuple[float, float, str | None, list[str]]] = Field(default_factory=list)
+    stand_ins: list[tuple[float, float, str | None]] = Field(default_factory=list)
 
 
 class VideoPrepareRequest(BaseModel):
@@ -426,11 +429,14 @@ def video_timeline(request: Request, path: str | None = Query(None)) -> VideoTim
     project = load_project(project_path)
     if not project_has_cameras(project):
         return VideoTimelineResponse()
-    cameras, picture = _call(lambda: (camera_timelines(project), picture_rows(project)))
+    cameras, picture, stand_ins = _call(
+        lambda: (camera_timelines(project), picture_rows(project), stand_in_rows(project))
+    )
     return VideoTimelineResponse(
         visible=True,
         cameras=[VideoCameraTimelineResponse.model_validate(row) for row in cameras],
         picture=[(start, end, lead, list(also)) for start, end, lead, also in picture],
+        stand_ins=list(stand_ins),
     )
 
 
