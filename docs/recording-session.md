@@ -395,10 +395,9 @@ goes ahead), when only stalled audio is left, and in a decided room (accepted or
 session), where a newer take cannot be saved. `closed` is only set when something landable or
 still saving is held by a decided session; stalled recordings alone do not set it.
 When the room's live media is end-to-end encrypted (every media server room, and every
-browser-to-browser room while `MESH_E2EE_ON` in `record_share.py` mirrors the web app's), the mint
-result (MCP or CLI) also sets `live_keys_note`: links minted there carry no keys for the room, so
-guests should get the links from Studio's Invite sheet (`docs/record-sfu.md`); the CLI prints it,
-for a re-invite too.
+browser-to-browser room while `MESH_E2EE_ON` in `record_share.py` mirrors the web app's), the raw mint
+result (`create_record_room_tool` / `podcast review share --kind record`) also sets `live_keys_note`: links minted there carry no keys for the room, so
+guests should either get the links from Studio's Invite sheet (`docs/record-sfu.md`) or use keyed invite delivery (`deliver_record_invite_tool` in MCP, `podcast review deliver-record` in CLI, `POST /api/shares/deliver-record`, or `GET /api/shares/{token}/qr` / **Show QR code** in Studio's Invite sheet; `#7096`). Keyed invite delivery reuses an existing active working room by default without replacing it, probes only the fragment-free `/api/rec/{token}/bootstrap` HTTPS URL (never sending `#e2ee=...` to any server or relay), obtains only the public host key fingerprint and 32-byte link secret ephemerally in RAM from the active hosting browser via authenticated host WebSocket `InviteKeysRequest`/`InviteKeysResponse` (or local `0600`-token `POST /api/handoff/record-invite-keys` across processes, keeping the host's private signing key non-extractable in IndexedDB), attaches `#e2ee=<fingerprint>.<secret>` locally, and renders a scannable QR code. When no active hosting browser is open, keyed delivery returns `host_browser_keys_unavailable` truthfully with no QR code; delegated assistants (`HostAgent`) are refused `role="producer"` (`producer_invite_host_only`), guests are always refused, and `#e2ee=...`, `link_secret`, `host_fingerprint`, and `/rec/<token>` are scrubbed from logs, diagnostics, and Activity.
 
 Land-first refuses, mints nothing and keeps the old links when uploads are still saving
 (a recording counts as saving until 10 minutes pass with nothing new from that person, no upload and no rejoin since Stop. Wait for them to finish, or start

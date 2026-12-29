@@ -238,6 +238,14 @@ _SHARE_EXPORTS = {
         "DelegatedSharingGrantWire DelegatedSharingStore PriorGrantState SharingApprovalLookup "
         "open_delegated_sharing_store parse_utc_timestamp"
     ),
+    "record_delivery": (
+        "KeyResolverFn RecordInviteDeliveryRequest RecordInviteDeliveryResult deliver_record_invite"
+    ),
+    "record_invite_keys": (
+        "HANDOFF_RECORD_INVITE_KEYS_PATH HostInviteKeyBroker RecordInviteKeyMaterial "
+        "attach_e2ee_fragment get_host_invite_key_broker request_studio_host_invite_keys "
+        "resolve_live_record_invite_keys validate_invite_key_material workspace_broker_key"
+    ),
     "relay_cli": "RelayCliService RelayCliView",
     "share_access": (
         "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "

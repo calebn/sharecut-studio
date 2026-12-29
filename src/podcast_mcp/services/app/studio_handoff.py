@@ -294,6 +294,8 @@ def _announce_locked(
                 token=state.token,
                 version=__version__,
                 hostname="" if address in _PINGABLE_ADDRESSES else socket.gethostname(),
+                tls=bool(getattr(app_state, "listen_tls", False)),
+                tls_certfile=str(getattr(app_state, "listen_tls_certfile", "") or ""),
             ),
         )
     except OSError:

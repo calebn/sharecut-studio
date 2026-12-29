@@ -387,6 +387,15 @@ class HandoffCancelResponse(BaseModel):
     ok: Literal[True]
 
 
+class HandoffRecordInviteKeysResponse(BaseModel):
+    """Wire payload for ``POST /api/handoff/record-invite-keys``."""
+
+    ok: bool
+    host_fingerprint: str | None = None
+    link_secret: str | None = None
+    code: str | None = None
+
+
 __all__ = [
     "DamagedSegmentRowResponse",
     "DawExportFormatsResponse",
@@ -404,6 +413,7 @@ __all__ = [
     "GlossarySuggestionResponse",
     "HandoffCancelResponse",
     "HandoffPingResponse",
+    "HandoffRecordInviteKeysResponse",
     "SegmentAddResultResponse",
     "SegmentDetailResponse",
     "SegmentDriftRowResponse",

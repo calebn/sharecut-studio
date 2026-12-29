@@ -26,10 +26,12 @@ import {
 } from "../presence/presenceFrames";
 import { usePresencePublisher } from "../presence/usePresencePublisher";
 import {
+  answerInviteKeysRequest,
   bindRecordHostSend,
   emitRecordE2ee,
   emitRecordLive,
   emitRecordSignal,
+  isInviteKeysRequest,
   isRecordE2ee,
   isRecordLiveFrame,
   isRecordSignal,
@@ -500,8 +502,12 @@ export function useHostSync(
           },
         },
         record: {
-          handle: (msg) => {
+          handle: (msg, ctx) => {
             if (msg.plane !== "record") return;
+            if (isInviteKeysRequest(msg)) {
+              void answerInviteKeysRequest(msg, ctx.send);
+              return;
+            }
             if (msg.type === "Error" && msg.code === "record_attach_failed") {
               useRecordHostStore.getState().setRecordAttachFailed(true);
               return;

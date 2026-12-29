@@ -484,10 +484,54 @@ def deliver_review_share_tool(
     )
 
 
+def deliver_record_invite_tool(
+    project_path: str,
+    role: str = "guest",
+    public_base_url: str = "",
+    lan_host: str = "",
+    lan_port: int = 8765,
+    tls: bool = True,
+    reuse_existing: bool = True,
+    create_if_missing: bool = True,
+    with_video: bool = False,
+) -> str:
+    """Deliver a verified HTTPS keyed recording-room invite (`#e2ee=...`) and QR code.
+
+    Reuses the existing active working recording room by default without replacing it.
+    Obtains live E2EE media keys ephemerally from the active hosting browser without
+    exposing private signing keys, persisting secrets, or sending keys to any relay.
+    Refuses delegated assistants requesting ``role="producer"`` (host-only) and returns
+    ``host_browser_keys_unavailable`` with no QR when no active hosting browser is open.
+    """
+    from podcast_mcp.services.collaboration import (
+        RecordInviteDeliveryRequest,
+        deliver_record_invite,
+    )
+
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        deliver_record_invite(
+            ws,
+            RecordInviteDeliveryRequest(
+                role=role,
+                public_base_url=public_base_url or None,
+                lan_host=lan_host or None,
+                lan_port=lan_port,
+                tls=tls,
+                reuse_existing=reuse_existing,
+                create_if_missing=create_if_missing,
+                with_video=with_video,
+                surface="mcp",
+            ),
+        )
+    )
+
+
 def register_share(mcp: MCPServer) -> None:
     """Share minting - registered only when the collaboration extension loads."""
     mcp.tool()(create_review_share_tool)
     mcp.tool()(deliver_review_share_tool)
+    mcp.tool()(deliver_record_invite_tool)
     mcp.tool()(update_listen_link_tool)
     mcp.tool()(set_review_share_paused_tool)
     mcp.tool()(create_record_room_tool)

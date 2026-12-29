@@ -589,6 +589,19 @@ class ShareDeliverRequest(BaseModel):
     existing_token: str | None = None
 
 
+class RecordInviteDeliverRequest(BaseModel):
+    path: str
+    role: Literal["guest", "producer"] = "guest"
+    public_base_url: str | None = None
+    lan_host: str | None = None
+    lan_port: int = Field(default=8765, ge=1, le=65535)
+    tls: bool = True
+    reuse_existing: bool = True
+    create_if_missing: bool = True
+    with_video: bool = False
+    expires_at: str | None = None
+
+
 class TranscriptReplacementPreviewRequest(TranscriptReplacementOptions):
     path: str
 

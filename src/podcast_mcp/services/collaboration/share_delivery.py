@@ -211,6 +211,8 @@ def _probe_path_for_share_url(url: str) -> str:
     parts = [segment for segment in path.split("/") if segment]
     if len(parts) == 2 and parts[0] == "r":
         return f"/api/review/{parts[1]}/daw/meta"
+    if len(parts) == 2 and parts[0] == "rec":
+        return f"/api/rec/{parts[1]}/bootstrap"
     return path
 
 
@@ -728,41 +730,29 @@ def share_qr_for_host(
     probe_fn: ProbeFn | None = None,
 ) -> ShareQrResult:
     """Return a QR SVG and truthful delivery check for an existing host share."""
-    require_delegated_sharing_allowed(ws.path, "create_review_share")
     origin = (public_base_url or share_public_origin()).rstrip("/")
     row = next(
         (r for r in list_shares(ws.project) if r.get("token") == token and share_is_usable(r)),
         None,
     )
     if row is None:
+        require_delegated_sharing_allowed(ws.path, "create_review_share")
         raise CodedKeyError("Share not found or no longer usable.", code="share_not_found")
     kind = str(row.get("kind") or "review")
     if kind == SHARE_KIND_RECORD:
-        capacity = relay_capacity_report(tunnel_status)
-        rec_url = f"{origin}/rec/{token}"
-        parsed = urlparse(rec_url)
-        scheme = (parsed.scheme or "").lower() or None
-        host = (parsed.hostname or "").strip().lower()
-        return {
-            "token": token,
-            "url": None,
-            "role": str(row.get("role") or "guest"),
-            "svg": None,
-            "delivery": _unready_check(
-                url=None,
-                scheme=scheme,
-                is_https=scheme == "https",
-                is_loopback=is_loopback_host(host) if host else False,
-                http_status=None,
-                code="record_invite_requires_live_keys",
-                message=(
-                    "Recording-room invites require live E2EE media keys from the active "
-                    "hosting browser before a scannable QR code can be generated."
-                ),
-                hint="Open the Record stage in Studio on the host computer to deliver a keyed guest invite.",
-                capacity=capacity,
-            ),
-        }
+        from podcast_mcp.services.collaboration.record_delivery import record_share_qr_for_host
+
+        return record_share_qr_for_host(
+            ws,
+            row,
+            origin=origin,
+            probe=probe,
+            verify_cafile=verify_cafile,
+            timeout_sec=timeout_sec,
+            tunnel_status=tunnel_status,
+            probe_fn=probe_fn,
+        )
+    require_delegated_sharing_allowed(ws.path, "create_review_share")
     url = f"{origin}/r/{token}"
     caps = row.get("capabilities")
     cap_list = caps if isinstance(caps, list) else None

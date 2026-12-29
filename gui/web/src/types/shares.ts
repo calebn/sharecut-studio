@@ -99,6 +99,29 @@ export type HostShareQrResponse = {
   delivery: ShareDeliveryCheck;
 };
 
+export type HostRecordInviteDeliveryResponse = {
+  ok?: boolean | null;
+  delivery_ready?: boolean | null;
+  has_live_keys?: boolean | null;
+  reused_existing_room?: boolean | null;
+  session_id?: string | null;
+  role?: string | null;
+  url?: string | null;
+  code?: string | null;
+  delivery?: ShareDeliveryCheck | null;
+  relay_capacity?: ShareRelayCapacity | null;
+  share?: HostShareRow | null;
+  qr_text?: string | null;
+  qr_svg?: string | null;
+  error?: string | null;
+  hint?: string | null;
+  status?: string | null;
+  proposal_ids?: string[] | null;
+  summary?: string | null;
+  message?: string | null;
+  duplicate_of?: string | null;
+};
+
 export type HostRecordRoom = {
   session_id: string;
   guest: HostShareRow;

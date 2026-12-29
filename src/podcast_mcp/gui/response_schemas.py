@@ -465,6 +465,32 @@ class ShareQrResponse(BaseModel):
     delivery: ShareDeliveryCheckResponse
 
 
+class RecordInviteDeliveryResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/deliver-record``."""
+
+    ok: bool | None = None
+    delivery_ready: bool | None = None
+    has_live_keys: bool | None = None
+    reused_existing_room: bool | None = None
+    session_id: str | None = None
+    role: str | None = None
+    url: str | None = None
+    code: str | None = None
+    delivery: ShareDeliveryCheckResponse | None = None
+    relay_capacity: RelayCapacityReportResponse | None = None
+    share: HostShareRowResponse | None = None
+    qr_text: str | None = None
+    qr_svg: str | None = None
+    lan_launch: LanLaunchSummaryResponse | None = None
+    error: str | None = None
+    hint: str | None = None
+    status: str | None = None
+    proposal_ids: list[str] | None = None
+    summary: str | None = None
+    message: str | None = None
+    duplicate_of: str | None = None
+
+
 class HostListenUpdateResponse(BaseModel):
     """Wire payload for ``POST /api/shares/{share_token}/listen-update``."""
 
@@ -718,6 +744,7 @@ __all__ = [
     "KitSummaryRowResponse",
     "LanLaunchSummaryResponse",
     "NetworkViewerLaunchResponse",
+    "RecordInviteDeliveryResponse",
     "RecordLandResultSummary",
     "RelayCapacityReportResponse",
     "SegmentAddResultResponse",

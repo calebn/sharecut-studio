@@ -206,6 +206,7 @@ from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401
     clear_review_approval_tool,
     create_record_room_tool,
     create_review_share_tool,
+    deliver_record_invite_tool,
     deliver_review_share_tool,
     hear_session_suggestion_tool,
     list_review_versions_tool,

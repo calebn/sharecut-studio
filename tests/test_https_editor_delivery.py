@@ -748,18 +748,25 @@ async def test_explicit_host_authorized_https_lan_launch_holds_approves_and_runs
             [r for r in journal_rows if r.get("type") == "OpenNetworkViewer"]
         )
 
-        # Unkeyed recording-room tokens must never be marked delivery_ready with a scannable QR.
+        # Unkeyed recording-room tokens without an active hosting browser must never
+        # be marked delivery_ready with a scannable QR, even when HTTPS reachability is 200.
         ws_rec = ProjectWorkspace.open(two_track_project)
         room = ShareService(ws_rec).create_record_room()
         rec_qr = share_qr_for_host(
             ws_rec,
             room["guest"]["token"],
             public_base_url="https://share.example.com",
-            probe=False,
+            probe=True,
+            probe_fn=lambda _u, _t, _c: {
+                "reachable": True,
+                "http_status": 200,
+                "error_code": None,
+                "detail": None,
+            },
         )
         assert rec_qr["svg"] is None
         assert rec_qr["delivery"]["delivery_ready"] is False
-        assert rec_qr["delivery"]["code"] == "record_invite_requires_live_keys"
+        assert rec_qr["delivery"]["code"] == "host_browser_keys_unavailable"
 
         # 4) Guest is always refused across delivery and QR helpers.
         ws = ProjectWorkspace.open(two_track_project)
