@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.engines import session_timeline as module
+from podcast_mcp.engines import session_timeline_queries as module
 from podcast_mcp.engines.clip_origin import clip_source_path
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
@@ -216,7 +216,7 @@ def _mutant_method(tmp_path: Path, name: str, old: str, new: str):
         spec.loader.exec_module(mutant)
     finally:
         sys.modules.pop(spec.name, None)
-    return mutant.SessionTimeline.exact_source_span
+    return mutant.SessionTimelineQueriesMixin.exact_source_span
 
 
 def test_exact_source_span_matches_list_scan_oracle(tmp_path):

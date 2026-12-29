@@ -217,7 +217,7 @@ corridor interior and disjoint interior replay do not prevent original measureme
 They supply no retained-duration credit. Geometric retention reads no room and uses
 the placement boundary only for an unknown anchor direction.
 
-**All stored times (`TranscriptWord`, `EditDecision`, `CombinedUtterance`) are source-media seconds; `timeline.clips` is the only bridge; anything that touches rendered audio (stems, premix, mastered, export) must map through [`SessionTimeline`](../src/podcast_mcp/engines/session_timeline.py).**
+**All stored times (`TranscriptWord`, `EditDecision`, `CombinedUtterance`) are source-media seconds; `timeline.clips` is the only bridge; anything that touches rendered audio (stems, premix, mastered, export) must map through [`SessionTimeline`](../src/podcast_mcp/engines/session_timeline.py)** (whose pure clip helpers and high-level query/diagnostic mixin live in companion modules `session_timeline_clips.py` and `session_timeline_queries.py`, re-exported from `session_timeline.py`).
 
 ```mermaid
 flowchart TB
