@@ -125,7 +125,7 @@ def share_pending_preview_wav_cached(
     once: the guest's player asks again after ``Retry-After``, so no guest request holds a
     host thread while it waits (the host's own preview waits a few seconds).
     """
-    from podcast_mcp.engines.room_tone import require_room_tone_pools
+    from podcast_mcp.engines.room_tone_pool import require_room_tone_pools
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)

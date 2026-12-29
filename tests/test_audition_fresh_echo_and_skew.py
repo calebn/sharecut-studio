@@ -16,7 +16,7 @@ from podcast_mcp.edits.audition_context import build_audition_context
 from podcast_mcp.edits.audition_skew import _interior_edge_groups, _TrackClips
 from podcast_mcp.edits.timeline_ops import paste_segment
 from podcast_mcp.engines import level_profile as level_profile_mod
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,

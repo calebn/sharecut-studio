@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from podcast_mcp.edits.pipeline_restorers import apply_and_archive_gate_fill
 from podcast_mcp.edits.reuse_common import has_workspace_symlink
 from podcast_mcp.engines import gate_fill as _gate_fill
-from podcast_mcp.engines import room_tone as _room_tone
+from podcast_mcp.engines import room_tone_floor, room_tone_recorded_bed
 from podcast_mcp.engines.gate_fill import GateFillResult
 from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.models import EpisodeProject, GateFill, Track, TrackRole
@@ -82,7 +82,7 @@ def _room_tone_inputs(
     if track.room_tone is None:
         return None
     bed_sec = float(track.room_tone.duration_sec or 0.0)
-    source = project.source_by_id(_room_tone.room_tone_source_id(track.id))
+    source = project.source_by_id(room_tone_recorded_bed.room_tone_source_id(track.id))
     room_tone_dump = track.room_tone.model_dump(mode="json")
     source_dump = source.model_dump(mode="json") if source is not None else None
     if bed_sec <= 0 or source is None:
@@ -99,7 +99,7 @@ def _room_tone_inputs(
         "room_tone": room_tone_dump,
         "source": source_dump,
         "bed_stamp": list(bed_stamp),
-        "vad_available": not _room_tone._voice_detector_missing(),
+        "vad_available": not room_tone_floor._voice_detector_missing(),
     }
 
 

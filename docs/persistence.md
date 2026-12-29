@@ -408,7 +408,7 @@ registry backup's and the desktop app's own folders.
 | `focus-outline` | project | `artifacts/focus_outline.json`<br>`artifacts/focus_outline.md` | `edits/focus.py` | derived | yes | no | yes | Narrative outline from a focus pass, as JSON and as Markdown for reading, kept for review. |
 | `speaker-profiles` | project | `artifacts/speaker_profiles/**` | `engines/speaker_id.py` | derived | yes | no | yes | Voiceprint and verdict caches for speaker attribution. |
 | `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. stems/ holds one 8 kHz level profile per stem that a cut check or a reconcile has read whole. |
-| `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
+| `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone_pool.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
 | `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
 | `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems, restored audio, and the pre-room-tone stage kept until the room-tone run. Duplicate takes the file that each track plays. |
 | `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media, with each guest's masked chunks, their lossless base and the list of bucket objects under guest/. |

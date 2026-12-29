@@ -15,7 +15,7 @@ from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pendi
 from podcast_mcp.engines.play_audit import RenderDependencies
 from podcast_mcp.engines.prosody import ProsodyParams
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.window_render import RenderedLaneWindow, render_window_segment
 from podcast_mcp.models import EditDecisionType, EpisodeProject, Track

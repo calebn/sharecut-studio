@@ -16,7 +16,7 @@ from podcast_mcp.engines import gate_fill
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.gate_fill import GateHoles, detect_gate_holes, fill_gate_holes
 from podcast_mcp.engines.play_audit import track_render_hash
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.engines.timeline_render import (
     render_source_with_chain,
     render_track_from_timeline,

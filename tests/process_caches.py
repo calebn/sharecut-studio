@@ -189,7 +189,7 @@ SHARED: dict[str, str] = {
         "Keyed by project path and file revision."
     ),
     "podcast_mcp.services.document.play_headroom:_stem_mix_trim_db": "Keyed by stems and ceiling.",
-    "podcast_mcp.engines.room_tone:_track_floor": (
+    "podcast_mcp.engines.room_tone_floor:_track_floor": (
         "Keyed by path and file revision; reads only the decoded audio, never VAD."
     ),
     "podcast_mcp.engines.gate_fill:_detect": (

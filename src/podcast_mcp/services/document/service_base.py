@@ -14,7 +14,7 @@ from podcast_mcp.edits.cut_speech import (
 )
 from podcast_mcp.edits.pad_binder import bind_pending_pad_picks
 from podcast_mcp.edits.ripple import RippleRemoval
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pool
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.services.app import ProjectWorkspace
@@ -67,7 +67,7 @@ class CutMutatingService(WorkspaceService):
         """
         yield
         try:
-            room_tone.schedule_room_tone_pools(self.ws.project)
+            room_tone_pool.schedule_room_tone_pools(self.ws.project)
         except Exception:
             log.debug("room tone pools not scheduled", exc_info=True)
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import itertools
 import json
 import wave
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,7 +15,7 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.edits.align_artifact import align_artifact_path
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone, room_tone_pool
 from podcast_mcp.engines.clips_ops import set_track_clips, split_clip_at
 from podcast_mcp.engines.session_timeline import slip_clip_to_shift
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
@@ -23,6 +25,15 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline.service import PipelineService
 
 RESUMES_SEC = 212.9
+
+
+@contextmanager
+def _patched_pool(value: object) -> Iterator[None]:
+    with (
+        patch.object(room_tone, "read_room_tone_pool", return_value=value),
+        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
+    ):
+        yield
 
 
 def _audio(first: float, second: float) -> dict[str, np.ndarray]:
@@ -58,7 +69,7 @@ def _old_pieces(segments: list[dict]) -> list[Clip]:
 def _render(ws: ProjectWorkspace, tmp_path: Path) -> np.ndarray:
     track = ws.project.tracks[1]
     out = tmp_path / "render.wav"
-    with patch.object(room_tone, "read_room_tone_pool", return_value=None):
+    with _patched_pool(None):
         render_track_from_timeline(ws.project, track, out, {})
     with wave.open(str(out), "rb") as audio:
         return np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")

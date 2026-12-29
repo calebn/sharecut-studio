@@ -34,7 +34,7 @@ is read from, in order:
    faster than the rise bound, so a gate that closes on a tail with no hold has no steady
    run.
 2. **The track's own room**, when no hold is measured: the quiet runs the room-tone
-   sampler finds in its pauses (``engines/room_tone.py``, #1054), once they add up to
+   sampler finds in its pauses (``engines/room_tone_floor.py``, #1054), once they add up to
    ``MIN_ROOM_SEC``. A gate that stays open through whole pauses has them, and when it
    closes further than ``MAX_HOLD_SEC`` from the voice no hold is measured.
 
@@ -81,15 +81,14 @@ from typing import Any
 import numpy as np
 
 from podcast_mcp.engines.media_probe import has_several_audio_streams
-from podcast_mcp.engines.room_tone import (
+from podcast_mcp.engines.room_tone_floor import (
     MIN_BELOW_SPEECH_DB,
     SPEECH_GUARD_SEC,
-    BedUnavailable,
     LiveFloor,
     TrackFloor,
-    room_tone_bed,
     track_floor,
 )
+from podcast_mcp.engines.room_tone_recorded_bed import BedUnavailable, room_tone_bed
 from podcast_mcp.engines.snr_adaptive import FrameLevelAccumulator, detect_plateau_hole_bounds
 from podcast_mcp.models import EpisodeProject, GateFill, GateFillSource, Track, TrackRole
 from podcast_mcp.util.atomic_render import render_atomic

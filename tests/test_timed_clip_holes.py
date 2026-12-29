@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone, room_tone_floor, room_tone_pool, room_tone_recorded_bed
 from podcast_mcp.engines.audio import SourceAudio, duration, sources
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.room_tone_tiles import tile_span
@@ -34,7 +34,16 @@ from test_timed_clip_render import (
     _source,
 )
 
-_BED_ID = room_tone.room_tone_source_id("host")
+_BED_ID = room_tone_recorded_bed.room_tone_source_id("host")
+
+
+@contextmanager
+def _patched_pool(value: object) -> Iterator[None]:
+    with (
+        patch.object(room_tone, "read_room_tone_pool", return_value=value),
+        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
+    ):
+        yield
 
 
 def _lane(steps: list[dict], *, end: float = 4.0, **extra) -> Clip:
@@ -53,14 +62,14 @@ def _lane(steps: list[dict], *, end: float = 4.0, **extra) -> Clip:
 
 @contextmanager
 def _pool(*samples: tuple[float, float]) -> Iterator[None]:
-    pool = tuple(room_tone.Sample(a, b, -40.0, None) for a, b in samples)
-    with patch.object(room_tone, "read_room_tone_pool", return_value=pool):
+    pool = tuple(room_tone_floor.Sample(a, b, -40.0, None) for a, b in samples)
+    with _patched_pool(pool):
         yield
 
 
 @contextmanager
 def _no_pool() -> Iterator[None]:
-    with patch.object(room_tone, "read_room_tone_pool", return_value=None):
+    with _patched_pool(None):
         yield
 
 
@@ -337,8 +346,11 @@ def test_a_recorded_bed_fills_the_hole_and_its_window_matches_the_stem(tmp_path:
         out.writeframes((bed * 32767).astype("<i2").tobytes())
     project.tracks[0].room_tone = MediaAsset(path="raw/bed.wav", duration_sec=1.0)
     project.sources.append(SourceRecording(id=_BED_ID, path="raw/bed.wav"))
-    pick = room_tone.RecordedBedSample(0.1, 0.6, _BED_ID, bed_path)
-    with patch.object(room_tone, "room_tone_bed", return_value=pick):
+    pick = room_tone_recorded_bed.RecordedBedSample(0.1, 0.6, _BED_ID, bed_path)
+    with (
+        patch.object(room_tone, "room_tone_bed", return_value=pick),
+        patch.object(room_tone_recorded_bed, "room_tone_bed", return_value=pick),
+    ):
         stem = _render(project, tmp_path)
         window = _segment(project, tmp_path, 1.31, 1.83)
         fills = _fills(clip, project)

@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.engines import room_tone
-from podcast_mcp.engines.room_tone import Sample, TrackFloor
+from podcast_mcp.engines import room_tone_floor, room_tone_pick
+from podcast_mcp.engines.room_tone_floor import Sample, TrackFloor
 from podcast_mcp.util.intervals import subtract_intervals
 
 
@@ -59,10 +59,10 @@ def measured(monkeypatch):
         spans.append(span)
         return Sample(span[0], span[1], -60.0, 0.0)
 
-    monkeypatch.setattr(room_tone, "_measure", fake_measure)
+    monkeypatch.setattr(room_tone_pick, "_measure", fake_measure)
     # Reject until the third window, so several candidates are visited in order.
     monkeypatch.setattr(
-        room_tone, "rejection", lambda _sample, _track: "loud" if len(spans) < 3 else None
+        room_tone_pick, "rejection", lambda _sample, _track: "loud" if len(spans) < 3 else None
     )
     return spans
 
@@ -73,14 +73,14 @@ def test_the_windows_tried_and_the_pick_match_one_subtraction_per_run(
     seed, scrambled, measured, monkeypatch
 ):
     track, avoid, near, duration = _scene(seed, scrambled=scrambled)
-    need = min(duration, room_tone.MIN_SAMPLE_SEC)
-    picked = room_tone._pick_sample(track, near_sec=near, duration_sec=duration, avoid=avoid)
+    need = min(duration, room_tone_floor.MIN_SAMPLE_SEC)
+    picked = room_tone_pick._pick_sample(track, near_sec=near, duration_sec=duration, avoid=avoid)
 
     expected = _reference_runs(track, need, near, avoid)
-    tried = [room_tone._window_nearest(r, near, duration) for r in expected[: len(measured)]]
+    tried = [room_tone_pick._window_nearest(r, near, duration) for r in expected[: len(measured)]]
     assert measured == tried
     assert len(measured) == min(len(expected), 3)
-    if isinstance(picked, room_tone.OwnQuietSample):
+    if isinstance(picked, room_tone_pick.OwnQuietSample):
         assert (picked.sample.start, picked.sample.end) == tried[-1]
 
 
@@ -90,13 +90,13 @@ def test_the_pending_edits_are_merged_once_per_pick_not_once_per_run(measured, m
     )
     avoid = [(i * 3.0 + 0.5, i * 3.0 + 0.7) for i in range(30)]
     calls: list[int] = []
-    real = room_tone.subtract_intervals
+    real = room_tone_pick.subtract_intervals
     monkeypatch.setattr(
-        room_tone,
+        room_tone_pick,
         "subtract_intervals",
         lambda segs, rem, **kw: calls.append(len(segs)) or real(segs, rem, **kw),
     )
 
-    room_tone._pick_sample(track, near_sec=40.0, duration_sec=1.0, avoid=avoid)
+    room_tone_pick._pick_sample(track, near_sec=40.0, duration_sec=1.0, avoid=avoid)
 
     assert calls == [30]

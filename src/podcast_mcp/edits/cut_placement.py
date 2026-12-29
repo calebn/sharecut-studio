@@ -23,7 +23,7 @@ from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import uses_crossfade_join
 from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineClipSpan,

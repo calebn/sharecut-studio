@@ -9,7 +9,7 @@ import pytest
 
 from pause_policy_public_helpers import configure, defaults, pause, prepare_pause, workspace
 from podcast_mcp.edits import cut_source_remove
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pool
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document import EditService
 from test_approve_guard_blocked_ripple import _blocked_filler
@@ -29,13 +29,13 @@ def test_the_verdict_warm_and_the_preview_warm_wait_for_the_pool(
     seen: list[object] = []
 
     def verdicts(project, ids, **_kwargs):
-        seen.append(room_tone.read_room_tone_pool(project, "host"))
+        seen.append(room_tone_pool.read_room_tone_pool(project, "host"))
         return 0
 
     monkeypatch.setattr(cut_source_remove, "precompute_verdicts", verdicts)
     monkeypatch.setattr(PlayService, "mix_trim_db", lambda self, **_k: -4.0)
     block = _Block(monkeypatch)
-    assert room_tone.schedule_room_tone_pools(ws.project) == 2
+    assert room_tone_pool.schedule_room_tone_pools(ws.project) == 2
     assert block.started.wait(30)
 
     done: dict[str, threading.Event] = {"checks": threading.Event(), "preview": threading.Event()}
@@ -81,7 +81,7 @@ def test_a_successful_approve_schedules_the_pools_after_it_applied(
         calls.append((p, [e.id for e in p.edit_decisions if not e.applied]))
         return 0
 
-    monkeypatch.setattr(room_tone, "schedule_room_tone_pools", spy)
+    monkeypatch.setattr(room_tone_pool, "schedule_room_tone_pools", spy)
 
     assert EditService(ws).approve(["pause"]) == 1
 
@@ -96,9 +96,9 @@ def test_a_rejected_approve_schedules_nothing_and_leaves_no_pool_file(
 
     ws = workspace(_blocked_filler(tmp_path, monkeypatch)[0])
     calls: list[object] = []
-    real = room_tone.schedule_room_tone_pools
+    real = room_tone_pool.schedule_room_tone_pools
     monkeypatch.setattr(
-        room_tone, "schedule_room_tone_pools", lambda *a, **k: calls.append(a) or real(*a, **k)
+        room_tone_pool, "schedule_room_tone_pools", lambda *a, **k: calls.append(a) or real(*a, **k)
     )
 
     with pytest.raises(ScopeChangedAtApproval):
@@ -118,7 +118,7 @@ def test_the_host_queues_the_pools_once_when_it_starts_serving_a_project(
 
     seen: list[bool] = []
     monkeypatch.setattr(
-        room_tone, "schedule_room_tone_pools", lambda p, *_a, **k: seen.append(k["owned"]) or 0
+        room_tone_pool, "schedule_room_tone_pools", lambda p, *_a, **k: seen.append(k["owned"]) or 0
     )
 
     started = TestClient(create_app(served_project=minimal_project))

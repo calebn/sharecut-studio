@@ -69,7 +69,7 @@ from podcast_mcp.engines.debleed_stage import (
 from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
 from podcast_mcp.engines.dragged_clips import is_primary_track_clip, recorded_on
 from podcast_mcp.engines.media_probe import probe_media
-from podcast_mcp.engines.room_tone import (
+from podcast_mcp.engines.room_tone_recorded_bed import (
     BedUnavailable,
     RecordedBedSample,
     room_tone_bed,

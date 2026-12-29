@@ -18,7 +18,7 @@ import pytest
 
 from actors import HOST_PERSON
 from podcast_mcp.edits import verdict_cache
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pool
 from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, MediaAsset, Track, TrackRole, save_project
@@ -437,18 +437,18 @@ def test_a_coordinator_collected_while_the_pools_lock_is_held_drops_its_pauses(
     tmp_path: Path,
 ) -> None:
     coordinator = WorkspaceQuiescenceCoordinator()
-    room_tone.pause_workspace_room_tone(tmp_path, owner=id(coordinator))
-    room_tone.pause_workspace_room_tone(tmp_path / "kept", owner=-1)
+    room_tone_pool.pause_workspace_room_tone(tmp_path, owner=id(coordinator))
+    room_tone_pool.pause_workspace_room_tone(tmp_path / "kept", owner=-1)
     finalizer = coordinator._finalizer
-    with room_tone._POOLS_LOCK:
+    with room_tone_pool._POOLS_LOCK:
         # As a collection inside the lock does; it used to wait on this very thread.
         finalizer()
     try:
-        assert not room_tone.is_workspace_room_tone_paused(tmp_path)
-        assert room_tone.is_workspace_room_tone_paused(tmp_path / "kept")
+        assert not room_tone_pool.is_workspace_room_tone_paused(tmp_path)
+        assert room_tone_pool.is_workspace_room_tone_paused(tmp_path / "kept")
     finally:
-        room_tone.clear_room_tone_pause_owner(-1)
-    assert not room_tone.is_workspace_room_tone_paused(tmp_path / "kept")
+        room_tone_pool.clear_room_tone_pause_owner(-1)
+    assert not room_tone_pool.is_workspace_room_tone_paused(tmp_path / "kept")
 
 
 def test_quiesce_drains_and_times_out_room_tone_background_worker(
@@ -473,8 +473,8 @@ def test_quiesce_drains_and_times_out_room_tone_background_worker(
         assert release.wait(_BARRIER_WAIT_SEC)
         return ()
 
-    monkeypatch.setattr(room_tone, "_record_room_tone_pool", blocked_record)
-    assert room_tone.schedule_room_tone_pools(project) == 1
+    monkeypatch.setattr(room_tone_pool, "_record_room_tone_pool", blocked_record)
+    assert room_tone_pool.schedule_room_tone_pools(project) == 1
     assert entered.wait(_BARRIER_WAIT_SEC)
 
     try:
@@ -507,7 +507,7 @@ def test_quiesce_drains_and_times_out_room_tone_background_worker(
         try:
             t.start()
             assert drain_started.wait(_BARRIER_WAIT_SEC)
-            assert room_tone.schedule_room_tone_pools(project) == 0
+            assert room_tone_pool.schedule_room_tone_pools(project) == 0
 
             release.set()
             t.join(_BARRIER_WAIT_SEC)
@@ -1338,7 +1338,7 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
 
     # --- 2. room_tone: thread.start() runs under _POOLS_LOCK ---
     project = ProjectWorkspace.open(ep).project
-    monkeypatch.setattr(room_tone, "_record_room_tone_pool", lambda _p, _t: ())
+    monkeypatch.setattr(room_tone_pool, "_record_room_tone_pool", lambda _p, _t: ())
 
     rt_start_entered = threading.Event()
     rt_release_start = threading.Event()
@@ -1346,7 +1346,7 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
 
     def spy_rt_start(self: threading.Thread) -> None:
         if self.name.startswith("room-tone-pool-"):
-            rt_lock_held_at_start.append(room_tone._POOLS_LOCK.locked())
+            rt_lock_held_at_start.append(room_tone_pool._POOLS_LOCK.locked())
             rt_start_entered.set()
             assert rt_release_start.wait(_BARRIER_WAIT_SEC)
         real_thread_start(self)
@@ -1360,7 +1360,7 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
 
     def run_rt_spawn() -> None:
         try:
-            rt_spawn_results.append(room_tone.schedule_room_tone_pools(project))
+            rt_spawn_results.append(room_tone_pool.schedule_room_tone_pools(project))
         except BaseException as exc:  # pragma: no cover - asserted empty
             rt_errors.append(exc)
 
@@ -1371,7 +1371,7 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
 
         try:
             rt_drain_results.append(
-                room_tone.drain_workspace_room_tone(
+                room_tone_pool.drain_workspace_room_tone(
                     ws_dir,
                     deadline=time.monotonic() + _BARRIER_WAIT_SEC,
                     cancel_check=mark_entered,
@@ -1402,8 +1402,8 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
     assert rt_errors == []
     assert rt_spawn_results == [1]
     assert rt_drain_results == [True]
-    with room_tone._POOLS_LOCK:
-        assert ws_key not in room_tone._WORKSPACE_WORKERS
+    with room_tone_pool._POOLS_LOCK:
+        assert ws_key not in room_tone_pool._WORKSPACE_WORKERS
 
     # Failure during thread.start() cleans up _WORKSPACE_WORKERS before releasing lock.
     ep_fail = _make_episode(tmp_path, "warmer_race_fail")
@@ -1417,11 +1417,11 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
 
     monkeypatch.setattr(threading.Thread, "start", fail_rt_start)
     try:
-        assert room_tone.schedule_room_tone_pools(project_fail) == 0
+        assert room_tone_pool.schedule_room_tone_pools(project_fail) == 0
     finally:
         monkeypatch.setattr(threading.Thread, "start", real_thread_start)
-    with room_tone._POOLS_LOCK:
-        assert ws_fail_key not in room_tone._WORKSPACE_WORKERS
-    assert room_tone.drain_workspace_room_tone(
+    with room_tone_pool._POOLS_LOCK:
+        assert ws_fail_key not in room_tone_pool._WORKSPACE_WORKERS
+    assert room_tone_pool.drain_workspace_room_tone(
         ep_fail.parent, deadline=time.monotonic() + _BARRIER_WAIT_SEC
     )

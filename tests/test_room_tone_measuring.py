@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.engines import room_tone
-from podcast_mcp.engines.room_tone import (
+from podcast_mcp.engines import room_tone_pool
+from podcast_mcp.engines.room_tone_pool import (
     MEASURING_RETRY_AFTER_SEC,
     RoomToneMeasuringError,
     await_room_tone_pools,
@@ -30,32 +30,32 @@ def _two_speakers(tmp_path: Path) -> EpisodeProject:
 def _measured_later(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     """Scheduling marks the pools pending; setting the returned event lands them all."""
     landed = threading.Event()
-    monkeypatch.setattr(room_tone, "_stored_pool", lambda *_a: () if landed.is_set() else None)
+    monkeypatch.setattr(room_tone_pool, "_stored_pool", lambda *_a: () if landed.is_set() else None)
 
     def schedule(project: EpisodeProject, track_ids) -> int:
-        keys = [room_tone._pool_key(project, track_id) for track_id in track_ids]
-        with room_tone._POOLS_LOCK:
-            room_tone._PENDING_POOLS.update(k for k in keys if k is not None)
+        keys = [room_tone_pool._pool_key(project, track_id) for track_id in track_ids]
+        with room_tone_pool._POOLS_LOCK:
+            room_tone_pool._PENDING_POOLS.update(k for k in keys if k is not None)
 
         def land() -> None:
             landed.wait(30)
-            with room_tone._POOLS_DONE:
-                room_tone._PENDING_POOLS.difference_update(keys)
-                room_tone._POOLS_DONE.notify_all()
+            with room_tone_pool._POOLS_DONE:
+                room_tone_pool._PENDING_POOLS.difference_update(keys)
+                room_tone_pool._POOLS_DONE.notify_all()
 
         threading.Thread(target=land, name="room-tone-pool-test", daemon=True).start()
         return len(keys)
 
-    monkeypatch.setattr(room_tone, "schedule_room_tone_pools", schedule)
+    monkeypatch.setattr(room_tone_pool, "schedule_room_tone_pools", schedule)
     return landed
 
 
 def test_with_every_pool_recorded_nothing_is_queued_or_waited_for(tmp_path, monkeypatch):
     project = _two_speakers(tmp_path)
-    monkeypatch.setattr(room_tone, "_stored_pool", lambda *_a: ())
+    monkeypatch.setattr(room_tone_pool, "_stored_pool", lambda *_a: ())
     queued: list[list[str]] = []
     monkeypatch.setattr(
-        room_tone, "schedule_room_tone_pools", lambda _p, ids: queued.append(ids) or 0
+        room_tone_pool, "schedule_room_tone_pools", lambda _p, ids: queued.append(ids) or 0
     )
 
     assert await_room_tone_pools(project, wait_sec=5.0) == []
@@ -90,7 +90,7 @@ def test_approve_refuses_while_room_tone_is_measured(tmp_path, monkeypatch):
     )
 
     project = _two_speakers(tmp_path)
-    monkeypatch.setattr(room_tone, "await_room_tone_pools", lambda *_a, **_k: ["host"])
+    monkeypatch.setattr(room_tone_pool, "await_room_tone_pools", lambda *_a, **_k: ["host"])
     ws = workspace(project)
 
     with pytest.raises(RoomToneMeasuringError, match="Approve again"):
@@ -131,14 +131,14 @@ def test_approve_inside_the_lock_queues_nothing_and_refuses_only_a_pool_being_re
     project = _two_speakers(tmp_path)
     queued: list[list[str]] = []
     monkeypatch.setattr(
-        room_tone, "schedule_room_tone_pools", lambda _p, ids: queued.append(ids) or 0
+        room_tone_pool, "schedule_room_tone_pools", lambda _p, ids: queued.append(ids) or 0
     )
     require_room_tone_pools(project, wait_sec=0.0, schedule=False)
     assert queued == []
 
-    key = room_tone._pool_key(project, "host")
-    with room_tone._POOLS_LOCK:
-        room_tone._PENDING_POOLS.add(key)
+    key = room_tone_pool._pool_key(project, "host")
+    with room_tone_pool._POOLS_LOCK:
+        room_tone_pool._PENDING_POOLS.add(key)
     with pytest.raises(RoomToneMeasuringError):
         require_room_tone_pools(project, wait_sec=0.0, schedule=False)
     assert queued == []

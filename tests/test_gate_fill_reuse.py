@@ -13,7 +13,7 @@ import pytest
 
 from podcast_mcp.edits import gate_fill_reuse
 from podcast_mcp.engines import gate_fill as gate_fill_engine
-from podcast_mcp.engines import room_tone as room_tone_engine
+from podcast_mcp.engines import room_tone_floor, room_tone_recorded_bed
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -83,10 +83,10 @@ def _attach_room_tone_bed(
     track = project.track_by_id(track_id)
     assert track is not None
     track.room_tone = MediaAsset(path=rel, duration_sec=1.0)
-    existing = project.source_by_id(room_tone_engine.room_tone_source_id(track_id))
+    existing = project.source_by_id(room_tone_recorded_bed.room_tone_source_id(track_id))
     if existing is None:
         project.sources.append(
-            SourceRecording(id=room_tone_engine.room_tone_source_id(track_id), path=rel)
+            SourceRecording(id=room_tone_recorded_bed.room_tone_source_id(track_id), path=rel)
         )
     else:
         existing.path = rel
@@ -377,7 +377,8 @@ def test_invalidation_triggers_recompute_cleanly(
     # 12. VAD availability changed when a room-tone bed is configured
     proj, cfg = fresh_armed(with_bed=True)
     with monkeypatch.context() as mp:
-        mp.setattr(room_tone_engine, "_voice_detector_missing", lambda: True)
+        mp.setattr(room_tone_floor, "_voice_detector_missing", lambda: True)
+        mp.setattr(room_tone_recorded_bed, "_voice_detector_missing", lambda: True)
         pipeline_steps.fill_gate_holes(proj, cfg)
     assert spy.planned == ["guest"]
 
@@ -462,7 +463,7 @@ def test_unresolvable_or_symlinked_inputs_fail_closed_without_caching(
     bed_link = tmp_path / "raw" / "room-tone" / "guest_link.wav"
     bed_link.symlink_to(bed)
     project.source_by_id(
-        room_tone_engine.room_tone_source_id("guest")
+        room_tone_recorded_bed.room_tone_source_id("guest")
     ).path = "raw/room-tone/guest_link.wav"
     assert gate_fill_reuse.gate_fill_track_input_key(project, track, fade_ms=10) is None
 

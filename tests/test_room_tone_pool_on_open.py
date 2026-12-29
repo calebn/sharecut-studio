@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone, room_tone_pool
 from podcast_mcp.engines.room_tone import room_tone_span
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope, unscoped
@@ -42,7 +42,7 @@ class _Block:
         self.started, self.release = threading.Event(), threading.Event()
         self.projects: list[EpisodeProject] = []
         self.recordings = 0
-        real = room_tone._no_foreign_voice
+        real = room_tone_pool._no_foreign_voice
 
         def gate(project: EpisodeProject, track_id: str):
             if _at_pool_priority():
@@ -52,7 +52,7 @@ class _Block:
                 self.release.wait(60)
             return real(project, track_id)
 
-        monkeypatch.setattr(room_tone, "_no_foreign_voice", gate)
+        monkeypatch.setattr(room_tone_pool, "_no_foreign_voice", gate)
 
 
 def _cut(project: EpisodeProject, at: float, track_id: str = "host"):
@@ -69,7 +69,7 @@ def test_a_pool_landing_mid_batch_is_first_used_by_the_next_batch(
         expected = (_cut(live, 9.0), _cut(live, 4.25))
     block = _Block(monkeypatch)
 
-    assert room_tone.schedule_room_tone_pool(live, "host") is True
+    assert room_tone_pool.schedule_room_tone_pool(live, "host") is True
     assert block.started.wait(30)
     with batch_scope():
         first = _cut(live, 9.0)
@@ -77,8 +77,8 @@ def test_a_pool_landing_mid_batch_is_first_used_by_the_next_batch(
         _join_pools()
         # The pool is on disk now, but this batch began without it.
         with unscoped():
-            assert room_tone.read_room_tone_pool(live, "host") is not None
-        assert room_tone.read_room_tone_pool(live, "host") is None
+            assert room_tone_pool.read_room_tone_pool(live, "host") is not None
+        assert room_tone_pool.read_room_tone_pool(live, "host") is None
         second = _cut(live, 4.25)
 
     assert (first, second) == expected
@@ -101,14 +101,14 @@ def test_the_pool_digest_of_a_batch_does_not_change_when_a_pool_lands(
 ) -> None:
     live = _two_speakers(tmp_path)
     block = _Block(monkeypatch)
-    assert room_tone.schedule_room_tone_pool(live, "host") is True
+    assert room_tone_pool.schedule_room_tone_pool(live, "host") is True
     assert block.started.wait(30)
     with batch_scope():
-        before = room_tone.room_tone_pool_digest(live)
+        before = room_tone_pool.room_tone_pool_digest(live)
         block.release.set()
         _join_pools()
-        assert room_tone.room_tone_pool_digest(live) == before == ""
-    assert room_tone.room_tone_pool_digest(live) != ""
+        assert room_tone_pool.room_tone_pool_digest(live) == before == ""
+    assert room_tone_pool.room_tone_pool_digest(live) != ""
 
 
 @pytest.mark.parametrize("entry", ["track", "all"])
@@ -118,14 +118,14 @@ def test_the_pool_thread_records_from_its_own_copy_of_the_project(
     live = _two_speakers(tmp_path / "live")
     before = live.model_copy(deep=True)
     reference = _two_speakers(tmp_path / "ref")
-    expected = room_tone.record_room_tone_pool(reference, "host")
+    expected = room_tone_pool.record_room_tone_pool(reference, "host")
     assert expected
     block = _Block(monkeypatch)
 
     if entry == "track":
-        assert room_tone.schedule_room_tone_pool(live, "host") is True
+        assert room_tone_pool.schedule_room_tone_pool(live, "host") is True
     else:
-        assert room_tone.schedule_room_tone_pools(live) == 2
+        assert room_tone_pool.schedule_room_tone_pools(live) == 2
     assert block.started.wait(30)
     assert block.projects[0] is not live
     live.tracks[:] = []
@@ -133,7 +133,7 @@ def test_the_pool_thread_records_from_its_own_copy_of_the_project(
     block.release.set()
     _join_pools()
 
-    assert room_tone.read_room_tone_pool(before, "host") == expected
+    assert room_tone_pool.read_room_tone_pool(before, "host") == expected
 
 
 def test_a_pool_is_recorded_in_the_workspace_even_while_a_save_shows_the_portable_directory(
@@ -146,7 +146,7 @@ def test_a_pool_is_recorded_in_the_workspace_even_while_a_save_shows_the_portabl
     cwd.mkdir()
     monkeypatch.chdir(cwd)
     block = _Block(monkeypatch)
-    assert room_tone.schedule_room_tone_pool(live, "host") is True
+    assert room_tone_pool.schedule_room_tone_pool(live, "host") is True
     assert block.started.wait(30)
     live.meta.workspace_dir = "."
     block.release.set()
@@ -156,7 +156,7 @@ def test_a_pool_is_recorded_in_the_workspace_even_while_a_save_shows_the_portabl
     assert not list(cwd.rglob("*.json"))
     assert list((tmp_path / "ws" / "artifacts" / "room_tone_pools").glob("*.json"))
     live.meta.workspace_dir = "."
-    assert room_tone.schedule_room_tone_pools(live) == 0
+    assert room_tone_pool.schedule_room_tone_pools(live) == 0
 
 
 def test_a_project_showing_the_portable_directory_queues_nothing_even_with_pools_missing(
@@ -166,8 +166,8 @@ def test_a_project_showing_the_portable_directory_queues_nothing_even_with_pools
     monkeypatch.chdir(tmp_path)
     live.meta.workspace_dir = "."
 
-    assert room_tone.schedule_room_tone_pools(live) == 0
-    assert not room_tone._PENDING_POOLS
+    assert room_tone_pool.schedule_room_tone_pools(live) == 0
+    assert not room_tone_pool._PENDING_POOLS
     assert not [t for t in threading.enumerate() if t.name.startswith("room-tone-pool-")]
 
 
@@ -175,7 +175,7 @@ def test_scheduling_waits_for_no_one_when_the_project_is_locked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     live = _two_speakers(tmp_path)
-    monkeypatch.setattr(room_tone, "POOL_SNAPSHOT_LOCK_SEC", 0.1)
+    monkeypatch.setattr(room_tone_pool, "POOL_SNAPSHOT_LOCK_SEC", 0.1)
     held, release = threading.Event(), threading.Event()
 
     def hold() -> None:
@@ -188,13 +188,13 @@ def test_scheduling_waits_for_no_one_when_the_project_is_locked(
     assert held.wait(10)
     try:
         started = time.monotonic()
-        assert room_tone.schedule_room_tone_pools(live) == 0
+        assert room_tone_pool.schedule_room_tone_pools(live) == 0
         assert time.monotonic() - started < 5
-        assert not room_tone._PENDING_POOLS
+        assert not room_tone_pool._PENDING_POOLS
     finally:
         release.set()
         holder.join()
-    assert room_tone.schedule_room_tone_pools(live) == 2
+    assert room_tone_pool.schedule_room_tone_pools(live) == 2
 
 
 def test_a_failed_thread_start_leaves_no_pending_key_and_a_later_schedule_queues(
@@ -209,20 +209,22 @@ def test_a_failed_thread_start_leaves_no_pending_key_and_a_later_schedule_queues
         real_start(self)
 
     monkeypatch.setattr(threading.Thread, "start", refuse)
-    assert room_tone.schedule_room_tone_pools(live) == 0
-    assert room_tone.schedule_room_tone_pool(live, "host") is False
-    assert not room_tone._PENDING_POOLS
+    assert room_tone_pool.schedule_room_tone_pools(live) == 0
+    assert room_tone_pool.schedule_room_tone_pool(live, "host") is False
+    assert not room_tone_pool._PENDING_POOLS
 
     monkeypatch.undo()
-    assert room_tone.schedule_room_tone_pools(live) == 2
+    assert room_tone_pool.schedule_room_tone_pools(live) == 2
     _join_pools()
-    assert room_tone.read_room_tone_pool(live, "host") is not None
+    assert room_tone_pool.read_room_tone_pool(live, "host") is not None
 
 
 def _assert_preparation_can_retry(
-    live: EpisodeProject, foreign: room_tone.PoolKey, track_ids: tuple[str, ...] = ("host", "guest")
+    live: EpisodeProject,
+    foreign: room_tone_pool.PoolKey,
+    track_ids: tuple[str, ...] = ("host", "guest"),
 ) -> None:
-    assert set(room_tone._PENDING_POOLS) == {foreign}
+    assert set(room_tone_pool._PENDING_POOLS) == {foreign}
     acquired: list[bool] = []
 
     def probe() -> None:
@@ -237,17 +239,17 @@ def _assert_preparation_can_retry(
     thread.join(10)
     assert not thread.is_alive()
     assert acquired == [True]
-    assert room_tone.schedule_room_tone_pools(live) == len(track_ids)
+    assert room_tone_pool.schedule_room_tone_pools(live) == len(track_ids)
     _join_pools()
-    assert set(room_tone._PENDING_POOLS) == {foreign}
+    assert set(room_tone_pool._PENDING_POOLS) == {foreign}
     for track_id in track_ids:
-        assert room_tone.read_room_tone_pool(live, track_id)
+        assert room_tone_pool.read_room_tone_pool(live, track_id)
 
 
-def _foreign_pending(tmp_path: Path) -> room_tone.PoolKey:
-    foreign = room_tone._pool_key(_two_speakers(tmp_path / "foreign"), "host")
+def _foreign_pending(tmp_path: Path) -> room_tone_pool.PoolKey:
+    foreign = room_tone_pool._pool_key(_two_speakers(tmp_path / "foreign"), "host")
     assert foreign is not None
-    room_tone._PENDING_POOLS.add(foreign)
+    room_tone_pool._PENDING_POOLS.add(foreign)
     return foreign
 
 
@@ -266,10 +268,10 @@ def test_failed_pool_snapshot_releases_only_its_claims_and_can_retry(
     with monkeypatch.context() as fault:
         fault.setattr(EpisodeProject, "model_copy", fail_snapshot)
         if isinstance(error, Exception):
-            assert room_tone.schedule_room_tone_pools(live, owned=owned) == 0
+            assert room_tone_pool.schedule_room_tone_pools(live, owned=owned) == 0
         else:
             with pytest.raises(failure) as caught:
-                room_tone.schedule_room_tone_pools(live, owned=owned)
+                room_tone_pool.schedule_room_tone_pools(live, owned=owned)
             assert caught.value is error
 
     _assert_preparation_can_retry(live, foreign)
@@ -279,9 +281,9 @@ def test_interrupted_preparation_preserves_an_already_pending_requested_track(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     live = _two_speakers(tmp_path)
-    pending = room_tone._pool_key(live, "host")
+    pending = room_tone_pool._pool_key(live, "host")
     assert pending is not None
-    room_tone._PENDING_POOLS.add(pending)
+    room_tone_pool._PENDING_POOLS.add(pending)
 
     def fail_snapshot(*args, **kwargs):
         raise KeyboardInterrupt("snapshot interrupted")
@@ -289,10 +291,10 @@ def test_interrupted_preparation_preserves_an_already_pending_requested_track(
     with monkeypatch.context() as fault:
         fault.setattr(EpisodeProject, "model_copy", fail_snapshot)
         with pytest.raises(KeyboardInterrupt):
-            room_tone.schedule_room_tone_pools(live)
+            room_tone_pool.schedule_room_tone_pools(live)
 
     _assert_preparation_can_retry(live, pending, ("guest",))
-    assert room_tone.read_room_tone_pool(live, "host") is None
+    assert room_tone_pool.read_room_tone_pool(live, "host") is None
 
 
 @pytest.mark.parametrize("failure", [KeyboardInterrupt, SystemExit])
@@ -312,7 +314,7 @@ def test_interrupted_pool_claim_releases_only_its_claims_and_can_retry(
                 self.interrupt = False
                 raise error
 
-    real_claim = room_tone._claim_pool
+    real_claim = room_tone_pool._claim_pool
 
     def fail_registered(*args, **kwargs):
         real_claim(*args, **kwargs)
@@ -320,15 +322,15 @@ def test_interrupted_pool_claim_releases_only_its_claims_and_can_retry(
 
     if point == "pending":
         pending = InterruptedPending()
-        monkeypatch.setattr(room_tone, "_PENDING_POOLS", pending)
+        monkeypatch.setattr(room_tone_pool, "_PENDING_POOLS", pending)
     foreign = _foreign_pending(tmp_path)
     if point == "pending":
         pending.interrupt = True
     with monkeypatch.context() as fault:
         if point == "registered":
-            fault.setattr(room_tone, "_claim_pool", fail_registered)
+            fault.setattr(room_tone_pool, "_claim_pool", fail_registered)
         with pytest.raises(failure) as caught:
-            room_tone.schedule_room_tone_pools(live)
+            room_tone_pool.schedule_room_tone_pools(live)
         assert caught.value is error
     _assert_preparation_can_retry(live, foreign)
 
@@ -345,12 +347,12 @@ def test_failed_pool_thread_construction_releases_claims_and_can_retry(
         raise error
 
     with monkeypatch.context() as fault:
-        fault.setattr(room_tone.threading, "Thread", fail_thread)
+        fault.setattr(room_tone_pool.threading, "Thread", fail_thread)
         if isinstance(error, Exception):
-            assert room_tone.schedule_room_tone_pools(live) == 0
+            assert room_tone_pool.schedule_room_tone_pools(live) == 0
         else:
             with pytest.raises(failure) as caught:
-                room_tone.schedule_room_tone_pools(live)
+                room_tone_pool.schedule_room_tone_pools(live)
             assert caught.value is error
 
     _assert_preparation_can_retry(live, foreign)
@@ -373,9 +375,9 @@ def test_interrupted_project_lock_release_releases_pool_claims_and_can_retry(
             raise error
 
     with monkeypatch.context() as fault:
-        fault.setattr(room_tone, "project_state_lock", lambda project: InterruptedRelease())
+        fault.setattr(room_tone_pool, "project_state_lock", lambda project: InterruptedRelease())
         with pytest.raises(KeyboardInterrupt) as caught:
-            room_tone.schedule_room_tone_pools(live)
+            room_tone_pool.schedule_room_tone_pools(live)
         assert caught.value is error
 
     _assert_preparation_can_retry(live, foreign)
@@ -385,15 +387,15 @@ def test_a_track_that_cannot_be_recorded_is_not_retried_until_the_memo_expires(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     live = _two_speakers(tmp_path)
-    monkeypatch.setattr(room_tone, "_voice_detector_missing", lambda: True)
+    monkeypatch.setattr(room_tone_pool, "_voice_detector_missing", lambda: True)
 
-    assert room_tone.schedule_room_tone_pools(live) == 2
+    assert room_tone_pool.schedule_room_tone_pools(live) == 2
     _join_pools()
-    assert room_tone.read_room_tone_pool(live, "host") is None
-    assert room_tone.schedule_room_tone_pools(live) == 0
+    assert room_tone_pool.read_room_tone_pool(live, "host") is None
+    assert room_tone_pool.schedule_room_tone_pools(live) == 0
 
-    monkeypatch.setattr(room_tone, "UNRECORDED_RETRY_SEC", 0.0)
-    assert room_tone.schedule_room_tone_pools(live) == 2
+    monkeypatch.setattr(room_tone_pool, "UNRECORDED_RETRY_SEC", 0.0)
+    assert room_tone_pool.schedule_room_tone_pools(live) == 2
     _join_pools()
 
 
@@ -402,11 +404,11 @@ def test_recording_a_pool_that_is_pending_waits_for_it_instead_of_recording_twic
 ) -> None:
     live = _two_speakers(tmp_path)
     block = _Block(monkeypatch)
-    assert room_tone.schedule_room_tone_pool(live, "host") is True
+    assert room_tone_pool.schedule_room_tone_pool(live, "host") is True
     assert block.started.wait(30)
     got: list[object] = []
     caller = threading.Thread(
-        target=lambda: got.append(room_tone.record_room_tone_pool(live, "host")), name="caller"
+        target=lambda: got.append(room_tone_pool.record_room_tone_pool(live, "host")), name="caller"
     )
     caller.start()
     caller.join(0.5)
@@ -418,5 +420,5 @@ def test_recording_a_pool_that_is_pending_waits_for_it_instead_of_recording_twic
 
     assert got and got[0]
     assert block.recordings == 1
-    assert room_tone.ensure_room_tone_pools(live, ["host"]) is None
+    assert room_tone_pool.ensure_room_tone_pools(live, ["host"]) is None
     assert block.recordings == 1

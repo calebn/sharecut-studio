@@ -10,7 +10,7 @@ import pytest
 
 from hold_support import agent_command, head_seq, held_items, host, host_reply, journal
 from podcast_mcp.edits import audio_quality
-from podcast_mcp.engines import debleed_plan, room_tone
+from podcast_mcp.engines import debleed_plan, room_tone_pool
 from podcast_mcp.models.actor import AgentSlug, HostAgent
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -535,7 +535,7 @@ def test_only_an_approval_that_cuts_waits_for_room_tone(
         waits.append(threading.current_thread().name)
         return []
 
-    monkeypatch.setattr(room_tone, "await_room_tone_pools", wait)
+    monkeypatch.setattr(room_tone_pool, "await_room_tone_pools", wait)
     item = _hold(svc)
     _click(svc, [item])
     assert _finish(jobs, prepare).status == "ok"

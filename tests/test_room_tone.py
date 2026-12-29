@@ -23,24 +23,28 @@ from podcast_mcp.edits.timeline_ops import (
     insert_room_tone_pad,
     mute_room_tone_fill,
 )
-from podcast_mcp.engines import room_tone as room_tone_module
-from podcast_mcp.engines import room_tone_synth
+from podcast_mcp.engines import (
+    room_tone,
+    room_tone_floor,
+    room_tone_pick,
+    room_tone_pool,
+    room_tone_recorded_bed,
+    room_tone_synth,
+)
 from podcast_mcp.engines.audio import SourceAudio
 from podcast_mcp.engines.clips_ops import (
     crossfade_block_reason,
     crossfade_borrow_sec,
     crossfade_ms_at_join,
 )
-from podcast_mcp.engines.room_tone import (
-    SPEECH_GUARD_SEC,
+from podcast_mcp.engines.room_tone import room_tone_span
+from podcast_mcp.engines.room_tone_floor import SPEECH_GUARD_SEC, Sample
+from podcast_mcp.engines.room_tone_pick import OwnQuietSample, SampleAbsent
+from podcast_mcp.engines.room_tone_recorded_bed import (
     BedUnavailable,
-    OwnQuietSample,
     RecordedBedSample,
-    Sample,
-    SampleAbsent,
     room_tone_bed,
     room_tone_bed_digest,
-    room_tone_span,
 )
 from podcast_mcp.engines.room_tone_tiles import CROSSFADE_MS
 from podcast_mcp.models import (
@@ -491,7 +495,7 @@ def test_a_bed_replaced_while_it_is_read_is_unreadable(
     project = _project(tmp_path, host=_host_audio())
     _add_bed(project, tmp_path, _noise(-62.0, seed=7)[: 2 * SR])
     bed_path = tmp_path / "raw" / "room-tone" / "host.wav"
-    real_load = room_tone_module.load_mono_window
+    real_load = room_tone_recorded_bed.load_mono_window
 
     def replace_then_load(*args: object, **kwargs: object) -> np.ndarray:
         audio = real_load(*args, **kwargs)
@@ -500,7 +504,7 @@ def test_a_bed_replaced_while_it_is_read_is_unreadable(
         os.utime(bed_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         return audio
 
-    monkeypatch.setattr(room_tone_module, "load_mono_window", replace_then_load)
+    monkeypatch.setattr(room_tone_recorded_bed, "load_mono_window", replace_then_load)
 
     assert room_tone_bed(project, "host") == BedUnavailable("unreadable_file")
 
@@ -526,7 +530,8 @@ def test_bed_the_voice_detector_cannot_measure_is_not_used(
     def broken(_audio: np.ndarray) -> float:
         raise RuntimeError("detector failed")
 
-    monkeypatch.setattr("podcast_mcp.engines.room_tone._speech_prob", broken)
+    monkeypatch.setattr("podcast_mcp.engines.room_tone_pick._speech_prob", broken)
+    monkeypatch.setattr("podcast_mcp.engines.room_tone_recorded_bed._speech_prob", broken)
 
     selected = room_tone_span(
         project, "host", near_sec=4.0, near_source_id=None, timeline_sec=4.0, duration_sec=0.5
@@ -1050,12 +1055,12 @@ def test_a_pause_trim_over_source_a_pad_replays_takes_the_pause_not_the_pad(
 def test_room_tone_is_picked_once_and_recorded_with_the_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pick, room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
-    pool = room_tone.record_room_tone_pool(project, "host")
+    pool = room_tone_pool.record_room_tone_pool(project, "host")
     assert pool
     assert all(
         not any(s < x.end and x.start < e for _, s, e in WORDS)
@@ -1064,15 +1069,17 @@ def test_room_tone_is_picked_once_and_recorded_with_the_project(
     )
 
     # A later process reads the record: no decode, no measuring, no picking again.
-    room_tone._POOLS.clear()
+    room_tone_pool._POOLS.clear()
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("a recorded pool must not read audio")
 
-    monkeypatch.setattr(room_tone, "track_floor", refuse)
-    monkeypatch.setattr(room_tone, "load_mono_window", refuse)
-    monkeypatch.setattr(room_tone, "_pick_sample", refuse)
-    assert room_tone.record_room_tone_pool(project, "host") == pool
+    for module in (room_tone, room_tone_pool):
+        monkeypatch.setattr(module, "track_floor", refuse)
+        monkeypatch.setattr(module, "_pick_sample", refuse)
+    for module in (room_tone_pick, room_tone_recorded_bed):
+        monkeypatch.setattr(module, "load_mono_window", refuse)
+    assert room_tone_pool.record_room_tone_pool(project, "host") == pool
 
     nearest = room_tone_span(
         project, "host", near_sec=4.25, near_source_id=None, timeline_sec=4.25, duration_sec=0.3
@@ -1094,79 +1101,79 @@ def test_room_tone_is_picked_once_and_recorded_with_the_project(
 
 
 def test_a_replaced_recording_is_picked_again(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    room_tone.record_room_tone_pool(project, "host")
-    room_tone._POOLS.clear()
-    assert room_tone.read_room_tone_pool(project, "host") is not None
+    room_tone_pool.record_room_tone_pool(project, "host")
+    room_tone_pool._POOLS.clear()
+    assert room_tone_pool.read_room_tone_pool(project, "host") is not None
 
     _write_wav(tmp_path / "raw" / "host.wav", _host_audio(floor_db=-65.0))
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
 
 def test_a_pool_is_not_picked_without_the_voice_detector(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    monkeypatch.setattr(room_tone, "_voice_detector_missing", lambda: True)
+    monkeypatch.setattr(room_tone_pool, "_voice_detector_missing", lambda: True)
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("no detector: the recording must not be decoded to find that out")
 
-    monkeypatch.setattr(room_tone, "track_floor", refuse)
-    assert room_tone.record_room_tone_pool(project, "host") is None
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    monkeypatch.setattr(room_tone_pool, "track_floor", refuse)
+    assert room_tone_pool.record_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
 
 def test_the_pool_digest_changes_once_a_pool_is_recorded(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    before = room_tone.room_tone_pool_digest(project)
-    room_tone.record_room_tone_pool(project, "host")
+    before = room_tone_pool.room_tone_pool_digest(project)
+    room_tone_pool.record_room_tone_pool(project, "host")
 
     assert before == ""
-    assert room_tone.room_tone_pool_digest(project) != before
+    assert room_tone_pool.room_tone_pool_digest(project) != before
 
 
 def test_a_long_recording_gets_an_anchor_about_every_minute(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
-    assert room_tone.POOL_ANCHORS_MIN <= room_tone.POOL_ANCHORS_MAX
+    assert room_tone_pool.POOL_ANCHORS_MIN <= room_tone_pool.POOL_ANCHORS_MAX
     project = _project(tmp_path, host=_host_audio())
-    pool = room_tone.record_room_tone_pool(project, "host")
-    assert pool is not None and len(pool) <= room_tone.POOL_ANCHORS_MIN
+    pool = room_tone_pool.record_room_tone_pool(project, "host")
+    assert pool is not None and len(pool) <= room_tone_pool.POOL_ANCHORS_MIN
 
 
 def test_the_in_memory_pools_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
-    monkeypatch.setattr(room_tone, "_POOLS_KEPT", 3)
-    monkeypatch.setattr(room_tone, "_POOLS", {})
+    monkeypatch.setattr(room_tone_pool, "_POOLS_KEPT", 3)
+    monkeypatch.setattr(room_tone_pool, "_POOLS", {})
     for index in range(6):
-        room_tone._remember_pool((f"/f{index}", (1, 1, 1, index), ()), ())
-    assert [key[0] for key in room_tone._POOLS] == ["/f3", "/f4", "/f5"]
+        room_tone_pool._remember_pool((f"/f{index}", (1, 1, 1, index), ()), ())
+    assert [key[0] for key in room_tone_pool._POOLS] == ["/f3", "/f4", "/f5"]
 
 
 def test_ensure_pools_records_once_and_skips_unreadable_tracks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    room_tone.ensure_room_tone_pools(project, ["host", "missing", "host"])
-    pool = room_tone.read_room_tone_pool(project, "host")
+    room_tone_pool.ensure_room_tone_pools(project, ["host", "missing", "host"])
+    pool = room_tone_pool.read_room_tone_pool(project, "host")
     assert pool is not None
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("a recorded pool must not be picked again")
 
-    monkeypatch.setattr(room_tone, "track_floor", refuse)
-    room_tone.ensure_room_tone_pools(project, ["host"])
-    assert room_tone.read_room_tone_pool(project, "host") == pool
+    monkeypatch.setattr(room_tone_pool, "track_floor", refuse)
+    room_tone_pool.ensure_room_tone_pools(project, ["host"])
+    assert room_tone_pool.read_room_tone_pool(project, "host") == pool
 
 
 def test_scheduling_a_pool_records_it_in_the_background_once(
@@ -1174,16 +1181,16 @@ def test_scheduling_a_pool_records_it_in_the_background_once(
 ) -> None:
     import threading
 
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    assert room_tone.schedule_room_tone_pool(project, "host") is True
+    assert room_tone_pool.schedule_room_tone_pool(project, "host") is True
     for thread in threading.enumerate():
         if thread.name == "room-tone-pool-host":
             thread.join(60)
-    assert room_tone.read_room_tone_pool(project, "host") is not None
-    assert room_tone.schedule_room_tone_pool(project, "host") is False
-    assert room_tone.schedule_room_tone_pool(project, "missing") is False
+    assert room_tone_pool.read_room_tone_pool(project, "host") is not None
+    assert room_tone_pool.schedule_room_tone_pool(project, "host") is False
+    assert room_tone_pool.schedule_room_tone_pool(project, "missing") is False
 
 
 def test_a_peer_voice_bleeding_below_the_level_checks_is_not_room_tone(tmp_path: Path) -> None:
@@ -1253,22 +1260,22 @@ def test_a_peer_voice_that_only_lines_up_at_the_same_raw_second_is_not_evidence(
 
 
 def test_a_changed_ingest_shift_makes_the_pool_be_picked_again(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio(), guest=_noise(-64.0, seed=2))
     _aligned(project, host_shift=2.0, guest_shift=0.0)
-    assert room_tone.record_room_tone_pool(project, "host")
-    assert room_tone.read_room_tone_pool(project, "host") is not None
+    assert room_tone_pool.record_room_tone_pool(project, "host")
+    assert room_tone_pool.read_room_tone_pool(project, "host") is not None
 
     _aligned(project, host_shift=2.0, guest_shift=1.0)
 
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
 
 def test_ingest_entries_relate_the_files_whatever_the_first_clips_are_placed_at(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pick
 
     host, guest = _bleed_pair((3.0, 5.0))
     project = _project(tmp_path, host=host, guest=guest)
@@ -1276,7 +1283,7 @@ def test_ingest_entries_relate_the_files_whatever_the_first_clips_are_placed_at(
         clip.source_start = {"host": 3.0, "guest": 1.0}[clip.track_id]
     _record_alignment(project, host_shift=0.0, guest_shift=2.0)
 
-    assert room_tone._ingest_shift(project, "guest") == pytest.approx(2.0)
+    assert room_tone_pick._ingest_shift(project, "guest") == pytest.approx(2.0)
     fill = mute_room_tone_fill(project, _host_clip(project), 4.0, 4.5)
 
     assert fill is not None
@@ -1304,31 +1311,31 @@ def _per_clip_entry(shift: float) -> SpeakerIngestAlignment:
 def test_a_split_clip_without_its_own_entry_uses_the_shift_the_others_agree_on(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pick
 
     project = _project(tmp_path, host=_host_audio(), guest=_noise(-64.0, seed=2))
     _host_clips(project, ("b", "c"), shift=2.0)
     project.meta.ingest_alignment = {"host:a": _per_clip_entry(2.0), "host:d": _per_clip_entry(2.0)}
 
-    assert room_tone._ingest_shift(project, "host") == pytest.approx(2.0)
+    assert room_tone_pick._ingest_shift(project, "host") == pytest.approx(2.0)
 
 
 def test_a_split_clip_without_its_own_entry_falls_back_when_the_others_disagree(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pick
 
     project = _project(tmp_path, host=_host_audio(), guest=_noise(-64.0, seed=2))
     _host_clips(project, ("b", "c"), shift=2.0)
     project.meta.ingest_alignment = {"host:a": _per_clip_entry(2.0), "host:d": _per_clip_entry(3.0)}
 
-    assert room_tone._ingest_shift(project, "host") == 0.0
+    assert room_tone_pick._ingest_shift(project, "host") == 0.0
 
 
 def test_ingest_shift_resolves_each_source_once_however_many_clips(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pick
 
     project = _project(tmp_path, host=_host_audio(), guest=_noise(-64.0, seed=2))
     _aligned(project, host_shift=2.0, guest_shift=0.0)
@@ -1352,18 +1359,18 @@ def test_ingest_shift_resolves_each_source_once_however_many_clips(
 
     monkeypatch.setattr(EpisodeProject, "equivalent_source_ids", counting)
 
-    assert room_tone._ingest_shift(project, "host") == pytest.approx(2.0)
+    assert room_tone_pick._ingest_shift(project, "host") == pytest.approx(2.0)
     assert len(resolved) <= 1
 
     project.meta.ingest_alignment = None
     resolved.clear()
 
-    assert room_tone._ingest_shift(project, "host") == 0.0
+    assert room_tone_pick._ingest_shift(project, "host") == 0.0
     assert resolved == []
 
 
 def test_a_music_track_is_not_a_peer_whose_voice_can_bleed(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     host, guest = _bleed_pair((5.0, 7.0))
     project = _project(tmp_path, host=host, guest=guest)
@@ -1373,7 +1380,7 @@ def test_a_music_track_is_not_a_peer_whose_voice_can_bleed(tmp_path: Path) -> No
 
     assert fill is not None
     assert (fill.start_s, fill.end_s) == pytest.approx((5.15, 5.65))
-    key = room_tone._pool_key(project, "host")
+    key = room_tone_pool._pool_key(project, "host")
     assert key is not None
     assert key[2] == ()
 
@@ -1388,7 +1395,7 @@ POOL = (
 def _pooled_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pool: tuple[Sample, ...]
 ) -> EpisodeProject:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
     _write_wav(tmp_path / "raw" / "later.wav", _noise(FLOOR_DB, seed=2265))
@@ -1401,7 +1408,8 @@ def _pooled_project(
             channels=1,
         )
     )
-    monkeypatch.setattr(room_tone, "read_room_tone_pool", lambda _project, _track: pool)
+    for module in (room_tone, room_tone_pool):
+        monkeypatch.setattr(module, "read_room_tone_pool", lambda _project, _track: pool)
     return project
 
 
@@ -1480,7 +1488,6 @@ def test_a_pool_sample_cut_down_by_an_avoid_to_a_quarter_second_is_still_tiled(
 def test_a_quarter_second_vetted_sample_is_tiled_for_a_longer_pad_without_a_pool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
 
     host = _noise(FLOOR_DB, seed=1054)
     for start in (0.0, 1.05, 2.1, 3.15, 4.2, 5.25, 6.3, 7.35, 8.4, 9.45):
@@ -1497,10 +1504,10 @@ def test_a_quarter_second_vetted_sample_is_tiled_for_a_longer_pad_without_a_pool
 
 
 def test_every_recorded_pool_sample_is_at_least_one_second(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    pool = room_tone.record_room_tone_pool(project, "host")
+    pool = room_tone_pool.record_room_tone_pool(project, "host")
 
     assert len(pool) == 6
     assert (pool[0].start, pool[0].end) == pytest.approx((5.15, 7.15))
@@ -1563,10 +1570,10 @@ def test_gaps_filled_in_one_call_take_different_samples(
 
 
 def test_a_pool_recorded_before_a_peer_existed_is_rebuilt(tmp_path: Path) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     project = _project(tmp_path, host=_host_audio())
-    assert room_tone.record_room_tone_pool(project, "host")
+    assert room_tone_pool.record_room_tone_pool(project, "host")
 
     _write_wav(tmp_path / "raw" / "guest.wav", _noise(-64.0, seed=2))
     project.tracks.append(
@@ -1577,12 +1584,12 @@ def test_a_pool_recorded_before_a_peer_existed_is_rebuilt(tmp_path: Path) -> Non
             role=TrackRole.DIALOGUE,
         )
     )
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
-    rebuilt = room_tone.record_room_tone_pool(project, "host")
-    assert room_tone.read_room_tone_pool(project, "host") == rebuilt
+    rebuilt = room_tone_pool.record_room_tone_pool(project, "host")
+    assert room_tone_pool.read_room_tone_pool(project, "host") == rebuilt
     _write_wav(tmp_path / "raw" / "guest.wav", _noise(-60.0, seed=3))
-    assert room_tone.read_room_tone_pool(project, "host") is None
+    assert room_tone_pool.read_room_tone_pool(project, "host") is None
 
 
 def test_a_gated_peers_voice_reaching_the_mic_is_not_room_tone(tmp_path: Path) -> None:
@@ -1754,54 +1761,54 @@ def test_a_peer_file_that_does_not_cover_a_window_ranks_it_after_one_it_covers(
 def test_ranking_reads_only_the_nearest_few_windows_a_peer_is_loud_over(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    track = room_tone_module.TrackFloor(
+    track = room_tone_floor.TrackFloor(
         path=Path("x.wav"),
         floor_db=-60.0,
         speech_db=None,
         runs=tuple((float(i * 10), float(i * 10) + 2.0) for i in range(12)),
     )
-    sample = lambda span: room_tone_module.Sample(span[0], span[1], -70.0, None)  # noqa: E731
-    monkeypatch.setattr(room_tone_module, "_measure", lambda _t, span: sample(span))
-    monkeypatch.setattr(room_tone_module, "rejection", lambda *_a: None)
+    sample = lambda span: room_tone_floor.Sample(span[0], span[1], -70.0, None)  # noqa: E731
+    monkeypatch.setattr(room_tone_pick, "_measure", lambda _t, span: sample(span))
+    monkeypatch.setattr(room_tone_pick, "rejection", lambda *_a: None)
     asked: list[tuple[float, float]] = []
 
     def clear(span: tuple[float, float]) -> float:
         asked.append(span)
         return 20.0 - len(asked)
 
-    picked = room_tone_module._pick_sample(track, near_sec=0.0, duration_sec=1.0, clear=clear)
+    picked = room_tone_pick._pick_sample(track, near_sec=0.0, duration_sec=1.0, clear=clear)
 
-    assert len({int(span[0] // 10) for span in asked}) == room_tone_module.MAX_RANKED
-    assert isinstance(picked, room_tone_module.OwnQuietSample)
+    assert len({int(span[0] // 10) for span in asked}) == room_tone_pick.MAX_RANKED
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     assert picked.sample.start == asked[-1][0]
 
 
 def test_a_measured_window_among_the_nearest_few_beats_uncovered_ones_and_reads_stop_at_four(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    track = room_tone_module.TrackFloor(
+    track = room_tone_floor.TrackFloor(
         path=Path("x.wav"),
         floor_db=-60.0,
         speech_db=None,
         runs=tuple((float(i * 10), float(i * 10) + 2.0) for i in range(12)),
     )
     monkeypatch.setattr(
-        room_tone_module,
+        room_tone_pick,
         "_measure",
-        lambda _t, span: room_tone_module.Sample(span[0], span[1], -70.0, None),
+        lambda _t, span: room_tone_floor.Sample(span[0], span[1], -70.0, None),
     )
-    monkeypatch.setattr(room_tone_module, "rejection", lambda *_a: None)
+    monkeypatch.setattr(room_tone_pick, "rejection", lambda *_a: None)
     asked: list[float] = []
 
     def clear(span: tuple[float, float]) -> float:
         asked.append(span[0])
         return 12.0 if span[0] >= 30.0 else math.inf
 
-    picked = room_tone_module._pick_sample(track, near_sec=0.0, duration_sec=1.0, clear=clear)
+    picked = room_tone_pick._pick_sample(track, near_sec=0.0, duration_sec=1.0, clear=clear)
 
-    assert isinstance(picked, room_tone_module.OwnQuietSample)
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     assert picked.sample.start == 30.0
-    assert len({int(start // 10) for start in asked}) == room_tone_module.MAX_RANKED
+    assert len({int(start // 10) for start in asked}) == room_tone_pick.MAX_RANKED
 
 
 def test_a_peer_recording_that_ends_early_does_not_reject_later_room_tone(tmp_path: Path) -> None:
@@ -1822,15 +1829,15 @@ def test_a_peer_window_that_cannot_be_decoded_is_not_shown_clear(
     host = _host_audio()
     _add_voice(host, 5.0, 7.0, -68.0)
     project = _project(tmp_path, host=host, guest=guest)
-    guest_path = room_tone_module.track_audio_path(project, "guest")
-    decode = room_tone_module.load_mono_window
+    guest_path = room_tone_pool.track_audio_path(project, "guest")
+    decode = room_tone_pick.load_mono_window
 
     def broken_peer(path: Path, **kwargs: Any) -> np.ndarray:
         if path == guest_path:
             raise RuntimeError("ffmpeg exited 1")
         return decode(path, **kwargs)
 
-    monkeypatch.setattr(room_tone_module, "load_mono_window", broken_peer)
+    monkeypatch.setattr(room_tone_pick, "load_mono_window", broken_peer)
 
     assert mute_room_tone_fill(project, _host_clip(project), 4.0, 4.5) is None
 
@@ -1945,49 +1952,49 @@ def test_one_peer_file_that_ends_early_does_not_sink_windows_the_other_peers_sho
 def test_a_long_quiet_run_is_tried_at_other_offsets_when_the_nearest_window_is_under_a_loud_peer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    track = room_tone_module.TrackFloor(
+    track = room_tone_floor.TrackFloor(
         path=Path("x.wav"), floor_db=-60.0, speech_db=None, runs=((0.0, 10.0),)
     )
     monkeypatch.setattr(
-        room_tone_module,
+        room_tone_pick,
         "_measure",
-        lambda _t, span: room_tone_module.Sample(span[0], span[1], -70.0, None),
+        lambda _t, span: room_tone_floor.Sample(span[0], span[1], -70.0, None),
     )
-    monkeypatch.setattr(room_tone_module, "rejection", lambda *_a: None)
+    monkeypatch.setattr(room_tone_pick, "rejection", lambda *_a: None)
 
     def clear(span: tuple[float, float]) -> float:
         return 0.0 if span[0] >= 8.0 else 30.0
 
-    picked = room_tone_module._pick_sample(track, near_sec=1.0, duration_sec=1.0, clear=clear)
+    picked = room_tone_pick._pick_sample(track, near_sec=1.0, duration_sec=1.0, clear=clear)
 
-    assert isinstance(picked, room_tone_module.OwnQuietSample)
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     assert (picked.sample.start, picked.sample.end) == (9.0, 10.0)
 
 
 def test_one_long_run_does_not_use_up_the_ranking_before_a_later_quiet_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    track = room_tone_module.TrackFloor(
+    track = room_tone_floor.TrackFloor(
         path=Path("x.wav"), floor_db=-60.0, speech_db=None, runs=((0.0, 10.0), (50.0, 52.0))
     )
     monkeypatch.setattr(
-        room_tone_module,
+        room_tone_pick,
         "_measure",
-        lambda _t, span: room_tone_module.Sample(span[0], span[1], -70.0, None),
+        lambda _t, span: room_tone_floor.Sample(span[0], span[1], -70.0, None),
     )
-    monkeypatch.setattr(room_tone_module, "rejection", lambda *_a: None)
+    monkeypatch.setattr(room_tone_pick, "rejection", lambda *_a: None)
 
     def clear(span: tuple[float, float]) -> float:
         return 10.0 if span[1] <= 10.0 else 0.0
 
-    picked = room_tone_module._pick_sample(track, near_sec=2.0, duration_sec=1.0, clear=clear)
+    picked = room_tone_pick._pick_sample(track, near_sec=2.0, duration_sec=1.0, clear=clear)
 
-    assert isinstance(picked, room_tone_module.OwnQuietSample)
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     assert picked.sample.start >= 50.0
 
 
 def test_a_long_run_is_offered_at_its_nearest_start_middle_and_end_windows() -> None:
-    windows = room_tone_module._window_offsets((0.0, 10.0), 1.0, 1.0)
+    windows = room_tone_pick._window_offsets((0.0, 10.0), 1.0, 1.0)
 
     assert windows == [(0.5, 1.5), (0.0, 1.0), (4.5, 5.5), (9.0, 10.0)]
 

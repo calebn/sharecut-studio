@@ -9,12 +9,12 @@ finds it already there.
 
 Only original source audio is used: the track's own media, never a processed stem, generated
 padding, synthetic noise or another track. The pick is the one the pad pool trusts
-(:func:`podcast_mcp.engines.room_tone._pick_sample`): inside the quiet runs, passing every row
+(:func:`podcast_mcp.engines.room_tone_pick._pick_sample`): inside the quiet runs, passing every row
 of ``CHECKS`` and leaving every other speaker at their floor. The voice detector decides
 "voiced", and without it ``voiced`` would pass silently, so no bed is cut without one.
 
 The written file is read back with the same validation a registered bed gets
-(:func:`~podcast_mcp.engines.room_tone.room_tone_bed`'s verdict); a bed that would not render
+(:func:`~podcast_mcp.engines.room_tone_recorded_bed.room_tone_bed`'s verdict); a bed that would not render
 is never registered. Nothing here calls the project: :func:`plan_extracted_bed` reads and
 writes files, and the caller registers the result under the project lock.
 """
@@ -35,20 +35,16 @@ from typing import Literal
 import numpy as np
 
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.room_tone import (
-    BED_MIN_USABLE_SEC,
+from podcast_mcp.engines.room_tone_floor import (
     CHECKS,
     SAMPLE_RATE,
-    BedUsable,
     DigitalSilence,
-    SampleAbsent,
     Unmeasured,
-    _bed_verdict,
-    _no_foreign_voice,
-    _pick_sample,
     _voice_detector_missing,
     track_floor,
 )
+from podcast_mcp.engines.room_tone_pick import SampleAbsent, _no_foreign_voice, _pick_sample
+from podcast_mcp.engines.room_tone_recorded_bed import BED_MIN_USABLE_SEC, BedUsable, _bed_verdict
 from podcast_mcp.models import EpisodeProject, RoomToneOrigin
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db

@@ -26,7 +26,8 @@ from podcast_mcp.edits.timeline_ops import (
 )
 from podcast_mcp.engines import room_tone_synth
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.room_tone import OwnQuietSample, Sample
+from podcast_mcp.engines.room_tone_floor import Sample
+from podcast_mcp.engines.room_tone_pick import OwnQuietSample
 from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,

@@ -16,7 +16,7 @@ from pause_policy_public_helpers import (
 )
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import fill_with_room_tone, insert_room_tone_pad
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pick, room_tone_recorded_bed
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.room_tone import room_tone_span
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
@@ -128,7 +128,7 @@ def test_finite_sample_inventory_reports_what_was_actually_tried(tmp_path, monke
         def read(_path, **_kwargs):
             raise OSError("candidate window decode failed after complete floor measurement")
 
-        monkeypatch.setattr(room_tone, "load_mono_window", read)
+        monkeypatch.setattr(room_tone_pick, "load_mono_window", read)
 
     selected = room_tone_span(
         result, "host", near_sec=0, near_source_id=None, timeline_sec=0, duration_sec=0.25
@@ -153,7 +153,7 @@ def test_nonpause_selected_bed_is_consumed_once_and_tiles_with_literal_outer_fad
     configure(monkeypatch, cfg)
     result = project(tmp_path, topology="deleted")
     add_bed(result, tmp_path)
-    original = room_tone.load_mono_window
+    original = room_tone_pick.load_mono_window
     measurements = []
 
     def measure(path, **kwargs):
@@ -162,7 +162,8 @@ def test_nonpause_selected_bed_is_consumed_once_and_tiles_with_literal_outer_fad
             raise OSError("second picker cannot read a changed candidate")
         return original(path, **kwargs)
 
-    monkeypatch.setattr(room_tone, "load_mono_window", measure)
+    for module in (room_tone_recorded_bed, room_tone_pick):
+        monkeypatch.setattr(module, "load_mono_window", measure)
     result.edit_decisions = [pause(gap=0.6)]
     result.edit_decisions[0].reason = "nl:range"
     ws = workspace(result)

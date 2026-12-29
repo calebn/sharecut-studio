@@ -43,7 +43,7 @@ def warm_pending_checks(ws: ProjectWorkspace) -> int:
     """
     from podcast_mcp.edits.cut_source_remove import precompute_verdicts
     from podcast_mcp.edits.decisions import list_edit_decisions
-    from podcast_mcp.engines.room_tone import ensure_room_tone_pools
+    from podcast_mcp.engines.room_tone_pool import ensure_room_tone_pools
     from podcast_mcp.models import CutIntent, TrackRole
 
     ensure_room_tone_pools(
@@ -66,7 +66,7 @@ def queue_room_tone_pools(project_path: Path) -> int:
     and one thread records the pools of its dialogue tracks while the idle warms wait for it.
     Returns how many tracks were queued; 0 for a project that cannot be opened.
     """
-    from podcast_mcp.engines.room_tone import schedule_room_tone_pools
+    from podcast_mcp.engines.room_tone_pool import schedule_room_tone_pools
     from podcast_mcp.services.app import ProjectWorkspace
 
     if is_workspace_warmup_suspended(project_path.parent):

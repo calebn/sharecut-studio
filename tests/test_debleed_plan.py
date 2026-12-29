@@ -22,7 +22,7 @@ from podcast_mcp.engines.debleed_plan import (
     apply_prepared_debleed,
     prepare_project_debleed,
 )
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.mcp.tools import bleed
 from podcast_mcp.models import SourceRecording, TrackProxy, Transcript, TranscriptWord
 from podcast_mcp.models.actor import acting_as

@@ -32,7 +32,8 @@ from podcast_mcp.edits.timeline_ops import (
 )
 from podcast_mcp.engines import room_tone
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.room_tone import RecordedBedSample, SampleAbsent
+from podcast_mcp.engines.room_tone_pick import SampleAbsent
+from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,

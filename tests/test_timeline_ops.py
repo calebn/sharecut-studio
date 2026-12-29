@@ -27,7 +27,8 @@ from podcast_mcp.edits.timeline_ops import (
     split_clip,
 )
 from podcast_mcp.engines.render_invalidations import record_after_audio_mutation
-from podcast_mcp.engines.room_tone import OwnQuietSample, Sample
+from podcast_mcp.engines.room_tone_floor import Sample
+from podcast_mcp.engines.room_tone_pick import OwnQuietSample
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     ChapterMarker,
@@ -1360,7 +1361,7 @@ def test_move_segment_insert_after_source() -> None:
 
 def test_insert_room_tone_pad_falls_back_without_bed() -> None:
     from podcast_mcp.edits.timeline_ops import insert_room_tone_pad
-    from podcast_mcp.engines.room_tone import room_tone_source_id
+    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 
     p = _two_track_project()
     p.clips = [

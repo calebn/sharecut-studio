@@ -499,7 +499,7 @@ def _room_tone_bed(ws, room, guest: str) -> None:
 def test_a_staged_room_tone_bed_stays_off_the_timeline_and_is_held_on_the_suggestion(
     minimal_project, sample_wav, tmp_workspace, target
 ):
-    from podcast_mcp.engines.room_tone import room_tone_source_id
+    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
     from podcast_mcp.engines.track_ids import slug_track_id
 
     ws = _seed(minimal_project, sample_wav)
@@ -965,7 +965,7 @@ def test_accept_refuses_a_stale_anchor_and_changes_nothing(
 
 
 def test_accept_places_the_room_tone_bed(minimal_project, sample_wav, tmp_workspace):
-    from podcast_mcp.engines.room_tone import room_tone_source_id
+    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
     from podcast_mcp.engines.track_ids import slug_track_id
 
     ws = _seed(minimal_project, sample_wav)
@@ -1678,7 +1678,7 @@ def test_a_bed_arriving_after_close_stays_refused_and_unlanded(
 def test_an_end_target_lands_the_bed_and_take_on_the_timeline(
     minimal_project, sample_wav, tmp_workspace
 ):
-    from podcast_mcp.engines.room_tone import room_tone_source_id
+    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
     from podcast_mcp.engines.track_ids import slug_track_id
 
     ws = _seed(minimal_project, sample_wav)

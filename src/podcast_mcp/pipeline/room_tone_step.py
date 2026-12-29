@@ -17,8 +17,8 @@ log = logging.getLogger(__name__)
 def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) -> str | None:
     from podcast_mcp.edits.extracted_bed import bedless_reason, register_extracted_bed
     from podcast_mcp.edits.pipeline_restorers import archive_extracted_beds
-    from podcast_mcp.engines.room_tone import SampleAbsent
     from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
+    from podcast_mcp.engines.room_tone_pick import SampleAbsent
     from podcast_mcp.pipeline.meta import step_noop_reason
     from podcast_mcp.util.project_state import live_project
 

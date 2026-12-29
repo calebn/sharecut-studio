@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from podcast_mcp.engines.room_tone import RoomToneMeasuringError
+from podcast_mcp.engines.room_tone_pool import RoomToneMeasuringError
 from podcast_mcp.feed.resolve import FeedValueInvalidError
 from podcast_mcp.gui.middleware_share_identity import ShareIdentityMiddleware
 from podcast_mcp.gui.routes import auth, deps, record_share, remote_mcp, review_share

@@ -23,7 +23,7 @@ from podcast_mcp.engines.mastering import (
     master_qc_issues,
 )
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
-from podcast_mcp.engines.room_tone import ensure_room_tone_pools
+from podcast_mcp.engines.room_tone_pool import ensure_room_tone_pools
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms, schedule_stem_waveforms
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.pipeline.cleanup import clean_audio as clean_audio

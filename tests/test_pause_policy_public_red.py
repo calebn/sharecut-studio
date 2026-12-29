@@ -24,7 +24,8 @@ from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pendi
 from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.timeline_ops import LaneSample, LaneUnavailable, room_tone_pad
 from podcast_mcp.engines.clips_ops import split_clip_at
-from podcast_mcp.engines.room_tone import RecordedBedSample, SampleAbsent
+from podcast_mcp.engines.room_tone_pick import SampleAbsent
+from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CutIntent, EditDecisionType, Transcript, load_project
 from podcast_mcp.services.document import EditService
