@@ -331,8 +331,9 @@ class VideoLandingCycle:
             take_index=row.take_index,
             segment_index=row.segment_index,
             sha256=row.sha256,
-            # A discarded take keeps what was saved here; only the host deletes it.
-            keep_final=rel in used or (row.state is _S.DISCARDED and row.relpath is not None),
+            # What was saved here stays; only the host deletes it.
+            keep_final=rel in used or row.relpath is not None,
+            keep_mismatch=row.relpath is not None,
         )
         client = self._part_store(row)
         if client is None:
@@ -431,8 +432,13 @@ class VideoLandingCycle:
             self._acted = True
         elif verdict.kind is VerdictKind.REFUSED:
             self._acted = True
+            target = _S.REFUSED
+            if row.state is _S.STAGED:
+                # The file was saved on a "yes", so only the host removes it.
+                log.error("video was not allowed after it was saved; the file is kept")
+                target = _S.LAND_FAILED
             store.transition(
-                row.key, row.sha256, row.state, _S.REFUSED, reason=verdict.reason, now_ns=self.now()
+                row.key, row.sha256, row.state, target, reason=verdict.reason, now_ns=self.now()
             )
         elif verdict.kind is VerdictKind.LIVE:
             self._mark_take_open()

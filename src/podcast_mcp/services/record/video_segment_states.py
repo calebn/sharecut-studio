@@ -66,8 +66,9 @@ TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.OPEN: frozenset({_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED}),
     _S.COMPLETING: frozenset({_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.UPLOADED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
+    # A saved file is never refused: a late "no" is a failed landing, so the file stays.
+    _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.DISCARDED}),
+    _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.DISCARDED}),
     _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
     # The host adds an undone take again (``stage_undone_video``), or adds back a landed

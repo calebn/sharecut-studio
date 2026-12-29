@@ -435,8 +435,8 @@ _ALLOWED = {
     _S.OPEN: {_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED},
     _S.COMPLETING: {_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED},
     _S.UPLOADED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
-    _S.STAGED: {_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
-    _S.LAND_FAILED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
+    _S.STAGED: {_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.DISCARDED},
+    _S.LAND_FAILED: {_S.STAGED, _S.FAILED, _S.DISCARDED},
     _S.FAILED: {_S.REFUSED, _S.DISCARDED},
     _S.EXPIRED: {_S.REFUSED, _S.DISCARDED},
     _S.LANDED: {_S.STAGED},
@@ -591,6 +591,26 @@ def test_wait_reasons_keep_the_state_and_back_off(store: VideoSegmentStore) -> N
     )
     assert other_state.applied is False
     assert other_state.row.reason == "take_open"
+
+
+@pytest.mark.parametrize("saved", [VideoSegmentState.STAGED, VideoSegmentState.LAND_FAILED])
+def test_a_row_with_a_saved_file_cannot_be_refused(
+    store: VideoSegmentStore, saved: VideoSegmentState
+) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.STAGED)
+    if saved is VideoSegmentState.LAND_FAILED:
+        moved = store.transition(_key(), _sha("a"), VideoSegmentState.STAGED, saved)
+        assert moved.applied
+    refused = store.transition(
+        _key(),
+        _sha("a"),
+        saved,
+        VideoSegmentState.REFUSED,
+        reason=VideoSegmentReason.CONSENT_WITHDRAWN,
+    )
+    assert refused.applied is False
+    assert refused.row.relpath == _relpath(_key())
 
 
 def test_an_open_row_can_be_refused_or_discarded(

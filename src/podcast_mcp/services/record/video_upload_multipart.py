@@ -406,6 +406,7 @@ def purge_video_segment_files(
     segment_index: int,
     sha256: str,
     keep_final: bool = False,
+    keep_mismatch: bool = False,
 ) -> None:
     sid = parse_session_id(session_id)
     pid = parse_participant_id(participant_id)
@@ -422,8 +423,9 @@ def purge_video_segment_files(
         sha256=digest,
     )
     _cleanup_staging_files(staging)
-    with contextlib.suppress(OSError):
-        final_path.with_name(final_path.name + MISMATCH_SUFFIX).unlink(missing_ok=True)
+    if not keep_mismatch:
+        with contextlib.suppress(OSError):
+            final_path.with_name(final_path.name + MISMATCH_SUFFIX).unlink(missing_ok=True)
     if not keep_final:
         with contextlib.suppress(OSError):
             final_path.unlink(missing_ok=True)
