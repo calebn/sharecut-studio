@@ -278,12 +278,10 @@ def put_sync_row(
     video = source.video
     clock = video.start_pts_sec if video is not None else 0.0
     measured = measure_sync(by_file_clock(evidence, clock), lead, media.id)
-    row = sync_row(measured, f"{media.id}_sync")
+    row = sync_row(measured, media.new_row_id(f"{media.id}_sync"))
     slot = next((i for i, r in enumerate(media.sync) if r.lead_source_id == lead.id), None)
     if slot is None:
-        taken = {r.id for r in media.sync}  # one for another track that it followed
-        row_id = next_id(f"{row.id}_", taken) if row.id in taken else row.id
-        media.sync.append(row.model_copy(update={"id": row_id}))
+        media.sync.append(row)
     else:
         found = media.sync[slot]
         if row.method == "manual" and found.usable:

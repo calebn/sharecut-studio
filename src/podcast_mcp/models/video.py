@@ -294,18 +294,27 @@ class CameraMedia(SparseModel):
 
     def same_place(self, one: CameraSync, other: CameraSync) -> bool:
         """Whether two rows say the same by two recordings: one was made from the other."""
+        return self.measured_as(one) == self.measured_as(other)
+
+    def measured_as(self, row: CameraSync) -> str:
+        """The id that all rows made from one measurement go back to."""
         landed = self.landed_row_id
-        if one.id.startswith(landed) or other.id.startswith(landed):
-            return one.id.startswith(landed) and other.id.startswith(landed)
-        return _MADE_FROM.sub("", one.id) == _MADE_FROM.sub("", other.id)
+        return landed if row.id.startswith(landed) else _MADE_FROM.sub("", row.id)
 
     def id_beside(self, row: CameraSync, taken: Collection[str]) -> str:
         """An id for a row made from *row*, or that takes its place."""
-        if self.kind == "segment" or row.id.startswith(self.landed_row_id):
-            first, mark = self.landed_row_id, "_"
-        else:
-            first, mark = _MADE_FROM.sub("", row.id), "+"
+        first = self.measured_as(row)
+        mark = "_" if first == self.landed_row_id else "+"
         ids = itertools.chain([first], (f"{first}{mark}{n}" for n in itertools.count(1)))
+        return next(row_id for row_id in ids if row_id not in taken)
+
+    def new_row_id(self, wanted: str, other: Collection[str] = ()) -> str:
+        """*wanted*, or that with a number: an id for a row that was measured by itself, that is
+        none of *other*.
+
+        With the id of another row, also a held one, the two would move together."""
+        taken = {*other, *(self.measured_as(row) for row in (*self.sync, *self.left_sync))}
+        ids = itertools.chain([wanted], (f"{wanted}_{n}" for n in itertools.count(1)))
         return next(row_id for row_id in ids if row_id not in taken)
 
     def sync_for(self, lead_source_id: str) -> CameraSync | None:

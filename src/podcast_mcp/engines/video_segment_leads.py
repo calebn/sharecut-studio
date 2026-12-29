@@ -62,10 +62,18 @@ def rows_beside(
     start = starts.get(row.lead_source_id, 0.0)
     begin, end = (start + row_lead_sec(row, at) for at in pts)
     have = {row.lead_source_id for row in rows}
-    for lead in leads:
-        if lead.source_id in have or lead.source_id not in there or not lead.is_beside(begin, end):
-            continue
-        row_id = media.id_beside(row, {row.id for row in rows})
+    new = [
+        lead
+        for lead in leads
+        if lead.source_id not in have and lead.source_id in there and lead.is_beside(begin, end)
+    ]
+    # A row that is held for one of them gives way to the one it gets.
+    back = have | {lead.source_id for lead in new}
+    held = [row for row in media.left_sync if row.lead_source_id not in back]
+    taken = {row.id for row in (*rows, *held)}
+    for lead in new:
+        row_id = media.id_beside(row, taken)
+        taken.add(row_id)
         rows.append(on_other_lead(row, lead.source_id, start - lead.start_sec, row_id))
     return rows
 
@@ -129,7 +137,13 @@ def leave_places(media: CameraMedia, rows: Sequence[CameraSync]) -> None:
     rows = [row for row in rows if row.found and RECORD_SOURCE_ID.match(row.lead_source_id)]
     leads = {row.lead_source_id for row in rows}
     media.left_sync = [row for row in media.left_sync if row.lead_source_id not in leads]
-    media.left_sync.extend(rows)
+    stay = [row for row in (*media.sync, *media.left_sync) if row.lead_source_id not in leads]
+    # Landing's own id is for a row that counts.
+    taken = {media.landed_row_id, *(row.id for row in stay)}
+    for row in rows:
+        row_id = media.id_beside(row, taken)
+        taken.add(row_id)
+        media.left_sync.append(row.model_copy(update={"id": row_id}))
 
 
 __all__ = [
