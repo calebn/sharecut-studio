@@ -329,9 +329,13 @@ def plan_with_steadier_reference(
     if clock is None or clock.steady:
         finish()  # otherwise these plans are replaced whole, so they are never finished
     if clock is not None and not clock.steady:
-        result = plan_conversation_alignment(
-            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
-        )
+        if clock.reference == result.reference_track_id:
+            finish(clocked=clock.lanes.keys())
+            result.reference_note = None
+        else:
+            result = plan_conversation_alignment(
+                project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
+            )
         align_lane_clock.place_on_clock(project, result, clock, settings)
     elif clock is not None and (
         still := align_lane_clock.disputed(project, result, clock, settings)
@@ -375,7 +379,7 @@ def _plan_with_steadier_reference(
     project: EpisodeProject,
     *,
     defaults: EffectiveConfig,
-) -> tuple[AlignResult, Callable[[], None]]:
+) -> tuple[AlignResult, Callable[..., None]]:
     """Plan every clip against the reference, again against a steadier one if it is the odd lane.
 
     The longest file is the default reference, and a recorder whose clock runs slow or
@@ -390,7 +394,7 @@ def _plan_with_steadier_reference(
     The choice rests on the latency solve alone, so the plans come back unfinished, with the
     call that finishes them.
     """
-    later: list[Callable[[], None]] = []
+    later: list[Callable[..., None]] = []
     result = plan_conversation_alignment(project, defaults=defaults, later=later)
     finish = partial(_run_all, later)
     odd = _unsteady_lane(result.latency) if result.latency else None
@@ -405,7 +409,7 @@ def _plan_with_steadier_reference(
     if fixed_reference(project, tracks[odd], realign=_realign(defaults)):
         return result, finish
     others = [tracks[t] for t in sorted({p.track_id for p in result.plans} - {odd})]
-    tried: list[Callable[[], None]] = []
+    tried: list[Callable[..., None]] = []
     trial = plan_conversation_alignment(
         project, defaults=defaults, reference_id=pick_reference_track(others).id, later=tried
     )
@@ -418,9 +422,9 @@ def _plan_with_steadier_reference(
     return trial, partial(_run_all, tried)
 
 
-def _run_all(calls: list[Callable[[], None]]) -> None:
+def _run_all(calls: list[Callable[..., None]], *, clocked: Set[str] = frozenset()) -> None:
     for call in calls:
-        call()
+        call(clocked=clocked)
 
 
 def _latency_settings(defaults: EffectiveConfig) -> bleed_latency.LatencySettings:
@@ -687,7 +691,7 @@ def plan_conversation_alignment(
     defaults: EffectiveConfig,
     reference_id: str | None = None,
     clocked: Set[str] = frozenset(),
-    later: list[Callable[[], None]] | None = None,
+    later: list[Callable[..., None]] | None = None,
 ) -> AlignResult:
     """Every clip's plan; with ``later``, the call that adds its latency steps goes there."""
     units = dialogue_align_units(project)
@@ -740,7 +744,7 @@ def plan_conversation_alignment(
         large_move_sec=cfg.large_move_sec,
         latency=latency,
     )
-    finish = partial(_finish_plans, result, ref.offsets, steps)
+    finish = partial(_finish_plans, result, ref.offsets, steps, clocked=clocked)
     if later is None:
         finish()
     else:
@@ -749,17 +753,19 @@ def plan_conversation_alignment(
     return result
 
 
-def _no_steps() -> dict[str, LagSteps]:
+def _no_steps(clocked: Set[str] = frozenset()) -> dict[str, LagSteps]:
     return {}
 
 
 def _finish_plans(
     result: AlignResult,
     offsets: dict[tuple[str, str], ClipAlignPlan],
-    steps: Callable[[], dict[str, LagSteps]],
+    steps: Callable[..., dict[str, LagSteps]],
+    *,
+    clocked: Set[str] = frozenset(),
 ) -> None:
     """Search for latency steps, then list the plans: reference first, then by track and clip."""
-    result.lag_segments = steps()
+    result.lag_segments = steps(clocked=clocked)
     result.plans = sorted(
         offsets.values(),
         key=lambda p: (0 if p.method == REFERENCE_METHOD else 1, p.track_id, p.clip_id),
