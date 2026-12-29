@@ -17,6 +17,7 @@ const NEEDS: GestureNeed[] = [
   "phoneUndo",
   "create",
   "selectWords",
+  "shots",
   "decide",
   "decidePhone",
   "homeRowLayout",
@@ -39,6 +40,7 @@ describe("MOBILE_GESTURES", () => {
       ["Hold empty timeline", "Open the Create menu"],
       ["Hold a word, then drag", "Select a range of words"],
       ["Double-tap a word", "Fix its text"],
+      ["Double-tap a camera shot or overlay", "Open its details"],
       ["Swipe right on a comment", "Resolve it"],
       ["Swipe right on a suggestion", "Do its main action"],
       ["Swipe left on a suggestion", "Keep or skip it"],
@@ -90,8 +92,8 @@ describe("gesturesFor", () => {
     ]);
   });
 
-  it("lists all 11 project rows when every need holds", () => {
-    expect(gesturesFor("project", allNeeds(true))).toHaveLength(11);
+  it("lists all 12 project rows when every need holds", () => {
+    expect(gesturesFor("project", allNeeds(true))).toHaveLength(12);
   });
 });
 
@@ -103,6 +105,7 @@ describe("gestureNeeds and twoFingerUndoAvailable", () => {
     shareCapabilities: null,
     frozenReview: false,
     handheld: false,
+    shotRow: false,
   };
 
   it("offers Undo on a phone with an edit-capable project, not on a tablet", () => {
@@ -130,6 +133,13 @@ describe("gestureNeeds and twoFingerUndoAvailable", () => {
       decide: true,
       homeRowLayout: true,
     });
+  });
+
+  it("tells of the double-tap on a shot only where Edit has the row of shots", () => {
+    expect(gestureNeeds("phone", host, false).shots).toBe(false);
+    expect(gestureNeeds("phone", { ...host, shotRow: true }, false).shots).toBe(
+      true,
+    );
   });
 
   const guest = (

@@ -17,6 +17,7 @@ import {
   stageHandoffAction,
   subscribeStageHandoff,
 } from "../../commands/stageHandoff";
+import { useShortTouchScreen } from "../../hooks/useShortTouchScreen";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
 import {
   keymapCommandById,
@@ -38,6 +39,7 @@ import { useLivePresenceClients } from "../../presence/useLivePresenceClients";
 import { recordRoomStatus, useRecordHostStore } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
+import { useOverlayLines } from "../../timeline/useShotLaneHeight";
 import type { SessionClient } from "../../types/session";
 import { toastCopy } from "../../utils/toastCatalog";
 import { CommandPaletteView } from "./CommandPaletteView";
@@ -123,6 +125,8 @@ export function CommandPalette({
     setCommandPaletteOpen: s.setCommandPaletteOpen,
   }));
   const touch = useTouchCapable();
+  const shotRow = useOverlayLines() !== null;
+  const shortTouch = useShortTouchScreen();
   // A remap writes localStorage only; this re-reads the shown key.
   const [, keymapChanged] = useReducer((n: number) => n + 1, 0);
 
@@ -209,6 +213,7 @@ export function CommandPalette({
                 shareCapabilities,
                 frozenReview,
                 handheld,
+                shotRow: shotRow && !shortTouch,
               },
               homeRowLayout,
             ),
@@ -224,6 +229,8 @@ export function CommandPalette({
       shareCapabilities,
       frozenReview,
       handheld,
+      shotRow,
+      shortTouch,
       homeRowLayout,
     ],
   );
