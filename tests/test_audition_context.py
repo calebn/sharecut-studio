@@ -2182,3 +2182,18 @@ def test_a_window_inside_the_timing_hole_has_no_pair_to_judge(
     )
     assert ctx["clip_skew"]["pairs"] == []
     assert ctx["clip_skew"]["any_skewed"] is False
+
+
+def test_build_audition_context_rejects_invalid_range_and_detail(
+    minimal_project,
+) -> None:
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    defaults = load_defaults()
+    with pytest.raises(CodedValueError) as bad_range:
+        build_audition_context(minimal_project, 2.0, 2.0, defaults=defaults)
+    assert bad_range.value.code == "invalid_range"
+
+    with pytest.raises(CodedValueError) as bad_detail:
+        build_audition_context(minimal_project, 0.0, 1.0, detail="bogus", defaults=defaults)
+    assert bad_detail.value.code == "invalid_detail"

@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import tempfile
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -72,6 +73,7 @@ from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
+    from podcast_mcp.edits.audition_waveform import CombinedWaveform
     from podcast_mcp.engines.prosody import ProsodyParams
     from podcast_mcp.engines.stem_activity import SpeechActivity
 
@@ -138,20 +140,48 @@ def _render_status_summary(render: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_audition_context(
-    project: EpisodeProject,
+@dataclass(frozen=True)
+class _AuditionOptions:
+    project: EpisodeProject
+    st: SessionTimeline
+    track_ids: list[str]
+    timeline_start: float
+    timeline_end: float
+    mid: float
+    detail: str
+    pngs_requested: bool
+    include_dsp: bool
+    include_prosody: bool
+    prosody_params: ProsodyParams | None
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None
+    defaults: EffectiveConfig
+
+
+@dataclass(frozen=True)
+class _TrackWords:
+    words: list[Any]
+    suppressed_only: bool
+    word_aligner: str | None
+    whisper_times: bool
+    placed: list[_PlacedWord] | None
+
+
+@dataclass(frozen=True)
+class _TrackWindowState:
+    tracks_out: list[dict[str, Any]]
+    source_at_mid: dict[str, float | None]
+    alignment_shift: dict[str, tuple[float, ...]]
+    words_timeline: dict[str, list[_VisualWord]]
+    rendered_words: dict[str, list[_PlacedWord]]
+    whisper_only_tracks: list[str]
+
+
+def _validate_audition_args(
     timeline_start: float,
     timeline_end: float,
-    *,
-    skew_warn_sec: float = DEFAULT_SKEW_WARN_SEC,
-    detail: str = "summary",
-    render_visual_pngs: bool | None = None,
-    include_dsp: bool = True,
-    include_prosody: bool = True,
-    prosody_params: ProsodyParams | None = None,
-    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, Any]:
+    detail: str,
+    render_visual_pngs: bool | None,
+) -> bool:
     if timeline_end <= timeline_start:
         raise CodedValueError("timeline_end must be after timeline_start", code="invalid_range")
     if detail not in ("summary", "full", "visual"):
@@ -159,65 +189,68 @@ def build_audition_context(
             "detail must be summary, full, or visual. Pass one of those levels.",
             code="invalid_detail",
         )
-    pngs_requested = detail == "visual" if render_visual_pngs is None else render_visual_pngs
+    return detail == "visual" if render_visual_pngs is None else render_visual_pngs
 
-    speaker_roles: dict[str, Any] | None = None
-    if detail in ("full", "visual"):
-        speaker_roles = speaker_roles_for_window(
-            project,
-            dialogue_track_ids(project),
-            timeline_start,
-            timeline_end,
+
+def _track_words(
+    opts: _AuditionOptions,
+    tid: str,
+    spans: list[tuple[SourceSec, SourceSec]],
+) -> _TrackWords:
+    # A track's first transcript says nothing about another file that plays here.
+    if opts.rendered_lanes is None and len(opts.project.selected_source_transcripts(tid)) < 2:
+        transcript = opts.project.transcript_for_track(tid)
+        word_aligner = transcript.word_aligner if transcript is not None else None
+        whisper_times = bool(transcript and transcript.words and word_aligner is None)
+        words = _words_in_source_spans(opts.project, tid, spans)
+        suppressed_only = not words and _has_any_words(opts.project, tid, spans)
+        return _TrackWords(words, suppressed_only, word_aligner, whisper_times, None)
+
+    lane = (opts.rendered_lanes or {}).get(tid)
+    heard = (lane.start, lane.end) if lane else (opts.timeline_start, opts.timeline_end)
+    placed = sorted(
+        placed_words_in_window(opts.project, opts.st, tid, *heard),
+        key=lambda entry: (entry.start, entry.end),
+    )
+    words = [entry.word for entry in once_each(placed) if not entry.word.suppressed]
+    suppressed_only = bool(placed) and not words
+    aligners = {entry.word_aligner for entry in placed}
+    word_aligner = next(iter(aligners)) if len(aligners) == 1 else None
+    whisper_times = None in aligners
+    return _TrackWords(words, suppressed_only, word_aligner, whisper_times, placed)
+
+
+def _collect_tracks_window(opts: _AuditionOptions) -> _TrackWindowState:
+    state = _TrackWindowState(
+        tracks_out=[],
+        source_at_mid={},
+        alignment_shift={},
+        words_timeline={},
+        rendered_words={},
+        whisper_only_tracks=[],
+    )
+    for tid in opts.track_ids:
+        spans = opts.st.map_timeline_span(
+            tid, TimelineSec(opts.timeline_start), TimelineSec(opts.timeline_end)
         )
-
-    st = SessionTimeline(project)
-    track_ids = dialogue_track_ids(project)
-    mid = (timeline_start + timeline_end) / 2.0
-    window = _clock_window(timeline_start, timeline_end)
-    tracks_out: list[dict[str, Any]] = []
-    source_at_mid: dict[str, float | None] = {}
-    alignment_shift: dict[str, tuple[float, ...]] = {}
-    words_timeline: dict[str, list[_VisualWord]] = {}
-    rendered_words: dict[str, list[_PlacedWord]] = {}
-    whisper_only_tracks: list[str] = []
-
-    for tid in track_ids:
-        spans = st.map_timeline_span(tid, TimelineSec(timeline_start), TimelineSec(timeline_end))
-        src_mid = st.timeline_to_source(tid, TimelineSec(mid))
-        source_at_mid[tid] = float(src_mid) if src_mid is not None else None
-        first = next(iter(clips_for_track(project, tid)), None)
+        src_mid = opts.st.timeline_to_source(tid, TimelineSec(opts.mid))
+        state.source_at_mid[tid] = float(src_mid) if src_mid is not None else None
+        first = next(iter(clips_for_track(opts.project, tid)), None)
         if first is not None:
-            alignment_shift[tid] = alignment_shifts(first, mid, src_mid)
-        # A track's first transcript says nothing about another file that plays here.
-        if rendered_lanes is None and len(project.selected_source_transcripts(tid)) < 2:
-            transcript = project.transcript_for_track(tid)
-            word_aligner = transcript.word_aligner if transcript is not None else None
-            whisper_times = bool(transcript and transcript.words and word_aligner is None)
-            words = _words_in_source_spans(project, tid, spans)
-            suppressed_only = not words and _has_any_words(project, tid, spans)
-        else:
-            lane = (rendered_lanes or {}).get(tid)
-            heard = (lane.start, lane.end) if lane else (timeline_start, timeline_end)
-            placed = sorted(
-                placed_words_in_window(project, st, tid, *heard),
-                key=lambda entry: (entry.start, entry.end),
+            state.alignment_shift[tid] = alignment_shifts(first, opts.mid, src_mid)
+        tw = _track_words(opts, tid, spans)
+        if tw.placed is not None:
+            state.rendered_words[tid] = tw.placed
+        if tw.whisper_times:
+            state.whisper_only_tracks.append(tid)
+        text = " ".join(w.text for w in tw.words).strip()
+        if opts.detail == "visual" and not opts.pngs_requested:
+            anchors = opts.st.anchor_source_spans(
+                tid, [(SourceSec(w.start), SourceSec(w.end)) for w in tw.words]
             )
-            rendered_words[tid] = placed
-            words = [entry.word for entry in once_each(placed) if not entry.word.suppressed]
-            suppressed_only = bool(placed) and not words
-            aligners = {entry.word_aligner for entry in placed}
-            word_aligner = next(iter(aligners)) if len(aligners) == 1 else None
-            whisper_times = None in aligners
-        if whisper_times:
-            whisper_only_tracks.append(tid)
-        text = " ".join(w.text for w in words).strip()
-        if detail == "visual" and not pngs_requested:
-            anchors = st.anchor_source_spans(
-                tid, [(SourceSec(w.start), SourceSec(w.end)) for w in words]
-            )
-            words_timeline[tid] = [
+            state.words_timeline[tid] = [
                 _VisualWord(anchor.start, word.text, anchor.end)
-                for word, anchor in zip(words, anchors, strict=True)
+                for word, anchor in zip(tw.words, anchors, strict=True)
                 if anchor is not None
             ]
         track_info: dict[str, Any] = {
@@ -226,58 +259,52 @@ def build_audition_context(
             "source_spans": [
                 {"clock": "source", "start": float(a), "end": float(b)} for a, b in spans
             ],
-            "source_at_mid": source_at_mid[tid],
-            "word_count": len(words),
+            "source_at_mid": state.source_at_mid[tid],
+            "word_count": len(tw.words),
             "text": text,
-            "suppressed_only": suppressed_only,
-            "effects": _active_effects(project, tid),
-            "muted": bool(getattr(project.track_by_id(tid), "muted", False)),
-            "word_aligner": word_aligner,
+            "suppressed_only": tw.suppressed_only,
+            "effects": _active_effects(opts.project, tid),
+            "muted": bool(getattr(opts.project.track_by_id(tid), "muted", False)),
+            "word_aligner": tw.word_aligner,
         }
-        if include_prosody:
-            track_info["prosody"] = _prosody_for_track(project, st, tid, spans, prosody_params)
-        tracks_out.append(track_info)
+        if opts.include_prosody:
+            track_info["prosody"] = _prosody_for_track(
+                opts.project, opts.st, tid, spans, opts.prosody_params
+            )
+        state.tracks_out.append(track_info)
+    return state
 
-    skew = clip_skew_warnings(
-        source_at_mid,
-        mid=mid,
-        alignment_shift=alignment_shift,
-        skew_warn_sec=skew_warn_sec,
-        project=project,
-        timeline=st,
-        track_ids=track_ids,
-        window=(timeline_start, timeline_end),
-    )
-    render = render_status_report(project, defaults=defaults)
+
+def _populate_speech_activity(
+    opts: _AuditionOptions,
+    tracks_out: list[dict[str, Any]],
+    render: Mapping[str, Any],
+) -> dict[str, SpeechActivity]:
     activity: dict[str, SpeechActivity] = {}
-    if include_dsp and detail != "summary":
+    if opts.include_dsp and opts.detail != "summary":
         for row in tracks_out:
             tid = row["track_id"]
-            if rendered_lanes is not None:
-                activity[tid] = _rendered_speech_activity(rendered_lanes.get(tid))
+            if opts.rendered_lanes is not None:
+                activity[tid] = _rendered_speech_activity(opts.rendered_lanes.get(tid))
             else:
                 activity[tid] = _speech_activity(
-                    project, tid, render["tracks"][tid], timeline_start, timeline_end
+                    opts.project, tid, render["tracks"][tid], opts.timeline_start, opts.timeline_end
                 )
             row["speech_activity"] = activity[tid]
-    comments = _comments_in_window(project, timeline_start, timeline_end, full=detail != "summary")
-    edges = CutEdgeEvidence(track_ids, activity) if detail != "summary" else None
-    edits = _edits_in_window(
-        project, st, timeline_start, timeline_end, full=detail != "summary", edges=edges
-    )
-    render_status = _render_status_summary(render)
+    return activity
 
-    hypotheses = _build_hypotheses(
-        window=window,
-        tracks_out=tracks_out,
-        render_status=render_status,
-        edits=edits,
-        track_ids=track_ids,
-    )
-    if skew["any_skewed"]:
-        hypotheses.append(_clip_skew_hypothesis(skew, window, skew_warn_sec))
 
-    combined_waveform = None
+def _run_dsp_and_visuals(
+    opts: _AuditionOptions,
+    state: _TrackWindowState,
+    *,
+    window: dict[str, Any],
+    activity: dict[str, SpeechActivity],
+    comments: list[dict[str, Any]],
+    edits: dict[str, Any],
+    hypotheses: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None, CombinedWaveform | None, bool]:
+    combined_waveform: CombinedWaveform | None = None
     with contextlib.ExitStack() as plot_scratch:
         staged_plot_dirs: dict[Path, Path] = {}
 
@@ -292,99 +319,245 @@ def build_audition_context(
 
         dsp = (
             _diagnostics_for_tracks(
-                project,
-                track_ids,
-                timeline_start,
-                timeline_end,
-                pngs=pngs_requested,
-                stage_plots=stage_plots if detail == "visual" else None,
-                prove_window_clock=detail == "visual",
-                rendered_lanes=rendered_lanes,
+                opts.project,
+                opts.track_ids,
+                opts.timeline_start,
+                opts.timeline_end,
+                pngs=opts.pngs_requested,
+                stage_plots=stage_plots if opts.detail == "visual" else None,
+                prove_window_clock=opts.detail == "visual",
+                rendered_lanes=opts.rendered_lanes,
                 activity=activity,
-                defaults=defaults,
+                defaults=opts.defaults,
             )
-            if include_dsp
+            if opts.include_dsp
             else []
         )
         hypotheses.extend(_visual_hypotheses(window, dsp))
         echo_skipped = False
-        if include_dsp:
+        if opts.include_dsp:
             hypotheses.extend(
                 _speech_cut_hypotheses(
-                    project, track_ids, timeline_start, timeline_end, defaults=defaults
+                    opts.project,
+                    opts.track_ids,
+                    opts.timeline_start,
+                    opts.timeline_end,
+                    defaults=opts.defaults,
                 )
             )
             # Fresh stems stay primary; under ``fresh=True`` stale stems fall back to rendered lanes.
             echo_hyps, echo_skipped = _echo_hypotheses(
-                project,
+                opts.project,
                 window,
-                timeline_start,
-                timeline_end,
-                rendered_lanes=rendered_lanes,
-                defaults=defaults,
+                opts.timeline_start,
+                opts.timeline_end,
+                rendered_lanes=opts.rendered_lanes,
+                defaults=opts.defaults,
             )
             hypotheses.extend(echo_hyps)
 
         visuals: list[dict[str, Any]] | None = None
-        if detail == "visual":
+        if opts.detail == "visual":
             visuals = dsp
             combined_waveform = _enrich_visuals(
                 visuals,
-                project=project,
-                timeline=st,
-                timeline_start=timeline_start,
-                timeline_end=timeline_end,
-                words_timeline=words_timeline,
-                rendered_words=rendered_words,
+                project=opts.project,
+                timeline=opts.st,
+                timeline_start=opts.timeline_start,
+                timeline_end=opts.timeline_end,
+                words_timeline=state.words_timeline,
+                rendered_words=state.rendered_words,
                 comments=comments,
                 edits=edits,
                 hypotheses=hypotheses,
                 staged_plot_dirs=staged_plot_dirs,
-                include_combined=include_dsp and pngs_requested,
+                include_combined=opts.include_dsp and opts.pngs_requested,
             )
+    return dsp, visuals, combined_waveform, echo_skipped
 
-    suggested = _build_suggested_listen(hypotheses, window, track_ids)
-    _attach_listen_refs(hypotheses, suggested)
-    warnings = [_warning_line(h) for h in hypotheses]
+
+@dataclass(frozen=True)
+class _DspVisualOutputs:
+    dsp: list[dict[str, Any]]
+    visuals: list[dict[str, Any]] | None
+    combined_waveform: CombinedWaveform | None
+    echo_skipped: bool
+    activity: dict[str, SpeechActivity]
+
+
+@dataclass(frozen=True)
+class _WindowPayloadParts:
+    window: dict[str, Any]
+    skew: dict[str, Any]
+    render_status: dict[str, Any]
+    comments: list[dict[str, Any]]
+    edits: dict[str, Any]
+    hypotheses: list[dict[str, Any]]
+    speaker_roles: dict[str, Any] | None
+
+
+def _assemble_audition_payload(
+    opts: _AuditionOptions,
+    state: _TrackWindowState,
+    parts: _WindowPayloadParts,
+    dsp_out: _DspVisualOutputs,
+) -> dict[str, Any]:
+    suggested = _build_suggested_listen(parts.hypotheses, parts.window, opts.track_ids)
+    _attach_listen_refs(parts.hypotheses, suggested)
+    warnings = [_warning_line(h) for h in parts.hypotheses]
 
     out: dict[str, Any] = {
         "schema": SCHEMA_ID,
-        "window": window,
-        "timeline_start": timeline_start,
-        "timeline_end": timeline_end,
-        "mid_sec": mid,
-        "detail": detail,
-        "tracks": tracks_out,
+        "window": parts.window,
+        "timeline_start": opts.timeline_start,
+        "timeline_end": opts.timeline_end,
+        "mid_sec": opts.mid,
+        "detail": opts.detail,
+        "tracks": state.tracks_out,
         "word_timeline": build_word_timeline(
-            project, st, track_ids, timeline_start, timeline_end, rendered_words=rendered_words
+            opts.project,
+            opts.st,
+            opts.track_ids,
+            opts.timeline_start,
+            opts.timeline_end,
+            rendered_words=state.rendered_words,
         ),
-        "auxiliary_tracks": _auxiliary_tracks(project, st, timeline_start, timeline_end),
-        "clip_skew": skew,
-        "comments": comments,
-        "edits": edits,
-        "render_status": render_status,
-        "hypotheses": hypotheses,
+        "auxiliary_tracks": _auxiliary_tracks(
+            opts.project, opts.st, opts.timeline_start, opts.timeline_end
+        ),
+        "clip_skew": parts.skew,
+        "comments": parts.comments,
+        "edits": parts.edits,
+        "render_status": parts.render_status,
+        "hypotheses": parts.hypotheses,
         "suggested_listen": suggested,
         "limits": _limits(
-            detail=detail,
-            needs_rerender=bool(render_status.get("needs_rerender")),
-            echo_skipped=echo_skipped,
-            whisper_word_times=bool(whisper_only_tracks),
+            detail=opts.detail,
+            needs_rerender=bool(parts.render_status.get("needs_rerender")),
+            echo_skipped=dsp_out.echo_skipped,
+            whisper_word_times=bool(state.whisper_only_tracks),
         ),
         "warnings": warnings,
-        "summary": _summary(tracks_out, warnings, comments),
-        "prosody_notes": _prosody_notes(tracks_out) if include_prosody else [],
+        "summary": _summary(state.tracks_out, warnings, parts.comments),
+        "prosody_notes": _prosody_notes(state.tracks_out) if opts.include_prosody else [],
     }
-    if speaker_roles is not None:
-        out["speaker_roles"] = speaker_roles
-    if visuals is not None:
-        out["visuals"] = visuals
-    if combined_waveform is not None:
-        out["combined_waveform"] = combined_waveform
+    if parts.speaker_roles is not None:
+        out["speaker_roles"] = parts.speaker_roles
+    if dsp_out.visuals is not None:
+        out["visuals"] = dsp_out.visuals
+    if dsp_out.combined_waveform is not None:
+        out["combined_waveform"] = dsp_out.combined_waveform
     attach_audition_acoustics(
-        out, project, st, dsp, activity, include_dsp=include_dsp, defaults=defaults
+        out,
+        opts.project,
+        opts.st,
+        dsp_out.dsp,
+        dsp_out.activity,
+        include_dsp=opts.include_dsp,
+        defaults=opts.defaults,
     )
     return out
+
+
+def build_audition_context(
+    project: EpisodeProject,
+    timeline_start: float,
+    timeline_end: float,
+    *,
+    skew_warn_sec: float = DEFAULT_SKEW_WARN_SEC,
+    detail: str = "summary",
+    render_visual_pngs: bool | None = None,
+    include_dsp: bool = True,
+    include_prosody: bool = True,
+    prosody_params: ProsodyParams | None = None,
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
+    defaults: EffectiveConfig,
+) -> dict[str, Any]:
+    pngs_requested = _validate_audition_args(
+        timeline_start, timeline_end, detail, render_visual_pngs
+    )
+    track_ids = dialogue_track_ids(project)
+    speaker_roles: dict[str, Any] | None = None
+    if detail in ("full", "visual"):
+        speaker_roles = speaker_roles_for_window(project, track_ids, timeline_start, timeline_end)
+
+    st = SessionTimeline(project)
+    mid = (timeline_start + timeline_end) / 2.0
+    window = _clock_window(timeline_start, timeline_end)
+    opts = _AuditionOptions(
+        project=project,
+        st=st,
+        track_ids=track_ids,
+        timeline_start=timeline_start,
+        timeline_end=timeline_end,
+        mid=mid,
+        detail=detail,
+        pngs_requested=pngs_requested,
+        include_dsp=include_dsp,
+        include_prosody=include_prosody,
+        prosody_params=prosody_params,
+        rendered_lanes=rendered_lanes,
+        defaults=defaults,
+    )
+    state = _collect_tracks_window(opts)
+    skew = clip_skew_warnings(
+        state.source_at_mid,
+        mid=mid,
+        alignment_shift=state.alignment_shift,
+        skew_warn_sec=skew_warn_sec,
+        project=project,
+        timeline=st,
+        track_ids=track_ids,
+        window=(timeline_start, timeline_end),
+    )
+    render = render_status_report(project, defaults=defaults)
+    activity = _populate_speech_activity(opts, state.tracks_out, render)
+    comments = _comments_in_window(project, timeline_start, timeline_end, full=detail != "summary")
+    edges = CutEdgeEvidence(track_ids, activity) if detail != "summary" else None
+    edits = _edits_in_window(
+        project, st, timeline_start, timeline_end, full=detail != "summary", edges=edges
+    )
+    render_status = _render_status_summary(render)
+
+    hypotheses = _build_hypotheses(
+        window=window,
+        tracks_out=state.tracks_out,
+        render_status=render_status,
+        edits=edits,
+        track_ids=track_ids,
+    )
+    if skew["any_skewed"]:
+        hypotheses.append(_clip_skew_hypothesis(skew, window, skew_warn_sec))
+
+    dsp, visuals, combined_waveform, echo_skipped = _run_dsp_and_visuals(
+        opts,
+        state,
+        window=window,
+        activity=activity,
+        comments=comments,
+        edits=edits,
+        hypotheses=hypotheses,
+    )
+    return _assemble_audition_payload(
+        opts,
+        state,
+        _WindowPayloadParts(
+            window=window,
+            skew=skew,
+            render_status=render_status,
+            comments=comments,
+            edits=edits,
+            hypotheses=hypotheses,
+            speaker_roles=speaker_roles,
+        ),
+        _DspVisualOutputs(
+            dsp=dsp,
+            visuals=visuals,
+            combined_waveform=combined_waveform,
+            echo_skipped=echo_skipped,
+            activity=activity,
+        ),
+    )
 
 
 def _limits(
