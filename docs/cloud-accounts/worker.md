@@ -1,6 +1,6 @@
 # Worker mover findings (checked 2026-12-29)
 
-**Decision:** Yes, a Worker can move 64 MiB parts if it streams. Use a Queue consumer, one part per message, `R2.get(range)` piped through `FixedLengthStream(length)` into a presigned B2 UploadPart with `UNSIGNED-PAYLOAD`. Plan on **Workers Paid, $5/month minimum, a new charge that needs operator approval.** Not yet run.
+**Decision:** Yes, a Worker can move 64 MiB parts if it streams. Use a Queue consumer, one part per message, `R2.get(range)` piped through `FixedLengthStream(length)` into a presigned B2 UploadPart with `UNSIGNED-PAYLOAD`. Plan on **Workers Paid, $5/month minimum, a new charge that needs owner approval.** Not yet run.
 
 ## Limits (documented)
 | | Free | Paid |
@@ -18,7 +18,7 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 - **Request body:** the 100 MB (Free/Pro zone) cap is for inbound requests. Clients upload straight to R2 and B2, so it does not apply to the mover. A fetch sent from a Durable Object is capped at 100 MiB, above 64 MiB.
 - **Known length:** `FixedLengthStream` sets `Content-Length`, and errors on too few or too many bytes ([streams](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/)). R2 `get` takes a range and returns a stream ([binding](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)).
 - **Memory:** never call `arrayBuffer()` on a 64 MiB part. Streaming keeps memory flat (inferred).
-- **Signing cost:** `UNSIGNED-PAYLOAD` signs headers only. The HMAC chain took about 12 microseconds here (measured, node 22 on this container, not Workers).
+- **Signing cost:** `UNSIGNED-PAYLOAD` signs headers only. The HMAC chain took about 12 microseconds here (measured, Node 22 in a cloud container, not Workers).
 - **Checksum cost:** hashing is the CPU risk. 64 MiB in 64 KiB chunks took SHA-256 47 ms, SHA-1 50 ms, MD5 82 ms median of 5 (measured, same box, native OpenSSL; Workers will differ). `crypto.DigestStream` can hash while streaming ([web crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)). That is over the Free 10 ms. A pure pass-through with no hash may fit 10 ms (guess).
 - **Integrity choice:** the objects are end-to-end ciphertext with per-part AES-GCM, so the host can verify on restore. In the mover, check the length, keep the B2 ETag, and hash with DigestStream only if B2 ignores checksum headers (see b2.md test 2).
 - **Capacity on Paid:** 3 queue operations per part, so 1M included is about 333,000 parts, about 22 TB a month (computed). 2 subrequests per part plus signing. R2 charges one Class B read per part, egress free.
@@ -29,7 +29,7 @@ Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/lim
 ## Effect on the design
 - The guest inbox protocol is audio only (WAV keeper, at most 512 MiB, 2,880,000-byte parts, separate objects). No video staging protocol exists yet. Video staged as 16 MiB objects needs four R2 reads into one `FixedLengthStream` per 64 MiB B2 part.
 
-## Still to verify with keys (needs a deploy, so operator go-ahead)
+## Still to verify with keys (needs a deploy, so owner go-ahead)
 1. Deploy the consumer on Free. Move one 64 MiB and one 1 GiB object with no hashing. Record outcome, CPU ms and wall time from Workers logs; note any `exceededCpu` or `exceededMemory`.
 2. Same with `DigestStream('SHA-256')`. Compare the digest with a local one after download.
 3. `wrangler tail` while B2 receives: `Content-Length` present, no chunked encoding, B2 size equals R2 size.

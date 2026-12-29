@@ -1,7 +1,7 @@
 # Cloud accounts: provider findings and handoff
 
 Findings for the planned accounts, cloud storage and billing work. Nothing here
-is built yet. Paid users can always keep a project local or use the cloud.
+is built yet. Paid users can always choose between a local and a cloud project.
 
 | Provider | Decision | Detail |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ is built yet. Paid users can always keep a project local or use the cloud.
 
 | Item | Cost | When it matters |
 | --- | --- | --- |
-| Workers Paid | $5 a month | If the mover fails on the free plan |
+| Workers Paid | $5 a month | Planned for. The free plan's 10 ms CPU limit is too low if the mover or broker hashes |
 | WorkOS custom domain | $99 a month | Before passkeys in production. Passkeys are tied to the domain |
 | Stripe meter access for new accounts | none | Stripe points new integrations to Metronome. Meters is the choice here |
 | Tax code, annual billing, vault without a plan | none | Before billing is built |
@@ -63,9 +63,9 @@ checksum and a create-only write. It writes only under `live-check/` and removes
 it. `INFO` lines record provider behaviour that decides the upload code. Put the
 results in [b2.md](b2.md) and [r2.md](r2.md).
 
-Against a local S3 emulator the script runs to the end, but the short-body and
-expiry checks fail there because the emulator does not verify signatures. It has
-not run against R2 or B2.
+Against a local S3 emulator (moto) the script runs to the end, but the
+short-body and expiry checks fail there because the emulator does not verify
+signatures. It has not run against R2 or B2.
 
 Still manual after the script: R2 temporary credentials, B2 prefix-scoped keys,
 lifecycle rules, and the deployed Worker tests. Each file lists its own.
