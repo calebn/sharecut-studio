@@ -168,6 +168,7 @@ if TYPE_CHECKING:
         record_ice_servers_for_host,
         record_ice_servers_for_share,
     )
+    from podcast_mcp.services.collaboration.relay_cli import RelayCliService, RelayCliView
     from podcast_mcp.services.collaboration.review import ReviewService
     from podcast_mcp.services.collaboration.review_peaks import episode_peaks, review_peaks_target
     from podcast_mcp.services.collaboration.review_shares import (
@@ -476,6 +477,8 @@ __all__ = [
     "RecordRoomCreated",
     "RecordStaleLinksError",
     "RecordTokenCreateOutcome",
+    "RelayCliService",
+    "RelayCliView",
     "RestoreWindowClosedError",
     "ReviewActiveResult",
     "ReviewRole",

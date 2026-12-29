@@ -36,7 +36,9 @@ def test_a_missing_boto3_is_a_plain_message_not_a_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
     config = relay_yaml(tmp_path, "https://sfo3.example.test", "example-bucket")
-    monkeypatch.setattr("podcast_mcp.cli.relay.make_admin_client", _boto_missing)
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.relay_cli.make_admin_client", _boto_missing
+    )
     result = runner.invoke(app, ["relay", command, "--config", str(config)], env=ADMIN_ENV)
     assert result.exit_code == 1
     assert "boto3 is required" in result.output
@@ -48,7 +50,8 @@ def test_check_prints_unknown_when_the_probe_is_refused_or_the_store_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     monkeypatch.setattr(
-        "podcast_mcp.cli.relay.guest_check", lambda cfg, origin: CorsProbe("ok", ORIGIN)
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
+        lambda cfg, origin: CorsProbe("ok", ORIGIN),
     )
     with FakeS3Server("s3") as server:
         server.inject(
@@ -65,7 +68,8 @@ def test_check_still_prints_md5_for_a_store_without_sha256_part_checksums(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "podcast_mcp.cli.relay.guest_check", lambda cfg, origin: CorsProbe("ok", ORIGIN)
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
+        lambda cfg, origin: CorsProbe("ok", ORIGIN),
     )
     with FakeS3Server("minio") as server:
         config = relay_yaml(tmp_path, server.endpoint_url, server.bucket)

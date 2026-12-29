@@ -237,6 +237,7 @@ _SHARE_EXPORTS = {
         "DelegatedSharingGrantWire DelegatedSharingStore PriorGrantState SharingApprovalLookup "
         "open_delegated_sharing_store parse_utc_timestamp"
     ),
+    "relay_cli": "RelayCliService RelayCliView",
     "share_access": (
         "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "
         "require_share_cap require_share_edit share_allows_mcp share_episode_name"

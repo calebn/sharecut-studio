@@ -207,7 +207,9 @@ def test_unknown_or_missing_keys_in_the_admin_file_are_refused(tmp_path: Path) -
 def relay_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in (bs.ADMIN_ID_ENV, bs.ADMIN_SECRET_ENV):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", lambda cfg: "sha256")
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.relay_cli.part_checksum_support", lambda cfg: "sha256"
+    )
     path = tmp_path / "relay.yaml"
     path.write_text(
         f"public_base_url: {ORIGIN}\n"
@@ -229,7 +231,7 @@ def _use(monkeypatch: pytest.MonkeyPatch, s3: FakeS3) -> list[bs.AdminCredential
         seen.append(creds)
         return s3
 
-    monkeypatch.setattr("podcast_mcp.cli.relay.make_admin_client", factory)
+    monkeypatch.setattr("podcast_mcp.services.collaboration.relay_cli.make_admin_client", factory)
     return seen
 
 
@@ -314,7 +316,10 @@ def test_check_without_an_admin_key_asks_as_a_guest(
 ) -> None:
 
     answers = iter([CorsProbe("ok", ORIGIN), CorsProbe("blocked", ORIGIN, "origin not allowed")])
-    monkeypatch.setattr("podcast_mcp.cli.relay.guest_check", lambda cfg, origin: next(answers))
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
+        lambda cfg, origin: next(answers),
+    )
     args = ["relay", "bucket-check", "--config", str(relay_config)]
     assert runner.invoke(app, args).exit_code == 0
     blocked = runner.invoke(app, args)
@@ -328,7 +333,7 @@ def test_check_with_an_unreachable_bucket_is_not_a_pass(
     from podcast_mcp.services.media.object_store_cors import CorsProbe
 
     monkeypatch.setattr(
-        "podcast_mcp.cli.relay.guest_check",
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
         lambda cfg, origin: CorsProbe("unknown", origin, "object store not reachable"),
     )
     result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
@@ -826,7 +831,10 @@ def test_check_without_an_admin_key_says_lifecycle_needs_one(
     relay_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     answers = iter([CorsProbe("ok", ORIGIN)])
-    monkeypatch.setattr("podcast_mcp.cli.relay.guest_check", lambda cfg, origin: next(answers))
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
+        lambda cfg, origin: next(answers),
+    )
     result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
     assert result.exit_code == 0
     assert "Lifecycle: unknown (needs an admin key)" in result.output
@@ -839,12 +847,16 @@ def test_check_reports_an_unreachable_checksum_probe_as_unknown(
     def boom(self: Any) -> str:
         raise OSError("unreachable")
 
-    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", bs.part_checksum_support)
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.relay_cli.part_checksum_support",
+        bs.part_checksum_support,
+    )
     monkeypatch.setattr(
         "podcast_mcp.util.object_store.ObjectStoreClient.probe_part_checksum_mode", boom
     )
     monkeypatch.setattr(
-        "podcast_mcp.cli.relay.guest_check", lambda cfg, origin: CorsProbe("ok", ORIGIN)
+        "podcast_mcp.services.collaboration.relay_cli.guest_check",
+        lambda cfg, origin: CorsProbe("ok", ORIGIN),
     )
     result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
     assert result.exit_code == 0
