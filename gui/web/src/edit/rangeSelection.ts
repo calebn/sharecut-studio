@@ -8,6 +8,7 @@ import type {
   TimelineSpan,
   TranscriptWordView,
 } from "../types/project";
+import { isShareProjectKey } from "../utils/can";
 import { clipFadeCurves } from "../utils/fadeCurves";
 import { sourceSecOnClipToTimeline } from "../utils/timebase";
 import { findTranscriptWord } from "../utils/transcript";
@@ -219,18 +220,35 @@ export type RangeResolution = {
 };
 
 /**
- * Stored ranges that were made from a guest's Script words. Their seconds came
- * from words the host may since have moved, so they wait for the words like a
- * word range does. A range drawn on the timeline needs no words and is not here.
+ * Stored ranges that were made from Script words of more than one speaker, each
+ * with whether it waits for the words. A guest's seconds came from words the host
+ * may since have moved, so they wait like a word range does. A range drawn on the
+ * timeline needs no words and is not here.
  */
-const fromScriptWords = new WeakSet<object>();
+const fromScriptWords = new WeakMap<object, boolean>();
 
-export function markScriptRange(selection: Selection): void {
-  if (selection?.kind === "range") fromScriptWords.add(selection);
+export function markScriptRange(
+  selection: Selection,
+  projectPath: string | null,
+): void {
+  if (selection?.kind === "range")
+    fromScriptWords.set(
+      selection,
+      projectPath !== null && isShareProjectKey(projectPath),
+    );
 }
 
 export function isScriptRange(selection: Selection): boolean {
   return selection?.kind === "range" && fromScriptWords.has(selection);
+}
+
+/**
+ * Whether a Cut of `selection` closes the time up on every dialogue track. A Cut
+ * of Script words does (D-script-cut-ripples-all-tracks); one of a range drawn on
+ * the timeline leaves a gap, on every track it covers.
+ */
+export function cutClosesTime(selection: Selection): boolean {
+  return selection?.kind === "transcriptRange" || isScriptRange(selection);
 }
 
 type RangeFragment = { start: number; end: number; placements: ClipRow[] };
@@ -288,7 +306,7 @@ export function resolveSelectionRange(
 ): RangeResolution {
   if (selection?.kind === "range") {
     if (
-      isScriptRange(selection) &&
+      fromScriptWords.get(selection) &&
       project.meta?.hydration?.transcript_words === false
     )
       return { targets: [], reason: TRANSCRIPT_REFRESHING, refreshing: true };

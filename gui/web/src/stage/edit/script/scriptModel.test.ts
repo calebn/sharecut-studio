@@ -979,7 +979,9 @@ describe("scriptSelectionOf across tracks", () => {
     expect(
       scriptSelectionOf(
         model,
-        range(target.start, target.end, [...target.trackIds]),
+        range(target.spans[0]!.start, target.spans[0]!.end, [
+          ...target.trackIds,
+        ]),
       ),
     ).toEqual({ kind: "words", anchor: 1, head: 4 });
   });
@@ -1009,8 +1011,11 @@ describe("wordsTargetOf", () => {
 
   it("is a time range over both tracks when the words cross tracks", () => {
     const target = wordsTargetOf(model, { kind: "words", anchor: 1, head: 4 });
-    expect(target).toMatchObject({ kind: "time", start: 12.5 });
-    expect(target?.kind === "time" && target.end).toBeCloseTo(20.9, 5);
+    expect(target).toMatchObject({ kind: "time", spans: [{ start: 12.5 }] });
+    expect(target?.kind === "time" && target.spans[0]?.end).toBeCloseTo(
+      20.9,
+      5,
+    );
     expect(target?.kind === "time" && target.trackIds).toEqual([
       "host",
       "guest",
@@ -1033,10 +1038,98 @@ describe("wordsTargetOf", () => {
     const crossing = buildScriptModel(input([HOST, cutAway]));
     expect(
       wordsTargetOf(crossing, { kind: "words", anchor: 2, head: 3 }),
-    ).toMatchObject({ kind: "time", start: 13, end: 13.4 });
+    ).toMatchObject({ kind: "time", spans: [{ start: 13, end: 13.4 }] });
     expect(
       wordsTargetOf(crossing, { kind: "words", anchor: 3, head: 3 }),
     ).toMatchObject({ kind: "track", trackId: "guest" });
+  });
+
+  it("names each place the words play in after a part was moved", () => {
+    // Recorded as h0-2 g0-2 h3-5 g3-5; the second exchange was moved to the start.
+    const line = (track: string, first: number, at: number) =>
+      utterance(
+        track,
+        track,
+        [0, 1, 2].map((n) => word(`${track}${first + n}`, first + n, at + n)),
+      );
+    const moved = buildScriptModel(
+      input([
+        line("host", 0, 13),
+        line("guest", 0, 16),
+        line("host", 3, 1),
+        line("guest", 3, 5),
+      ]),
+    );
+    const crossing = { kind: "words", anchor: 5, head: 6 } as const;
+    const target = wordsTargetOf(moved, crossing);
+    if (target?.kind !== "time") throw new Error("expected a time target");
+    expect(target.spans.map(({ start }) => start)).toEqual([1, 18]);
+    const stored = {
+      kind: "range",
+      target: { intervals: target.spans, track_ids: target.trackIds },
+    } as unknown as Selection;
+    expect(scriptSelectionOf(moved, stored)).toEqual(crossing);
+    const within = wordsTargetOf(moved, { kind: "words", anchor: 1, head: 4 });
+    expect(within).toMatchObject({ spans: [{ start: 14 }] });
+  });
+
+  const pair = (track: string, first: number, at: number) =>
+    utterance(
+      track,
+      track,
+      [0, 1].map((n) => word(`${track}${first + n}`, first + n, at + n)),
+    );
+  const spansOf = (rows: ReturnType<typeof pair>[]) => {
+    const target = wordsTargetOf(buildScriptModel(input(rows)), {
+      kind: "words",
+      anchor: 0,
+      head: 3,
+    });
+    if (target?.kind !== "time") throw new Error("expected a time target");
+    return target.spans.map(({ start }) => start);
+  };
+
+  it("leaves out a third speaker who plays between two moved turns", () => {
+    expect(
+      spansOf([pair("host", 0, 70), pair("guest", 0, 0), pair("third", 0, 10)]),
+    ).toEqual([0, 70]);
+  });
+
+  it("leaves out a part that was moved in between two turns", () => {
+    expect(
+      spansOf([
+        pair("host", 0, 0),
+        pair("guest", 0, 20),
+        pair("host", 2, 5),
+        pair("guest", 2, 10),
+      ]),
+    ).toEqual([0, 20]);
+  });
+
+  it("does not part moved words over a word said at the same time", () => {
+    expect(
+      spansOf([
+        pair("host", 0, 14),
+        pair("guest", 0, 12.8),
+        utterance("third", "third", [word("yeah", 0, 13)]),
+      ]),
+    ).toEqual([12.8]);
+  });
+
+  it("covers the time between when one speaker talks over the other", () => {
+    const over = buildScriptModel(
+      input([
+        utterance("host", "Maya", [
+          word("so", 0, 10),
+          word("we", 1, 11),
+          word("go", 2, 14),
+        ]),
+        utterance("guest", "Anneke", [word("yeah", 0, 12)]),
+      ]),
+    );
+    expect(
+      wordsTargetOf(over, { kind: "words", anchor: 2, head: 3 }),
+    ).toMatchObject({ spans: [{ start: 12, end: 14.4 }] });
   });
 
   it("is null for a window the model does not hold, or cross-track words with no time", () => {

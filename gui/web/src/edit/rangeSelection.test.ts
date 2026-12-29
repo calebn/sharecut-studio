@@ -495,7 +495,7 @@ describe("a stored timeline range while the words are refreshing", () => {
 
   it("is refused when it was made from Script words, until the words are back", () => {
     const range = made();
-    markScriptRange(range);
+    markScriptRange(range, "share:guest");
     expect(resolveSelectionRange(wordFree, range)).toEqual({
       targets: [],
       reason: TRANSCRIPT_REFRESHING,
@@ -504,13 +504,20 @@ describe("a stored timeline range while the words are refreshing", () => {
     expect(resolveSelectionRange(base, range).targets).toEqual([stored]);
   });
 
+  it("does not wait on the host's own computer, where the words are their own", () => {
+    const range = made();
+    markScriptRange(range, "/shows/ep-1");
+    expect(isScriptRange(range)).toBe(true);
+    expect(resolveSelectionRange(wordFree, range).targets).toEqual([stored]);
+  });
+
   it("resolves as before when it was drawn on the timeline, whoever draws it", () => {
     expect(resolveSelectionRange(wordFree, made()).targets).toEqual([stored]);
   });
 
   it("belongs to the one object marked, not to an equal copy", () => {
     const range = made();
-    markScriptRange(range);
+    markScriptRange(range, "share:guest");
     expect(isScriptRange({ kind: "range", target: stored })).toBe(false);
     expect(isScriptRange(null)).toBe(false);
   });

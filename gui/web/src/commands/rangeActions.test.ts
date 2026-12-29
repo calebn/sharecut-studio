@@ -715,7 +715,7 @@ describe("a range made from Script words while the words refresh", () => {
   });
   const choose = (marked: boolean) => {
     const range = { kind: "range" as const, target };
-    if (marked) markScriptRange(range);
+    if (marked) markScriptRange(range, "share:guest");
     useDawStore.setState({ project: wordFree(), selection: range });
   };
 

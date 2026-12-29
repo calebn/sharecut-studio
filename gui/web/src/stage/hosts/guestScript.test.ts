@@ -494,8 +494,7 @@ describe("guestScriptModelOf", () => {
       wordsTargetOf(model, { kind: "words", anchor: 0, head: 2 }),
     ).toMatchObject({
       kind: "time",
-      start: 1,
-      end: 3.5,
+      spans: [{ start: 1, end: 3.5 }],
     });
   });
 });

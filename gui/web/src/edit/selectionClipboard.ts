@@ -15,6 +15,7 @@ import {
   transcriptWordStretches,
 } from "../utils/transcript";
 import type { ClipboardExtract, ClipboardPayload } from "./clipboard";
+import { copiedText } from "./copiedText";
 import { muteRegionsOverlapping } from "./muteRegions";
 
 /**
@@ -228,13 +229,13 @@ export function rangeTimelineSpan(
   startWordIndex: number,
   endWordIndex: number,
   sourceId?: string | null,
-): { start: number; end: number; text: string } | null {
+): { start: number; end: number } | null {
   const span = transcriptWordRange(
     project,
     trackId,
     startWordIndex,
     endWordIndex,
-    { sourceId },
+    { boundsOnly: true, sourceId },
   );
   return span && span.end > span.start ? span : null;
 }
@@ -340,6 +341,7 @@ export function payloadFromSelection(
     const payload = clipboardOf(project, intervals, {
       mode,
       trackIds: track_ids,
+      plainText: copiedText(project, selection),
     });
     return payload?.extracts.length ? payload : null;
   }
@@ -358,7 +360,7 @@ export function payloadFromSelection(
     return clipboardOf(project, [span], {
       mode,
       trackIds: dialogueTrackIds(project.tracks),
-      plainText: span.text,
+      plainText: copiedText(project, selection),
     });
   }
   return null;

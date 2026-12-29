@@ -15,7 +15,12 @@ import {
 import { barModelOf, editFactsOf, runEditVerb } from "../../commands/editVerbs";
 import { selectionAnchor } from "../../commands/timelineReveal";
 import { clipBleedSession } from "../../edit/clipBleedSession";
-import { makeRangeTarget } from "../../edit/rangeSelection";
+import {
+  cutClosesTime,
+  isScriptRange,
+  makeRangeTarget,
+  markScriptRange,
+} from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
 import { ActionBar, SelectionCount } from "../../system/ActionBar";
 import { SPLIT_OPTIONS_ARG } from "../../system/actionBarSlots";
@@ -25,7 +30,7 @@ import { SelectionObject } from "../../system/SelectionObject";
 import { SystemIcon } from "../../system/SystemIcon";
 import type { MoreOnMount } from "../../system/useActionMoreRequest";
 import { isLowConfidenceWord } from "../../transcript/lowConfidence";
-import type { Selection } from "../../types/project";
+import type { ExactRangeTarget, Selection } from "../../types/project";
 import { CloseButton } from "../../ui/CloseButton";
 import { CommandButton } from "../../ui/CommandButton";
 import { dialogueTrackIds } from "../../utils/bladeTracks";
@@ -45,20 +50,43 @@ const noBleedSnapshot = () => null;
 
 type EditActionBarForm = "floating" | "dock";
 
-function toggleRangeScope(narrow: { current: readonly string[] | null }) {
+/** What the scope chip goes back to: the narrower tracks, and the Script words picked. */
+type NarrowScope = {
+  tracks: readonly string[] | null;
+  words: ExactRangeTarget | null;
+};
+
+const sameSpans = (a: ExactRangeTarget, b: ExactRangeTarget) =>
+  JSON.stringify(a.intervals) === JSON.stringify(b.intervals);
+
+function toggleRangeScope(narrow: { current: NarrowScope }) {
   const s = useDawStore.getState();
   const selection = s.selection;
   if (selection?.kind !== "range" || !s.project) return;
   const held = selection.target.track_ids;
   const everyone = dialogueTrackIds(s.project.tracks);
   const wide = everyone.every((id) => held.includes(id));
-  const next = wide ? (narrow.current ?? held.slice(0, 1)) : everyone;
-  if (!wide) narrow.current = held;
+  const next = wide ? (narrow.current.tracks ?? held.slice(0, 1)) : everyone;
+  if (!wide) narrow.current.tracks = held;
+  const picked = narrow.current.words;
+  const words =
+    picked && sameSpans(picked, selection.target)
+      ? picked
+      : isScriptRange(selection)
+        ? selection.target
+        : null;
+  narrow.current.words = words;
   const target = makeRangeTarget(s.project, selection.target.intervals, [
     ...next,
   ]);
-  if (target) s.setSelection({ kind: "range", target }, null);
-  else
+  if (target) {
+    const taken = { kind: "range", target } as const;
+    // Without a speaker whose words were picked it is a plain range: its Cut
+    // leaves a gap, so the speaker left out keeps their words.
+    if (words?.track_ids.every((id) => target.track_ids.includes(id)))
+      markScriptRange(taken, s.projectPath);
+    s.setSelection(taken, null);
+  } else
     s.announceStatus(toastCopy("range.noAudioOnTracks"), {
       tone: "error",
     });
@@ -334,7 +362,7 @@ function EditActionBarImpl({
     const shown = state.feedbackToast;
     if (shown?.message === message) state.dismissFeedbackToast(shown.id);
   }, [pinned, floating, suppressFloating]);
-  const narrow = useRef<readonly string[] | null>(null);
+  const narrow = useRef<NarrowScope>({ tracks: null, words: null });
   const factsRef = useRef(facts);
   useEffect(() => {
     factsRef.current = facts;
@@ -379,7 +407,7 @@ function EditActionBarImpl({
       <ScopeChip
         tracks={scope.tracks}
         all={scope.all}
-        ripple={scope.all}
+        ripple={cutClosesTime(selection)}
         onToggle={
           facts.role !== "readOnly" && facts.kind === "range"
             ? () => toggleRangeScope(narrow)

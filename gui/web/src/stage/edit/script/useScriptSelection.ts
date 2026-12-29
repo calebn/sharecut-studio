@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { execute } from "../../../commands/execute";
 import { runAndAnnounceRefusal } from "../../../commands/refusal";
-import { makeRangeTarget } from "../../../edit/rangeSelection";
+import { makeRangeTarget, markScriptRange } from "../../../edit/rangeSelection";
 import { useDawStore } from "../../../state/dawStore";
 import { clearScriptSelection } from "../../../state/selectionSlice";
 import type {
@@ -143,7 +143,7 @@ export function useScriptSelection(
     reached(next.head);
     const target = wordsTargetOf(model, next);
     if (!target) return;
-    const { setSelection, project } = useDawStore.getState();
+    const { setSelection, project, projectPath } = useDawStore.getState();
     if (target.kind === "track") {
       setSelection(
         {
@@ -158,14 +158,12 @@ export function useScriptSelection(
       return;
     }
     const range = project
-      ? makeRangeTarget(
-          project,
-          [{ start: target.start, end: target.end }],
-          target.trackIds,
-        )
+      ? makeRangeTarget(project, target.spans, target.trackIds)
       : null;
-    if (range)
-      setSelection({ kind: "range", target: range }, { shownOn: ["script"] });
+    if (!range) return;
+    const taken = { kind: "range", target: range } as const;
+    markScriptRange(taken, projectPath);
+    setSelection(taken, { shownOn: ["script"] });
   });
   useEffect(() => {
     if (!offerSelect) return;

@@ -438,7 +438,7 @@ export function registerClipboardCommands(): void {
       return { status: "disabled", reason: "Nothing to copy" };
     }
     setClipboard(payload);
-    if (payload.plainText && typeof navigator !== "undefined") {
+    if (payload.plainText !== undefined && typeof navigator !== "undefined") {
       void navigator.clipboard?.writeText?.(payload.plainText).catch(() => {});
     }
     s.announceStatus(
@@ -481,7 +481,7 @@ export function registerClipboardCommands(): void {
       return { status: "disabled", reason: "Nothing to cut" };
     }
     setClipboard(payload);
-    if (payload.plainText && typeof navigator !== "undefined") {
+    if (payload.plainText !== undefined && typeof navigator !== "undefined") {
       void navigator.clipboard?.writeText?.(payload.plainText).catch(() => {});
     }
     try {
