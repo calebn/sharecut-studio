@@ -435,3 +435,75 @@ def test_map_in_order_runs_each_item_once_when_a_thread_cannot_start(
 
     assert got == seen == [i * 2 for i in range(6)]
     assert runs == dict.fromkeys(range(6), 1)
+
+
+def _cores(count: int):
+    return patch.object(parallel, "cpu_budget", lambda: count)
+
+
+def _doubled(item: int, check) -> tuple[int, int]:
+    check()
+    return item * 2, threading.get_ident()
+
+
+@pytest.mark.parametrize("cores", [1, 4])
+def test_ahead_gives_the_same_results_on_one_core_as_on_several(cores: int) -> None:
+    with _cores(cores), parallel.Ahead(_doubled, lambda: None) as ahead:
+        ahead.start(1)
+        ahead.start(2)
+        results = [ahead.get(item) for item in (2, 1, 3)]
+
+    assert [value for value, _ in results] == [4, 2, 6]
+    here = threading.get_ident()
+    assert [thread == here for _, thread in results] == [cores == 1, cores == 1, True]
+
+
+def test_ahead_keeps_an_error_until_that_item_is_asked_for() -> None:
+    def fail(item: int, check) -> int:
+        raise OSError(f"no {item}")
+
+    with _cores(4):
+        with parallel.Ahead(fail, lambda: None) as unused:
+            unused.start(1)
+        with parallel.Ahead(fail, lambda: None) as ahead:
+            ahead.start(2)
+            with pytest.raises(OSError, match="no 2"):
+                ahead.get(2)
+
+
+@pytest.mark.parametrize("waited_for", [True, False])
+def test_ahead_stops_its_job_when_the_caller_is_cancelled(waited_for: bool) -> None:
+    running, ended = Event(), Event()
+
+    def until_stopped(item: int, check) -> None:
+        running.set()
+        try:
+            while True:
+                check()
+        finally:
+            ended.set()
+
+    def cancelled() -> None:
+        raise RuntimeError("cancelled")
+
+    with _cores(4), pytest.raises(RuntimeError, match="cancelled"):
+        with parallel.Ahead(until_stopped, cancelled) as ahead:
+            ahead.start(1)
+            assert running.wait(10)
+            if waited_for:
+                ahead.get(1)
+            cancelled()
+
+    assert ended.is_set()
+
+
+def test_ahead_job_keeps_the_callers_niceness() -> None:
+    from podcast_mcp.util.process import current_niceness, low_priority
+
+    with (
+        _cores(4),
+        low_priority(7),
+        parallel.Ahead(lambda item, check: current_niceness(), lambda: None) as ahead,
+    ):
+        ahead.start(1)
+        assert ahead.get(1) == 7

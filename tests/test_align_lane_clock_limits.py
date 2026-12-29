@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from textwrap import dedent
 
@@ -17,6 +19,7 @@ from podcast_mcp.edits import align_lane_clock
 from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.engines import bleed_lag_session, bleed_latency
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.util import parallel
 
 SEED = 21
 
@@ -183,9 +186,9 @@ def test_a_full_band_read_that_hears_no_talk_keeps_the_lanes_silences(
     asked: list[Path] = []
 
     class Deaf:
-        def stream_mono_f32(self, path: Path, *, sample_rate: int) -> list[np.ndarray]:
+        def stream_mono_f32(self, path: Path, *, sample_rate: int) -> Iterator[np.ndarray]:
             asked.append(path)
-            return [np.zeros(sample_rate, dtype=np.float32)]
+            yield np.zeros(sample_rate, dtype=np.float32)
 
     monkeypatch.setattr(align_lane_clock, "FFmpegEngine", Deaf)
     audio = bh.call(
@@ -200,3 +203,78 @@ def test_a_full_band_read_that_hears_no_talk_keeps_the_lanes_silences(
         clock = align_lane_clock.session_clock(project, bleed_latency.DEFAULT_SETTINGS, None)
     assert asked
     assert clock is not None and clock.lanes["audra"].path.steps
+
+
+def _stepping_workspace(tmp_path: Path):
+    audio = bh.call(
+        latency={"caleb": 0.0, "audra": 0.1, "lana": 0.145},
+        steps={"audra": 0.2},
+        gated=("audra",),
+        repeats=1,
+    )
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    return bh.workspace(tmp_path, audio, duration_sec=sizes)
+
+
+def _read(clock: bleed_lag_session.SessionClock) -> object:
+    return clock.reference, {
+        track: (
+            lane.path.levels.tolist(),
+            lane.path.rate,
+            lane.blocks.bounds.tolist(),
+            lane.unsure_sec,
+            lane.uncut_sec,
+        )
+        for track, lane in clock.lanes.items()
+    }
+
+
+def test_the_clocks_read_the_same_on_one_core_as_on_several(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoded_on: list[int] = []
+    decode = align_lane_clock.FFmpegEngine.stream_mono_f32
+
+    def noted(self, path: Path, **kwargs):
+        decoded_on.append(threading.get_ident())
+        return decode(self, path, **kwargs)
+
+    monkeypatch.setattr(align_lane_clock.FFmpegEngine, "stream_mono_f32", noted)
+    read = []
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = _stepping_workspace(tmp_path)
+        for cores in (1, 4):
+            monkeypatch.setattr(parallel, "cpu_budget", lambda cores=cores: cores)
+            decoded_on.clear()
+            clock = align_lane_clock.session_clock(ws.project, bleed_latency.DEFAULT_SETTINGS, None)
+            assert clock is not None
+            elsewhere = set(decoded_on) - {threading.get_ident()}
+            assert decoded_on
+            assert bool(elsewhere) == (cores > 1)
+            read.append(_read(clock))
+    assert read[0] == read[1]
+
+
+def test_cancelling_during_the_early_decode_ends_its_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoding, closed = threading.Event(), threading.Event()
+
+    class Endless:
+        def stream_mono_f32(self, path: Path, *, sample_rate: int) -> Iterator[np.ndarray]:
+            try:
+                while True:
+                    decoding.set()
+                    yield np.zeros(64, dtype=np.float32)
+            finally:
+                closed.set()
+
+    monkeypatch.setattr(align_lane_clock, "FFmpegEngine", Endless)
+    monkeypatch.setattr(parallel, "cpu_budget", lambda: 4)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = _stepping_workspace(tmp_path)
+        with pytest.raises(RuntimeError, match="cancelled"):
+            align_lane_clock.session_clock(
+                ws.project, bleed_latency.DEFAULT_SETTINGS, None, decoding.is_set
+            )
+    assert closed.is_set()
