@@ -17,8 +17,8 @@ from podcast_mcp.edits.align_plan import (
     ClipAlignPlan,
 )
 from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z, ROBUST_CLIP_SIGMA
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.coded_error import CodedValueError

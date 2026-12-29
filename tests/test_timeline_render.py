@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import timeline_render
+from podcast_mcp.engines import clip_sources
 from podcast_mcp.engines.audio import (
     At,
     Audio,
@@ -17,16 +17,16 @@ from podcast_mcp.engines.audio import (
     SourceAudio,
     sources,
 )
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
     render_track_from_timeline,
     render_track_segment,
-    resolve_clip_audio_path,
     timeline_duration_sec,
-    track_grid,
 )
+from podcast_mcp.engines.track_grid import track_grid
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
@@ -1214,14 +1214,14 @@ def test_placement_resolves_each_source_once_per_graph(tmp_path, sample_wav, mon
     ]
     grid = track_grid(project, track, project.clips) if on_grid else None
     assert not on_grid or grid is not None
-    real = timeline_render.resolve_clip_audio_path
+    real = clip_sources.resolve_clip_audio_path
     calls = []
 
     def resolve(project, track, clip):
         calls.append(clip.source_id)
         return real(project, track, clip)
 
-    monkeypatch.setattr(timeline_render, "resolve_clip_audio_path", resolve)
+    monkeypatch.setattr(clip_sources, "resolve_clip_audio_path", resolve)
     placed = placed_track_audio(project, track, project.clips, grid=grid)
     assert calls == [None, "alias"]
     assert [leaf.path for leaf in sources(placed.audio)] == [media.resolve()] * 4
@@ -1264,7 +1264,7 @@ def test_mute_fill_paths_resolved_once_per_graph(tmp_path, sample_wav, monkeypat
         )
         for index, source_id in enumerate([None, "bed", "bed"])
     ]
-    real = timeline_render._source_audio_path
+    real = clip_sources._source_audio_path
     calls = []
 
     def resolve(project, track, source_id, *, owner):
@@ -1272,7 +1272,7 @@ def test_mute_fill_paths_resolved_once_per_graph(tmp_path, sample_wav, monkeypat
             calls.append(source_id)
         return real(project, track, source_id, owner=owner)
 
-    monkeypatch.setattr(timeline_render, "_source_audio_path", resolve)
+    monkeypatch.setattr(clip_sources, "_source_audio_path", resolve)
     placed = placed_track_audio(project, track, project.clips, grid=None, window=window)
     assert calls == [None, "bed"]
     assert {leaf.path for leaf in sources(placed.audio) if leaf.is_fill} == {
@@ -2082,7 +2082,7 @@ def test_a_400_ms_crossfade_join_keeps_the_stem_length(sample_wav: Path, tmp_pat
 
 
 def test_edges_facing_gaps_finds_the_edges_that_meet_silence():
-    from podcast_mcp.engines.timeline_render import edges_facing_gaps
+    from podcast_mcp.engines.track_placement import edges_facing_gaps
 
     def clip(name: str, start: float, end: float) -> Clip:
         return Clip(

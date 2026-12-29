@@ -11,6 +11,7 @@ from typing import Generic, TypeVar
 
 from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS
 from podcast_mcp.engines.audio import edge_fades
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import (
     MuteIndex,
     clips_for_track,
@@ -20,7 +21,7 @@ from podcast_mcp.engines.clips_ops import (
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
-from podcast_mcp.engines.timeline_render import played_fades, resolve_clip_audio_path
+from podcast_mcp.engines.track_placement import played_fades
 from podcast_mcp.models import Clip, EpisodeProject, FadeCurve, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace

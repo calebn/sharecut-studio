@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import timeline_render
+from podcast_mcp.engines import clip_sources, timeline_render
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import EpisodeProject, MediaAsset, ProcessingChain, ProcessingEffect, Track
 
@@ -42,9 +42,7 @@ def test_default_and_explicit_primary_keep_legacy_command(
     project, track = _project(tmp_path)
     fill = tmp_path / "fill.wav"
     _write(fill, np.full(16000, 300))
-    monkeypatch.setattr(
-        timeline_render, "current_gate_fill_path", lambda *_: fill if filled else None
-    )
+    monkeypatch.setattr(clip_sources, "current_gate_fill_path", lambda *_: fill if filled else None)
     engine = FFmpegEngine()
     run = Mock(wraps=timeline_render.run)
     monkeypatch.setattr(timeline_render, "run", run)
@@ -96,7 +94,7 @@ def test_selected_secondary_keeps_origin_fx_and_fill_eligibility(
     _write(selected, np.resize(np.array([7000, -3000, 1000, -5000]), 16000))
     fill = tmp_path / "fill.wav"
     _write(fill, np.full(16000, 300))
-    monkeypatch.setattr(timeline_render, "current_gate_fill_path", lambda *_: fill)
+    monkeypatch.setattr(clip_sources, "current_gate_fill_path", lambda *_: fill)
     before = project.model_dump(mode="json")
     engine = FFmpegEngine()
     target = tmp_path / "selected.wav"

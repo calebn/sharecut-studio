@@ -17,11 +17,9 @@ from podcast_mcp.edits.cut_source_remove import precompute_verdicts
 from podcast_mcp.edits.cut_speech import LaneSourceExtent, UnconfirmedCutSpeech
 from podcast_mcp.engines.audio import placed_sources, sources
 from podcast_mcp.engines.clips_ops import crossfade_borrow_sec, join_render_fields
-from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
-    render_track_from_timeline,
-    track_grid,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline
+from podcast_mcp.engines.track_grid import track_grid
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

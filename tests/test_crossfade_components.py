@@ -18,13 +18,8 @@ from podcast_mcp.engines.audio import (
     sources,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.timeline_render import (
-    _ClipContent,
-    _place_clips,
-    _PreparedClip,
-    render_track_from_timeline,
-    render_track_segment,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
+from podcast_mcp.engines.track_placement import _ClipContent, _place_clips, _PreparedClip
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

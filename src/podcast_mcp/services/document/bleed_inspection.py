@@ -16,11 +16,11 @@ from podcast_mcp.edits.bleed_restore_targets import (
     selected_occurrence,
     state_digest,
 )
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path, debleed_payload
 from podcast_mcp.engines.dragged_clips import is_primary_track_clip
 from podcast_mcp.engines.play_audit import RenderDependencies, stem_is_fresh
 from podcast_mcp.engines.session_timeline import shift_at
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackDebleed
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.models.timeline import SourceSpan

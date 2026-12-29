@@ -21,6 +21,7 @@ from podcast_mcp.engines.bleed_restore import (
     active_restore_regions,
 )
 from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
+from podcast_mcp.engines.clip_sources import gate_fill_paths, resolve_clip_audio_path
 from podcast_mcp.engines.debleed_pipeline import (
     current_debleed_path,
     debleed_payload,
@@ -32,13 +33,8 @@ from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
     mute_spans_for_source_window,
 )
-from podcast_mcp.engines.timeline_render import (
-    SourceChainProcessing,
-    _room_tone_under_mutes,
-    gate_fill_paths,
-    render_source_with_chain,
-    resolve_clip_audio_path,
-)
+from podcast_mcp.engines.room_tone_layout import _room_tone_under_mutes
+from podcast_mcp.engines.timeline_render import SourceChainProcessing, render_source_with_chain
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError

@@ -17,15 +17,12 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.audio import MixAudio, delay_frames, duration, sources
+from podcast_mcp.engines.effect_filters import graph_rate
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg import render as render_module
 from podcast_mcp.engines.media_seek import MediaSeek
-from podcast_mcp.engines.timeline_render import (
-    graph_rate,
-    render_track_from_timeline,
-    render_track_segment,
-    track_grid,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
+from podcast_mcp.engines.track_grid import track_grid
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,

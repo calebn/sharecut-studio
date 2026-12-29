@@ -49,12 +49,9 @@ from podcast_mcp.engines import ffmpeg
 from podcast_mcp.engines.audio import placed_sources
 from podcast_mcp.engines.clips_ops import clip_split_origin, clips_for_track
 from podcast_mcp.engines.split_lanes import without_given
-from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
-    shell_micro_fade_ms,
-    track_grid,
-)
+from podcast_mcp.engines.track_grid import track_grid
 from podcast_mcp.engines.track_media import full_span_clip
+from podcast_mcp.engines.track_placement import placed_track_audio, shell_micro_fade_ms
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.tracks import recording_audio_path
 

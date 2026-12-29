@@ -11,7 +11,7 @@ from functools import cached_property
 from pathlib import Path
 
 from podcast_mcp.edits.clip_range_seal import UNSENT_CLIP_FIELDS, clip_range_seal
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

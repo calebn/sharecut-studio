@@ -64,7 +64,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
 )
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
-from podcast_mcp.engines.timeline_render import shell_micro_fade_ms
+from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp

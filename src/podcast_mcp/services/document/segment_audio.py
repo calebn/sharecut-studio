@@ -8,17 +8,14 @@ from itertools import pairwise
 from pathlib import Path
 
 from podcast_mcp.engines.audio import Audio, CrossfadeAudio, SourceAudio, edge_fades
+from podcast_mcp.engines.clip_sources import gate_fill_paths, resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track, crossfade_borrow_sec
 from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
 from podcast_mcp.engines.ducking import EnvPoint
 from podcast_mcp.engines.envelope_owner import line_points, loosened
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
-from podcast_mcp.engines.timeline_render import (
-    edges_facing_gaps,
-    gate_fill_paths,
-    resolve_clip_audio_path,
-)
+from podcast_mcp.engines.track_placement import edges_facing_gaps
 from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,

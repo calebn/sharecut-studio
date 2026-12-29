@@ -129,7 +129,7 @@ export function clipIdsBeforeCut(
 }
 
 /**
- * `timeline_render.edges_facing_gaps`, per lane: the clips whose start or end
+ * `track_placement.edges_facing_gaps`, per lane: the clips whose start or end
  * meets a short gap rather than another clip. Render plays a gap as silence
  * (#2496), and a gap within the join tolerance used to be closed, so such an
  * edge gets at least the declick fade whatever its join says. An edge faces a
@@ -182,7 +182,7 @@ export function shellGapEdges(clips: readonly ClipRow[], shells: TimedShells) {
   };
 }
 
-/** Mirror timeline_render._gap_edge_fade; preserve a longer authored fade. */
+/** Mirror track_placement._gap_edge_fade; preserve a longer authored fade. */
 export function gapEdgeFadeSec(
   clip: ClipRow,
   storedMs: number,

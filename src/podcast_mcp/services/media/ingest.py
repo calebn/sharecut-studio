@@ -135,7 +135,7 @@ def _timeline_vad_intervals(
     window_end_sec: float,
 ) -> list[tuple[float, float]]:
     """Speech intervals on the timeline clock, read through the track's clips."""
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 
     clips = clips_for_track(project, track.id)
     if not clips:

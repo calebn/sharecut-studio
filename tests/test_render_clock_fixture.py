@@ -1,7 +1,7 @@
 """Where the render places each clip on its lane's clock, pinned to a fixture.
 
 ``gui/web/src/audio/renderClock.test.ts`` reads the same file, so the browser's
-render clock and ``timeline_render.placed_track_audio`` cannot drift apart (#1888).
+render clock and ``track_placement.placed_track_audio`` cannot drift apart (#1888).
 Regenerate after an intended change with ``REGEN_RENDER_CLOCK=1 pytest`` on this file.
 """
 
@@ -23,7 +23,7 @@ from podcast_mcp.engines.audio import (
     sources,
 )
 from podcast_mcp.engines.clips_ops import crossfade_borrow_sec, join_render_fields
-from podcast_mcp.engines.timeline_render import placed_track_audio
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

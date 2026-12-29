@@ -265,7 +265,7 @@ A **media ref** names one media file the viewer draws
 | Ref | Source | Listed when | Kind |
 | --- | --- | --- | --- |
 | `track:<id>` | `track.media` | The track has media | `raw` |
-| `source:<id>` | `project.sources[]`, resolved like `engines/timeline_render.resolve_clip_audio_path` | At least one clip references it | `raw` |
+| `source:<id>` | `project.sources[]`, resolved like `engines/clip_sources.resolve_clip_audio_path` | At least one clip references it | `raw` |
 | `stem:<id>` | `artifacts/tracks/<id>.wav` | `stem_is_fresh(project, id)`; ids must match `SAFE_TRACK_ID` | `stem` |
 
 Paths stay under the workspace (`resolve_under_workspace` / `resolve_within`);

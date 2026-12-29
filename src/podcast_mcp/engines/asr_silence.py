@@ -135,7 +135,7 @@ def _primary_media_key(project: EpisodeProject, track_id: str) -> str | None:
 
 def _unavailable_clip_media_key(project: EpisodeProject, clip: Clip) -> str:
     """Stable selected-media key when a clip cannot currently resolve to a file."""
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
     from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
     track = project.track_by_id(clip.track_id)
@@ -158,8 +158,8 @@ def _unavailable_clip_media_key(project: EpisodeProject, clip: Clip) -> str:
 def _selected_media_keys(
     project: EpisodeProject, track_id: str, *, bleed_check: bool
 ) -> tuple[str, ...]:
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
     from podcast_mcp.engines.session_timeline import SessionTimeline
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
     from podcast_mcp.util.tracks import dialogue_track_ids
 
     keys: set[str] = set()
@@ -393,8 +393,8 @@ class SpeechLevels:
         cls, project: EpisodeProject, options: AsrOptions, *, bleed_check: bool
     ) -> SpeechLevels:
         """Decode selected dialogue media once per resolved file revision."""
+        from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
         from podcast_mcp.engines.session_timeline import SessionTimeline
-        from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
         from podcast_mcp.util.project_state import file_revision
         from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
 
@@ -533,8 +533,8 @@ class SpeechLevels:
         self, track_id: str, timeline_start: float, timeline_end: float
     ) -> float | None:
         """RMS of the audio actually selected on a lane over a timeline span."""
+        from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
         from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
-        from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
         from podcast_mcp.util.intervals import merge_intervals
 
         centre = (timeline_start + timeline_end) / 2.0

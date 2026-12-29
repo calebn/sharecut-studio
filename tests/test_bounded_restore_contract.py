@@ -11,7 +11,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (

@@ -373,7 +373,7 @@ def raw_timeline_samples(
     sources: dict[Path, np.ndarray] | None = None,
     preserve_channels: bool = False,
 ) -> np.ndarray:
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 
     track = project.track_by_id(track_id)
     if track is None:
@@ -408,8 +408,8 @@ def raw_timeline_window(
     prefer_debleed: bool = False,
 ) -> np.ndarray:
     """Decode only selected timeline clip windows, optionally preferring active de-bleed WAVs."""
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
     from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
-    from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 
     track = project.track_by_id(track_id)
     if track is None or start < 0 or end <= start:

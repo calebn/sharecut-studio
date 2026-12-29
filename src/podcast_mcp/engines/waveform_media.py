@@ -4,7 +4,7 @@ A media ref names one media file the viewer draws a waveform for:
 
 - ``track:<id>`` — the track's ``media`` (listed when the track has media);
 - ``source:<id>`` — a ``project.sources`` row, resolved like
-  ``engines/timeline_render.resolve_clip_audio_path`` (pinned by
+  ``engines/clip_sources.resolve_clip_audio_path`` (pinned by
   ``test_source_ref_resolves_like_clip_render``; listed when at least one
   clip or retained transcript references it);
 - ``stem:<id>`` — ``artifacts/tracks/<id>.wav`` (listed only while

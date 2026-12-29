@@ -17,13 +17,9 @@ from podcast_mcp.engines.audio import SourceAudio, duration, sources
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.room_tone_tiles import tile_span
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
-from podcast_mcp.engines.timeline_render import (
-    placed_track_audio,
-    render_track_from_timeline,
-    render_track_segment,
-    shell_micro_fade_ms,
-    track_grid,
-)
+from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
+from podcast_mcp.engines.track_grid import track_grid
+from podcast_mcp.engines.track_placement import placed_track_audio, shell_micro_fade_ms
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, MediaAsset, SourceRecording
 from podcast_mcp.models.clip_timing import MAX_TIMING_STEPS
 from podcast_mcp.util.coded_error import CodedValueError
