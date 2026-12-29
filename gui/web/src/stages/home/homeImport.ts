@@ -102,7 +102,7 @@ export async function runHomeFileImport(
       callbacks.setNotice(
         [
           `Audio was added to "${created.name}". Open it from Recent episodes to start processing.`,
-          ingested.cutOff,
+          ingested.fileNotes,
         ]
           .filter(Boolean)
           .join(" "),
@@ -112,8 +112,13 @@ export async function runHomeFileImport(
     writeOpenIntent(created.project_path, {
       stage: "prepare",
       autoRun: !queued || undefined,
-      notes: ingested.cutOff
-        ? { names: [], cameras: false, ...notes, cutOff: ingested.cutOff }
+      notes: ingested.fileNotes
+        ? {
+            names: [],
+            cameras: false,
+            ...notes,
+            fileNotes: ingested.fileNotes,
+          }
         : notes,
     });
     return callbacks.navigate(created.project_path);

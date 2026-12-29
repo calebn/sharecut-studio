@@ -30,6 +30,7 @@ from podcast_mcp.engines.media_names import (
 from podcast_mcp.engines.media_names import (
     reserved_raw_paths as reserved_raw_paths,
 )
+from podcast_mcp.engines.opposite_sides import side_to_keep
 from podcast_mcp.engines.track_media import is_regenerated_path
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models.episode import EpisodeProject, workspace_artifacts_dir
@@ -54,7 +55,11 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.plain_text import is_hidden_char
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 from podcast_mcp.util.text import size_text
-from podcast_mcp.util.write_failure import ProjectWriteFailedError, project_write_failed
+from podcast_mcp.util.write_failure import (
+    ProjectWriteFailedError,
+    full_disk_told,
+    project_write_failed,
+)
 
 log = logging.getLogger(__name__)
 
@@ -159,6 +164,17 @@ def ensure_audio_in_workspace(
     )
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
+
+
+def one_side_in_workspace(
+    workspace_dir: Path, audio: Path, reserved: Collection[str]
+) -> Path | None:
+    """A new file in ``raw/`` with one side of *audio*, when its two sides cancel each other out."""
+    side = side_to_keep(audio)
+    if side is None:
+        return None
+    with full_disk_told(workspace_dir / "raw"):
+        return fill_claimed(claim_raw_path(workspace_dir, side.name, reserved), side.write)
 
 
 def _uploads_root(workspace_dir: Path) -> Path:

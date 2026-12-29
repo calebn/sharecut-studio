@@ -1047,7 +1047,7 @@ describe("HomeScreen", () => {
       const user = userEvent.setup();
       pickFiles.mockResolvedValue([new File(["x"], "Rosa.wav")]);
       create.mockResolvedValue({ project_path: EP, name: "Rosa" });
-      ingestInto.mockResolvedValue({ added: 1, cutOff: "It is short." });
+      ingestInto.mockResolvedValue({ added: 1, fileNotes: "It is short." });
       loadCfg.mockResolvedValue(freshConfig());
       enqueueSetup.mockRejectedValue(new Error("queue unavailable"));
       render(<HomeScreen />);

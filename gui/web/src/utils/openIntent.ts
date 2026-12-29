@@ -16,8 +16,8 @@ export type ImportNotes = {
   names: string[];
   /** This computer takes cameras, so they have a place to go. */
   cameras: boolean;
-  /** What to say of files that were cut off. */
-  cutOff?: string;
+  /** What to say of the files that came in. */
+  fileNotes?: string;
 };
 
 export type OpenIntent = {
@@ -29,10 +29,10 @@ export type OpenIntent = {
 
 function notesOf(value: unknown): ImportNotes | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { names, cameras, cutOff } = value as Record<string, unknown>;
+  const { names, cameras, fileNotes } = value as Record<string, unknown>;
   if (!Array.isArray(names)) return undefined;
   const notes = { names: names.map(String), cameras: cameras === true };
-  if (typeof cutOff === "string") return { ...notes, cutOff };
+  if (typeof fileNotes === "string") return { ...notes, fileNotes };
   return names.length > 0 ? notes : undefined;
 }
 

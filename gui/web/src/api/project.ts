@@ -489,6 +489,8 @@ export type MediaUploadResult = {
   bytes?: number;
   duration_sec?: number;
   cut_off?: CutOff | null;
+  /** Its two sides canceled each other out, so the host kept one. */
+  one_side?: boolean;
   sample_rate?: number | null;
   channels?: number | null;
   chunks_received?: number;

@@ -15,6 +15,7 @@ import pytest
         ("BounceService", "bounce"),
         ("IngestService", "ingest"),
         ("ensure_audio_in_workspace", "media_store"),
+        ("one_side_in_workspace", "media_store"),
         ("presigned_proxy_urls", "proxy_media"),
         ("review_guest_audio_path", "review_media"),
         ("SpeakerService", "speaker"),

@@ -280,6 +280,10 @@ export const TOAST_COPY = {
         ? `${firstName ?? ""} is not an audio file.`
         : `${count} of those files are not audio.`
     } WAV, MP3, M4A, FLAC, AIFF and OGG work.`,
+  "ingest.oneSide": (count: number, firstName: string) =>
+    count === 1
+      ? `The two sides of ${firstName} canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so it is mono now.`
+      : `The two sides of ${count} of those files, such as ${firstName}, canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so they are mono now.`,
   "library.preparingExport": (name: string) => `Preparing ${name} to export…`,
   "markers.movedMeanwhile": (kind: string) =>
     `That ${kind} changed while you were moving it. Try again.`,

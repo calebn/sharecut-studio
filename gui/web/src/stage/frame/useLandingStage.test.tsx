@@ -56,11 +56,11 @@ describe("useLandingStage", () => {
 
   it("says which file of Home's import looks cut off", () => {
     open();
-    const cutOff = "a.wav looks cut off.";
-    writeOpenIntent(PATH, { notes: { names: [], cameras: false, cutOff } });
+    const fileNotes = "a.wav looks cut off.";
+    writeOpenIntent(PATH, { notes: { names: [], cameras: false, fileNotes } });
     renderHook(() => useLandingStage());
     expect(useDawStore.getState().feedbackToast).toMatchObject({
-      message: cutOff,
+      message: fileNotes,
       action: null,
     });
   });

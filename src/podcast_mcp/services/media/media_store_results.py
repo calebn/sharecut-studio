@@ -25,6 +25,7 @@ class UploadChunkStaged(TypedDict):
     bytes: int
     duration_sec: float
     cut_off: CutOff | None
+    one_side: bool
     sample_rate: int | None
     channels: int | None
 

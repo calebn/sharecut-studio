@@ -31567,6 +31567,10 @@
             "title": "Filename",
             "type": "string"
           },
+          "one_side": {
+            "title": "One Side",
+            "type": "boolean"
+          },
           "sample_rate": {
             "anyOf": [
               {
@@ -31595,6 +31599,7 @@
           "bytes",
           "duration_sec",
           "cut_off",
+          "one_side",
           "sample_rate",
           "channels"
         ],
