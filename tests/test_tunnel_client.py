@@ -1160,7 +1160,6 @@ async def _live_session(client: TunnelClient, ws: _LiveRelayWs):
 
 @pytest.mark.asyncio
 async def test_tunnel_writer_times_each_write_not_the_queue_behind_it():
-    """Parallel responses queue on the shared tunnel; only a write that stops draining is slow."""
     from podcast_mcp.util.ws_delivery import TUNNEL_STALL_TIMEOUT_S, SerializedWsWriter
 
     client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))

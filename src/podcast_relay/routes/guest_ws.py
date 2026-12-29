@@ -51,11 +51,11 @@ async def _admit(
         await asyncio.wait(
             {room, closed}, timeout=GUEST_STALL_TIMEOUT_S, return_when=asyncio.FIRST_COMPLETED
         )
-        return room.done() and room.result()
     finally:
         room.cancel()
         closed.cancel()
         await asyncio.gather(room, closed, return_exceptions=True)
+    return not room.cancelled() and room.result()
 
 
 async def bridge_guest_ws(

@@ -25,13 +25,7 @@ def ws_close_details(code: object, reason: object) -> tuple[int, str]:
 
 
 class SerializedWsWriter(Generic[T]):
-    """One connection's write owner. Closing cancels its blocked active write.
-
-    By default a send's deadline includes waiting behind other writes, so one socket's backlog
-    counts as a slow consumer. Both ends of the host tunnel pass ``deadline_includes_queue=False``:
-    many streams share it, so only the write in progress is timed, and ``progress``, the bytes
-    still unsent, restarts that time whenever it falls.
-    """
+    """One connection's write owner. Closing cancels its blocked active write."""
 
     def __init__(
         self,
@@ -128,8 +122,6 @@ class SerializedWsWriter(Generic[T]):
 
 
 class WsFrameQueue(Generic[T]):
-    """A single-consumer queue bounded by frame count and encoded bytes."""
-
     def __init__(
         self,
         frame_bytes: Callable[[T], int],

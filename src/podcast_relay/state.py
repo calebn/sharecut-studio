@@ -121,8 +121,6 @@ class TunnelSession:
         async def close(code: int, reason: str) -> None:
             await self.websocket.close(code=code, reason=reason)
 
-        # Every guest request and stream to this host shares the tunnel, so it closes only when
-        # the write in progress stops draining, never because writes queued behind it.
         scope = getattr(self.websocket, "scope", None)
         extensions = scope.get("extensions") if isinstance(scope, dict) else None
         progress, abort = (extensions or {}).get(TRANSPORT_EXTENSION, (None, None))
@@ -136,8 +134,6 @@ class TunnelSession:
         )
 
     async def enqueue_to_host(self, payload: dict[str, Any], *, link: str = "") -> None:
-        """Queue a frame that must reach the host. A ``ws_close`` follows its stream's frames
-        in *link*'s turn and is always taken; a full queue of host replies closes the tunnel."""
         if payload.get("type") == "ws_close":
             self.to_host.put_close(payload, link=link)
             return
@@ -148,8 +144,6 @@ class TunnelSession:
             raise
 
     def enqueue_guest_frame(self, payload: dict[str, Any], size: int, link: str) -> bool:
-        """Queue a frame a guest socket caused (*size* from ``queued_bytes``) if *link* has room.
-        ``False`` means the caller stops reading that socket until ``guest_frame_room``."""
         return self.to_host.try_put(payload, link=link, size=size)
 
     async def guest_frame_room(self, payload: dict[str, Any], size: int, link: str) -> bool:

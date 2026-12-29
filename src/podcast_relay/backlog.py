@@ -88,6 +88,10 @@ class HostBacklog:
         self._waiting.setdefault(link, deque()).append(waiter)
         try:
             return await waiter[2]
+        except asyncio.CancelledError:
+            if waiter[2].cancelled():
+                raise
+            return waiter[2].result()
         finally:
             line = self._waiting.get(link)
             if line is not None and waiter in line:
