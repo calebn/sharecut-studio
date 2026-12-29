@@ -14,7 +14,11 @@ from podcast_mcp.engines.ducking import EnvPoint
 from podcast_mcp.engines.envelope_owner import line_points, loosened
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
-from podcast_mcp.engines.timeline_render import edges_facing_gaps, resolve_clip_audio_path
+from podcast_mcp.engines.timeline_render import (
+    edges_facing_gaps,
+    gate_fill_paths,
+    resolve_clip_audio_path,
+)
 from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,
@@ -171,6 +175,7 @@ def _run_audio(project: EpisodeProject, run: Run, ignored: IgnoredWordRegions) -
             fade_in_curve=clip.fade_in_curve,
             fade_out_curve=clip.fade_out_curve,
             mute_spans=mute_spans_for_source_window(clip, start, end, extra=ignored.for_clip(clip)),
+            fill_path=gate_fill_paths(project, run.track, [source])[0],
             gain_db=clip.gain_db,
         )
         audio = node if audio is None else CrossfadeAudio(audio, node, overlap)
