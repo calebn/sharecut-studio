@@ -9,7 +9,7 @@ from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_diges
 from podcast_mcp.edits.review_gate import ReviewSource
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models.actor import writer_label
-from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.project.history.session import settle_without_step
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
@@ -48,7 +48,7 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
                 record = gate.mark_done(project, source=source, notes=p.get("text"))
             else:
                 record = gate.mark_waived(project, reason=p.get("text") or "", source=source)
-            run_pending_epilogue(project)
+            settle_without_step(project)
             ws.save()
         except BaseException:
             if before is None:

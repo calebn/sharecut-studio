@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.project.history.session import settle_without_step
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -34,7 +34,7 @@ def _settle(ws: ProjectWorkspace, needs_studio: str) -> None:
     if not owns_a_run():
         raise CodedValueError(needs_studio, code="approval_needs_studio")
     with ws.transaction() as project:
-        run_pending_epilogue(project)
+        settle_without_step(project)
         ws.save()
 
 

@@ -10,7 +10,7 @@ from dataclasses import asdict
 from typing import Any
 
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.project.history.session import settle_without_step
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -24,7 +24,7 @@ def _require_same(
 
 
 def _settle(ws: ProjectWorkspace, project: EpisodeProject) -> None:
-    run_pending_epilogue(project)
+    settle_without_step(project)
     ws.save()
 
 

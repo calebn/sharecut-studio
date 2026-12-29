@@ -303,6 +303,23 @@ class HistoryService:
             fresh = self._mgr.target(self.ws.project, entry_id=entry_id, snapshot_id=snapshot_id)
             apply_snapshot_to_project(into, fresh.snapshot, keep_review_versions=True)
 
+    def _reached(
+        self,
+        project: EpisodeProject,
+        target: HistoryTarget,
+        entry_id: str | None,
+        snapshot_id: str | None,
+    ) -> ProjectStateSnapshot:
+        """The state that going back to ``target`` gives: what is saved without a step stays."""
+        # Going back puts whole new sections in, but writes into these two.
+        apart = {"meta": project.meta.model_copy(), "render": project.render.model_copy()}
+        shown = project.model_copy(update=apart)
+        try:
+            self._apply_target(shown, target, entry_id, snapshot_id)
+        except ObjectUnavailableError:
+            return target.snapshot
+        return snapshot_from_project(shown)
+
     def plan_restore(
         self,
         project: EpisodeProject,
@@ -319,7 +336,8 @@ class HistoryService:
                 code="history_job_running",
             )
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
-        if snapshot_matches_live(target.snapshot, snapshot_from_project(project)):
+        there = self._reached(project, target, entry_id, snapshot_id)
+        if snapshot_matches_live(there, snapshot_from_project(project)):
             raise CodedValueError(
                 "The project already matches this point.", code="history_already_here"
             )
@@ -374,6 +392,7 @@ class HistoryService:
         project = self.ws.project
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
         now = snapshot_from_project(project)
+        there = self._reached(project, target, entry_id, snapshot_id)
         return HistoryPreviewResult(
             entry_id=target.entry_id,
             snapshot_id=target.saved.id if target.saved else None,
@@ -381,11 +400,11 @@ class HistoryService:
             operation=target.operation,
             params=target.params,
             created_at=target.created_at,
-            summary=summarize_diff(diff_snapshots(target.snapshot, now)),
+            summary=summarize_diff(diff_snapshots(there, now)),
             cleared_undone=self._mgr.undone_steps(project),
-            comments_removed=len(_comment_ids(now.review) - _comment_ids(target.snapshot.review)),
-            recordings_removed=len(_recordings(now) - _recordings(target.snapshot)),
-            already_here=snapshot_matches_live(target.snapshot, now),
+            comments_removed=len(_comment_ids(now.review) - _comment_ids(there.review)),
+            recordings_removed=len(_recordings(now) - _recordings(there)),
+            already_here=snapshot_matches_live(there, now),
         )
 
     def preview_project(self, *, entry_id: str | None, snapshot_id: str | None) -> EpisodeProject:

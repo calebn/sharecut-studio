@@ -41,6 +41,7 @@ from podcast_mcp.project.history.rollback import (
     rolled_back_on_failure,
     take_history_checkpoint,
 )
+from podcast_mcp.project.history.unstepped_facts import WITHOUT_STEP
 from podcast_mcp.project.store import ProjectStore, clone_history_shallow
 from podcast_mcp.util.project_state import (
     project_commit_lock,
@@ -61,6 +62,14 @@ def run_pending_epilogue(project: EpisodeProject) -> None:
     """Run the replay's settle hook once, if one is pending (``mutation_epilogue``)."""
     if pending := _epilogue.get():
         pending.pop()(project)
+
+
+def settle_without_step(project: EpisodeProject) -> None:
+    """Settle the suggestion being approved, for a write that records no History step."""
+    logged = len(project.editorial.edit_log)
+    run_pending_epilogue(project)
+    for record in project.editorial.edit_log[logged:]:
+        record.params[WITHOUT_STEP] = True
 
 
 @contextmanager

@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.project.history.session import settle_without_step
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 
@@ -25,7 +25,7 @@ def write_then_settle(ws: ProjectWorkspace, write: Callable[[EpisodeProject], Re
         result = write(project)
         unsettled = project.editorial.model_copy(deep=True)
         try:
-            run_pending_epilogue(project)
+            settle_without_step(project)
             ws.save()
         except BaseException:
             # An approval of several items keeps this project in memory and saves it for the next.
