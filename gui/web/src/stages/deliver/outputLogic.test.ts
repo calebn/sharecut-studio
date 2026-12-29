@@ -15,6 +15,7 @@ import type { ExportedFile } from "./exportedFileModel";
 import { CHECKS, CHOOSE_SHOW, FIRST_RUN, READY, STALE } from "./feedFixture";
 import { type FeedSummary, feedSummary } from "./feedLogic";
 import {
+  formatListenExportTime,
   type ListenFacts,
   nextOutput,
   OUTPUT_TITLE,
@@ -1238,4 +1239,15 @@ describe("deliver skip", () => {
       },
     });
   });
+});
+
+it("names the day of an export that wasn't made today", () => {
+  const at = new Date();
+  const time = formatListenExportTime(at.toISOString());
+  at.setDate(at.getDate() - 9);
+  const day = at.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  expect(formatListenExportTime(at.toISOString())).toBe(`${day}, ${time}`);
 });
