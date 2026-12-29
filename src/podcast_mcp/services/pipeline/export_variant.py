@@ -40,6 +40,7 @@ from podcast_mcp.export.audio import (
     render_audio_formats,
     resolve_export_formats,
 )
+from podcast_mcp.export.episode import refuse_when_all_is_cut
 from podcast_mcp.export.held_audio import records_premix_audio
 from podcast_mcp.feed.audio_tags import audio_tags
 from podcast_mcp.models import EpisodeProject, TimelineComment
@@ -420,6 +421,7 @@ def _sha256_file(path: Path) -> tuple[str, int, FileRevision]:
 
 
 def _source_certificate(project: EpisodeProject, defaults: EffectiveConfig) -> _SourceCertificate:
+    refuse_when_all_is_cut(project)
     source = premix_path(project)
     if source.is_symlink() or not source.is_file() or not rendered_wav_is_complete(source):
         raise CodedValueError(
