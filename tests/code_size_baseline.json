@@ -63,7 +63,6 @@
     "edits/tighten/propose.py::propose_tighten_edits": 154,
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "engines/speaker_id.py::label_track_home_speaker": 124,
-    "engines/timeline_render.py::_window_clear_of_blends": 141,
     "pipeline/steps.py::transcribe_tracks": 193,
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document/bleed_inspection.py::_inspect_locked": 142,
