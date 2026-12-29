@@ -27,10 +27,10 @@ def _read_payload(raw: str) -> dict[str, Any]:
     text = raw
     if raw.startswith("@"):
         try:
-            text = Path(raw[1:]).read_text(encoding="utf-8")
-        except OSError as exc:
+            text = Path(raw[1:]).expanduser().read_text(encoding="utf-8")
+        except (OSError, RuntimeError) as exc:  # RuntimeError: no home folder for "~name"
             raise CodedValueError(
-                f"cannot read the payload file {raw[1:]!r}: {exc.strerror or exc}",
+                f"cannot read the payload file {raw[1:]!r}: {getattr(exc, 'strerror', None) or exc}",
                 code="invalid_payload",
             ) from exc
     try:
@@ -71,7 +71,10 @@ def doc_submit_cmd(
     command_type: str = typer.Argument(..., metavar="TYPE", help="A type from `podcast doc list`"),
     project: Path = typer.Option(..., "--project"),
     payload: str = typer.Option(
-        ..., "--payload", help="The payload as a JSON object, or @file to read it from a file"
+        ...,
+        "--payload",
+        metavar="JSON|@FILE",
+        help="The payload as a JSON object, or @file to read it from a file",
     ),
     command_id: str | None = typer.Option(
         None, "--command-id", help="Reuse only to retry the same edit"

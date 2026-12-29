@@ -75,7 +75,9 @@ def feed_fields_cmd(as_json: bool = typer.Option(False, "--json")) -> None:
 @feed_app.command("set")
 def feed_set_cmd(
     key: str = typer.Argument(..., help="A key from `podcast feed fields`"),
-    value: str = typer.Argument(..., help="The value, or @file to read it from a file"),
+    value: str = typer.Argument(
+        ..., metavar="TEXT|@FILE", help="The value, or @file to read it from a file"
+    ),
     project: Path = _PROJECT,
 ) -> None:
     """Pin a listing value: an episode value (item.*) for this episode, a show value (channel.*) for the show.

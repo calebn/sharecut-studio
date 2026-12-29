@@ -46,6 +46,8 @@ from podcast_mcp.services.app import (
 from podcast_mcp.util.project_state import render_cancel_scope
 from podcast_mcp.util.stream_routing import Sink, capture
 
+AT_FILE = "@FILE"  # in the metavar of a text parameter that reads ``@file``
+
 #: Top-level commands that never run in Studio: they start the viewer, act on the caller's
 #: audio device, microphone or terminal, manage the install, or take no project.
 NOT_HANDED_OFF = frozenset(
@@ -109,6 +111,11 @@ def _options(command: Command) -> dict[str, Parameter]:
     }
 
 
+def takes_at_file(param: Parameter) -> bool:
+    """Whether a value ``@file`` of this parameter names a file to read the text from."""
+    return AT_FILE in (getattr(param, "metavar", None) or "")
+
+
 def takes_path(param: Parameter) -> bool:
     descriptor = getattr(param, "type_descriptor", None)
     if descriptor is not None:
@@ -125,6 +132,14 @@ def takes_path(param: Parameter) -> bool:
 def _absolute(value: str, cwd: Path) -> str:
     # Resolve symlinks first, as the OS does for a direct run (``link/..`` is not lexical).
     return os.path.realpath(cwd / Path(value).expanduser())
+
+
+def _absolute_value(param: Parameter, value: str, cwd: Path) -> str:
+    if takes_path(param):
+        return _absolute(value, cwd)
+    if value.startswith("@") and takes_at_file(param):
+        return f"@{_absolute(value[1:], cwd)}"
+    return value
 
 
 def _split_root_options(root: Command, argv: list[str]) -> tuple[list[str], list[str]] | None:
@@ -158,7 +173,7 @@ def _resolve_leaf(root: Command, tokens: list[str]) -> tuple[Command, str, list[
 def _absolutize(
     leaf: Command, tokens: list[str], cwd: Path
 ) -> tuple[list[str], Path | None] | None:
-    """Make the path arguments absolute; return the tokens and the ``--project`` path.
+    """Make the paths absolute, those of ``@file`` values too; return the tokens and the ``--project`` path.
 
     None when the tokens cannot be read safely (an unknown flag shape, a path read from
     stdin), so the command runs directly.
@@ -191,14 +206,13 @@ def _absolutize(
                 if index + 1 >= len(out):
                     return None
                 value, slot = out[index + 1], index + 1
-            if takes_path(param):
-                if value == "-":
-                    return None
-                value = _absolute(value, cwd)
-                if equals:
-                    out[index] = f"{name}={value}"
-                elif slot is not None:
-                    out[slot] = value
+            if takes_path(param) and value == "-":
+                return None
+            value = _absolute_value(param, value, cwd)
+            if equals:
+                out[index] = f"{name}={value}"
+            elif slot is not None:
+                out[slot] = value
             if name == _PROJECT_OPTION:
                 project = Path(value)
             index += 1 if equals else 2
@@ -211,11 +225,10 @@ def _absolutize(
         take = len(positional) - cursor if argument.nargs == -1 else argument.nargs
         slots = positional[cursor : cursor + take]
         cursor += take
-        if takes_path(argument):
-            for slot in slots:
-                if out[slot] == "-":
-                    return None
-                out[slot] = _absolute(out[slot], cwd)
+        for slot in slots:
+            if takes_path(argument) and out[slot] == "-":
+                return None
+            out[slot] = _absolute_value(argument, out[slot], cwd)
     return out, project
 
 
