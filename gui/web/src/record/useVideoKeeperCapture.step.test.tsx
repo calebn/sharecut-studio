@@ -141,6 +141,7 @@ function openPage(over: Partial<Flaws> = {}) {
         timer = setTimeout(() => {
           state = "inactive";
           recorder.onerror?.(new Event("error"));
+          recorder.onstop?.();
         }, 20);
       },
       stop: () => recorder.end(),

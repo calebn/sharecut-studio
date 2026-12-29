@@ -243,7 +243,7 @@ describe("useCameraPermission", () => {
           navigator: { mediaDevices: { getUserMedia: async () => stream } },
         }),
       );
-      return { applyConstraints, result, shown: () => shown };
+      return { applyConstraints, result, track, shown: () => shown };
     }
 
     it.each([
@@ -263,6 +263,26 @@ describe("useCameraPermission", () => {
           frameRate: { ideal: 30 },
         });
       }
+    });
+
+    it("says that the camera is gone when it was unplugged meanwhile", async () => {
+      const camera = await open(5, 30, async () => {
+        Object.assign(camera.track, { readyState: "ended" });
+      });
+      await act(() => camera.result.current.requestCamera());
+      expect(camera.result.current.status).toBe("lost");
+      expect(camera.result.current.stream).toBeNull();
+    });
+
+    it("lets go of the camera at once when it is turned off meanwhile", async () => {
+      const camera = await open(5, 30, () => new Promise(() => undefined));
+      await act(async () => {
+        void camera.result.current.requestCamera();
+      });
+      expect(camera.applyConstraints).toHaveBeenCalledTimes(1);
+      act(() => camera.result.current.stopCamera());
+      expect(camera.track.stop).toHaveBeenCalled();
+      expect(camera.result.current.status).toBe("idle");
     });
 
     it("goes on with what it had when the camera refuses", async () => {

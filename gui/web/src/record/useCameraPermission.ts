@@ -114,6 +114,8 @@ export function useCameraPermission(
   const requestSeqRef = useRef(0);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  /** Open already, and still being asked for a smoother picture. */
+  const openingRef = useRef<MediaStream | null>(null);
   const trackCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -130,9 +132,11 @@ export function useCameraPermission(
   const teardownStream = useCallback(() => {
     trackCleanupRef.current?.();
     trackCleanupRef.current = null;
-    const current = streamRef.current;
+    const { current } = streamRef;
     streamRef.current = null;
     stopCameraTracks(current);
+    stopCameraTracks(openingRef.current);
+    openingRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -286,6 +290,8 @@ export function useCameraPermission(
 
       const seq = requestSeqRef.current + 1;
       requestSeqRef.current = seq;
+      stopCameraTracks(openingRef.current);
+      openingRef.current = null;
       clearSlowTimer();
       setStatus("prompting");
       setPromptSlow(false);
@@ -308,10 +314,18 @@ export function useCameraPermission(
             mountedRef.current && requestSeqRef.current === seq;
           if (isCurrent()) {
             clearSlowTimer();
+            openingRef.current = mediaStream;
             await preferSmoothPicture(mediaStream);
           }
           if (!isCurrent()) {
             stopCameraTracks(mediaStream);
+            return null;
+          }
+          openingRef.current = null;
+          if (mediaStream.getVideoTracks?.()[0]?.readyState === "ended") {
+            teardownStream();
+            setStream(null);
+            setStatus("lost");
             return null;
           }
           attachStream(mediaStream, seq, deviceId);
@@ -346,6 +360,7 @@ export function useCameraPermission(
       preferredDeviceId,
       clearSlowTimer,
       attachStream,
+      teardownStream,
     ],
   );
 
