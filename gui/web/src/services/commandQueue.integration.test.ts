@@ -294,7 +294,11 @@ describe("queued command identity and landed history", () => {
         told: true,
       });
       expect(await current).toEqual({ status: "ok" });
-      expect(useDawStore.getState().statusAnnouncement).toBe(reason);
+      // The refusal stays on screen; the later press that worked is said after it.
+      expect(useDawStore.getState().feedbackToast?.message).toBe(reason);
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        action === "undo" ? "Undone." : "Redone.",
+      );
       expect(
         fetchSpy.mock.calls
           .slice(1)

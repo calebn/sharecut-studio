@@ -255,6 +255,19 @@ export function historyHereIndex(
   return null;
 }
 
+/** The step that a history entry made, when History lists it. */
+export function historyStepOf(
+  project: ProjectView | null | undefined,
+  entry: HistoryEntryId | null,
+): string | undefined {
+  if (!project || entry === null) return undefined;
+  const group = project.history.groups.find(
+    (each) => (each.after_id ?? each.id) === entry,
+  );
+  const step = group && historyStep(group, historyStepContext(project));
+  return step && !step.hidden ? step.label : undefined;
+}
+
 export function undoStepLabel(
   project: ProjectView | null | undefined,
 ): string | undefined {

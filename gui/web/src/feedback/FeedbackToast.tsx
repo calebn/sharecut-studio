@@ -33,13 +33,13 @@ import { errorMessage, isPermanentRejection } from "../utils/apiError";
 import { entryPlace } from "../utils/entryUndone";
 import { plainError } from "../utils/plainError";
 import { toastCopy } from "../utils/toastCatalog";
+import { undoneText } from "../utils/undoneText";
 import {
   FEEDBACK_FOCUS_ATTRIBUTE,
   hasValidFocusedFeedbackAction,
   isValidFeedbackAction,
 } from "./feedbackActionFocus";
 import { useToastDock } from "./toastDock";
-import { undoneText } from "./undoneText";
 import { useToastProgress } from "./useToastProgress";
 
 /** Safari reports a fully shown card a hair under 1 at fractional zoom or toolbar heights. */

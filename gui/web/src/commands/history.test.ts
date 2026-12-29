@@ -640,9 +640,10 @@ describe("history.undo / history.redo (Mod+Z, Mod+Shift+Z)", () => {
         expect(undoHistory).toHaveBeenCalledTimes(1);
       });
 
-      it("stays quiet when nothing is saving", async () => {
+      it("says no such thing when nothing is saving", async () => {
         expect(await execute("history.undo")).toEqual({ status: "ok" });
-        expect(useDawStore.getState().statusAnnouncement).toBe("");
+        expect(useDawStore.getState().statusAnnouncement).toBe("Undone.");
+        expect(useDawStore.getState().feedbackToast).toBeNull();
       });
     });
 
