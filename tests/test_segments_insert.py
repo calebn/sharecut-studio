@@ -2476,3 +2476,30 @@ def test_a_segment_is_as_loud_as_its_lane_not_as_the_fade_next_to_it(
     for time in (0.5, 3.0, 7.0, 7.9):
         now = time if time < clip.timeline_start else time + 2.0
         assert level_after(curve, now) == pytest.approx(level_after(before, time), abs=1e-6)
+
+
+def test_a_segment_passes_over_a_muted_track_of_its_role(tmp_path: Path, project: str) -> None:
+    proj = load_project(Path(project))
+    track = proj.track_by_id("jingles")
+    assert track is not None
+    track.muted = True
+    save_project(proj, Path(project))
+    assert _insert(project, _save(tmp_path, "Warm Intro").id, 4.0).exit_code == 0
+    loaded = load_project(Path(project))
+    [clip] = [c for c in loaded.clips if c.segment_ref]
+    lane = loaded.track_by_id(clip.track_id)
+    assert lane is not None
+    assert (lane.label, lane.role, lane.muted) == ("Warm Intro", TrackRole.INTRO, False)
+
+
+def test_a_segment_keeps_its_level_next_to_another_ones(tmp_path: Path, project: str) -> None:
+    theme = _save(tmp_path, "Theme", role="music", fader_db=-3.0)
+    bed = _save(tmp_path, "Quiet Bed", role="music", fader_db=-20.0)
+    sting = _save(tmp_path, "Sting", role="music", fader_db=-3.0)
+    for segment in (theme, bed, sting, theme):
+        assert _insert(project, segment.id, "end").exit_code == 0
+    loaded = load_project(Path(project))
+    placed = sorted((c for c in loaded.clips if c.segment_ref), key=lambda c: c.timeline_start)
+    lanes = [loaded.track_by_id(c.track_id) for c in placed]
+    assert [lane.label for lane in lanes if lane] == ["Theme", "Quiet Bed", "Theme", "Theme"]
+    assert [lane.fader_db for lane in lanes if lane] == [-3.0, -20.0, -3.0, -3.0]

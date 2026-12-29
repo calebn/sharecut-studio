@@ -49,6 +49,7 @@ _DURATION_SLACK_SEC = 0.05
 _MAX_SEGMENT_SEC = 24 * 3600.0
 _MAX_FADE_MS = 3_600_000
 _MIN_CLIP_SEC = 0.001
+_SAME_LEVEL_DB = 0.05
 
 
 @dataclass(frozen=True)
@@ -121,13 +122,29 @@ def _free_label(project: EpisodeProject, label: str) -> str:
     return candidate
 
 
+def _lane_for(project: EpisodeProject, segment: SegmentFile) -> Track | None:
+    """The first track of the segment's role that it is heard on at a level meant for it.
+
+    A muted track is left out of the mix. One that holds nothing but other segments was made
+    for them, at their level.
+    """
+    for track in project.tracks:
+        if track.role is not segment.role or track.muted:
+            continue
+        refs = [clip.segment_ref for clip in clips_for_track(project, track.id)]
+        others = bool(refs) and all(ref and ref.segment_id != segment.id for ref in refs)
+        if not others or track.media or abs(track.fader_db - segment.fader_db) < _SAME_LEVEL_DB:
+            return track
+    return None
+
+
 def map_lanes(
     project: EpisodeProject, segment: SegmentFile, placement: Placement = "ripple"
 ) -> dict[int, str]:
     """The track each segment lane lands on, creating the tracks that do not exist yet.
 
     Lane 0 of a segment whose role is not dialogue goes on the project's first track of that
-    role, so an intro lands on the intro track the episode already has. Every other lane gets
+    role, so an intro lands on the intro track the episode already has (see ``_lane_for``). Every other lane gets
     a track of its own, named for the segment, with the segment's role and level. A dialogue
     segment always gets its own track: it is not any speaker's voice. With ``own_lane`` no
     lane reuses a track, so nothing already on the timeline shares a track with the segment.
@@ -136,7 +153,7 @@ def map_lanes(
     mapping: dict[int, str] = {}
     for lane in lanes:
         if placement == "ripple" and lane == lanes[0] and segment.role is not TrackRole.DIALOGUE:
-            existing = next((t for t in project.tracks if t.role is segment.role), None)
+            existing = _lane_for(project, segment)
             if existing is not None:
                 mapping[lane] = existing.id
                 continue
