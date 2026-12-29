@@ -27,6 +27,7 @@ from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_works
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.play_audit import RenderDependencies
+    from podcast_mcp.engines.timed_pieces import TimingHole
 
 
 RENDER_SEMANTICS_REV = 31
@@ -304,78 +305,56 @@ def render_source_with_chain(
 _BLEND_WINDOW_MARGIN_SEC = 0.05
 
 
-def _window_clear_of_blends(
-    project: EpisodeProject,
-    track: Track,
-    clips: list[Clip],
-    window: tuple[float, float],
-    defaults: EffectiveConfig,
-) -> tuple[float, float]:
-    """``window`` widened so the render keeps crossing blends and timing-hole ramps (#4900).
-
-    The stem plays a blend as one crossfade of the left clip's borrowed tail and the right
-    clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
-    it keeps, so it renders from a little before the blend (or to a little after it) and
-    keeps only its own samples. The margin keeps a rounded grid frame from shortening the
-    borrow, and a widened edge that lands in another blend widens again. A widened edge
-    that cuts into a clip's fade, or keeps too little of the clip for its other fade, moves
-    to that clip's edge; an edge the caller chose keeps the window's local fades. Every
-    move is outward, so the loop ends.
-    """
-    pieces, holes, _ordinals = expand_timed_pieces(
-        sorted(clips, key=lambda clip: clip.timeline_start),
-        micro_fade_ms=shell_micro_fade_ms(clips, defaults),
-    )
-    _spans, _cells, blends, borrow = _spans_and_borrow(
-        project, track, pieces, None, None, 0, MuteIndex(project), {}
-    )
-    zones = [
-        (
-            pieces[index].timeline_start - borrow[index],
-            pieces[index - 1].timeline_end + borrow[index],
-        )
-        for index in range(1, len(pieces))
-        if borrow[index] > 0
-    ]
-    margin = _BLEND_WINDOW_MARGIN_SEC
-    micro_fade_ms = shell_micro_fade_ms(clips, defaults)
-    fades = played_fades(pieces, blends, micro_fade_ms)
-
+def _hole_ramp_supports(
+    holes: dict[int, TimingHole],
+    pieces: list[Clip],
+    fades: list[tuple[float, float]],
+    margin: float,
+) -> list[tuple[float, float, float, float]]:
     # A hole's source ramps belong to its actual adjacent shells, even when
     # other clips sort between those shells. Retain enough source for the cap in
     # ``edge_fades`` without rendering the whole shell.
-    hole_ramps = []
-    if holes:
-        indices = {id(piece): index for index, piece in enumerate(pieces)}
-        for hole in holes.values():
-            left, right = hole.left, hole.right
-            _, fade_out = edge_fades(
-                left.timeline_end - left.timeline_start, *fades[indices[id(left)]]
-            )
-            fade_in, _ = edge_fades(
-                right.timeline_end - right.timeline_start, *fades[indices[id(right)]]
-            )
-            if fade_out > 0:
-                anchor = left.timeline_end
-                hole_ramps.append(
-                    (
-                        anchor - fade_out,
-                        anchor,
-                        max(left.timeline_start, anchor - 2 * fade_out - margin),
-                        anchor,
-                    )
+    if not holes:
+        return []
+    indices = {id(piece): index for index, piece in enumerate(pieces)}
+    hole_ramps: list[tuple[float, float, float, float]] = []
+    for hole in holes.values():
+        left, right = hole.left, hole.right
+        _, fade_out = edge_fades(left.timeline_end - left.timeline_start, *fades[indices[id(left)]])
+        fade_in, _ = edge_fades(
+            right.timeline_end - right.timeline_start, *fades[indices[id(right)]]
+        )
+        if fade_out > 0:
+            anchor = left.timeline_end
+            hole_ramps.append(
+                (
+                    anchor - fade_out,
+                    anchor,
+                    max(left.timeline_start, anchor - 2 * fade_out - margin),
+                    anchor,
                 )
-            if fade_in > 0:
-                anchor = right.timeline_start
-                hole_ramps.append(
-                    (
-                        anchor,
-                        anchor + fade_in,
-                        anchor,
-                        min(right.timeline_end, anchor + 2 * fade_in + margin),
-                    )
+            )
+        if fade_in > 0:
+            anchor = right.timeline_start
+            hole_ramps.append(
+                (
+                    anchor,
+                    anchor + fade_in,
+                    anchor,
+                    min(right.timeline_end, anchor + 2 * fade_in + margin),
                 )
+            )
+    return hole_ramps
 
+
+def _widen_window_for_ramps(
+    window: tuple[float, float],
+    hole_ramps: list[tuple[float, float, float, float]],
+    zones: list[tuple[float, float]],
+    pieces: list[Clip],
+    fades: list[tuple[float, float]],
+    margin: float,
+) -> tuple[float, float]:
     start, end = window
     # Only an edge the blend rule has moved follows the fades: an edge the caller chose
     # keeps a window's own local fades, as every window render does (Rev 14).
@@ -425,6 +404,46 @@ def _window_clear_of_blends(
             ):
                 end, moved = piece.timeline_end, True
     return start, end
+
+
+def _window_clear_of_blends(
+    project: EpisodeProject,
+    track: Track,
+    clips: list[Clip],
+    window: tuple[float, float],
+    defaults: EffectiveConfig,
+) -> tuple[float, float]:
+    """``window`` widened so the render keeps crossing blends and timing-hole ramps (#4900).
+
+    The stem plays a blend as one crossfade of the left clip's borrowed tail and the right
+    clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
+    it keeps, so it renders from a little before the blend (or to a little after it) and
+    keeps only its own samples. The margin keeps a rounded grid frame from shortening the
+    borrow, and a widened edge that lands in another blend widens again. A widened edge
+    that cuts into a clip's fade, or keeps too little of the clip for its other fade, moves
+    to that clip's edge; an edge the caller chose keeps the window's local fades. Every
+    move is outward, so the loop ends.
+    """
+    micro_fade_ms = shell_micro_fade_ms(clips, defaults)
+    pieces, holes, _ordinals = expand_timed_pieces(
+        sorted(clips, key=lambda clip: clip.timeline_start),
+        micro_fade_ms=micro_fade_ms,
+    )
+    _spans, _cells, blends, borrow = _spans_and_borrow(
+        project, track, pieces, None, None, 0, MuteIndex(project), {}
+    )
+    zones = [
+        (
+            pieces[index].timeline_start - borrow[index],
+            pieces[index - 1].timeline_end + borrow[index],
+        )
+        for index in range(1, len(pieces))
+        if borrow[index] > 0
+    ]
+    margin = _BLEND_WINDOW_MARGIN_SEC
+    fades = played_fades(pieces, blends, micro_fade_ms)
+    hole_ramps = _hole_ramp_supports(holes, pieces, fades, margin)
+    return _widen_window_for_ramps(window, hole_ramps, zones, pieces, fades, margin)
 
 
 def _keep_window_samples(
