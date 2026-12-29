@@ -31,7 +31,6 @@
     "services/document_sync/service.py": 1359,
     "services/jobs/manager.py": 888,
     "services/media/ingest.py": 941,
-    "services/media/proxy_variants.py": 892,
     "services/record/service.py": 1258,
     "util/model_manifest.py": 889,
     "util/process.py": 885
@@ -70,8 +69,6 @@
     "services/document/play_stems.py::_PlayStems.resolve_transport_path": 124,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
     "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
-    "services/media/proxy_variants.py::_ensure": 147,
-    "services/media/proxy_variants.py::_prepare": 121,
     "services/record/reducer.py::apply_record_command": 156,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
     "util/atomic_render.py::render_atomic_replace_all": 129,

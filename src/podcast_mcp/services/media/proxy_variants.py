@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import json
-import math
 import os
-import re
 import tempfile
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.clip_origin import origin_resolver
@@ -35,65 +32,43 @@ from podcast_mcp.models.timeline import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
-from podcast_mcp.services.media.proxy_results import ProxyDescriptor, ProxyGeometry, ProxyManifest
+from podcast_mcp.services.media.proxy_variants_store import _EVICTED_PREFIX as _EVICTED_PREFIX
+from podcast_mcp.services.media.proxy_variants_store import (
+    _HEAD_FIELD,
+    _SERVICE_REVISION,
+    _accepted,
+    _content_hash,
+    _damaged,
+    _EncodedChunks,
+    _geometry,
+    _legacy_descriptor,
+    _measure,
+    _remove_private,
+    _safe_id,
+    _same_manifest_audio,
+    _share_accepted_chunks,
+    _sweep_evicted,
+    _verify,
+)
+from podcast_mcp.services.media.proxy_variants_store import _SAFE_ID as _SAFE_ID
+from podcast_mcp.services.media.proxy_variants_store import _digest as _digest
+from podcast_mcp.services.media.proxy_variants_store import _not_found as _not_found
+from podcast_mcp.services.media.proxy_variants_store import _proxy_root as _proxy_root
+from podcast_mcp.services.media.proxy_variants_store import (
+    accepted_proxy_chunk_path as accepted_proxy_chunk_path,
+)
+from podcast_mcp.services.media.proxy_variants_store import artifact_directory as artifact_directory
+from podcast_mcp.services.media.proxy_variants_store import (
+    proxy_manifest_payload as proxy_manifest_payload,
+)
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.batch_scope import frozen, frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.hashing import sha256_file, short_digest
-from podcast_mcp.util.project_state import file_revision, render_lock
+from podcast_mcp.util.project_state import render_lock
 from podcast_mcp.util.tracks import dialogue_track_ids
-from podcast_mcp.util.workspace_paths import resolve_within
-
-_SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
-_HASH = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{64})\Z")
-_SERVICE_REVISION = "proxy-service-v1"
-_HEAD_FIELD = {"history_head_id"}
-
-
-def _digest(payload: Any) -> str:
-    return short_digest(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False), 64
-    )
-
-
-def _not_found() -> CodedKeyError:
-    return CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
-
-
-def _damaged() -> CodedValueError:
-    return CodedValueError("Proxy artifact is incomplete or damaged", code="proxy_artifact_damaged")
-
-
-def _safe_id(value: str) -> None:
-    if not _SAFE_ID.fullmatch(value):
-        raise _not_found()
-
-
-def _proxy_root(project: EpisodeProject) -> Path:
-    try:
-        artifacts = resolve_within(project.workspace_path(), str(project.artifacts_dir()))
-        root = resolve_within(artifacts, "proxy")
-        if (artifacts / "proxy").is_symlink():
-            raise _not_found()
-        return root
-    except ValueError:
-        raise _not_found() from None
-
-
-def artifact_directory(project: EpisodeProject, context: str, hash_: str) -> Path:
-    _safe_id(context)
-    if not _HASH.fullmatch(hash_):
-        raise _not_found()
-    root = _proxy_root(project)
-    try:
-        directory = resolve_within(root, f"{context}/{hash_}")
-    except ValueError:
-        raise _not_found() from None
-    if (root / context).is_symlink() or (root / context / hash_).is_symlink():
-        raise _not_found()
-    return directory
 
 
 def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyProjectBasis:
@@ -237,23 +212,6 @@ def capture_manifest_inputs(
     )
 
 
-def _geometry(proxy: TrackProxy) -> ProxyGeometry:
-    return {
-        "chunk_sec": proxy.chunk_sec,
-        "overlap_ms": proxy.overlap_ms,
-        "chunk_count": proxy.chunk_count,
-        "duration_sec": proxy.duration_sec,
-        "codec": proxy.codec,
-        "bitrate_kbps": proxy.bitrate_kbps,
-    }
-
-
-def _content_hash(input_hash: str, proxy: TrackProxy, digests: list[str]) -> str:
-    return _digest(
-        {"revision": _SERVICE_REVISION, "input": input_hash, **_geometry(proxy), "chunks": digests}
-    )
-
-
 def _input_hash(
     project: EpisodeProject, inputs: SourceProxyInputs, defaults: EffectiveConfig
 ) -> str:
@@ -273,50 +231,6 @@ def _input_hash(
     else:
         policy["source"] = inputs.input_hash
     return _digest(policy)
-
-
-def _measure(directory: Path, proxy: TrackProxy) -> list[str]:
-    if (
-        proxy.chunk_count < 1
-        or not math.isfinite(proxy.duration_sec)
-        or proxy.duration_sec <= 0
-        or not math.isfinite(proxy.chunk_sec)
-        or proxy.chunk_sec <= 0
-        or proxy.overlap_ms < 0
-        or proxy.chunk_count
-        != proxy_media.chunk_count_for(proxy.duration_sec, chunk_sec=proxy.chunk_sec)
-        or proxy.codec != "mp3"
-        or proxy.bitrate_kbps <= 0
-        or directory.is_symlink()
-    ):
-        raise _damaged()
-    try:
-        expected = [f"{index:05d}.mp3" for index in range(proxy.chunk_count)]
-        if sorted(entry.name for entry in directory.iterdir()) != expected:
-            raise _damaged()
-        digests = []
-        for name in expected:
-            chunk = directory / name
-            if chunk.is_symlink() or not chunk.is_file() or chunk.stat().st_size <= 0:
-                raise _damaged()
-            before = file_revision(chunk)
-            digests.append(sha256_file(chunk))
-            if file_revision(chunk) != before:
-                raise _damaged()
-        return digests
-    except OSError:
-        raise _damaged() from None
-
-
-def _verify(project: EpisodeProject, artifact: ProxyPublishedArtifact) -> None:
-    path = artifact_directory(project, artifact.context_track_id, artifact.hash)
-    if _measure(path, artifact) != artifact.chunk_sha256:
-        raise _damaged()
-    if (
-        len(artifact.hash) == 64
-        and _content_hash(artifact.input_hash, artifact, artifact.chunk_sha256) != artifact.hash
-    ):
-        raise _damaged()
 
 
 def _sync_directory(directory: Path) -> None:
@@ -369,134 +283,15 @@ class _PreparedArtifact:
                 break
 
 
-def _accepted(project: EpisodeProject) -> list[ProxyPublishedArtifact]:
-    return [
-        artifact
-        for generation in project.render.proxy_manifests
-        for artifact in [*generation.tracks.values(), *generation.artifacts.values()]
-    ]
-
-
-_CHUNK_FILE = re.compile(r"\d{5}\.mp3\Z")
-
-
-def _sweep_evicted(ws: ProjectWorkspace) -> None:
-    with ws.transaction() as project:
-        live = {(a.context_track_id, a.hash) for a in _accepted(project)}
-        live |= {(t.id, t.proxy.hash) for t in project.tracks if t.proxy is not None}
-        try:
-            root = _proxy_root(project)
-            contexts = sorted(root.iterdir())
-        except (OSError, CodedKeyError):
-            return
-        for context in contexts:
-            try:
-                if (
-                    context.is_symlink()
-                    or not context.is_dir()
-                    or not _SAFE_ID.fullmatch(context.name)
-                ):
-                    continue
-                children = sorted(context.iterdir())
-                for candidate in children:
-                    if (
-                        candidate.name.startswith(_EVICTED_PREFIX)
-                        and not candidate.is_symlink()
-                        and candidate.is_dir()
-                    ):
-                        _remove_chunk_directory(candidate)
-                for candidate in children:
-                    if (
-                        (context.name, candidate.name) in live
-                        or candidate.is_symlink()
-                        or not candidate.is_dir()
-                        or not _HASH.fullmatch(candidate.name)
-                    ):
-                        continue
-                    directory = artifact_directory(project, context.name, candidate.name)
-                    if not _holds_only_chunks(directory):
-                        continue
-                    private = context / f"{_EVICTED_PREFIX}{candidate.name}"
-                    if private.exists() or private.is_symlink():
-                        continue
-                    try:
-                        os.rename(directory, private)
-                    except OSError:
-                        continue
-                    _remove_chunk_directory(private)
-            except (OSError, CodedKeyError):
-                continue
-
-
-_EVICTED_PREFIX = ".proxy-evicted-"
-
-
-def _holds_only_chunks(directory: Path) -> bool:
-    return all(
-        entry.is_file() and not entry.is_symlink() and _CHUNK_FILE.fullmatch(entry.name)
-        for entry in directory.iterdir()
-    )
-
-
-def _remove_chunk_directory(directory: Path) -> None:
-    try:
-        if not _holds_only_chunks(directory):
-            return
-        for entry in list(directory.iterdir()):
-            entry.unlink()
-        directory.rmdir()
-    except OSError:
-        return
-
-
-@dataclass(frozen=True)
-class _EncodedChunks:
-    directory: Path
-    digests: tuple[str, ...]
-
-
-def _share_accepted_chunks(
-    project: EpisodeProject,
-    artifact: ProxyPublishedArtifact,
-    private: Path,
-    accepted: list[ProxyPublishedArtifact],
-) -> None:
-    for donor in accepted:
-        if (
-            donor.context_track_id == artifact.context_track_id
-            or donor.chunk_sha256 != artifact.chunk_sha256
-            or _geometry(donor) != _geometry(artifact)
-        ):
-            continue
-        try:
-            _verify(project, donor)
-        except (CodedValueError, CodedKeyError, OSError):
-            continue
-        source = artifact_directory(project, donor.context_track_id, donor.hash)
-        staged_link = private / ".link"
-        for index in range(artifact.chunk_count):
-            name = f"{index:05d}.mp3"
-            try:
-                os.link(source / name, staged_link)
-            except OSError:
-                # The already encoded private copy remains available.
-                continue
-            os.replace(staged_link, private / name)
-        return
-
-
-def _prepare(
+def _reuse_prepared_artifact(
     project: EpisodeProject,
     inputs: SourceProxyInputs,
-    engine: FFmpegEngine,
-    temporary: Path,
+    input_hash: str,
+    accepted: list[ProxyPublishedArtifact],
     *,
     legacy: bool,
     defaults: EffectiveConfig,
-    encodes: dict[str, _EncodedChunks] | None,
-) -> _PreparedArtifact:
-    input_hash = _input_hash(project, inputs, defaults)
-    accepted = _accepted(project)
+) -> _PreparedArtifact | None:
     for artifact in accepted:
         if (
             artifact.context_track_id == inputs.context_track_id
@@ -506,41 +301,55 @@ def _prepare(
             return _PreparedArtifact(inputs, artifact.model_copy(deep=True))
     track = project.track_by_id(inputs.context_track_id)
     current = track.proxy if legacy and track is not None else None
-    if current is not None:
-        exact = next(
-            (
-                a
-                for a in accepted
-                if a.context_track_id == inputs.context_track_id and a.hash == current.hash
+    if current is None:
+        return None
+    exact = next(
+        (
+            a
+            for a in accepted
+            if a.context_track_id == inputs.context_track_id and a.hash == current.hash
+        ),
+        None,
+    )
+    if exact is not None:
+        _verify(project, exact)
+    bootstrap = not project.render.proxy_manifests and current.hash == proxy_render_hash(
+        project, inputs.context_track_id, defaults=defaults
+    )
+    if not bootstrap and len(current.hash) != 64:
+        return None
+    try:
+        digests = _measure(
+            artifact_directory(project, inputs.context_track_id, current.hash), current
+        )
+    except CodedValueError:
+        if bootstrap or exact is not None:
+            raise
+        digests = []
+    if bootstrap or (digests and _content_hash(input_hash, current, digests) == current.hash):
+        return _PreparedArtifact(
+            inputs,
+            ProxyPublishedArtifact(
+                **current.model_dump(),
+                context_track_id=inputs.context_track_id,
+                input_hash=input_hash,
+                chunk_sha256=digests,
             ),
-            None,
         )
-        if exact is not None:
-            _verify(project, exact)
-        bootstrap = not project.render.proxy_manifests and current.hash == proxy_render_hash(
-            project, inputs.context_track_id, defaults=defaults
-        )
-        if bootstrap or len(current.hash) == 64:
-            try:
-                digests = _measure(
-                    artifact_directory(project, inputs.context_track_id, current.hash), current
-                )
-            except CodedValueError:
-                if bootstrap or exact is not None:
-                    raise
-                digests = []
-            if bootstrap or (
-                digests and _content_hash(input_hash, current, digests) == current.hash
-            ):
-                return _PreparedArtifact(
-                    inputs,
-                    ProxyPublishedArtifact(
-                        **current.model_dump(),
-                        context_track_id=inputs.context_track_id,
-                        input_hash=input_hash,
-                        chunk_sha256=digests,
-                    ),
-                )
+    return None
+
+
+def _encode_fresh_artifact(
+    project: EpisodeProject,
+    inputs: SourceProxyInputs,
+    input_hash: str,
+    accepted: list[ProxyPublishedArtifact],
+    engine: FFmpegEngine,
+    temporary: Path,
+    *,
+    defaults: EffectiveConfig,
+    encodes: dict[str, _EncodedChunks] | None,
+) -> _PreparedArtifact:
     wav = temporary / "render.wav"
     render_source_proxy_inputs(project, inputs, wav, engine=engine, defaults=defaults)
     info = engine.probe(wav)
@@ -608,21 +417,33 @@ def _prepare(
         raise
 
 
-def _remove_private(directory: Path) -> None:
-    if directory.exists():
-        for chunk in directory.iterdir():
-            chunk.unlink()
-        directory.rmdir()
-
-
-def _legacy_descriptor(
-    artifact: ProxyPublishedArtifact, current: TrackProxy | None = None
-) -> TrackProxy:
-    result = TrackProxy.model_validate(artifact.model_dump())
-    if current is not None and current.hash == result.hash:
-        result.object_store_prefix = current.object_store_prefix
-        result.object_store_uploaded_at = current.object_store_uploaded_at
-    return result
+def _prepare(
+    project: EpisodeProject,
+    inputs: SourceProxyInputs,
+    engine: FFmpegEngine,
+    temporary: Path,
+    *,
+    legacy: bool,
+    defaults: EffectiveConfig,
+    encodes: dict[str, _EncodedChunks] | None,
+) -> _PreparedArtifact:
+    input_hash = _input_hash(project, inputs, defaults)
+    accepted = _accepted(project)
+    reused = _reuse_prepared_artifact(
+        project, inputs, input_hash, accepted, legacy=legacy, defaults=defaults
+    )
+    if reused is not None:
+        return reused
+    return _encode_fresh_artifact(
+        project,
+        inputs,
+        input_hash,
+        accepted,
+        engine,
+        temporary,
+        defaults=defaults,
+        encodes=encodes,
+    )
 
 
 def _save_confirmed(ws: ProjectWorkspace, expected: EpisodeProject) -> None:
@@ -645,14 +466,170 @@ def _save_confirmed(ws: ProjectWorkspace, expected: EpisodeProject) -> None:
             raise
 
 
-def _same_manifest_audio(left: ProxyManifestGeneration, right: ProxyManifestGeneration) -> bool:
-    return (
-        left.project_basis.render_hashes == right.project_basis.render_hashes
-        and left.project_basis.clips == right.project_basis.clips
-        and left.tracks == right.tracks
-        and left.artifacts == right.artifacts
-        and left.occurrences == right.occurrences
+@dataclass(frozen=True)
+class _PreparedManifest:
+    basis: ProxyProjectBasis
+    all_inputs: list[SourceProxyInputs]
+    prepared: list[_PreparedArtifact]
+    tracks: dict[str, ProxyPublishedArtifact]
+    new_generation: ProxyManifestGeneration
+
+
+def _capture_manifest_snapshot(
+    ws: ProjectWorkspace,
+    engine: FFmpegEngine,
+    defaults: EffectiveConfig,
+    track_id: str | None,
+) -> tuple[EpisodeProject, ProxyProjectBasis, ManifestInputs]:
+    with ws.transaction() as current:
+        snapshot = current.model_copy(deep=True)
+        with unscoped(), frozen_state(fresh=True):
+            basis = project_basis(snapshot, defaults)
+        ids = dialogue_track_ids(snapshot) if track_id is None else [track_id]
+        for tid in ids:
+            _safe_id(tid)
+            if snapshot.track_by_id(tid) is None:
+                raise CodedKeyError("Track is not available", code="track_not_found")
+        sealed = capture_manifest_inputs(snapshot, engine, defaults, track_id)
+    return snapshot, basis, sealed
+
+
+def _build_manifest_generation(
+    snapshot: EpisodeProject,
+    sealed: ManifestInputs,
+    basis: ProxyProjectBasis,
+    engine: FFmpegEngine,
+    temporary: Path,
+    prepared: list[_PreparedArtifact],
+    *,
+    defaults: EffectiveConfig,
+    encodes: dict[Path, dict[str, _EncodedChunks]],
+) -> tuple[dict[str, ProxyPublishedArtifact], ProxyManifestGeneration]:
+    tracks: dict[str, ProxyPublishedArtifact] = {}
+    artifacts: dict[str, ProxyPublishedArtifact] = {}
+    occurrences: dict[str, ProxyOccurrenceBinding] = {}
+    for tid, inputs in sealed.legacy.items():
+        item = _prepare(
+            snapshot,
+            inputs,
+            engine,
+            temporary,
+            legacy=True,
+            defaults=defaults,
+            encodes=encodes.get(inputs.source),
+        )
+        prepared.append(item)
+        tracks[tid] = item.artifact
+    for clip_id, inputs in sealed.occurrences.items():
+        input_hash = _input_hash(snapshot, inputs, defaults)
+        candidate = next(
+            (
+                p
+                for p in prepared
+                if p.inputs.selector == "occurrence" and p.artifact.input_hash == input_hash
+            ),
+            None,
+        )
+        if candidate is None:
+            candidate = _prepare(
+                snapshot,
+                inputs,
+                engine,
+                temporary,
+                legacy=False,
+                defaults=defaults,
+                encodes=encodes.get(inputs.source),
+            )
+            prepared.append(candidate)
+        artifacts[candidate.artifact.hash] = candidate.artifact
+        occurrences[clip_id] = ProxyOccurrenceBinding(
+            artifact_id=candidate.artifact.hash,
+            output_track_id=inputs.context_track_id,
+            bakes_mutes=inputs.bakes_mutes,
+        )
+    prepared_recordings: dict[tuple[str, str], ProxyPublishedArtifact] = {}
+    for key, inputs in sealed.recordings.items():
+        item = _prepare(
+            snapshot,
+            inputs,
+            engine,
+            temporary,
+            legacy=False,
+            defaults=defaults,
+            encodes=encodes.get(inputs.source),
+        )
+        prepared.append(item)
+        prepared_recordings[key] = item.artifact
+        artifacts[item.artifact.hash] = item.artifact
+    for clip_id, key in sealed.clip_keys.items():
+        occurrences[clip_id] = ProxyOccurrenceBinding(
+            artifact_id=prepared_recordings[key].hash,
+            output_track_id=key[0],
+            bakes_mutes=False,
+        )
+    payload = {
+        "project_basis": basis.model_dump(mode="json", exclude=_HEAD_FIELD),
+        "tracks": {k: v.model_dump(mode="json") for k, v in tracks.items()},
+        "artifacts": {k: v.model_dump(mode="json") for k, v in artifacts.items()},
+        "occurrences": {k: v.model_dump(mode="json") for k, v in occurrences.items()},
+    }
+    new_generation = ProxyManifestGeneration(
+        revision=_digest(payload),
+        project_basis=basis,
+        tracks=tracks,
+        artifacts=artifacts,
+        occurrences=occurrences,
     )
+    return tracks, new_generation
+
+
+def _commit_manifest_generation(
+    ws: ProjectWorkspace,
+    engine: FFmpegEngine,
+    defaults: EffectiveConfig,
+    track_id: str | None,
+    manifest: _PreparedManifest,
+) -> tuple[ProxyManifestGeneration | TrackProxy, bool]:
+    with ws.transaction() as current:
+        with unscoped(), frozen_state(fresh=True):
+            current_basis = project_basis(current, defaults)
+        if current_basis.model_dump(exclude=_HEAD_FIELD) != manifest.basis.model_dump(
+            exclude=_HEAD_FIELD
+        ):
+            raise CodedValueError("Proxy inputs changed; retry", code="proxy_inputs_changed")
+        validate_source_proxy_inputs(current, manifest.all_inputs, engine, defaults=defaults)
+        for item in manifest.prepared:
+            item.publish(current)
+        before = current.model_dump(mode="json")
+        for tid, artifact in manifest.tracks.items():
+            track = current.track_by_id(tid)
+            assert track is not None
+            track.proxy = _legacy_descriptor(artifact, track.proxy)
+        if track_id is None:
+            generations = current.render.proxy_manifests
+            generation = next(
+                (
+                    prior
+                    for prior in generations
+                    if _same_manifest_audio(prior, manifest.new_generation)
+                ),
+                manifest.new_generation.model_copy(update={"project_basis": current_basis}),
+            )
+            if not generations or generations[0].revision != generation.revision:
+                current.render.proxy_manifests = [
+                    generation,
+                    *[g for g in generations if g.revision != generation.revision],
+                ][:2]
+        committed = current.model_dump(mode="json") != before
+        if committed:
+            _save_confirmed(ws, current.model_copy(deep=True))
+        if track_id is None:
+            result: ProxyManifestGeneration | TrackProxy = generation
+        else:
+            track = current.track_by_id(track_id)
+            assert track is not None and track.proxy is not None
+            result = track.proxy.model_copy(deep=True)
+    return result, committed
 
 
 def _ensure(ws: ProjectWorkspace, track_id: str | None) -> ProxyManifestGeneration | TrackProxy:
@@ -661,139 +638,36 @@ def _ensure(ws: ProjectWorkspace, track_id: str | None) -> ProxyManifestGenerati
         defaults = ws.effective_config()
         prepared: list[_PreparedArtifact] = []
         try:
-            with ws.transaction() as current:
-                snapshot = current.model_copy(deep=True)
-                with unscoped(), frozen_state(fresh=True):
-                    basis = project_basis(snapshot, defaults)
-                ids = dialogue_track_ids(snapshot) if track_id is None else [track_id]
-                for tid in ids:
-                    _safe_id(tid)
-                    if snapshot.track_by_id(tid) is None:
-                        raise CodedKeyError("Track is not available", code="track_not_found")
-                sealed = capture_manifest_inputs(snapshot, engine, defaults, track_id)
+            snapshot, basis, sealed = _capture_manifest_snapshot(ws, engine, defaults, track_id)
             all_inputs = sealed.all()
             source_counts = Counter(inputs.source for inputs in all_inputs)
             encodes: dict[Path, dict[str, _EncodedChunks]] = {
                 source: {} for source, count in source_counts.items() if count > 1
             }
             with tempfile.TemporaryDirectory(prefix="proxy-wav-") as temporary:
-                tracks = {}
-                artifacts = {}
-                occurrences = {}
-                for tid, inputs in sealed.legacy.items():
-                    item = _prepare(
-                        snapshot,
-                        inputs,
-                        engine,
-                        Path(temporary),
-                        legacy=True,
-                        defaults=defaults,
-                        encodes=encodes.get(inputs.source),
-                    )
-                    prepared.append(item)
-                    tracks[tid] = item.artifact
-                for clip_id, inputs in sealed.occurrences.items():
-                    input_hash = _input_hash(snapshot, inputs, defaults)
-                    candidate = next(
-                        (
-                            p
-                            for p in prepared
-                            if p.inputs.selector == "occurrence"
-                            and p.artifact.input_hash == input_hash
-                        ),
-                        None,
-                    )
-                    if candidate is None:
-                        candidate = _prepare(
-                            snapshot,
-                            inputs,
-                            engine,
-                            Path(temporary),
-                            legacy=False,
-                            defaults=defaults,
-                            encodes=encodes.get(inputs.source),
-                        )
-                        prepared.append(candidate)
-                    artifacts[candidate.artifact.hash] = candidate.artifact
-                    occurrences[clip_id] = ProxyOccurrenceBinding(
-                        artifact_id=candidate.artifact.hash,
-                        output_track_id=inputs.context_track_id,
-                        bakes_mutes=inputs.bakes_mutes,
-                    )
-                prepared_recordings = {}
-                for key, inputs in sealed.recordings.items():
-                    item = _prepare(
-                        snapshot,
-                        inputs,
-                        engine,
-                        Path(temporary),
-                        legacy=False,
-                        defaults=defaults,
-                        encodes=encodes.get(inputs.source),
-                    )
-                    prepared.append(item)
-                    prepared_recordings[key] = item.artifact
-                    artifacts[item.artifact.hash] = item.artifact
-                for clip_id, key in sealed.clip_keys.items():
-                    occurrences[clip_id] = ProxyOccurrenceBinding(
-                        artifact_id=prepared_recordings[key].hash,
-                        output_track_id=key[0],
-                        bakes_mutes=False,
-                    )
-                payload = {
-                    "project_basis": basis.model_dump(mode="json", exclude=_HEAD_FIELD),
-                    "tracks": {k: v.model_dump(mode="json") for k, v in tracks.items()},
-                    "artifacts": {k: v.model_dump(mode="json") for k, v in artifacts.items()},
-                    "occurrences": {k: v.model_dump(mode="json") for k, v in occurrences.items()},
-                }
-                new_generation = ProxyManifestGeneration(
-                    revision=_digest(payload),
-                    project_basis=basis,
-                    tracks=tracks,
-                    artifacts=artifacts,
-                    occurrences=occurrences,
+                tracks, new_generation = _build_manifest_generation(
+                    snapshot,
+                    sealed,
+                    basis,
+                    engine,
+                    Path(temporary),
+                    prepared,
+                    defaults=defaults,
+                    encodes=encodes,
                 )
-                with ws.transaction() as current:
-                    with unscoped(), frozen_state(fresh=True):
-                        current_basis = project_basis(current, defaults)
-                    if current_basis.model_dump(exclude=_HEAD_FIELD) != basis.model_dump(
-                        exclude=_HEAD_FIELD
-                    ):
-                        raise CodedValueError(
-                            "Proxy inputs changed; retry", code="proxy_inputs_changed"
-                        )
-                    validate_source_proxy_inputs(current, all_inputs, engine, defaults=defaults)
-                    for item in prepared:
-                        item.publish(current)
-                    before = current.model_dump(mode="json")
-                    for tid, artifact in tracks.items():
-                        track = current.track_by_id(tid)
-                        assert track is not None
-                        track.proxy = _legacy_descriptor(artifact, track.proxy)
-                    if track_id is None:
-                        generations = current.render.proxy_manifests
-                        generation = next(
-                            (
-                                prior
-                                for prior in generations
-                                if _same_manifest_audio(prior, new_generation)
-                            ),
-                            new_generation.model_copy(update={"project_basis": current_basis}),
-                        )
-                        if not generations or generations[0].revision != generation.revision:
-                            current.render.proxy_manifests = [
-                                generation,
-                                *[g for g in generations if g.revision != generation.revision],
-                            ][:2]
-                    committed = current.model_dump(mode="json") != before
-                    if committed:
-                        _save_confirmed(ws, current.model_copy(deep=True))
-                    if track_id is None:
-                        result: ProxyManifestGeneration | TrackProxy = generation
-                    else:
-                        track = current.track_by_id(track_id)
-                        assert track is not None and track.proxy is not None
-                        result = track.proxy.model_copy(deep=True)
+                result, committed = _commit_manifest_generation(
+                    ws,
+                    engine,
+                    defaults,
+                    track_id,
+                    _PreparedManifest(
+                        basis=basis,
+                        all_inputs=all_inputs,
+                        prepared=prepared,
+                        tracks=tracks,
+                        new_generation=new_generation,
+                    ),
+                )
                 if committed:
                     with contextlib.suppress(Exception):
                         _sweep_evicted(ws)
@@ -814,71 +688,3 @@ def ensure_legacy_proxy(ws: ProjectWorkspace, track_id: str) -> TrackProxy:
     result = _ensure(ws, track_id)
     assert isinstance(result, TrackProxy)
     return result
-
-
-def accepted_proxy_chunk_path(
-    ws: ProjectWorkspace,
-    context_track_id: str,
-    chunk_idx: int,
-    *,
-    expected_hash: str | None,
-) -> Path:
-    _safe_id(context_track_id)
-    bad_idx = not isinstance(chunk_idx, int) or isinstance(chunk_idx, bool) or chunk_idx < 0
-    if expected_hash is None or not _HASH.fullmatch(expected_hash) or bad_idx:
-        raise _not_found()
-    with ws.transaction() as project:
-        accepted = _accepted(project)
-        matching = [
-            a
-            for a in accepted
-            if a.context_track_id == context_track_id and a.hash == expected_hash
-        ]
-        if not matching:
-            if any(a.context_track_id == context_track_id for a in accepted):
-                raise CodedKeyError(
-                    "Proxy generation is no longer available", code="proxy_generation_unavailable"
-                )
-            raise _not_found()
-        artifact = matching[0]
-        if chunk_idx >= artifact.chunk_count:
-            raise _not_found()
-        path = artifact_directory(project, context_track_id, expected_hash) / f"{chunk_idx:05d}.mp3"
-        try:
-            _verify(project, artifact)
-        except (CodedValueError, OSError):
-            raise _not_found() from None
-        return path
-
-
-def proxy_manifest_payload(
-    generation: ProxyManifestGeneration,
-    chunk_url: Callable[[str, str, int], str],
-) -> ProxyManifest:
-    def descriptor(artifact: ProxyPublishedArtifact) -> ProxyDescriptor:
-        return {
-            "hash": artifact.hash,
-            "chunk_sec": artifact.chunk_sec,
-            "overlap_ms": artifact.overlap_ms,
-            "chunk_count": artifact.chunk_count,
-            "duration_sec": artifact.duration_sec,
-            "urls": [
-                chunk_url(artifact.context_track_id, artifact.hash, index)
-                for index in range(artifact.chunk_count)
-            ],
-        }
-
-    return {
-        "revision": generation.revision,
-        "project_basis": generation.project_basis.model_dump(mode="json"),
-        "tracks": {t: descriptor(a) for t, a in generation.tracks.items()},
-        "artifacts": {key: descriptor(artifact) for key, artifact in generation.artifacts.items()},
-        "occurrences": {
-            key: {
-                "artifactId": value.artifact_id,
-                "outputTrackId": value.output_track_id,
-                "bakesMutes": value.bakes_mutes,
-            }
-            for key, value in generation.occurrences.items()
-        },
-    }
