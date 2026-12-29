@@ -5,6 +5,10 @@
  * the same way, so the audio graph, levels and camera tiles never know which.
  */
 
+import {
+  resolveEffectiveIceServers,
+  shouldRefreshIceServers,
+} from "../../utils/icePolicy";
 import { alsoForVideo, directVideoKeys } from "../e2ee/directVideoKeys";
 import { LiveE2ee } from "../e2ee/liveE2ee";
 import { MESH_E2EE_ON } from "../e2ee/liveSetup";
@@ -73,8 +77,11 @@ export type LiveTransportOpts = {
   onRemoteGone: (peerId: string) => void;
   onRemoteVideo: RemoteVideoListener;
   onError: (err: unknown) => void;
-  /** Media server only: a rebuilt connection is working. */
-  onRecovered?: () => void;
+  /**
+   * Media server only: a rebuilt connection is working. `error` is the last one
+   * `onError` got from a media connection, now out of date.
+   */
+  onRecovered?: (error: unknown) => void;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
   refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
@@ -182,8 +189,6 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
   };
 }
 
-const FINAL_LIVE_CODES = new Set(["live_media_off", "live_media_refused"]);
-
 function sfuTransport(
   opts: LiveTransportOpts,
   sendLive: (payload: Record<string, unknown>) => boolean | undefined,
@@ -194,11 +199,15 @@ function sfuTransport(
   let sendEnabled = true;
   let peerIds: string[] | null = null;
   let iceServers = opts.iceServers;
+  let iceExpiresAtMs = opts.iceExpiresAtMs ?? null;
   const sealed = liveCrypto(opts, true);
   let recovering = false;
   let disposed = false;
+  let reported: unknown;
   const connect = () => {
-    const state = { settled: false, requestFailed: false, refused: false };
+    // `retry`: something failed that another connection could get past. A room
+    // with no media server or a track encryption refused would only repeat.
+    const state = { settled: false, failed: false, retry: false };
     const channel = new LiveChannel({
       send: (payload) => {
         if (sendLive(payload) === false) {
@@ -212,23 +221,28 @@ function sfuTransport(
       role: opts.role,
       localStream,
       channel,
-      iceServers,
+      iceServers: resolveEffectiveIceServers(
+        iceServers,
+        iceExpiresAtMs,
+        Date.now(),
+      ),
       onRemoteTrack: opts.onRemoteTrack,
       onRemoteGone: opts.onRemoteGone,
       onRemoteVideo: opts.onRemoteVideo,
       onStateChange: () => review(),
       onError: (err) => {
-        const final =
+        state.failed = true;
+        state.retry ||= !(
           err instanceof E2eeRefusedError ||
-          (err instanceof LiveRequestError && FINAL_LIVE_CODES.has(err.code));
-        if (final) state.refused = true;
-        else state.requestFailed = true;
+          (err instanceof LiveRequestError && err.code === "live_media_off")
+        );
         review();
         // A request that met a closed socket says nothing new: the room reopens
         // the media connection when it reconnects.
         if (
           !(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)
         ) {
+          reported = err;
           opts.onError(err);
         }
       },
@@ -243,22 +257,21 @@ function sfuTransport(
   const WATCHED = "media";
   const down = () =>
     media.sfu.link === "failed" || media.sfu.link === "disconnected";
+  // A connected connection is never rebuilt, whatever failed on it: that would
+  // cut everyone it does carry. An idle one with nothing failed has nothing to
+  // connect (alone in the room).
   const review = (): void => {
     if (disposed) return;
     const { link } = media.sfu;
-    const { settled, requestFailed, refused } = media.state;
-    // Rolled back, a refused connection reads "idle": keep the error, try no more.
-    if (recovering && refused) {
-      watch.forget(WATCHED);
+    const { settled, failed, retry } = media.state;
+    if (link !== "connected" && !(link === "idle" && !retry)) {
+      watch.arm(WATCHED);
       return;
     }
-    const working = link === "connected" || (recovering && link === "idle");
-    if (working && !(recovering && (!settled || requestFailed))) {
-      watch.forget(WATCHED);
-      if (recovering) opts.onRecovered?.();
+    watch.forget(WATCHED);
+    if (recovering && settled && !failed) {
       recovering = false;
-    } else if (recovering || down()) {
-      watch.arm(WATCHED);
+      opts.onRecovered?.(reported);
     }
   };
   const begin = () => {
@@ -282,15 +295,37 @@ function sfuTransport(
     begin();
     sealed?.hello();
   };
+  const freshIce = async () => {
+    try {
+      const next = await opts.refreshIceServers?.();
+      if (next && next.ok !== false) {
+        iceServers = next.iceServers;
+        iceExpiresAtMs = next.expiresAtMs;
+      }
+    } catch {
+      // `connect` leaves expired relay credentials out.
+    }
+  };
+  /** `replace`, after new relay credentials when these have run out. */
+  const rebuild = () => {
+    if (!shouldRefreshIceServers(iceExpiresAtMs, Date.now())) {
+      replace();
+      return;
+    }
+    const stale = media;
+    void freshIce().then(() => {
+      if (!disposed && media === stale) replace();
+    });
+  };
   const onStall = () => {
-    const { settled, requestFailed } = media.state;
-    if (!settled && !requestFailed && !down()) {
+    const { settled, retry } = media.state;
+    // Still listing and pulling: slow, not stuck.
+    if (!settled && !retry && !down()) {
       watch.arm(WATCHED);
       return;
     }
     recovering = true;
-    replace();
-    watch.arm(WATCHED);
+    rebuild();
   };
   let unsubscribe = (): void => undefined;
   return {
@@ -325,13 +360,15 @@ function sfuTransport(
       media.sfu.syncPeers(peerIds);
     },
     // The media server connection keeps the servers it opened with.
-    updateIceServers: (servers) => {
-      iceServers = servers ?? iceServers;
+    updateIceServers: (servers, expiresAtMs) => {
+      if (!servers) return;
+      iceServers = servers;
+      iceExpiresAtMs = expiresAtMs;
     },
     relink: () => {
       watch.forget(WATCHED);
-      replace();
-      review();
+      recovering = false;
+      rebuild();
       return true;
     },
     getDiagnostics: () => undefined,

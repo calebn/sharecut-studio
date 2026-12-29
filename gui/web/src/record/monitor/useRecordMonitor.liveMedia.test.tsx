@@ -18,6 +18,7 @@ const fixture = vi.hoisted(() => ({
   keys: [] as {
     setup: LiveE2eeSetup;
     send: SendE2ee;
+    onError: (err: unknown) => void;
     onLinkKeys?: (id: string, ok: boolean) => void;
     onCantHear?: (id: string, reason: CantHearReason) => void;
   }[],
@@ -238,6 +239,27 @@ it("drops a rebuild's failure once the rebuilt connection works (#6557)", async 
   fixture.link = "connected";
   act(() => at(fixture.sfus, 2).onStateChange?.());
   expect(result.current.error).toBeNull();
+  unmount();
+  fixture.link = "idle";
+  vi.useRealTimers();
+});
+
+it("keeps another error up when the media connection recovers (#6557)", async () => {
+  vi.useFakeTimers();
+  const { result, unmount } = renderMonitor({
+    liveMedia: "sfu",
+    sendLive: () => true,
+    e2ee: personSetup("A"),
+    sendE2ee: () => true,
+  });
+  act(() => at(fixture.sfus, 0).onError?.(new Error("media down")));
+  fixture.link = "failed";
+  act(() => at(fixture.sfus, 0).onStateChange?.());
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  act(() => at(fixture.keys, 0).onError(new Error("no key")));
+  fixture.link = "connected";
+  await act(async () => at(fixture.sfus, 1).onStateChange?.());
+  expect(result.current.error).toBe("no key");
   unmount();
   fixture.link = "idle";
   vi.useRealTimers();

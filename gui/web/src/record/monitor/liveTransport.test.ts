@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, first } from "../../test/at";
 import { directVideoKeys } from "../e2ee/directVideoKeys";
+import { E2eeRefusedError } from "../e2ee/refused";
 import { emitRecordLive, subscribeRecordLive } from "./liveBus";
 import {
   LIVE_CLOSED_CODE,
@@ -21,6 +22,8 @@ const made = vi.hoisted(() => ({
     calls: unknown[][];
     sfu: { link: string };
   }>,
+  /** What the next media connection's `start` resolves with. */
+  start: undefined as Promise<void> | undefined,
 }));
 
 /** `undefined`: the real `MESH_E2EE_ON`. */
@@ -79,7 +82,7 @@ vi.mock("./sfu", () => ({
     }
     start() {
       this.calls.push(["start"]);
-      return Promise.resolve();
+      return made.start ?? Promise.resolve();
     }
     handleLiveTracks(event: unknown) {
       this.calls.push(["tracks", event]);
@@ -456,6 +459,137 @@ describe("createLiveTransport", () => {
       code: "live_channel_closed",
     });
     transport.dispose();
+  });
+});
+
+describe("rebuilding the media connection", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    made.sfus.length = 0;
+  });
+
+  afterEach(() => {
+    made.start = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  function open(overrides: Partial<LiveTransportOpts> = {}) {
+    const transport = createLiveTransport(
+      opts({ mode: "sfu", sendLive: () => true, ...overrides }),
+    );
+    transport.start();
+    return transport;
+  }
+
+  function move(i: number, link: string) {
+    const media = at(made.sfus, i);
+    media.sfu.link = link;
+    media.opts.onStateChange?.();
+  }
+
+  it("doesn't retry what encryption refused", async () => {
+    const transport = open();
+    at(made.sfus, 0).opts.onError?.(new E2eeRefusedError("no"));
+    await wait(120_000);
+    expect(made.sfus).toHaveLength(1);
+    move(0, "failed");
+    await wait(8_000);
+    expect(made.sfus).toHaveLength(2);
+    transport.dispose();
+  });
+
+  it("isn't recovered until the rebuild has listed the room", async () => {
+    const onRecovered = vi.fn();
+    const onError = vi.fn();
+    const transport = open({ onRecovered, onError });
+    await wait(0);
+    at(made.sfus, 0).opts.onError?.(new Error("lost"));
+    move(0, "failed");
+    let listed = () => {};
+    made.start = new Promise<void>((done) => {
+      listed = done;
+    });
+    await wait(8_000);
+    move(1, "connected");
+    expect(onRecovered).not.toHaveBeenCalled();
+    listed();
+    await wait(0);
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+    transport.dispose();
+  });
+
+  it("leaves a slow rebuild that is still connecting alone", async () => {
+    const transport = open();
+    await wait(0);
+    move(0, "failed");
+    made.start = new Promise<void>(() => {});
+    await wait(8_000);
+    move(1, "connecting");
+    await wait(300_000);
+    expect(made.sfus).toHaveLength(2);
+    transport.dispose();
+  });
+
+  const turn = (credential: string) => [
+    { urls: "turn:turn.example:3478", username: "u", credential },
+  ];
+
+  it("asks for new relay credentials before a rebuild uses expired ones", async () => {
+    const refreshIceServers = vi.fn(async () => ({
+      ok: true,
+      iceServers: turn("new"),
+      expiresAtMs: 9_000_000,
+    }));
+    const transport = open({
+      iceServers: turn("old"),
+      iceExpiresAtMs: 1_001_000,
+      refreshIceServers,
+    });
+    await wait(0);
+    move(0, "failed");
+    await wait(8_000);
+    expect(refreshIceServers).toHaveBeenCalledTimes(1);
+    expect(at(made.sfus, 1).opts.iceServers).toEqual(turn("new"));
+    transport.dispose();
+  });
+
+  it("leaves expired credentials out when it can't get new ones", async () => {
+    const transport = open({
+      iceServers: [{ urls: "stun:stun.example:3478" }, ...turn("old")],
+      iceExpiresAtMs: 1_001_000,
+      refreshIceServers: () => Promise.reject(new Error("offline")),
+    });
+    await wait(0);
+    move(0, "failed");
+    await wait(8_000);
+    expect(at(made.sfus, 1).opts.iceServers).toEqual([
+      { urls: "stun:stun.example:3478" },
+    ]);
+    transport.dispose();
+  });
+
+  it("opens nothing when the room closes while credentials are on the way", async () => {
+    let answer = (_: null) => {};
+    const transport = open({
+      iceServers: turn("old"),
+      iceExpiresAtMs: 1_001_000,
+      refreshIceServers: () =>
+        new Promise<null>((done) => {
+          answer = done;
+        }),
+    });
+    await wait(0);
+    move(0, "failed");
+    await wait(8_000);
+    transport.dispose();
+    answer(null);
+    await wait(120_000);
+    expect(made.sfus).toHaveLength(1);
   });
 });
 

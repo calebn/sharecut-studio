@@ -153,7 +153,10 @@ export class RecordSfu {
       for (const [peerId, tracks] of Object.entries(reply.published ?? {})) {
         if (peerId !== this.localId) this.offer(peerId, tracks);
       }
-      for (const peerId of this.offered.keys()) await this.syncPeer(peerId);
+      // Each on its own, so one person who can't be pulled leaves the rest on.
+      for (const peerId of this.offered.keys()) {
+        await this.syncPeer(peerId).catch((err) => this.report(err));
+      }
     });
   }
 
@@ -240,14 +243,14 @@ export class RecordSfu {
   private enqueue(step: () => Promise<void>): Promise<void> {
     const run = this.chain.then(async () => {
       if (this.closed) return;
-      try {
-        await step();
-      } catch (err) {
-        if (!this.closed) this.onError?.(err);
-      }
+      await step().catch((err) => this.report(err));
     });
     this.chain = run;
     return run;
+  }
+
+  private report(err: unknown): void {
+    if (!this.closed) this.onError?.(err);
   }
 
   private publishLocal(): void {
@@ -266,11 +269,7 @@ export class RecordSfu {
     name: string,
     track: MediaStreamTrack | null,
   ): Promise<void> {
-    try {
-      await this.send(name, track);
-    } catch (err) {
-      if (!this.closed) this.onError?.(err);
-    }
+    await this.send(name, track).catch((err) => this.report(err));
   }
 
   private async send(

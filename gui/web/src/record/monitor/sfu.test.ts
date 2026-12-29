@@ -1107,7 +1107,8 @@ describe("the room's media connection recovers (#6557)", () => {
   function room(published: Record<string, Record<string, number>> = {}) {
     const peers: FakePC[] = [];
     const asked: Array<Record<string, unknown>> = [];
-    const host = { refuse: null as string | null };
+    /** Refuses every request, or only the `only` ones. */
+    const host = { refuse: null as string | null, only: null as string | null };
     vi.stubGlobal(
       "RTCPeerConnection",
       class extends FakePC {
@@ -1132,7 +1133,7 @@ describe("the room's media connection recovers (#6557)", () => {
           command_type: "Live",
           op: payload.op,
           request_id: payload.request_id,
-          ...(host.refuse
+          ...(host.refuse && (host.only === null || host.only === payload.op)
             ? { error: { code: host.refuse, detail: "refused" } }
             : payload.op === "publish"
               ? { sdp_type: "answer", sdp: "srv-answer" }
@@ -1246,25 +1247,95 @@ describe("the room's media connection recovers (#6557)", () => {
     r.transport.dispose();
   });
 
-  it.each(["live_media_refused", "live_media_off"])(
-    "stops and keeps the error when the rebuild is refused: %s",
-    async (code) => {
-      const r = await connected();
-      r.host.refuse = code;
-      r.pc(0).become("failed");
-      await wait(120_000);
-      expect(r.peers).toHaveLength(2);
-      expect(r.pc(1).localDescription).toBeNull();
-      expect(r.onError).toHaveBeenCalled();
-      expect(r.onRecovered).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
-      r.transport.dispose();
-    },
-  );
+  it("never rebuilds a working connection because one person can't be pulled", async () => {
+    const r = room({ p_b: { mic: 1 } });
+    r.host.refuse = "live_media_unavailable";
+    r.host.only = "pull";
+    await wait(0);
+    r.pc(0).become("connected");
+    await wait(600_000);
+    expect(r.peers).toHaveLength(1);
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.pc(1).become("connected");
+    await wait(600_000);
+    expect(r.peers).toHaveLength(2);
+    expect(r.onRecovered).not.toHaveBeenCalled();
+    r.transport.dispose();
+  });
 
-  it("still rebuilds once when a refused connection fails later", async () => {
+  it("rebuilds again after a rebuild that had one pull refused then failed", async () => {
+    const r = room({ p_b: { mic: 1 } });
+    await wait(0);
+    r.pc(0).become("connected");
+    r.host.refuse = "live_media_refused";
+    r.host.only = "pull";
+    r.pc(0).become("failed");
+    await wait(8_000);
+    r.pc(1).become("connected");
+    r.host.refuse = null;
+    r.pc(1).become("failed");
+    await wait(16_000);
+    expect(r.peers).toHaveLength(3);
+    r.pc(2).become("connected");
+    await wait(120_000);
+    expect(r.peers).toHaveLength(3);
+    expect(r.onRecovered).toHaveBeenCalledTimes(1);
+    r.transport.dispose();
+  });
+
+  it("pulls the others when one person can't be pulled", async () => {
+    const pulled: unknown[] = [];
+    const r = room({ p_b: { mic: 1 }, p_c: { mic: 1 } });
+    r.host.refuse = "live_media_refused";
+    r.host.only = "pull";
+    await wait(0);
+    for (const a of r.asked) {
+      if (a.op === "pull") pulled.push(a.tracks);
+    }
+    expect(pulled).toEqual([
+      [{ participant_id: "p_b", name: "mic" }],
+      [{ participant_id: "p_c", name: "mic" }],
+    ]);
+    r.transport.dispose();
+  });
+
+  it("keeps trying while a rebuild's own requests are refused for now", async () => {
     const r = await connected();
     r.host.refuse = "live_media_refused";
+    r.pc(0).become("failed");
+    await wait(120_000);
+    expect(r.peers.length).toBeGreaterThan(3);
+    expect(r.onRecovered).not.toHaveBeenCalled();
+    r.host.refuse = null;
+    await wait(40_000);
+    r.pc(r.peers.length - 1).become("connected");
+    expect(r.onRecovered).toHaveBeenCalledTimes(1);
+    r.transport.dispose();
+  });
+
+  it("stops when the media server is off", async () => {
+    const r = await connected();
+    r.host.refuse = "live_media_off";
+    r.pc(0).become("failed");
+    await wait(120_000);
+    expect(r.peers).toHaveLength(2);
+    expect(r.onError).toHaveBeenCalled();
+    expect(r.onRecovered).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    // A socket reconnect still rebuilds.
+    r.host.refuse = null;
+    r.transport.relink();
+    await wait(0);
+    r.pc(2).become("connected");
+    await wait(60_000);
+    expect(r.peers).toHaveLength(3);
+    r.transport.dispose();
+  });
+
+  it("still rebuilds a connection that fails after a final refusal", async () => {
+    const r = await connected();
+    r.host.refuse = "live_media_off";
     emitRecordLive({
       type: "LiveTracks",
       participant_id: "p_b",
@@ -1272,10 +1343,25 @@ describe("the room's media connection recovers (#6557)", () => {
     });
     await wait(0);
     expect(r.onError).toHaveBeenCalled();
+    r.host.refuse = null;
     r.pc(0).become("failed");
-    await wait(120_000);
+    await wait(8_000);
     expect(r.peers).toHaveLength(2);
-    expect(r.onRecovered).not.toHaveBeenCalled();
+    r.transport.dispose();
+  });
+
+  it("rebuilds a first connection that never connects", async () => {
+    const r = room();
+    await wait(8_000);
+    expect(r.peers).toHaveLength(2);
+    r.transport.dispose();
+  });
+
+  it("rebuilds a first connection whose own requests failed", async () => {
+    const r = room();
+    r.host.refuse = "live_media_unavailable";
+    await wait(8_000);
+    expect(r.peers).toHaveLength(2);
     r.transport.dispose();
   });
 
@@ -1283,6 +1369,8 @@ describe("the room's media connection recovers (#6557)", () => {
     const r = await connected();
     r.pc(0).become("disconnected");
     r.transport.relink();
+    await wait(0);
+    r.pc(1).become("connected");
     await wait(60_000);
     expect(r.peers).toHaveLength(2);
     r.transport.dispose();
