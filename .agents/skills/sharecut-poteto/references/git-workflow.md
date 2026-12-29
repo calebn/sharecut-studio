@@ -12,8 +12,14 @@ Do not commit or push directly to `main` unless the user explicitly overrides.
 2. Run `make worktree-setup` there. It provisions hooks, the Python environment
    with CI extras, and `gui/web` dependencies. `make hooks` installs `.githooks`.
    Format staged files through lint-staged. Keep pre-commit hooks check-only.
-3. Implement code, relevant tests, and docs together. Run focused local checks.
-   GitHub Actions owns the required full-CI gate. Local `make ci` is optional.
+3. Implement code, relevant tests, and docs together. CI on a PR runs only related
+   tests and a smoke set, and the nightly promotion runs the rest, so test locally
+   before opening it:
+   - Always: `make test-related` after committing, plus focused checks for web changes.
+   - Risky changes (shared UI, phone layout, recording, project files): `make ci-full`,
+     the whole suite on your own machine. It does not cover Windows, the desktop app
+     or the secret scan.
+   - Do not start GitHub Actions test runs for extra coverage. The runners are shared.
 4. When the user authorizes commits or PR delivery, make focused Conventional
    Commits. Run `make docs-sync`. Read each changed doc beside the code it describes.
    Post issue-specific screenshots and receipts on the PR, never in `docs/issue-<n>/`.
