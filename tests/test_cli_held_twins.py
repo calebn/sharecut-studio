@@ -163,35 +163,11 @@ def test_a_cli_command_waits_as_its_mcp_twin_does(
 
 
 @pytest.mark.unscoped_ok
-@pytest.mark.parametrize("op", sorted(CASES.keys() - NO_STEP_SUBMITS))
+@pytest.mark.parametrize("op", sorted(CASES.keys() - NO_STEP_SUBMITS - {"gui"}))
 def test_off_applies_at_once(
     op: str, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (_split_seams if op == "speaker.split" else _speaker_seams)(monkeypatch)
-    if op == "gui":
-        from podcast_mcp.services import app as app_services
-        from podcast_mcp.services.collaboration import delegated_sharing as ds_module
-
-        def _fake_viewer(
-            path: str | Path,
-            *,
-            host: str = "127.0.0.1",
-            port: int = 8765,
-            open_browser: bool = True,
-            **_kw: Any,
-        ) -> app_services.GuiLaunchResult:
-            return app_services.GuiLaunchResult(
-                ok=True,
-                url=f"http://{host}:{port}/",
-                host=host,
-                port=port,
-                project_path=str(path),
-                already_running=False,
-                opened_browser=open_browser,
-            )
-
-        monkeypatch.setattr(app_services, "ensure_viewer", _fake_viewer)
-        monkeypatch.setattr(ds_module, "ensure_viewer", _fake_viewer)
     ws = open_workspace(
         tmp_path / "ep", ten_second_silence_wav, State.FRESH, arrange=_host_friend_is_bleed
     )
@@ -213,7 +189,7 @@ def test_off_applies_at_once(
 
 
 @pytest.mark.unscoped_ok
-@pytest.mark.parametrize("op", sorted(NO_STEP_SUBMITS))
+@pytest.mark.parametrize("op", sorted(NO_STEP_SUBMITS | {"gui"}))
 def test_off_still_holds_what_history_cannot_undo(
     op: str, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

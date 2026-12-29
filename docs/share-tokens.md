@@ -1349,13 +1349,13 @@ At either setting an agent asks before anything Undo cannot bring back
 (`models/irreversible.py`; a command names it in `CommandSpec.loses`). Held at both settings:
 an export that would replace a file, `feed_write` (the first feed file too: it takes the
 episode's permanent ID and number), `set_active_review_version_tool`,
-`clear_review_approval_tool`, and the review gate stamps, transcript vocabulary, glossary and
+`clear_review_approval_tool`, opening Studio on a network interface without an active scoped
+host approval (below), and the review gate stamps, transcript vocabulary, glossary and
 speaker count, which write no History step.
 
 When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
 set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands that
-Undo reverses, or that lose nothing, apply as the agent's own credited history step (`OpenNetworkViewer`
-writes none), apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
+Undo reverses, or that lose nothing, apply as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
 own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
 `override_audio_checks` flag from an agent is refused, and the setting is judged under the project
@@ -1417,8 +1417,8 @@ host-authorized non-loopback Studio launch) share one service-layer authorizatio
 `open_gui_tool` / `podcast gui` launches run immediately for host and assistant. A non-loopback
 bind from a host assistant (`open_gui_tool(host=...)`, `podcast gui --project ... --host ...`,
 `POST /api/shares/network-viewer`, or `OpenNetworkViewer`) runs immediately when an active,
-non-expired, non-revoked scoped host approval matches or when `agent_review` is `off`; at
-`agent_review` `required` without an active approval, all three surfaces hold the same
+non-expired, non-revoked scoped host approval matches; without one, at either `agent_review`
+setting (a launch writes no History step, so Undo does not close it), all three surfaces hold the same
 `OpenNetworkViewer` item (`pending_host_approval`, `Held for host review:`) in Studio's Review
 Queue. Approving that item in Studio launches the viewer immediately without rerunning commands,
 records a revocable expiring scoped approval in `artifacts/session/sync.db`, takes no History step,
@@ -1639,7 +1639,7 @@ own callers.
 
 `off` frees what the second column of the policy table says (see
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
-held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step (`OpenNetworkViewer` writes none), and an
+held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step, and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host

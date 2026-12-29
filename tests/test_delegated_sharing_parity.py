@@ -217,23 +217,72 @@ async def test_gui_cli_mcp_network_launch_parity_at_required_and_off(
     assert held_item.command_proposal is not None
     assert held_item.command_proposal.command_type == "OpenNetworkViewer"
 
-    # 4) Switching agent_review to "off" allows GUI, CLI, and MCP equally.
+    # 4) Switching agent_review to "off" changes nothing: all three still wait.
     _set_review(project, "off")
     gui_off = client.post(
         "/api/shares/network-viewer",
         headers={"X-Sharecut-Agent": "claude-code"},
         json={"path": str(project), "host": LAN_HOST, "port": LAN_PORT, "open_browser": False},
     )
-    assert gui_off.status_code == 200, gui_off.text
-    assert gui_off.json()["ok"] is True
+    assert gui_off.status_code == 202, gui_off.text
+    assert gui_off.json()["duplicate_of"] == proposal_id
 
     mcp_off = await _mcp_call(
         project, "open_gui_tool", host=LAN_HOST, port=LAN_PORT, open_browser=False
     )
     assert not mcp_off.is_error, mcp_off.content[0].text
-    assert json.loads(mcp_off.content[0].text)["ok"] is True
+    assert json.loads(mcp_off.content[0].text)["duplicate_of"] == proposal_id
 
-    cli_off = CLI_RUNNER.invoke(
+    for extra in ([], ["--background"]):
+        cli_off = CLI_RUNNER.invoke(
+            cli_app,
+            [
+                "gui",
+                "--project",
+                str(project),
+                "--host",
+                LAN_HOST,
+                "--port",
+                str(LAN_PORT),
+                "--no-open",
+                *extra,
+            ],
+        )
+        assert cli_off.exit_code == 0, cli_off.output
+        assert cli_off.stdout.startswith("Held for host review: ")
+        assert proposal_id in cli_off.stdout
+    assert launched == []
+
+    # Loopback still runs at once for the assistant.
+    loopback = await _mcp_call(project, "open_gui_tool", port=LAN_PORT, open_browser=False)
+    assert not loopback.is_error, loopback.content[0].text
+    assert launched == [("127.0.0.1", LAN_PORT, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_scoped_approval_lets_every_surface_launch_at_off(
+    project: Path,
+    launched: list[tuple[str, int, bool]],
+) -> None:
+    _set_review(project, "off")
+    grant_delegated_sharing_approval(
+        project,
+        action="launch_network_viewer",
+        scope_key=launch_scope_key(LAN_HOST, LAN_PORT),
+        actor_slug="claude-code",
+    )
+    gui_res = TestClient(create_app()).post(
+        "/api/shares/network-viewer",
+        headers={"X-Sharecut-Agent": "claude-code"},
+        json={"path": str(project), "host": LAN_HOST, "port": LAN_PORT, "open_browser": False},
+    )
+    assert gui_res.status_code == 200, gui_res.text
+    mcp_res = await _mcp_call(
+        project, "open_gui_tool", host=LAN_HOST, port=LAN_PORT, open_browser=False
+    )
+    assert not mcp_res.is_error, mcp_res.content[0].text
+    assert json.loads(mcp_res.content[0].text)["ok"] is True
+    cli_res = CLI_RUNNER.invoke(
         cli_app,
         [
             "gui",
@@ -246,17 +295,18 @@ async def test_gui_cli_mcp_network_launch_parity_at_required_and_off(
             "--no-open",
             "--background",
         ],
+        env={"CLAUDECODE": "1"},
     )
-    assert cli_off.exit_code == 0, cli_off.output
-    assert json.loads(cli_off.stdout)["ok"] is True
-    assert len(launched) == 3
+    assert cli_res.exit_code == 0, cli_res.output
+    assert json.loads(cli_res.stdout)["ok"] is True
+    assert launched == [(LAN_HOST, LAN_PORT, False)] * 3
 
-    # Command journal and Activity both preserve the actual agent actor.
+    # Command journal preserves the actual agent actor.
     rows = DocumentSyncService.open(project).store.commands_after(0)
-    applied_launches = [r for r in rows if r["type"] == "OpenNetworkViewer"]
-    assert len(applied_launches) == 3
-    assert all(r["audit"]["actor_kind"] == "host_agent" for r in applied_launches)
-    assert all(r["audit"]["actor_author"] == "agent:claude-code" for r in applied_launches)
+    applied = [r for r in rows if r["type"] == "OpenNetworkViewer"]
+    assert len(applied) == 3
+    assert all(r["audit"]["actor_kind"] == "host_agent" for r in applied)
+    assert all(r["audit"]["actor_author"] == "agent:claude-code" for r in applied)
 
 
 @pytest.mark.asyncio

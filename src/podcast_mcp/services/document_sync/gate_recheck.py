@@ -28,7 +28,6 @@ def recheck_agent_review(gate: Gate, project: EpisodeProject) -> None:
     if (
         gate.command_type == "OpenNetworkViewer"
         and gate.initial_verdict is Verdict.ALLOW
-        and gate.agent_review == "required"
         and gate.scoped_approval_host is not None
     ):
         from podcast_mcp.config.runtime import is_loopback_host

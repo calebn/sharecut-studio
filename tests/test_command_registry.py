@@ -531,7 +531,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "OpenNetworkViewerPayload",
         "review_and_tracks.open_network_viewer",
         "host",
-        "hold/allow",
+        "hold",
     ),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",

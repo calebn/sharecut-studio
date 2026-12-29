@@ -1128,10 +1128,7 @@
       "agent": {
         "rule": "hold"
       },
-      "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
-        "rule": "allow"
-      },
+      "loses": "no_step",
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -1143,7 +1140,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "hold",
         "host_person": "allow"
       }
     },

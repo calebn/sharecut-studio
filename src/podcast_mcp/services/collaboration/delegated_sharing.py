@@ -271,17 +271,6 @@ def _authorize_network_viewer_agent(
             grant_id=lookup.grant.grant_id,
         )
     prior_state = None if lookup is None else lookup.prior_state
-    if ws.project.meta.agent_review == "off":
-        return DelegatedSharingDecision(
-            action="launch_network_viewer",
-            verdict="allow",
-            code="allowed_agent_review_off",
-            reason="Project agent_review is off.",
-            actor_kind=actor_kind,
-            actor_author=actor_author,
-            scope_key=scope_key,
-            prior_grant_state=prior_state,
-        )
     if prior_state == "expired":
         hold_reason = (
             "The prior scoped host approval for this network listener expired; "
