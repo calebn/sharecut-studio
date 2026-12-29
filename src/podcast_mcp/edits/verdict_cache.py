@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from podcast_mcp import settings
@@ -51,6 +51,14 @@ from podcast_mcp.edits.cut_placement import (
 from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.cut_speech import SourceExtent, _chosen_on_timeline
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
+from podcast_mcp.edits.verdict_cache_inputs import (
+    _disk_stamps,
+    _outside_ramp_edges,
+    _outside_ramps,
+    _ramp_word_range,
+    _WordIndex,
+    _words_near,
+)
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
     MuteIndex,
@@ -401,36 +409,26 @@ def key_parts(
     return {name: _digest(value) for name, value in payload.items()}
 
 
-def _payload(
+class _WindowScan(NamedTuple):
+    heard: list[Any]
+    elsewhere: list[Any]
+    downstream: list[Any]
+    heard_ids_by_track: dict[str, set[str]]
+    earlier_crossfade_tracks: set[str]
+
+
+def _scan_window_clips(
     project: EpisodeProject,
     edit: EditDecision,
-    defaults: dict[str, Any],
-    manual: bool,
-    batch: Sequence[SourceExtent],
-    span: tuple[float, float],
-    base_profile: str,
-) -> dict[str, Any] | None:
-    """What the key hashes; ``None`` for unreadable inputs, a long fade entering the window,
-    a timing hole without a source span, or an earlier crossfade that can reach the window.
-
-    A ramp outside the window is not refused. The render shortens a fade that
-    its clip has no room for (``engines.audio.edge_fades``), so a ramp in the window can depend on a clip end
-    outside it; ``_heard`` hashes the clip's length when that can happen.
-    """
-    from podcast_mcp.util.tracks import recording_audio_path
-
-    seen = _held_pause_span(project, edit, span, defaults)
-    reach = _reach_sec(project, edit, span, defaults, seen)
-    lo = float(span[0]) - reach
-    hi = float(span[1]) + reach
-    s_lo, s_hi = edit.start - reach, edit.end + reach
-    heard = []
-    elsewhere = []
-    downstream = []
+    bounds: tuple[float, float, float, float],
+    near: Callable[..., Any],
+) -> _WindowScan | None:
+    lo, hi, s_lo, s_hi = bounds
+    heard: list[Any] = []
+    elsewhere: list[Any] = []
+    downstream: list[Any] = []
     heard_ids_by_track: dict[str, set[str]] = {}
     earlier_crossfade_tracks: set[str] = set()
-    mutes = cache(lambda: MuteIndex(project))
-    near = _words_near(project)
     for c in project.clips:
         if any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(c, lo, hi)):
             return None
@@ -454,10 +452,9 @@ def _payload(
             )
             if ramps:
                 downstream.append(ramps)
-        if in_window:
-            continue
         if (
-            c.source_end > s_lo
+            not in_window
+            and c.source_end > s_lo
             and c.source_start < s_hi
             and (c.track_id == edit.track_id or (edit.source_id and c.source_id == edit.source_id))
         ):
@@ -467,18 +464,61 @@ def _payload(
     heard.sort(key=repr)
     elsewhere.sort(key=repr)
     downstream.sort(key=repr)
+    return _WindowScan(heard, elsewhere, downstream, heard_ids_by_track, earlier_crossfade_tracks)
+
+
+def _collect_join_folds(
+    project: EpisodeProject,
+    scan: _WindowScan,
+    mutes: Callable[[], MuteIndex],
+    defaults: dict[str, Any],
+    lo: float,
+) -> list[_JoinFold] | None:
     folds: list[_JoinFold] = []
-    for track_id in heard_ids_by_track.keys() | earlier_crossfade_tracks:
+    for track_id in scan.heard_ids_by_track.keys() | scan.earlier_crossfade_tracks:
         track_folds = _join_folds(
-            project, track_id, heard_ids_by_track.get(track_id, set()), mutes, defaults, lo
+            project, track_id, scan.heard_ids_by_track.get(track_id, set()), mutes, defaults, lo
         )
         if track_folds is None:
             return None
         folds.extend(track_folds)
     folds.sort(key=repr)
+    return folds
+
+
+def _payload(
+    project: EpisodeProject,
+    edit: EditDecision,
+    defaults: dict[str, Any],
+    manual: bool,
+    batch: Sequence[SourceExtent],
+    span: tuple[float, float],
+    base_profile: str,
+) -> dict[str, Any] | None:
+    """What the key hashes; ``None`` for unreadable inputs, a long fade entering the window,
+    a timing hole without a source span, or an earlier crossfade that can reach the window.
+
+    A ramp outside the window is not refused. The render shortens a fade that
+    its clip has no room for (``engines.audio.edge_fades``), so a ramp in the window can depend on a clip end
+    outside it; ``_heard`` hashes the clip's length when that can happen.
+    """
+    from podcast_mcp.util.tracks import recording_audio_path
+
+    seen = _held_pause_span(project, edit, span, defaults)
+    reach = _reach_sec(project, edit, span, defaults, seen)
+    lo, hi = float(span[0]) - reach, float(span[1]) + reach
+    s_lo, s_hi = edit.start - reach, edit.end + reach
+    mutes = cache(lambda: MuteIndex(project))
+    near = _words_near(project)
+    scan = _scan_window_clips(project, edit, (lo, hi, s_lo, s_hi), near)
+    if scan is None:
+        return None
+    folds = _collect_join_folds(project, scan, mutes, defaults, lo)
+    if folds is None:
+        return None
     track_ids = [t.id for t in project.tracks]
-    pairs: set[tuple[str, str | None]] = {(str(h[0]), h[1]) for h in heard}
-    pairs |= {(str(e[0]), cast("str | None", e[1])) for e in elsewhere}
+    pairs: set[tuple[str, str | None]] = {(str(h[0]), h[1]) for h in scan.heard}
+    pairs |= {(str(e[0]), cast("str | None", e[1])) for e in scan.elsewhere}
     media = {
         f"{t}|{sid}": [
             str(path := recording_audio_path(project, t, sid)),
@@ -487,7 +527,7 @@ def _payload(
         for t, sid in sorted(pairs, key=repr)
     }
     words = []
-    for h in heard:
+    for h in scan.heard:
         first, last = h[3] - 1.0, h[4] + 1.0
         if (found := near(h[0], h[1], first, last)) is not None:
             words.append([h[0], h[1], first, last, found])
@@ -496,14 +536,14 @@ def _payload(
         for tid in track_ids
         if any(e.track_id == tid for e in batch)
     }
-    payload = {
+    return {
         "edit": edit.model_dump(mode="json"),
         "manual": manual,
         "defaults": defaults,
         "span": [float(span[0]), float(span[1])],
-        "heard": heard,
-        "elsewhere": elsewhere,
-        "downstream": downstream,
+        "heard": scan.heard,
+        "elsewhere": scan.elsewhere,
+        "downstream": scan.downstream,
         "joins": folds,
         "tracks": [t.model_dump(mode="json") for t in project.tracks],
         "sources": [s.model_dump(mode="json") for s in project.sources],
@@ -534,7 +574,6 @@ def _payload(
             repr(cut_policy.CUT_EDGE_CHECKS),
         ],
     }
-    return payload
 
 
 def _pause_words_seen(
@@ -700,83 +739,3 @@ def _join_folds(
         if right_heard:
             folds.append(_JoinFold("in", ms, borrow))
     return folds
-
-
-class _WordIndex(NamedTuple):
-    words: list[TranscriptWord]
-    starts: list[float]
-    end_reach: list[float]
-
-    @classmethod
-    def build(cls, words: Sequence[TranscriptWord]) -> _WordIndex:
-        ordered = sorted(words, key=lambda word: word.start)
-        return cls(
-            ordered,
-            [word.start for word in ordered],
-            list(accumulate((word.end for word in ordered), max)),
-        )
-
-    def overlapping(self, first: float, last: float) -> Iterator[TranscriptWord]:
-        start = bisect_left(self.end_reach, first)
-        stop = bisect_right(self.starts, last)
-        return (word for word in self.words[start:stop] if word.end >= first)
-
-
-def _words_near(project: EpisodeProject) -> Callable[[str, str | None, float, float], Any]:
-    """A lookup of a source's words overlapping [first, last], bisected on the sorted words."""
-    index: dict[tuple[str, str | None], _WordIndex | None] = {}
-
-    def near(track_id: str, source_id: str | None, first: float, last: float) -> list[Any] | None:
-        if (track_id, source_id) not in index:
-            transcript = project.transcript_for_source(track_id, source_id)
-            index[track_id, source_id] = _WordIndex.build(transcript.words) if transcript else None
-        found = index[track_id, source_id]
-        if found is None:
-            return None
-        return [word.model_dump(mode="json") for word in found.overlapping(first, last)]
-
-    return near
-
-
-def _outside_ramps(
-    clip: Any, near: Callable[..., Any], opens: bool, closes: bool
-) -> list[Any] | None:
-    """The fade ends of a clip lying outside the window, on the source clock, with their words."""
-
-    def edge(at: float, fade_ms: int) -> list[Any]:
-        return [at, fade_ms, near(clip.track_id, clip.source_id, *_ramp_word_range(at, fade_ms))]
-
-    ramp_in, ramp_out = _outside_ramp_edges(clip, opens, closes)
-    if not (ramp_in or ramp_out):
-        return None
-    in_curve = [] if clip.fade_in_curve is FadeCurve.LINEAR else [clip.fade_in_curve.value]
-    out_curve = [] if clip.fade_out_curve is FadeCurve.LINEAR else [clip.fade_out_curve.value]
-    return [
-        clip.track_id,
-        clip.source_id,
-        [*edge(clip.source_start, clip.fade_in_ms), clip.join_in_mode.value, *in_curve]
-        if ramp_in
-        else None,
-        [*edge(clip.source_end, clip.fade_out_ms), *out_curve] if ramp_out else None,
-        *([clip.gain_db] if clip.gain_db else []),
-    ]
-
-
-def _outside_ramp_edges(clip: Clip, opens: bool, closes: bool) -> tuple[bool, bool]:
-    # A non-fade join is hashed with the in-edge: it is a ramp the check assesses too.
-    return (
-        opens and (bool(clip.fade_in_ms) or clip.join_in_mode != ClipJoinMode.FADE),
-        closes and bool(clip.fade_out_ms),
-    )
-
-
-def _ramp_word_range(at: float, fade_ms: int) -> tuple[float, float]:
-    return at - fade_ms / 1000 - 1, at + fade_ms / 1000 + 1
-
-
-def _disk_stamps(project: EpisodeProject) -> list[list[str]]:
-    """Files the speaker-bleed check reads besides the audio: profiles and transcript context."""
-    workspace = project.workspace_path()
-    files = sorted((project.artifacts_dir() / "speaker_profiles").glob("*.json"))
-    files += [workspace / "show_glossary.yaml", workspace / "transcript_context.yaml"]
-    return [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]
