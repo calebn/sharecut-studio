@@ -36,7 +36,9 @@ def hidden_ids(minimal_project: Path) -> set[str]:
             "SuggestPendingEdit",
             {"track_id": "host", "start": 1.0, "end": 2.0},
         )
-    held_id = hold(DocumentSyncService.open(minimal_project), "SetEnvelope", "held-choke")
+    held_id = hold(
+        DocumentSyncService.open(minimal_project), "SetEnvelope", "held-choke", track_id="host"
+    )
     ids = {e.id for e in load_project(minimal_project).edit_decisions}
     assert held_id in ids and len(ids) == 2
     for edit_id in ids:

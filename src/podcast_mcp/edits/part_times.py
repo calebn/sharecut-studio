@@ -59,6 +59,17 @@ def part_of_the_show(
     return start, min(end, show_end), min(insert_at, show_end)
 
 
+def check_gap_time(project: EpisodeProject, at: float) -> None:
+    """Refuse a gap after the end, which would move nothing."""
+    show_end = _show_end(project)
+    if not 0 <= at <= show_end + _ROUNDING_SEC:
+        raise CodedValueError(
+            f"at_time is {_sec(at)} s, and the show runs from 0 to {_sec(show_end)} s. "
+            "Pick a time in it.",
+            code="out_of_range",
+        )
+
+
 def check_insert_time(at: float) -> None:
     if not math.isfinite(at) or at < 0:
         raise CodedValueError(

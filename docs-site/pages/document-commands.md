@@ -82,7 +82,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `KeepRoomToneBed` | `participant_id` (string), `session_id` (string) | — |
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MarkShotsReviewed` | — | `shot_ids` (array \| null) |
-| `MoveByText` | `destination_query` (string), `source_query` (string) | `destination_at` (number \| null), `position` (string), `source_at` (number \| null) |
+| `MoveByText` | `destination_query` (string), `source_query` (string) | `destination_at` (number \| null), `position` (before \| after), `source_at` (number \| null) |
 | `MoveClips` | `clips` (array[object]) | `times_head_id` (string \| null) |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |

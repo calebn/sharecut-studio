@@ -193,7 +193,7 @@ def move_by_text_tool(
     project_path: str,
     source_query: str,
     destination_query: str,
-    position: str = "after",
+    position: Literal["before", "after"] = "after",
 ) -> str:
     """Move a transcript-matched segment before or after another transcript match."""
     result = submit_host_command_result(

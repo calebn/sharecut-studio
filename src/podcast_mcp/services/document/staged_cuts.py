@@ -14,7 +14,7 @@ from podcast_mcp.edits import (
 )
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.staged_approval import approve_staged
-from podcast_mcp.edits.transcript_search import TranscriptMatch
+from podcast_mcp.edits.transcript_search import phrase_matches
 from podcast_mcp.models import EditDecision, EpisodeProject
 
 if TYPE_CHECKING:
@@ -42,10 +42,6 @@ class StagedCutsServiceMixin:
         def _binding(
             self, fn: Callable[[EpisodeProject], Any]
         ) -> Callable[[EpisodeProject], Any]: ...
-
-        def search(
-            self, query: str, *, track_id: str | None = ..., speaker: str | None = ...
-        ) -> list[TranscriptMatch]: ...
 
     def _staged(
         self, make: Callable[[EpisodeProject], EditDecision | list[EditDecision]], apply_now: bool
@@ -103,7 +99,7 @@ class StagedCutsServiceMixin:
     ) -> list[EditDecision]:
         self._require_refine_clear()
         with self.ws.transaction():
-            if not self.search(query, track_id=track_id, speaker=speaker):
+            if not phrase_matches(self.ws.project, query, track_id=track_id, speaker=speaker):
                 return []
             stage = self._staged(
                 lambda p: cut_text_match(

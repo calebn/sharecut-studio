@@ -90,7 +90,7 @@ def test_a_guest_edit_impact_view_omits_agent_items(minimal_project: Path, token
 
 def _hold_one(minimal_project: Path) -> str:
     svc = DocumentSyncService.open(minimal_project)
-    held_id = hold(svc, "SetEnvelope", "held-ctx")
+    held_id = hold(svc, "SetEnvelope", "held-ctx", track_id="host")
     return str(held_id)
 
 

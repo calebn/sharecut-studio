@@ -56,9 +56,13 @@ def time_range_from_words(
         raise CodedValueError(
             "Transcript has no words. Transcribe that track first.", code="no_transcript_words"
         )
-    start = max(0, min(start_word_index, len(words) - 1))
-    end = max(start, min(end_word_index, len(words) - 1))
-    return words[start].start, words[end].end
+    if not 0 <= start_word_index <= end_word_index < len(words):
+        raise CodedValueError(
+            f"Words {start_word_index} to {end_word_index} are not in this transcript. "
+            f"It has words 0 to {len(words) - 1}. Search it again for the words you mean.",
+            code="word_index_out_of_range",
+        )
+    return words[start_word_index].start, words[end_word_index].end
 
 
 def time_range_from_utterance(

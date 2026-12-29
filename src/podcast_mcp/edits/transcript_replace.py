@@ -17,8 +17,7 @@ from podcast_mcp.engines.off_record import heard_transcripts, is_off_record
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
-
-_APOSTROPHES = str.maketrans("\u2018\u2019\u02bc", "'''")
+from podcast_mcp.util.text import straight_apostrophes
 
 
 def _token_parts(text: str) -> tuple[str, str, str]:
@@ -32,7 +31,7 @@ def _token_parts(text: str) -> tuple[str, str, str]:
 
 def _match_key(core: str, match_case: bool) -> str:
     """What two words must share to match: a typed ``'`` finds a curly one too."""
-    straight = core.translate(_APOSTROPHES)
+    straight = straight_apostrophes(core)
     return straight if match_case else straight.casefold()
 
 

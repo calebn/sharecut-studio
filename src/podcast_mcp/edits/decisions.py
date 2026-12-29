@@ -238,7 +238,7 @@ def edit_impact_report(project: EpisodeProject) -> dict[str, Any]:
         gap_count += sum(not clips_abut(left, right) for left, right in pairwise(track_clips))
     total_removed = 0.0
     for e in project.edit_decisions:
-        if is_pending_op(e):
+        if is_pending_op(e) or e.type == EditDecisionType.COMMAND:
             if not e.applied and e.review_required:
                 pending += 1
             continue

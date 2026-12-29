@@ -8455,6 +8455,10 @@
         },
         "position": {
           "default": "after",
+          "enum": [
+            "before",
+            "after"
+          ],
           "title": "Position",
           "type": "string"
         },
