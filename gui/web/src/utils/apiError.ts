@@ -166,6 +166,7 @@ export function writeFailureReason(failure: ApiError): string | null {
 export const PROJECT_NOT_FOUND_CODE = "project_not_found";
 export const PROJECT_FOLDER_MISSING_CODE = "project_folder_missing";
 export const PROJECT_NOT_A_FOLDER_CODE = "project_not_a_folder";
+export const PROJECT_OTHER_VERSION_CODE = "project_other_version";
 export const PROJECT_UNREADABLE_CODE = "project_unreadable";
 export const PROJECT_VERSION_NEWER_CODE = "project_version_newer";
 export const PROJECT_VERSION_UNSUPPORTED_CODE = "project_version_unsupported";
@@ -197,12 +198,16 @@ export const FOLDER_NOT_FOUND =
 /** The open error for a path that is a file, not a folder. */
 export const PATH_IS_FILE = `That path is a file, not a folder. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
 
+/** The open error for a second project file in a folder, such as a synced folder's conflicted copy. */
+export const PATH_IS_OTHER_VERSION = `That file is another saved version of the episode. To open it, copy the whole folder in Finder or File Explorer, delete ${EPISODE_PROJECT_FILENAME} in the copy and give this file that name.`;
+
 export const NOT_AN_EPISODE = `That folder has no ShareCut episode. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
 
 export function openPathFailure(error: unknown): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
   if (error.code === PROJECT_FOLDER_MISSING_CODE) return FOLDER_NOT_FOUND;
   if (error.code === PROJECT_NOT_A_FOLDER_CODE) return PATH_IS_FILE;
+  if (error.code === PROJECT_OTHER_VERSION_CODE) return PATH_IS_OTHER_VERSION;
   if (error.code === PROJECT_NOT_FOUND_CODE) return NOT_AN_EPISODE;
   return undefined;
 }

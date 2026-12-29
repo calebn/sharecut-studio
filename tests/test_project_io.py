@@ -360,6 +360,23 @@ def test_require_episode_project_file_codes_a_path_that_is_a_file(tmp_path):
     assert raised.value.code == "project_not_a_folder"
 
 
+def test_require_episode_project_file_codes_another_version_of_the_episode(tmp_path):
+    other = tmp_path / "episode (Ana's conflicted copy).sharecut"
+    other.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="expected episode") as alone:
+        require_episode_project_file(other)
+    assert alone.value.code == "project_not_a_folder"
+    (tmp_path / "episode.sharecut").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="expected episode") as raised:
+        require_episode_project_file(other)
+    assert raised.value.code == "project_other_version"
+    same = tmp_path / "Episode.sharecut"  # as a disk that ignores letter case can name it
+    same.hardlink_to(tmp_path / "episode.sharecut")
+    with pytest.raises(ValueError, match="expected episode") as itself:
+        require_episode_project_file(same)
+    assert itself.value.code == "project_not_a_folder"
+
+
 def test_require_episode_project_file_renames_the_retired_name(tmp_path):
     retired = tmp_path / RETIRED_PROJECT_FILENAME
     retired.write_text("{}", encoding="utf-8")
@@ -407,9 +424,14 @@ def test_copy_relocated_workspace_rewrites_dir_and_rejects_source(tmp_path):
         encoding="utf-8",
     )
     (src / "keep.txt").write_text("ok", encoding="utf-8")
+    (src / "episode [conflict].sharecut").write_text("{}", encoding="utf-8")
+    (src / "old").mkdir()
+    (src / "old" / "episode [conflict].sharecut").write_text("{}", encoding="utf-8")
     dest = tmp_path / "dest"
     copied = copy_relocated_workspace(src, dest)
     assert copied == dest / "episode.sharecut"
+    assert [path.name for path in dest.glob("*.sharecut")] == ["episode.sharecut"]
+    assert (dest / "old" / "episode [conflict].sharecut").is_file()
     data = json.loads(copied.read_text(encoding="utf-8"))
     assert data["meta"]["workspace_dir"] == str(dest.resolve())
     assert (dest / "keep.txt").read_text(encoding="utf-8") == "ok"

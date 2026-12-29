@@ -33,6 +33,7 @@ from podcast_mcp.engines.video_encoder_tier import (
 )
 from podcast_mcp.engines.whisper_device import describe_placement
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.support.results import (
     DoctorCheckJson,
     DoctorReportJson,
@@ -231,6 +232,7 @@ def run_doctor_checks(
     ep = _load_project(project)
     if ep is not None:
         report.checks.extend(_recording_checks(ep))
+        report.checks.extend(_other_version_checks(ep))
     report.checks.extend(_timebase_checks(ep))
     return report
 
@@ -251,6 +253,31 @@ def _recording_checks(project: EpisodeProject) -> list[DoctorCheck]:
             )
         ]
     return [DoctorCheck("ok", f"recordings: {used} in place")] if used else []
+
+
+def _other_version_checks(project: EpisodeProject) -> list[DoctorCheck]:
+    """Whether another project file is in the episode's folder, with edits that Studio never opens."""
+    from podcast_mcp.project.object_sweep import other_project_files
+
+    main = project.workspace_path() / EPISODE_PROJECT_FILENAME
+    try:
+        others = tuple(path.name for path in other_project_files(main))
+    except OSError:
+        return []  # the recordings check reports a folder that can't be read
+    if not others:
+        return []
+    found = "another saved version" if len(others) == 1 else f"{len(others)} other saved versions"
+    return [
+        DoctorCheck(
+            "warn",
+            f"project file: {found} in the episode's folder. A synced folder keeps one when two "
+            f"computers saved at once, and it may have edits that are not in this episode. To open "
+            f"it, copy the whole folder in Finder or File Explorer, delete {EPISODE_PROJECT_FILENAME} in the copy and give the other file that "
+            "name.",
+            err=True,
+            names=others,
+        )
+    ]
 
 
 def _debleed_kernel_check() -> DoctorCheck:

@@ -588,6 +588,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.project:list_other_versions",
+      "method": "GET",
+      "path": "/api/project/other-versions"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.project:pick_project_path",
       "method": "POST",
       "path": "/api/project/pick"

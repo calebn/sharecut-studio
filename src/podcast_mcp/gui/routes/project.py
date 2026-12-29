@@ -13,6 +13,7 @@ from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manag
 from podcast_mcp.gui.poll_meta import project_meta
 from podcast_mcp.gui.response_schemas_host import (
     FolderPickResponse,
+    OtherVersionResponse,
     ProjectCloseResponse,
     ProjectMetaResponse,
     ProjectMoveResponse,
@@ -59,6 +60,7 @@ from podcast_mcp.services.app import (
     load_project_archive_bundle,
     move_served_project_folder,
     open_episode_project,
+    other_saved_versions,
     prepare_audio_transport_inputs,
     recent_project_cards,
     record_recent,
@@ -326,6 +328,16 @@ def reveal_project(
     if not reveal_in_file_manager(path):
         raise coded_http_error(409, REVEAL_UNAVAILABLE, code="reveal_unavailable")
     return {"revealed": True}
+
+
+@router.get(
+    "/api/project/other-versions",
+    dependencies=_HOST_GATE,
+    response_model=list[OtherVersionResponse],
+)
+def list_other_versions(path: str, request: Request) -> list[dict[str, Any]]:
+    """The other project files in the episode's folder, such as a synced folder's conflicted copy."""
+    return other_saved_versions(_require_episode_path(str(resolve_project(path, request))))
 
 
 @router.post("/api/project/move", dependencies=_HOST_GATE, response_model=ProjectMoveResponse)

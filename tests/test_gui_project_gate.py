@@ -19,6 +19,7 @@ ROUTES = [
     ("DELETE", "/api/projects/recent"),
     ("POST", "/api/projects/recent/reveal"),
     ("POST", "/api/project/reveal"),
+    ("GET", "/api/project/other-versions"),
     ("POST", "/api/project/move"),
     ("POST", "/api/projects/recent/duplicate"),
     ("GET", "/api/project"),

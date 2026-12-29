@@ -9,10 +9,12 @@ from typing import Any
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.project.object_sweep import is_same_file, other_project_files
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
 from podcast_mcp.util.atomic_file import read_text_shared, retry_windows_sharing
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
 from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operation
 
 log = logging.getLogger(__name__)
@@ -123,9 +125,17 @@ def require_episode_project_file(path: Path | str, *, require_utf8: bool = False
     original = Path(path).expanduser()
     resolved = resolve_project_path(path)
     if resolved.name != EPISODE_PROJECT_FILENAME:
+        code = "project_not_a_folder"
+        if not original.exists():
+            code = "project_folder_missing"
+        elif (
+            resolved.suffix.lower() == f".{PROJECT_FILE_EXTENSION}"
+            and (main := resolved.parent / EPISODE_PROJECT_FILENAME).is_file()
+            and not is_same_file(resolved, main)
+        ):
+            code = "project_other_version"  # such as a synced folder's conflicted copy
         raise CodedValueError(
-            f"expected {EPISODE_PROJECT_FILENAME}, got {resolved.name!r}",
-            code="project_folder_missing" if not original.exists() else "project_not_a_folder",
+            f"expected {EPISODE_PROJECT_FILENAME}, got {resolved.name!r}", code=code
         )
     adopt_retired_entry_file(resolved, require_utf8=require_utf8)
     if not resolved.is_file():
@@ -248,6 +258,7 @@ def copy_relocated_workspace(
 
     *dest_workspace* must not exist or must be an empty folder the caller reserved. Symlinks are
     copied as links, so a link out of the episode never pulls outside files into the copy.
+    Another project file beside the source, such as a conflicted copy, stays with the source.
 
     The source is only written to by adopting its retired entry name, which runs first.
     """
@@ -259,12 +270,19 @@ def copy_relocated_workspace(
         raise ValueError("output workspace must not be inside the source project")
     dest_file = dest_ws / EPISODE_PROJECT_FILENAME
     with copying(src_ws, dest_ws, reservation=reservation):
-        require_episode_project_file(src_project)
+        source_file = require_episode_project_file(src_project)
+        other_versions = {path.name for path in other_project_files(source_file)}
+        ignored = shutil.ignore_patterns(*ignore)
+
+        def left_out(folder: str, names: list[str]) -> set[str]:
+            beside_the_project = other_versions if Path(folder) == src_ws else set()
+            return ignored(folder, names) | beside_the_project
+
         dest_ws.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(
             src_ws,
             dest_ws,
-            ignore=shutil.ignore_patterns(*ignore),
+            ignore=left_out,
             symlinks=True,
             dirs_exist_ok=True,
         )

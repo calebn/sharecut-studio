@@ -12,8 +12,10 @@ import {
   ApiError,
   FOLDER_NOT_FOUND,
   PATH_IS_FILE,
+  PATH_IS_OTHER_VERSION,
   PROJECT_FOLDER_MISSING_CODE,
   PROJECT_NOT_A_FOLDER_CODE,
+  PROJECT_OTHER_VERSION_CODE,
 } from "../utils/apiError";
 import { sendProgramCommand } from "../video/programCommands";
 import { clearRegisteredCommands, execute } from "./execute";
@@ -410,6 +412,7 @@ describe("project.open", () => {
   it.each([
     [PROJECT_FOLDER_MISSING_CODE, FOLDER_NOT_FOUND],
     [PROJECT_NOT_A_FOLDER_CODE, PATH_IS_FILE],
+    [PROJECT_OTHER_VERSION_CODE, PATH_IS_OTHER_VERSION],
   ])("says what was wrong with a picked path (%s)", async (code, sentence) => {
     pickMock.mockResolvedValue({ project_path: "/tmp/ep/episode.sharecut" });
     openMock.mockRejectedValue(new ApiError("raw /secret/path", code, 400));
@@ -424,6 +427,7 @@ describe("project.open", () => {
   it.each([
     [PROJECT_FOLDER_MISSING_CODE, FOLDER_NOT_FOUND],
     [PROJECT_NOT_A_FOLDER_CODE, PATH_IS_FILE],
+    [PROJECT_OTHER_VERSION_CODE, PATH_IS_OTHER_VERSION],
   ])(
     "says what was wrong when the picker itself refuses (%s)",
     async (code, sentence) => {

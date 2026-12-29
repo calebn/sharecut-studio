@@ -2161,6 +2161,12 @@ export interface OpenH264ViewPayload {
   max_resolution: string;
 }
 
+/** One row of ``GET /api/project/other-versions``. */
+export interface OtherVersionResponse {
+  name: string;
+  saved_at: string;
+}
+
 /** The file a b-roll plays: its previews are under ``quick_fp``, as a camera's are. */
 export interface OverlayClipResponse {
   quick_fp: string;
@@ -4930,6 +4936,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/pipeline/steps": PipelineStepsResponse;
   readonly "GET /api/project": ProjectView | ProjectProjectionPatchResponse;
   readonly "GET /api/project/meta": ProjectMetaResponse;
+  readonly "GET /api/project/other-versions": Array<OtherVersionResponse>;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
   readonly "GET /api/project/storage": StoragePanelResponse;
   readonly "GET /api/project/topology": TrackTopologyReport;

@@ -125,7 +125,7 @@ def remove_orphan_snapshots(workspace: Path, history: ProjectHistory) -> int:
     return removed
 
 
-def _other_project_files(project_file: Path) -> list[Path]:
+def other_project_files(project_file: Path) -> list[Path]:
     """The project files beside *project_file*, also one whose content is not on this computer.
 
     A folder named like one is none, nor is macOS's ``._`` metadata file. iCloud leaves
@@ -135,12 +135,24 @@ def _other_project_files(project_file: Path) -> list[Path]:
     return sorted(
         path
         for path in project_file.parent.iterdir()
-        if path.name != project_file.name
+        if not is_same_file(path, project_file)
         and (
             _is_moved_off(path) or (path.suffix.lower() == suffix and not path.name.startswith("."))
         )
         and (path.is_file() or path.is_symlink())
     )
+
+
+def is_same_file(path: Path, project_file: Path) -> bool:
+    """Whether *path* is *project_file*, also on a disk that ignores the letter case of names."""
+    if path.name == project_file.name:
+        return True
+    if path.name.casefold() != project_file.name.casefold():
+        return False
+    try:
+        return path.samefile(project_file)
+    except OSError:
+        return False
 
 
 def _is_moved_off(path: Path) -> bool:
@@ -151,7 +163,7 @@ def _is_moved_off(path: Path) -> bool:
 
 def _root_files(project_file: Path, history_dir: Path) -> Iterable[tuple[Path, bool]]:
     yield project_file, False
-    for path in _other_project_files(project_file):
+    for path in other_project_files(project_file):
         if _is_moved_off(path):
             raise unavailable_error(f"a project file is not on this computer: {path.name}")
         yield path, False
@@ -211,7 +223,7 @@ def sweep_objects(
         log.warning("Skipped the object sweep: the history folder of %s is a link", workspace)
         return SweepResult(0, 0, 0, 0)
     history_dir = workspace / "history"
-    alone = not _other_project_files(project_file)
+    alone = not other_project_files(project_file)
     removed_snapshots = remove_orphan_snapshots(workspace, history) if alone else 0
     marked = mark(project_file, history_dir)
     cutoff = (time.time() if now is None else now) - grace_sec
