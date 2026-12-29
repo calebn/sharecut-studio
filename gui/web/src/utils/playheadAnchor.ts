@@ -406,6 +406,44 @@ function survivingTimelineEndForClip(
 }
 
 /**
+ * Where the music that plays at `playheadSec` went, when nobody speaks there, as in an intro. While
+ * talk follows, it counts only when that talk went along: a bed slid on its own takes no listener.
+ */
+function followedMusic(
+  prev: ProjectView,
+  prevTracks: Record<string, ClipRow[]>,
+  nextTracks: Record<string, ClipRow[]>,
+  playheadSec: number,
+): number | null {
+  const movedTo = (clip: ClipRow, sec: number) =>
+    directAnchorFromCoveringClip(
+      clip,
+      prevTracks[clip.track_id] ?? [],
+      nextTracks[clip.track_id] ?? [],
+      sec,
+    );
+  const talk = prev.tracks
+    .filter((track) => track.role === "dialogue")
+    .flatMap((track) => prevTracks[track.id] ?? [])
+    .filter((clip) => clip.timeline_start >= playheadSec)
+    .sort((a, b) => a.timeline_start - b.timeline_start)[0];
+  const talkAt = talk && movedTo(talk, talk.timeline_start);
+  if (talkAt === null) return null;
+  for (const lane of Object.values(prevTracks)) {
+    const music = coveringClipOnTrack(lane, playheadSec);
+    const at = music && movedTo(music, playheadSec);
+    if (at == null) continue;
+    const together =
+      !talk ||
+      talkAt === undefined ||
+      Math.abs(at - playheadSec - (talkAt - talk.timeline_start)) <=
+        ANCHOR_EPS_SEC;
+    if (together) return at;
+  }
+  return null;
+}
+
+/**
  * Compute the clip-anchored playhead position in `next` for a live listener
  * whose playhead was at `playheadSec` in `prev`, or `null` when no seek is needed.
  */
@@ -473,6 +511,13 @@ export function anchoredPlayheadAfterProject(
       return finalize(direct);
     }
     cutCoverings.push({ trackId, clip: covering });
+  }
+
+  if (cutCoverings.length === 0) {
+    const followed = finalize(
+      followedMusic(prev, prevTracks, nextTracks, playheadSec) ?? playheadSec,
+    );
+    if (followed !== null) return followed;
   }
 
   // Pass 1b: if a covering clip was moved to another track (e.g. MoveClips / "Move range to speaker"),

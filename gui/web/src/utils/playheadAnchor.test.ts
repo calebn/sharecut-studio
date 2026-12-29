@@ -248,6 +248,64 @@ describe("anchoredPlayheadAfterProject", () => {
     expect(anchoredPlayheadAfterProject(prev, next, 12)).toBe(9);
   });
 
+  describe("where only music plays", () => {
+    const show = (music: ClipRow[], hostAt: number, sec: number) =>
+      minimalProject({
+        tracks: [
+          sampleTrack({ id: "host", role: "dialogue" }),
+          sampleTrack({ id: "music", role: "music" }),
+        ],
+        timeline_duration_sec: sec,
+        clips: {
+          tracks: {
+            host: [
+              clip({
+                id: "h",
+                track_id: "host",
+                source_start: 0,
+                source_end: 60,
+                timeline_start: hostAt,
+                timeline_end: hostAt + 60,
+              }),
+            ],
+            music,
+          },
+          clip_count: 1 + music.length,
+        },
+      });
+    const intro = (sourceStart: number, sourceEnd = 20) =>
+      clip({
+        id: "m",
+        track_id: "music",
+        source_id: "src-music",
+        recording_key: "rk-music",
+        source_start: sourceStart,
+        source_end: sourceEnd,
+        timeline_start: 0,
+        timeline_end: sourceEnd - sourceStart,
+      });
+
+    it("stays at the same moment of an intro that lost its start", () => {
+      const prev = show([intro(0)], 20, 80);
+      const next = show([intro(8)], 12, 72);
+      expect(anchoredPlayheadAfterProject(prev, next, 15)).toBe(7);
+    });
+
+    it("stays with the talk when only the music under it is slid", () => {
+      const bed = { ...intro(0), timeline_start: 0, timeline_end: 20 };
+      const prev = show([bed], 20, 80);
+      const slid = { ...bed, timeline_start: 5, timeline_end: 25 };
+      const next = show([slid], 20, 80);
+      expect(anchoredPlayheadAfterProject(prev, next, 15)).toBeNull();
+    });
+
+    it("stays put when only what comes later changed", () => {
+      const prev = show([intro(0)], 20, 80);
+      const next = show([intro(0, 16)], 16, 76);
+      expect(anchoredPlayheadAfterProject(prev, next, 5)).toBeNull();
+    });
+  });
+
   it("prefers dialogue tracks over music beds", () => {
     const prev = minimalProject({
       tracks: [
