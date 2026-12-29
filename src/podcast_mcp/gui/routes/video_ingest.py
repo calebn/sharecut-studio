@@ -33,8 +33,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
     CameraFileState,
-    camera_file_name,
-    camera_file_state,
+    camera_file_row,
     camera_syncs,
     check_changed_file,
     check_find_missing,
@@ -143,6 +142,8 @@ class VideoCameraMediaResponse(BaseModel):
     file_state: CameraFileState = "present"
     outside_project: bool = False
     synced: bool
+    #: Where the file starts by its timecode, for a file that has only that and is not in sync.
+    start_to_check_sec: float | None = None
     sync: list[VideoCameraSyncSummaryResponse]
 
 
@@ -270,6 +271,7 @@ def _media_view(
         )
         for row in media.sync
     ]
+    row = camera_file_row(project, camera, media, workspace, in_sync)
     rotation = video.rotation if video is not None else None
     if video is not None:
         disp_w, disp_h = video.shown_size
@@ -279,8 +281,8 @@ def _media_view(
         media_id=media.id,
         source_id=media.source_id,
         kind=media.kind,
-        label=camera_file_name(camera, media),
-        display_path=shown_media_path(source.path, workspace) if source is not None else "",
+        label=row.name,
+        display_path=row.path,
         storage_mode=storage.mode if storage is not None else None,
         quick_fp=storage.quick_fp if storage is not None else None,
         size_bytes=storage.size_bytes if storage is not None else None,
@@ -295,9 +297,10 @@ def _media_view(
         display_width=disp_w,
         display_height=disp_h,
         codec=video.codec if video is not None else None,
-        file_state=camera_file_state(source, workspace),
+        file_state=row.state,
         outside_project=_outside_project(source, workspace),
         synced=bool(in_sync),
+        start_to_check_sec=row.starts_at_sec if row.to_check else None,
         sync=sync_rows,
     )
 

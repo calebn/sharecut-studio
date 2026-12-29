@@ -31,6 +31,7 @@ import {
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
 import { savedCameraCrops } from "../video/videoReframeMath";
+import { CameraFileStatus } from "./CameraFileStatus";
 import { CameraFollowsField } from "./CameraFollowsField";
 import { CameraNameField } from "./CameraNameField";
 import { CameraWideToggle } from "./CameraWideToggle";
@@ -49,9 +50,7 @@ import {
   folderCameras,
   framingBadgeLabel,
   mediaSummary,
-  rotationBadgeLabel,
   scanSummary,
-  syncSummaryLabel,
   vendorBadgeLabel,
 } from "./videoIngestLabels";
 
@@ -325,25 +324,19 @@ function VideoIngestPanelView({
                   {cam.media.map((media) => {
                     const file = cameraFileName(cam, media);
                     const whose = fileOfCamera(cam, media, model.cameras);
-                    const rotationBadge = rotationBadgeLabel(media);
                     return (
                       <div key={media.media_id} className="video-ingest-row">
                         <span className="video-ingest-meta">
                           {mediaSummary(media)}
                         </span>
-                        {media.file_state === "missing" ? (
-                          <Pill tone="warning">Can't find this file</Pill>
-                        ) : media.file_state === "changed" ? (
-                          <Pill tone="warning">Changed on disk</Pill>
-                        ) : media.file_state === "released" ? (
-                          <Pill tone="neutral">In your bucket</Pill>
-                        ) : null}
-                        <Pill tone={media.synced ? "ok" : "warning"}>
-                          {syncSummaryLabel(media)}
-                        </Pill>
-                        {rotationBadge ? (
-                          <Pill tone="neutral">{rotationBadge}</Pill>
-                        ) : null}
+                        <CameraFileStatus
+                          media={media}
+                          name={whose}
+                          busy={model.busy}
+                          onUsePlace={() =>
+                            void model.acceptPlace(cam.camera_id, media)
+                          }
+                        />
                         {cam.media.length > 1 ? (
                           <Button
                             aria-label={`Sync ${whose}`}

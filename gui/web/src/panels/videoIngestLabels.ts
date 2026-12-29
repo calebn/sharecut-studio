@@ -44,6 +44,7 @@ const SYNC_METHOD_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function syncSummaryLabel(media: VideoCameraMediaResponse): string {
+  if (media.start_to_check_sec != null) return "By timecode, worth a look";
   const used = media.sync.find((row) => row.synced);
   if (!media.synced || !used) return "Needs sync";
   return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");

@@ -297,6 +297,53 @@ describe("useVideoIngest", () => {
     expect(result.current.importDraft.manualOffsetText).toBe("");
   });
 
+  it("puts a file where its timecode says, whatever offset is typed", async () => {
+    const media = videoCameraMedia({
+      media_id: "m2",
+      label: "wide.mov",
+      synced: false,
+      start_to_check_sec: 63.24,
+      sync: [
+        {
+          id: "s1",
+          lead_source_id: "mic-1",
+          offset_sec: -63.24,
+          drift_ppm: 0,
+          lip_offset_ms: 20,
+          method: "timecode",
+          confidence: 1,
+          confirmed: false,
+          synced: false,
+        },
+      ],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Ann", media: [media] }),
+      ],
+    });
+    vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    act(() => result.current.setManualOffsetText("12"));
+    await act(() => result.current.acceptPlace("cam-a", media));
+    expect(syncVideoCameras).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        cameraId: "cam-a",
+        mediaId: "m2",
+        manualOffsetSec: 63.24,
+        lipOffsetMs: 20,
+      }),
+    );
+    expect(result.current.result).toEqual([
+      "wide.mov of Ann is where its timecode says now. Check the picture in Monitor, and press Undo if it's off.",
+    ]);
+    expect(result.current.importDraft.manualOffsetText).toBe("12");
+  });
+
   it("says what the sound told after an import, and keeps the draft of one that was cancelled", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
@@ -334,7 +381,14 @@ describe("useVideoIngest", () => {
     vi.mocked(runCameraImport).mockResolvedValue(
       cameraImportResult({
         name: "Wide",
-        sound: { synced: [], not_heard: ["Wide"], missing: [], changed: [] },
+        sound: {
+          synced: [],
+          not_heard: ["Wide"],
+          missing: [],
+          changed: [],
+          by_timecode: [],
+          to_check: [],
+        },
       }),
     );
     await act(() => result.current.importCamera());
@@ -494,7 +548,14 @@ describe("useVideoIngest", () => {
     hostHas(ann(true));
     await act(() => result.current.reload());
     await act(async () => {
-      job.resolve({ synced: ["Ann"], not_heard: [], missing: [], changed: [] });
+      job.resolve({
+        synced: ["Ann"],
+        not_heard: [],
+        missing: [],
+        changed: [],
+        by_timecode: [],
+        to_check: [],
+      });
       await syncing;
     });
     expect(result.current.result).toEqual(["Ann is in sync."]);
@@ -538,6 +599,8 @@ describe("useVideoIngest", () => {
       not_heard: [],
       missing: [],
       changed: [],
+      by_timecode: [],
+      to_check: [],
     });
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
     const { result } = renderHook(() =>

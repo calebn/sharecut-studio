@@ -1,7 +1,8 @@
 """Line cameras up with the sound they follow, from the sound in their own files (#6033).
 
 The files are read before anything is saved, so the project is not held meanwhile. A camera whose
-sound is not found keeps the sync it had. All that were found are saved in one undo step.
+sound is not found is put where its timecode says (``camera_timecode_sync``), or keeps the sync it
+had. All that were found are saved in one undo step.
 """
 
 from __future__ import annotations
@@ -33,6 +34,11 @@ from podcast_mcp.services.media.camera_sync import (
     locate_camera_media,
     save_sound_syncs,
     state_since,
+)
+from podcast_mcp.services.media.camera_timecode_sync import (
+    TimecodeRates,
+    place_by_timecode,
+    timecode_rates,
 )
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util import process
@@ -78,12 +84,16 @@ class CameraSoundSyncResult:
     """What came of each camera, by name, or of each file of a camera with several."""
 
     synced: tuple[str, ...]
-    #: Their sound does not match the recording, or can't be read.
+    #: Neither their sound nor their timecode tells where they belong.
     not_heard: tuple[str, ...]
     #: The file, or the recording it follows, is not on this computer.
     missing: tuple[str, ...]
     #: Someone changed them while they were listened to, so they stay as they are now.
     changed: tuple[str, ...] = ()
+    #: Their timecode put them in place, and other files prove that it can be relied on.
+    by_timecode: tuple[str, ...] = ()
+    #: Their timecode has a place for them that nothing confirms. The show doesn't use it yet.
+    to_check: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {name: list(labels) for name, labels in asdict(self).items()}
@@ -214,6 +224,13 @@ def _listen(
         return None
 
 
+def _timecode_rates(ws: ProjectWorkspace, unheard: list[ListenedFile]) -> TimecodeRates:
+    """Reads headers, so it is asked only where a file without a place has a timecode."""
+    if not any(file.source.video and file.source.video.timecode for file in unheard):
+        return {}
+    return timecode_rates(ws.project, ws.path.parent)
+
+
 def _is_freed(source: SourceRecording) -> bool:
     remote = source.storage.remote if source.storage is not None else None
     return remote is not None and remote.released
@@ -229,6 +246,8 @@ def sync_cameras_from_sound(
     cancel_check: Callable[[], bool] | None = None,
 ) -> CameraSoundSyncResult:
     """Measure the camera files that need a sync, and save what was found in one undo step.
+
+    One whose sound doesn't tell goes where its timecode says.
 
     *camera_id* and *media_id* pick a camera or one of its files, *remeasure* also takes those
     that are in sync.
@@ -267,14 +286,28 @@ def sync_cameras_from_sound(
             else:
                 unheard.append(file.listened)
         raise_if_cancel_requested(cancel_check, _CANCELLED)
-        kept = save_sound_syncs(ws, found) if found else SavedSyncs(frozenset(), frozenset())
+        rates = _timecode_rates(ws, unheard)
+
+        def by_timecode(
+            project: EpisodeProject, file: ListenedFile
+        ) -> CameraSyncMeasurement | None:
+            return place_by_timecode(project, file, rates, lip_offset_ms) if rates else None
+
+        now = ProjectWorkspace.open(ws.path).project if rates else ws.project
+        if found or any(by_timecode(now, file) is not None for file in unheard):
+            kept = save_sound_syncs(ws, found, unheard, by_timecode)
+        else:
+            kept = SavedSyncs(*[frozenset[str]()] * 4)
     # What someone lined up meanwhile needs no offset, whether its sound was found or not.
     now = ProjectWorkspace.open(ws.path).project
-    since = {file.media_id: state_since(now, file) for file in unheard}
+    told = kept.by_timecode | kept.to_check
+    since = {f.media_id: state_since(now, f) for f in unheard if f.media_id not in told}
     changed = kept.changed | {media_id for media_id, state in since.items() if state == "changed"}
     return CameraSoundSyncResult(
         synced=tuple(file.name for file in files if file.media_id in kept.saved),
         not_heard=tuple(file.name for file in files if since.get(file.media_id) == "same"),
         missing=tuple(file.name for file in files if file.media_id in missing),
         changed=tuple(file.name for file in files if file.media_id in changed),
+        by_timecode=tuple(file.name for file in files if file.media_id in kept.by_timecode),
+        to_check=tuple(file.name for file in files if file.media_id in kept.to_check),
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Any, Literal
@@ -523,7 +523,15 @@ def extract_probe_timecode(
     if fmt_tc is not None:
         return _parse_smpte_timecode(fmt_tc, "format")
 
-    for entry in seq_streams:
+    for stream in _timecode_tracks(seq_streams):
+        tmcd_tc = _normalize_tags_map(stream, "tmcd_stream").get("timecode")
+        if tmcd_tc is not None:
+            return _parse_smpte_timecode(tmcd_tc, "tmcd_stream")
+    return None
+
+
+def _timecode_tracks(streams: Sequence[Any]) -> Iterator[Mapping[str, Any]]:
+    for entry in streams:
         stream = _require_mapping(entry, "streams entry")
         if _clean_optional_str(stream.get("codec_type"), "codec_type", lowercase=True) != "data":
             continue
@@ -531,11 +539,17 @@ def extract_probe_timecode(
             stream.get("codec_tag_string"), "codec_tag_string", lowercase=True
         )
         codec_name = _clean_optional_str(stream.get("codec_name"), "codec_name", lowercase=True)
-        if codec_tag != "tmcd" and codec_name != "tmcd":
-            continue
-        tmcd_tc = _normalize_tags_map(stream, "tmcd_stream").get("timecode")
-        if tmcd_tc is not None:
-            return _parse_smpte_timecode(tmcd_tc, "tmcd_stream")
+        if codec_tag == "tmcd" or codec_name == "tmcd":
+            yield stream
+
+
+def timecode_track_rate(payload: Mapping[str, Any]) -> Fraction | None:
+    """The frames a second that a file's timecode counts, where it has a track that says so."""
+    streams = _require_sequence(payload.get("streams", ()), "streams")
+    for stream in _timecode_tracks(streams):
+        num, _, den = str(stream.get("avg_frame_rate")).partition("/")
+        if num.isdecimal() and den.isdecimal() and int(num) and int(den):
+            return Fraction(int(num), int(den))
     return None
 
 

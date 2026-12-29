@@ -86,6 +86,8 @@ def _full(paths: list[Path]) -> list[Path]:
 def _heard_lines(heard: Mapping[str, Any]) -> list[str]:
     said = {
         "synced": "In sync",
+        "by_timecode": "In place by timecode, to about a frame",
+        "to_check": "May fit by timecode, see list, then set --offset to use it",
         "not_heard": "Sound does not match, set --offset",
         "missing": "Its file, or the recording it follows, is not on this computer",
         "changed": "Changed while it was listened to, so left as it is now",
@@ -97,6 +99,8 @@ def _file_line(row: CameraFileRow) -> str:
     if row.synced:
         at = f" at {row.starts_at_sec:.3f}s" if row.starts_at_sec is not None else ""
         sync = f"in sync{at} ({row.sync_method})"
+    elif row.to_check:
+        sync = f"not in sync, may start at {row.starts_at_sec:.3f}s by its timecode"
     else:
         sync = "not in sync"
     return f"  {row.media_id}  {row.name}  {row.state}  {sync}"
@@ -320,7 +324,11 @@ def camera_sync_cmd(
     lip_offset: float = _LIP,
     json_out: bool = _JSON,
 ) -> None:
-    """Line cameras up with the sound of the track they follow, or put one at --offset."""
+    """Line cameras up with the sound of the track they follow, or put one at --offset.
+
+    A file whose sound does not tell goes where its timecode says, next to files that are in
+    sync. Where nothing else confirms that place, list shows it, and --offset uses it.
+    """
     if camera is None and (file is not None or offset is not None):
         raise typer.BadParameter("--file and --offset are for one camera, so give --camera")
     if offset is not None and again:

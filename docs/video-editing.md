@@ -398,7 +398,7 @@ positive `delta_sec` means the camera clock gained that much after `at_sec`.
 the mapped PTS moves later by that amount.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
 order: the capture clock ledger, the audio inside the video file, clap or flash
-detection, timecode, then a manual nudge. A step of more than 0.5 s back is a pause of the
+detection (nothing looks for one yet), timecode ([below](#syncing-a-camera-by-its-timecode)), then a manual nudge. A step of more than 0.5 s back is a pause of the
 camera: it has no picture for that long before `at_sec`. A typed offset is
 the second of the recording at which the file starts, whatever the clock inside the file says. It counts in the
 first recording on the track that the file is in sync with, or the track's first (`file_lead`), and that is also the
@@ -449,7 +449,8 @@ to a few minutes, not a full read.
 
 The files are read before anything is saved, and all cameras that were found are saved in
 one undo step. Each file of a camera has its own place. A file whose sound does not match
-the recording, or can't be read, keeps what it had, and a line names it: type a manual
+the recording, or can't be read, is put where [its timecode](#syncing-a-camera-by-its-timecode)
+says. Where that doesn't tell either, it keeps what it had, and a line names it: type a manual
 offset, then press its **Sync** button. The same goes when less than a quarter of the
 windows that have sound on both sides match, since then the two may share only the show's
 music. A camera with several inputs can have its microphone on any of them: when the first
@@ -465,6 +466,41 @@ and the panel's other camera actions wait for it.
 
 Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the picture 30
 milliseconds early. **Lip-sync offset** corrects that.
+
+### Syncing a camera by its timecode
+
+A camera without sound, or whose sound matches nothing, can carry a timecode: what the camera's
+clock read at the first picture. Whenever ShareCut listens to cameras, it compares the timecode of
+each file that the sound didn't place with those of the files that are in place by their sound, by
+hand or from the recording (`services/media/camera_timecode_sync.py`, `engines/video_timecode.py`),
+in the same undo step. A file that is in place by its sound or by hand is never moved by it.
+
+A timecode says nothing of whose clock made it, so the other files have to show that:
+
+- **In place.** The file counts as in sync when a shared clock is proven. Either two other cameras
+  that started more than a second apart agree to within two frames, and so do all others that are
+  in place. Or files of its own camera are in place and agree with another camera, or with each
+  other over a pause between them, in which the clock went on.
+- **Worth a look.** With one other camera, or one other file of its own camera, nothing proves the
+  clock. The place is saved with a confidence of 1, so the file stays Unsynced: the show and the automatic
+  cuts don't use it. Its row says "By timecode, worth a look", and **Use this place** makes it a
+  place by hand. The command line shows the place in `podcast video camera list`, and
+  `sync --camera --offset` uses it.
+- **Nothing.** Clocks that disagree, a clock that stands still between two recordings, one that was
+  set to a full hour, one that counts at another speed (24 or 30 frames as a second at 23.976 or
+  29.97), and a place outside what the show plays.
+
+Files of its own camera count before those of others. The nearest file in time gives the place, over midnight if that is
+shorter, and from a file of ten minutes or more also how fast its clock runs. Two tracks with
+recordings of their own are compared where the show plays both. Above 30 frames a second a camera may count only
+every second frame. MOV and MP4 files say so. Where a file doesn't, and its first frame number
+fits both, its timecode is not used.
+
+A timecode counts whole frames, so the place can be off by a frame, and the clocks of two cameras by
+one more. It has no date: a file from another day at the same hour can seem to fit. It tells where a file
+starts, not a pause inside it. Two cameras on a shared clock don't prove that a third one was on
+it too, only that this recording had one. So look once at a camera that came in place this way.
+A camera that comes in before the others is placed with **Sync all cameras** once they are in.
 
 ### Choosing camera files
 

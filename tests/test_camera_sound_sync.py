@@ -36,6 +36,10 @@ from podcast_mcp.util.pcm_stream import PcmDecodeError
 from podcast_mcp.util.progress import CancelledProgress
 
 FFMPEG = "ffmpeg"
+#: The rest of a result in which every camera was found by its sound.
+NOTHING_ELSE: dict[str, list[str]] = {
+    name: [] for name in ("not_heard", "missing", "changed", "by_timecode", "to_check")
+}
 
 
 def _wav(path: Path, pcm: np.ndarray) -> Path:
@@ -147,7 +151,7 @@ def test_a_camera_lines_up_by_its_own_sound(
     path = _camera(tmp_path / name, sound, picture_late=picture_late, clock=clock)
     camera = _import(ws, path, "Wide")
     result = sync_cameras_from_sound(ws.path)
-    assert result.to_dict() == {"synced": ["Wide"], "not_heard": [], "missing": [], "changed": []}
+    assert result.to_dict() == {"synced": ["Wide"], **NOTHING_ELSE}
     # The sound of 80 s into the recording is 30 s into the camera's sound, wherever its picture
     # starts. FFmpeg 6 fails here on MKV: it plays the 1024 samples that an AAC encoder adds.
     assert _file_second_at(ws, camera, 80.0) == pytest.approx(30.0, abs=0.005)
@@ -385,7 +389,7 @@ def test_the_app_starts_it_as_a_job_and_a_busy_slot_refuses(
     assert job is not None
     done = jobs.wait(job, timeout=60).snapshot()
     assert done["status"] == "ok"
-    assert done["result"] == {"synced": ["A"], "not_heard": [], "missing": [], "changed": []}
+    assert done["result"] == {"synced": ["A"], **NOTHING_ELSE}
     assert busy.status_code == 409 and "still running" in busy.json()["detail"]
     row = client.get("/api/video/cameras").json()["cameras"][0]["media"][0]["sync"][0]
     assert (row["synced"], row["method"], row["lip_offset_ms"]) == (True, "audio", 20)
@@ -400,10 +404,10 @@ def test_a_file_that_took_the_place_of_the_heard_one_gets_no_offset(
     right = _camera(tmp_path / "right.mov", heard(lead_part(90.0, 140.0)))
     save = camera_sound_sync.save_sound_syncs
 
-    def swap_first(ws_: ProjectWorkspace, found: Any, **kwargs: Any) -> set[str]:
+    def swap_first(ws_: ProjectWorkspace, *found: Any) -> set[str]:
         remove_camera(ws, camera_id="cam1")
         assert _import(ws, right, "Right") == "cam1"  # the free id is used again
-        return save(ws_, found, **kwargs)
+        return save(ws_, *found)
 
     monkeypatch.setattr(camera_sound_sync, "save_sound_syncs", swap_first)
     assert sync_cameras_from_sound(ws.path).synced == ()

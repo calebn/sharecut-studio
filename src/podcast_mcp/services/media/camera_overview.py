@@ -32,6 +32,8 @@ class CameraFileRow:
     sync_method: str | None
     #: The second at which the file starts in the recording *lead_source_id*, as a typed offset.
     starts_at_sec: float | None
+    #: It is there only by its timecode, and nothing confirms it. The show doesn't use it yet.
+    to_check: bool
     lead_source_id: str | None
     confidence: float | None
 
@@ -96,20 +98,21 @@ def list_cameras(project: EpisodeProject, workspace: Path) -> tuple[CameraRow, .
     for camera in project.timeline.cameras:
         usable = camera_syncs(project, camera)
         files = tuple(
-            _file_row(project, camera, media, workspace, usable.get(media.id, ()))
+            camera_file_row(project, camera, media, workspace, usable.get(media.id, ()))
             for media in camera.media
         )
         rows.append(CameraRow(camera.id, camera.label, camera.follows_track_id, camera.wide, files))
     return tuple(rows)
 
 
-def _file_row(
+def camera_file_row(
     project: EpisodeProject,
     camera: Camera,
     media: CameraMedia,
     workspace: Path,
     usable: Sequence[CameraSync],
 ) -> CameraFileRow:
+    """*usable* is what ``camera_syncs`` has for the file."""
     source = project.source_by_id(media.source_id)
     rows = usable or media.sync
     lead = followed_recording(project, camera, media)
@@ -127,6 +130,7 @@ def _file_row(
         synced=bool(usable),
         sync_method=best.method if best is not None else None,
         starts_at_sec=clock - typed.offset_sec if typed is not None else None,
+        to_check=not usable and typed is not None and typed.method == "timecode",
         lead_source_id=typed.lead_source_id if typed is not None else None,
         confidence=best.confidence if best is not None else None,
     )

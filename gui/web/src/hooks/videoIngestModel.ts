@@ -1,4 +1,5 @@
 import type {
+  VideoCameraMediaResponse,
   VideoCameraPreflightResponse,
   VideoCameraResponse,
   VideoFolderDiscoveryResponse,
@@ -98,6 +99,11 @@ export type VideoIngestModel = {
     cameraId?: string | null,
     mediaId?: string | null,
   ) => Promise<void>;
+  /** Puts a file where its timecode says, for one with a place that nothing else confirms. */
+  readonly acceptPlace: (
+    cameraId: string,
+    media: VideoCameraMediaResponse,
+  ) => Promise<void>;
   /** Reads the cameras again at the host's press, and drops the last error. */
   readonly refresh: () => Promise<void>;
   /** Reads the cameras again by itself; what an action failed with stays. */
@@ -143,5 +149,28 @@ export function parseLipOffset(text: string): number {
   return parseFinite(
     text,
     "Type the lip-sync offset as a number of milliseconds, like 40.",
+  );
+}
+
+/**
+ * Whose cameras an import makes, once *asked* was checked: those of a scanned folder, or the
+ * new people of the form's files. A new person needs every file to be good.
+ */
+export function peopleToImport(
+  { people: found = [] }: VideoCameraPreflightResponse,
+  asked: readonly string[],
+  scanned?: readonly FolderCamera[],
+): readonly FolderCamera[] {
+  const people = found.map(({ label, files }) => ({
+    label,
+    sourcePaths: files.flatMap((at) => asked[at] ?? []),
+    followsTrackId: null,
+  }));
+  const good = new Set(people.flatMap((person) => person.sourcePaths));
+  return (
+    scanned?.filter(
+      ({ followsTrackId, sourcePaths }) =>
+        followsTrackId !== null || sourcePaths.every((path) => good.has(path)),
+    ) ?? people
   );
 }

@@ -110,6 +110,10 @@ export type StartVideoSyncOptions = {
 /** The names of the cameras, or of files of one with several, by what came of them. */
 export type CameraSoundSyncResult = {
   readonly synced: readonly string[];
+  /** Their sound didn't tell, and their timecode did. */
+  readonly by_timecode: readonly string[];
+  /** Nothing confirms the place that their timecode gives, so the show doesn't use it yet. */
+  readonly to_check: readonly string[];
   readonly not_heard: readonly string[];
   readonly missing: readonly string[];
   /** Someone changed these while they were listened to, so they stayed as they are. */
@@ -489,6 +493,8 @@ export function parseCameraSoundSync(body: unknown): CameraSoundSyncResult {
   if (
     !isRecord(body) ||
     !isStringArray(body.synced) ||
+    !isStringArray(body.by_timecode) ||
+    !isStringArray(body.to_check) ||
     !isStringArray(body.not_heard) ||
     !isStringArray(body.missing) ||
     !isStringArray(body.changed)
@@ -497,6 +503,8 @@ export function parseCameraSoundSync(body: unknown): CameraSoundSyncResult {
   }
   return {
     synced: body.synced,
+    by_timecode: body.by_timecode,
+    to_check: body.to_check,
     not_heard: body.not_heard,
     missing: body.missing,
     changed: body.changed,
