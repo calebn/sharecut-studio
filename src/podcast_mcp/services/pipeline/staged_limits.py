@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping
 from typing import Any
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.align_plan import large_move_sec_from_defaults
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.dicts import get_by_path
 
 GATES = {"require_align_accept": ALIGN_GATE, "require_transcript_refine": REFINE_GATE}
@@ -21,6 +22,33 @@ _STRICTNESS = ("require", "waive_unattended", "off")
 
 def refuse(message: str) -> CodedPermissionError:
     return CodedPermissionError(message, code="actor_not_permitted")
+
+
+def _invalid(path: str, value: object, wanted: str) -> CodedValueError:
+    return CodedValueError(
+        f"{path} must be {wanted}, not {value!r}", code="pipeline_config_value_invalid"
+    )
+
+
+def validate_review_settings(config: Mapping[str, Any]) -> None:
+    """Raise unless the review settings in ``config`` can be compared.
+
+    ``merge_pipeline_config`` calls this, so no writer or run takes a gate section that is not a
+    mapping, or a threshold that no move can be measured against (NaN, infinity, a string).
+    """
+    for name in ("align", "analysis"):
+        if name in config and not isinstance(config[name], Mapping):
+            raise _invalid(name, config[name], "a mapping")
+    for gate in GATES.values():
+        section = get_by_path(config, gate.mode_key)
+        if section is not None and not isinstance(section, Mapping):
+            raise _invalid(gate.mode_key, section, "a mapping")
+    align = config.get("align", {})
+    if "large_move_sec" in align:
+        value = align["large_move_sec"]
+        number = isinstance(value, int | float) and not isinstance(value, bool)
+        if not (number and math.isfinite(value) and value >= 0):
+            raise _invalid("align.large_move_sec", value, "a number of seconds, 0 or more")
 
 
 def extra_args(config: Mapping[str, Any]) -> list[Any]:
@@ -45,7 +73,8 @@ def weakened_settings(before: Mapping[str, Any], after: Mapping[str, Any]) -> li
         for gate in GATES.values()
         if _STRICTNESS.index(gate.mode(dict(after))) > _STRICTNESS.index(gate.mode(dict(before)))
     ]
-    if large_move_sec_from_defaults(dict(after)) > large_move_sec_from_defaults(dict(before)):
+    # Not ``after > before``: that is false for NaN, and would let it through.
+    if not large_move_sec_from_defaults(dict(after)) <= large_move_sec_from_defaults(dict(before)):
         weaker.append("align.large_move_sec")
     return weaker
 
