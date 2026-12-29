@@ -14,6 +14,7 @@ from podcast_mcp.services.record.upload import (
 from podcast_mcp.services.record.upload_direct import (
     PEER_VIDEO_ROOT,
     verify_video_segment_key,
+    video_segment_relpath,
 )
 from podcast_mcp.services.record.video_segment_rows import (
     ReserveResult,
@@ -383,6 +384,24 @@ class VideoSegmentStore:
                 return
             with immediate_transaction(self._conn):
                 self._conn.execute(_DELETE_REFUSAL, tuple(slot))
+
+    def hold(self, key: VideoSegmentKey, sha256: str) -> None:
+        """Mark the file as held by this computer, whatever became of the row meanwhile.
+
+        For the host's own video, whose only copy is here before anything has checked it.
+        """
+        slot = checked_key(key)
+        digest = checked_sha(sha256)
+        relpath = video_segment_relpath(
+            slot.session_id, slot.participant_id, slot.take_index, slot.segment_index, digest
+        )
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            self._conn.execute(
+                "UPDATE record_video_segments SET relpath = ? WHERE session_id = ? "
+                "AND take_index = ? AND participant_id = ? AND segment_index = ? "
+                "AND sha256 = ? AND state != 'refused'",
+                (relpath, *slot, digest),
+            )
 
     def set_upload_id(
         self,

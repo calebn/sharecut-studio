@@ -12,7 +12,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
-from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadService
+from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import (
     video_segment_object_key,
     video_segment_relpath,
@@ -34,17 +34,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _S = VideoSegmentState
-
-
-def remove_discarded_host_video(cycle: VideoLandingCycle) -> None:
-    files = HostVideoFiles(cycle.root)
-    takes = files.takes()
-    if not takes:
-        return
-    uploads = RecordUploadService(cycle.workspace().project)
-    for session_id, take in takes:
-        if take in uploads.tombstoned_takes(session_id):
-            files.remove_take(session_id, take)
 
 
 def _shorten(
@@ -92,6 +81,7 @@ def _collect(cycle: VideoLandingCycle, files: HostVideoFiles, found: HostVideoSe
         duration_sec=length_sec(fragments),
         rung_id=segment.rung_id,
     )
+    cycle.store().hold(key, digest)
     # In its place before the ledger says so: the staging that follows finds it there and copies
     # nothing. A crash before this makes it run again; one after it leaves the file in its place
     # and the row open, which ``_moved_before`` puts right, also when a disk without hard links
@@ -132,4 +122,4 @@ def collect_host_video(cycle: VideoLandingCycle) -> bool:
     return False
 
 
-__all__ = ["collect_host_video", "remove_discarded_host_video"]
+__all__ = ["collect_host_video"]

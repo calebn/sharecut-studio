@@ -131,7 +131,11 @@ def host_video_status(ws: ProjectWorkspace, session_id: str) -> HostVideoStatus:
     files = [s for s in HostVideoFiles(workspace).segments(session_id) if s.take_index not in gone]
     rows = _ledger(ws).rows_for_participant(session_id, HOST_PARTICIPANT_ID)
     used = {source.path for source in ws.project.sources}
-    standing = [row for row in rows if row.reason != VideoSegmentReason.DELETED_BY_HOST.value]
+    standing = [
+        row
+        for row in rows
+        if row.take_index not in gone and row.reason != VideoSegmentReason.DELETED_BY_HOST.value
+    ]
     states = [row.state for row in standing]
     return HostVideoStatus(
         waiting=len(files) + sum(state in _WAITING for state in states),

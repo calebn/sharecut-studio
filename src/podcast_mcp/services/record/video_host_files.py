@@ -304,9 +304,5 @@ class HostVideoFiles:
         with self._writing():
             self._remove(segment.path)
 
-    def remove_take(self, session_id: str, take_index: int) -> None:
-        with self._writing():
-            shutil.rmtree(self._folder(session_id, take_index), ignore_errors=True)
-
 
 __all__ = ["HostVideoFiles", "HostVideoSegment"]

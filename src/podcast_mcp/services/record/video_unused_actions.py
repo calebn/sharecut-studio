@@ -227,9 +227,8 @@ def _delete(
 def _remove(store: VideoSegmentStore, root: Path, found: UnusedSegment) -> bool:
     remove = partial((root / found.file).unlink, missing_ok=True)
     try:
-        # These two are copies of a segment that failed, so their rows stay: the guest
-        # can send a damaged one again.
-        if found.kind in ("damaged", "unreadable"):
+        # A failed segment's file: the row stays, so a damaged one can be sent again.
+        if found.kind in ("damaged", "unreadable") or found.row.state is VideoSegmentState.FAILED:
             remove()
             return True
         return store.delete_held(

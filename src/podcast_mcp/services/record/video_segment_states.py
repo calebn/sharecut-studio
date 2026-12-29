@@ -78,7 +78,16 @@ TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.DISCARDED: frozenset(),
 }
 
-CLEARING_MOVES = frozenset({(_S.STAGED, _S.FAILED), (_S.LAND_FAILED, _S.FAILED)})
+#: Moves after which a row holds no file. A refused one never does: it is purged.
+CLEARING_MOVES = frozenset(
+    {
+        (_S.STAGED, _S.FAILED),
+        (_S.LAND_FAILED, _S.FAILED),
+        (_S.OPEN, _S.REFUSED),
+        (_S.COMPLETING, _S.REFUSED),
+        (_S.UPLOADED, _S.REFUSED),
+    }
+)
 WORK_STATES = (_S.OPEN, _S.COMPLETING, _S.UPLOADED, _S.STAGED, _S.LAND_FAILED)
 REPLACEABLE = frozenset({_S.OPEN, _S.FAILED, _S.EXPIRED})
 PURGE_STATES = frozenset({_S.REFUSED, _S.DISCARDED, _S.EXPIRED})

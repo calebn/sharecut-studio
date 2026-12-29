@@ -3184,6 +3184,93 @@ def test_a_purge_never_removes_a_held_file_or_what_was_set_aside_beside_it(world
     assert (path.is_file(), aside.is_file()) == (True, True)
 
 
+def _damaged(world: World) -> Path:
+    """A saved file that changed before it could land, set aside by the worker."""
+    key = _staged_waiting(world)
+    path = _held_file(world, world.get(key).relpath)
+    path.write_bytes(b"other bytes")
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    aside = path.with_name(path.name + ".mismatch")
+    assert world.get(key).state is _S.FAILED and aside.is_file()
+    return aside
+
+
+def _discard(world: World) -> None:
+    RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    world.drain(world.worker())
+
+
+def test_discarding_a_take_keeps_a_damaged_file_listed_until_deleted(world: World) -> None:
+    aside = _damaged(world)
+    _discard(world)
+    assert aside.is_file()
+    video = _listed(world, {0})
+    (one,) = video["unused"]
+    assert (one["kind"], _held_file(world, one["file"])) == ("damaged", aside)
+    assert (video["saved_sec"], video["failed_sec"]) == (0.0, 0.0)
+    assert _delete(world) == [True]
+    world.drain(world.worker())
+    assert not aside.exists()
+    videos = session_videos(world.project(), world.sid, None, ended=True, tombstoned={0})
+    assert world.guest not in videos.by_person
+
+
+def test_a_damaged_copy_stays_listed_once_a_good_one_is_on_the_timeline(world: World) -> None:
+    good = world.mp4(2.0)
+    aside = _damaged(world)
+    again = world.row(0, 0, good)
+    video = _listed(world)
+    # While the good copy is on its way, its time is not taken for the damaged one's.
+    assert ([one["kind"] for one in video["unused"]], video["arriving_sec"]) == (["damaged"], 2.0)
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    assert world.get(again).state is _S.LANDED
+    video = _listed(world)
+    assert [one["kind"] for one in video["unused"]] == ["damaged"]
+    assert (video["saved_sec"], video["failed_sec"]) == (2.0, 0.0)
+    assert _delete(world) == [True]
+    assert not aside.exists()
+    assert world.get(again).relpath is not None
+    assert _listed(world)["unused"] == []
+
+
+def test_only_delete_removes_video_this_computer_holds(world: World) -> None:
+    key = _landed_one(world)
+    path = _held_file(world, world.get(key).relpath)
+    held = path.read_bytes()
+
+    def still_there() -> None:
+        world.clock.advance(3600)
+        # A new worker sweeps and retries what a crash or a restart left.
+        world.drain(world.worker())
+        assert path.read_bytes() == held
+
+    _history(world, "undo")
+    still_there()
+    row = world.get(key)
+    world.store().transition(key, row.sha256, _S.LANDED, _S.STAGED)
+    world.store().transition(key, row.sha256, _S.STAGED, _S.LAND_FAILED, reason=_R.PROJECT_REFUSED)
+    still_there()
+    _history(world, "undo")
+
+    def rename(p) -> None:
+        p.timeline.tracks[0].label = "Renamed"
+
+    # A new edit after an undo: nothing can redo the landing.
+    submit_system_mutation(ProjectWorkspace.open(world.path), "label", rename, client_id="t")
+    with pytest.raises(CodedValueError):
+        _history(world, "redo")
+    still_there()
+    _discard(world)
+    still_there()
+    assert world.get(key).state is _S.DISCARDED
+    assert [one["kind"] for one in _listed(world, {0})["unused"]] == ["discarded"]
+    assert _delete(world) == [True]
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("held", [_undone, _land_failed])
 def test_the_guest_is_not_told_that_the_host_deleted_their_video(
     world: World, held: Callable[[World], VideoSegmentKey]
