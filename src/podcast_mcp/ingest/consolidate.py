@@ -47,7 +47,7 @@ class IngestFiles(NameClaims):
     """The names an ingest may not take, or may rewrite, and what it reads for a video."""
 
     #: The WAV to read in the place of each video (``video_wavs``).
-    videos: Mapping[Path, SoundWav] = _NO_VIDEOS
+    videos: Mapping[Path, SoundWav] = field(default_factory=lambda: _NO_VIDEOS)
 
 
 _NO_FILES = IngestFiles()

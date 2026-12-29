@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +12,7 @@ from podcast_mcp.engines.align import AlignmentResult
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.transcript_align import TranscriptAlignResult
 from podcast_mcp.ingest.consolidate import (
+    IngestFiles,
     _alignment_confidence,
     alignment_report,
     consolidate_speakers,
@@ -647,3 +650,10 @@ def test_alignment_report_gives_low_confidence_to_a_manual_offset_with_no_audio(
     guest_row = next(r for r in rows if r["speaker"] == "Guest")
     assert guest_row["align_method"] == "manual"
     assert guest_row["confidence"] == "low"
+
+
+def test_ingest_files_default_videos_is_empty_mapping_proxy() -> None:
+    files = IngestFiles()
+    assert isinstance(files.videos, Mapping)
+    assert isinstance(files.videos, MappingProxyType)
+    assert dict(files.videos) == {}
