@@ -782,7 +782,7 @@ def build_eval_cases() -> list[EvalCase]:
         EvalCase(
             index=13,
             category="chapter",
-            prompt="Add chapter 'Hamlet & Antonia' from 12.0s to 35.0s linking to https://example.com/hamlet-antonia.",
+            prompt="Add chapter 'Hamlet & Antonia' from 12.0s to 35.0s with the picture https://example.com/hamlet-antonia.png.",
             is_proposal=True,
             expected_decision_types=("add_chapter",),
             expected_review_required=True,
@@ -796,14 +796,14 @@ def build_eval_cases() -> list[EvalCase]:
                         "at_time": 12.0,
                         "title": "Hamlet & Antonia",
                         "end": 35.0,
-                        "url": "https://example.com/hamlet-antonia",
+                        "image_url": "https://example.com/hamlet-antonia.png",
                     },
                 )
             ],
             verify_extra=_check_chapter(
                 "Hamlet & Antonia",
                 expected_end=35.0,
-                expected_url="https://example.com/hamlet-antonia",
+                expected_url="https://example.com/hamlet-antonia.png",
             ),
         ),
         EvalCase(
