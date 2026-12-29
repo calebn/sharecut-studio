@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeRoomToneWav } from "../encodeRoomTone";
-import { subscribeMicPcm } from "./graph";
+import { dropPendingOpen, subscribeMicPcm } from "./graph";
 
 type FakeWorklet = { port: { onmessage: unknown } };
 const nodes: FakeWorklet[] = [];
@@ -258,6 +258,37 @@ describe("subscribeMicPcm", () => {
     install(0);
     await subscribeMicPcm(stream, () => undefined, "keeper");
     expect(contexts).toBe(2);
+  });
+  it("dropping a stuck open rejects everyone waiting on it", async () => {
+    install(0);
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        onstatechange = null;
+        resume = () => new Promise<void>(() => {});
+        close = closeSpy;
+      },
+    );
+    const waiting = [
+      subscribeMicPcm(stream, () => undefined, "keeper"),
+      subscribeMicPcm(stream, () => undefined, "room-tone"),
+    ];
+    dropPendingOpen(stream);
+    for (const tap of waiting) {
+      await expect(tap).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(closeSpy).toHaveBeenCalledOnce();
+  });
+  it("dropping leaves an open tap shared and running", async () => {
+    install(0);
+    const onPcm = vi.fn();
+    await subscribeMicPcm(stream, onPcm, "keeper");
+    dropPendingOpen(stream);
+    await subscribeMicPcm(stream, () => undefined, "room-tone");
+    emit(nodes[0], new Float32Array(2));
+    expect(onPcm).toHaveBeenCalledOnce();
+    expect(contexts).toBe(1);
+    expect(closeSpy).not.toHaveBeenCalled();
   });
   it("room tone aborted at take start leaves keeper PCM flowing with no close", async () => {
     install(0);

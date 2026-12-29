@@ -18,6 +18,7 @@ type Subscriber = "keeper" | "room-tone";
 type SharedTap = {
   listeners: Set<PcmListener>;
   opened: Promise<OpenedGraph>;
+  abandon: (() => void) | null;
 };
 
 type OpenedGraph = { ctx: AudioContext; close: () => void };
@@ -32,12 +33,16 @@ function openShared(
   stream: MediaStream,
   listeners: Set<PcmListener>,
   onBrowserClose: () => void,
+  signal: AbortSignal,
 ) {
   return async (): Promise<OpenedGraph> => {
     let ctx: AudioContext | null = null;
     try {
       ctx = new AudioContext({ sampleRate: KEEPER_SAMPLE_RATE });
       const opened = ctx;
+      signal.addEventListener("abort", () => {
+        void opened.close().catch(() => undefined);
+      });
       opened.onstatechange = () => {
         logMicEvent({
           event: "ctx-statechange",
@@ -106,6 +111,28 @@ function openShared(
   };
 }
 
+function abandonable(
+  opening: Promise<OpenedGraph>,
+  listeners: Set<PcmListener>,
+  signal: AbortSignal,
+): Promise<OpenedGraph> {
+  return Promise.race([
+    opening,
+    new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => {
+        // The stuck open may still finish; it must feed nobody.
+        listeners.clear();
+        reject(new DOMException("Microphone reopened", "AbortError"));
+      });
+    }),
+  ]);
+}
+
+/** Gives up on an open that has not settled; a healthy tap is left alone. */
+export function dropPendingOpen(stream: MediaStream): void {
+  sharedTaps.get(stream)?.abandon?.();
+}
+
 /**
  * Every subscriber of one stream shares a single 48 kHz context and worklet;
  * the context closes only when the last subscriber stops. A context the
@@ -125,11 +152,22 @@ export async function subscribeMicPcm(
         sharedTaps.delete(stream);
       }
     };
+    const attempt = new AbortController();
+    const opening = openShared(stream, listeners, forget, attempt.signal)();
     const created: SharedTap = {
       listeners,
-      opened: openShared(stream, listeners, forget)(),
+      opened: abandonable(opening, listeners, attempt.signal),
+      abandon: () => {
+        forget();
+        attempt.abort();
+      },
     };
-    created.opened.catch(forget);
+    created.opened.then(
+      () => {
+        created.abandon = null;
+      },
+      () => forget(),
+    );
     sharedTaps.set(stream, created);
     shared = created;
   }
