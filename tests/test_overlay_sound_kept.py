@@ -34,9 +34,12 @@ from podcast_mcp.edits.timeline_ops import plan_ripple_delete, ripple_delete_ran
 from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,
+    Clip,
     ClipMuteRegion,
     EpisodeProject,
     ReinsertClips,
+    Track,
+    TrackRole,
     load_project,
 )
 from podcast_mcp.models.timeline import RoomToneFill
@@ -76,20 +79,20 @@ def _tracks(path: Path) -> list[tuple[float, float]]:
     return sorted((round(c.timeline_start, 3), round(c.timeline_end, 3)) for c in clips)
 
 
-def _points(project: EpisodeProject) -> list[tuple[float, float]]:
+def _points(project: EpisodeProject, track_id: str = TRACK) -> list[tuple[float, float]]:
     return [
         (round(point.time, 3), point.value)
         for curve in project.automation_envelopes
-        if curve.track_id == TRACK
+        if curve.track_id == track_id
         for point in curve.points
     ]
 
 
-def _draw(path: Path, *points: tuple[float, float]) -> None:
+def _draw(path: Path, *points: tuple[float, float], track_id: str = TRACK) -> None:
     drawn = [AutomationPoint(id=f"p{n}", time=at, value=v) for n, (at, v) in enumerate(points)]
 
     def change(project: EpisodeProject) -> None:
-        curve = AutomationEnvelope(track_id=TRACK, parameter="volume", points=drawn)
+        curve = AutomationEnvelope(track_id=track_id, parameter="volume", points=drawn)
         project.automation_envelopes.append(curve)
 
     _by_hand(path, change)
@@ -253,6 +256,71 @@ def test_the_talk_of_a_cut_comes_back_whatever_became_of_the_sound(
     assert _tracks(show) == _WHOLE and _heard(show) == heard
     _undo(show)
     assert _editable(show) == before
+
+
+def _add_music(project: EpisodeProject) -> None:
+    music = Track(id="music", label="Music", role=TrackRole.MUSIC)
+    project.tracks = [*project.tracks, music]
+
+
+def _to_music(path: Path, by: float = 0.0) -> None:
+    """Drag all of b-roll's sound to the music track."""
+    moves = [
+        {"clip_id": c.id, "track_id": "music", "timeline_start": c.timeline_start + by}
+        for c in load_project(path).clips
+        if (c.source_id or "").endswith("-sound")
+    ]
+    _send(path, "MoveClips", clips=moves)
+
+
+def test_the_curve_of_a_track_that_the_sound_went_to_goes_back_with_its_clips(show: Path) -> None:
+    drawn = [(4.0, 0.2), (4.5, 1.0)]
+    _add(show, start=0.0, end=3.0)
+
+    def play(project: EpisodeProject) -> None:
+        _add_music(project)
+        place = {"source_start": 0.0, "source_end": 1.0, "timeline_start": 4.0}
+        own = Clip.model_validate({"id": "own", "track_id": "music", "source_id": "lead", **place})
+        project.clips = [*project.clips, own]
+
+    _by_hand(show, play)
+    _to_music(show)
+    _draw(show, *drawn, track_id="music")
+    _cut(show, 1.0, 2.0, track_ids=["host", "music"])
+    _to_music(show, 0.2)
+    _restore_last_cut(show)
+    project = load_project(show)
+    (own,) = [clip for clip in project.clips if clip.id == "own"]
+    assert _tracks(show) == _WHOLE and own.timeline_start == 4.0
+    assert _points(project, "music") == drawn
+
+
+@pytest.mark.parametrize("nudged", [0.0, 0.5])
+def test_the_talk_of_a_cut_comes_back_after_the_sound_went_to_a_track_that_stays(
+    show: Path, nudged: float
+) -> None:
+    """Removing a track hands its part of a cut to where its clips were dragged."""
+    _add(show, start=0.0, end=3.0)
+    if nudged:
+        _nudge(show, nudged)
+    was = _heard(show)
+    music = Track(id="music", label="Music", role=TrackRole.MUSIC)
+    _by_hand(show, lambda project: setattr(project, "tracks", [*project.tracks, music]))
+    _cut(show, 1.0, 2.0, track_ids=BOTH)
+    clips = [clip for clip in load_project(show).clips if clip.track_id == TRACK]
+    moves = [
+        {"clip_id": c.id, "track_id": "music", "timeline_start": c.timeline_start} for c in clips
+    ]
+    _send(show, "MoveClips", clips=moves)
+    _send(show, "RemoveTrack", track_id=TRACK)
+    _restore_last_cut(show)
+    assert _tracks(show) == _WHOLE
+    heard = sorted(
+        (clip.timeline_start, clip.timeline_start + clip.source_end - clip.source_start)
+        for clip in load_project(show).clips
+        if clip.track_id == "music"
+    )
+    assert (heard[0][0], heard[-1][1]) == (was[0][0], was[-1][1])
 
 
 @pytest.mark.parametrize("own_at", [1.5, 4.0], ids=["in the cut", "after it"])
