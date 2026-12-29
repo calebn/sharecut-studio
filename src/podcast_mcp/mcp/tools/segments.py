@@ -125,8 +125,7 @@ def segment_update_tool(
     apply: bool = False,
     expected_revision: str | None = None,
 ) -> str:
-    """Preview or apply the newest library version of one inserted segment clip, when it is newer
-    than the copy's.
+    """Preview or apply a newer library version of one inserted segment clip (the newest only).
 
     Without ``apply`` nothing changes: the report names the versions, the unchanged placement
     and length, and a ``revision``. To apply, pass ``apply=true`` with that value as
