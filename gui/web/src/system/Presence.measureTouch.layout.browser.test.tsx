@@ -79,7 +79,7 @@ const at = (x: number, y: number, selector: string) =>
   document.elementFromPoint(x, y)?.closest(selector) ?? null;
 
 describe("Presence flags on the ruler", () => {
-  it("fades the ruler label under a flag", async () => {
+  it("fades the label under a flag, gives each a 44 px press area over the ruler only, and outlines it under forced colors", async () => {
     await show();
     const label = (text: string) => {
       const found = all(".sys-ruler-tick-label").find(
@@ -90,10 +90,7 @@ describe("Presence flags on the ruler", () => {
     };
     await expect.poll(() => getComputedStyle(label("0:05")).opacity).toBe("0");
     expect(getComputedStyle(label("0:00")).opacity).toBe("1");
-  });
 
-  it("gives each flag a 44 px press area that takes the press from the ruler, and only there", async () => {
-    await show();
     const [first, second] = all("button.sys-presence-hit").map((el) =>
       el.getBoundingClientRect(),
     );
@@ -115,6 +112,21 @@ describe("Presence flags on the ruler", () => {
     expect(
       at(line.x + line.width / 2, laneBox.y + 20, "[data-testid=lane]"),
     ).toBe(lane);
+
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "forced-colors", value: "active" }],
+    });
+    try {
+      for (const flag of all(".sys-presence-flag")) {
+        const style = getComputedStyle(flag);
+        expect(style.borderTopStyle).toBe("solid");
+        expect(Number.parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
+      }
+    } finally {
+      await cdp().send("Emulation.setEmulatedMedia", {
+        features: [{ name: "forced-colors", value: "none" }],
+      });
+    }
   });
 
   it("lets the pointer through a flag nobody can jump to", async () => {
@@ -142,23 +154,5 @@ describe("Presence flags on the ruler", () => {
     await touch("touchEnd", 0);
     await expect.poll(() => onGoTo.mock.calls.length).toBeGreaterThan(0);
     expect(onGoTo.mock.calls).toEqual([["maya"]]);
-  });
-
-  it("keeps each flag outlined under forced colors", async () => {
-    await show();
-    await cdp().send("Emulation.setEmulatedMedia", {
-      features: [{ name: "forced-colors", value: "active" }],
-    });
-    try {
-      for (const flag of all(".sys-presence-flag")) {
-        const style = getComputedStyle(flag);
-        expect(style.borderTopStyle).toBe("solid");
-        expect(Number.parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
-      }
-    } finally {
-      await cdp().send("Emulation.setEmulatedMedia", {
-        features: [{ name: "forced-colors", value: "none" }],
-      });
-    }
   });
 });

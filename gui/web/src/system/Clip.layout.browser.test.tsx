@@ -48,7 +48,7 @@ const at = (x: number, y: number) => {
   return `${id}:${handle ?? "body"}`;
 };
 
-it("shows a selected bar's trim tabs on its own edges, and nothing of it reaches onto its neighbour", async () => {
+it("shows a selected bar's trim tabs on its own edges, and nothing of it reaches onto its neighbour, also drawn under forced colors", async () => {
   const host = await lane();
   const clip = must(host, '[data-clip-id="b"]').getBoundingClientRect();
   const middle = clip.y + clip.height / 2;
@@ -65,10 +65,8 @@ it("shows a selected bar's trim tabs on its own edges, and nothing of it reaches
       ),
     ).opacity;
   expect([tab("a"), tab("b")]).toEqual(["0", "1"]);
-});
 
-it("draws its border, selection and trim tabs under forced colors", async () => {
-  const host = await lane();
+  // Its border, selection and trim tabs survive forced colors.
   await cdp().send("Emulation.setEmulatedMedia", {
     features: [{ name: "forced-colors", value: "active" }],
   });

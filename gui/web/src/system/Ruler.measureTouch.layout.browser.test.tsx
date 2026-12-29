@@ -35,8 +35,8 @@ async function render() {
   return { onSeek, onScrubStart, onDrag };
 }
 
-it("gives each selection knob 44 px on the ruler and none of the row below", async () => {
-  await render();
+it("gives each knob 44 px on the ruler only, pans or seeks on the body and resizes from a knob", async () => {
+  const { onSeek, onScrubStart, onDrag } = await render();
   const ruler = rect(".sys-ruler");
   for (const edge of ["start", "end"]) {
     const handle = rect(`.sys-ruler-handle[data-edge=${edge}]`);
@@ -46,10 +46,8 @@ it("gives each selection knob 44 px on the ruler and none of the row below", asy
     const below = hitAt(handle.left + 22, ruler.bottom + 1);
     expect(below?.closest(".sys-ruler-handle")).toBeNull();
   }
-});
 
-it("leaves a swipe on the body to the browser and seeks on a tap", async () => {
-  const { onSeek, onScrubStart } = await render();
+  // A swipe on the body is the browser's; a tap seeks.
   const bar = rect(".sys-ruler-body");
   const y = bar.top + bar.height / 2;
   await swipe({ x: bar.left + 40, y }, 150);
@@ -58,10 +56,8 @@ it("leaves a swipe on the body to the browser and seeks on a tap", async () => {
   await tap({ x: bar.left + 300, y });
   await expect.poll(() => onSeek.mock.calls.length).toBe(1);
   expect(onSeek.mock.calls[0]![0]).toBeCloseTo(600 + 300 / 24, 0);
-});
 
-it("resizes the selection when a finger drags a knob", async () => {
-  const { onDrag } = await render();
+  // A finger dragging a knob resizes the selection.
   const end = rect(".sys-ruler-handle[data-edge=end]");
   await swipe({ x: end.left + 22, y: end.top + 12 }, 48);
   await expect.poll(() => onDrag.mock.calls.length).toBeGreaterThan(0);

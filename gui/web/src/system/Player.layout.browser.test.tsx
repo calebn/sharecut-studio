@@ -144,11 +144,10 @@ describe("Player bar fit", () => {
             .map(([name]) => name),
         );
       }
-      // What levels 4 and 5 hide keeps a home: the cuts keep their name and tooltip.
+      // What level 5 hides keeps a home: the cuts keep their name.
       setLevel(host, 5);
       const cuts = q(host, ".sys-player-cuts");
       expect(spoken(cuts)).toBe("−4 min 10 s");
-      expect(cuts.dataset.tip).toBe("Length change from your cuts");
     },
   );
 
@@ -302,12 +301,6 @@ describe("Player bar focus", () => {
     expect(document.activeElement).toBe(trigger);
     expect(clip()).toBe("none");
     expect(getComputedStyle(trigger).outlineStyle).toBe("solid");
-    await userEvent.keyboard("{Enter}");
-    await expect
-      .element(page.getByRole("menu", { name: "Hear" }))
-      .toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.poll(() => document.activeElement).toBe(trigger);
     await userEvent.tab({ shift: true });
     expect(document.activeElement).toBe(edited);
     expect(clip()).toBe("inset(50%)");

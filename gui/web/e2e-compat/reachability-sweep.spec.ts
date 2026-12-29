@@ -13,7 +13,12 @@ import {
   openPhoneTimeline,
   rememberInspectorDetent,
 } from "../e2e/phoneTimeline";
-import { describeReach, type Reach, reachFailures } from "../e2e/reachability";
+import {
+  describeReach,
+  type Reach,
+  type ReachScan,
+  reachFailures,
+} from "../e2e/reachability";
 import { withShareableProject } from "../e2e/shareableProject";
 import { openHostShare } from "../e2e/shareNavigation";
 import {
@@ -40,6 +45,9 @@ test.describe.configure({ timeout: 600_000 });
  * Script and Prepare stages are swept whole, at every cell. A control inside a
  * closed <details> is not a control until it opens. Transcript words are inline
  * text and wait on the dense-target decision (DENSE).
+ *
+ * At phone widths every stop also holds that nothing scrolls sideways, the page
+ * or a pane, outside the surfaces that pan by design.
  */
 type Cell = {
   name: string;
@@ -139,6 +147,68 @@ const SHEET_BODY = ".sys-inspector-scroll";
 
 const SIZE_EXEMPT = [".sys-marker-hit"];
 
+/** Surfaces that pan sideways by design. */
+const PANS_SIDEWAYS = [".timeline-scroll"];
+
+/**
+ * Panes that pan sideways today at 200% text. Fix the layout, then delete the
+ * row. The Prepare stage's Import audio tile and the track Inspector's note row
+ * are each wider than a 360 or 390 px phone.
+ */
+const KNOWN_SIDEWAYS_200 = [
+  ".stage-host:has(.sys-prepare .sys-start-pair)",
+  ".sys-inspector-scroll:has(.sys-inspector-note)",
+];
+
+/** The page and every scroll pane wider than its box. */
+async function sidewaysScroll(page: Page): Promise<Reach[]> {
+  return page.evaluate(
+    ({ pans, known }) => {
+      const out: Reach[] = [];
+      const root = document.documentElement;
+      const allowed =
+        root.style.fontSize === "32px" ? `${pans},${known}` : pans;
+      for (const el of [
+        root,
+        ...document.body.querySelectorAll<HTMLElement>("*"),
+      ]) {
+        if (el !== root) {
+          if (!/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+          if (el.matches(allowed) || !el.checkVisibility()) continue;
+          // A text field scrolls its own value.
+          if (el.matches("input, textarea, select")) continue;
+        }
+        // One pixel of slack for subpixel layout.
+        if (el.scrollWidth <= el.clientWidth + 1) continue;
+        const box = el.getBoundingClientRect();
+        out.push({
+          failure: "scrolls-sideways",
+          control: `${el.tagName.toLowerCase()}.${el.classList[0] ?? ""} by ${el.scrollWidth - el.clientWidth}px`,
+          layout: { width: el.clientWidth, height: el.clientHeight },
+          rect: {
+            left: box.left,
+            top: box.top,
+            right: box.right,
+            bottom: box.bottom,
+          },
+        });
+      }
+      return out;
+    },
+    {
+      pans: PANS_SIDEWAYS.join(","),
+      known: KNOWN_SIDEWAYS_200.join(","),
+    },
+  );
+}
+
+/** The control scan, with the sideways check where the viewport is a phone's. */
+async function scanStop(page: Page, scan: ReachScan): Promise<Reach[]> {
+  const phone = (page.viewportSize()?.width ?? 0) <= 767;
+  const sideways = phone ? await sidewaysScroll(page) : [];
+  return [...sideways, ...(await reachFailures(page, scan))];
+}
+
 /** The Script pane, which the Edit stage's own scan leaves to its own sweep. */
 const PANELS = [".edit-script", ".phone-edit-script"];
 
@@ -211,7 +281,7 @@ async function clipSurface(page: Page, sheet: boolean): Promise<Reach[]> {
   const surface = SHEET;
   await expect(page.locator(surface)).toBeVisible();
   await settle(page);
-  const failures = await reachFailures(page, {
+  const failures = await scanStop(page, {
     scope: surface,
     dense: DENSE,
     sizeExempt: SIZE_EXEMPT,
@@ -236,7 +306,7 @@ async function sweepCell(
   await fontsReady(page);
   await settle(page);
 
-  found["shell chrome"] = await reachFailures(page, {
+  found["shell chrome"] = await scanStop(page, {
     skip: [".bottom-sheet-root", ...PANELS],
     dense: DENSE,
     sizeExempt: SIZE_EXEMPT,
@@ -246,7 +316,7 @@ async function sweepCell(
   const surface = SHEET;
   await expect(page.locator(surface)).toBeVisible();
   await settle(page);
-  found["track surface"] = await reachFailures(page, {
+  found["track surface"] = await scanStop(page, {
     scope: surface,
     dense: DENSE,
     sizeExempt: SIZE_EXEMPT,
@@ -258,7 +328,7 @@ async function sweepCell(
   if (sheet) {
     await armRange(page);
     await settle(page);
-    found["armed range"] = await reachFailures(page, {
+    found["armed range"] = await scanStop(page, {
       scope: ".range-actions",
       dense: DENSE,
       sizeExempt: SIZE_EXEMPT,
@@ -271,7 +341,7 @@ async function sweepCell(
   if (phone) {
     await stagePhone.showListen(page);
     await expect(page.getByRole("main", { name: "Review" })).toBeVisible();
-    found.review = await reachFailures(page, {
+    found.review = await scanStop(page, {
       skip: [".bottom-sheet-root"],
       dense: DENSE,
       sizeExempt: SIZE_EXEMPT,
@@ -286,7 +356,7 @@ async function sweepCell(
   await expect(
     page.getByRole("search", { name: "Find in transcript" }),
   ).toBeVisible();
-  found["transcript panel"] = await reachFailures(page, {
+  found["transcript panel"] = await scanStop(page, {
     scope: PANELS.join(","),
     skip: [".bottom-sheet-root"],
     dense: DENSE,
@@ -295,7 +365,7 @@ async function sweepCell(
 
   await openPanel(page, "pipeline");
   await expect(page.locator(".sys-prepare")).toBeVisible();
-  found["prepare stage"] = await reachFailures(page, {
+  found["prepare stage"] = await scanStop(page, {
     scope: STAGE_BODY,
     skip: [".bottom-sheet-root"],
     dense: DENSE,
@@ -315,7 +385,7 @@ async function sweepCell(
       0,
     );
     await settle(page);
-    found["review comment field"] = await reachFailures(page, {
+    found["review comment field"] = await scanStop(page, {
       scope: STAGE_BODY,
       skip: [".bottom-sheet-root"],
       dense: DENSE,
@@ -410,7 +480,7 @@ async function sweepSeededTrack(
     await expect(page.locator(surface)).toBeVisible();
     await expect(page.getByRole("switch").first()).toBeVisible();
     await settle(page);
-    const track = await reachFailures(page, {
+    const track = await scanStop(page, {
       scope: surface,
       dense: DENSE,
       sizeExempt: SIZE_EXEMPT,
@@ -418,7 +488,7 @@ async function sweepSeededTrack(
     await showEnvelope(page);
     await openEnvelopePoint(page, 1);
     await settle(page);
-    const envelope = await reachFailures(page, {
+    const envelope = await scanStop(page, {
       scope: cell.width <= 1194 ? SHEET : ".sys-inspector",
       dense: DENSE,
       sizeExempt: SIZE_EXEMPT,
@@ -480,7 +550,7 @@ test("phone shells keep the Audio error pill and Retry a finger can use at 360, 
       await expect(page.locator(".sys-pill--danger")).toBeVisible();
       await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
       await settle(page);
-      const failures = await reachFailures(page, {
+      const failures = await scanStop(page, {
         scope: ".stage-frame-player",
         dense: DENSE,
         sizeExempt: SIZE_EXEMPT,
@@ -507,7 +577,7 @@ test("loaded tablet Player stays reachable at 200% text", async ({ page }) => {
   expect(play).not.toBeNull();
   expect(
     describeReach(
-      await reachFailures(page, { scope: ".stage-frame-player", dense: DENSE }),
+      await scanStop(page, { scope: ".stage-frame-player", dense: DENSE }),
     ),
   ).toBe("");
   await page.getByRole("button", { name: "Expand player" }).tap();
@@ -515,7 +585,7 @@ test("loaded tablet Player stays reachable at 200% text", async ({ page }) => {
   await settle(page);
   expect(
     describeReach(
-      await reachFailures(page, { scope: ".stage-frame-player", dense: DENSE }),
+      await scanStop(page, { scope: ".stage-frame-player", dense: DENSE }),
     ),
   ).toBe("");
   const hear = page
@@ -632,7 +702,7 @@ test("pending-edit and transcript-word Inspector bodies keep every control reach
         await expect(body).toBeVisible();
         await expect(body, `${cell.name} ${label} body`).toContainText(label);
         await settle(page);
-        const failures = await reachFailures(page, {
+        const failures = await scanStop(page, {
           scope: surface,
           dense: DENSE,
           sizeExempt: SIZE_EXEMPT,

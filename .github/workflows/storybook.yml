@@ -55,6 +55,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The merge commit and its base parent, to find the tests a pull request touches.
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -72,7 +74,22 @@ jobs:
         working-directory: gui/web
 
       - name: Run the layout tests (Vitest browser)
+        if: github.event_name != 'pull_request'
         run: npm run test:layout
+        working-directory: gui/web
+
+      # Stylesheets and the Storybook setup reach tests the module graph cannot see.
+      - name: Run the layout tests this pull request touches
+        if: github.event_name == 'pull_request'
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -qE '^gui/web/(\.storybook/|src/.*\.css$|package-lock\.json$)' <<<"$changed"; then
+            npm run test:layout
+          else
+            npm run test:layout -- --changed HEAD^1 --passWithNoTests
+          fi
+        shell: bash
         working-directory: gui/web
 
       - name: Build Storybook and run its smoke

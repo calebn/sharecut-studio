@@ -138,7 +138,9 @@ Put a test in the cheapest place that can still catch the break:
 
 `.github/workflows/storybook.yml` runs the smoke on pull requests that are not drafts,
 on pushes to `main` and on manual dispatch, which the nightly promotion uses. The
-component browser tests run in the same job on each of those.
+component browser tests run in the same job: all of them on pushes and dispatches, and on a
+pull request only those whose imports it touches (`vitest --changed`), or all of them when it
+changes a stylesheet, `.storybook/` or the npm lock.
 
 Storybook specs open story frames through `storyUrl()` in
 `gui/web/e2e-storybook/storyUrl.ts`, which adds the `a11y.manual:!true` global.
@@ -968,7 +970,7 @@ make golden-ear ARGS='score --dir /tmp/golden --answers listen/answers.csv'
 
 Golden-ear (`scripts/golden_ear_harness.py`) is an owner listening harness, not a `make ci` job. Build-time `audition_context.v2` is timeline metadata; Current and Suggested audio diagnostics are measured on their rendered WAVs, with owner-only waveform PNGs under `diagnostics/` and explicit per-side errors in `key.json`. The listener manifest remains blinded. Scoring reports acceptance rollups by cut class, full reason, and speaker track, including tie and missing-answer counts. See [filler-cut-quality.md](filler-cut-quality.md) § Golden-ear protocol.
 
-Axe policy: do not silence violations with ignore comments. Prefer native `<button>` / correct roles; share helpers (`src/test/a11y.ts`, `e2e/axe.ts`) instead of duplicating axe setup. Dense DAW chrome disables only `color-contrast` and `region` in Playwright (`expectPageAxeClean`) — other rules stay enforced. Loading timeline and track-header containers use named `group` roles so their accessible names and busy state are valid ARIA semantics; `TrackColumn.test.tsx` and `TimelineView.test.tsx` keep those loading states covered. Reading surfaces (HomeScreen without `?project=`, marketing/download/company HTML) use `expectReadingSurfaceAxeClean`, which keeps contrast and region on.
+Axe policy: do not silence violations with ignore comments. Prefer native `<button>` / correct roles; share helpers (`src/test/a11y.ts`, `e2e/axe.ts`) instead of duplicating axe setup. Dense DAW chrome disables only `color-contrast` and `region` in Playwright (`expectPageAxeClean`) — other rules stay enforced. Loading timeline and track-header containers use named `group` roles so their accessible names and busy state are valid ARIA semantics; `TrackColumn.test.tsx` and `TimelineView.test.tsx` keep those loading states covered. Reading surfaces (HomeScreen without `?project=`, marketing/download/company HTML) use `expectReadingSurfaceAxeClean`, which keeps contrast and region on. Component text colors are held by `gui/web/src/system/textContrast.test.ts`: every style rule that sets both `color` and a background from tokens, plus listed pairs, at 4.5:1 in each theme, with today's failures listed in the test.
 
 Frontend unit and a11y details: [gui/web/README.md](../gui/web/README.md) § Testing.
 

@@ -731,7 +731,7 @@ Range fields and Listen, that the control
 - sits inside the visual viewport once scrolled to the middle of its scroller;
 - is not under another element, a scrim included, and does not spill out of the
   region that holds it.
-
+At phone widths nothing scrolls sideways either (`KNOWN_SIDEWAYS_200` lists the exceptions).
 It also holds the editing rail to one row (#1347) and sweeps the Transcript and
 Prepare stage whole at every size and text scale, the Find and replace row
 included (#1433, #1445), and, on the tablet and desktop shells, the Review queue composer with a comment typed so its action items and track picks show (phones comment from Listen, swept above). A fourth test seeds

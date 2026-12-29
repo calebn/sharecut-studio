@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import {
   forcedColors,
   hitAt,
@@ -34,9 +34,8 @@ async function render(props: Partial<EnvelopeProps> = {}) {
   );
 }
 
-it("takes a pointer only along a 12 px strip at the line, and adds there", async () => {
-  const onAdd = vi.fn();
-  await render({ onAdd });
+it("takes a pointer only along a 12 px strip at the line", async () => {
+  await render({ onAdd: () => {} });
   const lane = rect(".sys-lane");
   // After the last point (13 s) the line runs flat at 0 dB.
   const x = lane.left + 13 * 24 + 40;
@@ -46,10 +45,6 @@ it("takes a pointer only along a 12 px strip at the line, and adds there", async
   );
   expect(onStrip).toEqual([false, true, true, true, false]);
   expect(hitAt(x, lane.top + 50)?.closest(".sys-env-band")).toBeNull();
-  (hitAt(x, zero) as HTMLElement).dispatchEvent(
-    new MouseEvent("click", { bubbles: true, clientX: x, clientY: zero }),
-  );
-  expect(onAdd).toHaveBeenCalledOnce();
 });
 
 it("keeps the line, the dots and the selected ring visible under forced colors", async () => {

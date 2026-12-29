@@ -64,9 +64,11 @@ it("gives every marker on a phone lane its own unbroken touch area", async () =>
   ]);
 });
 
-it("keeps a selected bracket's touch edges inside it, with the middle left to move it", async () => {
+it("keeps a selected bracket's touch edges inside it, moves only that marker under one finger, and a tap selects", async () => {
+  const onSelect = vi.fn();
+  const onDrag = vi.fn();
   // No `touch` prop: the coarse pointer does it.
-  await render({ selected: ["sc-joke"] });
+  await render({ selected: ["sc-joke"], onSelect, onDrag });
   const joke = button("Clip idea Best joke").getBoundingClientRect();
   const edges = [
     ...document.querySelectorAll(".sys-marker[data-selected] .sys-marker-edge"),
@@ -80,16 +82,11 @@ it("keeps a selected bracket's touch edges inside it, with the middle left to mo
   expect(ownerAt(joke.left + 6)).toBe("start");
   expect(ownerAt(joke.right - 6)).toBe("end");
   expect(ownerAt(joke.left + joke.width / 2)).toBe("Clip idea Best joke");
-});
 
-it("moves only a selected marker under one finger, and a tap selects", async () => {
-  const onSelect = vi.fn();
-  const onDrag = vi.fn();
-  await render({ selected: ["sc-joke"], onSelect, onDrag });
   const intro = button("Clip idea Tight intro");
-  const joke = button("Clip idea Best joke");
+  const bracket = button("Clip idea Best joke");
   expect(getComputedStyle(intro).touchAction).toBe("auto");
-  expect(getComputedStyle(joke).touchAction).toBe("none");
+  expect(getComputedStyle(bracket).touchAction).toBe("none");
   const centre = (el: Element) => {
     const box = el.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -98,6 +95,6 @@ it("moves only a selected marker under one finger, and a tap selects", async () 
   expect(onDrag).not.toHaveBeenCalled();
   await tap(centre(intro));
   await expect.poll(() => onSelect.mock.calls.at(-1)?.[0]).toBe("sc-intro");
-  await swipe(centre(joke), -72);
+  await swipe(centre(bracket), -72);
   await expect.poll(() => onDrag.mock.calls.at(-1)?.[0]).toBe("sc-joke");
 });

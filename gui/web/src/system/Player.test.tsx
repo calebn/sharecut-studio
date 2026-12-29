@@ -1,5 +1,12 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CssRule, cssRules } from "../test/cssRules";
 import { expectTip } from "../test/expectTip";
@@ -761,11 +768,41 @@ describe("Player", () => {
         onRetry={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Comment" })).toHaveTextContent(
-      "Comment",
-    );
-    expect(screen.getByRole("button", { name: "Retry" })).toHaveTextContent(
-      "Retry",
+    for (const name of ["Comment", "Retry"])
+      expect(screen.getByRole("button", { name }).textContent?.trim()).toBe(
+        name,
+      );
+  });
+
+  it("moves focus to the twin toggle when the audio error badge expands and Collapse folds it", async () => {
+    const user = userEvent.setup();
+    function Toggling() {
+      const [form, setForm] = useState<PlayerProps["form"]>("bar");
+      return (
+        <Player
+          {...base}
+          form={form}
+          state="error"
+          onExpand={() => setForm("expanded")}
+          onCollapse={() => setForm("bar")}
+        />
+      );
+    }
+    render(<Toggling />);
+    const expand = () =>
+      screen.getByRole("button", { name: /Audio error.*Expand player/ });
+    await user.click(expand());
+    const collapse = screen.getByRole("button", { name: "Collapse player" });
+    expect(collapse).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(expand()).toHaveFocus();
+  });
+
+  it("explains the length change from cuts in a tooltip", () => {
+    const { container } = render(<Player {...base} cuts="−4 min 10 s" />);
+    expectTip(
+      container.querySelector(".sys-player-cuts"),
+      "Length change from your cuts",
     );
   });
 
@@ -1180,6 +1217,22 @@ describe("Player", () => {
       expect(
         screen.getByRole("menuitemradio", { name: "Original" }),
       ).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("tabs from B to its button, opens with Enter and gives focus back on Escape", async () => {
+      const user = userEvent.setup();
+      render(<Player {...base} hearMenu={{ mode: "mix", onMode: vi.fn() }} />);
+      const trigger = screen.getByRole("button", { name: "Hear options" });
+      screen.getByRole("button", { name: "Edited" }).focus();
+      await user.tab();
+      expect(trigger).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(
+        await screen.findByRole("menu", { name: "Hear" }),
+      ).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu")).toBeNull();
+      await waitFor(() => expect(trigger).toHaveFocus());
     });
 
     it("has no menu for a guest, who hears the mix only", () => {

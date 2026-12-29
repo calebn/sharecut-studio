@@ -41,7 +41,7 @@ async function mount() {
   await document.fonts.ready;
 }
 
-it("keeps the icon-to-label gap in a row with a shortcut hint, as in one without", async () => {
+it("keeps one icon-to-label gap with or without a shortcut hint, and marks its time in Highlight under forced colors", async () => {
   await mount();
   const gaps = [...document.querySelectorAll('[role="menuitem"]')].map(
     (row) => {
@@ -68,13 +68,10 @@ it("keeps the icon-to-label gap in a row with a shortcut hint, as in one without
     expect(row.gap).toBeGreaterThanOrEqual(8);
     expect(Math.abs(row.gap - plain.gap)).toBeLessThanOrEqual(1);
   }
-});
 
-it("draws its time mark in the system highlight colour under forced colors", async () => {
   await cdp().send("Emulation.setEmulatedMedia", {
     features: [{ name: "forced-colors", value: "active" }],
   });
-  await mount();
   const probe = document.body.appendChild(document.createElement("div"));
   probe.style.forcedColorAdjust = "none";
   probe.style.backgroundColor = "Highlight";

@@ -55,8 +55,8 @@ const onLine = (seconds: number, from: number, to: number) => {
   return { x: lane.left + seconds * 24, y: lane.top + dbToY(db, 104) };
 };
 
-it("hits a point over 44 px and widens the add strip to 24 px", async () => {
-  await render();
+it("hits a point over 44 px with a 24 px add strip, pans from a swipe on the line and not on a point, and adds on a tap", async () => {
+  const onAdd = await render();
   const dot = one('.sys-env-point[data-id="env-4"]');
   const box = dot.getBoundingClientRect();
   expect([box.width, box.height]).toEqual([44, 44]);
@@ -76,13 +76,10 @@ it("hits a point over 44 px and widens the add strip to 24 px", async () => {
   expect(hitAt(after.x, after.y + 14)?.classList.contains("sys-env-band")).toBe(
     false,
   );
-});
 
-it("pans from a swipe on the line, not from one on a point, and a tap on the line adds", async () => {
-  const onAdd = await render();
   const scroller = one('[data-testid="scroller"]');
-  const dot = rect('.sys-env-point[data-id="env-4"]');
-  await swipe({ x: dot.left + 22, y: dot.top + 22 }, -150);
+  const point = rect('.sys-env-point[data-id="env-4"]');
+  await swipe({ x: point.left + 22, y: point.top + 22 }, -150);
   for (let i = 0; i < 12; i++) await frame();
   expect(scroller.scrollLeft).toBe(0);
   await tap(onLine(11.5, -12, 0));
