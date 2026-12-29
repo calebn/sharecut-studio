@@ -72,6 +72,17 @@ def test_one_track_at_192_khz_does_not_make_the_mix_so(tmp_path: Path) -> None:
         assert FFmpegEngine().probe(out).sample_rate == RATE
 
 
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize(("rate", "mixed"), [(192_000, RATE), (96_000, 96_000)])
+def test_only_a_rate_that_no_one_recorded_at_comes_down(
+    tmp_path: Path, count: int, rate: int, mixed: int
+) -> None:
+    tracks = [(_tone(tmp_path / f"{n}.wav", 0.2, hz=440, rate=rate), 0.0) for n in range(count)]
+    for ceiling in (None, -20.0):
+        out = FFmpegEngine().mix_tracks(tracks, tmp_path / "mix.wav", peak_ceiling_db=ceiling)
+        assert FFmpegEngine().probe(out).sample_rate == mixed
+
+
 def test_tracks_of_one_format_mix_in_it(tmp_path: Path) -> None:
     tracks = [(_tone(tmp_path / f"{hz}.wav", 0.2, hz=hz, rate=32_000), 0.0) for hz in (440, 880)]
     rate, mix = _read(FFmpegEngine().mix_tracks(tracks, tmp_path / "mix.wav"))
