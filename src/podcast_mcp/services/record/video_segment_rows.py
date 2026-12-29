@@ -23,6 +23,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_RUNG_ID_MAX_CHARS,
     parse_video_index,
 )
+from podcast_mcp.util.fingerprint import FileStamp
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _RUNG = re.compile(r"[A-Za-z0-9_-]+")
@@ -62,6 +63,8 @@ class VideoSegmentRow:
     resumed_ns: int
     purge_owed: bool
     land_attempts: int
+    #: Size and mtime the file had when its bytes were last read back and matched.
+    file_stamp: str | None
 
     @property
     def key(self) -> VideoSegmentKey:
@@ -159,7 +162,21 @@ def row_of(raw: sqlite3.Row) -> VideoSegmentRow:
         resumed_ns=int(raw["resumed_ns"]),
         purge_owed=bool(raw["purge_owed"]),
         land_attempts=int(raw["land_attempts"]),
+        file_stamp=None if raw["file_stamp"] is None else str(raw["file_stamp"]),
     )
+
+
+class StagedFile(NamedTuple):
+    """What is known of a file that was just saved."""
+
+    probe_json: str
+    #: See ``stamp_text``.
+    file_stamp: str
+
+
+def stamp_text(stamp: FileStamp) -> str:
+    """A ``file_stamp`` cell."""
+    return f"{stamp.size}:{stamp.mtime_ns}"
 
 
 def checked_key(key: VideoSegmentKey) -> VideoSegmentKey:

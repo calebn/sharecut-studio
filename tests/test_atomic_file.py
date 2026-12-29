@@ -11,9 +11,9 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
-from podcast_mcp.util import atomic_file
+from podcast_mcp.util import atomic_file, host_platform
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
-from podcast_mcp.util.host_platform import WINDOWS
+from podcast_mcp.util.host_platform import MACOS, WINDOWS
 
 
 def test_atomic_write_uses_unique_siblings_and_replaces(tmp_path: Path) -> None:
@@ -480,3 +480,28 @@ def test_atomic_file_imports_without_third_party_filelock(tmp_path: Path) -> Non
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_sync_to_disk_flushes_the_drive_on_macos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, supported: bool
+) -> None:
+    fcntl = pytest.importorskip("fcntl")
+    monkeypatch.setattr(fcntl, "F_FULLFSYNC", 51, raising=False)
+    asked: list[int] = []
+
+    def full(_fd: int, command: int) -> int:
+        asked.append(command)
+        if not supported:
+            raise OSError("this filesystem can't")
+        return 0
+
+    synced: list[int] = []
+    monkeypatch.setattr(fcntl, "fcntl", full)
+    monkeypatch.setattr(os, "fsync", synced.append)
+    target = tmp_path / "video.mp4"
+    target.write_bytes(b"x")
+    with host_platform.using(MACOS, real_syscalls=False):
+        atomic_file.sync_to_disk(target)
+    assert asked == [51]
+    assert len(synced) == (0 if supported else 1)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -1562,6 +1563,77 @@ def _count_hash_reads(monkeypatch: pytest.MonkeyPatch, *, first_wrong: bool = Fa
     return seen
 
 
+def test_a_saved_file_is_checked_once(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    key = _staged_waiting(world)
+    path = _held_file(world, world.get(key).relpath)
+    stat = path.stat()
+    assert world.get(key).file_stamp == f"{stat.st_size}:{stat.st_mtime_ns}"
+    reads = _count_hash_reads(monkeypatch)
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+    assert reads == []
+
+
+def test_a_saved_file_with_a_new_time_is_hashed_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _staged_waiting(world)
+    path = _held_file(world, world.get(key).relpath)
+    _forget_stamp(path)
+    reads = _count_hash_reads(monkeypatch)
+    world.land_audio()
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+    assert reads == [True]
+
+
+def test_a_file_that_reads_back_wrong_is_not_saved_and_is_fetched_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_upload_multipart as multipart
+
+    real = multipart.install_staged
+
+    def damaging(staged: Path, final: Path, sha256: str) -> bool:
+        installed = real(staged, final, sha256)
+        final.write_bytes(b"not what was sent")
+        return installed
+
+    monkeypatch.setattr(multipart, "install_staged", damaging)
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    worker = world.worker()
+    world.drain(worker)
+    row = world.get(key)
+    final = _held_file(world, video_segment_relpath(world.sid, world.guest, 0, 0, row.sha256))
+    assert (row.state, row.reason, row.relpath) == (_S.UPLOADED, "probe_unreadable", None)
+    assert not final.exists()
+    assert world.client.head_object(row.object_key) is not None
+    monkeypatch.setattr(multipart, "install_staged", real)
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert world.get(key).state is _S.STAGED
+
+
+def test_a_video_file_is_synced_before_it_counts_as_saved(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_upload_multipart as multipart
+
+    synced: list[str] = []
+    monkeypatch.setattr(multipart, "sync_to_disk", lambda path: synced.append(path.name))
+    key = _staged_waiting(world)
+    assert synced == [Path(world.get(key).relpath).name]
+
+
+def _forget_stamp(path: Path) -> None:
+    """A new time on the file: its stored ``file_stamp`` no longer matches, so it is hashed."""
+    os.utime(path, ns=(1, 1))
+
+
 def test_bytes_that_no_longer_match_twice_are_set_aside_and_the_slot_stages_again(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
@@ -2036,6 +2108,7 @@ def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
     world.land_audio()
     world.clock.advance(3600)
     reads = _count_hash_reads(monkeypatch, first_wrong=True)
+    _forget_stamp(final)
     world.drain(worker)
     assert reads == [False, True]
     assert world.get(key).state is _S.LANDED
@@ -2124,7 +2197,7 @@ def test_the_file_is_not_read_whole_while_the_land_lock_is_held(
     monkeypatch.setattr(media_mod, "sha256_file", lambda _p: pytest.fail("hashed under the lock"))
     reads = _count_hash_reads(monkeypatch)
     world.drain(world.worker())
-    assert reads == [True]
+    assert reads == []
     assert world.get(key).state is _S.LANDED
 
 
@@ -2187,6 +2260,7 @@ def test_a_file_changed_while_it_is_hashed_does_not_land(
         return ok
 
     monkeypatch.setattr(land_mod, "_hash_ok", changed_behind_the_read)
+    _forget_stamp(final)
     world.drain(worker)
     row = world.get(key)
     assert (row.state, row.reason) == (_S.STAGED, "project_busy")
@@ -2208,6 +2282,7 @@ def test_a_landing_undone_just_before_the_lock_is_hashed_on_the_next_pass(
 
     _before_the_locked_part_once(monkeypatch, undo)
     reads = _count_hash_reads(monkeypatch)
+    _forget_stamp(_held_file(world, world.get(key).relpath))
     world.clock.advance(3600)
     world.drain(world.worker())
     assert reads == [True]

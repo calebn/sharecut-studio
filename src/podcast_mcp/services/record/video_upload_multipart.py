@@ -36,6 +36,8 @@ from podcast_mcp.services.record.video_upload_caps import (
     parse_video_index,
     video_part_count,
 )
+from podcast_mcp.util.atomic_file import sync_to_disk
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import (
     MultipartIncompleteError,
     MultipartPart,
@@ -68,6 +70,12 @@ class StagedVideoSegment:
     sha256: str
     size: int
     reused: bool
+    #: Of the file as it was when it was read back and matched.
+    stamp: FileStamp
+
+
+class VideoReadBackError(Exception):
+    """The file just written does not read back as what was received."""
 
 
 class VideoUploadReadiness(StrEnum):
@@ -336,6 +344,13 @@ def _require_same_bytes(final_path: Path, expected_sha256: str) -> None:
         raise VideoSegmentConflictError("a staged video segment with other bytes already exists")
 
 
+def _read_back(final_path: Path, expected_sha256: str) -> FileStamp | None:
+    """Sync the file, then hash it from disk. Its stamp from before that read, if it matched."""
+    sync_to_disk(final_path)
+    stamp = file_stamp(final_path)
+    return stamp if hmac.compare_digest(_sha256_file(final_path), expected_sha256) else None
+
+
 def _delete_object(client: StoredObjects, object_key: str) -> None:
     try:
         client.delete_object(object_key)
@@ -356,8 +371,12 @@ def stage_video_segment(
     seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
     final_path = root / seg_rel
     if final_path.is_file() and final_path.stat().st_size > 0:
-        _require_same_bytes(final_path, sha_lower)
-        staged = StagedVideoSegment(seg_rel, sha_lower, final_path.stat().st_size, True)
+        stamp = _read_back(final_path, sha_lower)
+        if stamp is None:
+            raise VideoSegmentConflictError(
+                "a staged video segment with other bytes already exists"
+            )
+        staged = StagedVideoSegment(seg_rel, sha_lower, stamp.size, True, stamp)
         on_staged(staged)
         _delete_object(client, object_key)
         return staged
@@ -372,8 +391,14 @@ def stage_video_segment(
     staged_out: list[StagedVideoSegment] = []
 
     def ack(result: DownloadResult) -> None:
-        install_staged(result.path, final_path, result.sha256)
-        staged = StagedVideoSegment(seg_rel, result.sha256, result.size, False)
+        installed = install_staged(result.path, final_path, result.sha256)
+        stamp = _read_back(final_path, result.sha256)
+        if stamp is None:
+            # Not held yet, and the store still has it: drop this copy and fetch it again.
+            if installed:
+                final_path.unlink()
+            raise VideoReadBackError("the saved video does not read back")
+        staged = StagedVideoSegment(seg_rel, result.sha256, result.size, False, stamp)
         staged_out.append(staged)
         on_staged(staged)
 
@@ -555,6 +580,7 @@ __all__ = [
     "PresignedVideoPartsResult",
     "StagedVideoSegment",
     "VideoMultipartSegmentTarget",
+    "VideoReadBackError",
     "VideoUploadReadiness",
     "abort_video_multipart",
     "complete_video_multipart",

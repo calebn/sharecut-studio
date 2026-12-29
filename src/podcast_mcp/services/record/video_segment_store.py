@@ -17,6 +17,7 @@ from podcast_mcp.services.record.upload_direct import (
 )
 from podcast_mcp.services.record.video_segment_rows import (
     ReserveResult,
+    StagedFile,
     TransitionResult,
     VideoRefusalTotal,
     VideoSegmentKey,
@@ -33,7 +34,9 @@ from podcast_mcp.services.record.video_segment_rows import (
     checked_state,
     checked_upload_id,
     row_of,
+    stamp_text,
 )
+from podcast_mcp.services.record.video_segment_schema import SCHEMA, migrate
 from podcast_mcp.services.record.video_segment_states import (
     CLEARING_MOVES,
     PURGE_STATES,
@@ -71,69 +74,8 @@ from podcast_mcp.services.session_sync import (
     store_access,
 )
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import add_missing_columns, immediate_transaction
+from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS record_video_segments (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  participant_id TEXT NOT NULL,
-  segment_index INTEGER NOT NULL,
-  sha256 TEXT NOT NULL,
-  declared_bytes INTEGER NOT NULL,
-  object_key TEXT NOT NULL,
-  upload_id TEXT,
-  start_session_sec REAL NOT NULL,
-  duration_sec REAL NOT NULL,
-  rung_id TEXT NOT NULL,
-  state TEXT NOT NULL,
-  reason TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  retry_after_ns INTEGER NOT NULL DEFAULT 0,
-  probe_json TEXT,
-  relpath TEXT,
-  media_id TEXT,
-  created_ns INTEGER NOT NULL,
-  updated_ns INTEGER NOT NULL,
-  acked_ns INTEGER,
-  landed_ns INTEGER,
-  resumed_ns INTEGER NOT NULL DEFAULT 0,
-  purge_owed INTEGER NOT NULL DEFAULT 0,
-  land_attempts INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
-);
-CREATE TABLE IF NOT EXISTS record_video_refusals (
-  session_id TEXT NOT NULL,
-  take_index INTEGER NOT NULL,
-  participant_id TEXT NOT NULL,
-  segment_index INTEGER NOT NULL,
-  sha256 TEXT NOT NULL,
-  reason TEXT NOT NULL,
-  duration_sec REAL NOT NULL,
-  refused_ns INTEGER NOT NULL,
-  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
-);
-"""
-
-_INDEXES = (
-    "CREATE INDEX IF NOT EXISTS record_video_segments_state ON record_video_segments (state)",
-    "CREATE INDEX IF NOT EXISTS record_video_segments_purge ON record_video_segments (purge_owed)",
-)
-
-_ADDED_COLUMNS = {
-    "resumed_ns": "INTEGER NOT NULL DEFAULT 0",
-    "purge_owed": "INTEGER NOT NULL DEFAULT 0",
-    "land_attempts": "INTEGER NOT NULL DEFAULT 0",
-}
-_BACKFILLS = {"resumed_ns": "UPDATE record_video_segments SET resumed_ns = updated_ns"}
-
-
-def _migrate(conn: sqlite3.Connection) -> None:
-    add_missing_columns(conn, "record_video_segments", _ADDED_COLUMNS, backfills=_BACKFILLS)
-    for statement in _INDEXES:
-        conn.execute(statement)
-
 
 _SELECT_SLOT = (
     "SELECT * FROM record_video_segments WHERE session_id = ? AND take_index = ? "
@@ -226,7 +168,7 @@ class VideoSegmentStore:
             self._workspace_ref = admitted
             db_path.parent.mkdir(parents=True, exist_ok=True)
             self._lock = threading.RLock()
-            self._conn = connect_session_db(db_path, schema=_SCHEMA, migrate=_migrate)
+            self._conn = connect_session_db(db_path, schema=SCHEMA, migrate=migrate)
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
@@ -351,7 +293,8 @@ class VideoSegmentStore:
                     "UPDATE record_video_segments SET sha256 = ?, declared_bytes = ?, "
                     "object_key = ?, upload_id = NULL, start_session_sec = ?, duration_sec = ?, "
                     "rung_id = ?, state = 'open', reason = NULL, retry_after_ns = 0, "
-                    "probe_json = NULL, relpath = NULL, media_id = NULL, acked_ns = NULL, "
+                    "probe_json = NULL, relpath = NULL, file_stamp = NULL, media_id = NULL, "
+                    "acked_ns = NULL, "
                     "landed_ns = NULL, land_attempts = 0, resumed_ns = ?, "
                     "updated_ns = ? WHERE session_id = ? AND take_index = ? "
                     "AND participant_id = ? AND segment_index = ?",
@@ -470,7 +413,7 @@ class VideoSegmentStore:
         to_state: VideoSegmentState,
         *,
         reason: VideoSegmentReason | str | None = None,
-        probe_json: str | None = None,
+        staged: StagedFile | None = None,
         relpath: str | None = None,
         media_id: str | None = None,
         now_ns: int | None = None,
@@ -483,6 +426,7 @@ class VideoSegmentStore:
         reason_text = checked_reason(reason)
         path = checked_relpath(relpath, slot, digest)
         media = checked_media_id(media_id)
+        probe_json, file_stamp = staged or (None, None)
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             current = self._fetch(slot)
@@ -504,6 +448,7 @@ class VideoSegmentStore:
                 "attempts = attempts + ?, land_attempts = land_attempts + ?, "
                 "probe_json = CASE WHEN ? THEN NULL ELSE COALESCE(?, probe_json) END, "
                 "relpath = CASE WHEN ? THEN NULL ELSE COALESCE(?, relpath) END, "
+                "file_stamp = CASE WHEN ? THEN NULL ELSE COALESCE(?, file_stamp) END, "
                 "media_id = COALESCE(?, media_id), "
                 "purge_owed = CASE WHEN ? THEN 1 ELSE purge_owed END, updated_ns = ?, "
                 "acked_ns = CASE WHEN ? THEN NULL WHEN ? THEN COALESCE(acked_ns, ?) "
@@ -520,6 +465,8 @@ class VideoSegmentStore:
                     probe_json,
                     clearing,
                     path,
+                    clearing,
+                    file_stamp,
                     media,
                     target in PURGE_STATES,
                     now,
@@ -677,7 +624,7 @@ class VideoSegmentStore:
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET reason = ?, "
-                "relpath = NULL, retry_after_ns = 0, purge_owed = 1, updated_ns = ? "
+                "relpath = NULL, file_stamp = NULL, retry_after_ns = 0, purge_owed = 1, updated_ns = ? "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = ? "
                 "AND state IN ('landed', 'land_failed', 'discarded') AND relpath IS NOT NULL",
@@ -782,6 +729,7 @@ def cached_video_segment_store(
 
 __all__ = [
     "ReserveResult",
+    "StagedFile",
     "TransitionResult",
     "VideoRefusalTotal",
     "VideoSegmentKey",
@@ -793,4 +741,5 @@ __all__ = [
     "VideoTotals",
     "VideoUsage",
     "cached_video_segment_store",
+    "stamp_text",
 ]

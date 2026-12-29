@@ -298,6 +298,21 @@ def grow_file(path: Path, offset: int, data: bytes, *, sync: bool) -> None:
             os.fsync(handle.fileno())
 
 
+def sync_to_disk(path: Path) -> None:
+    """Flush a written file through to the drive. A plain ``fsync`` on macOS stops at its cache."""
+    with path.open("rb+") as handle:
+        if host_platform.syscall_kernel() == "darwin":
+            import fcntl
+
+            full = getattr(fcntl, "F_FULLFSYNC", None)
+            if full is not None:
+                # Some filesystems refuse it; fsync is then all there is.
+                with contextlib.suppress(OSError):
+                    fcntl.fcntl(handle.fileno(), full)
+                    return
+        os.fsync(handle.fileno())
+
+
 def fsync_directory(directory: Path) -> None:
     if not host_platform.current().is_posix:
         return

@@ -25,6 +25,7 @@ from podcast_mcp.services.record.upload_direct import (
 )
 from podcast_mcp.services.record.video_segment_states import VideoRefusal
 from podcast_mcp.services.record.video_segment_store import (
+    StagedFile,
     VideoSegmentKey,
     VideoSegmentReason,
     VideoSegmentState,
@@ -38,6 +39,22 @@ from podcast_mcp.util.workspace_admission import project_ref
 GIB = 1024**3
 SESSION = "rec_sess_6040"
 PID = "p_guestone"
+
+
+_TABLE_BEFORE_FILE_STAMP = """
+CREATE TABLE record_video_segments (
+  session_id TEXT NOT NULL, take_index INTEGER NOT NULL, participant_id TEXT NOT NULL,
+  segment_index INTEGER NOT NULL, sha256 TEXT NOT NULL, declared_bytes INTEGER NOT NULL,
+  object_key TEXT NOT NULL, upload_id TEXT, start_session_sec REAL NOT NULL,
+  duration_sec REAL NOT NULL, rung_id TEXT NOT NULL, state TEXT NOT NULL, reason TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0, retry_after_ns INTEGER NOT NULL DEFAULT 0,
+  probe_json TEXT, relpath TEXT, media_id TEXT, created_ns INTEGER NOT NULL,
+  updated_ns INTEGER NOT NULL, acked_ns INTEGER, landed_ns INTEGER,
+  resumed_ns INTEGER NOT NULL DEFAULT 0, purge_owed INTEGER NOT NULL DEFAULT 0,
+  land_attempts INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
+)
+"""
 
 
 def _sha(seed: str) -> str:
@@ -379,7 +396,7 @@ def test_the_happy_path_walks_every_state_and_stamps_the_marks(store: VideoSegme
         VideoSegmentState.UPLOADED,
         VideoSegmentState.STAGED,
         relpath=_relpath(_key()),
-        probe_json=json.dumps({"fps": 30.0}),
+        staged=StagedFile(json.dumps({"fps": 30.0}), "4096:17"),
     )
     assert staged.applied
     assert staged.row.file_ack is True
@@ -591,6 +608,40 @@ def test_wait_reasons_keep_the_state_and_back_off(store: VideoSegmentStore) -> N
     )
     assert other_state.applied is False
     assert other_state.row.reason == "take_open"
+
+
+def test_a_table_from_before_file_stamp_gains_the_column(tmp_path: Path) -> None:
+    db = tmp_path / "sync.db"
+    with sqlite3.connect(db) as raw:
+        raw.execute(_TABLE_BEFORE_FILE_STAMP)
+        raw.execute(
+            "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
+            "segment_index, sha256, declared_bytes, object_key, start_session_sec, duration_sec, "
+            "rung_id, state, relpath, created_ns, updated_ns) "
+            "VALUES (?, 0, ?, 0, ?, 4096, 'k', 0.0, 2.0, '720p', 'staged', ?, 1, 1)",
+            (SESSION, PID, _sha("a"), _relpath(_key())),
+        )
+    opened = VideoSegmentStore(db)
+    row = opened.get(_key())
+    assert row is not None
+    assert (row.state, row.relpath, row.file_stamp) == ("staged", _relpath(_key()), None)
+    opened.close()
+
+
+def test_a_saved_files_stamp_is_kept_until_the_file_is_given_up(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.UPLOADED)
+    saved = store.transition(
+        _key(),
+        _sha("a"),
+        VideoSegmentState.UPLOADED,
+        VideoSegmentState.STAGED,
+        relpath=_relpath(_key()),
+        staged=StagedFile("{}", "4096:17"),
+    )
+    assert saved.row is not None and saved.row.file_stamp == "4096:17"
+    gone = store.transition(_key(), _sha("a"), VideoSegmentState.STAGED, VideoSegmentState.FAILED)
+    assert gone.row is not None and (gone.row.relpath, gone.row.file_stamp) == (None, None)
 
 
 @pytest.mark.parametrize("saved", [VideoSegmentState.STAGED, VideoSegmentState.LAND_FAILED])
