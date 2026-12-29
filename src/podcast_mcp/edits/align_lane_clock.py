@@ -312,16 +312,21 @@ def unverified_note(
     notes = []
     if unchecked:
         notes.append(
-            f"{', '.join(unchecked)}: timing not checked, no sound shared with the other tracks "
-            "was clear enough to measure (listen where voices answer each other, and nudge if off)"
+            f"{', '.join(unchecked)}: timing not checked, too little sound carried over to or "
+            "from the other mics to measure it (listen where voices answer each other, and move "
+            "the clips of one that sounds early or late)"
         )
     if clock and clock.steady:
         off = _off_lanes(project, result, clock, settings)
         if off:
+            pairs = "; ".join(
+                f"{' and '.join(sorted((lane, clock.reference)))} may be about "
+                f"{apart * 1000:.0f} ms out of step"
+                for lane, apart in sorted(off.items())
+            )
             notes.append(
-                f"{', '.join(sorted(off))} may be about {max(off.values()) * 1000:.0f} ms out of "
-                f"step with {clock.reference}, from faint bleed, so not applied (listen where "
-                "voices answer each other)"
+                f"{pairs} (judged from faint bleed, so nothing was moved: listen where those "
+                "voices answer each other, and move the clips of the one that sounds off)"
             )
     return "; ".join(notes) or None
 
