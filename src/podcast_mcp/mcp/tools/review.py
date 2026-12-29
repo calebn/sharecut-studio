@@ -459,6 +459,9 @@ def deliver_review_share_tool(
     ``lan_host`` (with ``tls=True``) to launch an explicit host-authorized HTTPS
     LAN listener via the shared delegated-sharing policy (which honors active
     scoped host approvals or waits in Studio's Review Queue without rerunning).
+    The host's approval of a held call only opens the listener, so call again for the
+    link; the stdio server refuses that call while Studio serves this episode on a
+    network address.
     """
     from podcast_mcp.services.collaboration import (
         ReviewShareDeliveryRequest,
