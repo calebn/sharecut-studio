@@ -344,8 +344,12 @@ def _valid_applied_settings(value: object) -> bool:
 
 def read_export_render(project: EpisodeProject) -> dict[str, Any] | None:
     """The valid record, or None when it is missing, unreadable, malformed or of another version."""
+    return read_export_render_in(project.artifacts_dir())
+
+
+def read_export_render_in(artifacts: Path) -> dict[str, Any] | None:
     try:
-        record = load_json_object(export_render_path(project))
+        record = load_json_object(artifacts / RECORD_NAME)
     except (ValueError, RecursionError):
         return None
     if record is None:
