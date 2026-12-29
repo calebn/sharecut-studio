@@ -13,7 +13,7 @@ const DS_TOAST_S = 6;
 const DS_SESSION_UNDO_S = 10;
 
 /**
- * Every story holds its toast at rest: the sweep and the screenshots read the
+ * Every story holds its toast at rest: the screenshots read the
  * page long after the real lifetime, so no auto-dismiss timer may fire.
  */
 const REST_MS = 600_000;

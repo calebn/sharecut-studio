@@ -233,7 +233,7 @@ export const Popover: Story = {
     const maxRight = minLeft + (vv?.width ?? window.innerWidth) - rootPx;
     const anchorLeft = anchor.getBoundingClientRect().left;
     const rect = panel.getBoundingClientRect();
-    // The jsdom run has no layout; the browser sweep measures the placement.
+    // The jsdom run has no layout.
     if (rect.width === 0) return;
     await expect(rect.left).toBeGreaterThanOrEqual(minLeft - 0.5);
     await expect(rect.right).toBeLessThanOrEqual(maxRight + 0.5);

@@ -246,7 +246,7 @@ export const Phone: Story = {
   },
 };
 
-/** Starts expanded, collapses to the bar, and expands again: it ends expanded on purpose, for the sweep and the screenshot. */
+/** Starts expanded, collapses to the bar, and expands again: it ends expanded on purpose, for the screenshot. */
 export const Expanded: Story = {
   render: (args) => <Toggling {...args} initialExpanded />,
   args: { cuts: "−4 min 10 s" },
