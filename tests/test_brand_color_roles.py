@@ -605,8 +605,6 @@ def test_active_solo_button_keeps_text_contrast(theme: str) -> None:
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_pressed_mute_button_keeps_text_contrast(theme: str) -> None:
-    """The pressed M paints an opaque tint with its own ink; the dashed
-    listen-only M drops the tint, so that ink must also hold on every row."""
     aliases = dict(
         re.findall(
             r"(--[\w-]+)\s*:\s*(var\(--[\w-]+\))\s*;", THEME_TOKENS.read_text(encoding="utf-8")
@@ -617,7 +615,12 @@ def test_pressed_mute_button_keeps_text_contrast(theme: str) -> None:
     paint = dict(re.findall(r"(?m)^\s*(background|color)\s*:\s*var\((--[\w-]+)\)", body))
     ink = _resolve_opaque(paint["color"], roles)
     assert _contrast_ratio(ink, _resolve_opaque(paint["background"], roles)) >= 4.5, theme
-    for row in ("--color-bg-base", "--color-chip-selected", "--color-track-muted"):
+    rows_under_dashed_listen_mute = (
+        "--color-bg-base",
+        "--color-chip-selected",
+        "--color-track-muted",
+    )
+    for row in rows_under_dashed_listen_mute:
         assert _contrast_ratio(ink, _resolve_opaque(row, roles)) >= 4.5, (theme, row)
 
 

@@ -4802,7 +4802,6 @@ button.sys-picker-option:focus-visible {
   min-inline-size: 0;
 }
 
-/* One start tile per row when large text leaves no room for two. */
 .sys-prepare .sys-start-pair {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }
@@ -8835,7 +8834,6 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
   overflow-wrap: anywhere;
 }
 
-/* Notes that share a row stack once large text leaves no room side by side. */
 @container sys-inspector (inline-size <= 16rem) {
   .sys-inspector-slot:has(> .sys-inspector-note) {
     flex-direction: column;
