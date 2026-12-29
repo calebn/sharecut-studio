@@ -14,7 +14,7 @@ import {
   type RecordSnapshot,
 } from "../types";
 import { type TakeClipping, takeRelativeMs } from "./clipRegions";
-import { type KeeperTap, subscribeMicPcm } from "./graph";
+import { dropPendingOpen, type KeeperTap, subscribeMicPcm } from "./graph";
 import { type KeeperClipEvent, KeeperSession } from "./session";
 import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
@@ -118,6 +118,7 @@ export function useKeeperCapture({
   const sessionRef = useRef<KeeperSession | null>(null);
   const sessionParticipantRef = useRef<string | null>(null);
   const tapRef = useRef<KeeperTap | null>(null);
+  const abandonOpenRef = useRef(() => {});
   // State twin of tapRef: the silence watchdog arms once a tap is attached and
   // re-arms whenever a new tap replaces it.
   const [openTap, setOpenTap] = useState<{
@@ -478,6 +479,11 @@ export function useKeeperCapture({
         }
       }
     };
+    abandonOpenRef.current = () => {
+      // Cancel first, so the abandoned open's rejection reports no error.
+      cancelled = true;
+      dropPendingOpen(stream);
+    };
     void start();
     return () => {
       cancelled = true;
@@ -639,6 +645,7 @@ export function useKeeperCapture({
       // No tap means no audio yet. A successful reopen re-arms the watchdog
       // and clears this; a failed one surfaces the keeper error.
       setMicCheckFailed(true);
+      abandonOpenRef.current();
       setTapAttempt((n) => n + 1);
       return;
     }

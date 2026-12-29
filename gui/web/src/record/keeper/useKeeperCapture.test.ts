@@ -36,7 +36,8 @@ const graphOpen = vi.hoisted(() =>
   ),
 );
 
-vi.mock("./graph", () => ({
+vi.mock("./graph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./graph")>()),
   subscribeMicPcm: graphOpen,
 }));
 
@@ -945,6 +946,7 @@ describe("useKeeperCapture silent PCM watchdog", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   async function advance(ms: number, pcm?: Float32Array) {
@@ -1045,6 +1047,78 @@ describe("useKeeperCapture silent PCM watchdog", () => {
     await advance(2000);
     expect(result.current.noAudio).toBe(true);
     expect(result.current.recordingLocally).toBe(true);
+  });
+
+  it("Check mic replaces a stuck open and the abandoned one records nothing", async () => {
+    const contexts: { close: ReturnType<typeof vi.fn> }[] = [];
+    const ports: {
+      onmessage: ((ev: { data: Float32Array }) => void) | null;
+    }[] = [];
+    let release!: () => void;
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        sampleRate = 48_000;
+        destination = {};
+        audioWorklet = { addModule: async () => undefined };
+        resume =
+          contexts.length === 0
+            ? () =>
+                new Promise<void>((resolve) => {
+                  release = resolve;
+                })
+            : async () => undefined;
+        close = vi.fn(async () => undefined);
+        createMediaStreamSource = node;
+        createGain = () => ({ ...node(), gain: { value: 1 } });
+        constructor() {
+          contexts.push(this);
+        }
+      },
+    );
+    vi.stubGlobal(
+      "AudioWorkletNode",
+      class {
+        port = { onmessage: null };
+        connect = vi.fn();
+        disconnect = vi.fn();
+        constructor() {
+          ports.push(this.port);
+        }
+      },
+    );
+    const { subscribeMicPcm } =
+      await vi.importActual<typeof import("./graph")>("./graph");
+    graphOpen
+      .mockImplementationOnce(subscribeMicPcm as typeof graphOpen)
+      .mockImplementationOnce(subscribeMicPcm as typeof graphOpen);
+    const push = vi.spyOn(KeeperSession.prototype, "push");
+    const { result } = await setup();
+    await advance(11_000);
+    expect(result.current.noAudio).toBe(true);
+    await act(async () => {
+      result.current.checkMic();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0]?.close).toHaveBeenCalled();
+    expect(contexts[1]?.close).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+    expect(result.current.recordingLocally).toBe(true);
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const data = new Float32Array(128).fill(0.1);
+    act(() => {
+      for (const port of ports) {
+        port.onmessage?.({ data });
+      }
+    });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(result.current.noAudio).toBe(false);
   });
 
   it("re-arms when the tap reopens mid-take", async () => {
