@@ -4,7 +4,12 @@ import type { Page } from "@playwright/test";
 export const TOUCH_FLOOR_PX = 44;
 
 export type Reach = {
-  failure: "small" | "outside-viewport" | "covered" | "overflows-container";
+  failure:
+    | "small"
+    | "outside-viewport"
+    | "covered"
+    | "overflows-container"
+    | "scrolls-sideways";
   control: string;
   layout: { width: number; height: number };
   rect: { left: number; top: number; right: number; bottom: number };

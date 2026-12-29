@@ -166,7 +166,7 @@ describe("MarkerLane layout", () => {
     await mouse("mouseReleased", { x: from.x + 60, y: from.y });
   });
 
-  it("draws the selection ring inside the lane, also under forced colors", async () => {
+  it("draws the selection ring inside the lane, and keeps it, grips, lines, range bar and hatch under forced colors", async () => {
     for (const forced of ["none", "active"] as const) {
       await forcedColors(forced);
       try {
@@ -184,33 +184,28 @@ describe("MarkerLane layout", () => {
         const box = button.getBoundingClientRect();
         expect(box.top).toBeGreaterThanOrEqual(lane.top);
         expect(box.bottom).toBeLessThanOrEqual(lane.bottom);
+        if (forced === "none") continue;
+
+        // Grips, lines, range bar and hatch stay visible too.
+        const text = systemColor("CanvasText");
+        const styleOf = (selector: string) => getComputedStyle(one(selector));
+        expect(styleOf(".sys-marker-grip").backgroundColor).toBe(
+          systemColor("Highlight"),
+        );
+        expect(styleOf(".sys-marker-bar").backgroundColor).toBe(text);
+        expect(
+          styleOf(".sys-marker[data-proposed] .sys-marker-line")
+            .backgroundImage,
+        ).toContain(text);
+        await render(ALL_KINDS, 640);
+        expect(
+          styleOf(
+            ".sys-marker[data-kind=clip]:not([data-proposed]) .sys-marker-line",
+          ).backgroundColor,
+        ).toBe(text);
       } finally {
         await forcedColors("none");
       }
-    }
-  });
-
-  it("keeps grips, lines, range bar and hatch visible under forced colors", async () => {
-    await forcedColors("active");
-    try {
-      await render(ALL_KINDS, 640, { selected: ["sc-joke"] });
-      const text = systemColor("CanvasText");
-      const style = (selector: string) => getComputedStyle(one(selector));
-      expect(style(".sys-marker-grip").backgroundColor).toBe(
-        systemColor("Highlight"),
-      );
-      expect(style(".sys-marker-bar").backgroundColor).toBe(text);
-      expect(
-        style(".sys-marker[data-proposed] .sys-marker-line").backgroundImage,
-      ).toContain(text);
-      await render(ALL_KINDS, 640);
-      expect(
-        style(
-          ".sys-marker[data-kind=clip]:not([data-proposed]) .sys-marker-line",
-        ).backgroundColor,
-      ).toBe(text);
-    } finally {
-      await forcedColors("none");
     }
   });
 });

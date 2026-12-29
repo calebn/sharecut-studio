@@ -18,17 +18,32 @@ function sources(theme: ThemeName): string[] {
   const light = read("theme-light.css");
   const lightMedia = light.indexOf(LIGHT_MEDIA);
   const primitives = read("primitives.css");
+  // The fixed tier and the shared recipes, without their forced-colours inks.
+  const fixed = ["tokens.css", "theme-fixed.css"]
+    .map((name) => read(name).split("@media (forced-colors: active)")[0])
+    .join("\n");
   switch (theme) {
     case "dark":
-      return [primitives, brand.slice(0, lightBrand), read("theme-dark.css")];
+      return [
+        primitives,
+        fixed,
+        brand.slice(0, lightBrand),
+        read("theme-dark.css"),
+      ];
     case "light":
       return [
         primitives,
+        fixed,
         brand.slice(lightBrand, brandMedia),
         light.slice(0, lightMedia),
       ];
     case "light-auto":
-      return [primitives, brand.slice(brandMedia), light.slice(lightMedia)];
+      return [
+        primitives,
+        fixed,
+        brand.slice(brandMedia),
+        light.slice(lightMedia),
+      ];
   }
 }
 

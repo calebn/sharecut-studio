@@ -1491,7 +1491,7 @@ evidence:
 - #2919 design proof (trails 2919c) and architect review (trails 2919d): the 44 px box reaches into the marker row, not the first lane
 - Chromium at 900 and 390 px, Pixel 5 touch emulation, system/Presence.measureTouch.layout.browser.test.tsx and e2e/touch-floor.spec.ts
 enforced-by:
-- gui/web/src/system/Presence.measureTouch.layout.browser.test.tsx::gives each flag a 44 px press area that takes the press from the ruler, and only there
+- gui/web/src/system/Presence.measureTouch.layout.browser.test.tsx::fades the label under a flag, gives each a 44 px press area over the ruler only, and outlines it under forced colors
 - gui/web/src/system/Presence.measureTouch.layout.browser.test.tsx::jumps on a tap but not on a pan that starts on the flag
 - gui/web/src/system/presenceMath.test.ts::stops at the ruler plus the marker row, so it never reaches lane 1 at larger text
 - gui/web/src/timeline/TimelinePresence.test.tsx::sizes the press area from the pointer in use: 24 px for a mouse, 44 px for a finger

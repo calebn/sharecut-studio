@@ -58,7 +58,7 @@ async function showCrowd() {
   return pill()!;
 }
 
-it("opens a +N menu whose rows a finger can reach, and closes it from anywhere in the pill's press area", async () => {
+it("opens a +N menu whose rows a finger can reach, outlined under forced colors, and closes it from anywhere in the pill's press area", async () => {
   const pill = await showCrowd();
   const press = pill.getBoundingClientRect();
   await userEvent.click(pill);
@@ -76,20 +76,6 @@ it("opens a +N menu whose rows a finger can reach, and closes it from anywhere i
     );
     expect(row.contains(hit)).toBe(true);
   }
-  // The unseen trigger reaches the whole press area, so a press beside the pill is its own.
-  const beside = document.elementFromPoint(press.x + 2, press.y + 2);
-  expect(beside?.classList.contains("timeline-presence-anchor")).toBe(true);
-  await userEvent.click(beside as Element, {
-    position: { x: 1, y: 1 },
-    force: true,
-  });
-  await expect.poll(() => menu.isConnected).toBe(false);
-});
-
-it("keeps the flag and the menu's dot visible under forced colors", async () => {
-  const pill = await showCrowd();
-  await userEvent.click(pill);
-  await screen.findByRole("menu");
   await cdp().send("Emulation.setEmulatedMedia", {
     features: [{ name: "forced-colors", value: "active" }],
   });
@@ -104,4 +90,12 @@ it("keeps the flag and the menu's dot visible under forced colors", async () => 
       features: [{ name: "forced-colors", value: "none" }],
     });
   }
+  // The unseen trigger reaches the whole press area, so a press beside the pill is its own.
+  const beside = document.elementFromPoint(press.x + 2, press.y + 2);
+  expect(beside?.classList.contains("timeline-presence-anchor")).toBe(true);
+  await userEvent.click(beside as Element, {
+    position: { x: 1, y: 1 },
+    force: true,
+  });
+  await expect.poll(() => menu.isConnected).toBe(false);
 });
