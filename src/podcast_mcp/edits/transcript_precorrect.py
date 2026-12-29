@@ -223,6 +223,69 @@ def _sync_fix(
     }
 
 
+def _evaluate_cross_track_pair(
+    project: EpisodeProject,
+    ctx: TranscriptContext,
+    pair: dict[str, Any],
+    pol: AnalysisPolicy,
+    cfg: CrossTrackConfig,
+    *,
+    dry_run: bool,
+    applied: list[dict[str, Any]],
+    deferred: list[dict[str, Any]],
+) -> bool:
+    """Evaluate one cross-track bleed candidate pair and return whether progress ticks."""
+    _populate_pair_metadata(project, pair)
+
+    sim = _text_similarity(
+        pair["text_a"],
+        pair["text_b"],
+        min_substring_len_ratio=cfg.min_substring_len_ratio,
+    )
+    if _duration_mismatch(pair, cfg):
+        if not _has_stretched_word(pair, pol.max_word_audibility_sec):
+            deferred.append({**pair, "reason": "duration_mismatch", "similarity": sim})
+        return True
+    if sim < cfg.min_similarity:
+        if pair.get("status_a") == "bleed" or pair.get("status_b") == "bleed":
+            deferred.append({**pair, "reason": "low_similarity", "similarity": sim})
+        return True
+
+    winner = _pick_winner(pair, cfg.confidence_margin)
+    if winner is None:
+        deferred.append({**pair, "reason": "ambiguous_audibility", "similarity": sim})
+        return True
+
+    if winner == pair["track_a"]:
+        loser = pair_word_key(pair, "b")
+        source_text = pair["text_a"]
+        loser_start = pair["start_b"]
+    else:
+        loser = pair_word_key(pair, "a")
+        source_text = pair["text_b"]
+        loser_start = pair["start_a"]
+    loser_track, loser_source, loser_idx = loser
+
+    tr = project.transcript_for_track(loser_track)
+    # Corrections address a lane's first transcript; a later take's word waits.
+    if not tr or tr.key != (loser_track, loser_source) or loser_idx >= len(tr.words):
+        return False
+    loser_word = tr.words[loser_idx]
+    if in_skip_span(loser_start, ctx) or _is_filler(loser_word.text, ctx):
+        return False
+    if normalize_token(loser_word.text) == normalize_token(source_text):
+        return False
+    if loser_word.text_is_deliberate:
+        deferred.append({**pair, "reason": "deliberate", "similarity": sim})
+        return False
+
+    applied.append(_sync_fix(loser_track, loser_idx, loser_word.text, source_text, winner, sim))
+    if not dry_run:
+        # One word stays one: the next pairs name words by their place.
+        correct_transcript_word(tr, loser_idx, source_text, source="auto", keep_evidence=True)
+    return True
+
+
 def run_cross_track_sync(
     project: EpisodeProject,
     ctx: TranscriptContext,
@@ -274,66 +337,19 @@ def run_cross_track_sync(
         progress=progress,
     ) as task:
         for idx, pair in enumerate(candidates):
-            _populate_pair_metadata(project, pair)
-
-            sim = _text_similarity(
-                pair["text_a"],
-                pair["text_b"],
-                min_substring_len_ratio=cfg.min_substring_len_ratio,
-            )
-            if _duration_mismatch(pair, cfg):
-                if not _has_stretched_word(pair, pol.max_word_audibility_sec):
-                    deferred.append({**pair, "reason": "duration_mismatch", "similarity": sim})
-                if (idx + 1) % 50 == 0:
-                    task.advance_to(idx + 1)
-                continue
-            if sim < cfg.min_similarity:
-                if pair.get("status_a") == "bleed" or pair.get("status_b") == "bleed":
-                    deferred.append({**pair, "reason": "low_similarity", "similarity": sim})
-                if (idx + 1) % 50 == 0:
-                    task.advance_to(idx + 1)
-                continue
-
-            winner = _pick_winner(pair, cfg.confidence_margin)
-            if winner is None:
-                deferred.append({**pair, "reason": "ambiguous_audibility", "similarity": sim})
-                if (idx + 1) % 50 == 0:
-                    task.advance_to(idx + 1)
-                continue
-
-            if winner == pair["track_a"]:
-                loser = pair_word_key(pair, "b")
-                source_text = pair["text_a"]
-                loser_start = pair["start_b"]
-            else:
-                loser = pair_word_key(pair, "a")
-                source_text = pair["text_b"]
-                loser_start = pair["start_a"]
-            loser_track, loser_source, loser_idx = loser
-
-            tr = project.transcript_for_track(loser_track)
-            # Corrections address a lane's first transcript; a later take's word waits.
-            if not tr or tr.key != (loser_track, loser_source) or loser_idx >= len(tr.words):
-                continue
-            loser_word = tr.words[loser_idx]
-            if in_skip_span(loser_start, ctx) or _is_filler(loser_word.text, ctx):
-                continue
-            if normalize_token(loser_word.text) == normalize_token(source_text):
-                continue
-            if loser_word.text_is_deliberate:
-                deferred.append({**pair, "reason": "deliberate", "similarity": sim})
-                continue
-
-            applied.append(
-                _sync_fix(loser_track, loser_idx, loser_word.text, source_text, winner, sim)
-            )
-            if not dry_run:
-                # One word stays one: the next pairs name words by their place.
-                correct_transcript_word(
-                    tr, loser_idx, source_text, source="auto", keep_evidence=True
+            if (
+                _evaluate_cross_track_pair(
+                    project,
+                    ctx,
+                    pair,
+                    pol,
+                    cfg,
+                    dry_run=dry_run,
+                    applied=applied,
+                    deferred=deferred,
                 )
-
-            if (idx + 1) % 50 == 0:
+                and (idx + 1) % 50 == 0
+            ):
                 task.advance_to(idx + 1)
 
         if candidates:
