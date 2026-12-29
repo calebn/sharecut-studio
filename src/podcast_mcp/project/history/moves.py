@@ -7,6 +7,7 @@ live switch during which someone cut.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
@@ -68,9 +69,18 @@ class _Unknown(Exception):
 
 
 def _read(rows: Any) -> _Moves:
+    """The moves of a step. What a damaged file or a newer version wrote is as good as unknown."""
     if rows is None:
         raise _Unknown
-    return moves_from_stored(rows)
+    try:
+        times = [
+            t for _, *at in rows for part in at for t in (part if type(part) is list else [part])
+        ]
+        if all(math.isfinite(t) for t in times):
+            return moves_from_stored(rows)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _Unknown from exc
+    raise _Unknown
 
 
 def _made_by(entries: Sequence[HistoryEntry]) -> _Moves:

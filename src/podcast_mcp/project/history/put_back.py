@@ -103,15 +103,26 @@ def _places_before(move: TimelineMove, places: Sequence[float]) -> list[float]:
                     *([place + end - start] if place >= start - _NEAR else []),
                 )
             ]
-        return before
+        return _apart(before)
     if not isinstance(move, Opened) or move.duration <= 0:
         return []
     until = move.at + move.duration
-    return [
-        place if place <= move.at + _NEAR else max(move.at, place - move.duration)
-        for place in places
-        if place <= move.at + _NEAR or place >= until - _NEAR
-    ]
+    return _apart(
+        [
+            place if place <= move.at + _NEAR else max(move.at, place - move.duration)
+            for place in places
+            if place <= move.at + _NEAR or place >= until - _NEAR
+        ]
+    )
+
+
+def _apart(places: Sequence[float]) -> list[float]:
+    """*places* once each: a gap opened and cut out again leads two of them back to one."""
+    out: list[float] = []
+    for place in sorted(places):
+        if not out or place - out[-1] > _EPS:
+            out.append(place)
+    return out
 
 
 def _with_audio(
