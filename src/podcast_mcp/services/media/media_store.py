@@ -30,6 +30,7 @@ from podcast_mcp.engines.media_names import (
     reserved_raw_paths as reserved_raw_paths,
 )
 from podcast_mcp.engines.track_media import is_regenerated_path
+from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models.episode import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.media.import_staging import (
     stage_complete_upload,
@@ -48,13 +49,15 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic, write_text_atomic
 from podcast_mcp.util.body_limits import env_max_bytes
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.plain_text import is_hidden_char
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
 log = logging.getLogger(__name__)
 
 ALLOWED_AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a", ".flac", ".aiff", ".aif", ".ogg"})
 
-_SAFE_NAME = re.compile(r"[^a-zA-Z0-9._-]+")
+_NAME_MAX_CHARS = 80
+_NAME_MAX_BYTES = 200
 
 _DEFAULT_MEDIA_MAX = 512 * 1024 * 1024
 _DEFAULT_CHUNK_MAX = 4 * 1024 * 1024
@@ -78,17 +81,19 @@ def max_upload_chunks() -> int:
 
 
 def safe_audio_filename(name: str) -> str:
-    base = Path(name).name
-    # A name in another script has nothing but its suffix left.
-    cleaned = Path(_SAFE_NAME.sub("_", base).rstrip("._"))
-    suffix = cleaned.suffix.lower()
+    """The name to keep an upload under: its own letters in any language, and its audio ending."""
+    shown = "".join(char for char in Path(name).name if not is_hidden_char(char))
+    base = Path(shown.strip().rstrip("._ \u3000\u200c\u200d"))
+    suffix = base.suffix.lower()
     if suffix not in ALLOWED_AUDIO_EXTENSIONS:
         raise CodedValueError(
             f"unsupported audio type {suffix!r}; "
             f"allowed: {', '.join(sorted(ALLOWED_AUDIO_EXTENSIONS))}",
             code="unsupported_audio_type",
         )
-    stem = cleaned.stem.lstrip("._")[:80] or "audio"
+    stem = sanitize_export_stem(
+        base.stem[:_NAME_MAX_CHARS], fallback="audio", max_bytes=_NAME_MAX_BYTES
+    )
     return f"{stem}{suffix}"
 
 

@@ -378,7 +378,7 @@ def test_a_file_that_is_no_video_is_refused_in_plain_words(
 def test_a_name_in_another_script_works(ws: ProjectWorkspace, tmp_path: Path) -> None:
     EpisodeService(ws).add_track("a", str(video_with(tmp_path / "日本.mp4", beep(2.0))))
     EpisodeService(ws).add_track("b", str(write_wav(tmp_path / "Иван.wav", beep(2.0), 48_000)))
-    assert [_track_file(ws, name).name for name in ("a", "b")] == ["audio.wav", "audio_2.wav"]
+    assert [_track_file(ws, name).name for name in ("a", "b")] == ["日本.wav", "Иван.wav"]
 
 
 def test_a_track_that_is_saved_stays_when_it_cannot_be_prepared(

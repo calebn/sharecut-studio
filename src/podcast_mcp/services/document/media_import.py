@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,7 @@ from podcast_mcp.services.media import (
     load_staged_item,
 )
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
 
@@ -142,6 +144,7 @@ def plan_media_import_batch(
         raise CodedValueError("ImportMediaBatch requires at least one item", code="invalid_request")
     workspace_dir = project.workspace_path()
     taken_ids = {t.id for t in project.tracks}
+    taken_names = {_name_key(name) for t in project.tracks for name in (t.speaker, t.label) if name}
     seen_replace: set[str] = set()
     plans: list[PlannedImportItem] = []
 
@@ -191,7 +194,28 @@ def plan_media_import_batch(
                     replace_existing=False,
                     label=raw_label or stem or tid,
                     role=role,
-                    speaker=raw_speaker or tid,
+                    speaker=raw_speaker or _speaker_of(raw_label or stem, tid, taken_names),
                 )
             )
     return plans
+
+
+def _name_key(name: str) -> str:
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
+
+
+def _speaker_of(name: str, track_id: str, taken: set[str]) -> str:
+    """Who speaks in a new file: its ID, or its name where the ID can't hold all the letters.
+
+    Two files of one name are two people, so the second one is numbered. *taken* holds the
+    names in use and gets this one.
+    """
+    shown = "".join(char for char in name if not is_hidden_char(char) or char.isspace())
+    shown = unicodedata.normalize("NFC", " ".join(trim_name(shown).split()))
+    if shown.isascii():
+        return track_id
+    speaker, n = shown, 2
+    while _name_key(speaker) in taken:
+        speaker, n = f"{shown} {n}", n + 1
+    taken.add(_name_key(speaker))
+    return speaker

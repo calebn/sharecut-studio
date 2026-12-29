@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.ffmpeg import LATE_MPEG_AUDIO_MESSAGE, FFmpegEngine, LateMpegAudioError
+from podcast_mcp.engines.media_names import is_reserved_raw_path
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -34,24 +35,43 @@ def test_safe_audio_filename_rejects_exe():
         safe_audio_filename("evil.exe")
 
 
-@pytest.mark.parametrize(
-    ("name", "kept"),
-    [
-        ("日本.wav", "audio.wav"),
-        ("Иван Петров.WAV", "audio.wav"),
-        ("...x.flac", "x.flac"),
-        ("Zoë.mp3", "Zo_.mp3"),
-        ("take one.wav ", "take_one.wav"),
-    ],
-)
-def test_a_name_in_another_script_keeps_its_type(name: str, kept: str) -> None:
-    assert safe_audio_filename(name) == kept
-
-
 @pytest.mark.parametrize("name", ["", ".wav", "日本", "日本.exe"])
 def test_a_name_without_an_audio_type_is_refused(name: str) -> None:
     with pytest.raises(CodedValueError, match="unsupported audio type"):
         safe_audio_filename(name)
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("...x.flac", "x.flac"),
+        ("سارة.wav", "سارة.wav"),
+        ("李雷.mp3", "李雷.mp3"),
+        ("Интервью 01.WAV", "Интервью_01.wav"),
+        ("E\N{COMBINING ACUTE ACCENT}milie.wav", "Émilie.wav"),
+        ("हिन्दी.m4a", "हिन्दी.m4a"),
+        ("😀.wav", "audio.wav"),
+        ("My take (1).wav ", "My_take_1.wav"),
+        ("../../host.wav", "host.wav"),
+        ("take.wav.\u200f", "take.wav"),
+        ("con.wav", "con_file.wav"),
+    ],
+)
+def test_safe_audio_filename_keeps_the_letters_of_any_language(name, kept):
+    assert safe_audio_filename(name) == kept
+    assert safe_audio_filename(kept) == kept
+
+
+def test_a_name_in_two_unicode_spellings_is_one_file():
+    decomposed = "raw/E\N{COMBINING ACUTE ACCENT}milie.wav"
+    assert is_reserved_raw_path("raw/Émilie.wav", {decomposed})
+
+
+@pytest.mark.parametrize("letter", ["a", "é", "李", "𠮷"])
+def test_safe_audio_filename_fits_a_long_name(letter):
+    kept = safe_audio_filename(letter * 300 + ".wav")
+    assert len(kept.encode()) <= 204
+    assert safe_audio_filename(kept) == kept
 
 
 def test_rewrite_share_html_edge_cases():

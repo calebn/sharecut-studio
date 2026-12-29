@@ -7,6 +7,7 @@ takes a taken name.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from itertools import count
@@ -30,8 +31,10 @@ def reserved_raw_paths(project: EpisodeProject) -> set[str]:
 
 
 def folded_path(path: str) -> str:
-    # Names that differ only by case are one file on default APFS and NTFS.
-    return path.replace("\\", "/").casefold()
+    # Names that differ only by case are one file on default APFS and NTFS, and on APFS so are
+    # two spellings of one accented letter.
+    composed = unicodedata.normalize("NFC", path.replace("\\", "/"))
+    return unicodedata.normalize("NFC", composed.casefold())
 
 
 def is_reserved_raw_path(rel: str, reserved: Collection[str]) -> bool:
