@@ -603,6 +603,24 @@ def test_active_solo_button_keeps_text_contrast(theme: str) -> None:
         assert _contrast_ratio(border, _resolve_opaque(row, roles)) >= 3.0, (theme, row)
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_pressed_mute_button_keeps_text_contrast(theme: str) -> None:
+    """The pressed M paints an opaque tint with its own ink; the dashed
+    listen-only M drops the tint, so that ink must also hold on every row."""
+    aliases = dict(
+        re.findall(
+            r"(--[\w-]+)\s*:\s*(var\(--[\w-]+\))\s*;", THEME_TOKENS.read_text(encoding="utf-8")
+        )
+    )
+    roles = {**aliases, **_studio_roles(theme)}
+    body = _partial_rule_body(LAYOUT_CSS, ".trk-btn.active.mute,\n.trk-btn.mute.active")
+    paint = dict(re.findall(r"(?m)^\s*(background|color)\s*:\s*var\((--[\w-]+)\)", body))
+    ink = _resolve_opaque(paint["color"], roles)
+    assert _contrast_ratio(ink, _resolve_opaque(paint["background"], roles)) >= 4.5, theme
+    for row in ("--color-bg-base", "--color-chip-selected", "--color-track-muted"):
+        assert _contrast_ratio(ink, _resolve_opaque(row, roles)) >= 4.5, (theme, row)
+
+
 THEME_FIXED = ROOT / "gui/web/src/styles/theme/theme-fixed.css"
 
 
