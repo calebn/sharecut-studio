@@ -13,7 +13,7 @@ import {
   type VocabularyLists,
   vocabularyChips,
   vocabularyFromChips,
-} from "./prepareMappers";
+} from "./prepareSettings";
 
 export const VOCABULARY_CONFLICT =
   "Names and terms changed in another window. The latest list is shown.";

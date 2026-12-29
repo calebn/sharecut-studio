@@ -36,7 +36,7 @@ import {
 } from "../../utils/speakerSplit";
 import { toastCopy } from "../../utils/toastCatalog";
 import { utteranceSeekSec } from "../../utils/transcript";
-import { type SplitProgress, sourceTracks } from "./prepareMappers";
+import { type SplitProgress, sourceTracks } from "./prepareSessions";
 import type { SourceActions } from "./prepareTypes";
 import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
 import { splitDraftSignature, splittableTracksOf } from "./splitSpeakersModel";
