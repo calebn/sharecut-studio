@@ -45,6 +45,7 @@ class FFmpegSelf(Protocol):
         *,
         source_paths: list[Path],
         source_ranges: dict[Path, tuple[float, float]],
+        channel_filters: dict[Path, str],
     ) -> list[str]: ...
 
     def _fade_chain(

@@ -31,6 +31,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.mono_downmix import track_channels
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
@@ -148,8 +149,16 @@ def _engine_identity(engine: FFmpegEngine, *, trust_stamp: bool | None = None) -
     return {"binaries": binaries, "ffmpeg_policy": ffmpeg_policy()}
 
 
-def original_proxy_hash(identity: EngineIdentity, recording_sha256: str) -> str:
-    """The 64-hex address of one recording's raw chunks; no chain, gate or edit enters it."""
+def _proxy_hash(identity: EngineIdentity, recording: Path, sha256: str) -> str:
+    """:func:`original_proxy_hash` of the file *recording*."""
+    return original_proxy_hash(identity, sha256, track_channels(recording)[1])
+
+
+def original_proxy_hash(identity: EngineIdentity, recording_sha256: str, shape: str = "") -> str:
+    """The 64-hex address of one recording's raw chunks; no chain, gate or edit enters it.
+
+    *shape* is what brings its channels together, for a recording that needs it.
+    """
     return _digest(
         {
             "revision": _REVISION,
@@ -162,6 +171,7 @@ def original_proxy_hash(identity: EngineIdentity, recording_sha256: str) -> str:
             "chunk_sec": proxy_media.CHUNK_SEC,
             "overlap_ms": proxy_media.OVERLAP_MS,
             "recording": recording_sha256,
+            **({"channels": shape} if shape else {}),
         }
     )
 
@@ -370,7 +380,9 @@ def _discard(directory: Path) -> None:
 
 def _decode(engine: FFmpegEngine, recording: Path, wav: Path) -> None:
     """PCM of the recording's first audio stream, as the Edited render reads its source."""
-    engine.export_audio(recording, wav, codec="pcm_s16le", extra_args=["-map", "0:a:0"])
+    _, channels = track_channels(recording)
+    shape = ["-af", channels] if channels else []
+    engine.export_audio(recording, wav, codec="pcm_s16le", extra_args=["-map", "0:a:0", *shape])
 
 
 def _encode(engine: FFmpegEngine, wav: Path, directory: Path) -> tuple[float, list[str]]:
@@ -468,7 +480,7 @@ def _plan(project: EpisodeProject, identity: EngineIdentity) -> _Plan:
             raise _not_found()
         path = _recording_path(project, track_id, source_id)
         digest = _file_digest(path)
-        return _Want(track_id, path, digest, original_proxy_hash(identity, digest))
+        return _Want(track_id, path, digest, _proxy_hash(identity, path, digest))
 
     by_key: dict[tuple[str, str], _Want] = {}
     for key in recordings.values():
@@ -560,7 +572,8 @@ def _current_hashes(project: EpisodeProject, engine: FFmpegEngine, track_id: str
     for tid, source_id in keys:
         try:
             path = _recording_path(project, tid, source_id)
-            hashes.add(original_proxy_hash(identity, _file_digest(path, trust_stamp=True)))
+            digest = _file_digest(path, trust_stamp=True)
+            hashes.add(_proxy_hash(identity, path, digest))
         except (CodedError, OSError):
             continue
     return hashes

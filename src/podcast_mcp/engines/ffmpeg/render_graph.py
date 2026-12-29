@@ -24,13 +24,13 @@ from podcast_mcp.engines.audio import (
 )
 from podcast_mcp.engines.effect_filters import graph_rate
 from podcast_mcp.engines.ffmpeg.mix import _anullsrc
-from podcast_mcp.engines.ffmpeg.probe import AudioProbe
 from podcast_mcp.engines.ffmpeg.render_filters import (
     _mask_endpoint,
     automatic_gain_expression,
     varispeed_filter,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.mono_downmix import lane_channels
 from podcast_mcp.engines.render_clock import ClockBinding, clock_error, format_filter
 
 if TYPE_CHECKING:
@@ -119,7 +119,8 @@ def build_graph(
 ) -> tuple[RenderGraph, list[str]]:
     graph = RenderGraph(observing)
     forced = graph_rate(af_chain)
-    _trim_leaves(graph, plan, _split_inputs(graph, plan, forced))
+    channels, channel_filters = lane_channels(plan.source_ranges)
+    _trim_leaves(graph, plan, _split_inputs(graph, plan, forced, channel_filters))
     src_labels = [f"[src{i}]" for i in range(len(plan.leaves))]
     fill_args = engine._mix_fills(
         plan.leaves,
@@ -127,6 +128,7 @@ def build_graph(
         src_labels,
         source_paths=plan.source_paths,
         source_ranges=plan.source_ranges,
+        channel_filters=channel_filters,
     )
     seg_labels = _shape_leaves(engine, graph, plan, src_labels)
     combined = _compile_nodes(
@@ -137,6 +139,7 @@ def build_graph(
         first_source=plan.source_paths[0] if plan.source_paths else None,
         crossfade_curve=crossfade_curve,
         forced_rate=forced,
+        channels=channels,
     )
     final_chain = af_chain or "anull"
     if requested_extent is not None:
@@ -146,19 +149,22 @@ def build_graph(
     return graph, fill_args
 
 
-def _split_inputs(graph: RenderGraph, plan: InputPlan, forced_rate: int | None) -> list[str]:
+def _split_inputs(
+    graph: RenderGraph, plan: InputPlan, forced_rate: int | None, channel_filters: dict[Path, str]
+) -> list[str]:
     split_labels = [""] * len(plan.leaves)
     # A delay can stop FFmpeg from negotiating the forced rate back through atrim.
     # An explicit resample before trimming keeps each recording on the forced grid.
     resample = f"aresample={forced_rate}" if forced_rate else ""
     for input_index, path in enumerate(plan.source_ranges):
+        shape = ",".join(filter(None, (channel_filters[path], resample)))
         segment_indices = [i for i, p in enumerate(plan.source_paths) if p == path]
         labels = [f"[src_in{input_index}_{i}]" for i in range(len(segment_indices))]
         if len(labels) > 1:
-            head = f"{resample}," if resample else ""
+            head = f"{shape}," if shape else ""
             graph.filters.append(f"[{input_index}:a]{head}asplit={len(labels)}{''.join(labels)}")
         else:
-            graph.filters.append(f"[{input_index}:a]{resample or 'anull'}{labels[0]}")
+            graph.filters.append(f"[{input_index}:a]{shape or 'anull'}{labels[0]}")
         for segment_index, label in zip(segment_indices, labels, strict=True):
             split_labels[segment_index] = label
     return split_labels
@@ -235,10 +241,11 @@ def _compile_nodes(
     first_source: Path | None,
     crossfade_curve: str,
     forced_rate: int | None,
+    channels: int,
 ) -> str:
     leaf_labels = iter(seg_labels)
     node_labels: list[str] = []
-    silence_probe: AudioProbe | None = None
+    silence_rate: int | None = None
     node_index = 0
     for node in postorder(audio):
         match node:
@@ -266,15 +273,11 @@ def _compile_nodes(
                 child_labels = _take(node_labels, len(node.tail) + 1)
                 node_labels.append(_mix_node(graph, node, child_labels, node_index))
             case SilenceAudio():
-                if silence_probe is None:
-                    silence_probe = (
-                        engine.probe(first_source)
-                        if first_source is not None
-                        else AudioProbe(
-                            0.0, 48000, 2, audio_start_sec=0.0, rebases_audio_reads=False
-                        )
+                if silence_rate is None:
+                    silence_rate = (
+                        engine.probe(first_source).sample_rate if first_source else 48_000
                     )
-                node_labels.append(_silence_node(graph, node, silence_probe))
+                node_labels.append(_silence_node(graph, node, silence_rate, channels))
             case VarispeedAudio():
                 rate = forced_rate or engine.probe(sources(node.body)[0].path).sample_rate
                 node_labels.append(graph.emit(node_labels.pop(), varispeed_filter(node, rate)))
@@ -355,8 +358,8 @@ def _mix_node(graph: RenderGraph, node: MixAudio, child_labels: list[str], node_
     )
 
 
-def _silence_node(graph: RenderGraph, node: SilenceAudio, probe: AudioProbe) -> str:
-    rate, layout = probe.sample_rate, f"{probe.channels}c"
+def _silence_node(graph: RenderGraph, node: SilenceAudio, rate: int, channels: int) -> str:
+    layout = f"{channels}c"
     frames = int(node.duration_sec * rate)
     return graph.emit("", f"{_anullsrc(rate, layout)},atrim=end_sample={frames}")
 

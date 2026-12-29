@@ -18,6 +18,7 @@ import numpy as np
 from filelock import FileLock, Timeout
 
 from podcast_mcp.config.defaults import EffectiveConfig, whisper_cache_dir
+from podcast_mcp.engines.asr_input import asr_input, info_duration
 from podcast_mcp.engines.asr_loops import LoopReport, guard_transcript
 from podcast_mcp.engines.asr_options import AsrOptions, normalize_language
 from podcast_mcp.engines.asr_segments import (
@@ -46,6 +47,7 @@ from podcast_mcp.engines.models.whisper import (
     resolve_whisper_model_path,
     validate_whisper_model,
 )
+from podcast_mcp.engines.mono_downmix import holds_microphones
 from podcast_mcp.engines.transcribe_pool import run_jobs_concurrently, transcribe_worker_count
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.engines.whisper_device import CPU_PLACEMENT, WhisperPlacement, choose_placement
@@ -199,13 +201,6 @@ def track_transcribe_job(project: EpisodeProject, track_id: str) -> TranscribeJo
             code="track_not_found",
         )
     return TranscribeJob(track_id, None, resolve_under_workspace(project, track.media.path))
-
-
-def _info_duration(info: Any) -> float | None:
-    raw = getattr(info, "duration", None)
-    if isinstance(raw, (int, float)) and raw > 0:
-        return float(raw)
-    return None
 
 
 def _canonical_transcript_names(project: EpisodeProject) -> set[str]:
@@ -673,6 +668,8 @@ class TranscriptionEngine:
         }
         if self.backend != "faster_whisper":
             key_fields["backend"] = self.backend
+        if holds_microphones(audio_path):
+            key_fields["channels"] = "mean"
         inputs = json.dumps(key_fields, sort_keys=True)
         inputs_key = short_digest(inputs)
         name = f"{cache_id_part(track_id)}_{audio_key}_{inputs_key}.json"
@@ -1052,8 +1049,8 @@ class TranscriptionEngine:
             "word_timestamps": True,
             **self.options.transcribe_kwargs(initial_prompt),
         }
-        segments, info = model.transcribe(str(audio_path), **kwargs)
-        duration = _info_duration(info)
+        segments, info = model.transcribe(asr_input(audio_path), **kwargs)
+        duration = info_duration(info)
         total = math.ceil(duration) if duration else None
         label = progress_label or audio_path.name
         words: list[TranscriptWord] = []

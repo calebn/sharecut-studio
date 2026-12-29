@@ -12,12 +12,12 @@ from podcast_mcp.engines.audio import SequenceAudio, SilenceAudio, SourceAudio
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 
 
-def _wav(path: Path) -> Path:
+def _wav(path: Path, channels: int = 1) -> Path:
     with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
+        w.setnchannels(channels)
         w.setsampwidth(2)
         w.setframerate(8000)
-        w.writeframes(b"\0\0" * 8000)
+        w.writeframes(b"\0\0" * 8000 * channels)
     return path
 
 
@@ -67,7 +67,7 @@ def test_render_timeline_silence_node_pins_anullsrc_then_atrim(
     tmp_path: Path, rate: int, channels: int, source: str
 ):
     eng = FFmpegEngine()
-    src = _wav(tmp_path / "src.wav")
+    src = _wav(tmp_path / "src.wav", channels)
     probe = AudioProbe(1.0, rate, channels, audio_start_sec=0.0, rebases_audio_reads=False)
     audio = SequenceAudio(SourceAudio(src, 0.0, 1.0), (SilenceAudio(0.25),))
     with (

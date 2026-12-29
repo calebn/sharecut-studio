@@ -33,6 +33,7 @@ from podcast_mcp.engines.ffmpeg.render_graph import (
     plan_inputs,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.mono_downmix import fill_channels
 from podcast_mcp.engines.render_clock import (
     configure_observers,
     filter_complex_args,
@@ -310,6 +311,7 @@ class RenderMixin:
         *,
         source_paths: list[Path],
         source_ranges: dict[Path, tuple[float, float]],
+        channel_filters: dict[Path, str],
     ) -> list[str]:
         """Sum each segment's ``fill_path`` under it; returns the fill inputs' ffmpeg args.
 
@@ -330,7 +332,9 @@ class RenderMixin:
             seek = MediaSeek.at(source_ranges[media][0], lead_sec=0.0)
             args.extend([*seek.input_args(source_ranges[media][1]), "-i", str(fill)])
             labels = [f"[fill_in{k}_{j}]" for j in range(len(indices))]
-            splitter = f"asplit={len(labels)}" if len(labels) > 1 else "anull"
+            split = f"asplit={len(labels)}" if len(labels) > 1 else ""
+            shape = fill_channels(fill, media, channel_filters[media])
+            splitter = ",".join(filter(None, (shape, split))) or "anull"
             filters.append(f"[{first_input + k}:a]{splitter}{''.join(labels)}")
             if media not in formats:
                 formats[media] = self.probe(media).sample_fmt

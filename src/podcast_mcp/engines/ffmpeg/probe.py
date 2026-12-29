@@ -81,6 +81,8 @@ class AudioProbe:
     audio_duration_sec: float | None = None
     # The decoder's sample format (``s16``, ``fltp``, ...), when ffprobe reports one.
     sample_fmt: str | None = None
+    # Whether the file says which speaker each channel is for.
+    names_speakers: bool = True
     # Audio streams in the file.
     audio_stream_count: int = 1
     # Audio stream FFmpeg's automatic pick chose before analysis read the first one
@@ -524,6 +526,7 @@ class ProbeMixin:
             duration_estimated=not audio_streams or scan_failed or not math.isfinite(duration),
             audio_duration_sec=audio_duration,
             sample_fmt=stream.get("sample_fmt") or None,
+            names_speakers=stream.get("channel_layout") not in (None, "", "unknown"),
             audio_stream_count=len(audio_streams),
             legacy_default_audio_index=_legacy_audio_pick(audio_streams),
             scan_timed_out=scan_timed_out,

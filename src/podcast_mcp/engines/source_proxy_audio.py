@@ -29,6 +29,7 @@ from podcast_mcp.engines.debleed_pipeline import (
 )
 from podcast_mcp.engines.effect_filters import require_rnnoise_model
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.mono_downmix import track_channels
 from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
     mute_spans_for_source_window,
@@ -429,6 +430,8 @@ def _build_sealed_payload(
         "recipe": engine.build_track_filter(chain_info.semantic_chain, None),
         "debleed": debleed_identity,
     }
+    if shape := track_channels(media.source)[1]:
+        payload["channels"] = shape
     if tracks.bypassed_auto_reduction:
         payload["auto_reduction"] = False
     if tracks.has_restore and tracks.clip is not None:
