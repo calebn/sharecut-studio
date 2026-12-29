@@ -16,6 +16,7 @@ import { useDawStore } from "../state/dawStore";
 import { selectedTrackIdsOf } from "../state/selection";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { errorMessage, openPathFailure } from "../utils/apiError";
+import { trackHasAudioContent } from "../utils/projectMedia";
 import { homeUrl, projectUrl } from "../utils/projectUrl";
 import { toastCopy } from "../utils/toastCatalog";
 import { saveLivePinBeforeLeaving } from "../video/leavingProgram";
@@ -437,19 +438,24 @@ export function registerProjectMediaCommands(): void {
     if (!canIngestMedia(s.projectPath, s.guestMode, s.shareCapabilities)) {
       return { status: "disabled", reason: "Media ingest not allowed" };
     }
-    const { ingestFiles, pickAudioFiles } = await import(
+    const { awaitsAudio, ingestFiles, pickAudioFiles } = await import(
       "../ingest/ingestFiles"
     );
-    const trackId =
-      typeof args.trackId === "string"
-        ? args.trackId
-        : s.selection?.kind === "track"
-          ? s.selection.trackId
-          : null;
     const files = await pickAudioFiles(typeof args.trackId !== "string");
     if (!files.length) {
       return { status: "disabled", reason: "No files selected" };
     }
+    // Import never swaps a recording for another. Only a caller that names the track does.
+    const { project, selection } = useDawStore.getState();
+    const empty = project?.tracks.find(
+      (track) =>
+        selection?.kind === "track" &&
+        track.id === selection.trackId &&
+        !trackHasAudioContent(track, project) &&
+        !awaitsAudio(s.projectPath, track.id),
+    );
+    const trackId =
+      typeof args.trackId === "string" ? args.trackId : (empty?.id ?? null);
     await ingestFiles(
       files,
       trackId ? { kind: "track", id: trackId } : { kind: "new" },

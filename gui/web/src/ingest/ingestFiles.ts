@@ -32,6 +32,10 @@ const replacementTails = new Map<string, Map<string, Promise<boolean>>>();
 
 export type IngestTarget = { kind: "track"; id: string } | { kind: "new" };
 
+/** Whether a file is on its way to this track. */
+export const awaitsAudio = (projectPath: string, trackId: string): boolean =>
+  replacementTails.get(projectPath)?.has(trackId) === true;
+
 function enqueueReplacement(
   projectPath: string,
   trackId: string,
