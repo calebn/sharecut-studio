@@ -87,7 +87,7 @@ ShareCut Studio is in beta and has no users. Breaking changes are allowed. Prefe
 3. Add a thin CLI command in `cli/<area>.py` and an MCP handler in `mcp/tools/<area>.py`. If the DAW viewer needs it, add a thin route under `gui/routes/` (`project.py` / `session.py` / `pipeline.py`) that calls the same service method; keep `gui/server.py` as `create_app` wiring only. Gate owner routes with `require_host` from `gui/routes/deps.py` (host role); never copy a per-module `_auth` helper.
 4. Register the MCP tool in `mcp/tools/__init__.py` via `register_all`. A new `MCPServer.call_tool` wrapper (progress, busy errors, project injection, …) uses `util.mcp_call_tool.wrap_call_tool` instead of re-declaring the forwarding signature.
 5. Re-export the handler from `mcp/server.py` if tests call it directly.
-6. Add tests under `tests/`; run the affected tests locally with `--no-cov`, plus `make lint-py` / `make format-py-check` / `make typecheck` for Python changes. GitHub Actions runs a [selection of pytest files](testing.md#pr-pytest-selection) on the PR, never the full suite; the nightly promotion run and release PRs run the full `make test` suite and enforce **≥95%** coverage. For `gui/web/` changes, run focused Vitest tests and relevant static checks locally; CI runs the equivalent frontend checks (oxlint + Stylelint + Biome `format:check` + strict `typecheck` + Vitest + build). Use local `make test` / `make ci` for extensive changes or full-suite diagnosis.
+6. Add tests under `tests/`; run the affected tests locally with `--no-cov`, plus `make lint-py` / `make format-py-check` / `make typecheck` for Python changes. GitHub Actions runs a [selection of pytest files](testing-ci.md#pr-pytest-selection) on the PR, never the full suite; the nightly promotion run and release PRs run the full `make test` suite and enforce **≥95%** coverage. For `gui/web/` changes, run focused Vitest tests and relevant static checks locally; CI runs the equivalent frontend checks (oxlint + Stylelint + Biome `format:check` + strict `typecheck` + Vitest + build). Use local `make test` / `make ci` for extensive changes or full-suite diagnosis.
 7. Update a doc a reader would now be misled by — see [Docs in sync](#docs-in-sync).
 
 ### Host platform
@@ -348,7 +348,7 @@ and decides:
   (release-please PRs aside); the promotion run does. Its pytest runs on one
   shard. Unless every changed file is docs or `gui/web/`, it runs a smoke set,
   its changed test files and the reached files that fit a time budget
-  ([testing § PR pytest selection](testing.md#pr-pytest-selection)).
+  ([testing § PR pytest selection](testing-ci.md#pr-pytest-selection)).
 - A PR that touches nothing GUI-facing skips Vitest and the browser suites.
 - A PR that touches only `gui/web/` runs just the Python tests that read
   `gui/web`, or run a script that does.
