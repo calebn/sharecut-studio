@@ -25,11 +25,7 @@ from podcast_mcp.engines.mastering import (
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.engines.room_tone import ensure_room_tone_pools
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms, schedule_stem_waveforms
-from podcast_mcp.models import (
-    EpisodeProject,
-    Track,
-    TrackRole,
-)
+from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.pipeline.cleanup import clean_audio as clean_audio
 from podcast_mcp.pipeline.cleanup import compress_tracks as compress_tracks
 from podcast_mcp.pipeline.helpers import (
@@ -174,6 +170,7 @@ def _dropped_loops_summary(entries: list[dict[str, Any]]) -> str:
 
 def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepOutcome:
     from podcast_mcp.edits.pipeline_unattended import is_unattended
+    from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
     from podcast_mcp.edits.transcript_reuse import (
         needs_retime,
         plan_retime,
@@ -244,23 +241,23 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         # cached words. Nothing to run skips the load and its ~360 MB pin hash.
         make_engine().load_word_aligner(job_count=len(plan.run))
 
-    transcripts = run_transcribe_plan(
-        project,
-        plan,
-        make_engine,
-        use_cache=bool(cfg.get("reuse_asr_cache", not overwrite)),
-        language=language,
-        max_word_sec=pol.max_word_audibility_sec,
-    )
-    repaired_loops = repair_reused_loops(project, plan)
-    # Word times are final here; trim before the reused-transcript silence flags read spans.
-    span_trims = settle_new_words(project, transcripts, defaults)
+    with dropping_reworded_cuts(project):
+        transcripts = run_transcribe_plan(
+            project,
+            plan,
+            make_engine,
+            use_cache=bool(cfg.get("reuse_asr_cache", not overwrite)),
+            language=language,
+            max_word_sec=pol.max_word_audibility_sec,
+        )
+        repaired_loops = repair_reused_loops(project, plan)
+        # Word times are final here; trim before the reused-transcript silence flags read spans.
+        span_trims = settle_new_words(project, transcripts, defaults)
     reflag_skipped = refresh_reused_silence_flags(project, plan, options)
     job_keys = {j.key for j in jobs}
     words = sum(len(t.words) for t in project.transcripts if t.key in job_keys)
     timing_flags = collect_anomalous_asr_duration_flags(
-        project,
-        max_word_sec=pol.max_word_audibility_sec,
+        project, max_word_sec=pol.max_word_audibility_sec
     )
     # Guarded so mocked engines in tests (and the flag-off path) contribute nothing.
     align_jobs = (

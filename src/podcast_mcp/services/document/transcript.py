@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 from pydantic import TypeAdapter
 
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
+from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.transcript_correct import (
     TranscriptTextChangedError,
     apply_transcript_corrections,
@@ -251,15 +252,16 @@ class TranscriptService(WorkspaceService):
             plan = plan_transcription(p, jobs, overwrite=True, unattended=False)
             # The ASR disk cache still counts (docs/transcript-workflow.md): unchanged
             # audio, model and prompt reuse it.
-            transcripts = run_transcribe_plan(
-                p,
-                plan,
-                lambda: self._engine,
-                use_cache=True,
-                language=self._engine.options.language,
-            )
-            # Word times are final here, as at the end of the transcribe_tracks step.
-            settle_new_words(p, transcripts, defaults)
+            with dropping_reworded_cuts(p):
+                transcripts = run_transcribe_plan(
+                    p,
+                    plan,
+                    lambda: self._engine,
+                    use_cache=True,
+                    language=self._engine.options.language,
+                )
+                # Word times are final here, as at the end of the transcribe_tracks step.
+                settle_new_words(p, transcripts, defaults)
             return list(dict.fromkeys(t.track_id for t in transcripts))
 
         return self.ws.mutate("before transcribe", "after transcribe", mutate)
