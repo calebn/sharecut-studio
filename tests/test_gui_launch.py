@@ -181,7 +181,7 @@ def test_open_gui_mcp_tool(tmp_path: Path) -> None:
     proj = tmp_path / "episode.sharecut"
     proj.write_text("{}", encoding="utf-8")
     with patch(
-        "podcast_mcp.mcp.tools.gui.ensure_viewer",
+        "podcast_mcp.mcp.tools.gui.launch_viewer_for_sharing",
         return_value=MagicMock(
             to_json=lambda: json.dumps({"ok": True, "url": "http://x"}),
         ),
@@ -200,7 +200,7 @@ def test_gui_cli_background(tmp_path: Path) -> None:
     runner = CliRunner()
     payload = {"ok": True, "already_running": False}
     with patch(
-        "podcast_mcp.cli.gui.ensure_viewer",
+        "podcast_mcp.cli.gui.launch_viewer_for_sharing",
         return_value=MagicMock(ok=True, to_json=lambda: json.dumps(payload)),
     ):
         result = runner.invoke(
@@ -255,7 +255,7 @@ def test_packaged_cli_refuses_gui_after_root_options(
     monkeypatch.setenv(PACKAGED_CLI_ENV, "1")
     argv = [str(proj) if a == "PROJECT" else a for a in argv]
     with (
-        patch("podcast_mcp.cli.gui.ensure_viewer") as ensure,
+        patch("podcast_mcp.cli.gui.launch_viewer_for_sharing") as ensure,
         patch("podcast_mcp.gui.bind.run_gui_server") as serve,
     ):
         result = CliRunner().invoke(app, argv)

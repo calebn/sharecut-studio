@@ -4019,7 +4019,7 @@ def test_cli_gui_background_delegates(minimal_project) -> None:
         already_running=False,
         opened_browser=False,
     )
-    with patch("podcast_mcp.cli.gui.ensure_viewer", return_value=launched):
+    with patch("podcast_mcp.cli.gui.launch_viewer_for_sharing", return_value=launched):
         result = CliRunner().invoke(
             app,
             ["gui", "--background", "--project", str(minimal_project), "--no-open"],

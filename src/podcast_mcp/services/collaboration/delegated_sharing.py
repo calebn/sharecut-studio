@@ -179,7 +179,7 @@ def _validate_action(action: str) -> DelegatedSharingAction:
 
 def _safe_details(
     details: Mapping[str, str | int | bool | None] | None,
-) -> dict[str, str | int | bool | None]:
+) -> Mapping[str, str | int | bool | None]:
     if not details:
         return {}
     return {
