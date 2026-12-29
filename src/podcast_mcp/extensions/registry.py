@@ -15,6 +15,7 @@ from podcast_mcp.extensions.features import (
     FEATURE_SHARE_UI_ROUTES,
     STABLE_FEATURE_IDS,
 )
+from podcast_mcp.extensions.lease_source import LeaseSource
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class FeatureRegistry:
     _cli_registrars: list[Callable[[Any], None]] = field(default_factory=list)
     _middlewares: list[Any] = field(default_factory=list)
     _spa_hooks: list[Callable[..., Any]] = field(default_factory=list)
+    _lease_source: tuple[str, LeaseSource] | None = None
 
     def has(self, feature_id: str) -> bool:
         return bool(self._by_id.get(feature_id))
@@ -126,6 +128,20 @@ class FeatureRegistry:
     def add_spa_hook(self, hook: Callable[..., Any], *, source: str) -> None:
         self._spa_hooks.append(hook)
         self.add(FEATURE_SHARE_UI_ROUTES, source=source, payload={"kind": "spa"})
+
+    def add_lease_source(self, lease_source: LeaseSource, *, source: str) -> None:
+        if self._lease_source is not None:
+            logger.warning(
+                "extension %s added a lease source that %s already provides - ignored",
+                source,
+                self._lease_source[0],
+            )
+            return
+        self._lease_source = (source, lease_source)
+
+    @property
+    def lease_source(self) -> LeaseSource | None:
+        return None if self._lease_source is None else self._lease_source[1]
 
     @property
     def routers(self) -> Sequence[Any]:

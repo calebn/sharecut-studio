@@ -8,14 +8,17 @@ written to ``storage``; what it gets (``effective_mode``) is computed and never 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.config.distribution import pinned_lease_keys
 from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.extensions.features import FEATURE_ONLINE_ACCOUNT
+from podcast_mcp.extensions.lease_source import LeaseSource
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage import (
     ProjectStorage,
@@ -29,16 +32,11 @@ from podcast_mcp.services.media.bucket_setup import BucketSetupError
 from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
 from podcast_mcp.services.media.storage_record import freed_remotes, held_project
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.entitlement_lease import CurrentLease, LeaseState, check_lease
 
 log = logging.getLogger(__name__)
 
 LOCAL, HYBRID, VAULT = ProjectStorageMode
-
-
-def active_features() -> frozenset[str]:
-    from podcast_mcp.extensions.loader import load_extensions
-
-    return frozenset(load_extensions().feature_ids())
 
 
 class Ceiling(NamedTuple):
@@ -52,6 +50,7 @@ def ceiling_for(
     *,
     profiles: ByoProfileStore,
     features: Collection[str],
+    lease_source: LeaseSource | None = None,
 ) -> Ceiling:
     """What this host allows the project, and why it falls short of what the project asks for."""
     if storage is None or storage.mode is LOCAL:
@@ -79,10 +78,72 @@ def ceiling_for(
             "This project asks for hosted storage, which needs a ShareCut account. "
             "It works as Local here.",
         )
-    return _as_local(
-        "storage_hosted_unavailable",
-        "This project asks for hosted storage, which is not available yet. It works as Local here.",
-    )
+    if lease_source is None:
+        return _as_local(*_HOSTED_NOT_YET)
+    return _as_local(*_hosted_refusal(lease_source, storage.workspace_id))
+
+
+_HOSTED_NOT_YET = (
+    "storage_hosted_unavailable",
+    "This project asks for hosted storage, which is not available yet. It works as Local here.",
+)
+
+_UNUSABLE_LEASE: dict[LeaseState, tuple[str, str]] = {
+    LeaseState.ABSENT: (
+        "storage_sign_in_required",
+        "This project asks for hosted storage. Nobody is signed in to a ShareCut account here, "
+        "so it works as Local.",
+    ),
+    LeaseState.EXPIRED: (
+        "storage_lease_expired",
+        "The account sign-in on this computer is out of date, so this project works as Local "
+        "here. Connect to the internet and sign in again.",
+    ),
+    LeaseState.UNKNOWN_KEY: (
+        "storage_lease_unknown_key",
+        "This version of ShareCut can't verify your account, so this project works as Local "
+        "here. Update ShareCut.",
+    ),
+    LeaseState.INVALID: (
+        "storage_lease_invalid",
+        "The account details saved on this computer are not valid, so this project works as "
+        "Local here. Sign in again.",
+    ),
+    LeaseState.NO_VERIFIER: (
+        "storage_lease_no_verifier",
+        "This device can't verify your account yet, so this project works as Local here.",
+    ),
+}
+
+
+def _hosted_refusal(lease_source: LeaseSource, workspace_id: str | None) -> tuple[str, str]:
+    """Why a hosted project works as Local. A lease only names the reason: nothing uploads yet."""
+    try:
+        token = lease_source.token()
+    except Exception:
+        log.warning("the lease source failed; reading it as signed out", exc_info=True)
+        token = None
+    lease = check_lease(token, pinned_lease_keys(), now=time.time())
+    if not isinstance(lease, CurrentLease):
+        return _UNUSABLE_LEASE[lease.state]
+    workspace = next((w for w in lease.claims.workspaces if w.id == workspace_id), None)
+    if workspace is None:
+        return (
+            "storage_workspace_not_member",
+            "Your account is not a member of this project's workspace, so it works as Local here.",
+        )
+    if workspace.access == "none":
+        return (
+            "storage_no_access",
+            "Your account has no hosted storage in this project's workspace, so it works as "
+            "Local here.",
+        )
+    if workspace.access == "read_only":
+        return (
+            "storage_read_only",
+            "This project's workspace is read-only, so it works as Local here.",
+        )
+    return _HOSTED_NOT_YET
 
 
 def _as_local(reason: str, warning: str) -> Ceiling:
@@ -149,11 +210,16 @@ def status_of(
     *,
     profiles: ByoProfileStore,
     features: Collection[str] | None = None,
+    lease_source: LeaseSource | None = None,
 ) -> StorageStatus:
+    """With no *features* given, both they and the lease source come from the loaded extensions."""
+    if features is None:
+        from podcast_mcp.extensions.loader import load_extensions
+
+        registry = load_extensions()
+        features, lease_source = registry.feature_ids(), registry.lease_source
     ceiling, reason, warnings = ceiling_for(
-        storage,
-        profiles=profiles,
-        features=active_features() if features is None else features,
+        storage, profiles=profiles, features=features, lease_source=lease_source
     )
     return StorageStatus(
         stored_mode=stored_mode(storage).value,
@@ -400,7 +466,6 @@ __all__ = [
     "Ceiling",
     "StorageModeError",
     "StorageStatus",
-    "active_features",
     "ceiling_for",
     "check_profile",
     "list_profiles",

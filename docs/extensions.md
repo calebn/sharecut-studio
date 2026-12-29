@@ -59,6 +59,47 @@ It composes existing services and adapters; business logic remains in
 The optional provider account/auth backend uses the same SPI and does not own
 share minting, guest routes, or remote MCP.
 
+## Entitlement lease
+
+An account provider supplies the account's signed lease through a `LeaseSource`
+(`token() -> str | None`, local state only) and registers it with
+`registry.add_lease_source(source, source=name)`. The first one registered is used. The host
+verifies the token itself (`util/entitlement_lease.py`) against the keys the build pins
+([desktop packaging § Distribution profile](desktop-packaging.md#distribution-profile)).
+
+The lease only names why a hosted project works as Local (`reason` in `podcast storage status`):
+
+| Lease | `reason` |
+|-------|----------|
+| no source installed | `storage_hosted_unavailable` |
+| none stored, or the source fails | `storage_sign_in_required` |
+| past its grace time | `storage_lease_expired` |
+| signed by a key this build does not pin | `storage_lease_unknown_key` |
+| not a valid lease | `storage_lease_invalid` |
+| this host cannot verify ES256 | `storage_lease_no_verifier` |
+| current, workspace not listed | `storage_workspace_not_member` |
+| current, workspace `none` | `storage_no_access` |
+| current, workspace `read_only` | `storage_read_only` |
+| current, workspace `read_write` | `storage_hosted_unavailable` |
+
+### Proposed decision: A lease is a label, never a credential
+
+<!-- decision
+id: D-entitlement-lease-label
+status: proposed
+date: 2026-12-29
+decided-by: calebn
+evidence:
+- #6126 design: a lease is readable and replaceable on the user's own machine, so hosted services must ask the account service on every request
+enforced-by:
+- tests/test_storage_lease_reasons.py::test_a_lease_names_the_reason_and_the_project_stays_local
+- tests/test_distribution_config.py::test_the_production_profile_refuses_a_dev_key
+-->
+
+A lease tells an offline host what to show. It never unlocks a hosted write: hosted storage
+stays Local in this build whatever the lease says, and Local and bring-your-own projects never
+read it.
+
 ## Feature / slot IDs (stable)
 
 | ID | Purpose |

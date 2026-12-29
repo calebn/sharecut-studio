@@ -491,6 +491,7 @@ _NUMERIC_LIMIT_SUFFIXES = ("_RPM", "_BURST", "_CONCURRENT")
 _NOT_SECRET_VALUES = {
     "PODCAST_RELAY_SIGNING_KEY": "a path to the key file, not the key",
     "PODCAST_RELAY_PUBLIC_KEYS": "public keys by definition",
+    "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS": "public keys by definition",
 }
 _SECRET_WORDS = frozenset(
     {"TOKEN", "TOKENS", "SECRET", "SECRETS", "PASSWORD", "KEY", "KEYS", "CREDENTIAL", "CREDENTIALS"}

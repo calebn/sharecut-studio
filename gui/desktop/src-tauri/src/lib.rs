@@ -28,6 +28,7 @@ pub struct DistributionMetadata {
     pub release_manifest_url: Option<&'static str>,
     pub updater_endpoint: Option<&'static str>,
     pub updater_public_key: Option<&'static str>,
+    pub entitlement_keys: Option<&'static str>,
 }
 
 /// Return the public distribution metadata embedded by the build script.
@@ -39,6 +40,7 @@ pub const fn distribution_metadata() -> DistributionMetadata {
         release_manifest_url: distribution::RELEASE_MANIFEST_URL,
         updater_endpoint: distribution::UPDATER_ENDPOINT,
         updater_public_key: distribution::UPDATER_PUBLIC_KEY,
+        entitlement_keys: distribution::ENTITLEMENT_KEYS,
     }
 }
 
@@ -72,6 +74,14 @@ pub fn apply_distribution_metadata_values(cmd: &mut Command, metadata: Distribut
         }
         None => {
             cmd.env_remove("PODCAST_DISTRIBUTION_RELEASE_MANIFEST_URL");
+        }
+    }
+    match metadata.entitlement_keys {
+        Some(keys) => {
+            cmd.env("PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS", keys);
+        }
+        None => {
+            cmd.env_remove("PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS");
         }
     }
 }
@@ -161,6 +171,7 @@ mod distribution_tests {
                 release_manifest_url: Some("https://downloads.example.test/latest.json"),
                 updater_endpoint: None,
                 updater_public_key: None,
+                entitlement_keys: Some(r#"{"prod-lease-1":"test"}"#),
             },
         );
 
@@ -170,16 +181,27 @@ mod distribution_tests {
                 OsStr::new("https://downloads.example.test/latest.json").to_os_string()
             ))
         );
+        assert_eq!(
+            command_env(&command, "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS"),
+            Some(Some(
+                OsStr::new(r#"{"prod-lease-1":"test"}"#).to_os_string()
+            ))
+        );
 
         apply_distribution_metadata_values(
             &mut command,
             DistributionMetadata {
                 release_manifest_url: None,
+                entitlement_keys: None,
                 ..distribution_metadata()
             },
         );
         assert_eq!(
             command_env(&command, "PODCAST_DISTRIBUTION_RELEASE_MANIFEST_URL"),
+            Some(None)
+        );
+        assert_eq!(
+            command_env(&command, "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS"),
             Some(None)
         );
     }

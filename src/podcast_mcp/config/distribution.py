@@ -28,6 +28,11 @@ _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 _UPDATER_KEY_CHARACTERS = re.compile(r"^[A-Za-z0-9+/=_-]+$")
 _UPDATER_KEY_MAX_LENGTH = 2048
 _MINISIGN_PUBLIC_KEY_BYTES = 42
+_LEASE_KEY_ID = re.compile(r"^(?:dev|prod)-lease-[1-9][0-9]{0,3}$")
+_LEASE_KEY_BYTES = 65
+_UNCOMPRESSED_POINT = 4
+_DEV_BUNDLE_SUFFIX = ".dev"
+ENTITLEMENT_KEYS_ENV = "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS"
 
 
 class DistributionProfileError(ValueError):
@@ -74,6 +79,8 @@ class DistributionProfile:
     updater_public_key: str | None
     short_name: str | None = None
     project_file_association: bool = False
+    entitlement_keys: dict[str, str] | None = None
+    """Entitlement lease public keys by key id, as base64url uncompressed P-256 points."""
 
 
 def compact_product_name(profile: DistributionProfile) -> str:
@@ -171,6 +178,56 @@ def _validate_updater_public_key(raw: Any) -> str:
     return raw
 
 
+def _lease_key_point(text: object) -> bytes | None:
+    """The 65-byte uncompressed point that *text* spells in unpadded base64url, else ``None``."""
+    if not isinstance(text, str):
+        return None
+    try:
+        point = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    except ValueError:
+        return None
+    if (
+        base64.urlsafe_b64encode(point).rstrip(b"=").decode("ascii") != text
+        or len(point) != _LEASE_KEY_BYTES
+        or point[0] != _UNCOMPRESSED_POINT
+    ):
+        return None
+    return point
+
+
+def _validate_entitlement_keys(raw: object) -> dict[str, str] | None:
+    """Messages never echo a value, so a pasted private key is not repeated in logs."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise DistributionProfileError("entitlement_keys must be a non-empty object or null")
+    keys: dict[str, str] = {}
+    for kid, point in raw.items():
+        if not isinstance(kid, str) or not _LEASE_KEY_ID.fullmatch(kid):
+            raise DistributionProfileError(
+                "entitlement_keys ids must look like prod-lease-1 or dev-lease-1"
+            )
+        if _lease_key_point(point) is None:
+            raise DistributionProfileError(
+                f"entitlement_keys.{kid} must be an uncompressed P-256 public key in base64url"
+            )
+        keys[kid] = str(point)
+    return keys
+
+
+def pinned_lease_keys(environ: Mapping[str, str] | None = None) -> dict[str, bytes]:
+    """The lease public keys the desktop host passed to this process, by key id.
+
+    Empty when the build pins none or the value is not valid, so no lease verifies.
+    """
+    source = environ if environ is not None else settings.environ()
+    try:
+        keys = _validate_entitlement_keys(json.loads(source.get(ENTITLEMENT_KEYS_ENV) or "null"))
+    except (ValueError, RecursionError):
+        return {}
+    return {kid: point for kid, text in (keys or {}).items() if (point := _lease_key_point(text))}
+
+
 def _safe_runtime_url(raw: str | None, fallback: str | None) -> str | None:
     """Accept only public HTTPS values from the native host's environment."""
     if raw is None:
@@ -245,6 +302,7 @@ def distribution_profile_from_mapping(raw: dict[str, Any]) -> DistributionProfil
         "updater_public_key",
         "short_name",
         "project_file_association",
+        "entitlement_keys",
     }
     unknown = sorted(set(raw) - allowed_keys)
     if unknown:
@@ -269,6 +327,14 @@ def distribution_profile_from_mapping(raw: dict[str, Any]) -> DistributionProfil
     bundle_id = str(raw.get("bundle_identifier") or "").strip()
     if not _BUNDLE_ID.fullmatch(bundle_id):
         raise DistributionProfileError("bundle_identifier must use reverse-DNS syntax")
+
+    entitlement_keys = _validate_entitlement_keys(raw.get("entitlement_keys"))
+    if not bundle_id.endswith(_DEV_BUNDLE_SUFFIX) and any(
+        kid.startswith("dev-") for kid in entitlement_keys or ()
+    ):
+        raise DistributionProfileError(
+            "entitlement_keys holds a dev key; only a bundle_identifier ending in .dev may"
+        )
 
     scheme_rows = raw.get("deep_link_schemes")
     if not isinstance(scheme_rows, list):
@@ -335,6 +401,7 @@ def distribution_profile_from_mapping(raw: dict[str, Any]) -> DistributionProfil
         updater_public_key=(_validate_updater_public_key(key_raw) if key_raw is not None else None),
         short_name=short_name,
         project_file_association=project_file_association,
+        entitlement_keys=entitlement_keys,
     )
 
 

@@ -549,6 +549,10 @@ VARIABLES: tuple[Variable, ...] = (
     *_group(
         "Distribution metadata",
         ("PODCAST_DISTRIBUTION_SUPPORT_URL", "Support link injected by the desktop host."),
+        (
+            "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS",
+            "Entitlement lease public keys injected by the desktop host.",
+        ),
         ("PODCAST_DISTRIBUTION_PRIVACY_URL", "Privacy link injected by the desktop host."),
         ("PODCAST_DISTRIBUTION_REPOSITORY_URL", "Repository link injected by the desktop host."),
         (

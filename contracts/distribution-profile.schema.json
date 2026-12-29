@@ -25,6 +25,15 @@
       },
       "then": { "properties": { "updater_public_key": { "type": "null" } } },
       "else": { "properties": { "updater_public_key": { "type": "string" } } }
+    },
+    {
+      "if": {
+        "required": ["bundle_identifier"],
+        "properties": { "bundle_identifier": { "pattern": "\\.dev$" } }
+      },
+      "else": {
+        "properties": { "entitlement_keys": { "propertyNames": { "pattern": "^prod-" } } }
+      }
     }
   ],
   "properties": {
@@ -47,6 +56,13 @@
       "type": "boolean",
       "default": false,
       "description": "Optional. When true the desktop build registers .sharecut project files so double-clicking one opens it. Leave it off for development builds."
+    },
+    "entitlement_keys": {
+      "type": ["object", "null"],
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^(dev|prod)-lease-[1-9][0-9]{0,3}$" },
+      "additionalProperties": { "type": "string", "pattern": "^B[A-P][A-Za-z0-9_-]{85}$" },
+      "description": "Optional. Public keys that verify entitlement leases, by key id, as unpadded base64url 65-byte P-256 points. Dev keys are allowed only when bundle_identifier ends in .dev."
     },
     "bundle_identifier": {
       "type": "string",
