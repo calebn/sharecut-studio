@@ -6,7 +6,7 @@ from bisect import bisect_right, insort
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import chain, pairwise
+from itertools import chain
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -33,15 +33,17 @@ from podcast_mcp.export.caption_neighbours import (
 )
 from podcast_mcp.export.heard_runs import (
     HeardRun,
+    HeardWord,
+    MixSilences,
     WordPlay,
     heard_word_runs,
-    placed_word_runs,
+    some_words_are_silent,
     turns_play_in_pieces,
     word_plays,
 )
-from podcast_mcp.export.readable_placements import ReadablePlacements
+from podcast_mcp.export.readable_placements import ReadablePlacements, inserted_gap_starts
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
-from podcast_mcp.models import Clip, EpisodeProject
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.timebase import SourceSec
 
@@ -132,10 +134,13 @@ def timeline_utterances(
 
     With a ``window`` the utterances are rebuilt from the words inside it and shifted so the
     window starts at 0 (see ``window_words``). So are those of an episode with a copied or moved
-    part or an added pause, because one utterance can then play in pieces, or twice. Muted words
-    stay in, as they do in the transcript on screen; only captions leave them out.
+    part or an added pause, because one utterance can then play in pieces, or twice. Words that
+    the mix leaves silent are left out, as in captions: a muted name is not to be read either.
     """
-    if window is None and turns_play_in_pieces(project):
+    said = project.transcripts
+    if window is None and (
+        turns_play_in_pieces(project) or (said and some_words_are_silent(project))
+    ):
         window = (0.0, math.inf)
     if window is not None:
         return _windowed_utterances(project, window)
@@ -227,33 +232,28 @@ class ReadableTranscriptEmptyError(CodedError, ValueError):
     code = "transcript_empty"
 
 
-def _inserted_gap_starts(clip: Clip | None) -> list[float]:
-    if clip is None:
-        return []
-    pieces = clip.virtual_pieces()
-    return [
-        start
-        for (a, b, previous_start), (_, _, start) in pairwise(pieces)
-        if start > previous_start + b - a + (b - a) * (clip.time_scale - 1.0) + 1e-6
-    ]
-
-
 def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry, ...]:
     """Keep source-run order within each actual placement, splitting inserted gaps.
 
     Clips are read apart, so partial reuses retain their identity. A word that a split, a cut
     or a gap divides is written once, where most of it plays, or at each part if none is most.
+    Words that the mix leaves silent are left out.
     """
     entries: list[ReadableEntry] = []
     if project.transcripts:
-        placements = ReadablePlacements(SessionTimeline(project, frozen=True))
+        timeline = SessionTimeline(project, frozen=True)
+        placements = ReadablePlacements(timeline)
+        silences = MixSilences(timeline)
         for run in transcript_word_runs(project):
             groups: dict[tuple[str, int], list[WordPlay]] = {}
             breaks: dict[str, list[float]] = {}
             for play in chain.from_iterable(word_plays(run, placements)):
+                word = HeardWord(run.words[play.index], play.start, play.end)
+                if silences.covers(run.track_id, word):
+                    continue
                 key = "" if play.clip is None else play.clip.id
                 if key not in breaks:
-                    breaks[key] = _inserted_gap_starts(play.clip)
+                    breaks[key] = inserted_gap_starts(play.clip)
                 part = key, bisect_right(breaks[key], play.start)
                 groups.setdefault(part, []).append(play)
             entries.extend(
@@ -415,9 +415,7 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
             start=words[0].start,
             end=words[-1].end,
         )
-        for speaker, _, run in _timeline_runs(
-            placed_word_runs(SessionTimeline(project, frozen=True))
-        )
+        for speaker, _, run in _timeline_runs(heard_word_runs(project))
         if (words := window_words(run, window))
     ]
     out.sort(key=lambda u: u.start)

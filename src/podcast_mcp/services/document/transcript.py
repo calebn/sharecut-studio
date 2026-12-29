@@ -354,7 +354,7 @@ class TranscriptService(WorkspaceService):
         limits = limits or _configured_limits(defaults)
         result = self._export_result(p, with_text, limits)
         if result.turns == 0:
-            raise TranscriptEmptyError("Every word is cut. Nothing to export.")
+            raise TranscriptEmptyError("Every word is cut or muted. Nothing to export.")
         rendered = render_transcript_formats(p, defaults, formats, limits)
         if (
             READABLE_TRANSCRIPT_FORMAT in rendered

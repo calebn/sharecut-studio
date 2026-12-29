@@ -10,9 +10,11 @@ from podcast_mcp.engines.video_caption_text import columns
 from podcast_mcp.engines.video_captions import default_caption_style
 from podcast_mcp.export.heard_runs import heard_word_runs, turns_play_in_pieces
 from podcast_mcp.export.transcript import (
+    TRANSCRIPT_FORMATS,
     CaptionLimits,
     captions_match,
     combined_transcript_markdown,
+    render_transcript_formats,
     timeline_utterances,
     utterances_to_srt,
 )
@@ -115,11 +117,11 @@ def _captioned(p: EpisodeProject) -> list[str]:
     return burned
 
 
-def test_a_muted_track_has_no_captions_but_stays_in_the_transcript(project):
+def test_a_muted_track_is_in_no_captions_and_no_transcript(project):
     project.tracks[0].muted = True
     assert _captioned(project) == []
-    assert timeline_utterances(project, load_defaults())[0].text == " ".join(WORDS)
-    assert timeline_utterances(project, load_defaults(), (0.0, 30.0))[0].text == " ".join(WORDS)
+    assert timeline_utterances(project, load_defaults()) == []
+    assert timeline_utterances(project, load_defaults(), (0.0, 30.0)) == []
 
 
 def test_captions_leave_out_words_that_are_mostly_muted(project):
@@ -342,3 +344,26 @@ def test_a_short_pause_that_was_put_in_keeps_the_turn(project) -> None:
 
 def _turns(project: EpisodeProject) -> list[tuple[float, str]]:
     return [(u.start, u.text) for u in timeline_utterances(project, load_defaults())]
+
+
+@pytest.mark.parametrize("fmt", TRANSCRIPT_FORMATS)
+def test_no_transcript_file_reads_out_what_is_muted(tmp_path, fmt):
+    project = EpisodeProject.create("Show", str(tmp_path))
+    for track_id, said in (("host", "My number is SECRET today"), ("guest", "Private remark here")):
+        media = MediaAsset(path=f"{track_id}.wav", duration_sec=30)
+        project.tracks.append(Track(id=track_id, label=track_id, media=media))
+        project.clips.append(
+            Clip(id=track_id, track_id=track_id, source_start=0, source_end=30, timeline_start=0)
+        )
+        words = [
+            TranscriptWord(text=text, start=1 + n * 0.4, end=1.3 + n * 0.4)
+            for n, text in enumerate(said.split())
+        ]
+        project.transcripts.append(Transcript(track_id=track_id, words=words))
+    (heard,) = render_transcript_formats(project, {}, [fmt]).values()
+    assert "SECRET" in heard and "Private" in heard
+    project.transcripts[0].words[3].ignored = True
+    project.tracks[1].muted = True
+    (left,) = render_transcript_formats(project, {}, [fmt]).values()
+    assert "My number is today" in " ".join(left.split())
+    assert "SECRET" not in left and "Private" not in left

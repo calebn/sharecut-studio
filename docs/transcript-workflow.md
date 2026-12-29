@@ -656,7 +656,7 @@ with_text)`, and host HTTP `POST /api/transcript/export` all return the same res
 `preview`, a `cue_sample`, the `files` written (`format`, `path`, `name`, `bytes`, `language`,
 `written`, `current`) and, with `with_text`, the full reading `text`.
 
-- Content is the edited timeline: cut material is omitted, times are on the deliverable clock.
+- Content is the edited timeline: what is cut or muted is omitted, times are on the deliverable clock.
 - `txt` is the reading text: a title line, `Language: xx`, then `Speaker  m:ss` blocks. `md`
   is `**Speaker** [m:ss]: text` (`[h:mm:ss]` from one hour). `srt` and `vtt` are word-timed cues.
 - At `agent_review` `required`, an assistant's `export_transcript` writes new files at once. If any
@@ -700,8 +700,9 @@ only taken when the remainder does not fit, and never when it would leave a one-
 cue (`"Anyway,"` alone) — the break must leave at least two words behind it. The final cue
 list across every track is sorted by start, so a shorter run on one track that starts
 partway through a longer run on another interleaves correctly instead of trailing it. The
-markdown transcript (`combined_transcript_markdown`) is unaffected: it stays whole
-utterances, and like the other reading formats it keeps muted words. Whitespace inside a
+markdown transcript (`combined_transcript_markdown`) stays whole utterances. Like the captions,
+it and the other reading formats leave out the words that the mix leaves silent. Only the
+transcript on screen shows them, so they can be restored. Whitespace inside a
 word (a line break or a blank line) becomes one space in its cue, and a word with no text gets no place in any cue (#2736).
 
 **`current` for SRT and VTT.** The file does not record the limits its cues were cut with,

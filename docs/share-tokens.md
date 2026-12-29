@@ -1077,7 +1077,7 @@ route answers 400.
   save the project when it had to build the combined transcript. The body names no folder or
   file. The write is synchronous and takes the project's render lock for up to 30 seconds (503
   `export_busy` after that, or at once when the concurrency slots are full; 409
-  `transcript_empty` when every word is cut). Transcript writes share a global cap of 2 concurrent
+  `transcript_empty` when every word is cut or muted). Transcript writes share a global cap of 2 concurrent
   slots (`EXPORT_SLOTS`) across host HTTP/MCP and guest exports, while guests hold at most 1 of
   those 2 slots (`GUEST_EXPORT_SLOTS`), always reserving 1 slot for the host so concurrent guest
   exports cannot starve the host. Reading copy refuses an ambiguous combined-only partial cut
