@@ -71,8 +71,8 @@ def test_propose_social_clips_scores_utterance():
 
 
 def test_propose_rejects_mid_sentence_chunks():
-    from podcast_mcp.clips.heard import truncate_at_word
     from podcast_mcp.clips.social import _looks_like_complete_thought
+    from podcast_mcp.util.text import truncate_at_word
 
     assert not _looks_like_complete_thought("")
     assert not _looks_like_complete_thought("in person anymore which like I'm gonna change")

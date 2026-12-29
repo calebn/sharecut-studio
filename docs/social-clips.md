@@ -15,11 +15,11 @@ The shortest and longest length count what plays: a cut inside an answer makes i
 put into it ends it there. Title, caption and excerpt leave out words that are cut or muted (`clips/answers.py`). They follow later
 cuts, mutes and corrections too: every list, page, feed and sidecar reads them through `clips_as_heard`
 (`clips/heard.py`), so a word cut after the clip was found is not published. A title you wrote stays as written, unless it is just the clip's own first words, which follow it.
-A split by speaker gives each found clip to the lane that says most of it (`edits/social_clip_lanes.py`). When a track is removed, its clips go to whoever else speaks in them and wait for approval again, and one that nobody else speaks in is removed with it. Undo brings both back.
+A split by speaker gives each found clip to the lane that says most of it (`edits/social_clip_lanes.py`). When a track is removed, its clips go to whoever else speaks in them and wait for approval again, and one that nobody else speaks in is removed with it. When a track gets another recording, its suggested clips leave with the old words, and the clips you approved or made wait for approval again. Undo brings all of it back.
 
 `podcast clips propose --platform PLATFORM --max N` and `podcast clips approve --ids ID,ID` write the same named document commands as the MCP tools, with one history step per change. Omit `--max` or pass zero for the configured limit; positive values cap new proposals, and negative values are rejected. List, report and audio export retain their existing paths.
 
-The Deliver stage saves a clip's title and approval with the host-only `update_social_clip_details` document command (one undo step): a title is trimmed, capped at 200 characters and refused if it holds control characters, an empty title clears it, and approving or unapproving sets `approved` and `review_required` together. A title that really changes also clears the clip's saved export reference (see the exported-files note below); approval alone does not. It is not an MCP tool.
+The Deliver stage saves a clip's title and approval with the host-only `update_social_clip_details` document command (one undo step): a title is trimmed, capped at 200 characters and refused if it holds control or hidden format characters (the joiners in emoji and Persian words are fine), an empty title clears it, and approving or unapproving sets `approved` and `review_required` together. A title that really changes also clears the clip's saved export reference (see the exported-files note below); approval alone does not. It is not an MCP tool.
 
 On a Deliver clip card, Escape cancels an active touch drag on the In or Out
 field even when the field lacks keyboard focus. The preview returns to the saved

@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field, model_serializer
 
 from podcast_mcp.models.omitted_fields import serialize_social_clip_author
 
+SUGGESTED_TITLE_MAX = 72
+"""How much of its words a suggested clip gets as its title."""
+
 
 class SocialClipCandidate(BaseModel):
     """Proposed or manually created social clip candidate on the timeline clock."""

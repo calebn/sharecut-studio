@@ -39,6 +39,8 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
+from podcast_mcp.models.social import SUGGESTED_TITLE_MAX
+from podcast_mcp.util.text import truncate_at_word
 
 _Anchor = TypeVar("_Anchor", CommentSourceAnchor, InsertAnchor)
 _Part = TypeVar("_Part", EdgeFade, SourceEdge, SplitClipPair, UnmuteSpan)
@@ -63,8 +65,12 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     clips = clips_for_track(project, track.id)
     handed = hand_words_on(project, track.id)
     if not _is_copy(project, track, clips, own, media):
+        another = _seconds_apart(track, media) > _SAME_LENGTH_S
         if track.media is not None or clips:
             _forget_old_recording(project, track.id)
+            _settle_social_clips(project, track.id, words_left=another)
+        if another:
+            project.transcripts = [t for t in project.transcripts if t.key != (track.id, None)]
         apply_full_span_media_asset(project, track, media)
         archive_unplayed_words(project, handed)
         return
@@ -118,6 +124,23 @@ def _forget_old_recording(project: EpisodeProject, track_id: str) -> None:
         ]
 
 
+def _settle_social_clips(project: EpisodeProject, track_id: str, *, words_left: bool) -> None:
+    """Have a person look again at the track's clips, and drop what was suggested from old words."""
+    kept = []
+    for clip in project.social_clip_candidates:
+        if clip.track_id == track_id:
+            excerpt = clip.transcript_excerpt
+            if words_left and excerpt is not None:
+                if not clip.approved:
+                    continue
+                if clip.title_suggestion == truncate_at_word(excerpt, SUGGESTED_TITLE_MAX):
+                    clip.title_suggestion = None
+                clip.transcript_excerpt = clip.caption_suggestion = None
+            clip.approved, clip.review_required, clip.exported_path = False, True, None
+        kept.append(clip)
+    project.social_clip_candidates = kept
+
+
 def _found_on(edit: EditDecision, track_id: str) -> bool:
     """Whether a waiting ``edit`` was made for this track's recording, and not for the show."""
     if edit.command_proposal is not None:
@@ -126,6 +149,13 @@ def _found_on(edit: EditDecision, track_id: str) -> bool:
         return edit.track_id == track_id
     named = edit.exact_range.track_ids if edit.exact_range is not None else edit.track_ids
     return all(name == track_id for name in named or (edit.track_id,))
+
+
+def _seconds_apart(track: Track, media: MediaAsset) -> float:
+    """How far the lengths of *media* and the track's own file are apart; 0 when one is unknown."""
+    old_end = track.media.duration_sec if track.media is not None else None
+    end = media.duration_sec
+    return abs(end - old_end) if old_end and end else 0.0
 
 
 def _is_copy(
@@ -138,7 +168,7 @@ def _is_copy(
     """Whether *media* can play wherever the track's own file did."""
     old_end = track.media.duration_sec if track.media is not None else None
     end = media.duration_sec
-    if not old_end or not end or abs(end - old_end) > _SAME_LENGTH_S:
+    if not old_end or not end or _seconds_apart(track, media) > _SAME_LENGTH_S:
         return False
     reads = [clip for clip in clips if clip.source_id in own]
     if not reads or (len(reads) < len(clips) and all(clip.source_id for clip in reads)):
