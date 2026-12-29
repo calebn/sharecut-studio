@@ -29,6 +29,8 @@ function RenameForm({
   field: RefObject<HTMLInputElement | null>;
 }) {
   const [draft, setDraft] = useState(name);
+  // The name can change behind the card; leaving the draft alone keeps the newer one.
+  const [opened] = useState(name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -41,7 +43,7 @@ function RenameForm({
       field.current?.focus();
       return;
     }
-    if (next === name) {
+    if (next === name || next === opened) {
       onClose();
       return;
     }
