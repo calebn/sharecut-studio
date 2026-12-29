@@ -29,6 +29,7 @@ const start = (selectedId: string | null = "a"): ReviewSession => ({
   speaker: null,
   sort: "kind",
   looksRight: new Set(),
+  words: new Map(),
   chosen: true,
 });
 
@@ -69,6 +70,85 @@ describe("decided", () => {
     const s = decide(start(), ["a"]);
     expect(s.decided.get("a")?.entry.item.at).toBe(1);
     expect(s.decided.get("a")?.entry.content.card.title).toBe("a");
+  });
+});
+
+describe("words that move because one before them became several", () => {
+  const word = (index: number, text: string) => ({
+    ...entry(`word:host::${index}`, index, { kind: "unsure-word" }),
+    content: {
+      row: { snippet: text, time: "" },
+      card: {
+        title: text,
+        time: "",
+        unsure: { word: text, guess: text, id: text, editorIdentity: text },
+      },
+    },
+  });
+  const observed = (s: ReviewSession, ...open: ReviewEntry[]) =>
+    reviewSession(s, { type: "observed", open });
+  const before = [word(3, "alot"), word(7, "cat"), word(8, "dog")];
+  const after = [word(8, "cat"), word(9, "dog")];
+  const fixed = () => {
+    const s = observed(start("word:host::3"), ...before);
+    return observed(decide(s, ["word:host::3"], before), ...after);
+  };
+
+  it("keeps the word that was selected", () => {
+    const s = fixed();
+    expect(s.selectedId).toBe("word:host::8");
+    expect(observed(s, ...after)).toBe(s);
+    const back = observed(s, ...before);
+    expect(back.selectedId).toBe("word:host::3");
+    expect(back.decided.size).toBe(0);
+  });
+
+  it("tells two words apart that look the same", () => {
+    const twins = [word(3, "no"), word(4, "no"), word(5, "cat")];
+    const s = observed(start("word:host::3"), ...twins);
+    expect(s.selectedId).toBe("word:host::3");
+    const next = observed(decide(s, ["word:host::3"], twins), ...twins);
+    expect(next.selectedId).toBe("word:host::4");
+    expect([...next.decided.keys()]).toEqual(["word:host::3"]);
+  });
+
+  it("shows a word that comes to the place of one just decided", () => {
+    let s = observed(start("word:host::8"), ...before);
+    s = decide(s, ["word:host::8"], before);
+    const now = [word(8, "cat")];
+    s = observed(observed(s, ...now), ...now);
+    const merged = mergeOpen(now, s.decided);
+    expect(resultOf(merged, "word:host::8")).toBeUndefined();
+    expect(resultOf(merged, "word:host::8~")).toBe("applied");
+  });
+
+  it("stays on a decided word whose place another takes", () => {
+    let s = observed(start("word:host::3"), ...before);
+    s = observed(decide(s, ["word:host::3"], before), ...before.slice(1));
+    s = reviewSession(s, { type: "select", id: "word:host::3" });
+    s = observed(s, word(3, "cat"), word(4, "dog"));
+    expect(s.selectedId).toBe("word:host::3~");
+    expect(s.decided.get("word:host::3~")?.entry.content.card.title).toBe(
+      "alot",
+    );
+  });
+
+  it("does not take a word for the decided one whose place it has", () => {
+    let s = decide(fixed(), ["word:host::8"], after);
+    s = observed(s, word(9, "dog"));
+    // The next fix, before both, moves "dog" on to where nothing was, and "bird" to 8.
+    const now = [word(8, "bird"), word(10, "dog")];
+    s = observed(s, ...now);
+    expect(s.selectedId).toBe("word:host::10");
+    const merged = mergeOpen(now, s.decided);
+    expect(merged.map((e) => e.content.card.title)).toEqual([
+      "bird",
+      "dog",
+      "alot",
+      "cat",
+    ]);
+    expect(resultOf(merged, "word:host::8")).toBeUndefined();
+    expect(new Set(ids(merged)).size).toBe(4);
   });
 });
 

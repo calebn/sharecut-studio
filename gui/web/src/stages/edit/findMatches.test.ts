@@ -74,6 +74,25 @@ describe("findMatches", () => {
     ]);
   });
 
+  it("finds an accent typed as a character of its own", () => {
+    const composed = "caf\u00e9";
+    const apart = "cafe\u0301";
+    for (const [said, query] of [
+      [composed, apart],
+      [apart, composed],
+    ] as const) {
+      const turns = [side("host:a:0", 0, said)];
+      expect(findMatches(turns, query, true)).toEqual([{ indices: [0] }]);
+    }
+  });
+
+  it("finds a word with a space before its mark, and keeps both", () => {
+    const turns = [side("host:a:0", 0, "Bonjour !")];
+    const hits = findMatches(turns, "bonjour", false);
+    expect(hits).toEqual([{ indices: [0] }]);
+    expect(replacementChanges(turns, hits, "Bonjour")).toEqual([]);
+  });
+
   it("matches a phrase that ends one turn and starts the next, as the backend does", () => {
     const hits = findMatches(SCRIPT_TURNS, "one. Thanks", false);
     expect(hits).toHaveLength(1);

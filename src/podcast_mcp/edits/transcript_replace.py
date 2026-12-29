@@ -21,18 +21,26 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import straight_apostrophes
 
 
+def _is_edge(char: str) -> bool:
+    """A mark around a word, or the space before one ("Bonjour !")."""
+    return char.isspace() or unicodedata.category(char).startswith("P")
+
+
 def _token_parts(text: str) -> tuple[str, str, str]:
     start, end = 0, len(text)
-    while start < end and unicodedata.category(text[start]).startswith("P"):
+    while start < end and _is_edge(text[start]):
         start += 1
-    while end > start and unicodedata.category(text[end - 1]).startswith("P"):
+    while end > start and _is_edge(text[end - 1]):
         end -= 1
     return text[:start], text[start:end], text[end:]
 
 
 def _match_key(core: str, match_case: bool) -> str:
-    """What two words must share to match: a typed ``'`` finds a curly one too."""
-    straight = straight_apostrophes(core)
+    """What two words must share to match: a typed ``'`` finds a curly one too.
+
+    So does an accent typed as a character of its own, as some keyboards and files have it.
+    """
+    straight = straight_apostrophes(unicodedata.normalize("NFC", core))
     return straight if match_case else straight.casefold()
 
 

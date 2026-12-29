@@ -13,6 +13,7 @@ from podcast_mcp.edits.glossary_match import (
     find_glossary_phrase_matches,
     find_glossary_word_matches,
     normalised_preserve,
+    reads_as_replaced,
 )
 from podcast_mcp.edits.transcript_correct import apply_corrections_to_transcript
 from podcast_mcp.engines.off_record import heard_transcripts
@@ -263,7 +264,9 @@ def _plan_bleed_twins(
                 old = other.words[at : end + 1]
                 text = corrected_text(other.words, at, end, rule)
                 taken.update(range(at, end + 1))
-                if text == " ".join(w.text for w in old):
+                if text == " ".join(w.text for w in old) or reads_as_replaced(
+                    indexes[id(other)].tokens, at, end, rule
+                ):
                     continue
                 if any(w.text_is_deliberate for w in old):
                     plan.held_back += 1

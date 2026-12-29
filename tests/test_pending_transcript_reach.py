@@ -246,7 +246,7 @@ def test_suggested_reuses_the_wav_after_correcting_a_word_in_a_distant_take(
     current_key = _keys(ws)["current"]
     with write_grant(WriteGrantKind.DISPATCHER):
         TranscriptService(ws).correct_word(
-            "host", word_index, "corrected sentence!", source_id="host-b", expected_text="w23"
+            "host", word_index, "corrected!", source_id="host-b", expected_text="w23"
         )
     ws = ProjectWorkspace.open(minimal_project)
     alternate = ws.project.transcript_for_source("host", "host-b")

@@ -6,7 +6,7 @@ import type {
 
 /**
  * A word as the backend compares it (`transcript_replace.py`): edge
- * punctuation stripped, a curly apostrophe read as a straight one, then case
+ * punctuation (and a space before it) stripped, a curly apostrophe read as a straight one, then case
  * folded unless the match is case sensitive.
  * Words are compared one by one, never as one joined string, so a fold that
  * changes a word's length cannot shift a hit onto its neighbour. `toUpperCase`
@@ -14,16 +14,17 @@ import type {
  */
 function matchKey(text: string, caseSensitive: boolean): string {
   const bare = text
-    .replace(/^\p{P}+/u, "")
-    .replace(/\p{P}+$/u, "")
+    .normalize("NFC")
+    .replace(/^[\p{P}\s]+/u, "")
+    .replace(/[\p{P}\s]+$/u, "")
     .replace(/[\u2018\u2019\u02bc]/g, "'");
   return caseSensitive ? bare : bare.toUpperCase().toLowerCase();
 }
 
 const edges = (text: string): [string, string, string] => {
-  const before = /^\p{P}*/u.exec(text)?.[0] ?? "";
+  const before = /^[\p{P}\s]*/u.exec(text)?.[0] ?? "";
   const after =
-    before.length === text.length ? "" : (/\p{P}*$/u.exec(text)?.[0] ?? "");
+    before.length === text.length ? "" : (/[\p{P}\s]*$/u.exec(text)?.[0] ?? "");
   return [before, text.slice(before.length, text.length - after.length), after];
 };
 
