@@ -86,6 +86,11 @@
     var(--color-accent) 12%,
     transparent
   );
+  --color-accent-surface: color-mix(
+    in srgb,
+    var(--color-accent) 12%,
+    var(--color-bg-surface)
+  );
   --color-accent-muted: color-mix(
     in srgb,
     var(--color-accent) 25%,
@@ -175,6 +180,16 @@
     in srgb,
     var(--color-danger) 35%,
     transparent
+  );
+  --color-danger-surface: color-mix(
+    in srgb,
+    var(--color-danger) 30%,
+    var(--color-bg-surface)
+  );
+  --color-danger-on-surface: color-mix(
+    in srgb,
+    var(--color-danger) 72%,
+    var(--color-text-primary)
   );
   --color-success: var(--color-signal);
   --color-success-subtle: color-mix(

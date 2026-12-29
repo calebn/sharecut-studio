@@ -366,8 +366,8 @@ html[data-shell] body {
 
 .trk-btn.active.mute,
 .trk-btn.mute.active {
-  background: var(--color-danger-subtle);
-  color: var(--color-danger);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-on-surface);
   border-color: var(--color-danger);
 }
 
@@ -450,11 +450,6 @@ html[data-shell] body {
   border-radius: var(--radius-sm);
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.badge.mute {
-  background: var(--color-danger-muted);
-  color: var(--color-danger);
 }
 
 .badge.fx {
