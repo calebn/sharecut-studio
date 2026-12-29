@@ -25,6 +25,21 @@ export function keyFromCode(code: string | undefined): string | null {
   return PUNCTUATION_CODE_KEYS[code] ?? null;
 }
 
+// "µ" is of no script, and typed on Latin layouts.
+const OWN_SCRIPT = /[\p{Script=Latin}\p{Script=Common}]/u;
+
+/**
+ * The Latin letter or sign on this key when the layout types a letter of another script
+ * there (Cyrillic, Greek, Hebrew), which no shortcut names; null for any other press.
+ */
+export function latinKeyOf(e: {
+  readonly key: string;
+  readonly code?: string;
+}): string | null {
+  if (!/^\p{L}$/u.test(e.key) || OWN_SCRIPT.test(e.key)) return null;
+  return keyFromCode(e.code)?.toLowerCase() ?? null;
+}
+
 export function physicalKey(e: {
   readonly key: string;
   readonly code?: string;

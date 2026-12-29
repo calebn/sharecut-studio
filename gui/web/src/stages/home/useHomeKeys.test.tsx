@@ -15,6 +15,7 @@ describe("homeKeyAction", () => {
     ["Mod+O opens other", key("o", { ctrlKey: true }), "onOpenOther"],
     ["R records", key("r"), "onRecord"],
     ["? helps", key("?"), "onPalette"],
+    ["R on a Russian layout", { ...key("к"), code: "KeyR" }, "onRecord"],
   ])("%s", (_name, event, action) => {
     expect(homeKeyAction(event)).toBe(action);
   });

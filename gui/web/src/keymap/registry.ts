@@ -19,6 +19,7 @@ import type { CommandCategory, ContextPredicateId } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
 import {
   keyFromCode,
+  latinKeyOf,
   PRINTABLE_ASCII_KEY,
   physicalDigitFor,
   physicalKey,
@@ -1126,6 +1127,17 @@ export function matchKeymapCommands(
   }
   if (out.length === 0) {
     out.push(...shiftedGlyphFallback(e));
+  }
+  if (out.length === 0 && !e.altKey) {
+    const key = latinKeyOf(e);
+    // With Shift the key's sign isn't what a US layout types there.
+    if (key && (!e.shiftKey || /^[a-z]$/.test(key))) {
+      const { code, metaKey, ctrlKey, altKey, shiftKey } = e;
+      return matchKeymapCommands(
+        { key, code, metaKey, ctrlKey, altKey, shiftKey },
+        apple,
+      );
+    }
   }
   return out.sort(
     (a, b) =>
