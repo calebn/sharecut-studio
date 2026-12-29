@@ -13,6 +13,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.edits.part_times import check_starts_in_the_show
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_image_probe import probe_image_file
@@ -277,6 +278,7 @@ def apply_add_overlay(
     payload = overlay_times(project, payload)
     kind, ref = payload["kind"], _safe_id(payload["ref"], "ref")
     start, end, z = payload["start"], payload["end"], payload.get("z", 0)
+    _check_in_show(project, start, end)
     media_path = payload.get("media_path")
     source: SourceRecording | None = None
     if kind == "lower_third":
@@ -312,6 +314,11 @@ def apply_add_overlay(
     _set_source_start(project, row, payload.get("source_start"), source)
     _store(project, [*overlays, row], source)
     return OverlayEditOutcome(overlay_id, source_id=source.id if source else None)
+
+
+def _check_in_show(project: EpisodeProject, start: float, end: float) -> None:
+    if project.clips:
+        check_starts_in_the_show(project, start, end)
 
 
 def _check_place(
@@ -367,6 +374,8 @@ def apply_update_overlay(
     if source_start is not None and target.kind == "broll":
         # Where it starts is named, so an earlier start needs no earlier picture.
         checked = target.model_copy(update={"source_start": max(0.0, target.start - start)})
+    if start != target.start:
+        _check_in_show(project, start, end)
     trimmed = _check_place(project, checked, start, end, z)
     row = Overlay(
         id=target.id,

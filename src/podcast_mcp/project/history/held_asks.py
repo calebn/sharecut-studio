@@ -31,6 +31,18 @@ def _coming_tracks(project: EpisodeProject) -> set[str]:
     }
 
 
+def _overlay_starts_in_the_show(project: EpisodeProject, payload: Mapping[str, Any]) -> None:
+    start, end = payload["start"], payload.get("end")
+    overlays = project.timeline.program.overlays
+    row = next((o for o in overlays if o.id == payload.get("overlay_id")), None)
+    if row is not None:
+        if start == row.start:
+            return
+        end = start + row.end - row.start if end is None else end
+    if project.clips and end is not None:
+        check_starts_in_the_show(project, start, end)
+
+
 def require_possible(project: EpisodeProject, kind: str, payload: Mapping[str, Any]) -> None:
     for query, at in PHRASES.get(kind, ()):
         label = query.removesuffix("_query").replace("query", "transcript")
@@ -46,5 +58,7 @@ def require_possible(project: EpisodeProject, kind: str, payload: Mapping[str, A
         part_of_the_show(
             project, payload["source_start"], payload["source_end"], payload["insert_at"]
         )
+    elif kind.endswith("Overlay") and payload.get("start") is not None:
+        _overlay_starts_in_the_show(project, payload)
     elif kind == "InsertGap":
         check_gap_time(project, payload["at_time"])
