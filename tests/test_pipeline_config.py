@@ -34,6 +34,7 @@ from podcast_mcp.services.pipeline.config import (
     sync_editorial_enabled_steps,
     whitelist_overrides,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import get_by_path
 
 
@@ -130,6 +131,30 @@ def test_working_set_put_rejects_unknown_filler_pad_mode_without_staging(tmp_pat
     with pytest.raises(ValueError, match="valid values: silence, room_tone"):
         store.put(project, config={"tighten": {"filler_pad_mode": "silense"}})
     assert store.peek(project) is None
+
+
+@pytest.mark.parametrize(
+    ("assignment", "refused"),
+    [
+        ("master.integrated_lufs=16", True),
+        ("master.integrated_lufs=loud", True),
+        ("master.integrated_lufs=.nan", True),
+        ("master.true_peak_db=3", True),
+        ("master.lra=0", True),
+        ("balance.dialogue_lufs=20", True),
+        ("master.integrated_lufs=-27", False),
+        ("master.true_peak_db=0", False),
+        ("master.lra=null", False),
+    ],
+)
+def test_a_loudness_no_episode_can_have_is_refused(assignment: str, refused: bool) -> None:
+    overrides = parse_config_assignments([assignment])
+    if not refused:
+        merge_pipeline_config(overrides)
+        return
+    with pytest.raises(CodedValueError, match="use a number from") as raised:
+        merge_pipeline_config(overrides)
+    assert raised.value.code == "pipeline_config_value_invalid"
 
 
 def test_deep_merge_nested() -> None:
