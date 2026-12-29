@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from edit_wire_helpers import write_wav
 from podcast_mcp.engines.ducking import MIX_DUCK_GENERATED_PREFIX
 from podcast_mcp.engines.envelope_ids import content_hash
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -18,6 +19,8 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     FadeCurve,
+    GateFill,
+    GateFillSource,
     Track,
     save_project,
 )
@@ -473,3 +476,31 @@ def test_overlapping_clips_that_crossfade_are_saved_as_one(
     path = out / saved.audio
     assert _duration(path) == pytest.approx(1.5, abs=0.001)
     assert _rms(path, 0.74, 0.76) > 0.6 * _rms(path, 0.2, 0.5)
+
+
+def test_a_gated_voice_is_saved_with_the_room_tone_in_its_holes(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    project = workspace.project
+    host = project.tracks[0]
+    assert host.media is not None
+    tone = workspace.path.parent / host.media.path
+    gated = tone.with_name("gated.wav")
+    write_wav(gated, _duration(tone))
+    host.media = MediaAsset(path="raw/gated.wav", duration_sec=_duration(tone))
+    size = gated.stat()
+    host.gate_fill = GateFill(
+        source=GateFillSource.ROOM_TONE_BED,
+        path=str(tone.relative_to(workspace.path.parent)),
+        media_size=size.st_size,
+        media_mtime_ns=size.st_mtime_ns,
+        holes=1,
+        filled_sec=1.0,
+        level_db=-20.0,
+        fade_ms=10.0,
+    )
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Read", directory=out, clip_ids=["c1"])
+    assert _rms(out / segment.clips[0].audio, 0.2, 0.8) == pytest.approx(
+        _rms(tone, 0.2, 0.8), rel=0.05
+    )
