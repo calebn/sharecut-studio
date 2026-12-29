@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 
 from podcast_mcp.engines.ffmpeg import (
     MAX_PROBED_AUDIO_EXTENT_SEC,
@@ -29,6 +29,7 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
+from podcast_mcp.util.wav import cut_off_wav
 from podcast_mcp.util.workspace_paths import resolve_within
 
 log = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ def _probe_staged_audio(dest: Path) -> tuple[float, int | None, int | None]:
     return duration, probe.sample_rate, probe.channels
 
 
-def _touch_batch_dir(batch_dir: Path) -> None:
+def touch_batch_dir(batch_dir: Path) -> None:
     with contextlib.suppress(OSError):
         os.utime(batch_dir, None)
 
@@ -176,7 +177,7 @@ def _finalize_staged_item(
             "sha256": sha256,
         }
         write_json_atomic(item_dir / "item.json", metadata)
-        _touch_batch_dir(batch_dir)
+        touch_batch_dir(batch_dir)
     except BaseException:
         shutil.rmtree(item_dir, ignore_errors=True)
         raise
@@ -187,6 +188,7 @@ def _finalize_staged_item(
         "filename": safe_name,
         "bytes": size,
         "duration_sec": duration,
+        "cut_off": cut_off_wav(audio_path),
         "sample_rate": sample_rate,
         "channels": channels,
     }
@@ -219,24 +221,20 @@ def stage_complete_upload(
 ) -> UploadChunkStaged:
     """Write and probe a single-chunk staged file under ``artifacts/.uploads/import_<batch_id>/``."""
     from podcast_mcp.services.media.media_store import (
-        _PENDING_UPLOAD_QUOTA,
         gui_media_max_bytes,
-        pending_upload_bytes,
+        refuse_without_room,
         safe_audio_filename,
+        too_large_text,
     )
 
     valid_batch = validate_batch_id(batch_id)
     safe_name = safe_audio_filename(filename)
     limit = gui_media_max_bytes()
     if len(data) > limit:
-        raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
+        raise CodedValueError(too_large_text(limit), code="upload_too_large")
     if not data:
         raise CodedValueError("empty upload", code="empty_upload")
-    if pending_upload_bytes(workspace_dir) + len(data) > _PENDING_UPLOAD_QUOTA:
-        raise CodedValueError(
-            "pending upload quota exceeded; retry after incomplete uploads expire",
-            code="upload_quota_exceeded",
-        )
+    refuse_without_room(workspace_dir, len(data))
     batch_dir, item_dir, iid = _allocate_item_dir(workspace_dir, valid_batch, item_id)
     audio_path = item_dir / safe_name
     try:
@@ -265,7 +263,9 @@ def stage_complete_upload_from_parts(
     """Stream chunk parts into ``artifacts/.uploads/import_<batch_id>/<item_id>/`` and probe."""
     from podcast_mcp.services.media.media_store import (
         gui_media_max_bytes,
+        join_parts,
         safe_audio_filename,
+        too_large_text,
     )
 
     valid_batch = validate_batch_id(batch_id)
@@ -275,20 +275,15 @@ def stage_complete_upload_from_parts(
     limit = gui_media_max_bytes()
     total = sum(p.stat().st_size for p in part_paths)
     if total > limit:
-        raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
+        raise CodedValueError(too_large_text(limit), code="upload_too_large")
     if total <= 0:
         raise CodedValueError("empty upload", code="empty_upload")
 
     batch_dir, item_dir, iid = _allocate_item_dir(workspace_dir, valid_batch, item_id)
     audio_path = item_dir / safe_name
 
-    def fill(out: IO[bytes]) -> None:
-        for part in part_paths:
-            with part.open("rb") as src:
-                shutil.copyfileobj(src, out, length=_HASH_CHUNK_BYTES)
-
     try:
-        atomic_write(audio_path, fill)
+        atomic_write(audio_path, lambda out: join_parts(part_paths, out))
     except BaseException:
         shutil.rmtree(item_dir, ignore_errors=True)
         raise

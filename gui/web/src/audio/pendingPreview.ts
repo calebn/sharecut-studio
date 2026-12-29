@@ -8,6 +8,7 @@ import { episodeTransportBlocked } from "../state/transportSlice";
 import type { DawStore } from "../state/types";
 import type { PendingEditView, ProjectView } from "../types/project";
 import { ApiError, errorMessage, readApiFailure } from "../utils/apiError";
+import { pause } from "../utils/pause";
 import type { PreviewMode } from "../utils/playRange";
 import { previewPlaces } from "./previewPicture";
 import { parseWavHeader, wavDurationSec } from "./wavHeader";
@@ -27,19 +28,6 @@ function measuringRetryMs(error: unknown): number | null {
   if (!(error instanceof ApiError) || error.code !== ROOM_TONE_MEASURING_CODE)
     return null;
   return Math.max(1, error.retryAfterSec ?? 2) * 1000;
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    signal.addEventListener("abort", done);
-  });
 }
 
 export type PendingPreviewOutcome =
@@ -253,7 +241,7 @@ export async function playPendingPreview(
           announced = true;
           useDawStore.getState().announceStatus(ROOM_TONE_MEASURING_STATUS);
         }
-        await sleep(retryMs, request.controller.signal);
+        await pause(retryMs, request.controller.signal);
         if (request.controller.signal.aborted) return { status: "superseded" };
         if (!livePendingEdit(useDawStore.getState(), projectPath, editId))
           return { status: "disabled", reason: PENDING_PREVIEW_STALE_REASON };

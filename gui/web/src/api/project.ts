@@ -7,12 +7,15 @@ import {
   rememberGuestReviewPicture,
 } from "../state/reviewPictureSync";
 import type {
+  CutOff,
   GuestLiveApprovalResponse,
   GuestReviewPictureResponse,
 } from "../types/api.generated";
 import type { ProjectMeta } from "../types/pipeline";
 import type { GuestReviewPicturePayload, HistoryDiff } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
+import { ApiError } from "../utils/apiError";
+import { pause } from "../utils/pause";
 import {
   isSharingPausedKey,
   onSharingPausedChange,
@@ -484,6 +487,7 @@ export type MediaUploadResult = {
   upload_id?: string;
   bytes?: number;
   duration_sec?: number;
+  cut_off?: CutOff | null;
   sample_rate?: number | null;
   channels?: number | null;
   chunks_received?: number;
@@ -498,6 +502,23 @@ export type UploadMediaOptions = {
 };
 
 const MEDIA_CHUNK_BYTES = 3 * 1024 * 1024;
+
+/** Sends a chunk, waiting for as long as the host asks a fast sender to. */
+async function atTheHostsPace<T>(
+  send: () => Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  for (;;) {
+    try {
+      return await send();
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 429) throw err;
+      await pause((err.retryAfterSec ?? 1) * 1000, signal);
+      if (signal?.aborted)
+        throw new DOMException("Upload aborted", "AbortError");
+    }
+  }
+}
 
 export async function uploadMediaFile(
   projectPath: string,
@@ -536,19 +557,21 @@ export async function uploadMediaFile(
 
     const hostParams = new URLSearchParams(params);
     hostParams.set("path", projectPath);
-    const res = await apiFetch(
-      projectPath,
-      {
-        host: `/api/media/upload?${hostParams}`,
-        guest: `/daw/media/upload?${params}`,
-      },
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: chunk,
-        signal: opts.signal,
-      },
-    );
+    const send = () =>
+      apiFetch(
+        projectPath,
+        {
+          host: `/api/media/upload?${hostParams}`,
+          guest: `/daw/media/upload?${params}`,
+        },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: chunk,
+          signal: opts.signal,
+        },
+      );
+    const res = await atTheHostsPace(send, opts.signal);
     last = (await res.json()) as MediaUploadResult;
     if (last.upload_id) {
       uploadId = String(last.upload_id);

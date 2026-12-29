@@ -191,6 +191,8 @@ _GUEST_MESSAGES = {
     "transcript_empty": "Every word is cut or muted, so there is nothing to export.",
     "transcript_source_ambiguous": "This transcript can't be searched right now. Ask the host to regenerate it.",
     "transcript_timing_changed": "This word changed. Select it again before adjusting its timing.",
+    "upload_quota_exceeded": "Too many files are waiting to be imported on the host's computer. Import fewer files at once, or try again in an hour.",
+    "upload_too_large": "This file is too large to import. Save it as FLAC, or in two parts, then import that.",
     "video_attempts_exceeded": "This video part could not be saved after several tries. Keep your copy and tell the host.",
     "video_disabled": "Video is turned off on the host's computer. Ask the host to check it.",
     "video_object_rejected": "The video part did not arrive intact. Send it again.",

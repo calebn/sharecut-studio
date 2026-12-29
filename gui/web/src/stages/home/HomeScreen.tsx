@@ -453,7 +453,7 @@ export function HomeScreen() {
         setNotice(noToolsNotice);
         return Promise.resolve();
       }
-      const { audio, leftOut } = homeFiles(files, models.video);
+      const { audio, notes } = homeFiles(files, models.video);
       if (audio.length === 0) {
         setNotice(notAudioLine(files, models.video));
         return Promise.resolve();
@@ -471,7 +471,7 @@ export function HomeScreen() {
               reloadRecents: () => setReload((n) => n + 1),
               navigate: navigateToProject,
             },
-            leftOut,
+            notes,
           ),
         (error) => setNotice(startFailure(error, name)),
         importingLine(audio.length),

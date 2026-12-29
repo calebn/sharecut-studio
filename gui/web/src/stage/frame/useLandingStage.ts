@@ -1,12 +1,12 @@
 import { useEffect } from "react";
-import { sayVideosLeftOut } from "../../ingest/ingestFiles";
+import { sayImportNotes } from "../../ingest/ingestFiles";
 import { useDawStore } from "../../state/dawStore";
 import {
   landingStage,
   stageRoleOf,
   stagesForRole,
 } from "../../state/stageRoutes";
-import { takeLeftOutVideos, takeOpenStage } from "../../utils/openIntent";
+import { takeImportNotes, takeOpenStage } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { readLastStage } from "../../utils/stagePref";
 
@@ -39,7 +39,7 @@ export function useLandingStage(): void {
           });
     if (next === s.stage) s.markLandingSettled();
     else s.openStage(next);
-    const leftOut = takeLeftOutVideos(s.projectPath);
-    if (leftOut) sayVideosLeftOut(leftOut);
+    const notes = takeImportNotes(s.projectPath);
+    if (notes) sayImportNotes(notes);
   }, [waiting]);
 }

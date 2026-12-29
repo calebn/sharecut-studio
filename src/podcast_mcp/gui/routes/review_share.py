@@ -719,7 +719,8 @@ async def post_daw_media_upload(
 ) -> Mapping[str, Any] | JSONResponse:
     """Editor links only: chunked upload into host ``raw/`` or staging (then SetTrackMedia/ImportMediaBatch)."""
     _check_token(token)
-    _rate_limit(token, "mutate")
+    # The chunks of a long file leave the guest's other edits their own room.
+    _rate_limit(token, "mutate" if total_chunks == 1 else "guest_video_upload")
     limit = gui_media_chunk_max_bytes()
     try:
         data = await read_body_capped(request, limit)

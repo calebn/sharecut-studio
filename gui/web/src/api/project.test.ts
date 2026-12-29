@@ -4,6 +4,7 @@ import {
   downloadProjectFile,
   loadDocumentState,
   UnusableAnswerError,
+  uploadMediaFile,
 } from "./project";
 
 vi.mock("../sessionAuth", () => ({
@@ -113,5 +114,39 @@ describe("downloadProjectFile", () => {
     );
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({ code: "project_not_found", status: 404 });
+  });
+});
+
+describe("uploadMediaFile", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const slowDown = () =>
+    new Response("{}", { status: 429, headers: { "Retry-After": "7" } });
+
+  it("waits when the host asks a fast sender to, then sends the same part again", async () => {
+    vi.useFakeTimers();
+    const fetched = vi
+      .fn()
+      .mockResolvedValueOnce(slowDown())
+      .mockResolvedValueOnce(
+        Response.json({ complete: true, rel_path: "raw/a.wav" }),
+      );
+    vi.stubGlobal("fetch", fetched);
+    const sent = uploadMediaFile("/tmp/ep.sharecut", new File(["x"], "a.wav"));
+    await vi.advanceTimersByTimeAsync(6900);
+    expect(fetched).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(sent).resolves.toMatchObject({ complete: true });
+    expect(fetched.mock.calls[1]![0]).toBe(fetched.mock.calls[0]![0]);
+  });
+
+  it("stops waiting when the import is cancelled", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(slowDown()));
+    const stop = new AbortController();
+    const sent = uploadMediaFile("/tmp/ep.sharecut", new File(["x"], "a.wav"), {
+      signal: stop.signal,
+    });
+    setTimeout(() => stop.abort(), 20);
+    await expect(sent).rejects.toMatchObject({ name: "AbortError" });
   });
 });

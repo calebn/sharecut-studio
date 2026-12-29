@@ -248,6 +248,12 @@ export const TOAST_COPY = {
   "host.updatingTranscript": "Updating transcript…",
   "ingest.cancelled": (skipped: string = "") => `Import cancelled.${skipped}`,
   "ingest.complete": (skipped: string = "") => `Import complete${skipped}`,
+  "ingest.cutOff": (count: number, firstName: string, of: string) =>
+    `${
+      count === 1
+        ? `${firstName} looks cut off: it has ${of}.`
+        : `${count} of those files look cut off, such as ${firstName}: it has ${of}.`
+    } If you have a whole copy, import that instead.`,
   "ingest.failed": (reason: string, skipped: string = "") =>
     `Import failed: ${reason}${skipped}`,
   "ingest.importedTrack": (

@@ -35,6 +35,8 @@ export const LONG_DOCUMENT_COMMAND_TIMEOUT_MS = 15 * 60_000;
 const LONG_DOCUMENT_COMMANDS = new Set<string>([
   DocumentCommand.ApproveEdits,
   DocumentCommand.ApplySuggestedActions,
+  // A disk without hard links copies every file of it.
+  DocumentCommand.ImportMediaBatch,
 ]);
 
 function commandTimeoutMs(body: Record<string, unknown>): number {

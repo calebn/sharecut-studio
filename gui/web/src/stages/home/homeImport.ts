@@ -3,7 +3,7 @@ import { isAudioIngestFile, isVideoFile } from "../../ingest/dropLabels";
 import { ingestIntoNewProject } from "../../ingest/ingestFiles";
 import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
-import { type LeftOutVideos, writeOpenIntent } from "../../utils/openIntent";
+import { type ImportNotes, writeOpenIntent } from "../../utils/openIntent";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { importingLine, importStoppedLine } from "./homeModel";
 
@@ -28,11 +28,11 @@ export type HomeFileImportCallbacks = {
 export function homeFiles(
   files: readonly File[],
   cameras: boolean,
-): { audio: File[]; leftOut?: LeftOutVideos } {
+): { audio: File[]; notes?: ImportNotes } {
   const names = files.filter(isVideoFile).map((file) => file.name);
   return {
     audio: files.filter(isAudioIngestFile),
-    leftOut: names.length > 0 ? { names, cameras } : undefined,
+    notes: names.length > 0 ? { names, cameras } : undefined,
   };
 }
 
@@ -41,7 +41,7 @@ export async function runHomeFileImport(
   files: readonly File[],
   name: string,
   callbacks: HomeFileImportCallbacks,
-  leftOut?: LeftOutVideos,
+  notes?: ImportNotes,
 ): Promise<boolean | undefined> {
   if (files.length === 0) return undefined;
   const controller = new AbortController();
@@ -100,14 +100,21 @@ export async function runHomeFileImport(
     } catch {
       callbacks.reloadRecents();
       callbacks.setNotice(
-        `Audio was added to "${created.name}". Open it from Recent episodes to start processing.`,
+        [
+          `Audio was added to "${created.name}". Open it from Recent episodes to start processing.`,
+          ingested.cutOff,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
       return undefined;
     }
     writeOpenIntent(created.project_path, {
       stage: "prepare",
       autoRun: !queued || undefined,
-      leftOut,
+      notes: ingested.cutOff
+        ? { names: [], cameras: false, ...notes, cutOff: ingested.cutOff }
+        : notes,
     });
     return callbacks.navigate(created.project_path);
   } finally {

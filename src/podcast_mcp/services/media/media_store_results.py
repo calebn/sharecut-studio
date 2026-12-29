@@ -2,6 +2,8 @@ from typing import Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.util.wav import CutOff
+
 
 class UploadedFile(TypedDict):
     rel_path: str
@@ -22,6 +24,7 @@ class UploadChunkStaged(TypedDict):
     filename: str
     bytes: int
     duration_sec: float
+    cut_off: CutOff | None
     sample_rate: int | None
     channels: int | None
 

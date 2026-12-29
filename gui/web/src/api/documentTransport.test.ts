@@ -172,31 +172,34 @@ describe("long document commands", () => {
     vi.unstubAllGlobals();
   });
 
-  it("lets Approve all run past the ordinary minute before giving up", async () => {
-    vi.useFakeTimers();
-    const aborted = vi.fn();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        (_url: string, init?: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener("abort", () => {
-              aborted();
-              reject(init.signal?.reason);
-            });
-          }),
-      ),
-    );
-    const pending = postHostDocumentCommand("/tmp/episode.sharecut", {
-      type: "ApproveEdits",
-    });
-    const assertion = expect(pending).rejects.toMatchObject({
-      name: "TimeoutError",
-    });
-    await vi.advanceTimersByTimeAsync(DOCUMENT_COMMAND_TIMEOUT_MS * 2);
-    expect(aborted).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(LONG_DOCUMENT_COMMAND_TIMEOUT_MS);
-    await assertion;
-    expect(aborted).toHaveBeenCalledTimes(1);
-  });
+  it.each(["ApproveEdits", "ImportMediaBatch"])(
+    "lets %s run past the ordinary minute before giving up",
+    async (type) => {
+      vi.useFakeTimers();
+      const aborted = vi.fn();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url: string, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                aborted();
+                reject(init.signal?.reason);
+              });
+            }),
+        ),
+      );
+      const pending = postHostDocumentCommand("/tmp/episode.sharecut", {
+        type,
+      });
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+      });
+      await vi.advanceTimersByTimeAsync(DOCUMENT_COMMAND_TIMEOUT_MS * 2);
+      expect(aborted).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(LONG_DOCUMENT_COMMAND_TIMEOUT_MS);
+      await assertion;
+      expect(aborted).toHaveBeenCalledTimes(1);
+    },
+  );
 });
