@@ -36,6 +36,8 @@ export type ClipboardPayload = {
   plainText?: string;
   /** Clip extracts for paste after cut (and robust copy paste). */
   extracts: ClipboardExtract[];
+  /** Set for several picked clips: when each of them plays, from the start of the copy. */
+  clipSpans?: { track_id: string; start: number; end: number }[];
   /** The volume curves of the copied tracks, for the paste to lay down with the clips. */
   levels?: CopiedLevels;
 };

@@ -378,7 +378,8 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "edit",
     label: "Copy",
     when: "editStage",
-    notes: "Mod+C: clip or transcript range → session clipboard",
+    announcesRefusal: true,
+    notes: "Mod+C: clips, time range or words → session clipboard",
   },
   "range.play": {
     id: "range.play",

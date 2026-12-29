@@ -20,7 +20,12 @@ import { currentDocumentSeq } from "../document/cursor";
 import { revertOptimisticIfUnchanged } from "../document/optimisticRevert";
 import { getClipboard, setClipboard } from "../edit/clipboard";
 import { clipPlacementIsCurrent } from "../edit/clipPlacement";
-import { payloadFromSelection, wordsApart } from "../edit/selectionClipboard";
+import { rangeIsCurrent } from "../edit/rangeSelection";
+import {
+  payloadFromSelection,
+  replacesBetween,
+  wordsApart,
+} from "../edit/selectionClipboard";
 import {
   canApplyPass12,
   canSuggestStructuralOnProject,
@@ -413,6 +418,16 @@ export function registerClipboardCommands(): void {
       s.announceStatus(apart, { tone: "error" });
       return { status: "disabled", reason: apart, told: true };
     }
+    if (
+      project &&
+      s.selection?.kind === "range" &&
+      !rangeIsCurrent(project, s.selection.target)
+    ) {
+      return {
+        status: "disabled",
+        reason: "Selected audio changed. Select the range again.",
+      };
+    }
     const payload = project
       ? payloadFromSelection(project, s.selection, "copy")
       : null;
@@ -469,7 +484,7 @@ export function registerClipboardCommands(): void {
     try {
       const { undo, droppedChapterTitles } = await rippleDeleteClips(
         s.projectPath,
-        [s.selection.id],
+        [...selectedClipIdsOf(s.selection)],
       );
       if (!inProject(s)) return { status: "ok" };
       const store = useDawStore.getState();
@@ -517,6 +532,13 @@ export function registerClipboardCommands(): void {
       clip.extracts.every((e) =>
         ["music", "sfx"].includes(roles.get(e.track_id) ?? ""),
       );
+    if (over && replacesBetween(s.project, clip, at)) {
+      return {
+        status: "disabled",
+        reason:
+          "Other clips lie between these here and would be replaced. Paste somewhere free, or copy one clip at a time.",
+      };
+    }
     try {
       const undo =
         clip.mode === "cut" || clip.extracts.length > 0

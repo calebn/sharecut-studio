@@ -1,3 +1,4 @@
+import { selectedClipIdsOf } from "../state/selection";
 import type { CopiedLevels } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, ProjectView, Selection } from "../types/project";
@@ -15,18 +16,6 @@ import {
 } from "../utils/transcript";
 import type { ClipboardExtract, ClipboardPayload } from "./clipboard";
 import { muteRegionsOverlapping } from "./muteRegions";
-
-function findClip(project: ProjectView, id: string): ClipRow | null {
-  const tracks = project.clips?.tracks ?? {};
-  for (const clips of Object.values(tracks)) {
-    for (const c of clips ?? []) {
-      if (c.id === id) {
-        return c;
-      }
-    }
-  }
-  return null;
-}
 
 /**
  * What `clip` plays in `[ovStart, ovEnd)`: its source span, where that starts on the
@@ -127,7 +116,8 @@ function pieceMs(sourceStart: number, sourceEnd: number): number {
 
 /**
  * Extract relative clips in [timelineStart, timelineEnd) for paste after cut.
- * When trackIds is set, only those tracks; else all tracks with clips in range.
+ * When trackIds is set, only those tracks; else all tracks with clips in range. With clipIds, only
+ * those clips, and a crossfade with a clip that is left out ends as one the range leaves out.
  * Mirrors `clips_ops.extract_clips_in_timeline_range`.
  */
 export function extractClipsInRange(
@@ -135,16 +125,20 @@ export function extractClipsInRange(
   timelineStart: number,
   timelineEnd: number,
   edgeFade: RangeEdgeFade,
-  trackIds?: string[],
+  trackIds?: readonly string[],
+  clipIds?: ReadonlySet<string>,
 ): ClipboardExtract[] {
   const tracks = project.clips?.tracks ?? {};
   const allow = trackIds && trackIds.length > 0 ? new Set(trackIds) : null;
+  const left = (clip: ClipRow | undefined) =>
+    clipIds !== undefined && clip !== undefined && !clipIds.has(clip.id);
   const out: ClipboardExtract[] = [];
   for (const [tid, clips] of Object.entries(tracks)) {
     if (allow && !allow.has(tid)) {
       continue;
     }
     for (const [index, clip] of (clips ?? []).entries()) {
+      if (clipIds && !clipIds.has(clip.id)) continue;
       const ovStart = Math.max(timelineStart, clip.timeline_start);
       const ovEnd = Math.min(timelineEnd, clip.timeline_end);
       if (!(ovEnd > ovStart + EXTRACT_EPS_SEC)) {
@@ -155,18 +149,19 @@ export function extractClipsInRange(
         continue;
       }
       const cut = edgeFade.kind === "cut";
+      const prev = clips?.[index - 1];
       const insideIn =
         cut && clip.timeline_start < timelineStart - EDGE_EPS_SEC;
       const cutIn =
         insideIn ||
-        (blends(clips?.[index - 1], clip) &&
-          timelineStart > clip.timeline_start - EDGE_EPS_SEC);
+        (blends(prev, clip) &&
+          (left(prev) || timelineStart > clip.timeline_start - EDGE_EPS_SEC));
       const insideOut = cut && clip.timeline_end > timelineEnd + EDGE_EPS_SEC;
       const next = clips?.[index + 1];
       const cutOut =
         insideOut ||
         (blends(clip, next) &&
-          timelineEnd < next.timeline_start + EDGE_EPS_SEC);
+          (left(next) || timelineEnd < next.timeline_start + EDGE_EPS_SEC));
       const cutMs = cut
         ? Math.min(edgeFade.ms, pieceMs(src.sourceStart, src.sourceEnd))
         : 0;
@@ -263,25 +258,35 @@ export function wordsApart(
     : null;
 }
 
-function finishPayload(
+/** What `spans` play, in time order, each as far from the first one's start as it is in the show. */
+export function clipboardOf(
   project: ProjectView,
-  timelineStart: number,
-  timelineEnd: number,
+  spans: readonly { start: number; end: number }[],
   opts: {
     mode: "copy" | "cut";
     trackIds?: string[];
+    clipIds?: ReadonlySet<string>;
     plainText?: string;
   },
 ): ClipboardPayload | null {
+  const timelineStart = spans[0]?.start ?? 0;
+  const timelineEnd = spans.at(-1)?.end ?? 0;
   if (!(timelineEnd > timelineStart)) {
     return null;
   }
-  const extracts = extractClipsInRange(
-    project,
-    timelineStart,
-    timelineEnd,
-    edgeFadeFor(opts.mode),
-    opts.trackIds,
+  const extracts = spans.flatMap(({ start, end }) =>
+    extractClipsInRange(
+      project,
+      start,
+      end,
+      edgeFadeFor(opts.mode),
+      opts.trackIds,
+      opts.clipIds,
+    ).map((e) => ({
+      ...e,
+      relative_timeline_start:
+        e.relative_timeline_start + start - timelineStart,
+    })),
   );
   return {
     timelineStart,
@@ -296,7 +301,8 @@ function finishPayload(
 
 /**
  * Build clipboard payload from current selection.
- * The speakers for transcript ranges, as Duplicate; single-track for one clip.
+ * The speakers for transcript ranges, as Duplicate; a time range's own tracks; and the picked
+ * clips alone, as far apart as they are in the show.
  */
 export function payloadFromSelection(
   project: ProjectView,
@@ -307,14 +313,35 @@ export function payloadFromSelection(
     return null;
   }
   if (selection.kind === "clip") {
-    const clip = findClip(project, selection.id);
-    if (!clip) {
-      return null;
-    }
-    return finishPayload(project, clip.timeline_start, clip.timeline_end, {
+    const clipIds = new Set(selectedClipIdsOf(selection));
+    const clips = Object.values(project.clips?.tracks ?? {})
+      .flat()
+      .filter((clip) => clipIds.has(clip.id));
+    if (clips.length === 0) return null;
+    const start = Math.min(...clips.map((clip) => clip.timeline_start));
+    const end = Math.max(...clips.map((clip) => clip.timeline_end));
+    const payload = clipboardOf(project, [{ start, end }], {
       mode,
-      trackIds: [clip.track_id],
+      trackIds: [...new Set(clips.map((clip) => clip.track_id))],
+      clipIds,
     });
+    if (!payload || clips.length === 1) return payload;
+    return {
+      ...payload,
+      clipSpans: clips.map((clip) => ({
+        track_id: clip.track_id,
+        start: clip.timeline_start - start,
+        end: clip.timeline_end - start,
+      })),
+    };
+  }
+  if (selection.kind === "range") {
+    const { intervals, track_ids } = selection.target;
+    const payload = clipboardOf(project, intervals, {
+      mode,
+      trackIds: track_ids,
+    });
+    return payload?.extracts.length ? payload : null;
   }
   if (selection.kind === "transcriptRange") {
     if (wordsApart(project, selection)) return null;
@@ -328,11 +355,43 @@ export function payloadFromSelection(
     if (!span) {
       return null;
     }
-    return finishPayload(project, span.start, span.end, {
+    return clipboardOf(project, [span], {
       mode,
       trackIds: dialogueTrackIds(project.tracks),
       plainText: span.text,
     });
   }
   return null;
+}
+
+/**
+ * Whether laying several copied clips over the show at `at` would take out other clips that lie
+ * between them there. A paste over replaces the whole span on each of their tracks.
+ */
+export function replacesBetween(
+  project: ProjectView,
+  { clipSpans = [], timelineStart, timelineEnd }: ClipboardPayload,
+  at: number,
+): boolean {
+  const end = at + timelineEnd - timelineStart;
+  return [...new Set(clipSpans.map((span) => span.track_id))].some(
+    (trackId) => {
+      const spans = clipSpans
+        .filter((span) => span.track_id === trackId)
+        .map((span) => ({ start: at + span.start, end: at + span.end }))
+        .sort((a, b) => a.start - b.start);
+      const gaps = [...spans, { start: end, end }].map((span, i) => ({
+        start: spans[i - 1]?.end ?? at,
+        end: span.start,
+      }));
+      return (project.clips?.tracks[trackId] ?? []).some((clip) =>
+        gaps.some(
+          (gap) =>
+            Math.min(gap.end, clip.timeline_end) -
+              Math.max(gap.start, clip.timeline_start) >
+            EDGE_EPS_SEC,
+        ),
+      );
+    },
+  );
 }
