@@ -58,14 +58,32 @@ export type ScriptFind = ScriptFindState & {
   replaceAll: () => Promise<number>;
 };
 
-type CurrentHit = { model: ScriptModel; hit: FindHit };
+/** The current hit, or with none left the place in the text to go on from: `at`, a word. */
+type FindPlace = { model: ScriptModel; hit: FindHit | null; at: number };
+
+/** Where the word at *from.at*, or else the next one left, is in *model* after an edit. */
+function placeAfterEdit(from: FindPlace, model: ScriptModel): number {
+  const before = selectionModelOf(from.model);
+  const after = selectionModelOf(model);
+  const same = (a: number, b: number) => sameSelectionWord(before, a, after, b);
+  let head = 0;
+  while (head < from.at && head < after.words.length && same(head, head))
+    head += 1;
+  if (head === from.at) return head;
+  // Words before it changed too: count from the end, if everything after it is still there.
+  const shift = after.words.length - before.words.length;
+  let tail = before.words.length - 1;
+  while (tail > from.at && tail + shift >= 0 && same(tail, tail + shift))
+    tail -= 1;
+  return tail === from.at ? Math.max(head, from.at + 1 + shift) : head;
+}
 
 function findCurrent(
-  remembered: CurrentHit | null,
+  remembered: FindPlace | null,
   model: ScriptModel,
   matches: readonly FindHit[],
 ): number {
-  if (!remembered || matches.length === 0) return -1;
+  if (!remembered?.hit || matches.length === 0) return -1;
   const indices = remembered.hit.indices;
   if (remembered.model === model)
     return matches.findIndex((hit) => hit.indices[0] === indices[0]);
@@ -106,7 +124,7 @@ export function useScriptFind(
     replaceOpen: false,
     replaceText: "",
   });
-  const [selected, setSelected] = useState<CurrentHit | null>(null);
+  const [selected, setSelected] = useState<FindPlace | null>(null);
   const [stepped, setStepped] = useState(0);
   const { query, caseSensitive, replaceText } = state;
   const matches = useMemo(
@@ -119,14 +137,15 @@ export function useScriptFind(
   );
   useEffect(() => {
     if (!open || loading || !selected || selected.model === model) return;
-    const hit = matches[current];
-    setSelected(hit ? { model, hit } : null);
+    const hit = matches[current] ?? null;
+    const at = hit?.indices[0] ?? placeAfterEdit(selected, model);
+    setSelected({ model, hit, at });
   }, [current, loading, matches, model, open, selected]);
 
   const replaceBusy = useRef(false);
   const go = (list: readonly FindHit[], to: number) => {
     const hit = list[to];
-    setSelected(hit ? { model, hit } : null);
+    setSelected(hit ? { model, hit, at: hit.indices[0] } : null);
     if (!hit) return;
     // The reader has moved to the match, so Select no longer names what they see.
     useDawStore.getState().setTappedWord(null);
@@ -151,7 +170,16 @@ export function useScriptFind(
   const step = (by: number) => {
     if (matches.length === 0) return;
     setStepped((n) => n + 1);
-    if (current < 0) return go(matches, by > 0 ? 0 : matches.length - 1);
+    if (current < 0) {
+      const next = selected
+        ? matches.findIndex((hit) => hit.indices[0] >= selected.at)
+        : 0;
+      const from = next < 0 ? matches.length : next;
+      return go(
+        matches,
+        (by > 0 ? from : from - 1 + matches.length) % matches.length,
+      );
+    }
     go(matches, (current + by + matches.length) % matches.length);
   };
 
