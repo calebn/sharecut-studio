@@ -104,6 +104,69 @@ def render_atomic_new_all(
     return render_atomic_replace_all(dests, render, replace=(), before_publish=before_publish)
 
 
+def _rollback_swap(
+    directory: Path,
+    journal_stem: str | None,
+    published: list[Path],
+    renamed: list[tuple[Path, Path]],
+    journal: Path | None,
+) -> None:
+    # An interrupt can land between a journal rename and the rebinding of ``journal``.
+    if journal_stem is not None:
+        journal = _find_journal(directory, journal_stem)
+    # ``published`` means a complete committed set: step back to ``linking`` before any new
+    # file goes, and if that fails keep the new set whole.
+    if journal is not None and journal.name.endswith(".replace-published.json"):
+        try:
+            journal = _advance_journal(journal, "linking")
+        except OSError:
+            return
+    gone = True
+    for dest in published:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            gone = False
+    # With a journal, a new file left in place must not meet restored old files: recovery
+    # would take the restored ones for new. So nothing is put back unless every new file
+    # is gone and the journal says rollback-only (``swapping``); otherwise recovery does it.
+    if journal is None or gone:
+        restored = gone
+        try:
+            if journal is not None:
+                journal = _advance_journal(journal, "swapping")
+        except OSError:
+            restored = False
+        else:
+            for old, backup in reversed(renamed):
+                try:
+                    backup.rename(old)
+                except OSError:
+                    restored = False
+        fsync_directory(directory)
+        if journal is not None and restored:
+            with contextlib.suppress(OSError):
+                journal.unlink()
+
+
+def _cleanup_swap_backups(
+    directory: Path, journal: Path | None, renamed: list[tuple[Path, Path]]
+) -> None:
+    # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
+    leftover = False
+    for index, (_, backup) in enumerate(renamed):
+        try:
+            backup.unlink(missing_ok=True)
+        except OSError:
+            leftover = True
+        _swap_checkpoint(f"backup_deleted[{index}]")
+    fsync_directory(directory)
+    if journal is not None and not leftover:
+        with contextlib.suppress(OSError):
+            journal.unlink()
+            fsync_directory(directory)
+
+
 def render_atomic_replace_all(
     dests: Sequence[Path],
     render: Callable[[list[Path]], object],
@@ -174,61 +237,10 @@ def render_atomic_replace_all(
             if journal is not None:
                 journal = _advance_journal(journal, "published")
         except BaseException:
-            # An interrupt can land between a journal rename and the rebinding of ``journal``.
-            if journal_stem is not None:
-                journal = _find_journal(directory, journal_stem)
-            # ``published`` means a complete committed set: step back to ``linking`` before any new
-            # file goes, and if that fails keep the new set whole.
-            if journal is not None and journal.name.endswith(".replace-published.json"):
-                try:
-                    journal = _advance_journal(journal, "linking")
-                except OSError:
-                    raise_original = True
-                else:
-                    raise_original = False
-                if raise_original:
-                    raise
-            gone = True
-            for dest in published:
-                try:
-                    dest.unlink(missing_ok=True)
-                except OSError:
-                    gone = False
-            # With a journal, a new file left in place must not meet restored old files: recovery
-            # would take the restored ones for new. So nothing is put back unless every new file
-            # is gone and the journal says rollback-only (``swapping``); otherwise recovery does it.
-            if journal is None or gone:
-                restored = gone
-                try:
-                    if journal is not None:
-                        journal = _advance_journal(journal, "swapping")
-                except OSError:
-                    restored = False
-                else:
-                    for old, backup in reversed(renamed):
-                        try:
-                            backup.rename(old)
-                        except OSError:
-                            restored = False
-                fsync_directory(directory)
-                if journal is not None and restored:
-                    with contextlib.suppress(OSError):
-                        journal.unlink()
+            _rollback_swap(directory, journal_stem, published, renamed, journal)
             raise
         _swap_checkpoint("published")
-        # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
-        leftover = False
-        for index, (_, backup) in enumerate(renamed):
-            try:
-                backup.unlink(missing_ok=True)
-            except OSError:
-                leftover = True
-            _swap_checkpoint(f"backup_deleted[{index}]")
-        fsync_directory(directory)
-        if journal is not None and not leftover:
-            with contextlib.suppress(OSError):
-                journal.unlink()
-                fsync_directory(directory)
+        _cleanup_swap_backups(directory, journal, renamed)
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
