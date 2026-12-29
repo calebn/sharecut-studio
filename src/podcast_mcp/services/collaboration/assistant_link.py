@@ -161,9 +161,20 @@ def refuse_on_assistant_link(row: Mapping[str, Any] | None, rule: Rule) -> None:
 _Row = TypeVar("_Row", bound=Mapping[str, Any])
 
 
+def hidden_from_caller(row: Mapping[str, Any]) -> bool:
+    """Whether the caller is an assistant and a person made ``row``'s link."""
+    return not row.get("minted_by") and isinstance(peek_actor(), HostAgent)
+
+
+def require_visible_link(row: Mapping[str, Any]) -> None:
+    """Refuse an assistant a QR code or delivery of a person's link: it spells the address out."""
+    if hidden_from_caller(row):
+        raise CodedPermissionError(f"This link was {LINK_HIDDEN}.", code="actor_not_permitted")
+
+
 def hide_person_link(row: _Row) -> _Row:
     """``row`` as its caller may see it: an assistant gets no address for a person's link."""
-    if row.get("minted_by") or not isinstance(peek_actor(), HostAgent):
+    if not hidden_from_caller(row):
         return row
     kept = {key: value for key, value in row.items() if key not in _ADDRESS_KEYS}
     return cast("_Row", {**kept, "link_hidden": LINK_HIDDEN})

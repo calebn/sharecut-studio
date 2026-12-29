@@ -324,7 +324,9 @@ def test_host_ws_broker_delivers_keyed_https_invite_and_qr_across_studio_cli_mcp
         assert mcp_payload["ok"] is True
         assert mcp_payload["reused_existing_room"] is True
         assert mcp_payload["session_id"] == existing_sid
-        assert mcp_payload["url"] == expected_url
+        # An assistant is not handed the person's link: it gets its own in the same room (#3125).
+        assert mcp_payload["url"] != expected_url
+        assert urlparse(mcp_payload["url"]).fragment == urlparse(expected_url).fragment
         assert mcp_payload["qr_svg"].startswith("<svg ")
 
         # 4) CLI `podcast review deliver-record`

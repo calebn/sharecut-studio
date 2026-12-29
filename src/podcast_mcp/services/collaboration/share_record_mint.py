@@ -13,6 +13,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.models.actor import Guest, peek_actor
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.assistant_link import hidden_from_caller
 from podcast_mcp.services.collaboration.delegated_sharing import (
     record_delegated_sharing_activity,
     require_delegated_sharing_allowed,
@@ -255,7 +256,11 @@ class ShareRecordMint(ShareRoomRevocation):
         with self._record_room_guard(target_project):
             validate_recovery_eligibility(target_project, sid, pid)
             for existing in list_recovery_shares(target_project, sid, participant_id=pid):
-                if existing.get("token") and share_is_usable(existing):
+                if (
+                    existing.get("token")
+                    and share_is_usable(existing)
+                    and not hidden_from_caller(existing)
+                ):
                     return self._present_recovery_link(existing, public_base_url=public_base_url)
             row = create_share(
                 target_project,

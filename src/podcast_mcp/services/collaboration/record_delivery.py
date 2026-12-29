@@ -14,6 +14,10 @@ from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_results as _sr
+from podcast_mcp.services.collaboration.assistant_link import (
+    hidden_from_caller,
+    require_visible_link,
+)
 from podcast_mcp.services.collaboration.delegated_sharing import (
     DelegatedSharingSurface,
     record_delegated_sharing_activity,
@@ -28,7 +32,11 @@ from podcast_mcp.services.collaboration.record_invite_keys import (
 )
 from podcast_mcp.services.collaboration.review_shares import list_room_shares
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.collaboration.share_capabilities import share_id_of
+from podcast_mcp.services.collaboration.share_capabilities import (
+    CAP_VIDEO,
+    has_capability,
+    share_id_of,
+)
 from podcast_mcp.services.collaboration.share_delivery import (
     LanLaunchSummary,
     ProbeFn,
@@ -153,16 +161,30 @@ def _find_or_prepare_record_share(
                 and str(row.get("role") or "") == role
                 and share_is_usable(row)
             ]
-            open_row = next(
-                (row for row in matching if record_svc.invite_closed(share_id_of(row)) is None),
-                None,
-            )
+            open_rows = [
+                row for row in matching if record_svc.invite_closed(share_id_of(row)) is None
+            ]
+            open_row = next((row for row in open_rows if not hidden_from_caller(row)), None)
             if open_row is not None:
                 return (
                     active_sid,
                     present_share(open_row, public_base_url=origin, invite_closed=False),
                     True,
                 )
+            if open_rows:
+                # Only a person's, which an assistant is not handed: add one to the same room.
+                source = open_rows[0]
+                with suppress_nested_sharing_activity():
+                    added = service.create_record_token(
+                        role=role,
+                        session_id=active_sid,
+                        public_base_url=origin,
+                        expires_at=source.get("expires_at"),
+                        with_video=has_capability(
+                            list(source.get("capabilities") or []), CAP_VIDEO
+                        ),
+                    )
+                return active_sid, added, True
             closed_row = next((row for row in matching if row.get("token")), None)
             if closed_row is not None:
                 with suppress_nested_sharing_activity():
@@ -502,6 +524,7 @@ def record_share_qr_for_host(
             "Producer invites are host-only; delegated assistants may only deliver guest invites.",
             code="producer_invite_host_only",
         )
+    require_visible_link(row)
     session_id = str(row.get("session_id") or "").strip()
     rec_url = f"{origin}/rec/{token}"
     parsed = urlparse(rec_url)

@@ -19,6 +19,7 @@ from podcast_mcp.services.collaboration import (
     list_shares,
     share_is_usable,
 )
+from podcast_mcp.services.collaboration.assistant_link import hidden_from_caller
 from podcast_mcp.services.record.inbox.private_json import inbox_keys_present
 from podcast_mcp.services.record.landing_base import STAGED_TARGET_KINDS
 from podcast_mcp.services.record.landing_math import (
@@ -559,6 +560,7 @@ def _active_recovery_link(
             str(row.get("participant_id") or "") == participant_id
             and row.get("token")
             and share_is_usable(dict(row))
+            and not hidden_from_caller(row)
         ):
             token = str(row["token"])
             return {

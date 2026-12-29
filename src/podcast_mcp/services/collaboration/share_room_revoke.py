@@ -10,6 +10,7 @@ from typing import Any
 from filelock import Timeout
 from typing_extensions import TypedDict
 
+from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.delegated_sharing import (
@@ -149,6 +150,17 @@ class ShareRoomRevocation(ShareRevocation):
             raise failure or KeyError(f"record room not found: {session_id}")
         return revoked
 
+    def _visible_tokens(self, session_id: str, tokens: Sequence[str]) -> list[str]:
+        """``tokens`` without the ones an assistant is not handed: they open again on restore."""
+        if not isinstance(peek_actor(), HostAgent):
+            return list(tokens)
+        own = {
+            str(row.get("token"))
+            for row in list_room_shares(self.ws.project, session_id)
+            if row.get("minted_by")
+        }
+        return [token for token in tokens if token in own]
+
     def revoke_room(
         self,
         session_id: str,
@@ -173,7 +185,9 @@ class ShareRoomRevocation(ShareRevocation):
                 if parked:
                     result: _sr.RevokedRoom = {
                         "session_id": session_id,
-                        "revoked": sorted(r["token"] for r in parked),
+                        "revoked": self._visible_tokens(
+                            session_id, sorted(r["token"] for r in parked)
+                        ),
                     }
                     if until := share_pending.restorable_until(parked, now):
                         result["restorable_until"] = until
@@ -261,7 +275,9 @@ class ShareRoomRevocation(ShareRevocation):
         self._arm_sweep_timer(window)
         return {
             "session_id": session_id,
-            "revoked": sorted([*ended, *(str(p["token"]) for p in pending)]),
+            "revoked": self._visible_tokens(
+                session_id, sorted([*ended, *(str(p["token"]) for p in pending)])
+            ),
             "restorable_until": pending[0]["restorable_until"],
             "not_restorable": len(ended),
         }
@@ -288,7 +304,8 @@ class ShareRoomRevocation(ShareRevocation):
             details={"session_id": session_id, "restored": True, "kind": SHARE_KIND_RECORD},
             now=now,
         )
-        return restored
+        tokens = self._visible_tokens(session_id, restored["restored"])
+        return {"session_id": session_id, "restored": tokens}
 
     def _restore_room(self, session_id: str, now: datetime | None) -> RestoredRoom:
         snapshots = (

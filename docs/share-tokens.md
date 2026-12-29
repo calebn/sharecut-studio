@@ -1450,7 +1450,8 @@ making share links and starting recordings: "Leave it as today"). At either sett
 role-scoped HTTPS link + QR code + truthful relay-capacity check; explicit `--lan-host` / `lan_host`
 HTTPS LAN launch still obeys the `OpenNetworkViewer` approval rule), `deliver_record_invite_tool`
 (verified HTTPS keyed `#e2ee=...` recording-room guest invite + QR code obtained ephemerally from
-the active hosting browser while reusing an existing active room; delegated assistants are refused
+the active hosting browser while reusing an existing active room, on a link of the assistant's
+own; delegated assistants are refused
 `role="producer"` with `producer_invite_host_only`, and when no hosting browser is open delivery
 returns `host_browser_keys_unavailable` with no QR; its `lan_host` obeys the same
 rule), `create_record_room_tool`,
@@ -1641,6 +1642,9 @@ enforced-by:
 - tests/test_assistant_link_mark.py::test_the_mark_survives_a_lost_sidecar_row_and_file
 - tests/test_assistant_link_tokens.py::test_no_terminal_command_prints_a_persons_token
 - tests/test_assistant_link_tokens.py::test_no_tool_returns_a_persons_token
+- tests/test_assistant_link_delivery.py::test_an_assistants_record_invite_joins_the_persons_room_on_its_own_link
+- tests/test_assistant_link_delivery.py::test_an_assistant_is_delivered_no_persons_review_link
+- tests/test_assistant_link_delivery.py::test_an_assistant_reads_and_mints_no_persons_recovery_or_room_link
 -->
 
 A link minted by a host agent (MCP, or the CLI in a coding agent's terminal) carries
@@ -1678,6 +1682,12 @@ and `create_review_share_tool(listen=True)`, when the Listen link already exists
 row without `token`, `url` or `mcp_url`, with `link_hidden`. So it cannot pause, resume or
 revoke a person's review link unless it is given the token (ending a recording room still
 works), and `podcast review backup-registry`, which copies every token, is refused to it.
+
+The same holds for the deliveries. A review delivery or QR code for a person's link
+(`existing_token`, `GET /api/shares/{token}/qr`) is refused. A record invite delivery into a
+room a person opened does not return the person's invite: it adds the assistant's own link to
+that room. A participant's recovery link works the same way, and Studio's record session list
+and room End and restore answers leave a person's tokens out for it.
 
 Limits of this:
 
