@@ -4,8 +4,8 @@ import { expectStoryAxeClean } from "../e2e/axe";
 import { storyUrl } from "./storyUrl";
 
 /**
- * A short smoke of the built catalog: it lists its sections, and one story from
- * each layer renders in a real browser. Component behaviour and layout are
+ * A short smoke of the built catalog: it lists its sections, and four stories
+ * (atom, system, stage, template) render in a real browser. Component behaviour and layout are
  * tested beside the component, not here (docs/testing-ci.md § Storybook smoke).
  * Every story also renders, plays and passes axe in jsdom
  * (`src/test/allStories.test.tsx`).
