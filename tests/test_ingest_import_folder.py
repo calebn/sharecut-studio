@@ -146,9 +146,9 @@ def test_unverified_folder_extent_writes_no_manifest(tmp_path, monkeypatch):
             rebases_audio_reads=False,
         ),
     )
-    with pytest.raises(ValueError, match="duration is unavailable"):
+    with pytest.raises(ValueError, match="could be read as audio"):
         scan_recorder_folder(audio)
-    with pytest.raises(ValueError, match="duration is unavailable"):
+    with pytest.raises(ValueError, match="could be read as audio"):
         IngestService.import_recorder_folder(audio, out_manifest=manifest)
     assert not manifest.exists()
 
@@ -531,3 +531,16 @@ def test_ingest_import_folder_mcp(tmp_path: Path) -> None:
     assert data["files"][0]["speaker_label"] == "Caleb"
     manifest = IngestManifest.load(dest)
     assert manifest.speakers[0].name == "Caleb"
+
+
+def test_a_file_that_is_no_audio_is_left_out_and_named(tmp_path: Path) -> None:
+    audio = tmp_path / "rec"
+    _write_wav(audio / "host.wav")
+    (audio / "notes.wav").write_text("hello, not audio")
+    scan = scan_recorder_folder(audio)
+    assert [row.filename for row in scan.files] == ["host.wav"]
+    assert [row.filename for row in scan.skipped] == ["notes.wav"]
+    assert "could not be opened or read as audio: notes.wav" in scan.warnings
+    (audio / "host.wav").unlink()
+    with pytest.raises(ValueError, match="could be read as audio"):
+        scan_recorder_folder(audio)

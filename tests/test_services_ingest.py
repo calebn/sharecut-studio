@@ -9,7 +9,7 @@ import pytest
 from podcast_mcp.engines.align import AlignmentResult
 from podcast_mcp.engines.alignment_audit import DriftReport, SessionStartScore, WaveformRenderResult
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
-from podcast_mcp.ingest.consolidate import ConsolidateResult, SpeakerAlignment
+from podcast_mcp.ingest.consolidate import ConsolidateResult, SpeakerAlignment, speaker_ids
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project
 from podcast_mcp.services.app.workspace import ProjectWorkspace
@@ -904,3 +904,38 @@ def test_apply_warns_when_lead_exceeds_file(minimal_project: Path, sample_wav: P
     )
     assert (clip.source_start, clip.timeline_start) == (0.0, 0.0)
     assert any("trims past the end" in w for w in applied.warnings)
+
+
+def test_a_reference_that_is_no_speaker_is_refused(tmp_path: Path) -> None:
+    manifest = IngestManifest.model_validate(
+        {
+            "session": {"reference_speaker": "Host Caleb"},
+            "speakers": [{"name": "Caleb", "sources": ["a.wav"]}],
+        }
+    )
+    with pytest.raises(ValueError, match=r"'Host Caleb' as the reference.*speakers are Caleb"):
+        manifest.reference_speaker_name()
+
+
+def test_speakers_whose_names_leave_the_same_letters_get_their_own_ids() -> None:
+    names = ["李雷", "韩梅", "Ann-Marie", "Ann Marie", "Speaker 2"]
+    assert list(speaker_ids(names).values()) == [
+        "speaker",
+        "speaker_3",
+        "ann_marie",
+        "ann_marie_2",
+        "speaker_2",
+    ]
+
+
+def test_the_suggested_yaml_loads_whatever_the_names_are(tmp_path: Path) -> None:
+    names = ["Guest: Ann", "No", "42", "#1 Guest"]
+    manifest = IngestManifest.model_validate(
+        {"speakers": [{"name": name, "sources": ["a: b.wav"]} for name in names]}
+    )
+    snippet = _yaml_snippet_for_manifest(manifest, {"No": 1.0}, {"42": 0.5}, "No")
+    (tmp_path / "ingest.yaml").write_text(snippet, encoding="utf-8")
+    loaded = IngestManifest.load(tmp_path / "ingest.yaml")
+    assert [s.name for s in loaded.speakers] == names
+    assert loaded.speakers[1].session_start_in_file_sec == 1.0
+    assert loaded.speakers[2].session_offset_sec == 0.5

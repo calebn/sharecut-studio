@@ -32,6 +32,7 @@ from podcast_mcp.ingest.consolidate import (
     consolidate_speakers,
     require_speaker_audio,
     session_content_offset,
+    speaker_ids,
 )
 from podcast_mcp.ingest.consolidate import alignment_report as alignment_report
 from podcast_mcp.ingest.import_folder import (
@@ -427,8 +428,9 @@ class IngestService:
             align_meta: dict[str, SpeakerIngestAlignment] = {}
             p.sources = consolidated_sources(result, ws_path, source_durations, _track_id, kept)
 
+            ids = speaker_ids(media_by_speaker)
             for name, media in media_by_speaker.items():
-                tid = _track_id(name)
+                tid = ids[name]
                 track = Track(id=tid, label=name, role=TrackRole.DIALOGUE, speaker=name)
                 p.timeline.tracks.append(track)
                 track.media = media
@@ -723,23 +725,20 @@ def _yaml_snippet_for_manifest(
     content_offsets: dict[str, float],
     _primary_guest: str,
 ) -> str:
-    lines: list[str] = []
+    data: dict[str, Any] = {}
     if manifest.session:
-        lines.append("session:")
-        if manifest.session.reference_speaker:
-            lines.append(f"  reference_speaker: {manifest.session.reference_speaker}")
-    lines.append("speakers:")
+        data["session"] = manifest.session.model_dump(exclude_none=True)
+    speakers: list[dict[str, Any]] = []
     for sp in manifest.speakers:
-        lines.append(f"  - name: {sp.name}")
-        lines.append("    sources:")
-        for src in sp.sources:
-            lines.append(f'      - "{src}"')
+        row: dict[str, Any] = {"name": sp.name, "sources": list(sp.sources)}
         if sp.name in session_starts:
-            lines.append(f"    session_start_in_file_sec: {session_starts[sp.name]}")
+            row["session_start_in_file_sec"] = session_starts[sp.name]
         off = content_offsets.get(sp.name, 0.0)
         if sp.name != manifest.reference_speaker_name() and off:
-            lines.append(f"    session_offset_sec: {off}")
-    return "\n".join(lines) + "\n"
+            row["session_offset_sec"] = off
+        speakers.append(row)
+    data["speakers"] = speakers
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
 
 
 def write_alignment_report(path: Path, rows: list[dict[str, Any]]) -> Path:

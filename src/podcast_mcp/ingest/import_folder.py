@@ -8,6 +8,7 @@ from typing import Literal
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.workspace_paths import resolve_within
 
 AUDIO_EXTENSIONS = frozenset({".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg"})
@@ -129,10 +130,18 @@ def scan_recorder_folder(
 
     probe_engine = engine or FFmpegEngine()
     files: list[ScannedFile] = []
+    unreadable: list[Path] = []
     total_duration = 0.0
     for index, path in enumerate(kept, start=1):
-        probe = _probe_audio(probe_engine, path)
-        duration = probe.require_duration_sec()
+        try:
+            probe = _probe_audio(probe_engine, path)
+            duration = probe.require_duration_sec()
+        except (CalledProcessError, CodedValueError):
+            unreadable.append(path)
+            continue
+        finally:
+            if on_probe is not None:
+                on_probe(index, len(kept), path.name)
         total_duration += duration
         if total_duration > max_total_duration_sec:
             raise CodedValueError(
@@ -149,9 +158,11 @@ def scan_recorder_folder(
                 channels=probe.channels,
             )
         )
-        if on_probe is not None:
-            on_probe(index, len(kept), path.name)
 
+    if not files:
+        raise CodedValueError(
+            f"no file in {audio_dir} could be read as audio", code="ingest_no_audio_files"
+        )
     skipped_rows = [
         ScannedFile(
             path=path,
@@ -161,13 +172,17 @@ def scan_recorder_folder(
             sample_rate=0,
             channels=0,
         )
-        for i, path in enumerate(skipped, start=1)
+        for i, path in enumerate([*skipped, *unreadable], start=1)
     ]
     vendor_hint = detect_vendor_hint(root.name, *(p.name for p in kept), *(p.name for p in skipped))
     warnings = _scan_warnings(files)
     if skipped:
         warnings.append(
             "skipped mix/combined/stereo filename(s): " + ", ".join(p.name for p in skipped)
+        )
+    if unreadable:
+        warnings.append(
+            "could not be opened or read as audio: " + ", ".join(p.name for p in unreadable)
         )
     return FolderScan(
         audio_dir=root,
