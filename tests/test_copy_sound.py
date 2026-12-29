@@ -91,6 +91,19 @@ def test_music_that_comes_back_tells_no_distance(every: float, cut: float) -> No
     assert copy_distance(ArraySound(loop), ArraySound(loop[round(cut * RATE) :])) is None
 
 
+@pytest.mark.parametrize("louder", [2.0, 10.0, 40.0])
+def test_the_same_loud_jingles_do_not_hide_other_talk(louder: float) -> None:
+    jingle = louder * speech(12.0, seed=7)
+
+    def show(talk: int) -> ArraySound:
+        said = speech(280.0, seed=talk)
+        half = 140 * RATE
+        return ArraySound(np.concatenate([jingle, said[:half], jingle, said[half:], jingle]))
+
+    assert copy_distance(show(5), show(6)) is None
+    assert copy_distance(show(5), show(5)) == 0.0
+
+
 def test_music_at_the_start_leaves_the_rest_to_tell() -> None:
     show = np.concatenate([bars(20.0, 2.0), part(0, 180), bars(10.0, 2.0)])
     cut = show[round(0.4 * RATE) :]

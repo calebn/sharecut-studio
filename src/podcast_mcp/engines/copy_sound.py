@@ -37,6 +37,8 @@ _SEEN_Z = 7.0
 _NEAR_SEC = 0.25
 #: What counts as quiet, as a share of the usual loudness.
 _QUIET = 0.2
+#: Below this share of the loudest stretch there is nothing, as where a copy was gated.
+_NOTHING = 1e-3
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,11 @@ def copy_distance(old: Sound, new: Sound, check: Callable[[], None] = lambda: No
         return None
     quiet = _QUIET * float(np.median([s.heard_rms for s in clear]))
     lead_quiet = _QUIET * float(np.median([s.lead_rms for s in clear]))
+    if len(unclear) > len(found):
+        # Where only loud jingles are the same, the talk between them isn't quiet.
+        usual = float(np.median([_rms(heard) for _, heard in unclear])) / 2.0
+        if _NOTHING * max(s.heard_rms for s in clear) < usual < quiet:
+            quiet, lead_quiet = usual, lead_quiet * usual / quiet
     for start, heard in unclear:
         check()
         if _rms(heard) > quiet and _contradicts(old, start, heard, later, lead_quiet):

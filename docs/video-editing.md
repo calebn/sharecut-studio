@@ -432,7 +432,7 @@ the camera file and the recording it follows are the same (`edits/camera_places.
   music that comes back, which tells no distance. Its cameras need a sync, and the line about the import names them,
   with **Open Cameras**. For assistants `cameras_to_sync` does.
 - The comparison runs before the edit holds the project (`services/media/copy_sound.py`), and only where a camera
-  follows the old file. Two files of two hours take 3 to 5 seconds. After a cancel, after a minute on a slow disk or with a
+  follows the old file. Two files of two hours take up to 8 seconds. After a cancel, after a minute on a slow disk or with a
   file that can't be read, the audio is replaced all the same and its cameras need a sync.
 - `ingest consolidate` keeps the camera files. A recording that it extracted again, with the same length, keeps its
   cameras if the sound says so, and the file that they followed isn't written over. It names those that have to be
