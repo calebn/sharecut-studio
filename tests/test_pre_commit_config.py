@@ -218,7 +218,7 @@ def test_decisions_index_and_docs_site_cover_e2e_compat_and_guest_routes() -> No
         for ref in d.enforced_by
         if (m := test_ref_re.match(ref)) is not None
     }
-    assert any(p.startswith("gui/web/e2e-storybook/") for p in enforced_files)
+    assert any(p.endswith(".browser.test.tsx") for p in enforced_files)
     for path in sorted(enforced_files):
         assert decisions_re.search(path), f"decisions-index missed enforced-by target {path}"
 
