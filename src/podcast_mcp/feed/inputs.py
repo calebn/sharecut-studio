@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.timeline_render import heard_duration_sec
-from podcast_mcp.export.chapters import render_chapters_json
+from podcast_mcp.export.chapters import chapters_in_show, render_chapters_json
 from podcast_mcp.export.names import name_key, sanitize_export_stem
 from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
 from podcast_mcp.feed.artwork import artwork_problem, cover_file_name, is_copied
@@ -86,8 +86,8 @@ def export_files(project: EpisodeProject) -> ExportFiles:
             if (file := named(extension)) is not None and file.bytes > 0
         ),
         feed_xml=feed_xml,
-        chapters_current=not project.chapters
-        or _holds(directory / f"{stem}.chapters.json", render_chapters_json(project.chapters)),
+        chapters_current=not (chapters := chapters_in_show(project))
+        or _holds(directory / f"{stem}.chapters.json", render_chapters_json(chapters)),
     )
 
 

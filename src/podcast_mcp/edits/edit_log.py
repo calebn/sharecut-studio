@@ -51,7 +51,7 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
-from podcast_mcp.models.editorial import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget, RejoinSplit
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import subtract_intervals
@@ -180,12 +180,70 @@ def _span_clips(project: EpisodeProject, record: AppliedEditRecord, span: Unmute
 
     A range mute writes only clips of the span's own source (``None`` included), which its
     exactness check relies on. Older records name one source for every equivalent clip of
-    the recording, so they take the whole track.
+    the recording, so they take the whole track. A clip that was dragged to another track
+    since then took its part of the mute along.
     """
     clips = clips_for_track(project, span.track_id)
-    if record.operation != RANGE_MUTE_OPERATION:
-        return clips
-    return [clip for clip in clips if clip.source_id == span.source_id]
+    if record.operation == RANGE_MUTE_OPERATION:
+        clips = [clip for clip in clips if clip.source_id == span.source_id]
+    return clips + _dragged_away(project, record, span)
+
+
+def _is_muted(clip: Clip, span: UnmuteSpan) -> bool:
+    return (
+        clip.source_start < span.end
+        and clip.source_end > span.start
+        and bool(mute_regions_overlapping(clip.mute_regions, span.start, span.end))
+    )
+
+
+def _dragged_away(
+    project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan
+) -> list[Clip]:
+    """Clips that left the span's track after *record* with its mute, and no other mute of theirs."""
+    away = {
+        clip.id: clip
+        for clip in project.clips
+        if clip.track_id != span.track_id and clip.source_id is not None and _is_muted(clip, span)
+    }
+    if not away:
+        return []
+    log = project.editorial.edit_log
+    later = log[next((i for i, r in enumerate(log) if r.id == record.id), len(log)) + 1 :]
+    been_on: dict[str, set[str]] = {}
+    for done in later:
+        for move in done.params["clips"] if done.operation == "move_clips" else ():
+            if move["clip_id"] in been_on or move["previous_track_id"] == span.track_id:
+                been_on.setdefault(move["clip_id"], set()).add(move["track_id"])
+        for pair in done.inverse.pairs if isinstance(done.inverse, RejoinSplit) else ():
+            for half in (pair.left_clip_id, pair.right_clip_id):
+                if pair.original_clip_id in been_on:
+                    been_on[half] = set(been_on[pair.original_clip_id])
+    if not been_on:
+        return []
+    names = project.equivalent_source_ids(span.track_id, span.source_id)
+    return [
+        away[clip_id]
+        for clip_id, tracks in been_on.items()
+        if clip_id in away
+        and away[clip_id].source_id in names
+        and not any(_mutes_there(r, tracks, away[clip_id], span) for r in log if r.id != record.id)
+    ]
+
+
+def _mutes_there(record: AppliedEditRecord, tracks: set[str], clip: Clip, span: UnmuteSpan) -> bool:
+    """Whether *record* muted some of the span on one of the tracks that the clip has been on."""
+    return any(
+        s.track_id in tracks and s.start < span.end and s.end > span.start
+        for s, _off in _unmute_spans(record)
+    ) or any(
+        _later_mute_may_cover(
+            record,
+            span.model_copy(update={"track_id": track_id, "source_id": clip.source_id}),
+            _off_speaker(record),
+        )
+        for track_id in tracks
+    )
 
 
 def _shares_source(
@@ -204,12 +262,7 @@ def _span_is_muted(
     project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan, off_speaker: bool
 ) -> bool:
     _ = off_speaker
-    return any(
-        clip.source_start < span.end
-        and clip.source_end > span.start
-        and mute_regions_overlapping(clip.mute_regions, span.start, span.end)
-        for clip in _span_clips(project, record, span)
-    )
+    return any(_is_muted(clip, span) for clip in _span_clips(project, record, span))
 
 
 def _later_source_spans(

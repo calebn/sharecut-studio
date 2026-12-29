@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from podcast_mcp.edits.chapter_rules import chapter_title
+from podcast_mcp.export.chapters import chapters_in_show
 from podcast_mcp.feed.model import Finding
 from podcast_mcp.util.chapter_clock import chapter_clock, chapter_second
 
@@ -65,4 +66,24 @@ def long_chapter_titles(_: Resolution, found: Found) -> Iterable[Finding]:
         )
 
 
+def late_chapters(res: Resolution, _: Found) -> Iterable[Finding]:
+    """A gap left at the end, or a cut up to it, leaves markers that nothing plays after."""
+    project = res.inputs.project
+    kept = {id(chapter) for chapter in chapters_in_show(project)}
+    late = [chapter_clock(chapter_second(c.time)) for c in project.chapters if id(c) not in kept]
+    if late:
+        yield Finding(
+            key="item.chapters",
+            severity="warn",
+            platform=None,
+            message=(
+                f"The chapter at {late[0]} starts after the show ends, so exports leave it out."
+                if len(late) == 1
+                else f"{len(late)} chapters start after the show ends, so exports leave them out."
+            ),
+            fix=None,
+        )
+
+
 CHAPTER_CHECKS = (untitled_chapters, shared_seconds, long_chapter_titles)
+"""What a chapter list says on its own."""

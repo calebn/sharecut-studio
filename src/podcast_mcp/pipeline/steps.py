@@ -1378,6 +1378,7 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
 
 @with_render_lock
 def export_deliverables(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+    from podcast_mcp.export.chapters import chapters_in_show
     from podcast_mcp.export.episode import export_episode_deliverables, refuse_when_all_is_cut
 
     refuse_when_all_is_cut(project)
@@ -1399,7 +1400,7 @@ def export_deliverables(project: EpisodeProject, defaults: dict[str, Any]) -> St
         )
         extras: list[str] = []
         if any(path.name.endswith(".chapters.json") for path in written):
-            extras.append(f"{len(project.chapters)} chapters")
+            extras.append(f"{len(chapters_in_show(project))} chapters")
 
         if any(path.suffix == ".srt" for path in written):
             extras.append("SRT+MD")

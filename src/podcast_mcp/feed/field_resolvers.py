@@ -12,6 +12,8 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAdapter
 
 from podcast_mcp.clips.heard import clips_as_heard
+from podcast_mcp.engines.timeline_render import heard_duration_sec
+from podcast_mcp.export.chapters import chapters_in_show
 from podcast_mcp.feed import extras
 from podcast_mcp.feed.artwork import cover_file_name
 from podcast_mcp.feed.model import (
@@ -339,7 +341,7 @@ def _plural(count: int, noun: str) -> str:
 
 
 def derive_chapters(res: Resolution) -> Auto:
-    marks = sorted(res.inputs.project.chapters, key=lambda c: c.time)
+    marks = sorted(chapters_in_show(res.inputs.project), key=lambda c: c.time)
     chapters = [FeedChapter(at=c.time, title=clean_text(c.title)) for c in marks]
     return Found(chapters, Derived(rule=_plural(len(chapters), "chapter")))
 
@@ -366,7 +368,10 @@ def derive_transcripts(res: Resolution) -> Auto:
 
 def derive_soundbites(res: Resolution) -> Auto:
     project = res.inputs.project
-    approved = [c for c in project.social_clip_candidates if c.approved]
+    ends = heard_duration_sec(project)
+    approved = [
+        c for c in project.social_clip_candidates if c.approved and (ends <= 0 or c.start < ends)
+    ]
     clips = [
         Soundbite(title=clean_text(c.title_suggestion or "")[:NAME_MAX], start=c.start, end=c.end)
         for c in clips_as_heard(project, approved)
