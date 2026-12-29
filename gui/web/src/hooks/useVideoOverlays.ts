@@ -670,6 +670,7 @@ export function useVideoOverlays(
     const readAt = savedHead();
     const other = file !== seedEditDraft(overlay).mediaPath;
     const sound = kind === "broll" && playsSound(editDraft);
+    const movedSound = editDraft.soundMoved && editDraft.hasSound === true;
     if (kind !== "lower_third" && (other || (sound && !overlay.sound))) {
       await sendCommand(async (targetPath, signal, tell) => {
         const { note, ...kept } = await copyOverlayFile(
@@ -678,7 +679,8 @@ export function useVideoOverlays(
             path: file,
             kind,
             overlayId: overlay.id,
-            sound,
+            // Where the old sound was moved by hand, the new one plays too.
+            sound: sound || movedSound,
           },
           signal,
         );

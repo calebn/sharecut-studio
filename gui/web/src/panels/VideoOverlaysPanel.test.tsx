@@ -461,6 +461,74 @@ describe("VideoOverlaysPanel", () => {
     );
   });
 
+  it("tells where the sound of another file plays after the old one was moved", async () => {
+    setHostProject();
+    const announceStatus = vi.fn();
+    useDawStore.setState({ announceStatus });
+    vi.mocked(pickOverlayFile).mockResolvedValue({
+      chosen: {
+        path: "/Users/ada/City.mov",
+        kind: "broll",
+        durationSec: 6,
+        hasSound: true,
+      },
+    });
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "city",
+      media_path: "raw/overlays/City.mov",
+      kind: "broll",
+      note: "City.mov has 2 sound tracks, and ShareCut uses number 1.",
+    });
+    const told =
+      "The sound of City.mov plays where the old one was moved by hand.";
+    vi.mocked(submitDocumentCommand).mockResolvedValue({
+      command: { payload: { result: { changed: true, note: told } } },
+    });
+    serve([
+      overlayEntry({
+        id: "ov-1",
+        kind: "broll",
+        ref: "trailer",
+        media_path: "raw/overlays/Trailer.mov",
+        start_sec: 0,
+        end_sec: 6,
+        sound_moved: true,
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: true }}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const name = "Edit b-roll Trailer.mov, 0:00 to 0:06";
+    await user.click(await screen.findByRole("button", { name }));
+    const edit = screen.getByRole("form", { name });
+    await user.click(within(edit).getByRole("button", { name: "Choose file" }));
+    await within(edit).findByDisplayValue("/Users/ada/City.mov");
+    expect(
+      within(edit).getByRole("checkbox", { name: "Play its sound" }),
+    ).toHaveAccessibleDescription(/^Its sound plays where it was moved/);
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(announceStatus).toHaveBeenCalledWith(
+        `Changed overlay. City.mov has 2 sound tracks, and ShareCut uses number 1. ${told}`,
+        { undo: null },
+      ),
+    );
+    expect(keepOverlayFile).toHaveBeenCalledWith(
+      PROJECT_PATH,
+      { file: "/Users/ada/City.mov", kind: "broll", sound: true },
+      expect.any(String),
+      expect.any(AbortSignal),
+    );
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "UpdateOverlay",
+      { overlay_id: "ov-1", ref: "city", media_path: "raw/overlays/City.mov" },
+    );
+  });
+
   it("asks for no sound of another file that has none", async () => {
     setHostProject();
     vi.mocked(pickOverlayFile).mockResolvedValue({

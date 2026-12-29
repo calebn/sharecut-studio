@@ -25,6 +25,8 @@ export type VideoEditReply = {
   readonly historyHead: HistoryEntryId | null;
   /** `currentDocumentSeq` reaches it when the project shows the edit. */
   readonly seq: number | null;
+  /** What the host tells about the edit beside that it is done. */
+  readonly note?: string;
 };
 
 export async function sendVideoEdit<Type extends keyof DocumentCommandPayloads>(
@@ -48,11 +50,13 @@ export async function sendVideoEdit<Type extends keyof DocumentCommandPayloads>(
         ]
       : []),
   );
+  const { changed, note } = resultOf(reply);
   return {
-    changed: resultOf(reply).changed === true,
+    changed: changed === true,
     queued: reply.queued === true,
     historyHead: parseHistoryEntryId(reply.history_head_id),
     seq: serverSeqOf(reply),
+    ...(typeof note === "string" && note ? { note } : {}),
   };
 }
 
