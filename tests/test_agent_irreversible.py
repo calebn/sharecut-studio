@@ -106,6 +106,8 @@ PROVEN_ELSEWHERE: dict[str, str] = {
     "LabelSpeakerWindow": "tests/test_speaker_label_command.py::test_an_apply_saves_the_labels_as_one_undoable_command",
     "MoveLaneSpan": "tests/test_speaker_split.py::test_move_lane_span_undo_restores_lanes",
     "MoveOverlay": "tests/test_video_overlay_commands.py::test_each_edit_is_one_labelled_undo_step",
+    # Changes no project data. The owner lets it run at off (#7096).
+    "OpenNetworkViewer": "tests/test_delegated_sharing_parity.py::test_gui_cli_mcp_network_launch_parity_at_required_and_off",
     "PinShot": "tests/test_video_program_commands.py::test_pin_splits_the_shot_and_is_one_undo_step",
     "ProposeDucking": "tests/test_pending_ops.py::test_service_approve_and_history_undo_redo_for_each_op",
     "RemoveOverlay": "tests/test_video_overlay_commands.py::test_each_edit_is_one_labelled_undo_step",

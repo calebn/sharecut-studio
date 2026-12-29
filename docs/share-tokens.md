@@ -1353,8 +1353,9 @@ episode's permanent ID and number), `set_active_review_version_tool`,
 speaker count, which write no History step.
 
 When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
-set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands apply
-as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
+set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands that
+Undo reverses, or that lose nothing, apply as the agent's own credited history step (`OpenNetworkViewer`
+writes none), apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
 own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
 `override_audio_checks` flag from an agent is refused, and the setting is judged under the project
@@ -1376,7 +1377,7 @@ setting (`actor_not_permitted`): `feed write`, `feed set` and `unset` on `channe
 grounded copy, a review version change that links would play, `review approval clear`, discarding a
 take, refusing a removed guest's audio, showing guests the comments, the storage commands that
 change originals, `kit remove`, `segment remove`, `storage byo add` and `remove`,
-`relay bucket-setup`, `gui` off loopback, `fixture seed-transcript` and
+`relay bucket-setup`, `fixture seed-transcript` and
 `episode mark-streams-current`. The other commands that write without the gate are refused only
 while review is `required`. Replacing a named file, or an export file, is refused at either setting,
 and so are creating a show and replacing an ingest manifest.
@@ -1407,8 +1408,9 @@ in the project;
 `audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
 `include_audio`; `ingest_suggest_alignment_tool` and `ingest_verify_alignment_tool` write diagnostic images (under
 `artifacts/alignment`, or a new or empty `diag_dir`); reading tools may fill the peak and waveform caches.
-The session tools `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state. Delegated sharing operations (review/editor/listen share creation, pause,
+The session tools `set_session_mode_tool`, `set_session_playing_tool`,
+`set_session_region_tool`, `set_session_selection_tool`, `seek_session_tool` and
+`stop_session_tool` change only live session state. Delegated sharing operations (review/editor/listen share creation, pause,
 revoke and restore, recording room creation, invite replacement and revocation, and explicit
 host-authorized non-loopback Studio launch) share one service-layer authorization decision
 (`services/collaboration/delegated_sharing.py`, #7096) across GUI, CLI and MCP. Loopback
@@ -1637,7 +1639,7 @@ own callers.
 
 `off` frees what the second column of the policy table says (see
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
-held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step, and an
+held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step (`OpenNetworkViewer` writes none), and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host

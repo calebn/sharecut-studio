@@ -762,7 +762,9 @@ rules its MCP tools follow:
 - These commands wait for the host, as their MCP tools do: `align done` and `waive`;
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
   `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
-  with `--apply`; and `edit debleed` and `set-debleed`. A vocabulary or glossary call, or
+  with `--apply`; `edit debleed` and `set-debleed`; and `gui --host` off loopback without an
+  active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
+  A vocabulary or glossary call, or
   `gate-track` or `attribute --apply`, that would change nothing is answered at once. `context set` waits only for terms and guest names: one that would also change
   another setting is refused whole. Put all the terms in one `context set`, because approving one
   waiting update makes another read from the same vocabulary refuse as changed.
@@ -773,8 +775,7 @@ rules its MCP tools follow:
   `kit apply`; `storage collect`,
   `release-local` or `set-mode` without `--apply`; `storage sync` or `restore-local` with
   `--verify-only`; `record guests-see-notes --off`; `feed set` or `unset` of a key outside
-  `channel.`; `review publish-version --no-activate` when no link would move; and `gui` on a
-  loopback host.
+  `channel.`; and `review publish-version --no-activate` when no link would move.
 
 `storage byo add` and `byo remove`, `relay bucket-setup` (except `--dry-run`), `kit remove` and
 `segment remove` belong to no episode, so an assistant is always refused. So is replacing a file
