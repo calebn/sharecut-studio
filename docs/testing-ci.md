@@ -125,6 +125,8 @@ in `gui/web` builds it, serves it on port 6010 and runs two short Chromium specs
 `e2e-storybook/smoke.spec.ts` (the sidebar sections, and four stories from atoms to templates render
 without errors and passes axe) and `e2e-storybook/docs-theme.spec.ts` (the manager
 theme toolbar reaches Docs previews). Do not add behaviour or layout tests there.
+Story files hold no assertions (`src/test/storyGovernance.test.ts`): a `play` only brings
+the story to the state it shows.
 
 Put a test in the cheapest place that can still catch the break:
 
