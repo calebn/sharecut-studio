@@ -24,7 +24,7 @@ it never stores audio or project data, but share audio and media may transit
 while a share is active.  When you quit Studio (or stop `podcast tunnel`), the relay
 returns a stable "host offline" page to guests. A response interrupted by host disconnect or an idle timeout is aborted rather than reported as complete. The relay preserves a known length only when it describes the delivered bytes.
 
-A host that sleeps or loses its network may close nothing, so the relay sees it only when its WebSocket ping times out, 20 to 40 s later. A guest already in a record room does not wait for that: the host sends each record socket a keepalive every 3 s, and the page reads 10 s of silence as a lost connection ([recording-session.md § Host offline and disconnect](recording-session.md#host-offline-and-disconnect)).
+A host that sleeps or loses its network may close nothing, so the relay sees it only when nothing it sends there drains for 45 s, or, on a quiet tunnel, when a WebSocket ping goes unanswered, 60 to 80 s later. A guest already in a record room does not wait for that: the host sends each record socket a keepalive every 3 s, and the page reads 10 s of silence as a lost connection ([recording-session.md § Host offline and disconnect](recording-session.md#host-offline-and-disconnect)).
 
 For `/rec/{token}` navigations while the host tunnel is offline (`503`, preserving the `"Studio not open yet"` heading), the relay serves a same-origin static script (`/api/relay/offline-record.js`, no inline script) that inspects this origin's local OPFS (`Sharecut Recordings/<sessionId>/<takeIndex>/<participantId>/<segmentIndex>.wav`). Without uploading media to cloud storage or requesting microphone or room access, it shows **Recordings to send**, **Waiting for host to come online**, and a **Save a local copy** lossless `.wav` export when unsent local audio exists (or an honest storage-unreadable notice if browser storage cannot be read). It also lists unsent video pieces (`video-<n>.mp4`), and [sent pieces a room page marked as not added](recording-session.md#a-sent-piece-the-host-could-not-add), and saves or shares copies, read only; it cannot send video ([Saving a copy of unsent video](recording-session.md#saving-a-copy-of-unsent-video)). It polls `GET /api/rec/{token}/bootstrap` while visible so the page reloads into the Studio SPA and resumes direct upload as soon as the host comes back online (`200`). After a video copy is saved or shared it holds that reload for a minute and offers **Reload page** meanwhile.
 
@@ -1827,40 +1827,44 @@ Help keeps the local-download/Open support path.
 
 Relay guest streams and host-side proxy streams retain at most 256 queued text
 frames and at most `PODCAST_RELAY_WS_MAX_SIZE` encoded UTF-8 bytes per stream.
-The default byte budget is 16 MiB. The shared relay-to-host queue retains at
-most 256 frames and twice that byte budget. Queue admission fails immediately
-when either limit is reached. Normal stream close drains accepted frames;
-overflow discards the backlog and closes the affected stream with `1013` so
-clients reconnect and recover their application state. Generic relay streams
-never receive a fabricated document resync frame.
+The default byte budget is 16 MiB. Normal stream close drains accepted frames;
+a full per-stream queue discards the backlog and closes the affected stream with
+`1013` so clients reconnect and recover their application state. Generic relay
+streams never receive a fabricated document resync frame.
 
-A shared tunnel backlog closes that tunnel with `1013`. Every guest using it
-then reconnects through the existing host-online flow. A guest's frame, a new
-socket's open included, is taken only while the whole backlog, every kind of
-frame counted, is under half its limits (128 frames, 16 MiB by default) and
-fewer than a quarter of its frames (64) are queued for that guest's link: a
-guest frame past either closes only that guest's socket with `1013`
-`tunnel busy`, and the tunnel and every other guest stay up. A link's own
-quarter refuses only that link's sockets, so its flood or reconnect loop leaves
-room for the other links; the closes of its open sockets are still queued and
-still count as its frames. Past the half, the guest whose frame arrives then is
-closed, which need not be one that filled it. The backlog counts a frame as its JSON, where a
-control character a guest sends takes six bytes. A full individual guest
-queue closes that guest without blocking another guest's output. A replacement
+The relay-to-host backlog (`podcast_relay/backlog.py`) is bounded by bytes, with
+limits that follow `PODCAST_RELAY_WS_MAX_SIZE`. Guests' frames share that many
+bytes (16 MiB by default) and 4096 frames; one link may hold a quarter of the
+bytes and 1024 frames, and one socket 128 frames, under the 256 a host accepts
+per stream. Every link also keeps a reserve of 64 KiB and 32 frames that other
+links cannot use, so a new link can always open. The backlog counts a frame as
+its JSON, where a control character a guest sends takes six bytes. Links take
+turns, and each socket's frames keep their order.
+
+A guest frame with no room is not refused: the relay stops reading that socket,
+so the browser holds the rest, and queues the frame when room frees. Other
+sockets and the host's replies are not held up. Only a socket that finds no room
+for 60 s closes with `1013` `tunnel busy`. The relay does not time out the
+keepalive of a socket it is not reading. A close frame is always taken. Host
+replies (acks, pongs, limit notices) go ahead of guest frames and have their own
+256-frame limit; a host that lets them fill it closes that tunnel with `1013`
+`tunnel backlog full`, and every guest using it reconnects. A full individual
+guest queue closes that guest without blocking another guest's output. A replacement
 tunnel retires the old connection and releases its queues. Late advertisements
 and teardown from that old connection cannot change the replacement's routing.
 Stream close codes and UTF-8-bounded reasons propagate in both directions.
 
 `util/ws_delivery.py` owns the shared queue accounting and serialized writer.
-Writes have a five-second deadline that includes waiting for another write.
-Both ends of the tunnel are the exception: each carries every guest's traffic at
-once, so its deadline covers only the write in progress, and a busy link queues
-writes instead of counting as a slow consumer. Only a single write that takes
-five seconds closes the tunnel with `1013 slow consumer`, which cuts every
-response on it. Proxied responses go up in 64 KiB pieces, so one write fits that
-deadline on a host uplink above about 140 kbit/s. Guest requests go down as one
-frame each, so a 5 MiB recording upload part (about 6.7 MiB as base64) needs a
-host downlink of roughly 11 Mbit/s. The relay writes the first `register` ack
+Writes to a guest socket have a five-second deadline that includes waiting for
+another write. Both ends of the tunnel are the exception: each carries every
+guest's traffic at once, so queued writes are not timed, and the write in
+progress is given up only when nothing has drained from the send buffer for
+45 s (`TUNNEL_STALL_TIMEOUT_S`). A slow link that keeps moving therefore keeps
+its guests. A stalled one closes the tunnel with `1013 slow consumer`, which
+cuts every response on it, and a close that cannot be sent within five seconds
+aborts the connection. The relay also pings the tunnel every 20 s and allows
+60 s for the pong, which queues behind what is already buffered; guest sockets
+keep uvicorn's 20 s (`podcast_relay/ws_protocol.py`). The relay writes the first `register` ack
 straight away, since the host reads the next frame as that ack, and answers later
 `register`, `ping` and unknown frames through the same queue as guest frames, so
 its receive loop never waits behind a write and keeps reading responses.

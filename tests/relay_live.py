@@ -12,6 +12,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from podcast_relay.app import create_relay_app
+from podcast_relay.ws_protocol import RelayWsProtocol
 
 
 @contextlib.contextmanager
@@ -24,7 +25,9 @@ def live_relay(
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="warning", ws=RelayWsProtocol
+    )
     startup_complete = threading.Event()
 
     class ReadyServer(uvicorn.Server):

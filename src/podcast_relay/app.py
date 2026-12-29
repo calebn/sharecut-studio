@@ -27,6 +27,7 @@ from podcast_relay.routes.tunnel import build_tunnel_router
 from podcast_relay.state import RelayState
 from podcast_relay.usage import UsageLedger
 from podcast_relay.version import read_relay_version
+from podcast_relay.ws_protocol import RelayWsProtocol
 
 USAGE_FLUSH_SEC = 10.0
 
@@ -191,6 +192,7 @@ def main() -> None:
         port=port,
         log_level="info",
         log_config=relay_log_config(),
+        ws=RelayWsProtocol,
         ws_max_size=ws_max_size,
         forwarded_allow_ips=settings.value("PODCAST_RELAY_FORWARDED_ALLOW_IPS", "127.0.0.1"),
     )

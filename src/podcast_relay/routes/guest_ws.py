@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from podcast_mcp.util.rate_limit import Spend, allow_all
-from podcast_mcp.util.relay_protocol.guest_ws_log import log_guest_ws_close
 from podcast_mcp.util.relay_protocol.protocol import msg, new_id
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
@@ -23,11 +23,39 @@ from podcast_relay.limits import (
     is_presence_ws_text,
     relay_rate_limit_enabled,
 )
-from podcast_relay.state import RelayState, close_relay_guest_stream, queued_bytes
+from podcast_relay.state import (
+    RelayState,
+    TunnelSession,
+    close_relay_guest_stream,
+    queued_bytes,
+)
 
 # Anything but printable ASCII. A browser's JSON never holds a raw control character, and SDP is
 # ASCII, so a large record frame with one is no browser's (each would take six bytes queued).
 _NOT_PRINTABLE = re.compile(r"[^\x20-\x7e]")
+GUEST_STALL_TIMEOUT_S = 60.0
+
+
+async def _admit(
+    session: TunnelSession,
+    frame: dict[str, Any],
+    size: int,
+    link: str,
+    stream: GuestWsStream,
+) -> bool:
+    if session.enqueue_guest_frame(frame, size, link):
+        return True
+    room = asyncio.create_task(session.guest_frame_room(frame, size, link))
+    closed = asyncio.create_task(stream.closed.wait())
+    try:
+        await asyncio.wait(
+            {room, closed}, timeout=GUEST_STALL_TIMEOUT_S, return_when=asyncio.FIRST_COMPLETED
+        )
+        return room.done() and room.result()
+    finally:
+        room.cancel()
+        closed.cancel()
+        await asyncio.gather(room, closed, return_exceptions=True)
 
 
 async def bridge_guest_ws(
@@ -86,22 +114,27 @@ async def bridge_guest_ws(
         query=str(websocket.url.query or ""),
         share_token=token,
     )
-    if not session.enqueue_guest_frame(opened, queued_bytes(opened), token):
-        log_guest_ws_close(
-            "relay",
-            "relay.guest_backlog_full",
-            share_token=token,
-            stream_id=stream_id,
-            code=1013,
-            reason="tunnel busy",
-        )
-        if gate is not None:
-            gate.exit(token)
-        await websocket.close(code=1013, reason="tunnel busy")
-        return
     stream = GuestWsStream()
     session.ws_streams[stream_id] = stream
     session.ws_stream_tokens[stream_id] = token
+    if not await _admit(session, opened, queued_bytes(opened), token, stream):
+        if not stream.closed.is_set():
+            close_relay_guest_stream(
+                stream,
+                "relay.guest_backlog_full",
+                1013,
+                "tunnel busy",
+                share_token=token,
+                stream_id=stream_id,
+                discard=True,
+            )
+        session.ws_streams.pop(stream_id, None)
+        session.ws_stream_tokens.pop(stream_id, None)
+        if gate is not None:
+            gate.exit(token)
+        with contextlib.suppress(Exception):
+            await websocket.close(code=stream.close_code, reason=stream.close_reason)
+        return
 
     async def close_guest(code: int, reason: str) -> None:
         await websocket.close(code=code, reason=reason)
@@ -200,7 +233,9 @@ async def bridge_guest_ws(
                         if not allow_all(spends).allowed:
                             recv = asyncio.create_task(websocket.receive_text())
                             continue
-                    if not session.enqueue_guest_frame(data, size, token):
+                    if not await _admit(session, data, size, token, stream):
+                        if stream.closed.is_set():
+                            break
                         # Only this guest goes: the rest of the backlog keeps the tunnel open.
                         close_relay_guest_stream(
                             stream,

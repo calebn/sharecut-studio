@@ -56,6 +56,7 @@ from podcast_mcp.util.proxy_paths import (
 from podcast_mcp.util.relay_protocol.guest_ws_log import log_guest_ws_close
 from podcast_mcp.util.relay_protocol.protocol import PROTOCOL_VERSION, msg
 from podcast_mcp.util.ws_delivery import (
+    TUNNEL_STALL_TIMEOUT_S,
     WS_SEND_TIMEOUT_S,
     SerializedWsWriter,
     TextWsStream,
@@ -64,8 +65,7 @@ from podcast_mcp.util.ws_delivery import (
 
 log = logging.getLogger(__name__)
 
-# Small frames: one tunnel write (64 KiB is ~88 KB of JSON, under 1 s at 1 Mbit/s) fits
-# ``WS_SEND_TIMEOUT_S`` on a slow uplink, and parallel responses interleave.
+# Small frames let parallel responses interleave on a slow uplink.
 _PROXY_TIMEOUT = 300.0
 _RESPONSE_CHUNK = 64 * 1024
 
@@ -556,7 +556,15 @@ class TunnelClient:
             async def close(code: int, reason: str) -> None:
                 await ws.close(code=code, reason=reason)
 
-            writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
+            transport = getattr(ws, "transport", None)
+            writer = SerializedWsWriter(
+                write,
+                close,
+                timeout=TUNNEL_STALL_TIMEOUT_S,
+                deadline_includes_queue=False,
+                progress=getattr(transport, "get_write_buffer_size", None),
+                abort=getattr(transport, "abort", None),
+            )
             send = writer.send
 
             share_count, self._limits = await self._register(ws, send, shares)

@@ -11,9 +11,10 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from podcast_mcp.util.relay_protocol.protocol import msg
-from podcast_mcp.util.ws_delivery import SerializedWsWriter
+from podcast_mcp.util.ws_delivery import TUNNEL_STALL_TIMEOUT_S, SerializedWsWriter
 from podcast_relay.routes.tunnel import build_tunnel_router
 from podcast_relay.state import PendingHttp, RelayState, TunnelSession
+from podcast_relay.ws_protocol import TRANSPORT_EXTENSION
 
 _CLOSED = object()
 
@@ -110,11 +111,35 @@ async def test_a_host_that_stops_reading_ends_the_tunnel_quietly_when_replies_ba
     assert "stuck" not in state.tunnels
 
 
-def test_the_relay_times_each_tunnel_write_not_the_queue_behind_it() -> None:
+def test_the_relay_judges_the_tunnel_by_what_it_still_has_to_send() -> None:
+    socket = _HostSocket()
+    unsent, abort = (lambda: 0), (lambda: None)
+    socket.scope = {"extensions": {TRANSPORT_EXTENSION: (unsent, abort)}}  # type: ignore[attr-defined]
     with patch("podcast_relay.state.SerializedWsWriter", wraps=SerializedWsWriter) as built:
-        TunnelSession(host_id="h", websocket=_HostSocket())
+        TunnelSession(host_id="h", websocket=socket)
 
-    assert built.call_args.kwargs == {"deadline_includes_queue": False}
+    assert built.call_args.kwargs == {
+        "timeout": TUNNEL_STALL_TIMEOUT_S,
+        "deadline_includes_queue": False,
+        "progress": unsent,
+        "abort": abort,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_tunnel_the_writer_gives_up_on_is_unregistered_though_the_host_says_nothing() -> (
+    None
+):
+    state = RelayState({"secret"})
+    socket = _HostSocket()
+    tunnel = asyncio.create_task(_tunnel_endpoint(state)(socket))
+    socket.incoming.put_nowait({"type": "hello", "host_id": "wedged", "host_token": "secret"})
+    await asyncio.wait_for(socket.got["hello"].wait(), 1)
+
+    await state.tunnels["wedged"].writer.close(1013, "slow consumer")
+
+    await asyncio.wait_for(tunnel, 1)
+    assert state.tunnels == {}
 
 
 @pytest.mark.asyncio
