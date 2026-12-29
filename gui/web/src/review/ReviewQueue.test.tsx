@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { CUT_ANYWAY_REASON } from "../inspector/TranscriptRefineRecovery";
 import { reviewContent } from "../storybook/reviewContent";
 import { QUEUE_WITHOUT_CHECKS } from "../storybook/reviewFixtures";
@@ -12,6 +14,7 @@ import { offlineConflict } from "../test/fixtures";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { TRANSCRIPT_REFINE_REFUSAL } from "../utils/apiError";
 import { ReviewQueue, type ReviewQueueProps } from "./ReviewQueue";
+import * as stories from "./ReviewQueue.stories";
 import {
   attentionRowsOf,
   type ReviewAttention,
@@ -2228,5 +2231,59 @@ describe("ReviewQueue header chrome", () => {
     expect(screen.getByText("Deep Dive")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve all/i })).toBeNull();
     await expectNoA11yViolations(container);
+  });
+});
+
+describe("ReviewQueue stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  it("counts the decided items and leaves the blocked one out of Cut all", async () => {
+    const { canvas } = await show("Groups");
+    expect(canvas.getByText(/2 of 12 decided/)).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Cut all 3" }));
+    expect(composed.Groups.args.onBulk).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bulk: expect.objectContaining({ ids: ["f1", "f2", "f4"] }),
+      }),
+    );
+  });
+
+  it("has no Cut all under Comments and brings it back under Suggestions", async () => {
+    const { canvas } = await show("FilteredComments");
+    expect(canvas.queryByRole("button", { name: /Cut all/ })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /^Suggestions/ }));
+    expect(
+      canvas.getByRole("button", { name: "Cut all 3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("gives a guest who cannot decide neither Cut all nor Find more", async () => {
+    const { canvas } = await show("GuestFiltered");
+    expect(canvas.queryByRole("button", { name: /Cut all/ })).toBeNull();
+    expect(canvas.queryByRole("button", { name: /Find more/ })).toBeNull();
+  });
+
+  it("counts waiting edits and conflicts together in the group name", async () => {
+    const { canvas } = await show("HostWaitingEdits");
+    expect(
+      canvas.getByRole("group", {
+        name: "Needs attention. 2 pending, 1 conflict",
+      }),
+    ).toHaveTextContent("2 edits waiting to send");
   });
 });

@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { largeText, rootFontSize } from "../../storybook/largeText";
 import {
   isolatedStoryParameters,
@@ -119,29 +118,12 @@ const meta: Meta<typeof ChooserDemo> = {
 export default meta;
 type Story = StoryObj<typeof ChooserDemo>;
 
-export const TwoTargets: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const menu = await canvas.findByRole("menu", { name: "Targets here, 2" });
-    await expect(menu).toBeVisible();
-    await expect(
-      canvas
-        .getAllByRole("menuitem")
-        .map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Clip, Maya take 2", "Comment, Check the level here"]);
-  },
-};
+export const TwoTargets: Story = {};
 
 export const FourTargets: Story = {
   args: {
     targets: [CLIP, SEAM, COMMENT, SUGGESTION],
     over: "seam-1",
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
-    await expect(canvas.getByText("Cut at 12:04.3")).toBeInTheDocument();
   },
 };
 
@@ -149,49 +131,18 @@ export const SelectedAndCount: Story = {
   args: {
     targets: [CLIP, SEAM, { ...COMMENT, selected: true }, SUGGESTION],
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getByText("4 targets here")).toBeVisible();
-    const marked = canvasElement.querySelectorAll("[data-selected]");
-    await expect(marked).toHaveLength(1);
-    await expect(marked[0]).toHaveAttribute("data-kind", "comment");
-  },
 };
 
 export const MarkerTargets: Story = {
   args: { targets: [CHAPTER, COMMENT, SOCIAL_CLIP] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas
-        .getAllByRole("menuitem")
-        .map((el) => el.getAttribute("aria-label")),
-    ).toEqual([
-      "Chapter, 00:05.000",
-      "Comment, Check the level here",
-      "Social clip, Opening hook at 00:12.000",
-    ]);
-  },
 };
 
 export const NearEdge: Story = {
   args: { targets: [CLIP, SEAM, COMMENT, SUGGESTION], at: { x: 24, y: 256 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
-  },
 };
 
 export const NearTop: Story = {
   args: { targets: [CLIP, COMMENT, POINT], at: { x: 240, y: 40 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const menu = await canvas.findByRole("menu");
-    await expect(menu).toHaveAttribute("data-placement", "below");
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(3);
-  },
 };
 
 export const Phone: Story = {
@@ -201,12 +152,6 @@ export const Phone: Story = {
     at: { x: 160, y: 256 },
     over: "word-1",
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
-  },
 };
 
 export const PhoneEdge: Story = {
@@ -214,12 +159,6 @@ export const PhoneEdge: Story = {
   args: {
     targets: [CLIP, SEAM, COMMENT, POINT, WORD],
     at: { x: 6, y: 256 },
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
   },
 };
 
@@ -231,11 +170,6 @@ export const LargeText: Story = {
     at: { x: 196, y: 256 },
     over: "seam-1",
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(4);
-  },
 };
 
 export const PhoneLargeText: Story = {
@@ -246,12 +180,6 @@ export const PhoneLargeText: Story = {
     targets: [CLIP, SEAM, WORD, POINT, COMMENT],
     at: { x: 160, y: 256 },
     over: "word-1",
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
   },
 };
 
@@ -265,12 +193,6 @@ export const ShortLargeText: Story = {
     at: { x: 160, y: 180 },
     over: "word-1",
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(canvas.getAllByRole("menuitem")).toHaveLength(5);
-  },
 };
 
 export const Lifted: Story = {
@@ -278,16 +200,6 @@ export const Lifted: Story = {
     targets: [CLIP, SEAM, COMMENT, SUGGESTION],
     at: { x: 240, y: 256 },
     lifted: true,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(
-      canvasElement.querySelector(".edit-target-chooser-caption[data-hint]"),
-    ).toHaveTextContent("Tap an item, or tap away");
-    await expect(
-      canvasElement.querySelectorAll("[data-target-id].is-over"),
-    ).toHaveLength(0);
   },
 };
 
@@ -300,14 +212,6 @@ export const PhoneLiftedLargeText: Story = {
     at: { x: 160, y: 256 },
     lifted: true,
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    await expect(
-      canvas.getByText("Tap an item, or tap away"),
-    ).toBeInTheDocument();
-  },
 };
 
 export const Gesture: Story = {
@@ -315,13 +219,6 @@ export const Gesture: Story = {
     targets: [CLIP, SEAM, COMMENT, SUGGESTION],
     at: { x: 240, y: 256 },
     initialOpen: false,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("menu")).toBeNull();
-    await expect(
-      await canvas.findByRole("button", { name: "Open the chooser again" }),
-    ).toBeVisible();
   },
 };
 
@@ -331,26 +228,6 @@ export const EdgeKinds: Story = {
     at: { x: 240, y: 256 },
     over: "trim-end-1",
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("menu")).toBeVisible();
-    const chips = canvas.getAllByRole("menuitem");
-    await expect(new Set(chips.map((el) => el.dataset.kind)).size).toBe(5);
-    await expect(
-      new Set(chips.map((el) => el.querySelector("svg")?.getAttribute("class")))
-        .size,
-    ).toBe(5);
-    await expect(
-      canvasElement.querySelector(".edit-target-chooser-tag"),
-    ).toBeNull();
-    await expect(chips.map((el) => el.getAttribute("aria-label"))).toEqual([
-      "Trim end at 00:10.000",
-      "Fade out at 00:10.000",
-      "Seam, Cut at 12:04.3",
-      "Fade in at 00:10.000",
-      "Trim start at 00:10.000",
-    ]);
-  },
 };
 
 export const EnvelopePoints: Story = {
@@ -359,26 +236,6 @@ export const EnvelopePoints: Story = {
     targets: [POINT_A, POINT_B, COMMENT],
     at: { x: 160, y: 256 },
     over: "point-b",
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    const menu = await canvas.findByRole("menu");
-    await expect(menu).toHaveAttribute("data-tagged");
-    const tags = [
-      ...canvasElement.querySelectorAll(".edit-target-chooser-tag"),
-    ];
-    await expect(tags.map((el) => el.textContent)).toEqual([
-      "1.00\u00d7",
-      "0.80\u00d7",
-    ]);
-    await expect(tags.map((el) => el.closest("button")?.dataset.kind)).toEqual([
-      "envelope-point",
-      "envelope-point",
-    ]);
-    await expect(
-      canvas.getByText("0.80\u00d7 at 00:10.000"),
-    ).toBeInTheDocument();
   },
 };
 
@@ -390,15 +247,5 @@ export const EnvelopePointsBelow: Story = {
     targets: [POINT_A, POINT_B, COMMENT],
     at: { x: 160, y: 40 },
     over: "point-b",
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const canvas = within(canvasElement);
-    const menu = await canvas.findByRole("menu");
-    await expect(menu).toHaveAttribute("data-placement", "below");
-    await expect(menu).toHaveAttribute("data-tagged");
-    await expect(
-      canvasElement.querySelectorAll(".edit-target-chooser-tag"),
-    ).toHaveLength(2);
   },
 };

@@ -32,6 +32,9 @@ it("grows an aggregate band, freezes paused geometry, corrects and clears with s
   const extent = () =>
     view.container.querySelector<HTMLElement>(".recording-overlay")!;
   const staleCallback = requests.mock.calls[0]![0];
+  expect(screen.getByRole("img")).toHaveAccessibleName(
+    "Take 2 recording — provisional recording",
+  );
   expect(band().textContent).toBe("Recording · Take 2");
   expect(band().style.left).toBe("70px");
   expect(band().style.width).toBe("10px");
@@ -49,8 +52,8 @@ it("grows an aggregate band, freezes paused geometry, corrects and clears with s
       }),
     ),
   );
-  expect(screen.getByRole("img").getAttribute("aria-label")).toContain(
-    "paused",
+  expect(screen.getByRole("img")).toHaveAccessibleName(
+    "Take 2 paused — provisional recording",
   );
   expect(band().textContent).toBe("Paused · Take 2");
   expect(band().style.width).toBe("20px");

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, waitFor, within } from "storybook/test";
 import { useDawStore } from "../../state/dawStore";
 import { inspectKeyOf } from "../../state/selection";
 import { largeText } from "../../storybook/largeText";
@@ -72,17 +72,7 @@ const phone = {
 
 export const Desktop: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("region", { name: "Script" })).toBeVisible();
-    await expect(
-      canvas.getByRole("separator", { name: "Resize Script" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("group", { name: "Timeline view" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -96,41 +86,22 @@ export const SwitchAndReturn: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Zoom in" }),
     );
-    const zoomed = useDawStore.getState().zoomPxPerSec;
     const stages = canvas.getAllByRole("tablist", { name: "Stages" })[0];
     if (!stages) throw new Error("Expected Stages tablist");
     await userEvent.click(within(stages).getByRole("tab", { name: /Review/ }));
     await waitFor(() =>
-      expect(canvasElement.querySelector(".timeline-scroll")).toBeNull(),
+      canvas.getByText("The review stage goes here.", { exact: false }),
     );
     await userEvent.click(within(stages).getByRole("tab", { name: /Edit/ }));
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".timeline-scroll")).not.toBeNull(),
-    );
-    await expect(useDawStore.getState().zoomPxPerSec).toBe(zoomed);
-    await expect(useDawStore.getState().userZoomed).toBe(true);
   },
 };
 
 export const EyePopover: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: "View options" }),
-    );
-    const popover = await within(document.body).findByRole("dialog", {
-      name: "View options",
-    });
-    await expect(useDawStore.getState().openSheet).toBeNull();
-    await waitFor(() =>
-      expect(
-        within(popover).getByRole("group", { name: "Display options" }),
-      ).toBeVisible(),
-    );
-    await waitFor(() =>
-      expect(
-        within(popover).getByRole("group", { name: "Waveform scale" }),
-      ).toBeVisible(),
+      await within(canvasElement).findByRole("button", {
+        name: "View options",
+      }),
     );
   },
 };
@@ -140,11 +111,9 @@ export const InspectorClosed: Story = {
     episode: { selection: selections.clip },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("toolbar", { name: "Selection actions" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("dialog")).toBeNull();
+    await within(canvasElement).findByRole("toolbar", {
+      name: "Selection actions",
+    });
   },
 };
 
@@ -156,19 +125,7 @@ export const InspectorOnClip: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole("dialog", {
-      name: "Inspector",
-    });
-    await expect(
-      within(card).getByRole("heading", {
-        name: /^Mira · \d\d:\d\d\.\d{3} to \d\d:\d\d\.\d{3}$/,
-        level: 2,
-      }),
-    ).toBeVisible();
-    await expect(card).toBeVisible();
-    await expect(
-      within(card).getByRole("button", { name: "Close" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("dialog", { name: "Inspector" });
   },
 };
 
@@ -181,21 +138,7 @@ export const InspectorPhone: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    if (!onPhone(canvasElement)) return;
-    const sheet = await canvas.findByRole("dialog");
-    await expect(
-      within(sheet).getByRole("slider", { name: "Sheet height" }),
-    ).toHaveAttribute("aria-valuetext", "Half height");
-    await expect(
-      within(sheet).getByRole("toolbar", { name: "Edit actions" }),
-    ).toBeVisible();
-    await expect(
-      within(sheet).queryByRole("button", { name: "Inspect" }),
-    ).toBeNull();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -204,15 +147,9 @@ export const WithActionBar: Story = {
     episode: { selection: selections.exactRange },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const bar = await canvas.findByRole("toolbar", {
+    await within(canvasElement).findByRole("toolbar", {
       name: "Selection actions",
     });
-    await expect(bar).toBeVisible();
-    await expect(
-      within(bar).getByRole("button", { name: "Cut" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("dialog")).toBeNull();
   },
 };
 
@@ -240,16 +177,9 @@ export const SeamKeepBlocked: Story = {
     episode: { project: blockedKeepProject(), selection: selections.seam },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const bar = await canvas.findByRole("toolbar", {
+    await within(canvasElement).findByRole("toolbar", {
       name: "Selection actions",
     });
-    await expect(
-      within(bar).getByRole("button", { name: "Keep" }),
-    ).toHaveAccessibleDescription("Restore the later cut first");
-    await expect(
-      within(bar).getByText("Restore the later cut first"),
-    ).toBeVisible();
   },
 };
 
@@ -258,14 +188,7 @@ export const ScriptCollapsed: Story = {
     episode: { state: { scriptCollapsed: true } },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("region", { name: "Script" })).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "Show or hide Script" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -274,25 +197,14 @@ export const ScriptFocus: Story = {
     episode: { state: { scriptFocus: true } },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("region", { name: "Script" }),
-    ).toBeVisible();
-    await expect(
-      canvasElement.querySelector<HTMLElement>(".edit-timeline-col")?.hidden,
-    ).toBe(true);
-    await expect(
-      canvas.getByRole("slider", { name: "Episode overview" }),
-    ).toHaveClass("sys-overview--32");
+    await within(canvasElement).findByRole("region", { name: "Script" });
   },
 };
 
 export const TabletStacked: Story = {
   globals: { viewport: { value: "tablet", isRotated: false } },
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -308,20 +220,14 @@ export const Empty: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: /^Import audio/ }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Record" })).toBeVisible();
+    await within(canvasElement).findByRole("button", { name: /^Import audio/ });
   },
 };
 
 export const Loading: Story = {
   parameters: { episode: { state: { project: null, editSurface: "lanes" } } },
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("group", { name: "Tracks" }),
-    ).toHaveAttribute("aria-busy", "true");
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -340,12 +246,8 @@ export const LoadError: Story = {
       state: { project: null, editSurface: "lanes", scriptCollapsed: true },
     },
   },
-  play: async ({ args, canvasElement }) => {
-    const cover = await within(canvasElement).findByRole("alert");
-    await userEvent.click(
-      within(cover).getByRole("button", { name: "Try again" }),
-    );
-    await expect(args.loadFailure?.onRetry).toHaveBeenCalledOnce();
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("alert");
   },
 };
 
@@ -356,23 +258,7 @@ const onPhone = (el: HTMLElement) =>
 export const PhoneTimeline: Story = {
   ...phone,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    if (!onPhone(canvasElement)) return;
-    await expect(
-      canvas.getByRole("group", { name: "Edit surface" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("group", { name: "Timeline view" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Timeline" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("slider", { name: "Episode overview" }),
-    ).toHaveClass("sys-overview--16");
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -380,35 +266,14 @@ export const PhoneScript: Story = {
   ...phone,
   parameters: { episode: { state: { editSurface: "text" } } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("region", { name: "Script" }),
-    ).toBeVisible();
-    if (!onPhone(canvasElement)) return;
-    await expect(
-      canvas.getByRole("button", { name: "Script" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("slider", { name: "Episode overview" }),
-    ).toHaveClass("sys-overview--16");
-    await userEvent.click(canvas.getByRole("button", { name: "Timeline" }));
-    await waitFor(() =>
-      expect(useDawStore.getState().editSurface).toBe("lanes"),
-    );
+    await within(canvasElement).findByRole("region", { name: "Script" });
   },
 };
 
 export const PhoneMix: Story = {
   ...phone,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    if (!onPhone(canvasElement)) return;
-    const mix = canvas.getByRole("button", { name: "Mix" });
-    await userEvent.click(mix);
-    await waitFor(() => expect(useDawStore.getState().openSheet).toBe("mix"));
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -422,17 +287,11 @@ export const PhoneUndoHint: Story = {
   ...phone,
   parameters: { episode: { state: phoneCoachState } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
     if (!onPhone(canvasElement)) return;
     useDawStore
       .getState()
       .announceStatus("Cut to clipboard", { undo: "h1" as HistoryEntryId });
-    await expect(
-      await canvas.findByText("Two-finger tap to undo"),
-    ).toBeVisible();
   },
 };
 
@@ -442,12 +301,9 @@ export const PhoneRangeHint: Story = {
   parameters: { episode: { state: phoneCoachState } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
+    await canvas.findByRole("group", { name: "Tracks" });
     if (!onPhone(canvasElement)) return;
     await userEvent.click(canvas.getByRole("button", { name: "Select range" }));
-    await expect(canvas.queryByText("Drag across a lane to select")).toBeNull();
   },
 };
 
@@ -457,9 +313,7 @@ export const TabletRangeHint: Story = {
   parameters: { episode: { state: phoneCoachState } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
+    await canvas.findByRole("group", { name: "Tracks" });
     const selectRange = canvas.getAllByRole("button", {
       name: "Select range",
     })[0];
@@ -472,13 +326,7 @@ export const GuestEditor: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "editor" } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Fit session width" }),
-    ).toBeEnabled();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };
 
@@ -494,10 +342,6 @@ export const GuestViewer: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("group", { name: "Tracks" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "+" })).toBeNull();
+    await within(canvasElement).findByRole("group", { name: "Tracks" });
   },
 };

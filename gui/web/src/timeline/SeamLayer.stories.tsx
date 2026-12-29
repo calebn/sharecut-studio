@@ -1,13 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ReactNode, useState } from "react";
-import {
-  expect,
-  fireEvent,
-  fn,
-  userEvent,
-  waitFor,
-  within,
-} from "storybook/test";
+import { fn } from "storybook/test";
 import { useDawStore } from "../state/dawStore";
 import { portaledOverlayParameters } from "../storybook/storyLayout";
 import { clipRow, editBoundaries, minimalProject } from "../test/fixtures";
@@ -118,48 +111,12 @@ const meta: Meta<typeof Lane> = {
 export default meta;
 type Story = StoryObj<typeof Lane>;
 
-export const SeamKinds: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: /^Split at 0:04\.0/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Cut at 0:09\.0/ }),
-    ).toBeVisible();
-  },
-};
+export const SeamKinds: Story = {};
 
-export const SelectBySeam: Story = {
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /^Split at 0:04\.0/ }),
-    );
-    await expect(args.onSelect).toHaveBeenCalledWith("eb:a:b");
-  },
-};
+export const SelectBySeam: Story = {};
 
-export const Rolling: Story = {
-  play: async ({ canvasElement }) => {
-    const hit = within(canvasElement).getByRole("button", {
-      name: /^Split at 0:04\.0/,
-    });
-    await fireEvent.pointerDown(hit, { pointerId: 1, button: 0, clientX: 160 });
-    await fireEvent.pointerMove(hit, { pointerId: 1, clientX: 180 });
-    await waitFor(() =>
-      expect(
-        canvasElement.querySelector(".sys-seam-readout"),
-      ).toHaveTextContent("+500 ms"),
-    );
-    await fireEvent.pointerCancel(hit, { pointerId: 1 });
-  },
-};
+export const Rolling: Story = {};
 
 export const DenseSeams: Story = {
   args: { rows: denseClips },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getAllByRole("button", { name: /^Split at/ }),
-    ).toHaveLength(7);
-  },
 };

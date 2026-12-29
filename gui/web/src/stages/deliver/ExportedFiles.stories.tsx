@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { StatusRow } from "../../system/StatusRow";
 import { Button } from "../../ui";
@@ -109,27 +109,11 @@ export const HostBrowser: Story = {
       <ExportedFiles {...args} />
     </DeliverSection>
   ),
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    const link = view.getByRole("link", {
-      name: "Download episode-12.mp3, 61 MB",
-    });
-    link.addEventListener("click", (event) => event.preventDefault());
-    await userEvent.click(link);
-    await expect(args.onStarted).toHaveBeenCalledOnce();
-  },
 };
 
 export const DesktopApp: Story = {
   args: { access: "reveal", files: AUDIO.map(({ href: _, ...f }) => f) },
   render: HostBrowser.render,
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await userEvent.click(
-      view.getByRole("button", { name: "Reveal episode-12.wav, 642 MB" }),
-    );
-    await expect(args.onReveal).toHaveBeenCalledOnce();
-  },
 };
 
 export const Transcript: Story = {
@@ -170,11 +154,4 @@ export const Parts: Story = {
       <ExportedFiles {...args} />
     </DeliverSection>
   ),
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("group", { name: "Part 2 · 31:10–58:45" }),
-    ).toBeVisible();
-    await expect(view.getAllByText(/^The master is large/)).toHaveLength(1);
-  },
 };

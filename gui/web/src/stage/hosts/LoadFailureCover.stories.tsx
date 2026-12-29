@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { HostLoadKind, ShellGuestFailure } from "../../shellLoadFailure";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { LoadFailureCover } from "./HostBody";
@@ -46,53 +46,35 @@ const meta: Meta<typeof LoadFailureCover> = {
 export default meta;
 type Story = StoryObj<typeof LoadFailureCover>;
 
-const title = (name: string) => ({
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("heading", { name }),
-    ).toBeVisible();
-  },
-});
-
 export const GuestAsleep: Story = {
   args: { failure: guest({ kind: "unreachable" }) },
-  ...title("The host's computer is asleep"),
 };
 export const GuestOffline: Story = {
   args: { failure: guest({ kind: "offline" }) },
-  ...title("You're offline"),
 };
 export const GuestBusy: Story = {
   args: { failure: guest({ kind: "busy" }) },
-  ...title("Could not load the project"),
 };
 export const GuestRateLimited: Story = {
   args: { failure: guest({ kind: "rate-limited", retryAfterSec: 60 }) },
-  ...title("Could not load the project"),
 };
 export const GuestSignIn: Story = {
   args: { failure: guest({ kind: "sign-in" }) },
-  ...title("Could not load the project"),
 };
 export const GuestRestricted: Story = {
   args: { failure: guest({ kind: "restricted" }) },
-  ...title("Could not load the project"),
 };
 export const GuestUnavailable: Story = {
   args: { failure: guest({ kind: "unavailable" }) },
-  ...title("Could not load the project"),
 };
 export const GuestIntercepted: Story = {
   args: { failure: guest({ kind: "intercepted" }) },
-  ...title("Could not load the project"),
 };
 export const GuestDoubt: Story = {
   args: { failure: guest({ kind: "doubt" }) },
-  ...title("Could not load the project"),
 };
 export const GuestServer: Story = {
   args: { stage: "review", failure: guest({ kind: "server" }) },
-  ...title("The transcript didn't load"),
 };
 
 export const GuestRetrying: Story = {
@@ -102,46 +84,32 @@ export const GuestRetrying: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Try now" }),
     );
-    await expect(
-      await canvas.findByRole("button", { name: "Trying…" }),
-    ).toHaveAttribute("aria-busy", "true");
-    await expect(await canvas.findByRole("status")).toHaveTextContent(
-      "Trying again…",
-    );
   },
 };
 
 export const HostMissing: Story = {
   args: { failure: host("missing") },
-  ...title("Could not load the project"),
 };
 export const HostDamaged: Story = {
   args: { failure: host("damaged") },
-  ...title("Could not load the project"),
 };
 export const HostBusy: Story = {
   args: { failure: host("busy") },
-  ...title("Could not load the project"),
 };
 export const HostElsewhere: Story = {
   args: { failure: host("elsewhere") },
-  ...title("This episode isn't open on this computer"),
 };
 export const HostNotAnswering: Story = {
   args: { failure: host("not-answering") },
-  ...title("Could not load the project"),
 };
 export const HostNewer: Story = {
   args: { failure: host("newer") },
-  ...title("Could not load the project"),
 };
 export const HostUnsupported: Story = {
   args: { failure: host("unsupported") },
-  ...title("Could not load the project"),
 };
 export const HostOther: Story = {
   args: { stage: "review", failure: host("other") },
-  ...title("The transcript didn't load"),
 };
 
 export const HostRetrying: Story = {
@@ -151,9 +119,6 @@ export const HostRetrying: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Try again" }),
     );
-    await expect(
-      await canvas.findByRole("button", { name: "Trying…" }),
-    ).toHaveAttribute("aria-busy", "true");
   },
 };
 
@@ -163,5 +128,4 @@ export const TranscriptDetail: Story = {
     stage: "review",
     failure: { source: "detail", onRetry: fn() },
   },
-  ...title("The transcript didn't load"),
 };

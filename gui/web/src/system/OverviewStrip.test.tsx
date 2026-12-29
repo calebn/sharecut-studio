@@ -1,8 +1,11 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { OverviewStrip } from "./OverviewStrip";
+import * as stories from "./OverviewStrip.stories";
 
 function setup(over: Partial<Parameters<typeof OverviewStrip>[0]> = {}) {
   const onSeek = vi.fn();
@@ -317,4 +320,58 @@ describe("OverviewStrip drag interrupted by the page", () => {
       expect(onSeek.mock.calls.at(-1)).toEqual([0.5]);
     },
   );
+});
+
+describe("OverviewStrip stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  async function strip(name: keyof typeof composed) {
+    const { canvas } = await show(name);
+    return canvas.getByRole("img", { name: "Episode overview" });
+  }
+
+  it.each([
+    ["Edit16", "sys-overview--16"],
+    ["Review32", "sys-overview--32"],
+    ["CardStatic48", "sys-overview--48"],
+    ["Player64", "sys-overview--64"],
+  ] as const)("%s has its height class", async (name, height) => {
+    expect(await strip(name)).toHaveClass(height);
+  });
+
+  it("places the viewport, the selection and the playhead", async () => {
+    const edit = await strip("Edit16");
+    expect(
+      edit.querySelector(".sys-overview-viewport")?.getAttribute("style"),
+    ).toContain("30%");
+    expect(edit.querySelector(".sys-overview-selection")).not.toBeNull();
+    const player = await strip("Player64");
+    expect(
+      player.querySelector(".sys-overview-playhead")?.getAttribute("style"),
+    ).toContain("40%");
+    const card = await strip("CardStatic48");
+    expect(card.querySelector(".sys-overview-playhead")).toBeNull();
+  });
+
+  it("draws suggestions as dots and the other marks as ticks", async () => {
+    const review = await strip("Review32");
+    expect(review.querySelectorAll(".sys-overview-dot")).toHaveLength(2);
+    expect(review.querySelectorAll("line.sys-overview-tick")).toHaveLength(4);
+    expect(review.querySelectorAll(".is-current")).toHaveLength(1);
+  });
 });

@@ -1,6 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import type {
   InboxItem,
   RecordSessionParticipant,
@@ -12,6 +15,7 @@ import { expectTip } from "../../test/expectTip";
 import type { TunnelStatus } from "../../types/tunnel";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { EndedSessionCard } from "./EndedSessionCard";
+import * as stories from "./EndedSessionCard.stories";
 
 const person = (
   over: Partial<RecordSessionParticipant> = {},
@@ -1168,5 +1172,157 @@ describe("EndedSessionCard", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("region", { name: /^Session 2/ }),
     );
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  MenuOpen,
+  EditHandoff,
+  NewTrackWithOneTrack,
+  StorageAttention,
+  StorageHeldWithoutCheck,
+  StorageRemovedPersonHeld,
+  RemovedPersonConfirm,
+  StoragePartlyAbsent,
+  RemovedPersonRefused,
+  StorageNotConfirmed,
+  StorageTakesReceived,
+  StorageDifferentAudio,
+  ReviewPickupInsert,
+  ReviewPickupReplace,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("EndedSessionCard stories", () => {
+  it("checks the current track and remaps to another", async () => {
+    const canvasElement = await runStory(MenuOpen);
+    const menu = within(
+      await within(canvasElement.ownerDocument.body).findByRole("menu"),
+    );
+    expect(menu.getByRole("menuitemradio", { name: "Ava" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await userEvent.click(menu.getByRole("menuitemradio", { name: "Host" }));
+    expect(MenuOpen.args.onRemap).toHaveBeenCalledWith("p_ava", "t_host");
+  });
+
+  it("hands the session to Edit", async () => {
+    const canvasElement = await runStory(EditHandoff);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Edit Session 2" }),
+    );
+    expect(EditHandoff.args.onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a new track", async () => {
+    const canvasElement = await runStory(NewTrackWithOneTrack);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Track for Ava Lindgren: Ava" }),
+    );
+    const menu = within(
+      await within(canvasElement.ownerDocument.body).findByRole("menu"),
+    );
+    await userEvent.click(menu.getByRole("menuitem", { name: "New track" }));
+    expect(NewTrackWithOneTrack.args.onNewTrack).toHaveBeenCalledWith("p_ava");
+  });
+
+  it("describes the recovery link action", async () => {
+    const canvasElement = await runStory(StorageAttention);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", { name: "Copy recovery link for Sam" }),
+    ).toHaveAccessibleDescription(/Copy the recovery link and ask Sam/);
+  });
+
+  it("says an arrived take is not on the timeline yet", async () => {
+    const canvasElement = await runStory(StorageHeldWithoutCheck);
+    expect(
+      within(canvasElement).getByText(
+        "1 take arrived but ShareCut hasn't finished adding it to the timeline.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says what a removed person had recorded", async () => {
+    const canvasElement = await runStory(StorageRemovedPersonHeld);
+    expect(
+      within(canvasElement).getByText(/had recorded when you removed them\./),
+    ).toBeVisible();
+  });
+
+  it("focuses Keep adding before stopping a removed person", async () => {
+    const canvasElement = await runStory(RemovedPersonConfirm);
+    expect(
+      within(canvasElement).getByRole("button", { name: "Keep adding" }),
+    ).toHaveFocus();
+  });
+
+  it("says which part of a take has not arrived", async () => {
+    const canvasElement = await runStory(StoragePartlyAbsent);
+    expect(
+      within(canvasElement).getByText(
+        "Part of take 1 arrived but ShareCut hasn't finished adding it to the timeline. 1 take not received yet. Part of take 1 not received yet.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says no more audio is accepted from a removed person", async () => {
+    const canvasElement = await runStory(RemovedPersonRefused);
+    expect(
+      within(canvasElement).getByText(
+        "ShareCut won't accept any more audio from Noor in this recording session.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says an unkeyed recording is not confirmed", async () => {
+    const canvasElement = await runStory(StorageNotConfirmed);
+    expect(within(canvasElement).getByText("Not confirmed")).toBeVisible();
+  });
+
+  it("says takes were received when only room tone needs attention", async () => {
+    const canvasElement = await runStory(StorageTakesReceived);
+    expect(within(canvasElement).getByText("Takes received")).toBeVisible();
+  });
+
+  it("claims nothing received for different audio", async () => {
+    const canvasElement = await runStory(StorageDifferentAudio);
+    const card = within(canvasElement);
+    expect(card.queryByText("Received")).toBeNull();
+    expect(
+      card.queryByRole("button", { name: /Review|Try placing/ }),
+    ).toBeNull();
+  });
+
+  it("opens pickup review for an insert", async () => {
+    const canvasElement = await runStory(ReviewPickupInsert);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Review pickup" }),
+    );
+    expect(ReviewPickupInsert.args.onReviewPickup).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens pickup review for a replace", async () => {
+    const canvasElement = await runStory(ReviewPickupReplace);
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Review pickup" }),
+    );
+    expect(ReviewPickupReplace.args.onReviewPickup).toHaveBeenCalledTimes(1);
   });
 });

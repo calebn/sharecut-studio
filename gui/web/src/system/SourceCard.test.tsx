@@ -253,10 +253,9 @@ describe("SourceCard", () => {
       />,
     );
     expect(screen.getByText("Finding voices · 1 of 3")).toBeVisible();
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuenow",
-      "40",
-    );
+    expect(
+      screen.getByRole("progressbar", { name: "Finding voices" }),
+    ).toHaveAttribute("aria-valuenow", "40");
     expect(screen.queryByRole("spinbutton")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Split/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();

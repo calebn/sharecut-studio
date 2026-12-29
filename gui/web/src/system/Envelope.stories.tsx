@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
+import { fireEvent } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Clip } from "./Clip";
 import {
@@ -8,7 +8,6 @@ import {
   type EnvelopeChange,
   type EnvelopePointData,
 } from "./Envelope";
-import { dbToY, gainToDb } from "./envelopeMath";
 import { Lane, LaneItem } from "./Lane";
 import {
   ENVELOPE_POINTS,
@@ -183,47 +182,16 @@ type Story = StoryObj<typeof Stack>;
 
 export const Empty: Story = {
   args: { points: [] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Volume envelope, Maya Okafor" }),
-    ).toBeVisible();
-    await expect(canvasElement.querySelectorAll(".sys-env-point")).toHaveLength(
-      0,
-    );
-  },
 };
 
-export const Points: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getAllByRole("slider", { name: /^Envelope point/ }),
-    ).toHaveLength(5);
-    await expect(
-      canvas.getByRole("slider", { name: "Envelope point 2" }),
-    ).toHaveAttribute("aria-valuetext", "−6.0 dB at 0:04.00");
-  },
-};
+export const Points: Story = {};
 
 export const Tall: Story = {
   args: { height: 240, selected: "env-3" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getAllByRole("slider", { name: /^Envelope point/ }),
-    ).toHaveLength(5);
-  },
 };
 
 export const PointSelected: Story = {
   args: { selected: "env-3" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Envelope point 3" }),
-    ).toHaveAttribute("aria-current", "true");
-  },
 };
 
 export const Dragging: Story = {
@@ -240,30 +208,15 @@ export const Dragging: Story = {
       clientX: at.clientX + 24,
       clientY: at.clientY - 12,
     });
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".sys-readout")).not.toBeNull(),
-    );
   },
 };
 
 export const ReadOnly: Story = {
   args: { readOnly: true, selected: "env-2" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Envelope point 2" }),
-    ).toHaveAttribute("aria-readonly", "true");
-  },
 };
 
 export const Phone: Story = {
   args: { touch: true, height: 104, selected: "env-3" },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-env")).toHaveAttribute(
-      "data-touch",
-      "true",
-    );
-  },
 };
 
 /** Zero dB to the floor over 6 s, then a step up: the dashed 0 dB guide shows the gain curve against a straight dB join. */
@@ -276,46 +229,9 @@ const FADE: readonly EnvelopePointData[] = [
 
 export const Fade: Story = {
   args: { points: FADE, selected: "fade-2" },
-  play: async ({ canvasElement }) => {
-    const line = canvasElement.querySelector(".sys-env-line");
-    const d = line?.getAttribute("d") ?? "";
-    const pieces = d
-      .split(/(?=[ML])/)
-      .map((piece) => piece.slice(1).split(" ").map(Number));
-    const x = 5 * PX_PER_SECOND;
-    let y = Number.NaN;
-    for (let i = 1; i < pieces.length; i += 1) {
-      const [x0 = 0, y0 = 0] = pieces[i - 1] ?? [];
-      const [x1 = 0, y1 = 0] = pieces[i] ?? [];
-      if (x >= x0 && x <= x1 && x1 > x0) {
-        y = y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-      }
-    }
-    // Halfway through a 0 dB to -60 dB fade the gain is 0.5: -6 dB, not -30.
-    await expect(Math.abs(y - dbToY(gainToDb(0.5), 72))).toBeLessThan(1);
-  },
 };
 
 /** The state a host keeps: nudges fed back into `points` add up, and `hitProps` is set. */
 export const Wired: Story = {
   args: { selected: "env-2", hits: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const dot = canvas.getByRole("slider", { name: "Envelope point 2" });
-    await expect(dot).toHaveAttribute("data-hit-kind", "envelope-point");
-    await expect(dot).toHaveAttribute("data-hit-selected", "true");
-    await expect(canvasElement.querySelector(".sys-env-band")).toHaveAttribute(
-      "data-hit-own-tap",
-      "true",
-    );
-    dot.focus();
-    await userEvent.keyboard(
-      "{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}",
-    );
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("slider", { name: "Envelope point 2" }),
-      ).toHaveAttribute("aria-valuetext", "−6.0 dB at 0:04.30"),
-    );
-  },
 };

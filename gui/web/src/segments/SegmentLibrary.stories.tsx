@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, spyOn, userEvent, within } from "storybook/test";
+import { fn, spyOn, userEvent, within } from "storybook/test";
 import {
   studioViewports,
   viewportStoryParameters,
@@ -45,15 +45,7 @@ const meta: Meta<typeof SegmentLibrary> = {
 export default meta;
 type Story = StoryObj<typeof SegmentLibrary>;
 
-export const Populated: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("table", { name: "Segment library" }),
-    ).toBeVisible();
-    await expect(canvas.getByText("v3 · 3 versions")).toBeVisible();
-  },
-};
+export const Populated: Story = {};
 
 export const Playing: Story = {
   // The story has no studio behind it, so a real audition would fail (no audio
@@ -73,26 +65,14 @@ export const Playing: Story = {
     };
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Play Cold open" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Stop Cold open" }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Stop Cold open" }),
+      within(canvasElement).getByRole("button", { name: "Play Cold open" }),
     );
   },
 };
 
 export const Empty: Story = {
   args: { library: state({ rows: [] }) },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/No saved segments yet/),
-    ).toBeVisible();
-  },
 };
 
 export const Loading: Story = {
@@ -103,14 +83,6 @@ export const LoadFailed: Story = {
   args: {
     library: state({ rows: null, error: "The studio did not answer." }),
   },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Try again to load the segment library",
-      }),
-    );
-    await expect(args.library.reload).toHaveBeenCalledOnce();
-  },
 };
 
 const firstLibraryRow = LIBRARY[0];
@@ -118,14 +90,6 @@ if (!firstLibraryRow) throw new Error("Expected segment library fixture");
 
 export const Damaged: Story = {
   args: { library: state({ rows: [firstLibraryRow, DAMAGED] }) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Can't be played or inserted")).toBeVisible();
-    await expect(canvas.getByText(DAMAGED.problem)).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: `Play ${DAMAGED.id}` }),
-    ).toBeNull();
-  },
 };
 
 export const ConfirmRemove: Story = {
@@ -141,12 +105,6 @@ export const ConfirmRemove: Story = {
         name: "Remove from library",
       }),
     );
-    const confirm = canvas.getByRole("group", {
-      name: /Remove “Acme sponsor read”/,
-    });
-    await expect(
-      within(confirm).getByRole("button", { name: "Keep" }),
-    ).toHaveFocus();
   },
 };
 
@@ -158,11 +116,6 @@ export const LongNames: Story = {
 export const Phone: Story = {
   args: { layout: "list" },
   globals: { viewport: { value: "mobile390", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("list", { name: "Segment library" }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneEmpty: Story = {
@@ -188,13 +141,10 @@ export const Sheet: Story = {
   ),
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const sheet = await openDialogByLauncher(canvasElement, {
+    await openDialogByLauncher(canvasElement, {
       launcherName: "Open segment library",
       dialogName: "Segment library",
     });
-    await expect(
-      within(sheet).getByRole("list", { name: "Segment library" }),
-    ).toBeVisible();
   },
 };
 

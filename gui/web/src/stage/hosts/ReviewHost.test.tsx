@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -7,10 +8,12 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { applyServerSnapshot } from "../../test/applyServerSnapshot";
 import { at, first } from "../../test/at";
 import { wireSnapshot } from "../../test/wireWords";
+import * as reviewHostStories from "./ReviewHost.stories";
 
 type Held = { id: string; label: string; reason: string };
 
@@ -2121,5 +2124,267 @@ describe("Review host undo of the transcript check", () => {
     );
     expect(sent("UndoHistory")).toHaveLength(1);
     await waitFor(() => expect(heading()).toBe("filler f1"));
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const S = composeStories(reviewHostStories);
+
+const busySkeleton = (root: HTMLElement) =>
+  root.querySelector(".sys-skeleton[aria-busy='true']");
+
+describe("Review host stories", () => {
+  it("shows the Queue", async () => {
+    const { canvas } = await show(S.Default);
+    expect(canvas.getByRole("region", { name: "Queue" })).toBeVisible();
+  });
+
+  it.each(["CommentThread", "CommentThreadPhone"] as const)(
+    "shows the whole thread in %s",
+    async (name) => {
+      const { canvas } = await show(S[name]);
+      const title = canvas.getByRole("heading", { name: "Comment from Ines" });
+      const card = title.closest("article") as HTMLElement;
+      expect(title).toBeVisible();
+      expect(within(card).getByText("Looking at it now.")).toBeVisible();
+      expect(
+        within(card).getByRole("checkbox", { name: "Review the cut" }),
+      ).toBeVisible();
+      expect(
+        within(card).getByRole("textbox", { name: "Reply to Ines" }),
+      ).toBeVisible();
+      expect(
+        within(card).getByRole("button", { name: "Resolve" }),
+      ).toBeEnabled();
+    },
+  );
+
+  it("shows Find more's progress", async () => {
+    const { canvas } = await show(S.FindMore);
+    expect(canvas.getByText("Finding suggestions")).toBeVisible();
+    expect(canvas.getByText("40%")).toBeVisible();
+  });
+
+  it("gates Find more while another job runs", async () => {
+    const { canvas } = await show(S.FindMoreBusy);
+    const find = canvas.getByRole("button", { name: "Find more" });
+    expect(find).toBeGated();
+    expect(find).toHaveAttribute(
+      "data-tip",
+      "Wait for the current action to finish.",
+    );
+  });
+
+  it("lists unsure words", async () => {
+    const { canvas } = await show(S.UnsureWords);
+    const group = canvas.getByRole("region", { name: "Unsure words" });
+    expect(within(group).getAllByRole("button").length).toBeGreaterThan(0);
+  });
+
+  it("focuses the comment field and drops the draft on Escape", async () => {
+    const { canvas } = await show(S.Composing);
+    const field = canvas.getByRole("textbox", { name: "Comment" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(canvas.getByText("0:40")).toBeVisible();
+    await userEvent.type(field, "Trim this{Escape}");
+    await waitFor(() =>
+      expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull(),
+    );
+    expect(useDawStore.getState().commentDraft).toBeNull();
+  });
+
+  it("marks the Review stage busy while loading", async () => {
+    const { canvasElement } = await show(S.Loading);
+    expect(
+      canvasElement.querySelector(
+        "[data-stage-host='review'][aria-busy='true']",
+      ),
+    ).not.toBeNull();
+  });
+
+  it("says the transcript didn't load and retries", async () => {
+    const { canvas } = await show(S.LoadError);
+    expect(
+      canvas.getByRole("heading", { name: "The transcript didn't load" }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    expect(S.LoadError.args.loadFailure?.onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("shows a busy, announced retry", async () => {
+    const { canvas } = await show(S.LoadRetrying);
+    const retry = await canvas.findByRole("button", { name: "Trying…" });
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(
+      await within(await canvas.findByRole("alert")).findByRole("status"),
+    ).toHaveTextContent("Trying again…");
+  });
+
+  it("gives a Commenter the Queue, a name and a comment field, and no decisions", async () => {
+    const { canvas } = await show(S.GuestCommenter);
+    expect(canvas.getByRole("region", { name: "Queue" })).toBeVisible();
+    for (const name of [/^Cut/, /^Keep/, /Find more/, /Deliver/, /Resolve/])
+      expect(canvas.queryByRole("button", { name })).toBeNull();
+    expect(canvas.getByRole("textbox", { name: "Comment" })).toBeVisible();
+    expect(canvas.getByRole("textbox", { name: "Your name" })).toBeVisible();
+  });
+
+  it("gives a Viewer the Queue with no comment field and no decisions", async () => {
+    const { canvas } = await show(S.GuestViewer);
+    expect(canvas.getByRole("region", { name: "Queue" })).toBeVisible();
+    for (const name of [/^Cut/, /^Keep/, /Find more/, /Deliver/, /Resolve/])
+      expect(canvas.queryByRole("button", { name })).toBeNull();
+    expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    expect(canvas.queryByRole("button", { name: "Comment" })).toBeNull();
+  });
+
+  it("keeps the Queue and Comment usable while transcript words are pending, through Retry", async () => {
+    const { canvas, canvasElement } = await show(
+      S.GuestCommenterTranscriptPending,
+    );
+    expect(canvas.getAllByRole("region", { name: "Queue" })[0]).toBeVisible();
+    expect(
+      await canvas.findByRole("textbox", { name: "Comment" }),
+    ).toBeEnabled();
+    expect(busySkeleton(canvasElement)).not.toBeNull();
+    expect(
+      canvas.queryByText("The host has not made a transcript of this version."),
+    ).toBeNull();
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Retry" }, { timeout: 6_000 }),
+    );
+    expect(busySkeleton(canvasElement)).not.toBeNull();
+    expect(
+      await canvas.findByRole("textbox", { name: "Comment" }),
+    ).toBeEnabled();
+  }, 15_000);
+
+  it("explains a failed transcript in plain words and keeps focus on Try again", async () => {
+    const { canvas } = await show(S.GuestCommenterTranscriptFailure);
+    const alert = canvas
+      .getByRole("heading", { name: "The transcript didn't load" })
+      .closest<HTMLElement>('[role="alert"]');
+    if (!alert) throw new Error("The transcript failure should be an alert");
+    expect(within(alert).getByText("Try again in a moment.")).toBeVisible();
+    expect(
+      within(alert).queryByText(/server_seq|Invalid document basis/),
+    ).toBeNull();
+    const usable = async () => {
+      expect(canvas.getAllByRole("region", { name: "Queue" })[0]).toBeVisible();
+      expect(
+        await canvas.findByRole("textbox", { name: "Comment" }),
+      ).toBeEnabled();
+    };
+    await usable();
+    const retry = within(alert).getByRole("button", { name: "Try again" });
+    await userEvent.click(retry);
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(
+      within(alert).getByRole("heading", {
+        name: "The transcript didn't load",
+      }),
+    ).toBeVisible();
+    await usable();
+  });
+
+  it("offers no skeleton and no comment field to a Viewer without transcript words", async () => {
+    const { canvas, canvasElement } = await show(
+      S.GuestViewerTranscriptWordsUnavailable,
+    );
+    expect(canvas.getAllByRole("region", { name: "Queue" })[0]).toBeVisible();
+    expect(busySkeleton(canvasElement)).toBeNull();
+    expect(
+      canvas.queryByText("The host has not made a transcript of this version."),
+    ).toBeNull();
+    expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    expect(canvas.queryByRole("button", { name: /^Comment at/ })).toBeNull();
+  });
+
+  it("says there are no comments yet to a Commenter", async () => {
+    const { canvas } = await show(S.GuestCommenterEmpty);
+    expect(
+      await canvas.findByRole("textbox", { name: "Comment" }),
+    ).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: /^Show\b.*\bcomments?/ }),
+    ).toBeNull();
+    expect(
+      (await canvas.findAllByText(/^(No comments( yet)?|0 comments)$/))[0],
+    ).toBeVisible();
+    expect(canvas.queryByRole("button", { name: /Deliver/ })).toBeNull();
+  });
+
+  it("gives a Viewer a read-only transcript with nothing selected", async () => {
+    const { canvas, canvasElement } = await show(S.GuestViewerReadsTranscript);
+    const script = canvasElement.querySelector(".stage-host-guest-script");
+    expect(script).not.toBeNull();
+    expect(within(script as HTMLElement).getByText("Read only")).toBeVisible();
+    expect(canvas.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    expect(
+      canvasElement.querySelector(".sys-script-word[data-selected]"),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["GuestCommenterPlayerCard", true],
+    ["GuestViewerPlayerCard", false],
+  ] as const)(
+    "puts one expanded Player first in %s",
+    async (name, commenter) => {
+      const { canvas, canvasElement } = await show(S[name]);
+      await waitFor(() =>
+        expect(
+          canvasElement.querySelectorAll(".sys-player--expanded"),
+        ).toHaveLength(1),
+      );
+      expect(canvas.queryByRole("group", { name: "Player" })).toBeNull();
+      expect(canvas.getByRole("button", { name: "Play" })).toBeVisible();
+      expect(canvas.getByLabelText(/^Episode overview/)).toBeVisible();
+      const script = canvasElement.querySelector(".stage-host-guest-script");
+      expect(script).not.toBeNull();
+      if (commenter) {
+        const field = await canvas.findByRole("textbox", { name: "Comment" });
+        expect(
+          field.compareDocumentPosition(script as Element) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
+    },
+  );
+
+  it("floats Comment and Suggest a cut over a selected word", async () => {
+    const { canvas } = await show(S.GuestCommenterSelection);
+    const bar = canvas.getByRole("toolbar", { name: "Selection actions" });
+    expect(within(bar).getByRole("button", { name: "Comment" })).toBeVisible();
+    expect(
+      within(bar).getByRole("button", { name: "Suggest a cut" }),
+    ).toBeVisible();
+  });
+
+  it("keeps the Queue, composer and Player usable when the transcript fails", async () => {
+    const { canvas, canvasElement } = await show(S.GuestRegionFailure);
+    expect(canvas.getByRole("region", { name: "Queue" })).toBeVisible();
+    expect(canvas.getByRole("textbox", { name: "Comment" })).toBeEnabled();
+    expect(canvasElement.querySelector(".sys-player--expanded")).not.toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    expect(S.GuestRegionFailure.args.loadFailure?.onRetry).toHaveBeenCalled();
   });
 });

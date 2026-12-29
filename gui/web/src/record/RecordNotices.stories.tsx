@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor, within } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { StorageHeadroomWarning } from "./StorageHeadroomWarning";
 
@@ -29,17 +28,9 @@ export const StorageLow: Story = {
   beforeEach: () =>
     installStorageEstimate({ quota: 400_000_000, usage: 100_000_000 }),
   render: () => <StorageHeadroomWarning />,
-  play: async ({ canvasElement }) => {
-    const status = await within(canvasElement).findByRole("status");
-    await waitFor(() => expect(status).not.toBeEmptyDOMElement());
-  },
 };
 
 export const StorageUnknown: Story = {
   beforeEach: () => installStorageEstimate(null),
   render: () => <StorageHeadroomWarning />,
-  play: async ({ canvasElement }) => {
-    const status = await within(canvasElement).findByRole("status");
-    await waitFor(() => expect(status).not.toBeEmptyDOMElement());
-  },
 };

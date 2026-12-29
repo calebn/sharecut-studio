@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { pressOncePerHold } from "../ui/pressOnce";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
+import { AbAudition } from "./AbAudition";
 import {
   ActionBarInline,
   type ActionBarInlineProps,
@@ -201,4 +202,57 @@ describe("ActionPrompt held keys", () => {
       expect(onConfirm).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("ActionBarInline gating and prompt", () => {
+  it("gates a verb that has a reason", () => {
+    show({ verbDisabledReason: "Check the unsure word first." });
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
+  });
+
+  it("gives a read-only guest the audition and a working Comment", async () => {
+    const onComment = vi.fn();
+    show({
+      readOnly: true,
+      onComment,
+      center: (
+        <AbAudition
+          side="B"
+          change={{ start: 1114, end: 1115 }}
+          onSelect={() => undefined}
+        />
+      ),
+    });
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in Edit" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Audition" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    expect(onComment).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Cut anyway as the only cut while the prompt holds", () => {
+    render(
+      <>
+        <ActionPrompt verb="cut" onConfirm={vi.fn()} />
+        <ActionBarInline verb="cut" {...handlers()} promptOpen />
+      </>,
+    );
+    expect(screen.getAllByRole("button", { name: "Cut anyway" })).toHaveLength(
+      1,
+    );
+    expect(screen.queryByRole("button", { name: "Cut" })).toBeNull();
+  });
+
+  it("confirms with no note from Cut anyway and with the note on Enter", async () => {
+    const onConfirm = vi.fn();
+    render(<ActionPrompt verb="cut" onConfirm={onConfirm} />);
+    await userEvent.click(screen.getByRole("button", { name: "Cut anyway" }));
+    expect(onConfirm).toHaveBeenLastCalledWith(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Your reason" }),
+      "Heard it{Enter}",
+    );
+    expect(onConfirm).toHaveBeenLastCalledWith("Heard it");
+  });
 });

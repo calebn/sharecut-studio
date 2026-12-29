@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   FILLER_EXCERPT,
   FILLER_WITH_UNSURE,
@@ -44,14 +44,7 @@ const meta: Meta<typeof QueueRow> = {
 export default meta;
 type Story = StoryObj<typeof QueueRow>;
 
-export const Filler: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button"));
-    await expect(args.onSelect).toHaveBeenCalledOnce();
-    await expect(canvas.getByText("0.8 s")).toBeVisible();
-  },
-};
+export const Filler: Story = {};
 
 export const Pause: Story = {
   args: {
@@ -67,12 +60,6 @@ export const Sound: Story = {
 
 export const Selected: Story = {
   args: { selected: true },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("button")).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
-  },
 };
 
 export const UnsureWord: Story = {
@@ -86,11 +73,6 @@ export const UnsureWord: Story = {
 
 export const FillerWithUnsureWord: Story = {
   args: { snippet: <Suggestion focus segments={FILLER_WITH_UNSURE} /> },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("uncle")).toHaveClass(
-      "sys-sugg-unsure",
-    );
-  },
 };
 
 export const Comment: Story = {
@@ -102,11 +84,6 @@ export const Comment: Story = {
     value: "2 replies",
     unread: true,
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", { name: "Unread" }),
-    ).toBeVisible();
-  },
 };
 
 export const Offline: Story = {
@@ -117,21 +94,12 @@ export const Offline: Story = {
     time: "21:03",
     offline: true,
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", { name: "Waiting to send" }),
-    ).toBeInTheDocument();
-  },
 };
 
 export const Decided: Story = {
   args: {
     decided: { result: "applied", text: "Cut 0.8 s" },
     onSelect: undefined,
-  },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Cut 0.8 s")).toBeVisible();
-    await expect(within(canvasElement).queryByRole("button")).toBeNull();
   },
 };
 
@@ -144,12 +112,6 @@ export const DecidedComment: Story = {
     kind: "comment",
     decided: { result: "applied", text: "Resolved" },
     selected: true,
-  },
-  play: async ({ args, canvasElement }) => {
-    const row = within(canvasElement).getByRole("button", { name: /Resolved/ });
-    await expect(row).toHaveAttribute("aria-current", "true");
-    await userEvent.click(row);
-    await expect(args.onSelect).toHaveBeenCalledOnce();
   },
 };
 

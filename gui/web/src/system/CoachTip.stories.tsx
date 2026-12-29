@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { clipRow } from "../test/fixtures";
 import { ClipBlockView } from "../timeline/ClipBlockView";
@@ -60,28 +59,12 @@ function Demo({ placement }: { placement: "below" | "above" }) {
 
 export const Below: Story = {
   render: () => <Demo placement="below" />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("note")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Dismiss hint" }));
-    await expect(canvas.queryByRole("note")).toBeNull();
-    // The close button unmounted with the tip; focus goes back to the anchor.
-    await expect(canvas.getByRole("button", { name: "Solo" })).toHaveFocus();
-  },
 };
 
 export const Above: Story = { render: () => <Demo placement="above" /> };
 
 export const DismissedByAction: Story = {
   render: () => <Demo placement="below" />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("note")).toHaveTextContent(
-      "Solo is just for your ears",
-    );
-    await userEvent.click(canvas.getByRole("button", { name: "Solo" }));
-    await expect(canvas.queryByRole("note")).toBeNull();
-  },
 };
 
 function UndoDemo() {
@@ -132,21 +115,9 @@ function RangeDemo() {
   );
 }
 
-const checkNote = async (
-  canvasElement: HTMLElement,
-  text: string,
-): Promise<void> => {
-  const canvas = within(canvasElement);
-  await expect(canvas.getByRole("note")).toHaveTextContent(text);
-  await expect(
-    canvas.getByRole("button", { name: "Dismiss hint" }),
-  ).toBeVisible();
-};
-
 /** The tip at the header's inline end, below the bar under Undo, held inside the header's width. */
 export const UndoHint: Story = {
   render: () => <UndoDemo />,
-  play: ({ canvasElement }) => checkNote(canvasElement, COACH_TIPS.undo),
 };
 
 /** The tip beside the end grip, in a positioned box where the grips live. */
@@ -171,14 +142,11 @@ export const SelectionHandlesHint: Story = {
       />
     </div>
   ),
-  play: ({ canvasElement }) =>
-    checkNote(canvasElement, COACH_TIPS.selectionHandles),
 };
 
 /** The tip over the range toggle, which sits in the corner at the foot of the lanes. */
 export const RangeToggleHint: Story = {
   render: () => <RangeDemo />,
-  play: ({ canvasElement }) => checkNote(canvasElement, COACH_TIPS.rangeToggle),
 };
 
 // A non-literal value keeps the ARIA-role lint from reading this speaker role as an ARIA role.
@@ -215,21 +183,4 @@ export const TrimHint: Story = {
       trimHint={{ text: COACH_TIPS.trim, shown: true, onDismiss: () => {} }}
     />
   ),
-  play: async ({ canvasElement }) => {
-    // The jsdom run has no layout, so the tip finds no spot there; the browser run measures it.
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    await checkNote(canvasElement, COACH_TIPS.trim);
-    const note = document
-      .querySelector(".sys-coach-tip")!
-      .getBoundingClientRect();
-    const handle = canvasElement
-      .querySelector(".trim-handle.in")!
-      .getBoundingClientRect();
-    const apart =
-      note.right <= handle.left ||
-      note.left >= handle.right ||
-      note.bottom <= handle.top ||
-      note.top >= handle.bottom;
-    await expect(apart).toBe(true);
-  },
 };

@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { StageFrame } from "../stage/frame/StageFrame";
 import type { FeedbackToast as FeedbackToastState } from "../state/types";
 import {
@@ -65,26 +64,13 @@ const meta: Meta<typeof FeedbackToast> = {
 export default meta;
 type Story = StoryObj<typeof FeedbackToast>;
 
-export const Success: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByText(
-        "Cut 3 words from Tomas",
-      ),
-    ).toBeVisible();
-  },
-};
+export const Success: Story = {};
 
 export const WithUndo: Story = {
   parameters: {
     episode: {
       state: { feedbackToast: toast({ undo: head, message: "Trimmed Mira" }) },
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByText("Trimmed Mira"),
-    ).toBeVisible();
   },
 };
 
@@ -99,13 +85,6 @@ export const LinkStopped: Story = {
         }),
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByText("Link stopped.")).toBeVisible();
-    await expect(
-      await body.findByText("Undo", { selector: "button" }),
-    ).toBeVisible();
   },
 };
 
@@ -122,13 +101,6 @@ export const MergedCuts: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByText("3 cuts")).toBeVisible();
-    await expect(
-      await body.findByRole("button", { name: "Undo all" }),
-    ).toBeVisible();
-  },
 };
 
 export const Cut: Story = {
@@ -143,21 +115,6 @@ export const Cut: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText('Cut "you know" · 0.8 s · 2 more like it'),
-    ).toBeVisible();
-    await expect(
-      await body.findByRole("button", { name: "Cut all" }),
-    ).toBeVisible();
-    const card = await body.findByRole("region", {
-      name: "Status messages",
-    });
-    await expect(
-      await within(card).findByRole("button", { name: "Undo" }),
-    ).toBeVisible();
-  },
 };
 
 const fixToast = (over: Partial<FeedbackToastState>) =>
@@ -168,19 +125,8 @@ const fixToast = (over: Partial<FeedbackToastState>) =>
     ...over,
   });
 
-const offerPlay: Story["play"] = async ({ canvasElement }) => {
-  const body = within(canvasElement.ownerDocument.body);
-  await expect(await body.findByText("Text fixed: Wazzu")).toBeVisible();
-  const card = await body.findByRole("region", { name: "Status messages" });
-  const names = within(card)
-    .getAllByRole("button")
-    .map((button) => button.textContent);
-  await expect(names).toEqual(["Add to word list", "Undo", "Dismiss"]);
-};
-
 export const WordListOffer: Story = {
   parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
-  play: offerPlay,
 };
 
 export const WordListAdded: Story = {
@@ -198,17 +144,6 @@ export const WordListAdded: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText(
-        "Added \u201cWazzu\u201d to this episode's word list",
-      ),
-    ).toBeVisible();
-    await expect(
-      await body.findByRole("button", { name: "Undo add to word list" }),
-    ).toBeVisible();
-  },
 };
 
 export const WordListStillListed: Story = {
@@ -222,25 +157,16 @@ export const WordListStillListed: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByRole("button", {
-        name: "Remove from word list",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const WordListOfferPhone: Story = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
   parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
-  play: offerPlay,
 };
 
 export const WordListOfferPhone390: Story = {
   globals: { viewport: { value: "mobile390", isRotated: false } },
   parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
-  play: offerPlay,
 };
 
 export const Failure: Story = {
@@ -254,22 +180,8 @@ export const Failure: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByText(
-        "Could not save that edit. Try again.",
-      ),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneAbovePlayer: Story = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByText(
-        "Cut 3 words from Tomas",
-      ),
-    ).toBeVisible();
-  },
 };

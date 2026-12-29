@@ -1,11 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { RoomAlert } from "./RoomAlert";
-import { ROOM_ALERT_PRIORITY, type RoomAlertInput } from "./roomAlertModel";
+import * as stories from "./RoomAlert.stories";
+import {
+  LIVE_NO_LINK_KEYS_COPY,
+  ROOM_ALERT_PRIORITY,
+  type RoomAlertInput,
+} from "./roomAlertModel";
 
 const live = () => screen.getByRole("status");
 
@@ -251,5 +259,249 @@ describe("RoomAlert", () => {
     expect(
       container.querySelector(".sys-status--alert .sys-glyph svg"),
     ).not.toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const firstAction = (alerts: RoomAlertInput[] | undefined) =>
+  alerts?.[0]?.onAction;
+
+const expectOneAction = async (
+  canvasElement: HTMLElement,
+  label: string,
+  onAction: (() => void) | undefined,
+) => {
+  const canvas = within(canvasElement);
+  expect(canvas.getAllByRole("button")).toHaveLength(1);
+  await storyUser.click(canvas.getByRole("button", { name: label }));
+  expect(onAction).toHaveBeenCalledOnce();
+};
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("RoomAlert stories", () => {
+  it("mic lost story", async () => {
+    const { args, canvasElement } = await show(stories.MicLost);
+    expect(within(canvasElement).getByText("Your mic stopped.")).toBeVisible();
+    await expectOneAction(
+      canvasElement,
+      "Reconnect mic",
+      firstAction(args.alerts),
+    );
+  });
+
+  it("no audio story", async () => {
+    const { args, canvasElement } = await show(stories.NoAudio);
+    expect(
+      within(canvasElement).getByText("No sound is reaching the recorder."),
+    ).toBeVisible();
+    await expectOneAction(canvasElement, "Check mic", firstAction(args.alerts));
+  });
+
+  it("storage failed story", async () => {
+    const { args, canvasElement } = await show(stories.StorageFailed);
+    expect(
+      within(canvasElement).getByText(
+        "This device couldn't save the recording.",
+      ),
+    ).toBeVisible();
+    await expectOneAction(
+      canvasElement,
+      "Retry recording",
+      firstAction(args.alerts),
+    );
+  });
+
+  it("saving failed story", async () => {
+    const { args, canvasElement } = await show(stories.SavingFailed);
+    expect(within(canvasElement).getByText("Saving stopped.")).toBeVisible();
+    await expectOneAction(
+      canvasElement,
+      "Resume saving",
+      firstAction(args.alerts),
+    );
+  });
+
+  it("saving failed with copy story", async () => {
+    const { args, canvasElement } = await show(stories.SavingFailedWithCopy);
+    const canvas = within(canvasElement);
+    expect(canvas.getAllByRole("button")).toHaveLength(2);
+    await storyUser.click(canvas.getByRole("button", { name: "Save a copy" }));
+    expect(args.alerts?.[0]?.onSecondaryAction).toHaveBeenCalledOnce();
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Resume saving" }),
+    );
+    expect(args.alerts?.[0]?.onAction).toHaveBeenCalledOnce();
+  });
+
+  it("video stopped story", async () => {
+    const { canvasElement } = await show(stories.VideoStopped);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText(/^Your video stopped recording, because/),
+    ).toBeVisible();
+    expect(canvas.queryByRole("button")).toBeNull();
+  });
+
+  it("recovery story", async () => {
+    const { args, canvasElement } = await show(stories.Recovery);
+    expect(
+      within(canvasElement).getByText("We found part of your recording."),
+    ).toBeVisible();
+    await expectOneAction(
+      canvasElement,
+      "Finish saving",
+      firstAction(args.alerts),
+    );
+  });
+
+  it("connection lost story", async () => {
+    const { canvasElement } = await show(stories.ConnectionLost);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText(
+        "Lost connection to the room. You're still recording on this device.",
+      ),
+    ).toBeVisible();
+    expect(canvas.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("host offline story", async () => {
+    const { canvasElement } = await show(stories.HostOffline);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("Rosa dropped. You're still recording on this device."),
+    ).toBeVisible();
+    expect(canvas.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("monitor failed story", async () => {
+    const { args, canvasElement } = await show(stories.MonitorFailed);
+    expect(
+      within(canvasElement).getByText(
+        "You can't hear the room. Recording is fine.",
+      ),
+    ).toBeVisible();
+    await expectOneAction(canvasElement, "Retry", firstAction(args.alerts));
+  });
+
+  it("live locked story", async () => {
+    const { canvasElement } = await show(stories.LiveLocked);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText(LIVE_NO_LINK_KEYS_COPY)).toBeVisible();
+    expect(canvas.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("room tone story", async () => {
+    const { args, canvasElement } = await show(stories.RoomTone);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Record 1 minute of room tone.")).toBeVisible();
+    expect(canvas.getAllByRole("button")).toHaveLength(2);
+    await storyUser.click(canvas.getByRole("button", { name: "Skip" }));
+    expect(args.alerts?.[0]?.onSecondaryAction).toHaveBeenCalledOnce();
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Record room tone" }),
+    );
+    expect(args.alerts?.[0]?.onAction).toHaveBeenCalledOnce();
+  });
+
+  it("room tone capturing story", async () => {
+    const { args, canvasElement } = await show(stories.RoomToneCapturing);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Stay quiet · 0:42")).toBeVisible();
+    expect(
+      canvas.getByRole("progressbar", { name: "Room tone" }),
+    ).toHaveAttribute("aria-valuenow", "30");
+    await storyUser.click(canvas.getByRole("button", { name: "Cancel" }));
+    expect(args.alerts?.[0]?.onSecondaryAction).toHaveBeenCalledOnce();
+    await storyUser.click(canvas.getByRole("button", { name: "End early" }));
+    expect(args.alerts?.[0]?.onAction).toHaveBeenCalledOnce();
+  });
+
+  it("clipping story", async () => {
+    const { canvasElement } = await show(stories.Clipping);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("You're clipping. Move back a little."),
+    ).toBeVisible();
+    expect(canvas.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("muted story", async () => {
+    const { canvasElement } = await show(stories.Muted);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("You're muted.")).toBeVisible();
+    expect(canvas.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("connecting story", async () => {
+    const { args, canvasElement } = await show(stories.Connecting);
+    expect(within(canvasElement).getByText("Still connecting…")).toBeVisible();
+    await expectOneAction(canvasElement, "Retry", firstAction(args.alerts));
+  });
+
+  it("generic story", async () => {
+    const { args, canvasElement } = await show(stories.Generic);
+    expect(
+      within(canvasElement).getByText(
+        "The room closed while you were recording.",
+      ),
+    ).toBeVisible();
+    await expectOneAction(canvasElement, "Dismiss", firstAction(args.alerts));
+  });
+
+  it("notice story", async () => {
+    const { canvasElement } = await show(stories.Notice);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText(/Recovered 1 partial segment/)).toBeVisible();
+    expect(canvas.queryByRole("button")).toBeNull();
+  });
+
+  it("empty story", async () => {
+    const { canvasElement } = await show(stories.Empty);
+    const region = within(canvasElement).getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it("stacked story", async () => {
+    const { canvasElement } = await show(stories.Stacked);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Your mic stopped.")).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "3 more alerts" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    await storyUser.click(
+      canvas.getByRole("button", { name: "3 more alerts" }),
+    );
+    expect(
+      canvas.getByRole("button", { name: "3 more alerts" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    const items = canvas.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("No sound is reaching the recorder.");
+    expect(items[1]).toHaveTextContent("You're clipping. Move back a little.");
+    expect(items[2]).toHaveTextContent(
+      "The room closed while you were recording.",
+    );
+  });
+
+  it("phone width story", async () => {
+    const { canvasElement } = await show(stories.PhoneWidth);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("status")).toBeInTheDocument();
   });
 });

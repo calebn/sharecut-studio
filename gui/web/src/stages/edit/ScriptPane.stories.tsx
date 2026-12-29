@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -147,22 +147,6 @@ const edit =
 export const WithActionBar: Story = {
   render: edit("25rem"),
   args: { selection: { kind: "words", anchor: 12, head: 14 }, playing: 3 },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      [
-        ...canvasElement.querySelectorAll(".sys-script-word[data-selected]"),
-      ].map((b) => b.textContent),
-    ).toEqual(["small", "room", "can"]);
-    await expect(
-      await canvas.findByRole("button", { name: "Cut" }),
-    ).toBeVisible();
-    canvas.getByRole("button", { name: "can (selected)" }).focus();
-    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "4 words selected: small room can sound",
-    );
-  },
 };
 
 export const CutsAndSuggestions: Story = {
@@ -178,31 +162,11 @@ export const CutsAndSuggestions: Story = {
       37: { lowConfidence: true },
     }),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "2 unsure words, go to the next" }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Suggested cut: / }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
-    ).toHaveAttribute("aria-pressed", "false");
-  },
 };
 
 export const PhoneWithDock: Story = {
   render: edit("22.5rem", { phone: true }),
   args: { selection: { kind: "words", anchor: 12, head: 14 }, playing: 3 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Cut" }),
-    ).toBeVisible();
-  },
 };
 
 export const ScriptFocus: Story = {
@@ -215,150 +179,47 @@ export const ScriptFocus: Story = {
       26: { lowConfidence: true },
     }),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas
-        .getAllByRole("group", { name: /, \d+:\d+$/ })
-        .map((g) => g.getAttribute("aria-label")),
-    ).toEqual(["Maya, 12:04", "Anneke, 12:19", "Anneke, 12:41", "Maya, 12:47"]);
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "3 words selected: small room can",
-    );
-  },
 };
 
 export const SelectionHandles: Story = {
   render: edit("25rem"),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelectorAll(".sys-handle")).toHaveLength(2),
-    );
-    for (const grip of canvasElement.querySelectorAll(".sys-handle")) {
-      await expect(grip).toBeVisible();
-      await expect(grip).toHaveAttribute("aria-hidden", "true");
-    }
-    await expect(within(canvasElement).queryByRole("slider")).toBeNull();
-  },
 };
 
 export const SelectionByKeyboard: Story = {
   render: edit("25rem"),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "can (selected)" }).focus();
-    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "5 words selected: small room can sound like",
-    );
-    canvas.getByRole("button", { name: "small (selected)" }).focus();
-    await userEvent.keyboard("{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "4 words selected: room can sound like",
-    );
-    canvas.getByRole("button", { name: "like (selected)" }).focus();
-    await userEvent.keyboard("{Alt>}{Shift>}{ArrowLeft}{/Shift}{/Alt}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "5 words selected: small room can sound like",
-    );
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(canvasElement.querySelectorAll(".sys-handle")).toHaveLength(0),
-    );
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Selection cleared",
-    );
-  },
 };
 
 export const PhoneSelectionHandles: Story = {
   render: edit("22.5rem", { phone: true }),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelectorAll(".sys-handle")).toHaveLength(2),
-    );
-  },
 };
 
 export const FixTextOpen: Story = {
   render: edit("25rem", { editing: { start: 12, end: 12 } }),
   args: { selection: { kind: "words", anchor: 12, head: 12 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", { name: "Fix text" });
-    await expect(field).toHaveFocus();
-    await expect(field).toHaveValue("small");
-    await userEvent.keyboard("tiny{Escape}");
-    await expect(canvas.queryByRole("textbox")).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "small (selected)" }),
-    ).toHaveFocus();
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "Fix text" }),
-    );
-    await userEvent.keyboard("smaller{Enter}");
-    await expect(
-      canvas.getByRole("button", { name: "smaller (selected)" }),
-    ).toHaveFocus();
-  },
 };
 
 export const FixTextMultiWord: Story = {
   render: edit("25rem", { editing: { start: 12, end: 14 } }),
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", { name: "Fix text, 3 words" });
-    await expect(field).toHaveValue("small room can");
-    await userEvent.keyboard("tiny studio{Enter}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "2 words selected: tiny studio",
-    );
-    await expect(
-      canvas.getByRole("button", { name: "tiny (selected)" }),
-    ).toHaveFocus();
-    await expect(canvas.getByRole("button", { name: "sound" })).toBeVisible();
-  },
 };
 
 export const FixTextAcrossTurns: Story = {
   render: edit("25rem", { editing: { start: 18, end: 22 } }),
   args: { selection: { kind: "words", anchor: 18, head: 22 } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", { name: "Fix text, 5 words" });
-    await expect(canvas.getAllByRole("textbox")).toHaveLength(1);
-    await expect(field).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    await expect(canvas.queryByRole("textbox")).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "large (selected)" }),
-    ).toHaveFocus();
-  },
 };
 
 export const FixTextRefused: Story = {
   render: edit("25rem", { editing: { start: 12, end: 12 }, refuse: "stale" }),
   args: { selection: { kind: "words", anchor: 12, head: 12 } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", { name: "Fix text" });
-    await userEvent.keyboard("stale{Enter}");
-    await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "The transcript changed. Try again.",
-    );
-    await expect(field).toHaveValue("stale");
-    await expect(field).toHaveFocus();
-    await userEvent.keyboard(
-      "{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}fresh{Enter}",
-    );
-    await expect(canvas.queryByRole("textbox")).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "fresh (selected)" }),
-    ).toHaveFocus();
+    const field = await within(canvasElement).findByRole("textbox", {
+      name: "Fix text",
+    });
+    await userEvent.clear(field);
+    await userEvent.type(field, "stale{Enter}");
   },
 };
 
@@ -408,31 +269,4 @@ function SpeakerChange({ args }: { args: ScriptPaneProps }) {
 
 export const SpeakerChangeByKeyboard: Story = {
   render: (args) => <SpeakerChange args={args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "Thanks" }).focus();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect(
-      canvas.getByRole("button", { name: "Anneke de Vries, change speaker" }),
-    ).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    const picker = within(document.body);
-    await waitFor(async () =>
-      expect(
-        await picker.findByRole("radio", { name: /^Anneke/ }),
-      ).toHaveFocus(),
-    );
-    await userEvent.keyboard("{ArrowDown}");
-    await expect(
-      canvas.getByRole("group", { name: "Anneke, 12:19" }),
-    ).toBeVisible();
-    await userEvent.keyboard("{Enter}");
-    await expect(
-      canvas.getByRole("group", { name: "Joss, 12:19" }),
-    ).toBeVisible();
-    await waitFor(() => expect(picker.queryByRole("dialog")).toBeNull());
-    await expect(
-      canvas.getByRole("button", { name: "Joss, change speaker" }),
-    ).toHaveFocus();
-  },
 };

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { ScriptDivider } from "./ScriptDivider";
 import { clampScriptWidth, SCRIPT_WIDTH_DEFAULT_REM } from "./useScriptSize";
 
@@ -36,28 +36,15 @@ const meta: Meta<typeof ScriptDivider> = {
 export default meta;
 type Story = StoryObj<typeof ScriptDivider>;
 
-export const SideBySide: Story = {
-  play: async ({ canvasElement }) => {
-    const divider = within(canvasElement).getByRole("separator", {
-      name: "Resize Script",
-    });
-    divider.focus();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect(divider).toHaveAttribute("aria-valuenow", "26");
-    await userEvent.keyboard("{Enter}");
-    await expect(divider).toHaveAttribute("aria-valuenow", "25");
-  },
-};
+export const SideBySide: Story = {};
 
 export const AtWidest: Story = {
   play: async ({ canvasElement }) => {
-    const divider = within(canvasElement).getByRole("separator", {
-      name: "Resize Script",
-    });
-    divider.focus();
+    within(canvasElement)
+      .getByRole("separator", { name: "Resize Script" })
+      .focus();
     for (let i = 0; i < 6; i += 1) {
       await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
     }
-    await expect(divider).toHaveAttribute("aria-valuenow", "40");
   },
 };

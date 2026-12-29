@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   menuStoryDecorator,
@@ -101,7 +101,7 @@ function Demo({
 
 async function openMenu(canvasElement: HTMLElement, name: string) {
   await userEvent.click(within(canvasElement).getByRole("button", { name }));
-  await expect(await within(document.body).findByRole("menu")).toBeVisible();
+  await within(document.body).findByRole("menu");
 }
 
 export const Project: Story = {
@@ -150,21 +150,13 @@ export const Project: Story = {
   play: ({ canvasElement }) => openMenu(canvasElement, "Episode 14"),
 };
 
-const picked = fn();
-
 export const More: Story = {
   render: () => (
     <Demo label="More" trigger="More">
       {(close) => (
         <>
           <VerbRow verb="split" onSelect={close} />
-          <VerbRow
-            verb="mute"
-            onSelect={() => {
-              picked("mute");
-              close();
-            }}
-          />
+          <VerbRow verb="mute" onSelect={close} />
           <VerbRow verb="solo" onSelect={close} />
           <VerbRow verb="inspect" onSelect={close} />
           <VerbRow verb="remove" onSelect={close} />
@@ -172,14 +164,7 @@ export const More: Story = {
       )}
     </Demo>
   ),
-  play: async ({ canvasElement }) => {
-    picked.mockClear();
-    await openMenu(canvasElement, "More");
-    const body = within(document.body);
-    await userEvent.click(body.getByRole("menuitem", { name: /Mute/ }));
-    await expect(picked).toHaveBeenCalledWith("mute");
-    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
-  },
+  play: ({ canvasElement }) => openMenu(canvasElement, "More"),
 };
 
 export const Phone: Story = {

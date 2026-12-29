@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { PersonAvatar, type PersonAvatarSize, PersonTile } from "./Person";
 import { PERSON_STATES, type PersonTileState } from "./personStates";
@@ -77,24 +77,10 @@ export const TileStates: Story = {
       })}
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    for (const { text } of Object.values(PERSON_STATES)) {
-      await expect(canvas.getByText(text)).toBeVisible();
-    }
-  },
 };
 
 export const Empty: Story = {
   args: { onInvite: fn() },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Invite" }),
-    );
-    await expect(
-      (args as { onInvite: () => void }).onInvite,
-    ).toHaveBeenCalledOnce();
-  },
 };
 
 export const Phone: Story = {

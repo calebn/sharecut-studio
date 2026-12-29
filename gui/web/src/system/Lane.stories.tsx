@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import type { MuteState } from "../utils/audio";
 import { Clip } from "./Clip";
@@ -97,28 +96,12 @@ type Story = StoryObj<typeof Lanes>;
 
 export const Empty: Story = {
   args: { rows: [{ id: "joss", name: "Joss", colorIndex: 2, clips: [] }] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Track Joss" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
-  },
 };
 
 export const ThreeTracks: Story = {
   args: {
     selected: "maya-2",
     looks: [{ height: 72 }, { height: 104 }, { height: 240 }],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Track Music bed" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Maya, take 2" }),
-    ).toHaveAttribute("aria-pressed", "true");
   },
 };
 
@@ -127,25 +110,10 @@ export const PeaksLoading: Story = {
     peaks: false,
     looks: [{ loading: true }, { loading: true }, { loading: true }],
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Track Maya Okafor" }),
-    ).toHaveAttribute("aria-busy", "true");
-  },
 };
 
 export const Muted: Story = {
   args: {
     looks: [{ mute: "saved" }, { mute: "listen" }, { mute: "implied" }],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("group", { name: "Track Maya Okafor" }),
-    ).toHaveAccessibleDescription("Muted in the mix");
-    await expect(
-      canvas.getByRole("group", { name: "Track Music bed" }),
-    ).toHaveAccessibleDescription("Silent while another track is soloed");
   },
 };

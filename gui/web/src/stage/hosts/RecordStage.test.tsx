@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { StrictMode } from "react";
 import {
   afterEach,
@@ -74,6 +75,7 @@ import { FrameAlerts } from "../frame/FrameAlerts";
 import { storedItem } from "./inboxStoryData";
 import { RecordStage } from "./RecordStage";
 import { confirmRemovePerson } from "./recordStageConfirms";
+import { StageHost } from "./StageHost";
 import { Flow, type ShareFlow } from "./shareFlowContext";
 
 const { exec, roomTone } = vi.hoisted(() => ({
@@ -5651,5 +5653,48 @@ describe("Record stage storage line (#6124)", () => {
     act(() => useDawStore.getState().setStorageSheetOpen(true));
     act(() => useDawStore.getState().setStorageSheetOpen(false));
     expect(await screen.findByText(COPIED)).toBeVisible();
+  });
+});
+
+function HostedStage(props: ComponentProps<typeof StageHost>) {
+  const room = useHostRoom({}, { hydrate: true });
+  return (
+    <HostRoomProvider value={room}>
+      <StageHost {...props} />
+    </HostRoomProvider>
+  );
+}
+
+describe("Record stage before the project is here", () => {
+  const unloaded = () =>
+    useDawStore.setState({ project: null, stage: "record", guestMode: null });
+
+  it("marks the Record stage busy while loading", async () => {
+    unloaded();
+    const { container } = render(<HostedStage />);
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-stage-host='record'][aria-busy='true']"),
+      ).not.toBeNull(),
+    );
+  });
+
+  it("retries from the load failure", async () => {
+    unloaded();
+    const onRetry = vi.fn();
+    render(
+      <HostedStage
+        loadFailure={{
+          source: "shell",
+          cause: { audience: "host", kind: "not-answering" },
+          name: "Rosa and Maya",
+          onRetry,
+        }}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

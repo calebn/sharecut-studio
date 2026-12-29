@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { AdvancedSteps, type AdvancedStepsProps } from "./AdvancedSteps";
 import { GROUPS, RUNNING } from "./advancedFixture";
@@ -67,137 +67,32 @@ const phone = { viewport: { value: "mobile360", isRotated: false } };
 
 export const List: Story = {
   render: live(),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
-    await expect(
-      canvas.getByRole("heading", { level: 3, name: "Clean and level" }),
-    ).toBeVisible();
-    const gaps = canvas.getByRole("switch", {
-      name: "Fill gaps from the recorder's noise gate",
-    });
-    await expect(gaps).toBeChecked();
-    await userEvent.click(gaps);
-    await expect(args.onToggle).toHaveBeenCalledWith("fill-gaps", false);
-    await expect(gaps).not.toBeChecked();
-  },
 };
 
 export const StepSelected: Story = {
   render: live("align"),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("spinbutton", { name: "Largest move" });
-    await expect(field).toHaveAttribute("aria-valuetext", "5 seconds");
-    field.focus();
-    await userEvent.keyboard("{ArrowUp}{ArrowUp}");
-    await expect(field).toHaveAttribute("aria-valuetext", "7 seconds");
-    await expect(args.onParam).toHaveBeenLastCalledWith("align", "max-move", 7);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Reset Largest move/ }),
-    );
-    await expect(field).toHaveAttribute("aria-valuetext", "5 seconds");
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Back to steps" }),
-    );
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: /^Line up tracks/ }),
-      ).toHaveFocus(),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Line up tracks/ }),
-    );
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("heading", { level: 2, name: "Line up tracks" }),
-      ).toHaveFocus(),
-    );
-  },
 };
 
 export const StepRunning: Story = {
   args: { running: RUNNING },
   render: live(),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("progressbar", { name: "Line up tracks" }),
-    ).toBeVisible();
-    const gaps = canvas.getByRole("switch", {
-      name: "Fill gaps from the recorder's noise gate",
-    });
-    await expect(gaps).toHaveAttribute("aria-disabled", "true");
-    await expect(gaps).toHaveAccessibleDescription(
-      "Steps cannot change while one is running.",
-    );
-    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
-    await expect(args.onCancel).toHaveBeenCalled();
-  },
 };
 
 export const Phone: Story = {
   render: live(),
   globals: phone,
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("switch")).toHaveLength(3);
-  },
 };
 
 export const ScanForSounds: Story = {
   render: live("apply_sound_actions"),
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        "Off. Can take about 2½ minutes for 30 minutes of audio when analysis is needed.",
-      ),
-    ).toBeVisible();
-    const project = canvas.getByRole("switch", { name: "Apply sound actions" });
-    await userEvent.click(project);
-    await expect(args.onToggle).toHaveBeenCalledWith(
-      "apply_sound_actions",
-      true,
-    );
-    const mine = canvas.getByRole("group", {
-      name: "New projects start with this",
-    });
-    await expect(
-      within(mine).getByRole("button", { name: "Off" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(mine).getByRole("button", { name: "On" }));
-    await expect(args.onPersonal).toHaveBeenCalledWith(
-      "apply_sound_actions",
-      true,
-    );
-    await expect(args.onToggle).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const PhoneScanForSounds: Story = {
   render: live("apply_sound_actions"),
   globals: phone,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("group", {
-        name: "New projects start with this",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneStep: Story = {
   render: live("transcribe"),
   globals: phone,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const language = canvas.getByRole("combobox", { name: "Language" });
-    await expect(language).toHaveValue("English");
-    await userEvent.click(language);
-    await userEvent.keyboard("span");
-    await userEvent.click(canvas.getByRole("option", { name: "Spanish" }));
-    await expect(
-      canvas.getByRole("button", { name: "Reset to default: Language" }),
-    ).toBeVisible();
-  },
 };

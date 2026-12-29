@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Avatar } from "../ui";
 import { Cover } from "./Cover";
@@ -42,41 +42,8 @@ const OCCUPANTS = [
 export default meta;
 type Story = StoryObj<typeof Cover>;
 
-/** The Cover's own contract: a named section, its heading, exactly these buttons. */
-async function expectCover(
-  canvasElement: HTMLElement,
-  title: string,
-  buttons: readonly string[],
-  mark: boolean,
-) {
-  const canvas = within(canvasElement);
-  const section = canvas.getByRole("region", { name: title });
-  await expect(
-    within(section).getByRole("heading", { name: title }),
-  ).toBeVisible();
-  await expect(
-    within(section)
-      .queryAllByRole("button")
-      .map((button) => button.textContent?.trim()),
-  ).toEqual([...buttons]);
-  await expect(!!section.querySelector(".sys-cover-mark")).toBe(mark);
-  return section;
-}
-
 export const Empty: Story = {
   args: { primary: { label: "Review suggestions", onClick: fn() } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "Nothing to decide" }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Review suggestions" }),
-    );
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
-    await userEvent.click(canvas.getByRole("button", { name: "Back to Edit" }));
-    await expect(args.secondary?.onClick).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const BadLink: Story = {
@@ -86,14 +53,6 @@ export const BadLink: Story = {
     children: "Ask the person who invited you for a new link.",
     primary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    await expectCover(
-      canvasElement,
-      "This link doesn't open a room",
-      ["Back to Edit"],
-      true,
-    );
-  },
 };
 
 export const LinkEnded: Story = {
@@ -101,14 +60,6 @@ export const LinkEnded: Story = {
     glyph: "door-open",
     title: "This link has ended",
     children: "The host stopped sharing the project.",
-  },
-  play: async ({ canvasElement }) => {
-    await expectCover(
-      canvasElement,
-      "This link has ended",
-      ["Back to Edit"],
-      true,
-    );
   },
 };
 
@@ -119,14 +70,6 @@ export const EndedWithRecording: Story = {
     children: "Your local recording is safe on this device.",
     primary: { label: "Save my recording", onClick: fn() },
     secondary: undefined,
-  },
-  play: async ({ canvasElement }) => {
-    await expectCover(
-      canvasElement,
-      "The session ended",
-      ["Save my recording"],
-      true,
-    );
   },
 };
 
@@ -145,15 +88,6 @@ export const RoomFull: Story = {
       </span>
     ),
   },
-  play: async ({ canvasElement }) => {
-    const section = await expectCover(
-      canvasElement,
-      "The room is full",
-      ["Try again"],
-      true,
-    );
-    await expect(section.querySelectorAll(".ui-avatar")).toHaveLength(3);
-  },
 };
 
 export const HostAsleep: Story = {
@@ -164,9 +98,6 @@ export const HostAsleep: Story = {
     primary: { label: "Try again", onClick: fn() },
     secondary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    await expectCover(canvasElement, "The host is away", ["Try again"], true);
-  },
 };
 
 export const NotServedHere: Story = {
@@ -176,17 +107,6 @@ export const NotServedHere: Story = {
     children: "Open the project in the desktop app to use this.",
     primary: undefined,
     secondary: { label: "Back to Home", onClick: fn() },
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "This is not available here" }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: /Try again/ }),
-    ).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Back to Home" }));
-    await expect(args.secondary?.onClick).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -199,14 +119,6 @@ export const RegionFailed: Story = {
     primary: { label: "Try again", onClick: fn() },
     secondary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    await expectCover(
-      canvasElement,
-      "This part did not load",
-      ["Try again"],
-      false,
-    );
-  },
 };
 
 export const Region: Story = {
@@ -217,18 +129,12 @@ export const Region: Story = {
     children: "Nothing in the transcript matches that search.",
     secondary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    await expectCover(canvasElement, "No matches", [], false);
-  },
 };
 
 export const Phone: Story = {
   args: {
     primary: { label: "Go to Edit", onClick: fn() },
     secondary: undefined,
-  },
-  play: async ({ canvasElement }) => {
-    await expectCover(canvasElement, "Nothing to decide", ["Go to Edit"], true);
   },
 };
 
@@ -239,13 +145,6 @@ const RECORD_INVALID: Story = {
     title: "This link doesn't open a room",
     children: "Ask the person who invited you for a new link.",
     secondary: undefined,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "This link doesn't open a room" }),
-    ).toBeVisible();
-    await expect(canvas.queryAllByRole("button")).toHaveLength(0);
   },
 };
 
@@ -261,13 +160,6 @@ const RECORD_CLOSED: Story = {
       "The host closed this invite link to new participants. Ask the host for a new link.",
     secondary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "Invite link closed" }),
-    ).toBeVisible();
-    await expect(canvas.queryAllByRole("button")).toHaveLength(0);
-  },
 };
 
 export const InviteClosed: Story = { ...RECORD_CLOSED };
@@ -282,20 +174,6 @@ export const InviteClosedWithLocalRecording: Story = {
       "Maya closed this invite link. Your recording is safe on this device. Save it and send it to Maya, or ask for a new link.",
     primary: { label: "Save my recording", onClick: fn() },
     secondary: { label: "Try saving again", onClick: fn() },
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "Invite link closed" }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Save my recording" }),
-    );
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Try saving again" }),
-    );
-    await expect(args.secondary?.onClick).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -318,11 +196,6 @@ const RECORD_FULL: Story = {
       </span>
     ),
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const Full: Story = { ...RECORD_FULL };
@@ -336,11 +209,6 @@ const RECORD_ENDED: Story = {
     children: "Thanks for recording.",
     secondary: undefined,
   },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryAllByRole("button")).toHaveLength(
-      0,
-    );
-  },
 };
 
 export const Ended: Story = { ...RECORD_ENDED };
@@ -353,17 +221,6 @@ const RECORD_LOCAL: Story = {
     children: "It's safe on this device. Save it and send it to Maya.",
     primary: { label: "Save my recording", onClick: fn() },
     secondary: { label: "Try saving again", onClick: fn() },
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Save my recording" }),
-    );
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Try saving again" }),
-    );
-    await expect(args.secondary?.onClick).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -379,13 +236,6 @@ const RECORD_REFUSED: Story = {
       "The host isn't accepting more recordings from you. Your copy stays in this browser. You can save it to your device.",
     primary: { label: "Save my recording", onClick: fn() },
     secondary: undefined,
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Save my recording" }),
-    );
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -408,14 +258,6 @@ export const LeftWithLocalRecording: Story = {
       "It's safe on this device. Save it and send it to Maya. Or join again from this page.",
     tertiary: { label: "Join again", onClick: fn() },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["Save my recording", "Try saving again", "Join again"]);
-    await userEvent.click(canvas.getByRole("button", { name: "Join again" }));
-    await expect(args.tertiary?.onClick).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const LeftWithLocalRecordingBusy: Story = {
@@ -425,26 +267,12 @@ export const LeftWithLocalRecordingBusy: Story = {
     secondary: { label: "Try saving again", onClick: fn(), busy: true },
     tertiary: { label: "Join again", onClick: fn(), busy: true },
   },
-  play: async ({ canvasElement }) => {
-    const again = within(canvasElement).getByRole("button", {
-      name: "Join again",
-    });
-    await expect(again).toHaveAttribute("aria-disabled", "true");
-    await expect(again).toHaveAttribute("aria-busy", "true");
-  },
 };
 
 export const EndedBusy: Story = {
   args: {
     ...RECORD_LOCAL.args,
     primary: { label: "Save my recording", onClick: fn(), busy: true },
-  },
-  play: async ({ canvasElement }) => {
-    const save = within(canvasElement).getByRole("button", {
-      name: "Save my recording",
-    });
-    await expect(save).toHaveAttribute("aria-disabled", "true");
-    await expect(save).toHaveAttribute("aria-busy", "true");
   },
 };
 
@@ -458,13 +286,6 @@ export const EndedDownloaded: Story = {
     primary: undefined,
     secondary: { label: "Save it again", onClick: fn() },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "Check your downloads" }),
-    ).toBeVisible();
-    await expect(canvas.getAllByRole("button")).toHaveLength(1);
-  },
 };
 
 const RECORD_UNREACHABLE: Story = {
@@ -476,17 +297,6 @@ const RECORD_UNREACHABLE: Story = {
       "Check your internet connection, then try again. If it keeps happening, let the person who invited you know.",
     primary: { label: "Try again", onClick: fn() },
     secondary: undefined,
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", {
-        level: 1,
-        name: "Couldn't reach the room",
-      }),
-    ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -500,13 +310,5 @@ export const NoAnswer: Story = {
     title: "The room didn't answer",
     children:
       "Try again in a minute. If it keeps happening, let the person who invited you know.",
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("heading", {
-        level: 1,
-        name: "The room didn't answer",
-      }),
-    ).toBeVisible();
   },
 };

@@ -1,6 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { takeUserStageSwitch } from "../commands/userStageSwitch";
@@ -10,6 +13,7 @@ import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { minimalProject } from "../test/fixtures";
 import type { StageId } from "../types/stage";
 import { StageBar, type StageBarProps } from "./StageBar";
+import * as stories from "./StageBar.stories";
 import { StageMenu } from "./StageMenu";
 
 const iconRenders = vi.hoisted(() => vi.fn());
@@ -409,5 +413,174 @@ describe("the phone tab bar paints a tap before it switches", () => {
     tap("Review");
     expect(onTabSelect.mock.calls).toEqual([["review"]]);
     expect(current()).toEqual([]);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  Desktop,
+  Narrow,
+  Phone,
+  AllBadges,
+  DoneBadge,
+  RecordIdle,
+  RecordMicOn,
+  RecordPeopleWaiting,
+  RecordLive,
+  RecordPaused,
+  RecordSaving,
+  RecordReconnecting,
+  RecordAlert,
+  GuestEditor,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("StageBar stories", () => {
+  it("selects with the arrow keys and focuses the first tab on Home", async () => {
+    const canvasElement = await runStory(Desktop);
+    const canvas = within(canvasElement);
+    const edit = canvas.getByRole("tab", { name: /Edit/ });
+    edit.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(canvas.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await userEvent.keyboard("{Home}");
+    expect(canvas.getByRole("tab", { name: /Record/ })).toHaveFocus();
+  });
+
+  it("keeps one selected tab stop and moves it on click", async () => {
+    const canvasElement = await runStory(Narrow);
+    const canvas = within(canvasElement);
+    expect(canvas.getAllByRole("tab")).toHaveLength(5);
+    const prepare = canvas.getByRole("tab", { name: /Prepare/ });
+    expect(prepare).toHaveAttribute("aria-selected", "true");
+    expect(prepare).toHaveAttribute("tabindex", "0");
+    expect(canvas.getByRole("tab", { name: /Edit/ })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    await userEvent.click(canvas.getByRole("tab", { name: /Review/ }));
+    expect(canvas.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(prepare).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("draws all five tabs in the phone form", async () => {
+    const canvasElement = await runStory(Phone);
+    const canvas = within(canvasElement);
+    expect(canvasElement.querySelector(".sys-stage-bar--tabs")).not.toBeNull();
+    expect(canvas.getAllByRole("tab")).toHaveLength(5);
+    expect(canvas.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("names each tab with its badge", async () => {
+    const canvasElement = await runStory(AllBadges);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("tab", { name: "Review 6, Needs you" }),
+    ).toBeVisible();
+    expect(canvas.getByRole("tab", { name: "Deliver Failed" })).toBeVisible();
+    expect(
+      canvas.getByRole("tab", { name: "Record 2, Offline" }),
+    ).toBeVisible();
+  });
+
+  it("shows Done only on the finished stage", async () => {
+    const canvasElement = await runStory(DoneBadge);
+    const canvas = within(canvasElement);
+    const prepare = canvas.getByRole("tab", { name: /Prepare/ });
+    expect(prepare.querySelector(".sys-stage-badge")).toHaveTextContent("Done");
+    expect(
+      canvas
+        .getByRole("tab", { name: /Edit/ })
+        .querySelector(".sys-stage-badge"),
+    ).toBeNull();
+  });
+
+  it("names Record with no badge when idle", async () => {
+    const canvasElement = await runStory(RecordIdle);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record" }),
+    ).toBeVisible();
+  });
+
+  it("names Record with Mic on", async () => {
+    const canvasElement = await runStory(RecordMicOn);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record Mic on" }),
+    ).toBeVisible();
+  });
+
+  it("names Record with the waiting count", async () => {
+    const canvasElement = await runStory(RecordPeopleWaiting);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record 2 waiting" }),
+    ).toBeVisible();
+  });
+
+  it("names Record Live and shows the clock", async () => {
+    const canvasElement = await runStory(RecordLive);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("tab", { name: "Record Live" })).toBeVisible();
+    expect(canvas.getByText("12:04")).toBeVisible();
+  });
+
+  it("names Record Paused", async () => {
+    const canvasElement = await runStory(RecordPaused);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record Paused" }),
+    ).toBeVisible();
+  });
+
+  it("names Record Saving", async () => {
+    const canvasElement = await runStory(RecordSaving);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record Saving" }),
+    ).toBeVisible();
+  });
+
+  it("names Record Reconnecting", async () => {
+    const canvasElement = await runStory(RecordReconnecting);
+    expect(
+      within(canvasElement).getByRole("tab", { name: "Record Reconnecting" }),
+    ).toBeVisible();
+  });
+
+  it("names Record Needs attention", async () => {
+    const canvasElement = await runStory(RecordAlert);
+    expect(
+      within(canvasElement).getByRole("tab", {
+        name: "Record Needs attention",
+      }),
+    ).toBeVisible();
+  });
+
+  it("shows only the stages a guest editor has", async () => {
+    const canvasElement = await runStory(GuestEditor);
+    const canvas = within(canvasElement);
+    const tabs = canvas.getAllByRole("tab");
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toHaveTextContent("Edit");
+    expect(tabs[1]).toHaveTextContent("Review");
+    expect(canvas.queryByRole("tab", { name: /Record/ })).toBeNull();
   });
 });

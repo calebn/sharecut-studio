@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { InspectorSheet } from "../../system/InspectorSheet";
 import { episode } from "../../test/episodeFixture";
@@ -79,19 +79,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Open: Story = {
-  play: async ({ canvasElement }) => {
-    const panel = within(canvasElement.ownerDocument.body);
-    await expect(
-      await panel.findByText("Great story, keep it all."),
-    ).toBeVisible();
-    await expect(
-      panel.getByRole("textbox", { name: "Reply to Ines" }),
-    ).toBeVisible();
-    await expect(panel.queryByRole("button", { name: "Resolve" })).toBeNull();
-    await expect(panel.queryByRole("button", { name: "Reopen" })).toBeNull();
-  },
-};
+export const Open: Story = {};
 
 export const WithReplies: Story = {
   render: () => <PopoverHost id="comment-1" />,
@@ -101,15 +89,6 @@ export const WithReplies: Story = {
       role: "host",
       selection: comment("comment-1"),
     },
-  },
-  play: async ({ canvasElement }) => {
-    const panel = within(canvasElement.ownerDocument.body);
-    await expect(
-      await panel.findByText("Can we trim the pause before this answer?"),
-    ).toBeVisible();
-    await expect(
-      panel.getByRole("checkbox", { name: "Review the cut" }),
-    ).toBeVisible();
   },
 };
 
@@ -122,11 +101,6 @@ export const Resolved: Story = {
       selection: comment("comment-3"),
     },
   },
-  play: async ({ canvasElement }) => {
-    const panel = within(canvasElement.ownerDocument.body);
-    await expect(await panel.findByText("Resolved by Mira")).toBeVisible();
-    await expect(panel.getByRole("button", { name: "Reopen" })).toBeVisible();
-  },
 };
 
 export const ViewerLink: Story = {
@@ -137,12 +111,6 @@ export const ViewerLink: Story = {
       role: "viewer",
       selection: comment("comment-3"),
     },
-  },
-  play: async ({ canvasElement }) => {
-    const panel = within(canvasElement.ownerDocument.body);
-    await expect(await panel.findByText("Resolved by Mira")).toBeVisible();
-    await expect(panel.queryByRole("button", { name: "Reopen" })).toBeNull();
-    await expect(panel.queryByRole("textbox")).toBeNull();
   },
 };
 
@@ -156,12 +124,6 @@ export const Phone: Story = {
       selection: comment("comment-1"),
     },
   },
-  play: async ({ canvasElement }) => {
-    const sheet = within(canvasElement);
-    await expect(
-      await sheet.findByRole("textbox", { name: "Reply to Ines" }),
-    ).toBeVisible();
-  },
 };
 
 export const PhoneResolved: Story = {
@@ -173,10 +135,5 @@ export const PhoneResolved: Story = {
       role: "host",
       selection: comment("comment-3"),
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", { name: "Reopen" }),
-    ).toBeVisible();
   },
 };

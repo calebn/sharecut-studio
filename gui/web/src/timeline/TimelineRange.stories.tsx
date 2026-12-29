@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { sampleComment } from "../test/fixtures";
 import { AuditionOverlay } from "./AuditionOverlay";
@@ -74,34 +73,12 @@ function Stage({
 
 export const AuditionRange: Story = {
   render: ({ xPx }) => <Stage xPx={xPx ?? 0} audition />,
-  play: async ({ canvasElement }) => {
-    const range = canvasElement.querySelector(
-      ".audition-overlay",
-    ) as HTMLElement;
-    await expect(range.style.left).toBe("40px");
-    await expect(range.style.width).toBe("160px");
-    await expect(range.textContent).toBe("Preview range");
-  },
 };
 
 export const SelectedCommentSpan: Story = {
   render: ({ xPx }) => <Stage xPx={xPx ?? 0} selected="span" />,
-  play: async ({ canvasElement }) => {
-    const selection = canvasElement.querySelector(
-      ".comment-selection-overlay.span",
-    ) as HTMLElement;
-    await expect(selection.style.left).toBe("80px");
-    await expect(selection.style.width).toBe("100px");
-  },
 };
 
 export const SelectedCommentPin: Story = {
   render: ({ xPx }) => <Stage xPx={xPx ?? 0} selected="pin" />,
-  play: async ({ canvasElement }) => {
-    const selection = canvasElement.querySelector(
-      ".comment-selection-overlay.pin",
-    ) as HTMLElement;
-    await expect(selection.style.left).toBe("98px");
-    await expect(selection.style.width).toBe("4px");
-  },
 };

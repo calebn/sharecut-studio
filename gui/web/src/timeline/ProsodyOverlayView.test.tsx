@@ -1,8 +1,11 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import type { ProsodyOverlayTrack } from "../types/prosody";
 import { ProsodyOverlayView } from "./ProsodyOverlayView";
+import * as stories from "./ProsodyOverlayView.stories";
 
 function track(
   overrides: Partial<ProsodyOverlayTrack> = {},
@@ -134,5 +137,41 @@ describe("ProsodyOverlayView", () => {
       />,
     );
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("ProsodyOverlayView stories", () => {
+  it("fresh story", async () => {
+    const { canvasElement } = await show(stories.Fresh);
+    expect(canvasElement.querySelectorAll(".prosody-seg")).toHaveLength(2);
+  });
+
+  it("stale story", async () => {
+    const { canvasElement } = await show(stories.Stale);
+    expect(
+      canvasElement.querySelector(".prosody-overlay--stale"),
+    ).not.toBeNull();
+  });
+
+  it("missing story", async () => {
+    const { canvasElement } = await show(stories.Missing);
+    expect(canvasElement.querySelector(".lane-prosody-status")).not.toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { startPipelineRun } from "../../api";
 import {
   clearRegisteredCommands,
@@ -37,6 +39,7 @@ import {
   writeOpenIntent,
 } from "../../utils/openIntent";
 import { EditWorkspace } from "./EditWorkspace";
+import * as workspaceStories from "./EditWorkspace.stories";
 
 vi.mock("../../api", async (original) => ({
   ...(await original<typeof import("../../api")>()),
@@ -1011,5 +1014,101 @@ describe("EditWorkspace with no tracks", () => {
     hydrateEmpty({ editSurface: "text" });
     render(<EditWorkspace />);
     expect(useDawStore.getState().editSurface).toBe("lanes");
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const S = composeStories(workspaceStories);
+
+describe("EditWorkspace stories", { timeout: 20_000 }, () => {
+  it("keeps the zoom across a visit to another stage", async () => {
+    const { canvas, canvasElement } = await show(S.Desktop);
+    await userEvent.click(canvas.getByRole("button", { name: "Zoom in" }));
+    const zoomed = useDawStore.getState().zoomPxPerSec;
+    const stages = canvas.getAllByRole("tablist", { name: "Stages" })[0];
+    if (!stages) throw new Error("Expected Stages tablist");
+    await userEvent.click(within(stages).getByRole("tab", { name: /Review/ }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".timeline-scroll")).toBeNull(),
+    );
+    await userEvent.click(within(stages).getByRole("tab", { name: /Edit/ }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".timeline-scroll")).not.toBeNull(),
+    );
+    expect(useDawStore.getState().zoomPxPerSec).toBe(zoomed);
+    expect(useDawStore.getState().userZoomed).toBe(true);
+  });
+
+  it("opens the View popover in place, not as a sheet", async () => {
+    await show(S.EyePopover);
+    const popover = await screen.findByRole("dialog", {
+      name: "View options",
+    });
+    expect(useDawStore.getState().openSheet).toBeNull();
+    for (const name of ["Display options", "Waveform scale"])
+      await waitFor(() =>
+        expect(within(popover).getByRole("group", { name })).toBeVisible(),
+      );
+  });
+
+  it("titles the Inspector card with the clip's track and span", async () => {
+    const { canvas } = await show(S.InspectorOnClip);
+    const card = canvas.getByRole("dialog", { name: "Inspector" });
+    expect(card).toBeVisible();
+    expect(
+      within(card).getByRole("heading", {
+        name: /^Mira · \d\d:\d\d\.\d{3} to \d\d:\d\d\.\d{3}$/,
+        level: 2,
+      }),
+    ).toBeVisible();
+    expect(within(card).getByRole("button", { name: "Close" })).toBeVisible();
+  });
+
+  it("offers Cut on a range without opening the Inspector", async () => {
+    const { canvas } = await show(S.WithActionBar);
+    const bar = canvas.getByRole("toolbar", { name: "Selection actions" });
+    expect(bar).toBeVisible();
+    expect(within(bar).getByRole("button", { name: "Cut" })).toBeVisible();
+    expect(canvas.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says why a seam cannot be kept", async () => {
+    const { canvas } = await show(S.SeamKeepBlocked);
+    const bar = canvas.getByRole("toolbar", { name: "Selection actions" });
+    expect(
+      within(bar).getByRole("button", { name: "Keep" }),
+    ).toHaveAccessibleDescription("Restore the later cut first");
+    expect(within(bar).getByText("Restore the later cut first")).toBeVisible();
+  });
+
+  it("leaves the Script toggle unpressed while collapsed", async () => {
+    const { canvas } = await show(S.ScriptCollapsed);
+    expect(
+      canvas.getByRole("button", { name: "Show or hide Script" }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("lets an Editor guest fit the session width", async () => {
+    const { canvas } = await show(S.GuestEditor);
+    expect(
+      canvas.getByRole("button", { name: "Fit session width" }),
+    ).toBeEnabled();
   });
 });

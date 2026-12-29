@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   forcedColors,
@@ -8,6 +9,9 @@ import {
   unmount,
 } from "../test/timelineBrowser";
 import { Ruler } from "./Ruler";
+import * as stories from "./Ruler.stories";
+
+const { DeepZoom } = composeStories(stories);
 
 afterEach(unmount);
 
@@ -24,6 +28,21 @@ const ruler = (width: number) => (
 );
 
 describe("Ruler layout", () => {
+  it("keeps millisecond labels 4rem apart at a deep zoom", async () => {
+    await mount(<DeepZoom />, 640);
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    );
+    const lefts = [...document.querySelectorAll(".sys-ruler-tick")]
+      .filter((tick) => tick.textContent)
+      .map((tick) => tick.getBoundingClientRect().left)
+      .sort((a, b) => a - b);
+    expect(lefts.length).toBeGreaterThan(1);
+    for (let i = 1; i < lefts.length; i++) {
+      expect(lefts[i]! - lefts[i - 1]!).toBeGreaterThanOrEqual(4 * rem - 1);
+    }
+  });
+
   it.each([16, 32])(
     "keeps its labels apart and inside the ruler at 360 px and %s px text",
     async (rootPx) => {

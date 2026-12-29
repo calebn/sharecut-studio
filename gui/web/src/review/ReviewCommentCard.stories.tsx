@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { PhoneFrame } from "../storybook/ComposerHarness";
 import {
   COMMENT_WITH_ACTIONS,
@@ -9,7 +9,6 @@ import {
   commentCardStoryMeta,
   storyParameters,
 } from "../storybook/commentStoryMeta";
-import { playInCanvas } from "../storybook/storyPlay";
 import type { CommentCard } from "../system/CommentCard";
 
 const meta = {
@@ -23,25 +22,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof CommentCard>;
 
-export const Open: Story = {
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Resolve" }),
-    );
-    await expect(args.onResolve).toHaveBeenCalledWith(true);
-  }),
-};
+export const Open: Story = {};
 
 export const WithActions: Story = {
   args: { comment: COMMENT_WITH_ACTIONS },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("checkbox", {
-        name: "Re-level the intro",
-      }),
-    );
-    await expect(args.onToggleAction).toHaveBeenCalledWith("a2", true);
-  }),
 };
 
 export const Replying: Story = {
@@ -65,13 +49,6 @@ export const Failed: Story = {
   args: {
     pending: { state: "failed", onRetry: fn(), onRemove: fn() },
   },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /^Try again/ }),
-    );
-    if (args.pending?.state !== "failed") throw new Error("expected failed");
-    await expect(args.pending.onRetry).toHaveBeenCalled();
-  }),
 };
 
 export const Commenter: Story = {

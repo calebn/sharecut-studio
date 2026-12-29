@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { storageSentence } from "../state/storageHealth";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { SaveIndicator, type SaveIndicatorProps } from "./SaveIndicator";
+import * as storyModule from "./SaveIndicator.stories";
 
 const SAVED_AT = Date.UTC(2026, 2, 9, 12);
 const savedDate = new Intl.DateTimeFormat(undefined, {
@@ -344,5 +348,59 @@ describe("SaveIndicator quiet while saved", () => {
     const { container } = render(<SaveIndicator state="saved" />);
     expect(container.querySelector(".sys-save-btn")).not.toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  });
+});
+
+setProjectAnnotations(preview);
+const composed = composeStories(storyModule);
+
+async function runStory(Story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return canvasElement;
+}
+
+describe("SaveIndicator stories", () => {
+  const light = (canvasElement: HTMLElement) =>
+    within(canvasElement).getAllByRole("button")[0] as HTMLElement;
+
+  it("says a saved copy is read-only and counts what waits", async () => {
+    const canvasElement = await runStory(composed.Unreachable);
+    expect(light(canvasElement)).toHaveTextContent("Saved copy · 2 waiting");
+    expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "It is read-only.",
+    );
+  });
+
+  it("counts nothing on a saved copy with nothing waiting", async () => {
+    const canvasElement = await runStory(composed.UnreachableNothingWaiting);
+    expect(light(canvasElement)).toHaveTextContent("Saved copy");
+    expect(light(canvasElement)).not.toHaveTextContent("waiting");
+  });
+
+  it("says a kept change will be sent again", async () => {
+    const canvas = within(await runStory(composed.FailedKept));
+    expect(canvas.getByRole("status")).toHaveTextContent(
+      "Your change is kept. Retry sends it again.",
+    );
+  });
+
+  it("downloads and retries from the failed popover", async () => {
+    const { PopoverOpen } = composed;
+    await runStory(PopoverOpen);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAccessibleName("Save failed");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+    expect(PopoverOpen.args.onDownload).toHaveBeenCalledOnce();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Retry" }),
+    );
+    expect(PopoverOpen.args.action?.run).toHaveBeenCalledOnce();
   });
 });

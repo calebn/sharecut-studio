@@ -1,13 +1,17 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import type { SegmentInsertPreview, SegmentListRow } from "../../api";
 import {
   DAMAGED,
@@ -21,12 +25,14 @@ import {
 } from "../../segments/fixtures";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
+import { openDialogByLauncher } from "../../test/storyDialog";
 import { ApiError } from "../../utils/apiError";
 import {
   INSERT_EMPTY_LIBRARY,
   InsertSegmentCard,
   type InsertSegmentCardProps,
 } from "./InsertSegmentCard";
+import * as stories from "./InsertSegmentCard.stories";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -1416,5 +1422,162 @@ describe("InsertSegmentCard across the phone and desktop forms", () => {
     ).toContainElement(insertButton());
     finish();
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("InsertSegmentCard stories", () => {
+  it("open story", async () => {
+    const { args, canvasElement } = await show(stories.Open);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
+    const first = await card.findByRole("radio", { name: /Cold open/ });
+    await waitFor(() => expect(first).toHaveFocus());
+    expect(card.getByRole("radio", { name: /outro-77de/ })).toBeDisabled();
+    await storyUser.click(first);
+    expect(card.getByRole("combobox", { name: "Position" })).toHaveValue(
+      "start",
+    );
+    expect(await card.findByText("Adds 0:22 at 0:00.")).toBeVisible();
+    await storyUser.click(card.getByRole("button", { name: "Insert" }));
+    expect(args.onInsert).toHaveBeenCalledWith({
+      name: "Cold open",
+      request: {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: insertPreview().timeline_revision,
+      },
+      commandId: expect.any(String),
+    });
+  });
+
+  it("refused story", async () => {
+    const { args, canvasElement } = await show(stories.Refused);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
+    await storyUser.click(
+      await card.findByRole("radio", { name: /Cold open/ }),
+    );
+    await card.findByText(/Preview, from the saved episode/);
+    await storyUser.click(card.getByRole("button", { name: "Insert" }));
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "The audio of that segment has changed since it was saved.",
+    );
+    expect(args.onClose).not.toHaveBeenCalled();
+  });
+
+  it("own lane story", async () => {
+    const { args, canvasElement } = await show(stories.OwnLane);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
+    await storyUser.click(await card.findByRole("radio", { name: /Warm bed/ }));
+    expect(
+      card.getByRole("radio", { name: /Play over the episode/ }),
+    ).toBeChecked();
+    expect(
+      await card.findByText("Adds 0:22 at 0:42 on a new track."),
+    ).toBeVisible();
+    expect(
+      card.getByText("Nothing already in the episode moves."),
+    ).toBeVisible();
+    await storyUser.click(card.getByRole("button", { name: "Insert" }));
+    expect(args.onInsert).toHaveBeenCalledWith({
+      name: "Warm bed",
+      request: {
+        segment_id: "bed-5c1d",
+        at: 42,
+        version: 1,
+        expected_revision: insertPreview().timeline_revision,
+        placement: "own_lane",
+      },
+      commandId: expect.any(String),
+    });
+  });
+
+  it("own lane dialogue disabled story", async () => {
+    const { canvasElement } = await show(stories.OwnLaneDialogueDisabled);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
+    await storyUser.click(
+      await card.findByRole("radio", { name: /Host read/ }),
+    );
+    expect(
+      card.getByRole("radio", { name: /Play over the episode/ }),
+    ).toBeDisabled();
+    expect(
+      card.getByText(
+        "Dialogue segments always move later content. They cannot have their own lane.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("placement unsupported story", async () => {
+    const { args, canvasElement } = await show(stories.PlacementUnsupported);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
+    await storyUser.click(await card.findByRole("radio", { name: /Warm bed/ }));
+    await card.findByText(/on a new track/);
+    await storyUser.click(card.getByRole("button", { name: "Insert" }));
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "Dialogue segments cannot have their own lane. Choose Move the rest later.",
+    );
+    expect(
+      card.getByRole("radio", { name: /Move the rest later/ }),
+    ).toBeChecked();
+    expect(args.onClose).not.toHaveBeenCalled();
+  });
+
+  it("empty story", async () => {
+    await show(stories.Empty);
+    const note = await within(document.body).findByText(
+      /Your library is empty/,
+    );
+    await waitFor(() => expect(note).toBeVisible());
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const inside = within(dialog);
+    await waitFor(() =>
+      expect(inside.getByRole("radio", { name: /Cold open/ })).toHaveFocus(),
+    );
+    await storyUser.click(inside.getByRole("radio", { name: /Cold open/ }));
+    expect(await inside.findByText("Adds 0:22 at 0:00.")).toBeVisible();
   });
 });

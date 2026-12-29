@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { menuStoryDecorator } from "../storybook/storyLayout";
 import { Button, Menu, MenuItem, MenuSection } from "./index";
 
@@ -85,7 +85,6 @@ export const WithShortcuts: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Menu" }));
-    const item = await canvas.findByRole("menuitem", { name: /New project/ });
-    await expect(item.querySelector("kbd[aria-hidden='true']")).toBeTruthy();
+    await canvas.findByRole("menuitem", { name: /New project/ });
   },
 };

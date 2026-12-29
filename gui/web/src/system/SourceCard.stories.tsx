@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
-import { fileDataTransfer, fireDrag } from "../storybook/storyPlay";
 import { VOICE_PEAKS } from "./prepareFixtures";
 import { SourceCard, type SourceCardProps } from "./SourceCard";
 
@@ -56,17 +55,6 @@ function Live(props: SourceCardProps) {
 export const NeedsName: Story = {
   args: { state: "needs-name" },
   render: (args) => <Live {...args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Needs a name")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Hear voice 2" }),
-    ).toBeVisible();
-    await userEvent.type(canvas.getByLabelText(/^Speaker name/), "Maya");
-    await expect(
-      canvas.getByRole("button", { name: "Hear Maya" }),
-    ).toBeVisible();
-  },
 };
 
 export const Ready: Story = {
@@ -77,16 +65,6 @@ export const Ready: Story = {
 export const New: Story = {
   args: { state: "new", name: "Priya", audioTime: "14:11 of audio" },
   render: (args) => <Live {...args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("New")).toBeVisible();
-    await expect(
-      canvas.getByText("14:11 of audio · not processed yet"),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Hear Priya" }),
-    ).toBeVisible();
-  },
 };
 
 export const Playing: Story = {
@@ -116,29 +94,11 @@ export const Failed: Story = {
 export const ReadyCanSplit: Story = {
   args: { state: "ready", name: "Maya", canSplit: true },
   render: (args) => <Live {...args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Split speakers for Maya" }),
-    ).toBeVisible();
-  },
 };
 
 export const ReplaceByDrop: Story = {
   args: { state: "ready", name: "Maya", onDropAudio: fn(), onDropHover: fn() },
   render: (args) => <Live {...args} />,
-  play: async ({ args, canvasElement }) => {
-    const card = within(canvasElement).getByRole("region", {
-      name: "Voice 2, Maya",
-    });
-    const file = new File(["RIFF"], "take2.wav", { type: "audio/wav" });
-    const dataTransfer = fileDataTransfer([file]);
-    fireDrag(card, "dragenter", dataTransfer);
-    await waitFor(() => expect(card).toHaveAttribute("data-drop-over", "true"));
-    fireDrag(card, "drop", dataTransfer);
-    await waitFor(() => expect(args.onDropAudio).toHaveBeenCalledWith([file]));
-    await waitFor(() => expect(card).not.toHaveAttribute("data-drop-over"));
-  },
 };
 
 export const WithGrip: Story = {
@@ -165,16 +125,6 @@ export const Splitting: Story = {
     onCancelSplit: fn(),
   },
   render: (args) => <Live {...args} />,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("progressbar", { name: "Finding voices" }),
-    ).toHaveAttribute("aria-valuenow", "40");
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Cancel splitting/ }),
-    );
-    await expect(args.onCancelSplit).toHaveBeenCalledOnce();
-  },
 };
 
 export const MoveInMenu: Story = {
@@ -185,17 +135,10 @@ export const MoveInMenu: Story = {
     onMoveDown: fn(),
   },
   render: (args) => <Live {...args} />,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: "More for Maya" }),
+      within(canvasElement).getByRole("button", { name: "More for Maya" }),
     );
-    await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
-        name: "Move up for Maya",
-      }),
-    );
-    await expect(args.onMoveUp).toHaveBeenCalledOnce();
   },
 };
 

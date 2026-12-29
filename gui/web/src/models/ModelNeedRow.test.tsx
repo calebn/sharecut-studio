@@ -1,6 +1,9 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { runPointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -13,6 +16,7 @@ import {
 } from "../test/renderWithModels";
 import { UNSUPPORTED_SENTENCE } from "../test/unsupportedStatus";
 import { ModelNeedRow, ModelNeedRowView } from "./ModelNeedRow";
+import * as stories from "./ModelNeedRow.stories";
 import type { DownloadOutcome, ModelState } from "./types";
 
 vi.mock("../commands/pointer", () => ({ runPointerCommand: vi.fn() }));
@@ -577,5 +581,53 @@ describe("ModelNeedRow with a models provider", () => {
     expect(
       within(container).getByText("Another download is running"),
     ).toBeTruthy();
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("ModelNeedRow stories", () => {
+  it("needs story", async () => {
+    const { canvasElement, args } = await show(stories.Needs);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Needs the transcription model")).toBeVisible();
+    expect(canvas.getByText("1.6 GB")).toBeVisible();
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Get the transcription model" }),
+    );
+    expect(args.onGet).toHaveBeenCalledOnce();
+  });
+
+  it("downloading story", async () => {
+    const { canvasElement } = await show(stories.Downloading);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("420 MB of 1.6 GB")).toBeVisible();
+    expect(
+      canvas.getByRole("button", {
+        name: "Cancel the transcription model download",
+      }),
+    ).toBeVisible();
+  });
+
+  it("unsupported story", async () => {
+    const { canvasElement } = await show(stories.Unsupported);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText(UNSUPPORTED_SENTENCE)).toBeVisible();
+    expect(canvas.queryByRole("button")).toBeNull();
   });
 });

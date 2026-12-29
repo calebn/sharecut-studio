@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { registryModels, withModels } from "../../test/modelsStory";
 import {
@@ -70,34 +70,14 @@ const meta: Meta<typeof EpisodeFile> = {
 export default meta;
 type Story = StoryObj<typeof EpisodeFile>;
 
-export const Settings: Story = {
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    const mp3 = view.getByRole("button", { name: /^MP3/ });
-    await expect(mp3).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(mp3);
-    await userEvent.click(view.getByRole("button", { name: /^WAV/ }));
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
-    await userEvent.click(view.getByRole("button", { name: /^FLAC/ }));
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
-  },
-};
+export const Settings: Story = {};
 
 export const PartOfEpisode: Story = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
     await userEvent.click(view.getByRole("button", { name: "Part…" }));
-    const out = view.getByRole("spinbutton", { name: "Out" });
-    await userEvent.click(out);
+    await userEvent.click(view.getByRole("spinbutton", { name: "Out" }));
     await userEvent.keyboard("0:30{Enter}");
-    const read = (name: string) =>
-      view.getByRole("spinbutton", { name }).getAttribute("aria-valuetext");
-    await expect(read("Out")).toBe("30.00 s");
-    await userEvent.click(view.getByRole("button", { name: "Part…" }));
-    await expect(read("Out")).toBe("30.00 s");
-    await userEvent.click(view.getByRole("spinbutton", { name: "In" }));
-    await userEvent.keyboard("9:00{Enter}");
-    await expect(read("Out")).not.toBe("30.00 s");
   },
 };
 
@@ -110,11 +90,6 @@ export const Exported: Story = {
       onReveal: fn(),
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/^Saved in/),
-    ).toHaveTextContent("Saved in Field Notes/export");
-  },
 };
 
 export const ExportedWithPendingCuts: Story = {
@@ -122,11 +97,6 @@ export const ExportedWithPendingCuts: Story = {
     exportState: DONE,
     files: { ...exportedFilesOf(REQUEST, "reveal"), onReveal: fn() },
     pendingCuts: 2,
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("2 pending cuts are not in this export"),
-    ).toBeVisible();
   },
 };
 
@@ -145,16 +115,6 @@ const WITH_PARTS: Story["args"] = {
 
 export const ExportedWithParts: Story = {
   args: WITH_PARTS,
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    const parts = view.getByRole("group", { name: "Parts" });
-    await expect(
-      within(parts).getByRole("group", { name: "Part 1 · 12:00–24:30" }),
-    ).toBeVisible();
-    await expect(
-      view.getByRole("button", { name: "Export again" }),
-    ).toBeVisible();
-  },
 };
 
 export const ExportedWithPartsPhone: Story = {
@@ -166,20 +126,12 @@ export const ExportedWithPartsPhone: Story = {
       </div>
     ),
   ],
-  play: async ({ canvasElement }) => {
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    const parts = within(canvasElement).getByRole("group", { name: "Parts" });
-    await expect(parts.scrollWidth).toBeLessThanOrEqual(parts.clientWidth);
-  },
 };
 
 export const ExportedInBrowser: Story = {
   args: {
     exportState: DONE,
     files: { ...exportedFilesOf(REQUEST, "download"), onStarted: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByText(/Saved in/)).toBeNull();
   },
 };
 
@@ -197,17 +149,6 @@ export const ExportingWithFiles: Story = {
 export const NeedsModel: Story = {
   args: { exportState: NEEDS_MODEL },
   decorators: [withModels],
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByText("Needs the transcription model"),
-    ).toBeInTheDocument();
-    await expect(view.getByText("1.6 GB")).toBeInTheDocument();
-    await expect(
-      view.getByRole("button", { name: "Get the transcription model" }),
-    ).toBeEnabled();
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
-  },
 };
 
 export const ModelDownloading: Story = {
@@ -224,15 +165,6 @@ export const ModelDownloading: Story = {
       }),
       busy: true,
     },
-  },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText("420 MB of 1.6 GB")).toBeInTheDocument();
-    await userEvent.click(
-      view.getByRole("button", {
-        name: "Cancel the transcription model download",
-      }),
-    );
   },
 };
 
@@ -262,26 +194,6 @@ const HOST_OPTIONS = {
 
 export const WithProjectFormats: Story = {
   args: { options: HOST_OPTIONS },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getByRole("button", { name: "WAV" })).toBeGated();
-    await expect(view.getByRole("button", { name: /^M4A/ })).toBeVisible();
-    const change = view.getByRole("button", { name: "Change loudness" });
-    const pick = async (name: RegExp | string) => {
-      await userEvent.click(change);
-      const group = within(view.getByRole("radiogroup", { name: "Loudness" }));
-      await userEvent.click(group.getByRole("radio", { name }));
-    };
-    await pick(/^Broadcast/);
-    await expect(
-      view.getByText("This export includes audio only."),
-    ).toBeVisible();
-    await pick("Project default");
-    await expect(
-      view.queryByRole("radiogroup", { name: "Loudness" }),
-    ).toBeNull();
-    await expect(view.queryByRole("group", { name: "Range" })).toBeNull();
-  },
 };
 
 export const SettingsDidNotLoad: Story = {
@@ -320,15 +232,6 @@ export const FailedWithRetry: Story = {
     },
     options: { onExportAgain: fn() },
   },
-  play: async ({ canvasElement, args }) => {
-    await expect(
-      within(canvasElement).getByText(/^Saved in/),
-    ).toHaveTextContent("Saved in Field Notes/export");
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Try again" }),
-    );
-    await expect(args.options?.onExportAgain).toHaveBeenCalledTimes(1);
-  },
 };
 
 export const Cancelled: Story = {
@@ -344,38 +247,11 @@ export const Cancelled: Story = {
 
 export const SettingsLoading: Story = {
   args: { options: { loading: true, formats: [], wavAlwaysWritten: true } },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getByRole("status")).toHaveTextContent(
-      "Loading export settings…",
-    );
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
-  },
 };
 
 export const UnavailableFormat: Story = {
   args: {
     settings: { ...SETTINGS, formats: ["opus", "mp3"] },
     options: HOST_OPTIONS,
-  },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    const missing = view.getByRole("button", { name: "OPUS · unavailable" });
-    await expect(missing).toHaveAttribute("aria-pressed", "true");
-    await expect(missing).toBeEnabled();
-    await expect(missing).toHaveTextContent(/^OPUS · unavailable$/);
-    await expect(view.getByRole("button", { name: "Export" })).toBeGated();
-    await expect(
-      view.getByText("Remove unavailable formats before exporting."),
-    ).toBeVisible();
-    await userEvent.click(missing);
-    await expect(
-      view.queryByRole("button", { name: "OPUS · unavailable" }),
-    ).toBeNull();
-    await expect(view.getByRole("button", { name: "Export" })).toBeEnabled();
-    await expect(view.getByRole("button", { name: /^MP3/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
   },
 };

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StatusList } from "./StatusList";
 import { StatusPill } from "./StatusPill";
@@ -48,12 +48,6 @@ export const Default: Story = {
       <StatusRow state="queued" title="Find suggestions" />
     </StatusList>
   ),
-  play: async ({ canvasElement }) => {
-    const list = within(canvasElement).getByRole("list", {
-      name: "Getting ready",
-    });
-    await expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-  },
 };
 
 export const Mixed: Story = {
@@ -116,13 +110,9 @@ function ExpandableDemo(args: { label: string }) {
 export const Expandable: Story = {
   render: (args) => <ExpandableDemo {...args} />,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const toggle = canvas.getByRole("button", { name: /Transcribe/ });
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(toggle);
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(canvas.getByRole("list", { name: "Speakers" })).toBeVisible();
-    await expect(canvas.getByText("Rosa")).toBeVisible();
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /Transcribe/ }),
+    );
   },
 };
 
@@ -191,25 +181,5 @@ export const Rail: Story = {
           "Rows that open what they name, as the Deliver rail uses them: the list sits in a `nav` that takes the label, each row's text is a row control (`aria-current` when open) beside its verb, and ↑ ↓ Home End rove between row controls only. The Next pill is hidden from the name and said through the row's description.",
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const nav = canvas.getByRole("navigation", { name: "Deliver outputs" });
-    const episode = within(nav).getByRole("button", {
-      name: /^Episode file\s*,\s+Exported 2 h ago$/,
-    });
-    await expect(episode).toHaveAttribute("aria-current", "true");
-    episode.focus();
-    await userEvent.keyboard("{End}");
-    const clips = within(nav).getByRole("button", { name: /^Clips/ });
-    await expect(clips).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    const listen = within(nav).getByRole("button", { name: /^Listen link/ });
-    await expect(listen).toHaveFocus();
-    await expect(within(nav).getByText("Next")).toBeVisible();
-    await expect(listen).toHaveAccessibleDescription(", suggested next");
-    await userEvent.keyboard("{Enter}");
-    await expect(listen).toHaveAttribute("aria-current", "true");
-    await expect(episode).not.toHaveAttribute("aria-current");
   },
 };

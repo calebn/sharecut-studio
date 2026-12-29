@@ -1,6 +1,8 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
 import {
@@ -9,6 +11,11 @@ import {
   Clip,
   type ClipProps,
 } from "./Clip";
+import * as stories from "./Clip.stories";
+
+setProjectAnnotations(preview);
+
+const { Trimming, FadeDrag, Moving } = composeStories(stories);
 
 const base: ClipProps = {
   id: "clip-1",
@@ -740,5 +747,139 @@ describe("Clip accessibility", () => {
       await expectNoA11yViolations(container);
       unmount();
     }
+  });
+});
+
+describe("Clip state marks", () => {
+  it("says whether it is pressed, keeps its handles out of the tab order and marks touch", () => {
+    const { container, rerender } = render(<Clip {...base} />);
+    expect(body()).toHaveAttribute("aria-pressed", "false");
+    for (const handle of screen.getAllByRole("slider"))
+      expect(handle).toHaveAttribute("tabindex", "-1");
+    rerender(<Clip {...base} selected touch />);
+    expect(body()).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector(".sys-clip")).toHaveAttribute(
+      "data-touch",
+      "true",
+    );
+  });
+});
+
+describe("Clip dragged by its host", () => {
+  async function play(Story: typeof Trimming) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    onTestFinished(() => canvasElement.remove());
+    await Story.run({ canvasElement });
+  }
+  const slider = (name: RegExp) => screen.getByRole("slider", { name });
+
+  it("trims the end as the handle is dragged and commits on release", async () => {
+    await play(Trimming);
+    expect(Trimming.args.onDragStart).toHaveBeenCalledWith(
+      "clip-take-2",
+      "trim-out",
+      expect.objectContaining({ shift: false, alt: false }),
+    );
+    expect(Trimming.args.onDragEnd).toHaveBeenCalledWith(
+      "clip-take-2",
+      "trim-out",
+      true,
+    );
+    expect(slider(/^Trim end/)).toHaveAttribute("aria-valuenow", "9");
+  });
+
+  it("lengthens the fade out as its knob is dragged earlier", async () => {
+    await play(FadeDrag);
+    expect(FadeDrag.args.onDragEnd).toHaveBeenCalledWith(
+      "clip-take-2",
+      "fade-out",
+      true,
+    );
+    expect(slider(/^Fade out/)).toHaveAttribute("aria-valuenow", "3100");
+  });
+
+  it("selects and follows a body drag, keeps it on release and restores it on Escape", async () => {
+    const user = userEvent.setup();
+    const { args } = Moving;
+    vi.mocked(args.onDragStart as () => void).mockClear();
+    vi.mocked(args.onDrag as () => void).mockClear();
+    vi.mocked(args.onDragEnd as () => void).mockClear();
+    render(<Moving />);
+    const bodyButton = body();
+    const clip = bodyButton.closest("[data-clip-id]");
+    const host = clip?.parentElement;
+    if (!clip || !host) throw new Error("no clip host");
+    const start = slider(/^Trim start/);
+    const origin = { clientX: 100, clientY: 20 };
+    const moved = { clientX: 140, clientY: 20 };
+    const preview = { clientX: 160, clientY: 20 };
+
+    expect(start).toHaveAttribute("aria-valuenow", "4");
+    expect(host.style.transform).toBe("translateX(0px)");
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: bodyButton, coords: origin },
+      { target: bodyButton, coords: moved },
+    ]);
+    expect(bodyButton).toHaveAttribute("aria-pressed", "true");
+    expect(clip).toHaveAttribute("data-selected", "true");
+    expect(clip).toHaveAttribute("data-dragging", "move");
+    expect(start).toHaveAttribute("aria-valuenow", "5");
+    expect(screen.getByText("5000 ms")).toBeVisible();
+    expect(host.style.transform).toBe("translateX(40px)");
+    expect(args.onDragStart).toHaveBeenCalledWith("clip-take-2", "move", {
+      ...moved,
+      shift: false,
+      alt: false,
+    });
+    expect(args.onDrag).toHaveBeenCalledWith("clip-take-2", "move", {
+      ...moved,
+      dx: 40,
+      dy: 0,
+      shift: false,
+      alt: false,
+    });
+
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: bodyButton,
+      coords: moved,
+    });
+    expect(vi.mocked(args.onDragEnd as () => void).mock.calls).toEqual([
+      ["clip-take-2", "move", true],
+    ]);
+    expect(start).toHaveAttribute("aria-valuenow", "5");
+    expect(clip).not.toHaveAttribute("data-dragging");
+    expect(host.style.transform).toBe("translateX(40px)");
+    expect(screen.queryByText("5000 ms")).toBeNull();
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: bodyButton, coords: moved },
+      { target: bodyButton, coords: preview },
+    ]);
+    expect(clip).toHaveAttribute("data-dragging", "move");
+    expect(start).toHaveAttribute("aria-valuenow", "5.5");
+    expect(screen.getByText("5500 ms")).toBeVisible();
+    expect(host.style.transform).toBe("translateX(60px)");
+
+    await user.keyboard("{Escape}");
+    expect(vi.mocked(args.onDragEnd as () => void).mock.calls).toEqual([
+      ["clip-take-2", "move", true],
+      ["clip-take-2", "move", false],
+    ]);
+    expect(start).toHaveAttribute("aria-valuenow", "5");
+    expect(clip).not.toHaveAttribute("data-dragging");
+    expect(host.style.transform).toBe("translateX(40px)");
+    expect(screen.queryByText("5500 ms")).toBeNull();
+
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: bodyButton,
+      coords: preview,
+    });
+    expect(args.onDragEnd).toHaveBeenCalledTimes(2);
+    expect(start).toHaveAttribute("aria-valuenow", "5");
+    expect(host.style.transform).toBe("translateX(40px)");
   });
 });

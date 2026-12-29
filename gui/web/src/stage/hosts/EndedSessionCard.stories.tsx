@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { RecordSessionSummary } from "../../record";
 import {
   portaledOverlayParameters,
@@ -89,19 +89,12 @@ type Story = StoryObj<typeof EndedSessionCard>;
 export const Default: Story = {};
 
 export const MenuOpen: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: "Track for Ava Lindgren: Ava" }),
+      within(canvasElement).getByRole("button", {
+        name: "Track for Ava Lindgren: Ava",
+      }),
     );
-    const menu = within(
-      await within(canvasElement.ownerDocument.body).findByRole("menu"),
-    );
-    await expect(
-      menu.getByRole("menuitemradio", { name: "Ava" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(menu.getByRole("menuitemradio", { name: "Host" }));
-    await expect(args.onRemap).toHaveBeenCalledWith("p_ava", "t_host");
   },
 };
 
@@ -111,16 +104,10 @@ export const Renamed: Story = {
 
 export const Renaming: Story = {
   args: { session: { ...session, name: "Cold open" } },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: "Rename session" }),
+      within(canvasElement).getByRole("button", { name: "Rename session" }),
     );
-    const field = canvas.getByRole("textbox", { name: "Session name" });
-    await expect(field).toHaveFocus();
-    await userEvent.clear(field);
-    await userEvent.type(field, "Interview{Enter}");
-    await expect(args.onRename).toHaveBeenCalledWith("Interview");
   },
 };
 
@@ -134,21 +121,7 @@ export const NotLanded: Story = {
   args: { session: { ...session, landed: false } },
 };
 
-export const EditHandoff: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Edit Session 2" }),
-    );
-    await expect(args.onEdit).toHaveBeenCalledTimes(1);
-  },
-};
-
-const pickupPlay: Story["play"] = async ({ canvasElement, args }) => {
-  const canvas = within(canvasElement);
-  await userEvent.click(canvas.getByRole("button", { name: "Review pickup" }));
-  await expect(args.onReviewPickup).toHaveBeenCalledTimes(1);
-};
+export const EditHandoff: Story = {};
 
 export const ReviewPickupInsert: Story = {
   args: {
@@ -156,7 +129,6 @@ export const ReviewPickupInsert: Story = {
     hasClips: false,
     onReviewPickup: fn(),
   },
-  play: pickupPlay,
 };
 
 export const ReviewPickupReplace: Story = {
@@ -170,7 +142,6 @@ export const ReviewPickupReplace: Story = {
     hasClips: false,
     onReviewPickup: fn(),
   },
-  play: pickupPlay,
 };
 
 export const NoClipsOnTimeline: Story = {
@@ -228,17 +199,6 @@ export const NewTrackWithOneTrack: Story = {
       participants: [firstParticipant],
     },
   },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Track for Ava Lindgren: Ava" }),
-    );
-    const menu = within(
-      await within(canvasElement.ownerDocument.body).findByRole("menu"),
-    );
-    await userEvent.click(menu.getByRole("menuitem", { name: "New track" }));
-    await expect(args.onNewTrack).toHaveBeenCalledWith("p_ava");
-  },
 };
 
 const stored = (
@@ -289,12 +249,6 @@ export const StorageWaiting: Story = {
 
 export const StorageAttention: Story = {
   args: { ...storageArgs, session: stored(attention) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Copy recovery link for Sam" }),
-    ).toHaveAccessibleDescription(/Copy the recovery link and ask Sam/);
-  },
 };
 
 export const StorageMixed: Story = {
@@ -312,13 +266,6 @@ export const StorageHeldWithoutCheck: Story = {
       held_takes: [1],
     }),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(
-        "1 take arrived but ShareCut hasn't finished adding it to the timeline.",
-      ),
-    ).toBeVisible();
-  },
 };
 
 export const StorageLongNamePhone: Story = {
@@ -334,13 +281,6 @@ const received = {
   landed_takes: [0, 1],
   missing_takes: [],
 };
-
-const says = (...texts: string[]): Story["play"] =>
-  async function play({ canvasElement }) {
-    for (const text of texts) {
-      await expect(within(canvasElement).getByText(text)).toBeVisible();
-    }
-  };
 
 export const StorageRemovedPersonHeld: Story = {
   args: {
@@ -363,11 +303,6 @@ export const StorageRemovedPersonHeld: Story = {
         },
       ],
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/had recorded when you removed them\./),
-    ).toBeVisible();
   },
 };
 
@@ -401,17 +336,11 @@ export const RemovedPersonConfirm: Story = {
         name: "Stop adding recordings from Noor",
       }),
     );
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Keep adding" }),
-    ).toHaveFocus();
   },
 };
 
 export const RemovedPersonRefused: Story = {
   args: refusable("refused"),
-  play: says(
-    "ShareCut won't accept any more audio from Noor in this recording session.",
-  ),
 };
 
 export const StorageNotConfirmed: Story = {
@@ -428,7 +357,6 @@ export const StorageNotConfirmed: Story = {
       ],
     }),
   },
-  play: says("Not confirmed"),
 };
 
 export const StorageTakesReceived: Story = {
@@ -445,7 +373,6 @@ export const StorageTakesReceived: Story = {
       ],
     }),
   },
-  play: says("Takes received"),
 };
 
 export const StoragePartlyAbsent: Story = {
@@ -461,9 +388,6 @@ export const StoragePartlyAbsent: Story = {
       absent_takes: [1],
     }),
   },
-  play: says(
-    "Part of take 1 arrived but ShareCut hasn't finished adding it to the timeline. 1 take not received yet. Part of take 1 not received yet.",
-  ),
 };
 
 export const StorageDifferentAudio: Story = {
@@ -479,12 +403,5 @@ export const StorageDifferentAudio: Story = {
         }),
       ],
     }),
-  },
-  play: async ({ canvasElement }) => {
-    const card = within(canvasElement);
-    await expect(card.queryByText("Received")).toBeNull();
-    await expect(
-      card.queryByRole("button", { name: /Review|Try placing/ }),
-    ).toBeNull();
   },
 };

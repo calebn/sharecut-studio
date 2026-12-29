@@ -1,7 +1,10 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { bubble, withTooltips } from "../test/tooltip";
@@ -10,6 +13,7 @@ import {
   MarkerLane,
   type MarkerLaneProps,
 } from "./MarkerLane";
+import * as stories from "./MarkerLane.stories";
 
 const MARKERS: readonly LaneMarker[] = [
   {
@@ -1294,4 +1298,191 @@ describe("MarkerLane drag interrupted by the page", () => {
       ]);
     },
   );
+});
+
+setProjectAnnotations(preview);
+
+const hit = (canvas: ReturnType<typeof within>, name: RegExp) =>
+  canvas.getByRole("button", { name });
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("MarkerLane stories", () => {
+  it("all kinds story", async () => {
+    const { canvasElement } = await show(stories.AllKinds);
+    const canvas = within(canvasElement);
+    expect(hit(canvas, /^Chapter Cold open/)).toBeVisible();
+    expect(hit(canvas, /^Comment by Maya/)).toBeVisible();
+    expect(hit(canvas, /^Comment by Anneke/)).toBeVisible();
+    expect(hit(canvas, /^Clip idea Best joke, approved/)).toBeVisible();
+    expect(hit(canvas, /^Clip idea Tight intro, proposed/)).toBeVisible();
+    expect(hit(canvas, /^Chapter Interview/)).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("selecting story", async () => {
+    const { canvasElement, args } = await show(stories.Selecting);
+    const canvas = within(canvasElement);
+    await storyUser.click(hit(canvas, /^Chapter Interview/));
+    await storyUser.unhover(hit(canvas, /^Chapter Interview/));
+    expect(args.onSelect).toHaveBeenCalledWith("ch-interview", false);
+    expect(hit(canvas, /^Chapter Interview/)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("dense story", async () => {
+    const { canvasElement, args } = await show(stories.Dense);
+    const canvas = within(canvasElement);
+    const chip = canvas.getAllByRole("button", { name: /more markers?$/ })[0];
+    if (!chip) throw new Error("No stack chip");
+    await storyUser.click(chip);
+    const rows = within(document.body).getAllByRole("menuitem");
+    expect(rows.length).toBeGreaterThan(0);
+    const first = rows[0];
+    if (!first) throw new Error("No list row");
+    await storyUser.click(first);
+    expect(args.onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("selected story", async () => {
+    const { canvasElement } = await show(stories.Selected);
+    const canvas = within(canvasElement);
+    expect(hit(canvas, /^Clip idea Best joke/)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      canvas.getByRole("slider", { name: "Start of Best joke" }),
+    ).toHaveAttribute("aria-valuenow", "30");
+  });
+
+  it("dragging story", async () => {
+    const { canvasElement } = await show(stories.Dragging);
+    expect(
+      within(canvasElement).getByRole("button", { name: /^Chapter Interview/ }),
+    ).toHaveAttribute("data-movable", "true");
+  });
+
+  it("moving story", async () => {
+    const { canvasElement, args } = await show(stories.Moving);
+    const canvas = within(canvasElement);
+    const chapter = hit(canvas, /^Chapter Interview/);
+    const box = chapter.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const x = box.left + 6;
+    const user = storyUser.setup();
+    await user.pointer([
+      {
+        keys: "[MouseLeft>]",
+        target: chapter,
+        coords: { clientX: x, clientY: y },
+      },
+      { target: chapter, coords: { clientX: x + 30, clientY: y } },
+      { target: chapter, coords: { clientX: x + 60, clientY: y } },
+    ]);
+    expect(within(canvasElement).getByText("+10.00 s")).toBeVisible();
+    await user.pointer({ keys: "[/MouseLeft]", target: chapter });
+    expect(args.onDragEnd).toHaveBeenCalledWith("ch-interview", "move", true);
+    expect(args.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("adding chapter story", async () => {
+    const { canvasElement, args } = await show(stories.AddingChapter);
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox", { name: "Chapter name" });
+    expect(field).toHaveFocus();
+    await storyUser.keyboard("Q and A{Enter}");
+    expect(args.onAddCommit).toHaveBeenCalledWith(12, "Q and A");
+    expect(hit(canvas, /^Chapter Q and A/)).toBeVisible();
+  });
+
+  it("double click to add story", async () => {
+    const { canvasElement, args } = await show(stories.DoubleClickToAdd);
+    const canvas = within(canvasElement);
+    const lane = canvas.getByRole("group", { name: "Markers" });
+    const box = lane.getBoundingClientRect();
+    const target = lane.querySelector(".sys-markers-track");
+    if (!(target instanceof HTMLElement)) throw new Error("No track");
+    fireEvent.dblClick(target, {
+      clientX: box.left + 60 * 6 - 10,
+      clientY: box.top + 12,
+    });
+    expect(args.onAdd).toHaveBeenCalledTimes(1);
+    expect(canvas.getByRole("textbox", { name: "Chapter name" })).toHaveFocus();
+  });
+
+  it("touch targets story", async () => {
+    const { canvasElement } = await show(stories.TouchTargets);
+    const canvas = within(canvasElement);
+    expect(hit(canvas, /^Comment by Maya/)).toBeVisible();
+    expect(hit(canvas, /^Comment by Anneke/)).toBeVisible();
+    expect(hit(canvas, /^Chapter Outro/)).toBeVisible();
+  });
+
+  it("read only story", async () => {
+    const { canvasElement, args } = await show(stories.ReadOnly);
+    const canvas = within(canvasElement);
+    expect(canvas.queryByRole("slider")).toBeNull();
+    await storyUser.click(hit(canvas, /^Chapter Cold open/));
+    await storyUser.unhover(hit(canvas, /^Chapter Cold open/));
+    expect(args.onSelect).toHaveBeenCalledWith("ch-open", false);
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const canvas = within(canvasElement);
+    expect(canvasElement.querySelector(".sys-markers")).toHaveAttribute(
+      "data-touch",
+      "true",
+    );
+    expect(hit(canvas, /^Clip idea Best joke/)).toBeVisible();
+  });
+
+  it("wide story", async () => {
+    const { canvasElement } = await show(stories.Wide);
+    expect(
+      within(canvasElement).getByRole("group", { name: "Markers" }),
+    ).toBeVisible();
+  });
+
+  it("nested story", async () => {
+    const { canvasElement } = await show(stories.Nested);
+    expect(hit(within(canvasElement), /^Clip idea Long clip/)).toBeVisible();
+  });
+
+  it("nested zoomed story", async () => {
+    const { canvasElement } = await show(stories.NestedZoomed);
+    expect(hit(within(canvasElement), /^Chapter Inside chapter/)).toBeVisible();
+  });
+
+  it("folded on range start story", async () => {
+    const { canvasElement } = await show(stories.FoldedOnRangeStart);
+    expect(
+      within(canvasElement).getByRole("button", { name: "1 more marker" }),
+    ).toBeVisible();
+  });
+
+  it("adding chapter scrolled away story", async () => {
+    const { canvasElement } = await show(stories.AddingChapterScrolledAway);
+    expect(
+      within(canvasElement).getByRole("textbox", { name: "Chapter name" }),
+    ).toBeVisible();
+  });
 });

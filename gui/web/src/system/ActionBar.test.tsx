@@ -1,7 +1,9 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useContext, useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
 import { cssRules } from "../test/cssRules";
@@ -9,6 +11,7 @@ import { expectTip } from "../test/expectTip";
 import { systemCss } from "../test/systemCss";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { ActionBar, SelectionCount } from "./ActionBar";
+import * as stories from "./ActionBar.stories";
 import { type BarItem, drawnButtons, foldDock } from "./actionBarSlots";
 import { ScopeChip } from "./ScopeChip";
 import { SelectionObject } from "./SelectionObject";
@@ -1561,4 +1564,244 @@ describe("ActionBar disabled reason text", () => {
     expect(rule?.body).toContain("font-size: var(--font-size-small)");
     expect(rule?.body).toContain("color: var(--color-text-secondary)");
   });
+});
+
+setProjectAnnotations(preview);
+
+afterEach(() => {
+  for (const canvas of document.querySelectorAll("[data-story-canvas]"))
+    canvas.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  canvasElement.dataset.storyCanvas = "";
+  await story.run({ canvasElement });
+  return canvasElement;
+}
+
+const barStories = composeStories(stories);
+
+describe("ActionBar over resolved selections", () => {
+  const barNames = () =>
+    within(screen.getByRole("toolbar", { name: "Actions" }))
+      .getAllByRole("button")
+      .filter((button) => !button.classList.contains("sys-scope"))
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+  const click = (name: string) =>
+    userEvent.click(screen.getByRole("button", { name }));
+  const primaries = (canvas: HTMLElement) =>
+    canvas.querySelectorAll(".primary");
+  const objectName = (canvas: HTMLElement) =>
+    canvas.querySelector(".sys-actions-object")?.textContent;
+  const menuLabels = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+
+  it.each([
+    [
+      "Words",
+      [
+        "Hear",
+        "Split",
+        "Comment",
+        "Fix text",
+        "Record",
+        "More",
+        "Inspect",
+        "Cut",
+      ],
+    ],
+    [
+      "Range",
+      [
+        "Hear",
+        "Split",
+        "Comment",
+        "Record",
+        "Export",
+        "More",
+        "Inspect",
+        "Cut",
+      ],
+    ],
+    ["Clip", ["Hear", "Split", "Comment", "Cut", "More", "Inspect"]],
+    ["Seam", ["Hear", "Join type", "Keep", "Comment", "Inspect"]],
+    ["Comment", ["Comment", "Remove", "Inspect", "Resolve"]],
+    ["Multi", ["Hear", "Split", "Comment", "Cut", "More", "Inspect"]],
+    ["ReadOnly", ["Hear", "Comment", "More"]],
+    [
+      "PhoneDockPlayhead",
+      ["Split", "Add chapter", "Record", "Paste", "Export", "More"],
+    ],
+    [
+      "PhoneDockPlayhead390",
+      ["Split", "Add chapter", "Record", "Paste", "Export", "More"],
+    ],
+  ] as const)("%s draws its verbs in order", async (name, names) => {
+    await show(barStories[name]);
+    expect(barNames()).toEqual(names);
+  });
+
+  it("sends the verb pressed from words", async () => {
+    await show(barStories.Words);
+    await click("Hear");
+    expect(barStories.Words.args.onVerb).toHaveBeenLastCalledWith("hear");
+    await click("Cut");
+    expect(barStories.Words.args.onVerb).toHaveBeenLastCalledWith("cut");
+  });
+
+  it("names the scope of a range, the count of a multi, and no primary or scope where none applies", async () => {
+    await show(barStories.Range);
+    expect(screen.getByText("All")).toBeVisible();
+    await show(barStories.Multi);
+    expect(screen.getByText("3 selected")).toBeInTheDocument();
+    expect(primaries(await show(barStories.Clip))).toHaveLength(0);
+    const readOnly = await show(barStories.ReadOnly);
+    expect(readOnly.querySelector(".sys-scope")).toBeNull();
+  });
+
+  it("offers the range verbs in More over a gap with ripple off", async () => {
+    await show(barStories.RangeWithGap);
+    expect(screen.getByRole("img", { name: "Leave gap" })).toBeVisible();
+    await click("More");
+    expect(
+      menuLabels(await screen.findByRole("menu", { name: "More actions" })),
+    ).toEqual([
+      "Mute",
+      "Fill room tone",
+      "Move to speaker",
+      "Copy",
+      "Save as segment",
+      "Insert segment",
+    ]);
+  });
+
+  it("pairs Hear before and after on a suggestion with one primary", async () => {
+    const canvas = await show(barStories.Suggestion);
+    expect(
+      screen.getByRole("group", { name: "Hear before and after" }),
+    ).toBeVisible();
+    await click("Hear after");
+    expect(barStories.Suggestion.args.onVerb).toHaveBeenLastCalledWith(
+      "hearAfter",
+    );
+    expect(primaries(canvas)).toHaveLength(1);
+  });
+
+  it.each(["PhoneDock", "PhoneDock390", "PhoneDockWords"] as const)(
+    "%s draws the five-slot dock and opens Inspect",
+    async (name) => {
+      const canvas = await show(barStories[name]);
+      expect(barNames()).toEqual([
+        "Inspect",
+        "Hear",
+        "Keep",
+        "Split",
+        "Comment",
+        "More",
+        "Cut",
+      ]);
+      await click("Inspect");
+      expect(barStories[name].args.onVerb).toHaveBeenLastCalledWith("inspect");
+      if (name === "PhoneDockWords") expect(objectName(canvas)).toBe("Words");
+    },
+  );
+
+  it("names a word with its sureness dot", async () => {
+    const canvas = await show(barStories.PhoneDockWord);
+    expect(objectName(canvas)).toBe("this");
+    expect(canvas.querySelector(".sys-actions-object-dot")).not.toBeNull();
+  });
+
+  it("names a clip with its Inspect cue", async () => {
+    const canvas = await show(barStories.PhoneDockClip);
+    expect(objectName(canvas)).toBe("Mira");
+    expect(canvas.querySelector(".sys-actions-object-cue")).not.toBeNull();
+    expect(barNames()).toEqual([
+      "Inspect",
+      "Hear",
+      "Split",
+      "Comment",
+      "Cut",
+      "More",
+    ]);
+    await click("Hear");
+    expect(barStories.PhoneDockClip.args.onVerb).toHaveBeenLastCalledWith(
+      "hear",
+    );
+  });
+
+  it("docks a suggestion with A/B, Keep and one primary", async () => {
+    const canvas = await show(barStories.PhoneDockSuggestion);
+    expect(objectName(canvas)).toBe("Suggestion");
+    expect(
+      screen.getByRole("group", { name: "Hear before and after" }),
+    ).toBeVisible();
+    expect(primaries(canvas)).toHaveLength(1);
+    await click("Keep");
+    expect(barStories.PhoneDockSuggestion.args.onVerb).toHaveBeenLastCalledWith(
+      "keep",
+    );
+  });
+
+  it.each([
+    ["PhoneDockEnvelopePoint", "Mira point 2", ["Inspect", "Hear", "Remove"]],
+    ["PhoneDockChapter", "Chapter", ["Inspect", "Hear", "Fix text", "Remove"]],
+    [
+      "PhoneDockSocial",
+      "Social clip",
+      ["Inspect", "Hear", "Comment", "Remove", "Approve"],
+    ],
+  ] as const)("%s docks its object and verbs", async (name, object, names) => {
+    const canvas = await show(barStories[name]);
+    expect(objectName(canvas)).toBe(object);
+    expect(barNames()).toEqual(names);
+  });
+
+  it.each(["RangeSplit", "RangeSplitNarrow"] as const)(
+    "%s opens Export options beside the verb, and from More on the dock",
+    async (name) => {
+      await show(barStories[name]);
+      const chevron = screen.getByRole("button", { name: "Export options" });
+      expect(chevron).toHaveAttribute("aria-haspopup", "dialog");
+      await userEvent.click(chevron);
+      const popover = await screen.findByRole("dialog", {
+        name: "Export options",
+      });
+      expect(
+        within(popover).getByRole("group", { name: "Source" }),
+      ).toBeVisible();
+      const soloed = within(popover).getByRole("button", { name: "Soloed" });
+      await userEvent.click(soloed);
+      expect(soloed).toHaveAttribute("aria-pressed", "true");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(chevron).toHaveFocus();
+
+      const dock = within(screen.getByTestId("phone-dock"));
+      expect(dock.queryByRole("button", { name: "Export options" })).toBeNull();
+      await userEvent.click(dock.getByRole("button", { name: "More" }));
+      const menu = await screen.findByRole("menu", { name: "More actions" });
+      const labels = menuLabels(menu);
+      const exportAt = labels.indexOf("Export");
+      expect(exportAt).toBeGreaterThanOrEqual(0);
+      expect(labels.slice(exportAt, exportAt + 2)).toEqual([
+        "Export",
+        "Export options",
+      ]);
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: "Export options" }),
+      );
+      expect(barStories[name].args.onVerb).toHaveBeenLastCalledWith(
+        "export",
+        "options",
+      );
+    },
+  );
 });

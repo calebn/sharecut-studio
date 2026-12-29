@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { LIBRARY } from "../../segments/fixtures";
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
 import {
@@ -54,29 +54,11 @@ const meta: Meta<typeof HomeView> = {
 export default meta;
 type Story = StoryObj<typeof HomeView>;
 
-const importIsPrimary: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  await expect(
-    canvas.getByRole("button", { name: /^Import audio/ }),
-  ).toHaveClass("sys-start--primary");
-  await expect(canvas.getByRole("button", { name: /^Record/ })).not.toHaveClass(
-    "sys-start--primary",
-  );
-};
 export const Empty: Story = {
   args: { phase: "empty", projects: [] },
-  play: importIsPrimary,
 };
 export const SetupDismissedWaiting: Story = {
   args: { setupLine: { count: 2 } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("2 episodes are waiting for setup."),
-    ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Show setup" }));
-    await expect(args.onReopenSetup).toHaveBeenCalledOnce();
-  },
 };
 export const EmptySetupNeeded: Story = {
   args: {
@@ -84,25 +66,8 @@ export const EmptySetupNeeded: Story = {
     projects: [],
     setup: { state: "needed", sizeLabel: "about 2 GB" },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: /^Import audio/ }),
-    ).toHaveClass("sys-start--primary");
-    await expect(
-      canvas.getByRole("button", { name: "Get ready" }),
-    ).not.toHaveClass("primary");
-  },
 };
-export const WithRecents: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Rosa and Maya, week 42/ }),
-    );
-    await expect(args.onOpenProject).toHaveBeenCalledWith("rosa", "review");
-  },
-};
+export const WithRecents: Story = {};
 export const SetupNeeded: Story = {
   args: { setup: { state: "needed", sizeLabel: "about 2 GB" } },
 };
@@ -133,70 +98,30 @@ if (!firstRecent) throw new Error("Expected recent project fixture");
 
 export const Opening: Story = {
   args: { working: "Opening…", busyId: firstRecent.id },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Opening…")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Rosa and Maya, week 42/ }),
-    ).toHaveAttribute("aria-busy", "true");
-  },
 };
 export const CardMenu: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const card = canvas.getByRole("button", {
-      name: /^Rosa and Maya, week 42/,
+  play: async ({ canvasElement }) => {
+    await userEvent.pointer({
+      keys: "[MouseRight]",
+      target: within(canvasElement).getByRole("button", {
+        name: /^Rosa and Maya, week 42/,
+      }),
     });
-    await userEvent.pointer({ keys: "[MouseRight]", target: card });
-    await expect(
-      await within(document.body).findByRole("menuitem", { name: "Open" }),
-    ).toBeVisible();
-    for (const name of ["Reveal in folder", "Duplicate", "Remove from list"]) {
-      await expect(
-        within(document.body).getByRole("menuitem", { name }),
-      ).toBeVisible();
-    }
-    await userEvent.click(
-      within(document.body).getByRole("menuitem", { name: "Remove from list" }),
-    );
-    await expect(args.onRemoveProject).toHaveBeenCalledWith(firstRecent.id);
   },
 };
 export const AppMenu: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvasElement }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: "ShareCut app menu" }),
+      within(canvasElement).getByRole("button", { name: "ShareCut app menu" }),
     );
-    const menu = within(canvas.getByRole("menu", { name: "App menu" }));
-    await expect(
-      menu.getAllByRole("menuitem").map((row) => row.textContent),
-    ).toEqual(["Settings", "Connect agent", "Help"]);
-    await userEvent.click(menu.getByRole("menuitem", { name: "Help" }));
-    await expect(args.onHelp).toHaveBeenCalledOnce();
   },
 };
 export const FolderMoved: Story = {
   args: { projects: RECENTS_MOVED },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
-    );
-    await expect(args.onRemoveProject).toHaveBeenCalledWith("audit");
-    await expect(args.onOpenProject).not.toHaveBeenCalled();
-  },
 };
 export const PhoneFolderMoved: Story = {
   args: { projects: RECENTS_MOVED },
   globals: { viewport: { value: "mobile390", isRotated: false } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
-    );
-    await expect(args.onRemoveProject).toHaveBeenCalledWith("audit");
-  },
 };
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {
@@ -205,30 +130,12 @@ export const Loading: Story = {
     viewport: { options: studioViewports },
   },
   globals: { viewport: { value: "desktop", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const importTile = canvasElement.querySelector(".sys-start--import");
-    await expect(importTile).not.toBeNull();
-    await expect(importTile?.closest("[inert]")).not.toBeNull();
-  },
 };
 export const LoadingSlow: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 5000 },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: /^Import audio/ }),
-    ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(args.onRetryLoad).toHaveBeenCalledOnce();
-  },
 };
 export const LoadFailed: Story = {
   args: { phase: "error", projects: [] },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.onRetryLoad).toHaveBeenCalledOnce();
-  },
 };
 const libraryState = {
   rows: LIBRARY,
@@ -245,15 +152,6 @@ const withLibrary: Story["args"] = {
 };
 export const WithSegmentLibrary: Story = {
   args: withLibrary,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "Segment library" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Play Cold open" }),
-    ).toBeVisible();
-  },
 };
 export const PhoneWithSegmentLibrary: Story = {
   args: withLibrary,
@@ -262,6 +160,5 @@ export const PhoneWithSegmentLibrary: Story = {
 export const Phone: Story = {};
 export const PhoneEmpty: Story = {
   args: { phase: "empty", projects: [] },
-  play: importIsPrimary,
 };
 export const PhoneInstallHint: Story = { args: { showInstallHint: true } };

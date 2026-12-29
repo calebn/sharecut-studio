@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, screen, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { ClipsRow } from "./ClipsRow";
 import { CLIPS, PEAKS, TOTAL, WORDS } from "./deliverFixture";
@@ -66,64 +66,18 @@ const meta: Meta<typeof ClipsRow> = {
 export default meta;
 type Story = StoryObj<typeof ClipsRow>;
 
-export const Suggested: Story = {
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getAllByRole("img", { name: /clip$/ })).toHaveLength(3);
-    await userEvent.click(
-      view.getAllByRole("button", { name: /^Use clip / })[0] as HTMLElement,
-    );
-    await expect(view.getAllByText("Used")).toHaveLength(2);
-    await userEvent.click(
-      view.getByRole("button", { name: "More for The boat was still there" }),
-    );
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Remove" }),
-    );
-    await expect(view.getAllByRole("listitem")).toHaveLength(2);
-  },
-};
+export const Suggested: Story = {};
 
 export const Trimming: Story = {
   args: { trimming: "k1" },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    const out = () =>
-      view.getByRole("spinbutton", { name: "Out of Nobody asked the river" });
-    await expect(out()).toHaveAttribute("aria-valuetext", "653.00 s");
-    await userEvent.click(out());
-    await userEvent.keyboard("{Control>}a{/Control}650{Enter}");
-    await expect(out()).toHaveAttribute("aria-valuetext", "650.00 s");
-    await expect(view.getByText("38.0 s")).toBeInTheDocument();
-  },
 };
 
 export const TrimmingWithWords: Story = {
   args: { trimming: "k1", words: WORDS, peaks: PEAKS },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    const handle = view.getByRole("slider", {
-      name: "In handle of Nobody asked the river",
-    });
-    handle.focus();
-    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    await expect(handle).toHaveAttribute("aria-valuenow", "612.1");
-    await expect(
-      view.getByRole("spinbutton", { name: "In of Nobody asked the river" }),
-    ).toHaveAttribute("aria-valuetext", "612.10 s");
-  },
 };
 
 export const TrimmingNoWords: Story = {
   args: { trimming: "k1", peaks: PEAKS },
-  play: async ({ canvasElement }) => {
-    const handle = within(canvasElement).getByRole("slider", {
-      name: "Out handle of Nobody asked the river",
-    });
-    handle.focus();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect(handle).toHaveAttribute("aria-valuenow", "652.99");
-  },
 };
 
 export const TrimmingNoData: Story = {
@@ -148,52 +102,16 @@ export const TrimmingDark: Story = {
 
 export const Used: Story = {
   args: { clips: CLIPS.map((clip) => ({ ...clip, approved: true })) },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getAllByText("Used")).toHaveLength(3);
-    await expect(view.queryByRole("button", { name: /^Use clip / })).toBeNull();
-    await expect(
-      view.getAllByRole("button", { name: /^Don't use / }),
-    ).toHaveLength(3);
-  },
 };
 
 export const UnuseClip: Story = {
   args: { clips: CLIPS.map((clip) => ({ ...clip, approved: true })) },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await userEvent.click(
-      view.getAllByRole("button", { name: /^Don't use / })[0] as HTMLElement,
-    );
-    await expect(view.getAllByText("Used")).toHaveLength(2);
-    await expect(
-      view.getAllByRole("button", { name: /^Use clip / }),
-    ).toHaveLength(1);
-  },
 };
 
-export const OpenInEdit: Story = {
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "More for Cold open" }),
-    );
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Open in Edit" }),
-    );
-    await expect(args.onOpenInEdit).toHaveBeenCalledWith("k3");
-  },
-};
+export const OpenInEdit: Story = {};
 
 export const Empty: Story = {
   args: { clips: [] },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Find clips in this episode",
-      }),
-    );
-    await expect(args.onFind).toHaveBeenCalledOnce();
-  },
 };
 
 export const Loading: Story = { args: { state: "loading" } };

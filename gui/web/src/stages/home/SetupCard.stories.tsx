@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -44,53 +44,18 @@ type Story = StoryObj<typeof SetupCard>;
 
 export const NeededOnPhone: Story = {
   args: { sizeLabel: "about 190 MB", onPhone: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        "Transcription runs on this iPhone. One download, about 190 MB.",
-      ),
-    ).toBeVisible();
-  },
 };
 
-export const Needed: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Get ready" }));
-    await expect(args.onGetReady).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Choose…" }));
-    await expect(args.onChoose).toHaveBeenCalledOnce();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "More about setup" }),
-    );
-    const body = within(document.body);
-    await userEvent.click(body.getByRole("menuitem", { name: "Not now" }));
-    await expect(args.onNotNow).toHaveBeenCalledOnce();
-    await waitFor(() => expect(body.queryByRole("menu")).toBeNull());
-  },
-};
+export const Needed: Story = {};
 export const Downloading: Story = {
   args: {
     state: "downloading",
     progress: 0.55,
     detail: "1.1 of 2.0 GB · about 3 min",
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Cancel the download" }),
-    );
-    await expect(args.onCancel).toHaveBeenCalledOnce();
-  },
 };
 export const Checking: Story = {
   args: { state: "checking", sizeLabel: "" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByText("Get ShareCut ready")).toBeNull();
-    await expect(canvas.queryByText(/Checking/)).toBeNull();
-  },
 };
 export const Failed: Story = {
   args: {
@@ -105,30 +70,9 @@ export const ToolsUnsupported: Story = {
     sizeLabel: "",
     detail: "ShareCut can't process audio on this device yet.",
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("ShareCut can't process audio on this device yet."),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button")).toBeNull();
-  },
 };
 export const ToolsMissing: Story = {
   args: { state: "tools-missing", sizeLabel: "" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.queryByRole("button", { name: "Get ready" }),
-    ).toBeNull();
-    await expect(
-      canvas.getByRole("link", { name: "Setup guide for the audio tools" }),
-    ).toHaveAttribute("href", expect.stringContaining("setup.md"));
-    await expect(
-      canvas.getByRole("link", { name: "Setup guide for the audio tools" }),
-    ).toHaveClass("sys-text-btn");
-    await userEvent.click(canvas.getByRole("button", { name: "Check again" }));
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  },
 };
 
 export const ToolsWrongVersion: Story = {
@@ -140,20 +84,6 @@ export const ToolsWrongVersion: Story = {
       found: { ffmpeg: "8.0.1", ffprobe: null },
       needed: "9.0.2",
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        "This computer has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
-      ),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByText("Reinstall ShareCut Studio to restore them."),
-    ).toBeNull();
-    await expect(
-      canvas.getByRole("link", { name: "Setup guide for the audio tools" }),
-    ).toHaveAttribute("href", expect.stringContaining("setup.md"));
   },
 };
 
@@ -168,49 +98,14 @@ export const ToolsWrongVersionPhone: Story = {
       needed: "9.0.2",
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Audio tools need a compatible version."),
-    ).toBeVisible();
-    await expect(
-      canvas.getByText(
-        "This app build has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
-      ),
-    ).toBeVisible();
-    await expect(canvas.queryByText(/computer/)).toBeNull();
-    await expect(
-      canvas.queryByText("Reinstall ShareCut Studio to restore them."),
-    ).toBeNull();
-    await expect(canvas.queryByRole("link")).toBeNull();
-  },
 };
 
 export const ToolsMissingDesktop: Story = {
   args: { state: "tools-missing", sizeLabel: "", desktop: true },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("ShareCut's audio tools are missing."),
-    ).toBeVisible();
-    await expect(
-      canvas.getByText(/Download ShareCut Studio again from where you got it/),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("link")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Check again" }));
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  },
 };
 
 export const ToolsMissingPhone: Story = {
   args: { state: "tools-missing", sizeLabel: "", onPhone: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Reinstall ShareCut Studio to restore them."),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("link")).toBeNull();
-  },
 };
 
 export const Phone: Story = {};

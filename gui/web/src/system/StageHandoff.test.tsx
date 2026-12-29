@@ -99,3 +99,13 @@ describe("StageHandoff", () => {
     expect(setup({ size: 48 }).button.querySelector(".sys-keys")).toBeNull();
   });
 });
+
+describe("StageHandoff focus", () => {
+  it("is reached by Tab", async () => {
+    render(
+      <StageHandoff stage="review" label="Review 14" onActivate={vi.fn()} />,
+    );
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Review 14" })).toHaveFocus();
+  });
+});

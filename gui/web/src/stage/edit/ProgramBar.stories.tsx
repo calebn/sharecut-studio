@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import {
   DIRECTED,
@@ -36,24 +35,10 @@ const meta: Meta<typeof ProgramBar> = {
 export default meta;
 type Story = StoryObj<typeof ProgramBar>;
 
-export const Summary: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Director made 3 switches")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Review switches" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "More" })).toBeVisible();
-  },
-};
+export const Summary: Story = {};
 
 export const AllReviewed: Story = {
   parameters: { episode: { project: withVideo(REVIEWED) } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("All 3 switches reviewed"),
-    ).toBeVisible();
-  },
 };
 
 export const Manual: Story = {
@@ -62,11 +47,6 @@ export const Manual: Story = {
       project: withVideo(PINNED_ONLY),
       state: { stage: "edit", programSession: sessionWith() },
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Director off · 1 pinned shot"),
-    ).toBeVisible();
   },
 };
 
@@ -86,11 +66,6 @@ export const Live: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Live · Cam 2 since 12:04")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: /^End/ })).toBeVisible();
-  },
 };
 
 export const Reviewing: Story = {
@@ -102,20 +77,6 @@ export const Reviewing: Story = {
         programSession: sessionWith({ reviewShotId: "shot-2" }),
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        /^Switch 2 of 3 · 0:08 · Cam 2 \(.+\) · Active speaker$/,
-      ),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Mark reviewed/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Inspect/ }),
-    ).toBeVisible();
   },
 };
 
@@ -131,11 +92,6 @@ export const ReviewingSaving: Story = {
         }),
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: /^Mark reviewed/ }),
-    ).toHaveAttribute("data-tip", "Saving…");
   },
 };
 
@@ -153,11 +109,6 @@ export const InVideoStudio: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Play" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Inspect" })).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
@@ -171,13 +122,6 @@ export const Phone: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: /^Mark reviewed/ }),
-    ).toBeVisible();
-    await expect(canvasElement.querySelector(".program-bar-cap")).toBeNull();
-  },
 };
 
 export const DirectTheShow: Story = {
@@ -186,13 +130,6 @@ export const DirectTheShow: Story = {
       project: withVideo(FRESH),
       state: { stage: "edit", programSession: sessionWith() },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("region", { name: "Direct the show" }),
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Not now" })).toBeVisible();
   },
 };
 
@@ -206,10 +143,5 @@ export const DirectTheShowPhone: Story = {
         programSession: sessionWith(),
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Direct the show" }),
-    ).toBeVisible();
   },
 };

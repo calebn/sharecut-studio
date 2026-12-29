@@ -1,11 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen } from "@testing-library/react";
+import type { ComponentType } from "react";
 import { describe, expect, it } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
 import { partial, rule } from "../test/cssRules";
 import { sampleComment } from "../test/fixtures";
 import { AuditionOverlay } from "./AuditionOverlay";
 import { CommentSelectionOverlay } from "./CommentSelectionOverlay";
+import * as stories from "./TimelineRange.stories";
 
 describe("timeline range overlays", () => {
   it("uses readable text ink for the audition label over its tinted range", () => {
@@ -105,5 +109,52 @@ describe("timeline range overlays", () => {
     expect(pin?.style.left).toBe("98px");
     expect(pin?.style.width).toBe("4px");
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { AuditionRange, SelectedCommentSpan, SelectedCommentPin } =
+  composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("TimelineRange stories", () => {
+  it("places and labels the preview range", async () => {
+    const canvasElement = await runStory(AuditionRange);
+    const range = canvasElement.querySelector(
+      ".audition-overlay",
+    ) as HTMLElement;
+    expect(range.style.left).toBe("40px");
+    expect(range.style.width).toBe("160px");
+    expect(range.textContent).toBe("Preview range");
+  });
+
+  it("places a selected comment span", async () => {
+    const canvasElement = await runStory(SelectedCommentSpan);
+    const selection = canvasElement.querySelector(
+      ".comment-selection-overlay.span",
+    ) as HTMLElement;
+    expect(selection.style.left).toBe("80px");
+    expect(selection.style.width).toBe("100px");
+  });
+
+  it("centres a narrow overlay on a selected comment pin", async () => {
+    const canvasElement = await runStory(SelectedCommentPin);
+    const selection = canvasElement.querySelector(
+      ".comment-selection-overlay.pin",
+    ) as HTMLElement;
+    expect(selection.style.left).toBe("98px");
+    expect(selection.style.width).toBe("4px");
   });
 });

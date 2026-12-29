@@ -1641,3 +1641,15 @@ describe("ScrubField format", () => {
     expect(field().querySelector(".sys-scrub-unit")).toHaveTextContent("s");
   });
 });
+
+describe("ScrubField range and read-only controls", () => {
+  it("states its maximum on the track variant", () => {
+    const { field } = setup({ variant: "track", min: 0, max: 500 });
+    expect(field()).toHaveAttribute("aria-valuemax", "500");
+  });
+
+  it("offers no reset dot on a read-only field", () => {
+    setup({ readOnly: true, defaultValue: 0 });
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});

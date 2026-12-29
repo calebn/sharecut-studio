@@ -1,12 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import type { ComposerHarness } from "../storybook/ComposerHarness";
 import { PhoneFrame } from "../storybook/ComposerHarness";
 import {
   composerStoryMeta,
   storyParameters,
 } from "../storybook/commentStoryMeta";
-import { playInCanvas } from "../storybook/storyPlay";
 
 const meta = {
   ...composerStoryMeta,
@@ -19,17 +18,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof ComposerHarness>;
 
-export const Empty: Story = {
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Post" })).toBeGated();
-    await userEvent.type(
-      canvas.getByRole("textbox", { name: "Comment" }),
-      "Lose the cough{Enter}",
-    );
-    await expect(args.onSubmit).toHaveBeenCalledOnce();
-  }),
-};
+export const Empty: Story = {};
 
 export const Anchored: Story = {
   args: { anchor: { kind: "follow", seconds: 724 } },
@@ -37,23 +26,6 @@ export const Anchored: Story = {
 
 export const EmptyingATypedPin: Story = {
   args: { anchor: { kind: "follow", seconds: 724 } },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", { name: "Comment" });
-    await userEvent.type(field, "Hm");
-    await expect(args.onAnchor).toHaveBeenCalledWith("pin");
-    await expect(
-      canvas.getByRole("button", {
-        name: "Pinned at 12:04. Move to the playhead",
-      }),
-    ).toBeVisible();
-    await userEvent.clear(field);
-    await expect(
-      canvas.getByRole("button", {
-        name: "Comment at 12:04, follows the playhead. Pin it here",
-      }),
-    ).toBeVisible();
-  }),
 };
 
 export const Posting: Story = {

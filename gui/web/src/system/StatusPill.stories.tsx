@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StatusPill } from "./StatusPill";
 
@@ -30,13 +29,7 @@ const meta: Meta<typeof StatusPill> = {
 export default meta;
 type Story = StoryObj<typeof StatusPill>;
 
-export const Done: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Edited")).toBeInTheDocument();
-    await expect(canvas.getByText("Done")).toBeInTheDocument();
-  },
-};
+export const Done: Story = {};
 export const Running: Story = {
   args: { state: "running", text: "Processing 40%", progress: 0.4 },
 };

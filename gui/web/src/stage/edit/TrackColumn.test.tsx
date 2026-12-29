@@ -1,12 +1,17 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   createEvent,
   fireEvent,
   render,
   screen,
+  waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { synchronizePlaybackClipLatches } from "../../audio/playbackClipLatches";
 import { bindPlaybackMeterSource } from "../../audio/playbackMeterSource";
 import { execute } from "../../commands/execute";
@@ -17,9 +22,11 @@ import { selectedTrackIdsOf, tracksSelection } from "../../state/selection";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
+import { MIRA } from "../../test/episodeFixture";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { TRACK_REORDER_MIME } from "../../tracks/trackReorder";
 import { TrackColumn, type TrackColumnProps } from "./TrackColumn";
+import * as stories from "./TrackColumn.stories";
 
 vi.mock("../../commands/execute", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../commands/execute")>()),
@@ -700,5 +707,145 @@ describe("TrackColumn forms and loading", () => {
       await expectNoA11yViolations(container);
       unmount();
     }
+  });
+});
+
+setProjectAnnotations(preview);
+
+const header = (canvas: ReturnType<typeof within>, name: string) =>
+  canvas.getByRole("button", { name });
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("TrackColumn stories", () => {
+  it("desktop story", async () => {
+    const { canvasElement } = await show(stories.Desktop);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("group", { name: "Tracks" })).toBeVisible();
+    for (const name of ["Mira", "Tomas", "Music bed"]) {
+      expect(header(canvas, name)).toHaveAttribute("aria-pressed", "false");
+    }
+    expect(canvasElement.querySelector(".sys-track")).toHaveAttribute(
+      "data-form",
+      "default",
+    );
+  });
+
+  it("tablet story", async () => {
+    const { canvasElement } = await show(stories.Tablet);
+    expect(
+      await within(canvasElement).findByRole("group", { name: "Tracks" }),
+    ).toBeVisible();
+    expect(canvasElement.querySelector(".sys-track")).toHaveAttribute(
+      "data-form",
+      "default",
+    );
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const canvas = within(canvasElement);
+    expect(await canvas.findByRole("group", { name: "Tracks" })).toBeVisible();
+    expect(canvas.queryByRole("spinbutton")).toBeNull();
+    expect(canvasElement.querySelector(".sys-track")).toHaveAttribute(
+      "data-form",
+      "phone",
+    );
+    await storyUser.click(header(canvas, "Tomas"));
+    expect(header(canvas, "Tomas")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("selected story", async () => {
+    const { canvasElement } = await show(stories.Selected);
+    expect(header(within(canvasElement), "Tomas")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("muted story", async () => {
+    const { canvasElement } = await show(stories.Muted);
+    const canvas = within(canvasElement);
+    expect(header(canvas, "Mira")).toHaveAccessibleDescription(
+      "Muted in the mix",
+    );
+    expect(header(canvas, "Tomas")).toHaveAccessibleDescription(
+      "Muted for you only",
+    );
+  });
+
+  it("soloed story", async () => {
+    const { canvasElement } = await show(stories.Soloed);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "Solo Tomas" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(header(canvas, "Mira")).toHaveAccessibleDescription(
+      "Silent while another track is soloed",
+    );
+    expect(
+      canvas.getByRole("button", { name: "Solo on · Clear solo" }),
+    ).toBeVisible();
+  });
+
+  it("rebuilding story", async () => {
+    const { canvasElement } = await show(stories.Rebuilding);
+    const canvas = within(canvasElement);
+    expect(header(canvas, "Tomas")).toHaveAccessibleDescription(
+      "Rebuilding. Stem out of date",
+    );
+    expect(header(canvas, "Mira")).not.toHaveAccessibleDescription();
+  });
+
+  it("playing story", async () => {
+    const { canvasElement } = await show(stories.Playing);
+    const mira = canvasElement.querySelectorAll<HTMLElement>(".sys-track")[0];
+    if (!mira) throw new Error("Expected Mira track element");
+    await waitFor(() =>
+      expect(
+        Number(mira.style.getPropertyValue("--sys-track-level")),
+      ).toBeGreaterThan(0.5),
+    );
+  });
+
+  it("clipped story", async () => {
+    const { canvasElement } = await show(stories.Clipped);
+    await waitFor(() =>
+      expect(header(within(canvasElement), "Mira")).toHaveAccessibleDescription(
+        /Clipped in playback/,
+      ),
+    );
+  });
+
+  it("reordering story", async () => {
+    const { canvasElement } = await show(stories.Reordering);
+    const canvas = within(canvasElement);
+    header(canvas, "Mira").focus();
+    await storyUser.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "track",
+      trackId: MIRA,
+    });
+  });
+
+  it("loading story", async () => {
+    const { canvasElement } = await show(stories.Loading);
+    expect(
+      within(canvasElement).getByRole("group", { name: "Tracks" }),
+    ).toHaveAttribute("aria-busy", "true");
   });
 });

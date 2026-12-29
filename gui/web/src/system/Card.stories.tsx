@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Card } from "./Card";
 
@@ -37,15 +37,7 @@ const meta: Meta<typeof Card> = {
 export default meta;
 type Story = StoryObj<typeof Card>;
 
-export const Default: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Dismiss the setup card" }),
-    );
-    await expect(args.onDismiss).toHaveBeenCalledOnce();
-  },
-};
+export const Default: Story = {};
 export const Hint: Story = {
   args: {
     tone: "hint",

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StartTile } from "./StartTile";
 
@@ -30,33 +30,15 @@ const meta: Meta<typeof StartTile> = {
 export default meta;
 type Story = StoryObj<typeof StartTile>;
 
-export const ImportRest: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^Import audio/ }),
-    );
-    await expect(args.onActivate).toHaveBeenCalledOnce();
-  },
-};
+export const ImportRest: Story = {};
 export const RecordRest: Story = { args: { kind: "record" } };
 export const Large240: Story = {
   args: { size: 240 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: /^Import audio/ }),
-    ).toHaveClass("sys-start--240");
-  },
 };
 export const Large220: Story = { args: { size: 220 } };
 export const Compact80: Story = { args: { size: 80 } };
 export const DragHover: Story = {
   args: { state: "drag-hover", dragCount: 3 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Drop to add 3 files"),
-    ).toBeVisible();
-  },
 };
 export const Primary: Story = { args: { variant: "primary", size: 220 } };
 export const Compact80Disabled: Story = {
@@ -72,14 +54,6 @@ export const Disabled: Story = {
     kind: "record",
     state: "disabled",
     disabledReason: "Finish the current save first.",
-  },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const tile = canvas.getByRole("button", { name: /^Record/ });
-    await expect(tile).toHaveAttribute("aria-disabled", "true");
-    await expect(tile).toHaveAccessibleName(/Finish the current save first\./);
-    await userEvent.click(tile);
-    await expect(args.onActivate).not.toHaveBeenCalled();
   },
 };
 

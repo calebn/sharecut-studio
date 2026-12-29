@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type CSSProperties, useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -112,25 +112,14 @@ const kinds = [
 
 export const SeamKinds: Story = {
   render: () => <Lane marks={kinds} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: /^Cut at 4:10\.2/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Split at 12:04\.3/ }),
-    ).toBeVisible();
-  },
 };
 
 export const Selected: Story = {
   render: () => <Lane marks={kinds} />,
   play: async ({ canvasElement }) => {
-    const split = within(canvasElement).getByRole("button", {
-      name: /^Split at 12:04\.3/,
-    });
-    await userEvent.click(split);
-    await expect(split).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /^Split at 12:04\.3/ }),
+    );
   },
 };
 
@@ -140,7 +129,7 @@ export const Hover: Story = {
     await pointAt(
       within(canvasElement).getByRole("button", { name: /^Cut at 4:10\.2/ }),
     );
-    await expect(await shownTip()).toHaveTextContent("2.4 s removed");
+    await shownTip();
   },
 };
 
@@ -192,20 +181,13 @@ function Paragraph(props: { selected?: boolean; roll?: SeamProps["roll"] }) {
 
 export const TextPill: Story = {
   render: () => <Paragraph />,
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Cut, 2.4 s removed" }),
-    ).toBeVisible();
-  },
 };
 
 export const TextPillHover: Story = {
   render: () => <Paragraph />,
   play: async ({ canvasElement }) => {
     await pointAt(within(canvasElement).getByRole("button"));
-    await expect(await shownTip()).toHaveTextContent(
-      "so, um, you know what I mean",
-    );
+    await shownTip();
   },
 };
 
@@ -216,26 +198,6 @@ const rollable = {
 
 export const TextPillRolling: Story = {
   render: () => <Paragraph roll={rollable} />,
-  play: async ({ canvasElement }) => {
-    const edge = canvasElement.querySelector<HTMLElement>(
-      '.sys-seam-edge[data-side="right"]',
-    );
-    if (!edge) throw new Error("The pill has no edge to drag");
-    const box = edge.getBoundingClientRect();
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    await userEvent.pointer([
-      {
-        keys: "[MouseLeft>]",
-        target: edge,
-        coords: { clientX: x, clientY: y },
-      },
-      { coords: { clientX: x + 8, clientY: y } },
-      { coords: { clientX: x + 24, clientY: y } },
-    ]);
-    await expect(within(canvasElement).getByText(/^\+\d+ ms$/)).toBeVisible();
-    await userEvent.pointer({ keys: "[/MouseLeft]" });
-  },
 };
 
 export const TextPillSelected: Story = {

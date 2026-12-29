@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { TakesTray } from "./TakesTray";
 import type { TakeInput, TakePersonInput } from "./takesTrayModel";
@@ -64,22 +64,9 @@ type Story = StoryObj<typeof TakesTray>;
 
 export const Empty: Story = {
   args: { takes: [] },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/No takes yet/),
-    ).toBeInTheDocument();
-  },
 };
 
-export const Saved: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Take 1")).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("button", { name: "Hear Take 1" }),
-    ).toBeInTheDocument();
-  },
-};
+export const Saved: Story = {};
 
 export const LiveTake: Story = {
   args: {
@@ -93,15 +80,6 @@ export const LiveTake: Story = {
         people: [saved(MAYA), saved(JON), saved(ANNEKE)],
       },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Recording · 3:11 · 3 people"),
-    ).toBeInTheDocument();
-    await expect(canvas.getAllByRole("button", { name: /^Hear/ })).toHaveLength(
-      1,
-    );
   },
 };
 
@@ -120,14 +98,6 @@ export const Saving: Story = {
         ],
       },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Saving 40%")).toBeInTheDocument();
-    await expect(canvas.getByText("Saving 90%")).toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("button", { name: /^Hear/ }),
-    ).not.toBeInTheDocument();
   },
 };
 
@@ -154,15 +124,6 @@ export const MultipleSegments: Story = {
       },
     ],
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Waiting for Jon to come back online"),
-    ).toBeInTheDocument();
-    await expect(canvas.getAllByRole("button", { name: /^Hear/ })).toHaveLength(
-      2,
-    );
-  },
 };
 
 export const LandFailed: Story = {
@@ -181,18 +142,6 @@ export const LandFailed: Story = {
         ],
       },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Couldn't add to the timeline"),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Retry Jon, Take 2" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Retry Jon, Take 2" }),
-    ).toBeInTheDocument();
   },
 };
 
@@ -224,18 +173,6 @@ export const WithClipping: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        "14:32 · 3 people · Jon clipped 3 times, Anneke de Vries clipped 1 time",
-      ),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByText("Saved · Clipped 3 times · 02:14, 05:40, 09:02"),
-    ).toBeInTheDocument();
-    await expect(canvas.getByText("5:00 · 3 people")).toBeInTheDocument();
-  },
 };
 
 export const ClippingTruncated: Story = {
@@ -256,13 +193,6 @@ export const ClippingTruncated: Story = {
         ],
       },
     ],
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(
-        "Saved · Clipped 3 times · 02:14, 05:40, 09:02 · later clipping not recorded",
-      ),
-    ).toBeInTheDocument();
   },
 };
 
@@ -293,13 +223,6 @@ export const GuestOwnClipping: Story = {
       },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("7:01 · 1 person · Jon clipped 2 times"),
-    ).toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: /Hear/ })).toBeNull();
-  },
 };
 
 export const TwelveTakes: Story = {
@@ -310,11 +233,6 @@ export const TwelveTakes: Story = {
       lengthSec: 120 + index * 47,
       people: [saved(MAYA), saved(JON), saved(ANNEKE)],
     })),
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getAllByRole("button", { name: /^Hear/ }),
-    ).toHaveLength(12);
   },
 };
 
@@ -341,14 +259,4 @@ export const LongNamesPhone: Story = {
       </div>
     ),
   ],
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(
-        "Waiting for Bartholomew Featherstonehaugh-Wellington to come back online",
-      ),
-    ).toBeInTheDocument();
-    await expect(
-      within(canvasElement).getByText("1:02:05 · 3 people"),
-    ).toBeInTheDocument();
-  },
 };

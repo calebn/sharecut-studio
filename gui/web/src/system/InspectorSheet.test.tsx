@@ -1,3 +1,4 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   createEvent,
@@ -10,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
@@ -20,6 +22,7 @@ import {
   type InspectorSection,
   InspectorSheet,
 } from "./InspectorSheet";
+import * as stories from "./InspectorSheet.stories";
 
 const sections: InspectorSection[] = [
   {
@@ -1015,5 +1018,34 @@ describe("InspectorSheet dock detent with a Close in the dock", () => {
         document.querySelector(".sys-inspector-dock") as HTMLElement,
       ).queryAllByRole("button", { name: "Close" }),
     ).toHaveLength(0);
+  });
+});
+
+describe("InspectorSheet stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  it.each([
+    ["PhoneDock", "Dock"],
+    ["PhoneFull", "Full height"],
+  ] as const)("%s names its sheet height %s", async (story, height) => {
+    const { canvas } = await show(story);
+    expect(
+      canvas.getByRole("slider", { name: "Sheet height" }),
+    ).toHaveAttribute("aria-valuetext", height);
   });
 });

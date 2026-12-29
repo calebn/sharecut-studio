@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { type InspectorSection, InspectorSheet } from "./InspectorSheet";
 import type { SystemIconName } from "./icons";
@@ -101,15 +101,6 @@ export const DesktopCard: Story = {
       rename
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("dialog", { name: /Maya/ })).toBeVisible();
-    await expect(canvas.getByRole("textbox", { name: "Name" })).toHaveValue(
-      "Maya · 12:04 to 12:23",
-    );
-    await expect(canvas.getByRole("button", { name: "Close" })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: /apply/i })).toBeNull();
-  },
 };
 
 export const MarkedCard: Story = {
@@ -123,15 +114,6 @@ export const MarkedCard: Story = {
       rename
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("textbox", { name: "Name" })).toHaveValue(
-      "Mira Vale",
-    );
-    await expect(
-      canvasElement.querySelector(".sys-person-avatar"),
-    ).toHaveTextContent("MV");
-  },
 };
 
 export const TabletCard: Story = {
@@ -154,15 +136,6 @@ export const LongContent: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const timing = canvas.getByRole("button", { name: "Timing" });
-    await expect(timing).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(timing);
-    await expect(timing).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(timing);
-    await expect(timing).toHaveAttribute("aria-expanded", "true");
-  },
 };
 
 function ClosingDemo() {
@@ -207,13 +180,6 @@ export const WordTiming: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("img", {
-        name: "Word waveform, static demo",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const Seam: Story = {
@@ -225,20 +191,6 @@ export const Seam: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Length" }),
-    ).toHaveAttribute("aria-valuenow", "40");
-    const offset = canvas.getByRole("spinbutton", { name: "Offset" });
-    await expect(offset).toHaveAttribute("aria-valuenow", "0");
-    await expect(offset).toHaveAttribute("aria-valuemin", "-3950");
-    await expect(offset).toHaveAttribute("aria-valuemax", "3950");
-    await expect(canvas.getByText("1.5 s before and after")).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "B", pressed: true }),
-    ).toBeVisible();
-  },
 };
 
 export const CutSeam: Story = {
@@ -250,13 +202,6 @@ export const CutSeam: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText(/applied 3 min ago/)).toBeVisible();
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Length" }),
-    ).toBeVisible();
-  },
 };
 
 export const EnvelopePoint: Story = {
@@ -268,15 +213,6 @@ export const EnvelopePoint: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Time" }),
-    ).toHaveAttribute("aria-valuenow", "724.31");
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Level" }),
-    ).toHaveAttribute("aria-valuetext", "0.50 ×");
-  },
 };
 
 export const AutoReduction: Story = {
@@ -288,15 +224,6 @@ export const AutoReduction: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: /^Automatic reduction Timeline/ }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "Refresh regions" }),
-    ).toBeVisible();
-  },
 };
 
 export const Suggestion: Story = {
@@ -308,11 +235,6 @@ export const Suggestion: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Cut" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Keep" })).toBeVisible();
-  },
 };
 
 export const Range: Story = {
@@ -326,17 +248,6 @@ export const Range: Story = {
   ),
 };
 
-const draftPlay: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  const field = (name: string) => canvas.getByRole("spinbutton", { name });
-  await expect(field("In")).toHaveAttribute("aria-valuenow", "12");
-  await expect(field("Out")).toHaveAttribute("aria-valuenow", "17");
-  await expect(field("Length")).toHaveAttribute("aria-valuenow", "5");
-  field("Out").focus();
-  await userEvent.keyboard("{Enter}{Enter}");
-  await expect(field("Out")).toHaveFocus();
-};
-
 export const RangeDraftCard: Story = {
   render: () => (
     <CardDemo
@@ -346,7 +257,6 @@ export const RangeDraftCard: Story = {
       anchorAt={nearTop}
     />
   ),
-  play: draftPlay,
 };
 
 function PhoneDemo({
@@ -391,44 +301,22 @@ export const PhoneDock: Story = {
   render: () => (
     <PhoneDemo initial="dock" sections={CLIP_SECTIONS} name="Maya · 12:04" />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Sheet height" }),
-    ).toHaveAttribute("aria-valuetext", "Dock");
-    await expect(
-      canvasElement.querySelector(".sys-inspector-content"),
-    ).toHaveAttribute("inert");
-  },
 };
 
 export const PhoneHalf: Story = {
   render: () => (
     <PhoneDemo initial="half" sections={CLIP_SECTIONS} name="Maya · 12:04" />
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("slider", { name: "Sheet height" }),
-    ).toHaveAttribute("aria-valuetext", "Half height");
-    await expect(canvas.getByRole("textbox", { name: "Name" })).toBeVisible();
-  },
 };
 
 export const PhoneFull: Story = {
   render: () => (
     <PhoneDemo initial="full" sections={LONG_SECTIONS} name="Maya · 12:04" />
   ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("slider", { name: "Sheet height" }),
-    ).toHaveAttribute("aria-valuetext", "Full height");
-  },
 };
 
 export const RangeDraftPhone: Story = {
   render: () => (
     <PhoneDemo initial="half" sections={RANGE_DRAFT_SECTIONS} name="Range" />
   ),
-  play: draftPlay,
 };

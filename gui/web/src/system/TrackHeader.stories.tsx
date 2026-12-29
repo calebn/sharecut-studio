@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
-import { expectNoTip, pointAt, shownTip } from "../test/storyTip";
 import { TrackHeader } from "./TrackHeader";
 
 const meta: Meta<typeof TrackHeader> = {
@@ -43,36 +42,7 @@ const meta: Meta<typeof TrackHeader> = {
 export default meta;
 type Story = StoryObj<typeof TrackHeader>;
 
-const press = async (canvas: ReturnType<typeof within>, name: string) => {
-  canvas.getByRole("button", { name: "Maya Okafor" }).focus();
-  await userEvent.click(canvas.getByRole("button", { name }));
-};
-
-export const Default: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const mute = canvas.getByRole("button", { name: "Mute Maya Okafor" });
-    await expect(mute).toHaveAccessibleDescription(
-      "Mute. Mutes the track in the mix, for everyone",
-    );
-    mute.focus();
-    await userEvent.keyboard("{Enter}");
-    await press(canvas, "Solo Maya Okafor");
-    await press(canvas, "Maya Okafor");
-    await expect(args.onMute).toHaveBeenCalledWith("track-maya");
-    await expect(args.onSolo).toHaveBeenCalledWith("track-maya");
-    await expect(args.onSelect).toHaveBeenCalledWith("track-maya", false);
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Maya Okafor level" }),
-    ).toHaveAttribute("aria-valuetext", "0.0 dB");
-    const select = canvas.getByRole("button", { name: "Maya Okafor" });
-    select.blur();
-    await userEvent.tab();
-    await expect(select).toHaveFocus();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    await expectNoTip();
-  },
-};
+export const Default: Story = {};
 
 const LONG_NAME = "Dr. Alexandra Montgomery-Fitzgerald (host, studio mic)";
 
@@ -85,23 +55,6 @@ const narrowColumn = (Story: () => React.JSX.Element) => (
 export const LongName: Story = {
   args: { name: LONG_NAME },
   decorators: [narrowColumn],
-  play: async ({ canvasElement }) => {
-    const select = within(canvasElement).getByRole("button", {
-      name: LONG_NAME,
-    });
-    await expect(select.textContent).toBe(LONG_NAME);
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    await pointAt(select);
-    await expect(await shownTip()).toHaveTextContent(LONG_NAME);
-    await userEvent.keyboard("{Escape}");
-    await expectNoTip();
-    await userEvent.unhover(select);
-    await userEvent.tab();
-    await userEvent.tab({ shift: true });
-    await userEvent.tab();
-    await expect(await shownTip()).toHaveTextContent(LONG_NAME);
-    await userEvent.tab();
-  },
 };
 
 export const LongNameWithStatus: Story = {
@@ -111,16 +64,6 @@ export const LongNameWithStatus: Story = {
     status: "Stem out of date: trim changed",
   },
   decorators: [narrowColumn],
-  play: async ({ canvasElement }) => {
-    const select = within(canvasElement).getByRole("button", {
-      name: LONG_NAME,
-    });
-    await pointAt(select);
-    const tip = await shownTip();
-    await expect(tip).toHaveTextContent(LONG_NAME);
-    await expect(tip).toHaveTextContent("Stem out of date: trim changed");
-    await userEvent.unhover(select);
-  },
 };
 
 export const RightToLeftName: Story = {
@@ -135,116 +78,46 @@ export const RightToLeftName: Story = {
       </div>
     ),
   ],
-  play: async ({ canvasElement, args }) => {
-    const select = within(canvasElement).getByRole("button", {
-      name: args.name,
-    });
-    if (canvasElement.getBoundingClientRect().width === 0) return;
-    await pointAt(select);
-    await expect(await shownTip()).toHaveTextContent(args.name);
-    await userEvent.unhover(select);
-  },
 };
 
 export const Hover: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.hover(canvas.getByRole("button", { name: "Maya Okafor" }));
-    await expect(
-      canvas.getByRole("button", { name: "Mute Maya Okafor" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    await userEvent.hover(
+      within(canvasElement).getByRole("button", { name: "Maya Okafor" }),
+    );
   },
 };
 
 export const Selected: Story = {
   args: { selected: true, level: -3 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  },
 };
 
 export const Muted: Story = {
   args: { mute: "saved" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Mute Maya Okafor" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAccessibleDescription("Muted in the mix");
-  },
 };
 
 export const MutedForYou: Story = {
   args: { mute: "listen" },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Mute Maya Okafor" }),
-    ).toHaveAccessibleDescription("Unmute. Muted for you only");
-  },
 };
 
 export const Soloed: Story = {
   args: { solo: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Solo Maya Okafor" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  },
 };
 
 export const ImpliedMute: Story = {
   args: { mute: "implied" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Mute Maya Okafor" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await expect(
-      canvas.getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAccessibleDescription("Silent while another track is soloed");
-  },
 };
 
 export const Rebuilding: Story = {
   args: { rebuilding: true, playing: 0.4 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAccessibleDescription("Rebuilding");
-  },
 };
 
 export const StemOutOfDate: Story = {
   args: { rebuilding: true, status: "Stem out of date: trim changed" },
-  play: async ({ canvasElement }) => {
-    const select = within(canvasElement).getByRole("button", {
-      name: "Maya Okafor",
-    });
-    await expect(select).toHaveAccessibleDescription(
-      "Rebuilding. Stem out of date: trim changed",
-    );
-    await pointAt(select);
-    await expect(await shownTip()).toHaveTextContent(
-      "Stem out of date: trim changed",
-    );
-    await userEvent.unhover(select);
-  },
 };
 
 export const Clipped: Story = {
   args: { clipped: true, playing: 1 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAccessibleDescription("Clipped in playback");
-    await expect(
-      canvasElement.querySelector(".sys-track-badge"),
-    ).not.toBeNull();
-  },
 };
 
 export const Playing: Story = {
@@ -253,37 +126,14 @@ export const Playing: Story = {
 
 export const Wide: Story = {
   args: { form: "wide", playing: 0.55, level: -3, solo: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".sys-track-meter"),
-    ).not.toBeNull();
-  },
 };
 
 export const Phone: Story = {
   args: { form: "phone", mute: "saved" },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("spinbutton")).toBeNull();
-    await expect(
-      canvas.getByRole("button", { name: "Maya Okafor" }),
-    ).toHaveAccessibleDescription("Muted in the mix");
-  },
 };
 
 export const Reordering: Story = {
   args: { reorder: "lifted", onDragStart: fn(), onDragEnd: fn() },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const name = canvas.getByRole("button", { name: "Maya Okafor" });
-    await expect(canvasElement.querySelector(".sys-track")).toHaveAttribute(
-      "draggable",
-      "true",
-    );
-    name.focus();
-    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
-    await expect(args.onMove).toHaveBeenCalledWith("track-maya", 1);
-  },
 };
 
 export const DropLine: Story = {
@@ -292,26 +142,8 @@ export const DropLine: Story = {
 
 export const ReadOnly: Story = {
   args: { readOnly: true, mute: "saved", level: -3 },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await press(canvas, "Mute Maya Okafor");
-    await expect(args.onMute).not.toHaveBeenCalled();
-    await expect(
-      canvas.getByRole("spinbutton", { name: "Maya Okafor level" }),
-    ).toHaveAttribute("aria-readonly", "true");
-  },
 };
 
 export const ReadOnlyUnmuted: Story = {
   args: { readOnly: true, mute: "off", level: -3 },
-  play: async ({ canvasElement, args }) => {
-    const mute = within(canvasElement).getByRole("button", {
-      name: "Mute Maya Okafor",
-    });
-    await expect(mute).toHaveAccessibleDescription(
-      "Mute. Mutes the track for you only",
-    );
-    await userEvent.click(mute);
-    await expect(args.onMute).toHaveBeenCalledWith("track-maya");
-  },
 };

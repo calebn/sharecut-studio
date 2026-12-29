@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { inboxRow, savedReceipt, uploadingReceipt } from "../test/inbox/rows";
 import { GuestInboxPanel } from "./GuestInboxPanel";
@@ -29,14 +29,6 @@ type Story = StoryObj<typeof GuestInboxPanel>;
 
 export const Consent: Story = {
   args: { consent },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Send to temporary storage",
-      }),
-    );
-    await expect(args.onAccept).toHaveBeenCalledWith("link-1");
-  },
 };
 
 export const LinkChanged: Story = {

@@ -359,3 +359,34 @@ describe("SpeakerPopover new speaker", () => {
     expect(screen.getByRole("button", { name: "Add speaker" })).toHaveFocus();
   });
 });
+
+describe("SpeakerPopover focus and phone sheet", () => {
+  it("puts focus back on the margin name after Enter moves the turn", async () => {
+    const user = userEvent.setup();
+    setup();
+    await waitFor(() => expect(radio(/^Anneke/)).toHaveFocus());
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: "Anneke, change speaker" }),
+    ).toHaveFocus();
+  });
+
+  it("checks the speaker and focuses the field Fix text opens in the bottom sheet", async () => {
+    const user = userEvent.setup();
+    render(
+      <SpeakerPopover
+        people={PEOPLE}
+        currentId="anneke"
+        form="bottom"
+        open
+        onPick={vi.fn()}
+        onRename={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(radio(/^Anneke/)).toBeChecked();
+    await user.click(fixButton("Maya Okafor"));
+    await waitFor(() => expect(nameField("Maya Okafor")).toHaveFocus());
+  });
+});

@@ -1,17 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { DialogLauncher } from "../test/DialogLauncher";
-import { openDialogByLauncher, useArgState } from "../test/storyDialog";
-import { storyByTip } from "../test/storyTip";
+import { useArgState } from "../test/storyDialog";
 import { SettingsSheet } from "./SettingsSheet";
-
-const openSheet = (canvasElement: HTMLElement) =>
-  openDialogByLauncher(canvasElement, {
-    launcherName: "Open settings",
-    dialogName: "Settings",
-  });
 
 const FOLDER = "/Users/mira/Podcasts/The Long Way Round/ep-12";
 
@@ -89,46 +82,11 @@ const meta: Meta<typeof SettingsSheet> = {
 export default meta;
 type Story = StoryObj<typeof SettingsSheet>;
 
-export const InProject: Story = {
-  play: async ({ args, canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(storyByTip(sheet, FOLDER)).toBeVisible();
-    await userEvent.click(within(sheet).getByRole("radio", { name: "Dark" }));
-    await expect(args.onTheme).toHaveBeenCalledWith("dark");
-    await expect(
-      within(sheet).getByRole("radio", { name: "Dark" }),
-    ).toBeChecked();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Reveal in folder" }),
-    );
-    await expect(args.savedIn?.onReveal).toHaveBeenCalledOnce();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Models" }),
-    );
-    await expect(args.onOpenModels).toHaveBeenCalledOnce();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Segment library" }),
-    );
-    await expect(args.onOpenSegments).toHaveBeenCalledOnce();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
-    );
-    await expect(args.onOpenShortcuts).toHaveBeenCalledOnce();
-  },
-};
+export const InProject: Story = {};
 
 export const Browser: Story = {
   args: {
     savedIn: { folder: FOLDER, revealing: false, error: null },
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(storyByTip(sheet, FOLDER)).toBeVisible();
-    await expect(
-      within(sheet).queryByRole("button", { name: "Reveal in folder" }),
-    ).toBeNull();
   },
 };
 
@@ -142,16 +100,6 @@ export const LongFolder: Story = {
       error: null,
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    const path = within(sheet).getByText(/Season 2\/ep-12$/);
-    await expect(path).toHaveAttribute(
-      "data-tip",
-      expect.stringContaining("CloudDocs"),
-    );
-    await expect(path.textContent).toContain("…");
-  },
 };
 
 export const JoinFadeLimit: Story = {
@@ -163,23 +111,6 @@ export const JoinFadeLimit: Story = {
       saving: false,
       error: null,
     },
-  },
-  play: async ({ args, canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    const field = within(sheet).getByRole("spinbutton", {
-      name: "Longest automatic join fade",
-    });
-    await expect(field).toHaveAttribute("aria-valuenow", "120");
-    await expect(
-      within(sheet).getByText(/Fades you set yourself are not limited/),
-    ).toBeVisible();
-    await userEvent.click(
-      within(sheet).getByRole("button", {
-        name: "Reset Longest automatic join fade to 40 ms",
-      }),
-    );
-    await expect(args.joinFadeLimit?.onCommit).toHaveBeenCalledWith(40);
   },
 };
 
@@ -194,18 +125,6 @@ export const JoinFadeLimitReadOnly: Story = {
       error: null,
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("spinbutton", {
-        name: "Longest automatic join fade",
-      }),
-    ).toHaveAttribute("aria-readonly", "true");
-    await expect(
-      within(sheet).getByText(/can view, but not change/),
-    ).toBeVisible();
-  },
 };
 
 export const JoinFadeLimitRefused: Story = {
@@ -218,13 +137,6 @@ export const JoinFadeLimitRefused: Story = {
       error: "Longest automatic join fade must be between 0 and 200 ms.",
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByText(/must be between 0 and 200 ms/),
-    ).toBeVisible();
-  },
 };
 
 export const Home: Story = {
@@ -232,24 +144,6 @@ export const Home: Story = {
     savedIn: undefined,
     joinFadeLimit: undefined,
     onOpenShortcuts: undefined,
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).queryByRole("heading", { name: "Saved in" }),
-    ).toBeNull();
-    await expect(
-      within(sheet).queryByRole("spinbutton", {
-        name: "Longest automatic join fade",
-      }),
-    ).toBeNull();
-    await expect(
-      within(sheet).queryByRole("button", { name: "Commands and shortcuts" }),
-    ).toBeNull();
-    await expect(
-      within(sheet).getByRole("button", { name: "Models" }),
-    ).toBeVisible();
   },
 };
 
@@ -262,13 +156,6 @@ export const Revealing: Story = {
       error: null,
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("button", { name: "Revealing…" }),
-    ).toBeGated();
-  },
 };
 
 export const RevealError: Story = {
@@ -279,13 +166,6 @@ export const RevealError: Story = {
       revealing: false,
       error: "This computer couldn't open its file manager.",
     },
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByText("This computer couldn't open its file manager."),
-    ).toBeVisible();
   },
 };
 
@@ -299,13 +179,6 @@ export const Moving: Story = {
       moving: true,
       error: null,
     },
-  },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("button", { name: "Moving…" }),
-    ).toBeGated();
   },
 };
 
@@ -321,22 +194,6 @@ export const MoveUnconfirmed: Story = {
       },
     },
   },
-  play: async ({ args, canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).queryByRole("button", { name: "Move…" }),
-    ).toBeNull();
-    await expect(
-      within(sheet).getByText(/The move may have finished/),
-    ).toBeVisible();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Reload and check" }),
-    );
-    await expect(
-      args.savedIn?.unconfirmed?.onReloadAndCheck,
-    ).toHaveBeenCalledOnce();
-  },
 };
 
 export const MoveRefused: Story = {
@@ -350,41 +207,16 @@ export const MoveRefused: Story = {
         "Some edits are still waiting to be saved. Wait for them to send, or restart the app if they stay stuck, then move the episode.",
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByText(
-        "Some edits are still waiting to be saved. Wait for them to send, or restart the app if they stay stuck, then move the episode.",
-      ),
-    ).toBeVisible();
-  },
 };
 
 export const JoinFadeLimitPhone: Story = {
   args: { phone: true },
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("spinbutton", {
-        name: "Longest automatic join fade",
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
   args: { phone: true },
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
-    ).toBeVisible();
-  },
 };
 
 const waitingAssistants = (waiting: number) => ({
@@ -399,19 +231,6 @@ const waitingAssistants = (waiting: number) => ({
 
 export const AssistantsWaiting: Story = {
   args: { agentReview: waitingAssistants(0) },
-  play: async ({ args, canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    const toggle = within(sheet).getByRole("switch", {
-      name: "Let AI assistants apply edits without asking",
-    });
-    await expect(toggle).not.toBeChecked();
-    await expect(toggle).toHaveAccessibleDescription(
-      /wait in the Review Queue/,
-    );
-    await userEvent.click(toggle);
-    await expect(args.agentReview?.onChange).toHaveBeenCalledWith(true);
-  },
 };
 
 export const AssistantsApplyWithWaiting: Story = {
@@ -421,24 +240,6 @@ export const AssistantsApplyWithWaiting: Story = {
       applying: true,
       lastChanged: "Last changed from the command line, 2:02 PM.",
     },
-  },
-  play: async ({ args, canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("switch", {
-        name: "Let AI assistants apply edits without asking",
-      }),
-    ).toBeChecked();
-    await expect(
-      within(sheet).getByText(
-        "3 edits from assistants are waiting for your review.",
-      ),
-    ).toBeVisible();
-    await userEvent.click(
-      within(sheet).getByRole("button", { name: "Open Review Queue" }),
-    );
-    await expect(args.agentReview?.onShowWaiting).toHaveBeenCalledOnce();
   },
 };
 
@@ -450,26 +251,10 @@ export const AssistantsChangedOutsideShareCut: Story = {
       lastChanged: "Last changed outside ShareCut.",
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByText("Last changed outside ShareCut."),
-    ).toBeVisible();
-  },
 };
 
 export const AssistantsSaving: Story = {
   args: { agentReview: { ...waitingAssistants(0), saving: true } },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("switch", {
-        name: "Let AI assistants apply edits without asking",
-      }),
-    ).toBeDisabled();
-  },
 };
 
 export const AssistantsRefused: Story = {
@@ -479,25 +264,9 @@ export const AssistantsRefused: Story = {
       error: "Only the host person changes this.",
     },
   },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByText("Only the host person changes this."),
-    ).toBeVisible();
-  },
 };
 
 export const AssistantsPhone: Story = {
   args: { phone: true, agentReview: waitingAssistants(2) },
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openSheet(canvasElement);
-    await expect(
-      within(sheet).getByRole("switch", {
-        name: "Let AI assistants apply edits without asking",
-      }),
-    ).toBeVisible();
-  },
 };

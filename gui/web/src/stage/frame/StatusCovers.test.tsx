@@ -1,12 +1,15 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import type { GuestLoadFailure } from "../../guestLoadFailure";
 import type { UnsentText } from "../../state/unsentText";
 import { HELD_BUSY_MS } from "../../system/useHeldBusy";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { NOT_SERVED_TITLE } from "../../utils/notServed";
 import { GuestPageCover, NotServedCover } from "./StatusCovers";
+import * as stories from "./StatusCovers.stories";
 
 describe("NotServedCover", () => {
   it("says the episode is not open here, with the spec's two ways forward", async () => {
@@ -658,5 +661,36 @@ describe("GuestPageCover with text the guest had not sent", () => {
       screen.getByRole("button", { name: "Copy your comment" }),
     );
     expect(writeText).toHaveBeenCalledWith(hebrew.text);
+  });
+});
+
+describe("StatusCovers stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  it("says a browser that keeps no copy will lose what is written", async () => {
+    const { canvas } = await show("HostAsleepBrowserKeepsNoCopy");
+    expect(
+      canvas.getByText(/isn't letting this page keep a saved copy/),
+    ).toBeVisible();
+  });
+
+  it("offers no button when there are no review routes", async () => {
+    const { canvas } = await show("NoReviewRoutes");
+    expect(canvas.queryByRole("button")).toBeNull();
   });
 });

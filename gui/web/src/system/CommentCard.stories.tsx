@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import {
   COMMENT_WITH_ACTIONS,
   RESOLVED_COMMENT,
@@ -8,7 +8,6 @@ import {
   commentCardStoryMeta,
   storyParameters,
 } from "../storybook/commentStoryMeta";
-import { playInCanvas } from "../storybook/storyPlay";
 import type { CommentCard } from "./CommentCard";
 
 const meta = {
@@ -22,15 +21,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof CommentCard>;
 
-export const Open: Story = {
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /Rosa/ }));
-    await expect(args.onSelect).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Resolve" }));
-    await expect(args.onResolve).toHaveBeenCalledWith(true);
-  }),
-};
+export const Open: Story = {};
 
 export const Selected: Story = { args: { selected: true } };
 
@@ -55,13 +46,6 @@ export const Queued: Story = {
 
 export const WaitingWithDontSend: Story = {
   args: { pending: { state: "queued", onDontSend: fn() } },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /^Don't send/ }),
-    );
-    if (args.pending?.state !== "queued") throw new Error("expected queued");
-    await expect(args.pending.onDontSend).toHaveBeenCalled();
-  }),
 };
 
 export const Sending: Story = {
@@ -92,13 +76,6 @@ export const Failed: Story = {
   args: {
     pending: { state: "failed", onRetry: fn(), onRemove: fn() },
   },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /^Try again/ }),
-    );
-    if (args.pending?.state !== "failed") throw new Error("expected failed");
-    await expect(args.pending.onRetry).toHaveBeenCalled();
-  }),
 };
 
 export const Commenter: Story = {

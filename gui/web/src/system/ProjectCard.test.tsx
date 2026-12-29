@@ -721,3 +721,9 @@ describe("ProjectCardList actions", () => {
     });
   });
 });
+
+it("opens a clicked card at the stage its chip names", async () => {
+  const { cards, onOpen, user } = setup();
+  await user.click(indexAt(cards, 1));
+  expect(onOpen).toHaveBeenCalledWith("garden", "prepare");
+});

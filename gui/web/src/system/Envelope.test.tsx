@@ -1,9 +1,21 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { Envelope, type EnvelopeProps } from "./Envelope";
+import * as stories from "./Envelope.stories";
+import { dbToY, gainToDb } from "./envelopeMath";
 
 const POINTS = [
   { id: "a", time: 1, db: 0 },
@@ -1096,4 +1108,135 @@ describe("Envelope drag interrupted by the page", () => {
       ]);
     },
   );
+});
+
+setProjectAnnotations(preview);
+
+const PX_PER_SECOND = 24;
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("Envelope stories", () => {
+  it("empty story", async () => {
+    const { canvasElement } = await show(stories.Empty);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("group", { name: "Volume envelope, Maya Okafor" }),
+    ).toBeVisible();
+    expect(canvasElement.querySelectorAll(".sys-env-point")).toHaveLength(0);
+  });
+
+  it("points story", async () => {
+    const { canvasElement } = await show(stories.Points);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getAllByRole("slider", { name: /^Envelope point/ }),
+    ).toHaveLength(5);
+    expect(
+      canvas.getByRole("slider", { name: "Envelope point 2" }),
+    ).toHaveAttribute("aria-valuetext", "−6.0 dB at 0:04.00");
+  });
+
+  it("tall story", async () => {
+    const { canvasElement } = await show(stories.Tall);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getAllByRole("slider", { name: /^Envelope point/ }),
+    ).toHaveLength(5);
+  });
+
+  it("point selected story", async () => {
+    const { canvasElement } = await show(stories.PointSelected);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("slider", { name: "Envelope point 3" }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("dragging story", async () => {
+    const { canvasElement } = await show(stories.Dragging);
+    const dot = canvasElement.querySelector<HTMLElement>('[data-id="env-4"]');
+    if (!dot) throw new Error("no point to drag");
+    const box = dot.getBoundingClientRect();
+    const pointer = { pointerId: 7, pointerType: "mouse", button: 0 };
+    const at = { clientX: box.left + box.width / 2, clientY: box.top + 10 };
+    fireEvent.pointerDown(dot, { ...pointer, ...at });
+    fireEvent.pointerMove(dot, {
+      ...pointer,
+      clientX: at.clientX + 24,
+      clientY: at.clientY - 12,
+    });
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".sys-readout")).not.toBeNull(),
+    );
+  });
+
+  it("read only story", async () => {
+    const { canvasElement } = await show(stories.ReadOnly);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("slider", { name: "Envelope point 2" }),
+    ).toHaveAttribute("aria-readonly", "true");
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    expect(canvasElement.querySelector(".sys-env")).toHaveAttribute(
+      "data-touch",
+      "true",
+    );
+  });
+
+  it("fade story", async () => {
+    const { canvasElement } = await show(stories.Fade);
+    const line = canvasElement.querySelector(".sys-env-line");
+    const d = line?.getAttribute("d") ?? "";
+    const pieces = d
+      .split(/(?=[ML])/)
+      .map((piece) => piece.slice(1).split(" ").map(Number));
+    const x = 5 * PX_PER_SECOND;
+    let y = Number.NaN;
+    for (let i = 1; i < pieces.length; i += 1) {
+      const [x0 = 0, y0 = 0] = pieces[i - 1] ?? [];
+      const [x1 = 0, y1 = 0] = pieces[i] ?? [];
+      if (x >= x0 && x <= x1 && x1 > x0) {
+        y = y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+      }
+    }
+    expect(Math.abs(y - dbToY(gainToDb(0.5), 72))).toBeLessThan(1);
+  });
+
+  it("wired story", async () => {
+    const { canvasElement } = await show(stories.Wired);
+    const canvas = within(canvasElement);
+    const dot = canvas.getByRole("slider", { name: "Envelope point 2" });
+    expect(dot).toHaveAttribute("data-hit-kind", "envelope-point");
+    expect(dot).toHaveAttribute("data-hit-selected", "true");
+    expect(canvasElement.querySelector(".sys-env-band")).toHaveAttribute(
+      "data-hit-own-tap",
+      "true",
+    );
+    dot.focus();
+    await storyUser.keyboard(
+      "{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}",
+    );
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("slider", { name: "Envelope point 2" }),
+      ).toHaveAttribute("aria-valuetext", "−6.0 dB at 0:04.30"),
+    );
+  });
 });

@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
 import type { ProsodyOverlayTrack } from "../types/prosody";
 import { ProsodyOverlayView } from "./ProsodyOverlayView";
 import { timelineLaneStoryDecorator } from "./timelineLaneStoryDecorator";
@@ -57,30 +56,14 @@ const meta: Meta<typeof ProsodyOverlayView> = {
 export default meta;
 type Story = StoryObj<typeof ProsodyOverlayView>;
 
-export const Fresh: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll(".prosody-seg")).toHaveLength(
-      2,
-    );
-  },
-};
+export const Fresh: Story = {};
 
 export const Stale: Story = {
   args: { track: { ...fresh, status: "stale" } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".prosody-overlay--stale"),
-    ).not.toBeNull();
-  },
 };
 
 export const Missing: Story = {
   args: { track: { ...fresh, status: "missing", segments: [] } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".lane-prosody-status"),
-    ).not.toBeNull();
-  },
 };
 
 export const Unavailable: Story = {

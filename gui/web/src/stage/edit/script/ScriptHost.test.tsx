@@ -1,12 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   renderHook,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../../.storybook/preview";
 import { NOTICE_SETTLE_MS } from "../../../hooks/useTranscriptStaleNotice";
 import { useDawStore } from "../../../state/dawStore";
 import {
@@ -24,6 +27,7 @@ import {
   coachTipOwner,
 } from "../../../utils/coachTip";
 import { ScriptHost } from "./ScriptHost";
+import * as stories from "./ScriptHost.stories";
 import { useScriptModel } from "./useScriptModel";
 
 const seekTransport = vi.hoisted(() => vi.fn());
@@ -512,4 +516,209 @@ describe("ScriptHost handles tip", () => {
     await selectWord(userEvent, word("Welcome"));
     expect(screen.queryByRole("note")).toBeNull();
   });
+});
+
+setProjectAnnotations(preview);
+
+afterEach(() => {
+  for (const canvas of document.querySelectorAll("[data-story-canvas]"))
+    canvas.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  canvasElement.dataset.storyCanvas = "";
+  await story.run({ canvasElement });
+  return canvasElement;
+}
+
+const hostStories = composeStories(stories);
+
+describe("ScriptHost stories", () => {
+  const word = (name: RegExp) => screen.findByRole("button", { name });
+  const selected = (canvas: HTMLElement) =>
+    canvas.querySelectorAll(".sys-script-word[data-selected]");
+
+  it("reads with speaker buttons and the unsure-word jump", async () => {
+    await show(hostStories.Reading);
+    expect(await word(/^Welcome/)).toBeVisible();
+    expect(
+      screen.getAllByRole("button", { name: /, change speaker$/ }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("button", { name: /unsure words?, go to the next/ }),
+    ).toBeVisible();
+  });
+
+  it("walks the next occurrences with Tab and Shift+Tab after a cut", async () => {
+    const canvas = await show(hostStories.AfterCutNextOccurrence);
+    const selectedKey = () =>
+      selected(canvas)[0]?.getAttribute("data-word-key");
+    const [first] = screen.getAllByRole("button", { name: /^Let's/ });
+    const cut = first?.getAttribute("data-word-key");
+    await waitFor(() => expect(selectedKey()).toBeTruthy());
+    const second = selectedKey();
+    expect(second).not.toBe(cut);
+    expect(document.activeElement).toHaveAttribute(
+      "data-word-key",
+      second ?? "",
+    );
+    await userEvent.keyboard("{Tab}");
+    await waitFor(() => expect(selectedKey()).not.toBe(second));
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await waitFor(() => expect(selectedKey()).toBe(second));
+  });
+
+  it("marks one current word while playing", async () => {
+    await show(hostStories.Playing);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { current: true })).toHaveLength(1),
+    );
+  });
+
+  it("selects three words with Shift and the arrows", async () => {
+    const canvas = await show(hostStories.Selected);
+    await waitFor(() => expect(selected(canvas)).toHaveLength(3));
+  });
+
+  it.each(["FixText", "FixTextPhone"] as const)(
+    "%s focuses the field Enter opens",
+    async (name) => {
+      await show(hostStories[name]);
+      expect(
+        await screen.findByRole("textbox", { name: /^Fix text/ }),
+      ).toHaveFocus();
+    },
+  );
+
+  it("counts matches and offers Cut all, Replace and Replace all", async () => {
+    await show(hostStories.Find);
+    await waitFor(() =>
+      expect(screen.getByRole("search")).toHaveTextContent(/\d+ of \d+/),
+    );
+    expect(
+      await screen.findByRole("button", { name: /^Cut all \d+$/ }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Replace all" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Replace" }),
+    ).toBeVisible();
+  });
+
+  it("checks the turn's speaker in the popover", async () => {
+    await show(hostStories.Speaker);
+    expect(await screen.findByRole("radio", { name: /Mira/ })).toBeChecked();
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Tomas/ })).toBeVisible(),
+    );
+  });
+
+  it("says Read only to a viewer, who gets no speaker button or field", async () => {
+    await show(hostStories.GuestViewer);
+    const first = await word(/^Welcome/);
+    expect(first).toBeVisible();
+    expect(
+      screen.queryAllByRole("button", { name: /, change speaker$/ }),
+    ).toHaveLength(0);
+    await userEvent.dblClick(first);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Read only")).toBeVisible();
+  });
+
+  it("lets a commenter select by double-click, with no field", async () => {
+    const canvas = await show(hostStories.GuestCommenter);
+    await waitFor(() => expect(selected(canvas).length).toBeGreaterThan(0));
+    expect(
+      screen.queryAllByRole("button", { name: /, change speaker$/ }),
+    ).toHaveLength(0);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("You can comment and suggest edits")).toBeVisible();
+  });
+
+  it("gives an edit link speakers, Fix text and Show replace", async () => {
+    await show(hostStories.EditShareGuest);
+    expect(
+      screen.getAllByRole("button", { name: /, change speaker$/ }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      await screen.findByRole("button", { name: "Show replace" }),
+    ).toBeInTheDocument();
+  });
+
+  it("is busy with no words while loading", async () => {
+    const canvas = await show(hostStories.Loading);
+    expect(screen.queryByRole("button", { name: /^Welcome/ })).toBeNull();
+    expect(canvas.querySelector("[aria-busy='true']")).not.toBeNull();
+  });
+
+  it("asks to transcribe from the empty state", async () => {
+    await show(hostStories.Empty);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Transcribe/ }),
+    );
+    expect(hostStories.Empty.args.onTranscribe).toHaveBeenCalledOnce();
+  });
+
+  it("shows Transcribing with no percent and no Transcribe button", async () => {
+    await show(hostStories.Transcribing);
+    expect(await screen.findByText("Transcribing")).toBeVisible();
+    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Transcribe/ })).toBeNull();
+    expect(hostStories.Transcribing.args.onTranscribe).not.toHaveBeenCalled();
+  });
+
+  it("opens no Fix text field while transcribing over words", async () => {
+    await show(hostStories.TranscribingOverWords);
+    expect(await screen.findByText("Transcribing")).toBeVisible();
+    await userEvent.click(await word(/^Welcome/));
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("textbox", { name: /^Fix text/ })).toBeNull();
+  });
+
+  it("ignores another episode's run", async () => {
+    await show(hostStories.NoTranscriptBusy);
+    expect(
+      await screen.findByRole("button", { name: /Transcribe/ }),
+    ).toBeVisible();
+    expect(screen.queryByText("Transcribing")).toBeNull();
+  });
+
+  it("offers Update when out of date", async () => {
+    await show(hostStories.OutOfDate);
+    expect(await screen.findByRole("button", { name: /Update/ })).toBeVisible();
+  });
+
+  it("draws a window of a long transcript", async () => {
+    await show(hostStories.Windowed);
+    const drawn = (await screen.findAllByRole("group", { name: /, \d+:\d+$/ }))
+      .length;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(420);
+  });
+
+  it("draws the words on a phone", async () => {
+    await show(hostStories.Phone);
+    expect(await word(/^Welcome/)).toBeVisible();
+  });
+
+  it.each(["MutedTrack", "MutedTrackPhone"] as const)(
+    "%s notes the muted track on its turns and speaker",
+    async (name) => {
+      await show(hostStories[name]);
+      const [group] = await screen.findAllByRole("group", {
+        name: /\(muted\), /,
+      });
+      expect(group).toHaveAttribute("data-track-muted", "");
+      expect(
+        screen.getAllByRole("button", { name: /\(muted\), change speaker$/ })
+          .length,
+      ).toBeGreaterThan(0);
+    },
+  );
 });

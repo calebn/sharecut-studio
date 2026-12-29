@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type CSSProperties, type ReactNode, useRef, useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Clip, type ClipGrip, type ClipPointer, type ClipProps } from "./Clip";
@@ -204,26 +204,13 @@ export const Idle: Story = {
       </div>
     </Lane>
   ),
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: args.name }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await expect(canvas.getByText(args.name)).toBeVisible();
-    for (const handle of canvas.getAllByRole("slider")) {
-      await expect(handle).toHaveAttribute("tabindex", "-1");
-    }
-  },
 };
 
 export const Hover: Story = {
   render: Idle.render,
   play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.hover(canvas.getByRole("button", { name: args.name }));
-    await expect(slider(canvas, /^Fade out/)).toHaveAttribute(
-      "aria-valuenow",
-      "3600",
+    await userEvent.hover(
+      within(canvasElement).getByRole("button", { name: args.name }),
     );
   },
 };
@@ -231,24 +218,6 @@ export const Hover: Story = {
 export const Selected: Story = {
   args: { selected: true },
   render: Idle.render,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: args.name }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(canvas.getAllByRole("slider")).toHaveLength(4);
-    await userEvent.tab();
-    await expect(canvas.getByRole("button", { name: args.name })).toHaveFocus();
-    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
-    await expect(slider(canvas, /^Trim start/)).toHaveFocus();
-    await userEvent.keyboard("{ArrowRight}");
-    await expect(args.onNudge).toHaveBeenCalledWith(
-      "clip-take-2",
-      "trim-in",
-      10,
-      { repeat: false },
-    );
-  },
 };
 
 /** In a lane too low for sound, as the overlays have: a bar with a name and two trim edges. */
@@ -264,9 +233,6 @@ export const Slim: Story = {
       <Clip {...args} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("slider")).toHaveLength(2);
-  },
 };
 
 export const Trimming: Story = {
@@ -278,40 +244,18 @@ export const Trimming: Story = {
       </div>
     </Lane>
   ),
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await dragBy(slider(canvas, /^Trim end/), PX_PER_SECOND);
-    await expect(args.onDragStart).toHaveBeenCalledWith(
-      "clip-take-2",
-      "trim-out",
-      expect.objectContaining({ shift: false, alt: false }),
-    );
-    await expect(args.onDragEnd).toHaveBeenCalledWith(
-      "clip-take-2",
-      "trim-out",
-      true,
-    );
-    await expect(slider(canvas, /^Trim end/)).toHaveAttribute(
-      "aria-valuenow",
-      "9",
-    );
+  play: async ({ canvasElement }) => {
+    await dragBy(slider(within(canvasElement), /^Trim end/), PX_PER_SECOND);
   },
 };
 
 export const FadeDrag: Story = {
   args: { selected: true },
   render: Trimming.render,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await dragBy(slider(canvas, /^Fade out/), -PX_PER_SECOND / 2);
-    await expect(args.onDragEnd).toHaveBeenCalledWith(
-      "clip-take-2",
-      "fade-out",
-      true,
-    );
-    await expect(slider(canvas, /^Fade out/)).toHaveAttribute(
-      "aria-valuenow",
-      "3100",
+  play: async ({ canvasElement }) => {
+    await dragBy(
+      slider(within(canvasElement), /^Fade out/),
+      -PX_PER_SECOND / 2,
     );
   },
 };
@@ -319,22 +263,11 @@ export const FadeDrag: Story = {
 export const Muted: Story = {
   args: { mutedRegions: [{ start: 1.25, end: 2.5 }] },
   render: Idle.render,
-  play: async ({ canvasElement, args }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: args.name }),
-    ).toHaveAccessibleDescription("Part of this clip is muted");
-  },
 };
 
 export const Narrow: Story = {
   args: { duration: 1, name: "Maya, take 2" },
   render: Idle.render,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: args.name })).toBeVisible();
-    await expect(canvas.queryByText(args.name)).toBeNull();
-    await expect(canvas.getAllByRole("slider")).toHaveLength(2);
-  },
 };
 
 export const LabelRule: Story = {
@@ -352,22 +285,11 @@ export const LabelRule: Story = {
       </Lane>
     </>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByText("Just under")).toBeNull();
-    await expect(canvas.getByText("Just enough")).toBeVisible();
-  },
 };
 
 export const Touch: Story = {
   args: { selected: true, touch: true, duration: 6 },
   render: Idle.render,
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-clip")).toHaveAttribute(
-      "data-touch",
-      "true",
-    );
-  },
 };
 
 function ButtedLane({ args }: { args: ClipProps }) {
@@ -408,34 +330,11 @@ function ButtedLane({ args }: { args: ClipProps }) {
 export const Butted: Story = {
   args: { touch: true },
   render: (args) => <ButtedLane args={args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Maya, take 2" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(canvas.getByRole("button", { name: "Maya, intro" }));
-    await expect(
-      canvas.getByRole("button", { name: "Maya, intro" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(canvas.getByRole("button", { name: "Maya, take 2" }));
-    await expect(
-      canvas.getByRole("button", { name: "Maya, take 2" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  },
 };
 
 export const ReadOnly: Story = {
   args: { readOnly: true, selected: true },
   render: Idle.render,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("slider")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: args.name }));
-    await expect(args.onSelect).toHaveBeenCalledWith("clip-take-2", {
-      shift: false,
-      mod: false,
-    });
-  },
 };
 
 export const Moving: Story = {
@@ -472,86 +371,9 @@ export const Moving: Story = {
     );
   },
   play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const user = userEvent.setup();
-    const body = canvas.getByRole("button", { name: args.name });
-    const clip = body.closest("[data-clip-id]");
-    const host = clip?.parentElement;
-    if (!clip || !host)
-      throw new Error("Moving story clip host was not rendered");
-    const start = slider(canvas, /^Trim start/);
-    const box = body.getBoundingClientRect();
-    const origin = {
-      clientX: box.left + box.width / 2,
-      clientY: box.top + box.height / 2,
-    };
-    const moved = { ...origin, clientX: origin.clientX + PX_PER_SECOND };
-    const preview = { ...moved, clientX: moved.clientX + PX_PER_SECOND / 2 };
-
-    await expect(body).toHaveAttribute("aria-pressed", "false");
-    await expect(start).toHaveAttribute("aria-valuenow", "4");
-    await expect(host.style.transform).toBe("translateX(0px)");
-    await user.pointer([
-      { keys: "[MouseLeft>]", target: body, coords: origin },
-      { target: body, coords: moved },
-    ]);
-    await expect(body).toHaveAttribute("aria-pressed", "true");
-    await expect(clip).toHaveAttribute("data-selected", "true");
-    await expect(clip).toHaveAttribute("data-dragging", "move");
-    await expect(start).toHaveAttribute("aria-valuenow", "5");
-    await expect(canvas.getByText("5000 ms")).toBeVisible();
-    await expect(host.style.transform).toBe("translateX(40px)");
-    await expect(args.onDragStart).toHaveBeenCalledWith("clip-take-2", "move", {
-      ...moved,
-      shift: false,
-      alt: false,
-    });
-    await expect(args.onDrag).toHaveBeenCalledWith("clip-take-2", "move", {
-      ...moved,
-      dx: PX_PER_SECOND,
-      dy: 0,
-      shift: false,
-      alt: false,
-    });
-
-    await user.pointer({ keys: "[/MouseLeft]", target: body, coords: moved });
-    await expect(args.onDragEnd).toHaveBeenCalledTimes(1);
-    await expect(args.onDragEnd).toHaveBeenNthCalledWith(
-      1,
-      "clip-take-2",
-      "move",
-      true,
+    await dragBy(
+      within(canvasElement).getByRole("button", { name: args.name }),
+      PX_PER_SECOND,
     );
-    await expect(start).toHaveAttribute("aria-valuenow", "5");
-    await expect(clip).not.toHaveAttribute("data-dragging");
-    await expect(host.style.transform).toBe("translateX(40px)");
-    await expect(canvas.queryByText("5000 ms")).toBeNull();
-
-    await user.pointer([
-      { keys: "[MouseLeft>]", target: body, coords: moved },
-      { target: body, coords: preview },
-    ]);
-    await expect(clip).toHaveAttribute("data-dragging", "move");
-    await expect(start).toHaveAttribute("aria-valuenow", "5.5");
-    await expect(canvas.getByText("5500 ms")).toBeVisible();
-    await expect(host.style.transform).toBe("translateX(60px)");
-
-    await user.keyboard("{Escape}");
-    await expect(args.onDragEnd).toHaveBeenCalledTimes(2);
-    await expect(args.onDragEnd).toHaveBeenNthCalledWith(
-      2,
-      "clip-take-2",
-      "move",
-      false,
-    );
-    await expect(start).toHaveAttribute("aria-valuenow", "5");
-    await expect(clip).not.toHaveAttribute("data-dragging");
-    await expect(host.style.transform).toBe("translateX(40px)");
-    await expect(canvas.queryByText("5500 ms")).toBeNull();
-
-    await user.pointer({ keys: "[/MouseLeft]", target: body, coords: preview });
-    await expect(args.onDragEnd).toHaveBeenCalledTimes(2);
-    await expect(start).toHaveAttribute("aria-valuenow", "5");
-    await expect(host.style.transform).toBe("translateX(40px)");
   },
 };

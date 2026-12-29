@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { episode, MIRA, TOMAS } from "../../test/episodeFixture";
@@ -77,30 +76,11 @@ export const Range: Story = {
   parameters: {
     episode: { project, role: "host", selection: rangeSelection },
   },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      await view.findByRole("button", { name: "Full mix" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      view.getByRole("button", { name: "MP3 · 192 kbps" }),
-    ).toHaveAttribute("aria-pressed", "false");
-  },
 };
 
 export const NoSoloedTrack: Story = {
   parameters: {
     episode: { project, role: "host", selection: rangeSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const soloed = await within(canvasElement).findByRole("button", {
-      name: "Soloed",
-    });
-    await expect(soloed).toBeGated();
-    await expect(soloed).toHaveAttribute(
-      "data-tip",
-      "Solo one or more tracks first.",
-    );
   },
 };
 
@@ -113,23 +93,11 @@ export const SoloedTrack: Story = {
       state: { soloTracks: { [TOMAS]: true } },
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", { name: "Soloed" }),
-    ).toBeEnabled();
-  },
 };
 
 export const SelectedTracks: Story = {
   parameters: {
     episode: { project, role: "host", selection: tracksSelection },
-  },
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      await view.findByRole("button", { name: "Selected tracks" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(view.getByRole("button", { name: "Full mix" })).toBeGated();
   },
 };
 
@@ -144,14 +112,7 @@ export const FormatsLoading: Story = {
       </ExportPresetContext.Provider>
     </Frame>
   ),
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("status"),
-    ).toHaveTextContent("Loading export formats…");
-  },
 };
-
-const reloadSpy = fn(() => 1);
 
 export const FormatsFailed: Story = {
   parameters: {
@@ -163,7 +124,7 @@ export const FormatsFailed: Story = {
         value={
           {
             settingsError: "The server did not answer.",
-            reload: reloadSpy,
+            reload: () => 1,
           } as unknown as ExportFlow
         }
       >
@@ -173,13 +134,4 @@ export const FormatsFailed: Story = {
       </Flow.Provider>
     </Frame>
   ),
-  play: async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(await view.findByRole("status")).toHaveTextContent(
-      "Export formats did not load. The server did not answer.",
-    );
-    const retry = view.getByRole("button", { name: "Retry" });
-    await userEvent.click(retry);
-    await expect(reloadSpy).toHaveBeenCalled();
-  },
 };

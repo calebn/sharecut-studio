@@ -1,9 +1,13 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectTip } from "../test/expectTip";
 import { RecordDock } from "./RecordDock";
+import * as stories from "./RecordDock.stories";
 
 const record = { face: "idle", onStart: vi.fn(), onStop: vi.fn() } as const;
 const names = () =>
@@ -766,5 +770,85 @@ describe("RecordDock", () => {
     expect(document.querySelector(".sys-dock")).not.toHaveAttribute(
       "data-labelled",
     );
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  GuestSaved,
+  GuestLeaveHeld,
+  GuestLeaveAfterHostGone,
+  GuestPhoneLabelled,
+  ProducerPhoneLabelled,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+const buttonNames = (root: HTMLElement) =>
+  within(root)
+    .getAllByRole("button")
+    .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+describe("RecordDock stories", () => {
+  it("swaps Leave room for Done once saved", async () => {
+    const canvasElement = await runStory(GuestSaved);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(canvas.queryByRole("button", { name: "Leave room" })).toBeNull();
+  });
+
+  it("holds Leave room during a take and says why", async () => {
+    const canvasElement = await runStory(GuestLeaveHeld);
+    const leave = within(canvasElement).getByRole("button", {
+      name: "Leave room",
+    });
+    expect(leave).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(canvasElement).getByText("You can leave after this take.", {
+        selector: ".sys-dock-hint",
+      }),
+    ).toBeVisible();
+    expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "You can leave after this take.",
+    );
+  });
+
+  it("lets a guest leave after the host has gone", async () => {
+    const canvasElement = await runStory(GuestLeaveAfterHostGone);
+    const leave = within(canvasElement).getByRole("button", {
+      name: "Leave room",
+    });
+    expect(leave).not.toHaveAttribute("aria-disabled");
+    expect(
+      within(canvasElement).getByText(
+        /^Leaving stops recording on this device/,
+      ),
+    ).toBeVisible();
+  });
+
+  it("labels the guest verbs on a phone", async () => {
+    const canvasElement = await runStory(GuestPhoneLabelled);
+    expect(buttonNames(canvasElement)).toEqual([
+      "Mute",
+      "Comment",
+      "Leave room",
+    ]);
+    expect(within(canvasElement).getByText("Leave")).toBeVisible();
+  });
+
+  it("keeps two verbs for a phone producer", async () => {
+    const canvasElement = await runStory(ProducerPhoneLabelled);
+    expect(buttonNames(canvasElement)).toEqual(["Comment", "Leave room"]);
   });
 });

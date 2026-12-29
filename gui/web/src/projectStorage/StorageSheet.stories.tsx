@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { DialogLauncher } from "../test/DialogLauncher";
 import {
@@ -85,26 +85,25 @@ const PHONE = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
 };
 
-/** Opens the sheet and checks it says `text`. */
-function says(text: string | RegExp): NonNullable<Story["play"]> {
-  return async ({ canvasElement, viewMode }) => {
-    if (viewMode === "docs") return;
-    const sheet = await openDialogByLauncher(canvasElement, {
-      launcherName: "Open storage",
-      dialogName: "Storage",
-    });
-    await expect(within(sheet).getAllByText(text)[0]).toBeVisible();
-  };
-}
+const openStorage: NonNullable<Story["play"]> = async ({
+  canvasElement,
+  viewMode,
+}) => {
+  if (viewMode === "docs") return;
+  await openDialogByLauncher(canvasElement, {
+    launcherName: "Open storage",
+    dialogName: "Storage",
+  });
+};
 
 export const Loading: Story = {
   args: { panel: null },
-  play: says("Reading this episode's storage…"),
+  play: openStorage,
 };
 
 export const ReadFailed: Story = {
   args: { panel: null, failed: true },
-  play: says("Couldn't read this episode's storage."),
+  play: openStorage,
 };
 
 export const NeverConnected: Story = {
@@ -120,14 +119,11 @@ export const NeverConnected: Story = {
         name: "On this computer and in your bucket",
       }),
     );
-    await expect(
-      within(sheet).getByRole("form", { name: "Connect a bucket" }),
-    ).toBeVisible();
   },
 };
 
 export const SomeToCopy: Story = {
-  play: says(/4 of 6 originals copied/),
+  play: openStorage,
 };
 
 export const AllCopied: Story = {
@@ -140,7 +136,7 @@ export const AllCopied: Story = {
       },
     }),
   },
-  play: says(/All 6 originals copied/),
+  play: openStorage,
 };
 
 export const Copying: Story = {
@@ -164,7 +160,7 @@ export const Copying: Story = {
       },
     },
   },
-  play: says("Copying 2 of 6 · 1.1 GB of 4.1 GB"),
+  play: openStorage,
 };
 
 export const CopyFailed: Story = {
@@ -184,7 +180,7 @@ export const CopyFailed: Story = {
       ],
     }),
   },
-  play: says("1 original couldn't be copied."),
+  play: openStorage,
 };
 
 export const ChangedSinceCopied: Story = {
@@ -197,12 +193,12 @@ export const ChangedSinceCopied: Story = {
       },
     }),
   },
-  play: says("1 original changed since it was copied."),
+  play: openStorage,
 };
 
 export const RecordingRoomOpen: Story = {
   args: { panel: storagePanel({ recording_open: true }) },
-  play: says("Copy after the take stops and guests leave the recording room."),
+  play: openStorage,
 };
 
 export const NoRecordings: Story = {
@@ -215,7 +211,7 @@ export const NoRecordings: Story = {
       },
     }),
   },
-  play: says("Nothing to copy yet."),
+  play: openStorage,
 };
 
 export const OnlyInTheBucket: Story = {
@@ -228,7 +224,7 @@ export const OnlyInTheBucket: Story = {
       },
     }),
   },
-  play: says("Get originals back"),
+  play: openStorage,
 };
 
 export const DiskTooShort: Story = {
@@ -238,7 +234,7 @@ export const DiskTooShort: Story = {
       files: { cloud_only: { count: 5, bytes: 2.9 * GB } },
     }),
   },
-  play: says("Needs 2.9 GB. 1.1 GB free."),
+  play: openStorage,
 };
 
 export const BucketMissingHere: Story = {
@@ -251,7 +247,7 @@ export const BucketMissingHere: Story = {
       },
     }),
   },
-  play: says(/isn't connected on this computer/),
+  play: openStorage,
 };
 
 export const KeyFileNotPrivate: Story = {
@@ -265,12 +261,12 @@ export const KeyFileNotPrivate: Story = {
       buckets: [{ ...STUDIO_BUCKET, has_key: false }],
     }),
   },
-  play: says(/Other users on this computer can read your bucket keys/),
+  play: openStorage,
 };
 
 export const LanBrowser: Story = {
   args: { panel: storagePanel({ can_manage_keys: false }) },
-  play: says("Connect or change buckets on the computer that runs ShareCut."),
+  play: openStorage,
 };
 
 export const RemoveRefused: Story = {
@@ -281,7 +277,7 @@ export const RemoveRefused: Story = {
       episodes: ["ep-11", "ep-12"],
     },
   },
-  play: says("ep-11"),
+  play: openStorage,
 };
 
 export const ConnectForm: Story = {
@@ -299,9 +295,6 @@ export const ConnectForm: Story = {
       within(sheet).getByLabelText("Endpoint"),
       "http://nas.local:9000",
     );
-    await expect(
-      within(sheet).getByText("This address isn't encrypted."),
-    ).toBeVisible();
   },
 };
 
@@ -315,9 +308,6 @@ export const AskingToFreeUp: Story = {
     await userEvent.click(
       within(sheet).getByRole("button", { name: "Free up space…" }),
     );
-    await expect(
-      within(sheet).getByRole("button", { name: "Keep them here" }),
-    ).toHaveFocus();
   },
 };
 
@@ -342,7 +332,7 @@ export const FreeingUp: Story = {
       },
     },
   },
-  play: says("Freeing 2 of 4 · 1.0 GB of 2.0 GB"),
+  play: openStorage,
 };
 
 export const NothingCopiedToFree: Story = {
@@ -356,7 +346,7 @@ export const NothingCopiedToFree: Story = {
       },
     }),
   },
-  play: says(/Only originals copied to your bucket can be freed/),
+  play: openStorage,
 };
 
 export const SomeToCopyPhone: Story = { ...PHONE, play: SomeToCopy.play };

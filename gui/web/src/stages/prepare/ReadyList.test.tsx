@@ -1,6 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import type { DownloadOutcome } from "../../models/types";
 import { at } from "../../test/at";
 import {
@@ -15,6 +18,7 @@ import {
 } from "../../test/unsupportedStatus";
 import { ROWS } from "./prepareFixture";
 import { ReadyList, type ReadyRowData } from "./ReadyList";
+import * as stories from "./ReadyList.stories";
 
 function settle(
   rows: readonly ReadyRowData[],
@@ -478,5 +482,142 @@ describe("ReadyList", () => {
     const items = screen.getAllByRole("listitem");
     expect(items[1]).toHaveTextContent("1 new · 3 reused");
     expect(items[3]).toHaveTextContent("Cleaned and levelled all 4 tracks");
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("ReadyList stories", () => {
+  it("queued story", async () => {
+    const { canvasElement } = await show(stories.Queued);
+    const list = within(canvasElement).getByRole("list", {
+      name: "Getting ready",
+    });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(list).getAllByText("Not yet")).toHaveLength(4);
+  });
+
+  it("running story", async () => {
+    const { canvasElement } = await show(stories.Running);
+    const bar = within(canvasElement).getByRole("progressbar", {
+      name: "Transcribe",
+    });
+    expect(bar).toHaveAttribute("aria-valuenow", "60");
+    expect(bar).toHaveAttribute(
+      "aria-valuetext",
+      "2 of 3 speakers · about 1 min left",
+    );
+  });
+
+  it("needs align check story", async () => {
+    const { args, canvasElement } = await show(stories.NeedsAlignCheck);
+    const canvas = within(canvasElement);
+    const items = canvas.getAllByRole("listitem");
+    const alignItem = items[2];
+    if (!alignItem) throw new Error("Expected third ReadyList item");
+    expect(within(alignItem).getByText("Line up tracks")).toBeVisible();
+    const group = canvas.getByRole("group", { name: /Listen to the move/ });
+    await storyUser.click(
+      within(group).getByRole("button", { name: "Looks right" }),
+    );
+    expect(args.onAction).toHaveBeenCalledWith("align", "looks-right");
+  });
+
+  it("needs model story", async () => {
+    const { canvasElement } = await show(stories.NeedsModel);
+    const canvas = within(canvasElement);
+    expect(canvas.getAllByRole("listitem")[1]).toHaveTextContent("Transcribe");
+    expect(canvas.getByText("Needs the transcription model")).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Get the transcription model" }),
+    ).toBeVisible();
+  });
+
+  it("model downloading story", async () => {
+    const { canvasElement } = await show(stories.ModelDownloading);
+    const bar = within(canvasElement).getByRole("progressbar", {
+      name: "Getting the transcription model",
+    });
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+  });
+
+  it("keep my fixes story", async () => {
+    const { args, canvasElement } = await show(stories.KeepMyFixes);
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Keep my fixes" }),
+      ).toHaveFocus(),
+    );
+    expect(canvas.getByRole("button", { name: "Replace" })).toBeVisible();
+    const row = canvas.getByRole("button", { name: /Transcribe/ });
+    await storyUser.click(row);
+    await storyUser.click(row);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Keep my fixes" }),
+      ).toHaveFocus(),
+    );
+    await storyUser.keyboard("{Enter}");
+    expect(args.onAction).toHaveBeenCalledWith("transcribe", "keep-fixes");
+  });
+
+  it("failed story", async () => {
+    const { args, canvasElement } = await show(stories.Failed);
+    const canvas = within(canvasElement);
+    await storyUser.click(canvas.getByRole("button", { name: /^Try again/ }));
+    expect(args.onAction).toHaveBeenCalledWith("transcribe", "try-again");
+    expect(canvas.getByText("Not enough memory to finish")).toBeVisible();
+    const details = canvas.getByRole("button", {
+      name: "Details for Transcribe",
+    });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    await storyUser.click(details);
+    expect(canvas.getByText(/ran out of memory/)).toBeVisible();
+  });
+
+  it("done story", async () => {
+    const { canvasElement } = await show(stories.Done);
+    expect(within(canvasElement).getAllByText("Done")).toHaveLength(5);
+  });
+
+  it("done with details story", async () => {
+    const { canvasElement } = await show(stories.DoneWithDetails);
+    const canvas = within(canvasElement);
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Details for Clean and level" }),
+    );
+    expect(canvas.getByText(/highpass on 2/)).toBeVisible();
+  });
+
+  it("approximate timing on phone story", async () => {
+    const { canvasElement } = await show(stories.ApproximateTimingOnPhone);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText(/Word timing is approximate/)).toBeVisible();
+    expect(canvas.queryByText("Needs word timing")).toBeNull();
+  });
+
+  it("approximate timing story", async () => {
+    const { canvasElement } = await show(stories.ApproximateTiming);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Needs word timing")).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Get word timing" }),
+    ).toBeVisible();
   });
 });

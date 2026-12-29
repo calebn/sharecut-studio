@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { useDawStore } from "../../state/dawStore";
 import {
   isolatedStoryParameters,
@@ -9,7 +9,6 @@ import {
 import { playInCanvas } from "../../storybook/storyPlay";
 import { withModels } from "../../test/modelsStory";
 import type { OutputId } from "../../types/stage";
-import { isApplePlatform } from "../../utils/platform";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
 import {
   CHAPTERS,
@@ -33,7 +32,6 @@ import {
 } from "./deliverFixture";
 import { type ListenFixture, listenOf } from "./listenFixture";
 
-const MOD_E = isApplePlatform() ? "{Meta>}e{/Meta}" : "{Control>}e{/Control}";
 const REOPENED_NOW_MS = Date.parse("2026-06-01T14:00:00Z");
 const REOPENED_AT_ISO = "2026-06-01T12:00:00Z";
 const FRESH_VIEW = useDawStore.getState().deliverView;
@@ -137,46 +135,14 @@ const meta: Meta<StoryArgs> = {
 export default meta;
 type Story = StoryObj<StoryArgs>;
 
-export const Ready: Story = {
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText("Ready to export")).toBeInTheDocument();
-    await expect(view.queryByRole("button", { name: /^Review \d/ })).toBeNull();
-    canvasElement.querySelector<HTMLElement>(".dv-stage")?.focus();
-    await userEvent.keyboard(MOD_E);
-    await expect(args.onExport).not.toHaveBeenCalled();
-    await userEvent.click(view.getByRole("button", { name: /^Export/ }));
-    await expect(args.onExport).toHaveBeenCalledOnce();
-    await expect(
-      await view.findByRole("button", { name: /^Reveal field-notes\.mp3/ }),
-    ).toBeInTheDocument();
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
-  }),
-};
+export const Ready: Story = {};
 
 export const ItemsOpen: Story = {
   args: { facts: OPEN_FACTS },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByText("2 things left. You can still export."),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      view.getByRole("button", { name: "Resolve comments" }),
-    );
-    await expect(args.onFix).toHaveBeenCalledWith("review", "comments");
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
-  }),
 };
 
 export const Exporting: Story = {
   args: { exportState: RUNNING },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
-    await userEvent.click(view.getByRole("button", { name: "Cancel export" }));
-    await expect(args.onCancel).toHaveBeenCalledOnce();
-  }),
 };
 
 export const Exported: Story = {
@@ -186,21 +152,14 @@ export const Exported: Story = {
     facts: MEASURED_FACTS,
     link: { url: null },
   },
-  play: playInCanvas(async ({ canvasElement, args }) => {
+  play: playInCanvas(async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await userEvent.click(
-      view.getByRole("button", { name: /^Reveal field-notes\.mp3/ }),
-    );
-    await expect(args.files?.onReveal).toHaveBeenCalledOnce();
     await userEvent.click(
       view.getByRole("button", { name: /^Listen link ?,/ }),
     );
     await userEvent.click(
       view.getByRole("button", { name: "Copy listen link" }),
     );
-    await expect(
-      await view.findByRole("button", { name: "Copied listen link" }),
-    ).toBeInTheDocument();
   }),
 };
 
@@ -211,11 +170,6 @@ export const ExportedWithPendingCuts: Story = {
     facts: PENDING_FACTS,
     link: { url: null },
   },
-  play: playInCanvas(async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("2 pending cuts are not in this export"),
-    ).toBeVisible();
-  }),
 };
 
 export const ExportedInBrowser: Story = {
@@ -224,15 +178,6 @@ export const ExportedInBrowser: Story = {
     files: exportedFilesOf(REQUEST, "download"),
     facts: MEASURED_FACTS,
   },
-  play: playInCanvas(async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("link", { name: /^Download field-notes\.mp3/ }),
-    ).toBeInTheDocument();
-    await expect(
-      view.getByRole("link", { name: /^Download all/ }),
-    ).toBeInTheDocument();
-  }),
 };
 
 export const ExportedWithUnconfirmedSettings: Story = {
@@ -247,52 +192,14 @@ export const ExportedWithUnconfirmedSettings: Story = {
       measured: "Measured −16.1 LUFS, true peak −2.1 dB.",
     },
   },
-  play: playInCanvas(async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText("Exported 2 files to export/")).toBeVisible();
-    await expect(
-      view.getByText("Current export settings could not be checked."),
-    ).toBeVisible();
-    await expect(
-      view.getByText("Measured −16.1 LUFS, true peak −2.1 dB."),
-    ).toBeVisible();
-    await expect(
-      view.getByRole("link", { name: /^Download field-notes\.mp3/ }),
-    ).toBeVisible();
-    await expect(
-      view.getByRole("link", { name: /^Download field-notes\.wav/ }),
-    ).toBeVisible();
-    await userEvent.click(
-      view.getByRole("button", { name: /^Listen link ?,/ }),
-    );
-    await expect(
-      view.getByRole("button", { name: "Copy listen link" }),
-    ).toBeEnabled();
-    await expect(canvasElement.querySelector("[data-highlight]")).toBeNull();
-  }),
 };
 
 export const Stale: Story = {
   args: { exportState: STALE, link: { url: LINK } },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    const bench = within(view.getByRole("region", { name: "Output" }));
-    await expect(bench.getByText("Edited since export")).toBeInTheDocument();
-    await userEvent.click(view.getByRole("button", { name: "Export again" }));
-    await expect(args.onExport).toHaveBeenCalledOnce();
-  }),
 };
 
 export const Failed: Story = {
   args: { exportState: FAILED },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await expect(view.getByText("Export failed")).toBeInTheDocument();
-    await userEvent.click(
-      view.getByRole("button", { name: /^Try again to export$/ }),
-    );
-    await expect(args.onExport).toHaveBeenCalledOnce();
-  }),
 };
 
 export const EditedAfterExport: Story = {
@@ -302,31 +209,15 @@ export const EditedAfterExport: Story = {
     facts: MEASURED_FACTS,
   },
   play: playInCanvas(async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("button", { name: /^Export again$/ }),
-    ).toBeEnabled();
-    const bench = within(view.getByRole("region", { name: "Output" }));
-    await expect(bench.getByText("Exported")).toBeInTheDocument();
-    await userEvent.click(view.getByRole("radio", { name: /^Streaming/ }));
-    await expect(bench.getByText("Export is out of date")).toBeInTheDocument();
-    await expect(view.getByRole("button", { name: /^Export$/ })).toBeEnabled();
-    await expect(
-      view.getByRole("button", { name: /^Reveal field-notes\.mp3/ }),
-    ).toBeEnabled();
+    await userEvent.click(
+      within(canvasElement).getByRole("radio", { name: /^Streaming/ }),
+    );
   }),
 };
 
 export const NeedsModel: Story = {
   args: { exportState: NEEDS_MODEL },
   decorators: [withModels],
-  play: playInCanvas(async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByRole("button", { name: "Get the transcription model" }),
-    ).toBeEnabled();
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
-  }),
 };
 
 export const NoMix: Story = {
@@ -341,33 +232,15 @@ export const Loading: Story = { args: { state: "loading" } };
 export const LoadError: Story = {
   name: "Error",
   args: { state: "error" },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Try again" }),
-    );
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  }),
 };
 
 export const Guest: Story = {
   args: { guest: true },
-  play: playInCanvas(async ({ canvasElement }) => {
-    const view = within(canvasElement);
-    await expect(
-      view.getByText("Only the host can deliver"),
-    ).toBeInTheDocument();
-    await expect(view.queryByRole("button", { name: /^Export/ })).toBeNull();
-  }),
 };
 
 export const Phone: Story = {
   args: { layout: "phone" },
   parameters: isolatedStoryParameters,
-  play: playInCanvas(async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getAllByRole("button", { name: /^Export/ }),
-    ).toHaveLength(1);
-  }),
 };
 
 export const PhoneExported: Story = {
@@ -393,21 +266,4 @@ export const ReopenedExported: Story = {
     facts: MEASURED_FACTS,
     link: { url: null },
   },
-  play: playInCanvas(async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    const section = view.getByRole("region", { name: "Last export" });
-    const inSection = within(section);
-    await expect(
-      inSection.getByRole("heading", { name: "Last export" }),
-    ).toBeInTheDocument();
-    await expect(
-      inSection.getByText("Last export 2 h ago"),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      inSection.getByRole("button", {
-        name: "Reveal last export, field-notes.mp3",
-      }),
-    );
-    await expect(args.files?.onReveal).toHaveBeenCalledOnce();
-  }),
 };

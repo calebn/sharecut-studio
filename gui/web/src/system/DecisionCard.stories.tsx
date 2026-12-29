@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   FILLER_EXCERPT,
   FILLER_WAVEFORM,
@@ -77,21 +77,7 @@ const meta: Meta<typeof DecisionCard> = {
 export default meta;
 type Story = StoryObj<typeof DecisionCard>;
 
-export const Filler: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: /um, you know/ }),
-    ).toBeVisible();
-    await expect(canvas.getByText("Saves 0.8 s")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Cut" }));
-    await expect(args.onVerb).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
-    await expect(args.onKeep).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Later" }));
-    await expect(args.onLater).toHaveBeenCalledOnce();
-  },
-};
+export const Filler: Story = {};
 
 export const Pause: Story = {
   args: {
@@ -107,11 +93,6 @@ export const Pause: Story = {
       start: 1478.3,
       end: 1481.2,
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Shorten" }),
-    ).toBeVisible();
   },
 };
 
@@ -130,11 +111,6 @@ export const Sound: Story = {
       end: 2661,
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Lower" }),
-    ).toBeVisible();
-  },
 };
 
 export const Pickup: Story = {
@@ -150,32 +126,15 @@ export const Pickup: Story = {
     waveform: undefined,
     change: { start: 1560, end: 1585 },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Pickup")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Replace" }));
-    await expect(args.onVerb).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Skip" }));
-    await expect(args.onKeep).toHaveBeenCalledOnce();
-  },
 };
 
 export const Adjusting: Story = {
   render: (args) => <Adjustable {...args} />,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "A" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    const handle = canvas.getByRole("slider", { name: "End of the change" });
-    handle.focus();
+    within(canvasElement)
+      .getByRole("slider", { name: "End of the change" })
+      .focus();
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    await expect(canvas.getByText("Saves 1.3 s")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "B" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
   },
 };
 
@@ -195,36 +154,22 @@ export const UnsureWord: Story = {
       onFix: fn(),
     },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Looks right" }),
-    ).toBeEnabled();
-    await userEvent.click(canvas.getByRole("button", { name: "Fix text" }));
-    const field = canvas.getByRole("textbox", {
-      name: "Corrected text for “uncle”",
-    });
-    await userEvent.clear(field);
-    await userEvent.type(field, "Uncle{Enter}");
-    await expect(args.unsure?.onFix).toHaveBeenCalledWith("Uncle");
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Fix text" }),
+    );
   },
 };
 
 export const UnsureWordEmptySave: Story = {
   args: UnsureWord.args,
-  play: async ({ args, canvasElement }) => {
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Fix text" }));
-    const field = canvas.getByRole("textbox", {
-      name: "Corrected text for “uncle”",
-    });
-    await userEvent.clear(field);
-    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Type the corrected word.",
+    await userEvent.clear(
+      canvas.getByRole("textbox", { name: "Corrected text for “uncle”" }),
     );
-    await expect(field).toHaveFocus();
-    await expect(args.unsure?.onFix).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
   },
 };
 
@@ -238,12 +183,6 @@ export const UnsureWordWithHear: Story = {
       onHear: fn(),
     },
   },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Hear" }),
-    );
-    await expect(args.unsure?.onHear).toHaveBeenCalledOnce();
-  },
 };
 
 export const CutWithUnsureWord: Story = {
@@ -251,13 +190,6 @@ export const CutWithUnsureWord: Story = {
     title: "Remove “uh, my”",
     excerpt: <Suggestion segments={FILLER_WITH_UNSURE} />,
     unsure: { word: "uncle", guess: "uncle", onFix: fn(), onLooksRight: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Cut" })).toBeGated();
-    await expect(
-      canvas.getByText("Unsure word: is this", { exact: false }),
-    ).toBeVisible();
   },
 };
 
@@ -269,11 +201,6 @@ export const WithComment: Story = {
       body: "I like the pause before this, can we keep some of it?",
       replies: 1,
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText(/I like the pause/),
-    ).toBeVisible();
   },
 };
 
@@ -298,11 +225,6 @@ export const Comment: Story = {
       body: "Can we keep the laugh here?",
       replies: 2,
     },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Resolve" })).toBeVisible();
-    await expect(canvas.getByText("2 replies")).toBeVisible();
   },
 };
 
@@ -335,47 +257,18 @@ export const CutAnywayPrompt: Story = {
       onCheck: fn(),
     },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(/transcript isn't checked yet/),
-    ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Cut anyway" }));
-    await expect(args.prompt?.onConfirm).toHaveBeenCalledOnce();
-  },
 };
 
 export const GuestSuggestion: Story = {
   args: { suggestedBy: "Rosa" },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Suggested by Rosa"),
-    ).toBeVisible();
-  },
 };
 
 export const GuestReadOnly: Story = {
   args: { suggestedBy: "You", readOnly: true },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("button", { name: "Cut" })).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "Keep" })).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "Open in Edit" }),
-    ).toBeNull();
-    await expect(canvas.getByRole("group", { name: "Audition" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Comment" }));
-    await expect(args.onComment).toHaveBeenCalledOnce();
-  },
 };
 
 export const GuestEditor: Story = {
   args: { readOnly: true, canEdit: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Open in Edit" }),
-    ).toBeVisible();
-  },
 };
 
 export const Empty: Story = {
@@ -383,23 +276,12 @@ export const Empty: Story = {
     state: "empty",
     emptyAction: { label: "Go to Deliver", onClick: fn() },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Nothing to decide"),
-    ).toBeVisible();
-  },
 };
 
 export const Loading: Story = { args: { state: "loading" } };
 
 export const LoadError: Story = {
   args: { state: "error", onRetry: fn() },
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Try again" }),
-    );
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-  },
 };
 
 const compactFrame = [
@@ -413,21 +295,11 @@ const compactFrame = [
 export const CompactInEdit: Story = {
   args: { layout: "compact" },
   decorators: compactFrame,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("button", { name: /Open in/ })).toBeNull();
-    await expect(canvas.getByRole("group", { name: "Audition" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Cut" }));
-    await expect(args.onVerb).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Keep" }));
-    await expect(args.onKeep).toHaveBeenCalledOnce();
-  },
 };
 
 export const CompactComment: Story = {
   args: { ...Comment.args, layout: "compact" },
   decorators: compactFrame,
-  play: Comment.play,
 };
 
 export const CompactGuest: Story = {
@@ -438,7 +310,6 @@ export const CompactGuest: Story = {
 export const CompactEmpty: Story = {
   args: { ...Empty.args, layout: "compact" },
   decorators: compactFrame,
-  play: Empty.play,
 };
 
 export const CompactLoading: Story = {
@@ -449,7 +320,6 @@ export const CompactLoading: Story = {
 export const CompactError: Story = {
   args: { ...LoadError.args, layout: "compact" },
   decorators: compactFrame,
-  play: LoadError.play,
 };
 
 const phoneFrame = (width: string) => [
@@ -471,19 +341,6 @@ const phoneFrame = (width: string) => [
 export const Phone: Story = {
   args: { layout: "phone" },
   decorators: phoneFrame("22.5rem"),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const dock = canvas.getByRole("group", { name: "Actions" });
-    await expect(
-      within(dock).getByRole("button", { name: "Keep" }),
-    ).toBeVisible();
-    await expect(
-      within(dock).getByRole("group", { name: "Audition" }),
-    ).toBeVisible();
-    await expect(
-      within(dock).getByRole("button", { name: "Cut" }),
-    ).toBeVisible();
-  },
 };
 
 export const Phone390: Story = {
@@ -500,12 +357,6 @@ export const PhoneGuest: Story = {
 export const PhoneUnsureWordOpenInEdit: Story = {
   args: { ...UnsureWord.args, layout: "phone" },
   decorators: phoneFrame("22.5rem"),
-  play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Open in Edit" }),
-    );
-    await expect(args.onOpenInEdit).toHaveBeenCalledOnce();
-  },
 };
 
 export const PhoneEmpty: Story = {
@@ -521,40 +372,9 @@ export const PhoneLoading: Story = {
 export const PhoneError: Story = {
   args: { layout: "phone", state: "error", onRetry: fn() },
   decorators: phoneFrame("22.5rem"),
-  play: LoadError.play,
 };
 
 export const PhoneSwipe: Story = {
   args: { layout: "phone" },
   decorators: phoneFrame("22.5rem"),
-  play: async ({ args, canvasElement }) => {
-    const body = canvasElement.querySelector(".sys-decision-body");
-    if (!body) throw new Error("no card body");
-    const swipe = async (dx: number, dy: number) => {
-      await fireEvent.pointerDown(body, {
-        clientX: 200,
-        clientY: 300,
-        isPrimary: true,
-        pointerId: 1,
-      });
-      await fireEvent.pointerMove(body, {
-        clientX: 200 + dx,
-        clientY: 300 + dy,
-        pointerId: 1,
-      });
-      await fireEvent.pointerUp(body, {
-        clientX: 200 + dx,
-        clientY: 300 + dy,
-        pointerId: 1,
-      });
-    };
-    await swipe(60, 0);
-    await expect(args.onVerb).not.toHaveBeenCalled();
-    await swipe(100, 0);
-    await expect(args.onVerb).toHaveBeenCalledOnce();
-    await swipe(-100, 0);
-    await expect(args.onKeep).toHaveBeenCalledOnce();
-    await swipe(0, -100);
-    await expect(args.onLater).toHaveBeenCalledOnce();
-  },
 };

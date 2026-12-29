@@ -1,3 +1,4 @@
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   fireEvent,
   render,
@@ -7,7 +8,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { handScrollRegistry } from "../state/handScrollRegistry";
 import { first } from "../test/at";
 import {
@@ -15,6 +18,7 @@ import {
   type ScriptPaneHandle,
   type ScriptPaneProps,
 } from "./ScriptPane";
+import * as stories from "./ScriptPane.stories";
 import {
   CUT,
   cutMark,
@@ -1132,5 +1136,341 @@ describe("ScriptPane status", () => {
     } finally {
       document.documentElement.removeAttribute("data-frame-short");
     }
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("ScriptPane stories", () => {
+  it("reading story", async () => {
+    const { canvasElement, args } = await show(stories.Reading);
+    const canvas = within(canvasElement);
+    await storyUser.click(canvas.getByRole("button", { name: "small" }));
+    expect(args.onCaret).toHaveBeenLastCalledWith(12, "tap");
+    expect(args.onSeek).toHaveBeenLastCalledWith(12);
+    await storyUser.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
+    expect(
+      canvas.getByRole("button", { name: "small (selected)" }),
+    ).toHaveAttribute("data-selected", "");
+    expect(canvas.getByRole("status")).toHaveTextContent(
+      "3 words selected: small room can",
+    );
+    expect(canvas.getByRole("group", { name: "Maya, 12:04" })).toBeVisible();
+  });
+
+  it("playing story", async () => {
+    const { canvasElement } = await show(stories.Playing);
+    expect(
+      within(canvasElement).getByRole("button", { name: "talking" }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("two playing story", async () => {
+    const { canvasElement } = await show(stories.TwoPlaying);
+    expect(
+      within(canvasElement).getAllByRole("button", { current: true }),
+    ).toHaveLength(2);
+  });
+
+  it("words selected story", async () => {
+    const { canvasElement } = await show(stories.WordsSelected);
+    const pressed = [
+      ...canvasElement.querySelectorAll(".sys-script-word[data-selected]"),
+    ].map((button) => button.textContent);
+    expect(pressed).toEqual(["small", "room", "can"]);
+  });
+
+  it("with cuts story", async () => {
+    const { canvasElement, args } = await show(stories.WithCuts);
+    const canvas = within(canvasElement);
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
+    );
+    expect(args.onSeamSelect).toHaveBeenLastCalledWith("cut-1");
+    expect(
+      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      canvas.getByRole("button", { name: "Cut, 0.3 s removed" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      canvas.getByRole("button", { name: "Cut, 0.4 s removed" }),
+    ).toBeVisible();
+  });
+
+  it("show cut text story", async () => {
+    const { canvasElement } = await show(stories.ShowCutText);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "um, (cut)" })).toHaveAttribute(
+      "data-state",
+      "cut",
+    );
+    expect(canvas.queryByRole("button", { name: /^Cut, / })).toBeNull();
+    await storyUser.click(
+      canvas.getByRole("button", { name: "Show cut text" }),
+    );
+    expect(
+      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
+    ).toBeVisible();
+  });
+
+  it("with suggestions story", async () => {
+    const { canvasElement, args } = await show(stories.WithSuggestions);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", {
+        name: "Suggested cut: um, you know,",
+      }),
+    );
+    expect(args.onSuggestionSelect).toHaveBeenLastCalledWith("sugg-1");
+  });
+
+  it("low confidence story", async () => {
+    const { canvasElement, args } = await show(stories.LowConfidence);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", {
+        name: "3 unsure words, go to the next",
+      }),
+    );
+    expect(args.onNextUnsure).toHaveBeenCalledOnce();
+  });
+
+  it("suspect hallucination story", async () => {
+    const { canvasElement } = await show(stories.SuspectHallucination);
+    const marked = canvasElement.querySelectorAll("[data-hallucination]");
+    expect(marked).toHaveLength(2);
+    expect(marked[1]).toHaveAttribute(
+      "data-tip",
+      "Possible transcription with no matching speech",
+    );
+  });
+
+  it("locked words story", async () => {
+    const { canvasElement } = await show(stories.LockedWords);
+    const locked = canvasElement.querySelectorAll("[data-locked]");
+    expect(locked).toHaveLength(3);
+    expect(
+      canvasElement.querySelector("[data-locked] > .sys-script-lock"),
+    ).not.toBeNull();
+    const found = within(canvasElement).getByRole("button", {
+      name: "found (suppression locked)",
+    });
+    expect(found).toHaveAttribute(
+      "data-tip",
+      "Suppression locked: set directly, not by a heuristic pass. Reconcile and auto-suppress leave it alone.",
+    );
+    for (const name of ["small (muted)", "can (muted)"]) {
+      expect(
+        within(canvasElement).getByRole("button", { name }),
+      ).not.toHaveAttribute("data-locked");
+    }
+  });
+
+  it("find matches story", async () => {
+    const { canvasElement } = await show(stories.FindMatches);
+    const found = [...canvasElement.querySelectorAll("[data-found]")].map(
+      (el) => `${el.textContent}:${el.getAttribute("data-found")}`,
+    );
+    expect(found).toEqual([
+      "small:current",
+      "room:current",
+      "can:current",
+      "sound:match",
+      "us.:match",
+    ]);
+  });
+
+  it("fix text slot story", async () => {
+    const { canvasElement } = await show(stories.FixTextSlot);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("textbox", { name: "Fix text" })).toBeVisible();
+    expect(canvas.queryByRole("button", { name: "small" })).toBeNull();
+  });
+
+  it("transcribing story", async () => {
+    const { canvasElement } = await show(stories.Transcribing);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("progressbar", { name: "Transcribing" }),
+    ).toHaveAttribute("aria-valuenow", "42");
+    expect(
+      canvas.getByText("Not transcribed yet · 12:00 to 52:10"),
+    ).toBeVisible();
+  });
+
+  it("no transcript story", async () => {
+    const { canvasElement, args } = await show(stories.NoTranscript);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", {
+        name: "Transcribe this episode",
+      }),
+    );
+    if (args.status?.kind !== "empty") throw new Error("Wrong status");
+    expect(args.status.onTranscribe).toHaveBeenCalledOnce();
+  });
+
+  it("out of date story", async () => {
+    const { canvasElement, args } = await show(stories.OutOfDate);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", { name: "Update transcript" }),
+    );
+    if (args.status?.kind !== "outOfDate") throw new Error("Wrong status");
+    expect(args.status.onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("guest suggester story", async () => {
+    const { canvasElement } = await show(stories.GuestSuggester);
+    expect(
+      within(canvasElement).getByText("You can comment and suggest edits"),
+    ).toBeVisible();
+  });
+
+  it("guest viewer story", async () => {
+    const { canvasElement } = await show(stories.GuestViewer);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Read only")).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: "Find in transcript" }),
+    ).toBeNull();
+    expect(canvas.getByRole("button", { name: "talking" })).toBeVisible();
+  });
+
+  it("phone story", async () => {
+    const { canvasElement, args } = await show(stories.Phone);
+    await storyUser.click(
+      within(canvasElement).getByRole("button", { name: "Back to playhead" }),
+    );
+    expect(args.onBackToPlayhead).toHaveBeenCalledOnce();
+  });
+
+  it("back to playhead story", async () => {
+    const { canvasElement } = await show(stories.BackToPlayhead);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", { name: "Follow the playhead" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      canvas.getByRole("button", { name: "Back to playhead" }),
+    ).toBeVisible();
+  });
+
+  it("turns story", async () => {
+    const { canvasElement, args } = await show(stories.Turns);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getAllByRole("group").map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["Maya, 12:04", "Anneke, 12:19", "Anneke, 12:41", "Maya, 12:47"]);
+    expect(canvas.getAllByText("Anneke")).toHaveLength(1);
+    expect(canvas.getByText("Joss's cursor")).toBeInTheDocument();
+    await storyUser.click(canvas.getByRole("button", { name: "Go to 12:19" }));
+    expect(args.onSeekTurn).toHaveBeenLastCalledWith("t2");
+  });
+
+  it("just restored story", async () => {
+    const { canvasElement } = await show(stories.JustRestored);
+    expect(
+      within(canvasElement).getByRole("button", { name: "um, (restored)" }),
+    ).toHaveAttribute("data-restored", "");
+  });
+
+  it("waiting to send story", async () => {
+    const { canvasElement } = await show(stories.WaitingToSend);
+    const canvas = within(canvasElement);
+    const cut = canvas.getByRole("button", {
+      name: /\(cut, waiting to send\)$/,
+    });
+    expect(cut).toHaveAttribute("data-waiting", "cut");
+    const muted = canvas.getByRole("button", {
+      name: /\(muted, waiting to send\)$/,
+    });
+    expect(muted).toHaveAttribute("data-waiting", "mute");
+    const suggested = canvas.getByRole("button", {
+      name: /\(suggested cut, waiting to send\)$/,
+    });
+    expect(suggested).toHaveAttribute("data-suggestion", "");
+  });
+
+  it("muted words story", async () => {
+    const { canvasElement } = await show(stories.MutedWords);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByRole("button", { name: "small (muted)" }),
+    ).toHaveAttribute("data-state", "muted");
+  });
+
+  it("muted track story", async () => {
+    const { canvasElement } = await show(stories.MutedTrack);
+    const canvas = within(canvasElement);
+    const group = canvas.getByRole("group", { name: "Maya (muted), 12:04" });
+    expect(group).toHaveAttribute("data-track-muted", "");
+    expect(within(group).getByText("(muted)")).toBeVisible();
+    expect(
+      canvas.getAllByRole("button", {
+        name: "Maya Okafor (muted), change speaker",
+      })[0],
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("group", { name: "Anneke, 12:19" }),
+    ).not.toHaveAttribute("data-track-muted");
+  });
+
+  it("muted track phone story", async () => {
+    const { canvasElement } = await show(stories.MutedTrackPhone);
+    const canvas = within(canvasElement);
+    const group = canvas.getByRole("group", { name: "Maya (muted), 12:04" });
+    expect(group).toHaveAttribute("data-track-muted", "");
+    expect(within(group).getByText("(muted)")).toBeVisible();
+    expect(
+      canvas.getAllByRole("button", {
+        name: "Maya Okafor (muted), change speaker",
+      })[0],
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("group", { name: "Anneke, 12:19" }),
+    ).not.toHaveAttribute("data-track-muted");
+  });
+
+  it("margin keys story", async () => {
+    const { canvasElement, args } = await show(stories.MarginKeys);
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Thanks" }).focus();
+    await storyUser.keyboard("{ArrowLeft}");
+    const speaker = canvas.getByRole("button", {
+      name: "Anneke de Vries, change speaker",
+    });
+    expect(speaker).toHaveFocus();
+    await storyUser.keyboard("{Enter}");
+    expect(args.onSpeaker).toHaveBeenLastCalledWith("t2", speaker);
+    await storyUser.keyboard("{ArrowDown}");
+    expect(canvas.getByRole("button", { name: "Go to 12:19" })).toHaveFocus();
+    await storyUser.keyboard("{ArrowRight}");
+    expect(canvas.getByRole("button", { name: "Thanks" })).toHaveFocus();
+  });
+
+  it("esc clears story", async () => {
+    const { canvasElement, args } = await show(stories.EscClears);
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "small (selected)" }).focus();
+    await storyUser.keyboard("{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}");
+    expect(canvas.getByRole("status")).toHaveTextContent(
+      "2 words selected: room can",
+    );
+    await storyUser.keyboard("{Escape}");
+    expect(args.onClearSelection).toHaveBeenCalledTimes(1);
+    expect(canvas.getByRole("status")).toHaveTextContent("Selection cleared");
   });
 });

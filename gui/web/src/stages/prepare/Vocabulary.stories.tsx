@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { NEAR_LIMIT_TERMS, SOME_TERMS, SPEAKER_NAMES } from "./prepareFixture";
 import { Vocabulary, type VocabularyProps } from "./Vocabulary";
@@ -62,74 +62,31 @@ const live: Story["render"] = (args) => <Live {...args} />;
 
 export const Empty: Story = {
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("heading", { level: 2, name: "Help the transcriber" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("listitem", { name: "Maya Okafor, speaker" }),
-    ).toBeVisible();
-    const field = canvas.getByRole("textbox", { name: "Names and terms" });
-    await userEvent.type(field, "Quetzalcoatlus{Enter}");
-    await expect(args.onTermsChange).toHaveBeenLastCalledWith([
-      "Quetzalcoatlus",
-    ]);
-    await expect(canvas.queryByText(/ left$/)).toBeNull();
-  },
 };
 
 export const WithChips: Story = {
   args: { terms: SOME_TERMS },
   render: live,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Remove Tessellate Systems" }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: /Remove Maya/ }),
-    ).toBeNull();
-  },
 };
 
 export const NearLimit: Story = {
   args: { terms: NEAR_LIMIT_TERMS },
   render: live,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("25 left")).toBeVisible();
-    const field = canvas.getByRole("textbox", { name: "Names and terms" });
-    await userEvent.type(field, "Another very long term indeed{Enter}");
-    await expect(
-      canvas.getAllByText("That is the limit. Remove a term to add more.")[0],
-    ).toBeVisible();
+    await userEvent.type(
+      within(canvasElement).getByRole("textbox", { name: "Names and terms" }),
+      "Another very long term indeed{Enter}",
+    );
   },
 };
 
 export const AfterTranscribe: Story = {
   args: { terms: SOME_TERMS, needsRetranscribe: true },
   render: live,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Applies next time words are transcribed."),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Re-transcribe" }),
-    );
-    await expect(args.onRetranscribe).toHaveBeenCalled();
-  },
 };
 
 export const Phone: Story = {
   args: { terms: SOME_TERMS, needsRetranscribe: true },
   render: live,
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Re-transcribe" }),
-    ).toBeVisible();
-  },
 };

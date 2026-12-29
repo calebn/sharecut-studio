@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { EmptySessionView } from "./EmptySessionView";
+import * as stories from "./EmptySessionView.stories";
 
 function setup(over = false, fileCount = 1) {
   const props = {
@@ -129,4 +133,33 @@ describe("EmptySessionView", () => {
       expect(onRecord).not.toHaveBeenCalled();
     },
   );
+});
+
+setProjectAnnotations(preview);
+
+const { Desktop } = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("EmptySessionView stories", () => {
+  it("runs Import and Record", async () => {
+    const canvasElement = await runStory(Desktop);
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Import audio/ }),
+    );
+    expect(Desktop.args.onImport).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: /^Record/ }));
+    expect(Desktop.args.onRecord).toHaveBeenCalledOnce();
+  });
 });

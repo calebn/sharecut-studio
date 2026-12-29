@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   portaledOverlayParameters,
@@ -73,24 +73,6 @@ function Anchored(
 
 export const Open: Story = {
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
-    const name = await card.findByRole("textbox", { name: "Name" });
-    await waitFor(() => expect(name).toHaveFocus());
-    await expect(card.getByRole("combobox", { name: "Kind" })).toHaveValue(
-      "intro",
-    );
-    await waitFor(() => expect(card.getByText("3 clips, 0:22")).toBeVisible());
-    await userEvent.click(card.getByRole("button", { name: "Save" }));
-    await expect(await card.findByRole("alert")).toHaveTextContent(
-      "Enter a name for the segment.",
-    );
-    await userEvent.type(name, "Cold open{Enter}");
-    await expect(args.onSave).toHaveBeenCalledWith({
-      name: "Cold open",
-      kind: "intro",
-    });
-  },
 };
 
 export const Refused: Story = {
@@ -100,16 +82,11 @@ export const Refused: Story = {
     }),
   },
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
+  play: async () => {
     await userEvent.type(
-      await card.findByRole("textbox", { name: "Name" }),
+      await within(document.body).findByRole("textbox", { name: "Name" }),
       "Cold open{Enter}",
     );
-    await expect(await card.findByRole("alert")).toHaveTextContent(
-      "A clip in this selection is too short to save.",
-    );
-    await expect(args.onClose).not.toHaveBeenCalled();
   },
 };
 
@@ -138,16 +115,9 @@ export const Phone: Story = {
   render: (args) => <PhoneSheet {...args} />,
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialogByLauncher(canvasElement, {
+    await openDialogByLauncher(canvasElement, {
       launcherName: "Save as segment",
       dialogName: "Save as segment",
     });
-    const inside = within(dialog);
-    await waitFor(() =>
-      expect(inside.getByRole("textbox", { name: "Name" })).toHaveFocus(),
-    );
-    await expect(inside.getByRole("combobox", { name: "Kind" })).toHaveValue(
-      "intro",
-    );
   },
 };

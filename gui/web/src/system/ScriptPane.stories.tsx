@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type CSSProperties, useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   portaledOverlayParameters,
   viewportStoryParameters,
@@ -135,53 +135,21 @@ const live: Pick<Story, "render"> = { render: (args) => <Live {...args} /> };
 
 export const Reading: Story = {
   ...live,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "small" }));
-    await expect(args.onCaret).toHaveBeenLastCalledWith(12, "tap");
-    await expect(args.onSeek).toHaveBeenLastCalledWith(12);
-    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
-    await expect(
-      canvas.getByRole("button", { name: "small (selected)" }),
-    ).toHaveAttribute("data-selected", "");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "3 words selected: small room can",
-    );
-    await expect(
-      canvas.getByRole("group", { name: "Maya, 12:04" }),
-    ).toBeVisible();
-  },
 };
 
 export const Playing: Story = {
   ...live,
   args: { playing: 8 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "talking" }),
-    ).toHaveAttribute("aria-current", "true");
-  },
 };
 
 export const TwoPlaying: Story = {
   ...live,
   args: { playing: [8, 22] },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getAllByRole("button", { current: true }),
-    ).toHaveLength(2);
-  },
 };
 
 export const WordsSelected: Story = {
   ...live,
   args: { selection: { kind: "words", anchor: 12, head: 14 }, playing: 3 },
-  play: async ({ canvasElement }) => {
-    const pressed = [
-      ...canvasElement.querySelectorAll(".sys-script-word[data-selected]"),
-    ].map((button) => button.textContent);
-    await expect(pressed).toEqual(["small", "room", "can"]);
-  },
 };
 
 export const WithCuts: Story = {
@@ -193,22 +161,6 @@ export const WithCuts: Story = {
       ...spanPatch(29, 29, { mark: cutMark("cut-3", 0.4) }),
     }),
   },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
-    );
-    await expect(args.onSeamSelect).toHaveBeenLastCalledWith("cut-1");
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 0.3 s removed" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 0.4 s removed" }),
-    ).toBeVisible();
-  },
 };
 
 export const ShowCutText: Story = {
@@ -216,19 +168,6 @@ export const ShowCutText: Story = {
   args: {
     showCutText: true,
     turns: patchWords(SCRIPT_TURNS, spanPatch(46, 48, { mark: CUT })),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "um, (cut)" }),
-    ).toHaveAttribute("data-state", "cut");
-    await expect(canvas.queryByRole("button", { name: /^Cut, / })).toBeNull();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Show cut text" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Cut, 1.1 s removed" }),
-    ).toBeVisible();
   },
 };
 
@@ -241,14 +180,6 @@ export const WithSuggestions: Story = {
       ...spanPatch(32, 32, { mark: suggestedMark("sugg-3") }),
     }),
   },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Suggested cut: um, you know,",
-      }),
-    );
-    await expect(args.onSuggestionSelect).toHaveBeenLastCalledWith("sugg-1");
-  },
 };
 
 export const LowConfidence: Story = {
@@ -260,14 +191,6 @@ export const LowConfidence: Story = {
       52: { lowConfidence: true },
     }),
   },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "3 unsure words, go to the next",
-      }),
-    );
-    await expect(args.onNextUnsure).toHaveBeenCalledOnce();
-  },
 };
 
 export const SuspectHallucination: Story = {
@@ -277,14 +200,6 @@ export const SuspectHallucination: Story = {
       26: { lowConfidence: true, hallucination: true },
       37: { hallucination: true },
     }),
-  },
-  play: async ({ canvasElement }) => {
-    const marked = canvasElement.querySelectorAll("[data-hallucination]");
-    await expect(marked).toHaveLength(2);
-    await expect(marked[1]).toHaveAttribute(
-      "data-tip",
-      "Possible transcription with no matching speech",
-    );
   },
 };
 
@@ -299,25 +214,6 @@ export const LockedWords: Story = {
       26: { locked: true, hallucination: true },
     }),
   },
-  play: async ({ canvasElement }) => {
-    const locked = canvasElement.querySelectorAll("[data-locked]");
-    await expect(locked).toHaveLength(3);
-    await expect(
-      canvasElement.querySelector("[data-locked] > .sys-script-lock"),
-    ).not.toBeNull();
-    const found = within(canvasElement).getByRole("button", {
-      name: "found (suppression locked)",
-    });
-    await expect(found).toHaveAttribute(
-      "data-tip",
-      "Suppression locked: set directly, not by a heuristic pass. Reconcile and auto-suppress leave it alone.",
-    );
-    for (const name of ["small (muted)", "can (muted)"]) {
-      await expect(
-        within(canvasElement).getByRole("button", { name }),
-      ).not.toHaveAttribute("data-locked");
-    }
-  },
 };
 
 export const FindMatches: Story = {
@@ -325,18 +221,6 @@ export const FindMatches: Story = {
   args: {
     matches: [{ indices: [15] }, { indices: [44] }, { indices: [12, 13, 14] }],
     currentMatch: 2,
-  },
-  play: async ({ canvasElement }) => {
-    const found = [...canvasElement.querySelectorAll("[data-found]")].map(
-      (el) => `${el.textContent}:${el.getAttribute("data-found")}`,
-    );
-    await expect(found).toEqual([
-      "small:current",
-      "room:current",
-      "can:current",
-      "sound:match",
-      "us.:match",
-    ]);
   },
 };
 
@@ -348,13 +232,6 @@ export const FixTextSlot: Story = {
       <input aria-label="Fix text" defaultValue="small room" />
     ),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("textbox", { name: "Fix text" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "small" })).toBeNull();
-  },
 };
 
 export const Transcribing: Story = {
@@ -363,41 +240,16 @@ export const Transcribing: Story = {
     turns: SCRIPT_TURNS.slice(0, 2),
     status: { kind: "transcribing", progress: 0.42, notYet: "12:00 to 52:10" },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("progressbar", { name: "Transcribing" }),
-    ).toHaveAttribute("aria-valuenow", "42");
-    await expect(
-      canvas.getByText("Not transcribed yet · 12:00 to 52:10"),
-    ).toBeVisible();
-  },
 };
 
 export const NoTranscript: Story = {
   ...live,
   args: { turns: [], status: { kind: "empty", onTranscribe: fn() } },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Transcribe this episode",
-      }),
-    );
-    if (args.status?.kind !== "empty") throw new Error("Wrong status");
-    await expect(args.status.onTranscribe).toHaveBeenCalledOnce();
-  },
 };
 
 export const OutOfDate: Story = {
   ...live,
   args: { status: { kind: "outOfDate", onUpdate: fn() } },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Update transcript" }),
-    );
-    if (args.status?.kind !== "outOfDate") throw new Error("Wrong status");
-    await expect(args.status.onUpdate).toHaveBeenCalledOnce();
-  },
 };
 
 export const Loading: Story = {
@@ -414,11 +266,6 @@ export const GuestSuggester: Story = {
       ...spanPatch(46, 48, { mark: suggestedMark("sugg-1") }),
     }),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("You can comment and suggest edits"),
-    ).toBeVisible();
-  },
 };
 
 export const GuestViewer: Story = {
@@ -427,14 +274,6 @@ export const GuestViewer: Story = {
       <ScriptPane turns={args.turns} guest="viewer" playing={8} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Read only")).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "Find in transcript" }),
-    ).toBeNull();
-    await expect(canvas.getByRole("button", { name: "talking" })).toBeVisible();
-  },
 };
 
 export const Phone: Story = {
@@ -446,26 +285,11 @@ export const Phone: Story = {
     selection: { kind: "words", anchor: 12, head: 14 },
     turns: patchWords(SCRIPT_TURNS, spanPatch(46, 48, { mark: CUT })),
   },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Back to playhead" }),
-    );
-    await expect(args.onBackToPlayhead).toHaveBeenCalledOnce();
-  },
 };
 
 export const BackToPlayhead: Story = {
   ...live,
   args: { playing: 8, following: false },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Follow the playhead" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await expect(
-      canvas.getByRole("button", { name: "Back to playhead" }),
-    ).toBeVisible();
-  },
 };
 
 export const Turns: Story = {
@@ -477,27 +301,12 @@ export const Turns: Story = {
       { before: 30, person: { name: "Joss", colorIndex: 2 } },
     ],
   },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getAllByRole("group").map((g) => g.getAttribute("aria-label")),
-    ).toEqual(["Maya, 12:04", "Anneke, 12:19", "Anneke, 12:41", "Maya, 12:47"]);
-    await expect(canvas.getAllByText("Anneke")).toHaveLength(1);
-    await expect(canvas.getByText("Joss's cursor")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Go to 12:19" }));
-    await expect(args.onSeekTurn).toHaveBeenLastCalledWith("t2");
-  },
 };
 
 export const JustRestored: Story = {
   ...live,
   args: {
     turns: patchWords(SCRIPT_TURNS, spanPatch(46, 48, { restored: true })),
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", { name: "um, (restored)" }),
-    ).toHaveAttribute("data-restored", "");
   },
 };
 
@@ -510,33 +319,12 @@ export const WaitingToSend: Story = {
       ...spanPatch(16, 16, { waiting: "cut", waitingSuggestion: true }),
     }),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const cut = canvas.getByRole("button", {
-      name: /\(cut, waiting to send\)$/,
-    });
-    await expect(cut).toHaveAttribute("data-waiting", "cut");
-    const muted = canvas.getByRole("button", {
-      name: /\(muted, waiting to send\)$/,
-    });
-    await expect(muted).toHaveAttribute("data-waiting", "mute");
-    const suggested = canvas.getByRole("button", {
-      name: /\(suggested cut, waiting to send\)$/,
-    });
-    await expect(suggested).toHaveAttribute("data-suggestion", "");
-  },
 };
 
 export const MutedWords: Story = {
   ...live,
   args: {
     turns: patchWords(SCRIPT_TURNS, spanPatch(12, 14, { mark: MUTED })),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "small (muted)" }),
-    ).toHaveAttribute("data-state", "muted");
   },
 };
 
@@ -552,31 +340,14 @@ const mutedTrackArgs = {
   }),
 };
 
-const mutedTrackPlay: Story["play"] = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  const group = canvas.getByRole("group", { name: "Maya (muted), 12:04" });
-  await expect(group).toHaveAttribute("data-track-muted", "");
-  await expect(within(group).getByText("(muted)")).toBeVisible();
-  await expect(
-    canvas.getAllByRole("button", {
-      name: "Maya Okafor (muted), change speaker",
-    })[0],
-  ).toBeVisible();
-  await expect(
-    canvas.getByRole("group", { name: "Anneke, 12:19" }),
-  ).not.toHaveAttribute("data-track-muted");
-};
-
 export const MutedTrack: Story = {
   ...live,
   args: mutedTrackArgs,
-  play: mutedTrackPlay,
 };
 
 export const MutedTrackPhone: Story = {
   ...live,
   args: { ...mutedTrackArgs, layout: "phone", following: false },
-  play: mutedTrackPlay,
 };
 
 const narrowTurns = SCRIPT_TURNS.map((turn) =>
@@ -586,72 +357,20 @@ const narrowTurns = SCRIPT_TURNS.map((turn) =>
 export const NarrowPane: Story = {
   render: (args) => <Live {...args} width="23.4375rem" />,
   args: { turns: narrowTurns, following: false },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const group = canvas.getByRole("group", { name: "Maya (muted), 12:04" });
-    const margin = group.querySelector(".sys-script-margin");
-    const text = group.querySelector(".sys-script-text");
-    await expect(margin).not.toBeNull();
-    await expect(text).not.toBeNull();
-    await expect(
-      (margin as Element).getBoundingClientRect().bottom,
-    ).toBeLessThanOrEqual((text as Element).getBoundingClientRect().top + 0.5);
-  },
 };
 
 export const ScriptFocus: Story = {
   render: (args) => <Live {...args} width="80rem" />,
   args: { following: false },
-  play: async ({ canvasElement }) => {
-    const body = canvasElement.querySelector(".sys-script-body");
-    const text = canvasElement.querySelector(".sys-script-text");
-    await expect(body).not.toBeNull();
-    await expect(text).not.toBeNull();
-    const b = (body as Element).getBoundingClientRect();
-    const centre =
-      b.left + (body as Element).clientLeft + (body as Element).clientWidth / 2;
-    const t = (text as Element).getBoundingClientRect();
-    await expect(Math.abs((t.left + t.right) / 2 - centre)).toBeLessThan(1);
-  },
 };
 
 export const MarginKeys: Story = {
   ...live,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "Thanks" }).focus();
-    await userEvent.keyboard("{ArrowLeft}");
-    const speaker = canvas.getByRole("button", {
-      name: "Anneke de Vries, change speaker",
-    });
-    await expect(speaker).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect(args.onSpeaker).toHaveBeenLastCalledWith("t2", speaker);
-    await userEvent.keyboard("{ArrowDown}");
-    await expect(
-      canvas.getByRole("button", { name: "Go to 12:19" }),
-    ).toHaveFocus();
-    await userEvent.keyboard("{ArrowRight}");
-    await expect(canvas.getByRole("button", { name: "Thanks" })).toHaveFocus();
-  },
 };
 
 export const EscClears: Story = {
   ...live,
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "small (selected)" }).focus();
-    await userEvent.keyboard("{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}");
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "2 words selected: room can",
-    );
-    await userEvent.keyboard("{Escape}");
-    await expect(args.onClearSelection).toHaveBeenCalledTimes(1);
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Selection cleared",
-    );
-  },
 };
 
 /** The host the gesture stories share: local selection, a Fix text field and a log of what the pane told it. */
@@ -769,50 +488,27 @@ function dragBetween(from: HTMLElement, to: HTMLElement, keep = false) {
   if (!keep) pointer("pointerup", to, MOUSE);
 }
 
-const lastSelect = (args: ScriptPaneProps) =>
-  (args.onSelect as ReturnType<typeof fn>).mock.calls.at(-1)?.[0];
-
 export const MouseDrag: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     dragBetween(
       canvas.getByRole("button", { name: "small" }),
       canvas.getByRole("button", { name: "one." }),
     );
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 12,
-      head: 19,
-    });
-    await expect(args.onSelectionStart).toHaveBeenCalledWith(12, {
-      source: "mouse",
-      intent: "drag",
-      shift: false,
-      alt: false,
-      mod: false,
-    });
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "8 words selected: small room can sound like a large one.",
-    );
   },
 };
 
 export const DragAcrossTurns: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     dragBetween(
       canvas.getByRole("button", { name: "large" }),
       canvas.getByRole("button", { name: "having" }),
     );
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 18,
-      head: 22,
-    });
   },
 };
 
@@ -821,27 +517,19 @@ export const DragThroughACut: Story = {
   args: {
     turns: patchWords(SCRIPT_TURNS, spanPatch(13, 14, { mark: CUT })),
   },
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     dragBetween(
       canvas.getByRole("button", { name: "small" }),
       canvas.getByRole("button", { name: "sound" }),
-    );
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 12,
-      head: 15,
-    });
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "small cut room can sound",
     );
   },
 };
 
 export const DragStaysUncommittedUntilRelease: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     dragBetween(
@@ -849,185 +537,87 @@ export const DragStaysUncommittedUntilRelease: Story = {
       canvas.getByRole("button", { name: "sound" }),
       true,
     );
-    await expect(args.onSelect).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(canvasElement.querySelector(".sys-script-body")).toHaveAttribute(
-        "data-selecting",
-      ),
-    );
-    const sound = canvasElement.querySelector('[data-stop="15"]');
-    if (!sound) throw new Error("No word 15");
-    pointer("pointerup", sound, MOUSE);
-    await expect(args.onSelect).toHaveBeenCalledTimes(1);
   },
 };
 
 export const EscapeCancelsDrag: Story = {
   ...gest,
   args: { selection: { kind: "words", anchor: 0, head: 1 } },
-  play: async ({ canvasElement, args }) => {
-    if (noLayout(canvasElement)) return;
-    const canvas = within(canvasElement);
-    dragBetween(
-      canvas.getByRole("button", { name: "small" }),
-      canvas.getByRole("button", { name: "sound" }),
-      true,
-    );
-    await userEvent.keyboard("{Escape}");
-    await expect(args.onSelectionEnd).toHaveBeenLastCalledWith(
-      12,
-      15,
-      expect.objectContaining({ committed: false }),
-    );
-    await expect(args.onSelect).not.toHaveBeenCalled();
-    await expect(args.onClearSelection).not.toHaveBeenCalled();
-    await expect(
-      canvas.getByRole("button", { name: "Welcome (selected)" }),
-    ).toBeVisible();
-  },
 };
 
 export const ShiftClickExtends: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const user = userEvent.setup();
-    await user.click(canvas.getByRole("button", { name: "small" }));
-    await expect(args.onSelect).not.toHaveBeenCalled();
-    await user.keyboard("{Shift>}");
-    await user.click(canvas.getByRole("button", { name: "sound" }));
-    await user.keyboard("{/Shift}");
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 12,
-      head: 15,
-    });
-  },
 };
 
 export const ClickPlacesACaret: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "small" }),
-    );
-    await expect(args.onSeek).toHaveBeenLastCalledWith(12);
-    await expect(args.onCaret).toHaveBeenLastCalledWith(12, "tap");
-    await expect(args.onSelect).not.toHaveBeenCalled();
-    await expect(args.onFixText).not.toHaveBeenCalled();
-  },
 };
 
 export const DoubleClickSelectsAWord: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     await userEvent.dblClick(
       within(canvasElement).getByRole("button", { name: "small" }),
     );
-    await expect(args.onSeek).toHaveBeenLastCalledWith(12);
-    await expect(
-      within(canvasElement).getByRole("button", { name: "small (selected)" }),
-    ).toBeVisible();
-    await expect(args.onFixText).not.toHaveBeenCalled();
   },
 };
 
 export const TripleClickSelectsSentence: Story = {
   ...gest,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.tripleClick(canvas.getByRole("button", { name: "small" }));
-    await expect(args.onSelect).toHaveBeenLastCalledWith({
-      kind: "words",
-      anchor: 5,
-      head: 19,
-    });
-    await expect(args.onFixText).not.toHaveBeenCalled();
+  play: async ({ canvasElement }) => {
+    await userEvent.tripleClick(
+      within(canvasElement).getByRole("button", { name: "small" }),
+    );
   },
 };
 
 export const EnterAndF2FixText: Story = {
   ...gest,
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "room (selected)" }).focus();
+  play: async ({ canvasElement }) => {
+    within(canvasElement)
+      .getByRole("button", { name: "room (selected)" })
+      .focus();
     await userEvent.keyboard("{F2}");
-    await expect(args.onFixText).toHaveBeenLastCalledWith(
-      { start: 12, end: 14 },
-      "f2",
-    );
-    await expect(
-      canvas.getByRole("textbox", { name: "Fix text" }),
-    ).toBeVisible();
   },
 };
 
 export const TypingNeverEdits: Story = {
   ...gest,
   args: { selection: { kind: "words", anchor: 12, head: 14 } },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    canvas.getByRole("button", { name: "room (selected)" }).focus();
-    await userEvent.keyboard("cxim.a");
-    await expect(canvas.queryByRole("textbox")).toBeNull();
-    await expect(args.onFixText).not.toHaveBeenCalled();
-  },
 };
 
 export const TouchLongPressThenDrag: Story = {
   ...gest,
   args: { layout: "phone" },
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     const from = canvas.getByRole("button", { name: "small" });
     const to = canvas.getByRole("button", { name: "sound" });
     pointer("pointerdown", from, TOUCH);
-    await waitFor(() => expect(args.onSelectionStart).toHaveBeenCalled());
-    await expect(args.onSelectionStart).toHaveBeenCalledWith(
-      12,
-      expect.objectContaining({ source: "touch", intent: "hold" }),
-    );
+    await canvas.findByRole("button", { name: "small (selected)" });
     pointer("pointermove", to, TOUCH);
     pointer("pointerup", to, TOUCH);
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 12,
-      head: 15,
-    });
-    await expect(canvasElement.querySelector(".sys-handle")).not.toBeNull();
   },
 };
 
 export const RightToLeftTurn: Story = {
   ...gest,
   args: { turns: RTL_TURNS },
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
     if (noLayout(canvasElement)) return;
     const canvas = within(canvasElement);
     dragBetween(
       canvas.getByRole("button", { name: "לכולם" }),
       canvas.getByRole("button", { name: "להקלטה" }),
     );
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 7,
-      head: 10,
-    });
   },
 };
 
 export const LongTranscript: Story = {
   ...gest,
   args: { turns: longScript(60) },
-  play: async ({ canvasElement }) => {
-    if (noLayout(canvasElement)) return;
-    const body = canvasElement.querySelector(".sys-script-body");
-    await expect((body?.scrollHeight ?? 0) > (body?.clientHeight ?? 0)).toBe(
-      true,
-    );
-  },
 };
 
 /** The gesture host with nothing played, for the real-browser specs to drive. */

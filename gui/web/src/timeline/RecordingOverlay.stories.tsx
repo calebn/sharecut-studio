@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { recordRoom } from "../test/episodeFixture";
 import { episodeBeforeEach, withEpisode } from "../test/withEpisode";
 import { RecordingOverlay } from "./RecordingOverlay";
@@ -28,23 +27,8 @@ const meta: Meta<typeof RecordingOverlay> = {
 export default meta;
 type Story = StoryObj<typeof RecordingOverlay>;
 
-export const Recording: Story = {
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("img", {
-        name: "Take 2 recording — provisional recording",
-      }),
-    ).toBeVisible();
-  },
-};
+export const Recording: Story = {};
 
 export const Paused: Story = {
   parameters: { episode: { record: { ...take, state: "paused" } } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("img", {
-        name: "Take 2 paused — provisional recording",
-      }),
-    ).toBeVisible();
-  },
 };

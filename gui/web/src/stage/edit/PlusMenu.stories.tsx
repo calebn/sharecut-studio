@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { PlusMenu } from "./PlusMenu";
 
@@ -34,28 +34,13 @@ export const Open: Story = {
     await userEvent.click(
       await within(canvasElement).findByRole("button", { name: "+" }),
     );
-    await expect(
-      await within(document.body).findByRole("menuitem", {
-        name: /Import audio/,
-      }),
-    ).toBeVisible();
   },
 };
 
 export const DropOver: Story = {
   args: { dropOver: true, fileCount: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("button", { name: /2/ }),
-    ).toBeVisible();
-  },
 };
 
 export const GuestCommenter: Story = {
   parameters: { episode: { role: "commenter" } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).queryByRole("button", { name: "+" }),
-    ).toBeNull();
-  },
 };

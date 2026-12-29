@@ -1,12 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { reviewContent } from "../storybook/reviewContent";
 import {
   EXTRA_KIND_ITEMS,
@@ -22,6 +25,7 @@ import { first } from "../test/at";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
+import * as reviewStories from "./ReviewStage.stories";
 import { reviewHear } from "./reviewHear";
 import { CHECK_ID, type ReviewEntry } from "./reviewItems";
 import {
@@ -2243,5 +2247,139 @@ describe("ReviewStage publishes what its A and B keys can do", () => {
     setup({ onHear });
     act(() => reviewHear.get().hear("B"));
     expect(onHear).toHaveBeenCalledWith("f1", "B");
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const S = composeStories(reviewStories);
+
+const pickupCard = async (story: Parameters<typeof show>[0]) => {
+  const { canvas } = await show(story);
+  return { canvas, card: within(await canvas.findByRole("article")) };
+};
+
+describe("ReviewStage stories", () => {
+  it("drops the group verb once the group is applied", async () => {
+    const { canvas, canvasElement } = await show(S.Mixed);
+    canvasElement.querySelector<HTMLElement>(".rv-stage")?.focus();
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Cut all 3" })).toBeNull(),
+    );
+  });
+
+  it("keeps a suggestion on X and moves to the next", async () => {
+    const { canvas } = await show(S.Suggestion);
+    expect(await canvas.findByText("Kept")).toBeInTheDocument();
+    expect(
+      await canvas.findByRole("heading", { name: "Remove “uh,”" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers nothing to decide or deliver when every item is decided", async () => {
+    const { canvas, canvasElement } = await show(S.Empty);
+    expect(canvas.getAllByText("Nothing to decide").length).toBeGreaterThan(0);
+    expect(canvas.queryByRole("button", { name: "Go to Deliver" })).toBeNull();
+    expect(canvas.queryByRole("button", { name: "Cut" })).toBeNull();
+    expect(canvasElement.querySelector(".sys-decision-title")).toBeNull();
+  });
+
+  it("cuts a checked transcript on the first Enter, with no gate", async () => {
+    const { canvas } = await show(S.TranscriptChecked);
+    expect(
+      await canvas.findByRole("button", { name: "Undo" }),
+    ).toBeInTheDocument();
+    expect(canvas.queryByRole("button", { name: "Cut anyway" })).toBeNull();
+  });
+
+  it("inserts a pickup and says it was added", async () => {
+    const { canvas, card } = await pickupCard(S.PickupInsert);
+    expect(
+      card.getByRole("heading", { name: "Insert Session 2 at 12:04" }),
+    ).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Skip" })).toBeInTheDocument();
+    await userEvent.click(card.getByRole("button", { name: "Insert" }));
+    expect(S.PickupInsert.args.onDecide).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: ["pk1"], result: "applied" }),
+    );
+    expect(await canvas.findByText("Added Session 2")).toBeInTheDocument();
+  });
+
+  it("describes a replacing pickup", async () => {
+    const { card } = await pickupCard(S.PickupReplace);
+    expect(
+      card.getByRole("heading", {
+        name: "Replace 26:00–26:25 with Session 3",
+      }),
+    ).toBeInTheDocument();
+    expect(card.getByText("Jon")).toBeInTheDocument();
+    expect(card.getByText("Take 2 of 3")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Replace" })).toBeEnabled();
+    expect(card.getByRole("button", { name: "B" })).toBeInTheDocument();
+  });
+
+  it("switches takes and gates the ones that cannot be placed", async () => {
+    const { card } = await pickupCard(S.PickupTakeSwitcher);
+    expect(card.getByText("Take 2 of 3")).toBeInTheDocument();
+    expect(card.getByText("9.1 s · 25 words")).toBeInTheDocument();
+    const next = card.getByRole("button", { name: "Next take" });
+    expect(next).toBeGated();
+    expect(next).toHaveAttribute(
+      "data-tip",
+      "Take 3 cannot be placed: It is shorter than the 25 s it replaces.",
+    );
+    await userEvent.click(card.getByRole("button", { name: "Previous take" }));
+    expect(S.PickupTakeSwitcher.args.onSelectTake).toHaveBeenCalledWith(
+      "pk2",
+      0,
+    );
+    expect(card.getByText("Take 1 of 3")).toBeInTheDocument();
+    expect(
+      card.getByText(/The reason we shipped late was the vendor, not/),
+    ).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Previous take" })).toBeGated();
+  });
+
+  it("switches takes on a phone", async () => {
+    const { card } = await pickupCard(S.PickupTakeSwitcherPhone);
+    await userEvent.click(card.getByRole("button", { name: "Previous take" }));
+    expect(card.getByText("Take 1 of 3")).toBeInTheDocument();
+  });
+
+  it("asks before replacing someone else's speech, then overrides", async () => {
+    const { canvas } = await show(S.PickupNeedsConfirmation);
+    expect(
+      await canvas.findByText(
+        "This also removes speech from Rosa. Replace anyway?",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Replace anyway" }),
+    );
+    expect(S.PickupNeedsConfirmation.args.onDecide).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: ["pk3"], override: true }),
+    );
+  });
+
+  it("keeps a suggestion on a left swipe of the phone card", async () => {
+    await show(S.PhoneSwipe);
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
   });
 });

@@ -1,10 +1,21 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { partial, rule } from "../test/cssRules";
 import { BUSY_REASON } from "./disabledReason";
 import { TOAST_CLIPPED_MAX_MS, TOAST_MS, TOAST_UNDO_MS, Toast } from "./Toast";
+import * as stories from "./Toast.stories";
 
 const region = () => document.querySelector(".ui-toast-region")!;
 
@@ -953,5 +964,75 @@ describe("Toast", () => {
       />,
     );
     expect(document.querySelector(".ui-toast")).toHaveClass("ui-toast--error");
+  });
+});
+
+setProjectAnnotations(preview);
+
+const MESSAGE = "Resolved comment at 00:12";
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("Toast stories", () => {
+  it("shown story", async () => {
+    const { canvasElement } = await show(stories.Shown);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
+  });
+
+  it("undo and dismiss story", async () => {
+    const { args, canvasElement } = await show(stories.UndoAndDismiss);
+    const canvas = within(canvasElement);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
+    await storyUser.click(canvas.getByRole("button", { name: "Undo" }));
+    expect(args.onUndo).toHaveBeenCalledOnce();
+    await waitFor(() => expect(status).toHaveTextContent(""));
+    await storyUser.click(canvas.getByRole("button", { name: "Show toast" }));
+    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
+    await storyUser.click(canvas.getByRole("button", { name: "Dismiss" }));
+    expect(args.onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("undo unavailable story", async () => {
+    const { canvasElement } = await show(stories.UndoUnavailable);
+    const canvas = within(canvasElement);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
+    expect(canvas.getByRole("button", { name: "Undo" })).toBeGated();
+  });
+
+  it("undo ready after save story", async () => {
+    const { canvasElement } = await show(stories.UndoReadyAfterSave);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(canvas.getByText("Undo ready after save")).toBeVisible();
+  });
+
+  it("phone story", async () => {
+    const { canvasElement } = await show(stories.Phone);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
+  });
+
+  it("without undo story", async () => {
+    const { canvasElement } = await show(stories.WithoutUndo);
+    const canvas = within(canvasElement);
+    const status = canvasElement.querySelector(".ui-toast-region")!;
+    await waitFor(() => expect(status).toHaveTextContent("Guest link copied"));
+    expect(canvas.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });

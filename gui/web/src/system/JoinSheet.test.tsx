@@ -1256,3 +1256,106 @@ describe("JoinSheet with a name already in the room", () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe("JoinSheet row states", () => {
+  const rowState = (step: string) =>
+    document
+      .querySelector(`[data-step="${step}"] .sys-status`)
+      ?.getAttribute("data-state");
+  const mic = (value: JoinSheetProps["mic"]) => ({ name: "Jon", mic: value });
+
+  it.each<[string, Partial<JoinSheetProps>, Record<string, string>]>([
+    ["idle", mic({ status: "idle" }), { name: "done", mic: "queued" }],
+    ["prompting", mic({ status: "prompting" }), { mic: "running" }],
+    [
+      "slow prompt",
+      mic({ status: "prompting", slow: true }),
+      { mic: "needs-you" },
+    ],
+    ["lost", mic({ status: "lost" }), { mic: "failed" }],
+    ["ready", READY, { name: "done", mic: "done", headphones: "done" }],
+    [
+      "storage blocked",
+      {
+        ...READY,
+        blocker: { text: "Can't save.", action: { label: "Retry" } },
+      },
+      { storage: "failed" },
+    ],
+  ])("marks the rows when %s", (_case, props, states) => {
+    render(<Harness {...props} />);
+    for (const [step, state] of Object.entries(states)) {
+      expect(rowState(step), step).toBe(state);
+    }
+  });
+
+  it("checks the name row off once a name is typed", async () => {
+    render(<Harness />);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Your name" }),
+      "Jon",
+    );
+    expect(rowState("name")).toBe("done");
+  });
+
+  it.each([false, true])(
+    "asks the guest to answer the browser first (slow: %s)",
+    (slow) => {
+      render(<Harness {...mic({ status: "prompting", slow })} />);
+      expect(screen.getByText("Answer your browser first")).toBeVisible();
+      if (!slow) {
+        expect(
+          screen.getAllByText("Waiting for your browser…")[0],
+        ).toBeVisible();
+      }
+    },
+  );
+
+  it("opens a blocked microphone on its how-to action and names the reason", async () => {
+    render(<Harness {...mic({ status: "denied" })} />);
+    await waitFor(() =>
+      expect(primary("How to allow the microphone")).toHaveFocus(),
+    );
+    expect(screen.getByText("Microphone blocked")).toBeVisible();
+    expect(primary("Join and record")).toBeGated();
+    expect(screen.getByText("Unblock your microphone first")).toBeVisible();
+  });
+
+  it("keeps Join and record enabled while the level clips", () => {
+    render(
+      <Harness
+        {...READY}
+        mic={{ status: "ready", input: "Mic", level: 1, clipped: true }}
+      />,
+    );
+    expect(primary("Join and record")).toBeEnabled();
+  });
+
+  it("shows Default on the input chip when no saved input applies", async () => {
+    const onInputChange = vi.fn();
+    render(
+      <Harness
+        {...READY}
+        mic={{
+          status: "ready",
+          input: "MacBook Mic",
+          level: 0.3,
+          devices: [{ id: "usb", label: "USB Condenser" }],
+          inputId: "",
+        }}
+        onInputChange={onInputChange}
+      />,
+    );
+    await userEvent.click(primary("Input: Default"));
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: "USB Condenser" }),
+    );
+    expect(onInputChange).toHaveBeenCalledWith("usb");
+  });
+
+  it("marks a producer's Join busy while joining", () => {
+    render(<Harness seat="producer" name="Rosa" joining />);
+    expect(primary("Joining…")).toHaveAttribute("aria-disabled", "true");
+    expect(primary("Joining…")).toHaveAttribute("aria-busy", "true");
+  });
+});

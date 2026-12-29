@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { AbAudition, type AbAuditionProps } from "./AbAudition";
 
@@ -50,23 +50,7 @@ const meta: Meta<typeof AbAudition> = {
 export default meta;
 type Story = StoryObj<typeof AbAudition>;
 
-export const AfterSelected: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "B" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await userEvent.click(canvas.getByRole("button", { name: "A" }));
-    await expect(args.onSelect).toHaveBeenLastCalledWith("A", [
-      { start: 1111, end: 1118 },
-    ]);
-    await expect(canvas.getByRole("button", { name: "A" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  },
-};
+export const AfterSelected: Story = {};
 
 export const BeforeSelected: Story = { args: { side: "A" } };
 

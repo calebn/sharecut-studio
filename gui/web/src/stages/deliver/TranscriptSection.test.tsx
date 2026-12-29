@@ -1,9 +1,13 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
 import { TranscriptSection } from "./TranscriptSection";
+import * as stories from "./TranscriptSection.stories";
 import {
   SAMPLE_FILES,
   transcriptOptions,
@@ -458,5 +462,46 @@ describe("TranscriptSection", () => {
       <TranscriptSection options={transcriptOptions({ choices: ["md"] })} />,
     );
     expect(document.querySelector(".dv-tx-cue")).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("TranscriptSection stories", () => {
+  it("ready story", async () => {
+    const { canvasElement, args } = await show(stories.Ready);
+    const view = within(canvasElement);
+    await storyUser.click(view.getByRole("button", { name: "Text" }));
+    expect(view.getByRole("button", { name: "Text" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await storyUser.click(view.getByRole("button", { name: "Export 3 files" }));
+    expect(args.options?.onExport).toHaveBeenCalledOnce();
+  });
+
+  it("loading story", async () => {
+    const { canvasElement, args } = await show(stories.Loading);
+    const view = within(canvasElement);
+    expect(
+      await view.findByText("Still loading…", {}, { timeout: 5000 }),
+    ).toBeVisible();
+    await storyUser.click(view.getByRole("button", { name: "Retry" }));
+    expect(args.options?.onRetry).toHaveBeenCalledOnce();
   });
 });

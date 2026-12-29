@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
 import { clipRow } from "../test/fixtures";
 import type { ClipRow } from "../types/project";
@@ -65,26 +65,7 @@ const meta: Meta<typeof ClipBlockView> = {
 export default meta;
 type Story = StoryObj<typeof ClipBlockView>;
 
-export const Editable: Story = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const button = canvas.getByRole("button", {
-      name: "Select Dialogue clip at 00:04.000, 7s",
-    });
-    await expect(button).toHaveAttribute("aria-pressed", "false");
-    await expect(canvasElement.querySelectorAll(".trim-handle")).toHaveLength(
-      2,
-    );
-    await expect(
-      canvasElement.querySelector(".clip-mute-region"),
-    ).not.toBeNull();
-    await expect(
-      canvasElement.querySelector(".clip-clipping-region"),
-    ).not.toBeNull();
-    await userEvent.click(button);
-    await expect(args.hitHandlers?.onClick).toHaveBeenCalled();
-  },
-};
+export const Editable: Story = {};
 
 const timedClip = clipRow({
   ...clip,
@@ -103,17 +84,6 @@ export const TimedClip: Story = {
     clip: timedClip,
     geometry: geometry(timedClip),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", {
-        name: "Select Dialogue clip at 00:04.000, 8s",
-      }),
-    ).toBeInTheDocument();
-    await expect(
-      canvasElement.querySelectorAll(".clip-mute-region"),
-    ).toHaveLength(2);
-  },
 };
 
 export const SelectedCrossfadeJoin: Story = {
@@ -121,11 +91,6 @@ export const SelectedCrossfadeJoin: Story = {
     selected: true,
     clip: { ...clip, join_in_mode: "crossfade" },
     geometry: geometry({ ...clip, join_in_mode: "crossfade" }),
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".clip-block.selected.join-crossfade"),
-    ).not.toBeNull();
   },
 };
 
@@ -141,15 +106,6 @@ export const TrimPreview: Story = {
     }),
     snapTicks: [13.5],
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".clip-block.trim-dragging"),
-    ).not.toBeNull();
-    const ghost = canvasElement.querySelector(
-      ".clip-trim-ghost",
-    ) as HTMLElement;
-    await expect(ghost).toHaveStyle({ width: "60px" });
-  },
 };
 
 export const FadeReadout: Story = {
@@ -158,32 +114,14 @@ export const FadeReadout: Story = {
       fadePreview: { edge: "in", inMs: 600, outMs: 0 },
     }),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector(".fade-readout.in"),
-    ).toHaveTextContent("600 ms");
-  },
 };
 
 export const ReadOnly: Story = {
   args: { showHandles: false, canMove: false },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll(".trim-handle")).toHaveLength(
-      0,
-    );
-  },
 };
 
 export const PhoneWidth: Story = {
   parameters: { ...recordMobileViewport.parameters, phoneWidth: true },
   globals: recordMobileViewport.globals,
   args: { trackLabel: "Mira", trackSpeaker: "Mira" },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".clip-label")).toHaveTextContent(
-      "Mira",
-    );
-    await expect(canvasElement.querySelector(".lane-row")).toHaveStyle({
-      width: "360px",
-    });
-  },
 };

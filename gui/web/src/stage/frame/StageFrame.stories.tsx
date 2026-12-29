@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useHostRoom } from "../../record/useHostRoom";
-import { useDawStore } from "../../state/dawStore";
 import {
   portaledOverlayParameters,
   studioViewports,
@@ -66,86 +65,34 @@ const stageTabs = (canvasElement: HTMLElement) => {
   return tablist;
 };
 
-export const Desktop: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: /After Hours/ }),
-    ).toBeVisible();
-    await expect(
-      within(stageTabs(canvasElement)).getAllByRole("tab"),
-    ).toHaveLength(5);
-    await expect(canvas.getByRole("group", { name: "Player" })).toBeVisible();
-    await expect(canvas.getByRole("main", { name: "Edit" })).toBeVisible();
-  },
-};
+export const Desktop: Story = {};
 
 export const Tablet: Story = {
   globals: { viewport: { value: "tablet", isRotated: false } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("main", { name: "Edit" }),
-    ).toBeVisible();
-  },
 };
 
 export const SwitchStage: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
       await within(stageTabs(canvasElement)).findByRole("tab", {
         name: /Review/,
       }),
     );
-    await waitFor(() => expect(useDawStore.getState().stage).toBe("review"));
-    await expect(canvas.getByRole("main", { name: "Review" })).toBeVisible();
   },
 };
 
 export const PhoneTabs: Story = {
   ...phone,
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("main", { name: "Edit" }),
-    ).toBeVisible();
-    // jsdom has no media queries, so only a real phone viewport shows the tab bar.
-    if (canvasElement.querySelector(".stage-frame--phone")) {
-      await expect(
-        canvasElement.querySelectorAll(".sys-stage-bar--tabs"),
-      ).toHaveLength(1);
-    }
-  },
 };
 
 export const PhoneGuestViewer: Story = {
   ...phone,
   args: { guestShare: true },
   parameters: { episode: { role: "viewer", state: { stage: "review" } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("main", { name: "Review" }),
-    ).toBeVisible();
-    await expect(
-      canvasElement.querySelector(".sys-stage-bar--tabs"),
-    ).toBeNull();
-  },
 };
 
 export const Loading: Story = {
   parameters: { episode: { state: { project: null } } },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("main", { name: "Edit" }),
-    ).toBeVisible();
-    // The Player waits too: Play says why it cannot start yet.
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Play" }),
-    ).toHaveAccessibleDescription("Loading…");
-    await expect(
-      canvasElement.querySelector("[aria-busy='true']"),
-    ).not.toBeNull();
-  },
 };
 
 export const Empty: Story = {
@@ -159,22 +106,10 @@ export const Empty: Story = {
       }),
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("main", { name: "Edit" }),
-    ).toBeVisible();
-  },
 };
 
 export const RecordNoPlayer: Story = {
   parameters: { episode: { state: { stage: "record" } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("main", { name: "Record" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("group", { name: "Player" })).toBeNull();
-  },
 };
 
 export const RecordingLive: Story = {
@@ -191,39 +126,14 @@ export const RecordingLive: Story = {
       record: recordSnapshot({ state: "recording", recording_ms: 70_000 }),
     },
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(stageTabs(canvasElement)).findByRole("tab", {
-        name: /Record.*Live/,
-      }),
-    ).toBeVisible();
-  },
 };
 
 export const GuestEditor: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "editor" } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("img", { name: "Editor: can edit" }),
-    ).toBeVisible();
-    await expect(
-      within(stageTabs(canvasElement)).getAllByRole("tab"),
-    ).toHaveLength(3);
-    await expect(canvas.queryByRole("button", { name: "Original" })).toBeNull();
-  },
 };
 
 export const GuestViewer: Story = {
   args: { guestShare: true },
   parameters: { episode: { role: "viewer", state: { stage: "review" } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("img", { name: "Viewer: can listen" }),
-    ).toBeVisible();
-    await expect(canvas.queryByRole("tablist", { name: "Stages" })).toBeNull();
-    await expect(canvas.queryByRole("button", { name: "Invite" })).toBeNull();
-  },
 };

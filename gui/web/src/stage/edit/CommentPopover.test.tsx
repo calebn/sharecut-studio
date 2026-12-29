@@ -1,6 +1,8 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
@@ -14,6 +16,7 @@ import {
 import { stubViewportShell } from "../../test/viewportShell";
 import { HISTORY_ROOT_ID } from "../../types/project";
 import { CommentPopover } from "./CommentPopover";
+import * as stories from "./CommentPopover.stories";
 import { EditWorkspace } from "./EditWorkspace";
 
 const patchComment = vi.fn();
@@ -380,4 +383,51 @@ describe("the comment popover placement", () => {
     expect(useDawStore.getState().playheadSec).toBe(22);
     await expectNoA11yViolations(popover);
   });
+});
+
+describe("CommentPopover stories", () => {
+  setProjectAnnotations(preview);
+  const composed = composeStories(stories);
+  const canvases: HTMLElement[] = [];
+
+  afterEach(() => {
+    for (const canvas of canvases.splice(0)) canvas.remove();
+  });
+
+  async function show(name: keyof typeof composed) {
+    const canvasElement = document.body.appendChild(
+      document.createElement("div"),
+    );
+    canvases.push(canvasElement);
+    await composed[name].run({ canvasElement });
+    return { canvasElement, canvas: within(canvasElement) };
+  }
+
+  it("lists the action items beside the thread", async () => {
+    await show("WithReplies");
+    expect(
+      await screen.findByText("Can we trim the pause before this answer?"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: "Review the cut" }),
+    ).toBeVisible();
+  });
+
+  it("shows a viewer link who resolved the comment, with no Reopen or Reply", async () => {
+    await show("ViewerLink");
+    expect(await screen.findByText("Resolved by Mira")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it.each([
+    ["Phone", "textbox", "Reply to Ines"],
+    ["PhoneResolved", "button", "Reopen"],
+  ] as const)(
+    "%s keeps the thread's %s in the bottom sheet",
+    async (story, role, name) => {
+      const { canvas } = await show(story);
+      expect(await canvas.findByRole(role, { name })).toBeVisible();
+    },
+  );
 });

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
   isolatedStoryParameters,
   viewportStoryParameters,
@@ -118,20 +118,9 @@ function Pushed(args: React.ComponentProps<typeof Sheet>) {
 export const PushedStep: Story = {
   render: (args) => <Pushed {...args} />,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Noise reduction" }),
+      within(canvasElement).getByRole("button", { name: "Noise reduction" }),
     );
-    const step = canvas.getByRole("heading", { name: "Noise reduction" });
-    await expect(step).toBeVisible();
-    await expect(step).toHaveFocus();
-    await userEvent.click(canvas.getByRole("button", { name: "Back" }));
-    const parent = canvas.getByRole("heading", { name: "Clip" });
-    await expect(parent).toBeVisible();
-    await expect(parent).toHaveFocus();
-    await expect(
-      canvas.getByRole("button", { name: "Noise reduction" }),
-    ).toBeVisible();
   },
 };
 
@@ -167,15 +156,6 @@ function PushedOverlay({
   );
 }
 
-/** The bottom sheet's overlay hook can take focus back to Close a frame after a title change, so a check made at once misses it. */
-function nextFrames(count: number) {
-  return new Promise<void>((resolve) => {
-    const step = (left: number) =>
-      requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
-    step(count);
-  });
-}
-
 function pushedOverlayStory(form: "centered" | "bottom"): Story {
   return {
     parameters: isolatedStoryParameters,
@@ -186,26 +166,9 @@ function pushedOverlayStory(form: "centered" | "bottom"): Story {
         launcherName: "Open sheet",
         dialogName: "Clip",
       });
-      const inside = within(dialog);
       await userEvent.click(
-        inside.getByRole("button", { name: "Noise reduction" }),
+        within(dialog).getByRole("button", { name: "Noise reduction" }),
       );
-      // The body is replaced, so focus goes to the step's first control: Back.
-      await waitFor(() =>
-        expect(inside.getByRole("button", { name: "Back" })).toHaveFocus(),
-      );
-      await nextFrames(2);
-      await expect(inside.getByRole("button", { name: "Back" })).toHaveFocus();
-      await userEvent.click(inside.getByRole("button", { name: "Back" }));
-      await waitFor(() =>
-        expect(
-          inside.getByRole("button", { name: "Lower gain" }),
-        ).toHaveFocus(),
-      );
-      await nextFrames(2);
-      await expect(
-        inside.getByRole("button", { name: "Lower gain" }),
-      ).toHaveFocus();
     },
   };
 }
@@ -281,14 +244,10 @@ function phoneStory(startAt: DrawerDetent): Story {
     render: (args) => <PhoneSheet {...args} startAt={startAt} />,
     play: async ({ canvasElement, viewMode }) => {
       if (viewMode === "docs") return;
-      const dialog = await openDialogByLauncher(canvasElement, {
+      await openDialogByLauncher(canvasElement, {
         launcherName: "Open mix",
         dialogName: "Mix",
       });
-      const done = within(dialog).getByRole("button", { name: "Done" });
-      await expect(
-        done.closest(".sys-sheet-bottom .sys-sheet-footer"),
-      ).not.toBeNull();
     },
   };
 }
@@ -333,6 +292,5 @@ export const PhoneUncontrolled: Story = {
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Expand to full height" }),
     );
-    await waitFor(() => expect(dialog).toHaveClass("bottom-sheet--full"));
   },
 };

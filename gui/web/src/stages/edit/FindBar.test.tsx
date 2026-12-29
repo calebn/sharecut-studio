@@ -1,12 +1,15 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { deferred } from "../../test/deferred";
 import { expectTip } from "../../test/expectTip";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { FindBar, type FindBarHandle, type FindBarProps } from "./FindBar";
+import * as findStories from "./FindBar.stories";
 
 function props(over: Partial<FindBarProps> = {}): FindBarProps {
   return {
@@ -507,5 +510,100 @@ describe("FindBar", () => {
     await user.click(screen.getByRole("button", { name: "Elsewhere" }));
     handle.current?.focus();
     expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) el.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  mounted.push(canvasElement);
+  await story.run({ canvasElement });
+  return { canvasElement, canvas: within(canvasElement) };
+}
+
+const S = composeStories(findStories);
+
+const shownCount = (root: HTMLElement) =>
+  root.querySelector(".sys-edit-find-count");
+
+describe("FindBar over the Script pane", () => {
+  it("marks the current match as it steps, speaks the count and hands focus back on close", async () => {
+    const { canvas, canvasElement } = await show(S.Find);
+    expect(canvas.getByRole("searchbox", { name: "Find" })).toHaveFocus();
+    expect(shownCount(canvasElement)).toHaveTextContent("1 of 2");
+    expect(
+      canvas.getByRole("button", { name: "room (current match)" }),
+    ).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    expect(shownCount(canvasElement)).toHaveTextContent("2 of 2");
+    expect(canvas.getByRole("button", { name: "room (match)" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    expect(shownCount(canvasElement)).toHaveTextContent("1 of 2");
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(shownCount(canvasElement)).toHaveTextContent("2 of 2");
+    expect(canvas.getByRole("status")).toHaveTextContent("2 of 2");
+    await userEvent.keyboard("{Escape}");
+    expect(canvas.queryByRole("search")).toBeNull();
+    expect(
+      canvas.getByRole("button", { name: "Find in transcript" }),
+    ).toHaveFocus();
+  });
+
+  it("replaces one and then all, updating the matches", async () => {
+    const { canvas, canvasElement } = await show(S.FindReplace);
+    await userEvent.click(canvas.getByRole("button", { name: "Replace" }));
+    expect(canvas.getByRole("button", { name: "space" })).toBeVisible();
+    expect(shownCount(canvasElement)).toHaveTextContent("1 of 1");
+    await userEvent.click(canvas.getByRole("button", { name: "Replace all" }));
+    expect(shownCount(canvasElement)).toHaveTextContent("No matches");
+    expect(canvasElement.querySelector("[data-notice]")).toHaveTextContent(
+      "Replaced 1 · Undo",
+    );
+    expect(canvas.getAllByRole("button", { name: "space" })).toHaveLength(2);
+  });
+
+  it("holds Replace alone when the host names a reason for one match", async () => {
+    const { canvas } = await show(S.ReplaceOneWaits);
+    expect(canvas.getByRole("button", { name: "Replace" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      canvas.getByText(
+        "This match has no saved word position yet. Use Replace all.",
+      ),
+    ).toBeVisible();
+    expect(
+      canvas.getByRole("button", { name: "Replace all" }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("strikes every hit on Cut all and returns focus to the pane's Find", async () => {
+    const { canvas, canvasElement } = await show(S.CutAll);
+    expect(
+      canvas.getAllByRole("button", { name: "Cut, 0.4 s removed" }),
+    ).toHaveLength(2);
+    expect(shownCount(canvasElement)).not.toHaveTextContent("1 of 2");
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Find in transcript" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("skips cut words in the next search", async () => {
+    const { canvas, canvasElement } = await show(S.CutWordsAreSkipped);
+    expect(shownCount(canvasElement)).toHaveTextContent("No matches");
+    expect(canvas.queryByRole("button", { name: /^Cut all/ })).toBeNull();
   });
 });

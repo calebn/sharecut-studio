@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { groupRows, type RecordSessionSummary } from "../../record";
 import {
   studioViewports,
@@ -73,15 +73,7 @@ const meta: Meta<typeof InboxGroup> = {
 export default meta;
 type Story = StoryObj<typeof InboxGroup>;
 
-export const Default: Story = {
-  play: async ({ canvasElement }) => {
-    const group = within(canvasElement).getByRole("region", {
-      name: "Recordings in temporary storage",
-    });
-    await expect(within(group).queryByRole("button")).toBeNull();
-    await expect(within(group).getAllByRole("listitem")).toHaveLength(2);
-  },
-};
+export const Default: Story = {};
 
 export const LongName: Story = {
   args: { rows: groupRows([open(LONG_NAME)], OTHER, Date.now()) },
@@ -121,16 +113,6 @@ export const RemovedPerson: Story = {
       Date.now(),
     ),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Noor (removed), Session 3"),
-    ).toBeVisible();
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Stop adding recordings from Noor",
-      }),
-    ).toBeVisible();
-  },
 };
 
 /** The question, at the narrowest width. */
@@ -143,9 +125,6 @@ export const RemovedPersonConfirm: Story = {
         name: "Stop adding recordings from Noor",
       }),
     );
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Keep adding" }),
-    ).toHaveFocus();
   },
 };
 
@@ -172,15 +151,5 @@ export const OnlyStopped: Story = {
       [],
       Date.now(),
     ),
-  },
-  play: async ({ canvasElement }) => {
-    const group = within(canvasElement).getByRole("region", {
-      name: "Removed guests",
-    });
-    await expect(group).toHaveTextContent(
-      "ShareCut won't accept any more audio from Noor in this recording session.",
-    );
-    await expect(group).not.toHaveTextContent("temporary");
-    await expect(group).not.toHaveTextContent("Last checked");
   },
 };

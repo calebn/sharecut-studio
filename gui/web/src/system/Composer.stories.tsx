@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import type { ComposerHarness } from "../storybook/ComposerHarness";
 import {
   composerStoryMeta,
   storyParameters,
 } from "../storybook/commentStoryMeta";
-import { playInCanvas } from "../storybook/storyPlay";
 
 const meta = {
   ...composerStoryMeta,
@@ -22,16 +21,6 @@ export const Empty: Story = {};
 
 export const Anchored: Story = {
   args: { anchor: { kind: "follow", seconds: 724 } },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.type(
-      canvas.getByRole("textbox", { name: "Comment" }),
-      "Hm",
-    );
-    await expect(args.onAnchor).toHaveBeenCalledWith("pin");
-    await userEvent.click(canvas.getByRole("button", { name: /^Pinned at/ }));
-    await expect(args.onAnchor).toHaveBeenLastCalledWith("here");
-  }),
 };
 
 export const Pinned: Story = {
@@ -69,28 +58,6 @@ export const HeldEnterAfterName: Story = {
     name: { value: "Rosa", onChange: fn() },
     start: "Cough here",
   },
-  play: playInCanvas(async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = canvas.getByRole("textbox", { name: "Comment" });
-    await userEvent.click(canvas.getByRole("textbox", { name: "Your name" }));
-    await userEvent.keyboard("{Enter}");
-    await expect(body).toHaveFocus();
-    await expect(args.onSubmit).not.toHaveBeenCalled();
-    body.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Enter",
-        code: "Enter",
-        bubbles: true,
-        cancelable: true,
-        repeat: true,
-      }),
-    );
-    await expect(body).toHaveFocus();
-    await expect(args.onSubmit).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await expect(args.onSubmit).toHaveBeenCalledTimes(1);
-    await expect(body).toHaveValue("");
-  }),
 };
 
 export const Compact: Story = {

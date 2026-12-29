@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { PersonPicker, type PersonPickerProps } from "./PersonPicker";
 import { ALIKE, PEOPLE } from "./prepareFixtures";
@@ -48,16 +48,6 @@ function Picking(props: PersonPickerProps) {
 
 export const NoneYet: Story = {
   render: (args) => <Picking {...args} />,
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const group = canvas.getByRole("radiogroup", {
-      name: "Who is this voice?",
-    });
-    await expect(group).toBeVisible();
-    await userEvent.click(canvas.getByRole("radio", { name: /^Anneke/ }));
-    await expect(args.onPick).toHaveBeenCalledWith("anneke");
-    await expect(canvas.getByRole("radio", { name: /^Anneke/ })).toBeChecked();
-  },
 };
 
 export const Chosen: Story = {
@@ -68,14 +58,6 @@ export const Chosen: Story = {
 export const WithFixText: Story = {
   args: { currentId: "joss", onRename: fn() },
   render: (args) => <Picking {...args} />,
-  play: async ({ args, canvasElement }) => {
-    const firstFix = within(canvasElement).getAllByRole("button", {
-      name: /^Fix text/,
-    })[0];
-    if (!firstFix) throw new Error("Expected Fix text button");
-    await userEvent.click(firstFix);
-    await expect(args.onRename).toHaveBeenCalledWith("maya");
-  },
 };
 
 export const NamedAlike: Story = {

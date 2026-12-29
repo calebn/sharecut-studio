@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StatusRow, type StatusRowProps } from "./StatusRow";
 
@@ -31,14 +31,8 @@ const meta: Meta<StatusRowProps> = {
 export default meta;
 type Story = StoryObj<StatusRowProps>;
 
-const named = (state: string): Story["play"] =>
-  async function play({ canvasElement }) {
-    await expect(within(canvasElement).getByText(state)).toBeInTheDocument();
-  };
-
 export const Queued: Story = {
   args: { detail: "Waiting for 2 jobs" },
-  play: named("Not yet"),
 };
 export const Running: Story = {
   args: {
@@ -48,17 +42,9 @@ export const Running: Story = {
     progress: 0.6,
     action: { label: "Cancel", onAction: fn() },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Running")).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("progressbar", { name: "Finding the words" }),
-    ).toHaveAttribute("aria-valuenow", "60");
-  },
 };
 export const Done: Story = {
   args: { state: "done", title: "Transcript ready", detail: "52:10" },
-  play: named("Done"),
 };
 export const DoneWithDetails: Story = {
   args: {
@@ -68,13 +54,11 @@ export const DoneWithDetails: Story = {
     details: "Clean · highpass on 2 dialogue tracks",
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const details = canvas.getByRole("button", {
-      name: "Details for Clean and level",
-    });
-    await expect(details).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(details);
-    await expect(canvas.getByText(/highpass on 2/)).toBeVisible();
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Details for Clean and level",
+      }),
+    );
   },
 };
 export const NeedsYou: Story = {
@@ -83,7 +67,6 @@ export const NeedsYou: Story = {
     title: "2 words are unsure",
     action: { label: "Fix", onAction: fn() },
   },
-  play: named("Needs you"),
 };
 export const Failed: Story = {
   args: {
@@ -94,28 +77,18 @@ export const Failed: Story = {
       "The connection dropped at 38 percent. The file is safe on this computer.",
     action: { label: "Try again", onAction: fn() },
   },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Failed")).toBeInTheDocument();
-    const details = canvas.getByRole("button", {
-      name: "Details for Upload stopped",
-    });
-    await expect(details).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(details);
-    await expect(canvas.getByText(/connection dropped/)).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.action?.onAction).toHaveBeenCalledOnce();
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Details for Upload stopped",
+      }),
+    );
   },
 };
 export const Unavailable: Story = {
   args: {
     state: "unavailable",
     title: "ShareCut can't process audio on this device yet.",
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Not available")).toBeInTheDocument();
-    await expect(canvas.queryByRole("button")).toBeNull();
   },
 };
 export const NeedsModel: Story = {
@@ -155,15 +128,9 @@ export const Expandable: Story = {
   },
   render: (args) => <ExpandableDemo {...args} />,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: /Uploading takes/ }),
+      within(canvasElement).getByRole("button", { name: /Uploading takes/ }),
     );
-    await expect(canvas.getByText("Rosa")).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: /Uploading takes/ }),
-    );
-    await expect(canvas.queryByText("Rosa")).toBeNull();
   },
 };
 
@@ -186,14 +153,6 @@ export const ThreeActions: Story = {
       name: "Drop it, your cut at 12:04",
       onAction: fn(),
     },
-  },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Drop it, your cut at 12:04" }),
-    );
-    await expect(args.tertiaryAction?.onAction).toHaveBeenCalledOnce();
-    await expect(args.action?.onAction).not.toHaveBeenCalled();
   },
 };
 

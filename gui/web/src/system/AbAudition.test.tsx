@@ -1,9 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { userEvent as storyUser } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { AbAudition } from "./AbAudition";
+import * as stories from "./AbAudition.stories";
 import { auditionSegments } from "./auditionWindow";
 
 const change = { start: 1114, end: 1115 };
@@ -126,5 +130,41 @@ describe("AbAudition", () => {
     expect(live).toHaveTextContent("Hearing after");
     expect(screen.getByText("3 s before and after")).toBeInTheDocument();
     await expectNoA11yViolations(container);
+  });
+});
+
+setProjectAnnotations(preview);
+
+async function show(
+  story: (typeof stories)[Exclude<keyof typeof stories, "default">],
+) {
+  const Story = composeStory({ ...story, play: undefined }, stories.default);
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  await Story.run({ canvasElement });
+  return {
+    canvasElement,
+    args: Story.args as NonNullable<typeof stories.default.args> &
+      Record<string, any>,
+  };
+}
+
+describe("AbAudition stories", () => {
+  it("after selected story", async () => {
+    const { args, canvasElement } = await show(stories.AfterSelected);
+    const canvas = within(canvasElement);
+    expect(canvas.getByRole("button", { name: "B" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await storyUser.click(canvas.getByRole("button", { name: "A" }));
+    expect(args.onSelect).toHaveBeenLastCalledWith("A", [
+      { start: 1111, end: 1118 },
+    ]);
+    expect(canvas.getByRole("button", { name: "A" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

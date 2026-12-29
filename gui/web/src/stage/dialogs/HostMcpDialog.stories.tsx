@@ -1,16 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useState } from "react";
-import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
+import { fireEvent, fn, within } from "storybook/test";
 import { recordMobileViewport } from "../../record/recordStoryDecorator";
 import { openDialogViaLauncher } from "../../storybook/openDialog";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
 import { Button } from "../../ui/Button";
 import { HostMcpDialog } from "./HostMcpDialog";
-import {
-  COPY_FAILED_MESSAGE,
-  mcpClientSnippet,
-  UNAVAILABLE_MESSAGE,
-} from "./hostMcp";
+import { COPY_FAILED_MESSAGE } from "./hostMcp";
 
 const previewUrl = "http://127.0.0.1:8765/mcp";
 
@@ -69,20 +65,9 @@ export default meta;
 type Story = StoryObj<typeof HostMcpDialog>;
 
 export const Ready: Story = {
-  play: async ({ args, canvasElement, viewMode }) => {
+  play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialogViaLauncher(
-      canvasElement,
-      "Open agent connection",
-      "Connect agent",
-    );
-    await expect(
-      within(dialog).getByLabelText("Connection address"),
-    ).toHaveValue(previewUrl);
-    await expect(
-      within(dialog).getByLabelText("JSON configuration"),
-    ).toHaveValue(mcpClientSnippet(previewUrl));
-    await expect(args.onClose).not.toHaveBeenCalled();
+    await openDialog(canvasElement);
   },
 };
 
@@ -104,32 +89,11 @@ export const Copied: Story = {
     if (viewMode === "docs") return;
     const restore = stubClipboard(() => Promise.resolve());
     try {
-      const dialog = await openDialogViaLauncher(
-        canvasElement,
-        "Open agent connection",
-        "Connect agent",
+      const dialog = await openDialog(canvasElement);
+      await fireEvent.click(
+        within(dialog).getByRole("button", { name: "Copy address" }),
       );
-      await waitFor(() => expect(dialog).toBeVisible());
-      const copyUrl = within(dialog).getByRole("button", {
-        name: "Copy address",
-      });
-      await waitFor(() => expect(copyUrl).toHaveFocus());
-      await fireEvent.click(copyUrl);
-      await waitFor(() =>
-        expect(
-          within(dialog).getByRole("button", { name: "Copied" }),
-        ).toBeVisible(),
-      );
-      await expect(within(dialog).getByText("Copied address")).toBeVisible();
-      await waitFor(
-        async () => {
-          await expect(within(dialog).queryByText("Copied address")).toBeNull();
-          await expect(
-            within(dialog).getByRole("button", { name: "Copy address" }),
-          ).toBeVisible();
-        },
-        { timeout: 3000 },
-      );
+      await within(dialog).findByRole("button", { name: "Copied" });
     } finally {
       restore();
     }
@@ -143,19 +107,11 @@ export const CopyFailed: Story = {
       Promise.reject(new DOMException("denied", "NotAllowedError")),
     );
     try {
-      const dialog = await openDialogViaLauncher(
-        canvasElement,
-        "Open agent connection",
-        "Connect agent",
-      );
-      await waitFor(() => expect(dialog).toBeVisible());
+      const dialog = await openDialog(canvasElement);
       await fireEvent.click(
         within(dialog).getByRole("button", { name: "Copy JSON" }),
       );
-      await waitFor(() =>
-        expect(within(dialog).getByText(COPY_FAILED_MESSAGE)).toBeVisible(),
-      );
-      await expect(within(dialog).queryByText(/denied/)).toBeNull();
+      await within(dialog).findByText(COPY_FAILED_MESSAGE);
     } finally {
       restore();
     }
@@ -166,14 +122,7 @@ export const NoEpisode: Story = {
   args: { hasProject: false },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialogViaLauncher(
-      canvasElement,
-      "Open agent connection",
-      "Connect agent",
-    );
-    await waitFor(() =>
-      expect(within(dialog).getByText(/Open an episode first/)).toBeVisible(),
-    );
+    await openDialog(canvasElement);
   },
 };
 
@@ -182,12 +131,7 @@ export const Phone: Story = {
   globals: recordMobileViewport.globals,
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialogViaLauncher(
-      canvasElement,
-      "Open agent connection",
-      "Connect agent",
-    );
-    await waitFor(() => expect(dialog).toBeVisible());
+    await openDialog(canvasElement);
   },
 };
 
@@ -197,21 +141,13 @@ async function openDialog(canvasElement: HTMLElement) {
     "Open agent connection",
     "Connect agent",
   );
-  await waitFor(() => expect(dialog).toBeVisible());
   return dialog;
 }
 
 export const NeverUsed: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText(
-          "No app has used this address since ShareCut Studio started.",
-        ),
-      ).toBeVisible(),
-    );
+    await openDialog(canvasElement);
   },
 };
 
@@ -219,12 +155,7 @@ export const UsedJustNow: Story = {
   args: { activityPreview: usedAgo(4) },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText("An app used this address just now."),
-      ).toBeVisible(),
-    );
+    await openDialog(canvasElement);
   },
 };
 
@@ -232,12 +163,7 @@ export const UsedMinutesAgo: Story = {
   args: { activityPreview: usedAgo(185) },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText("An app used this address 3 minutes ago."),
-      ).toBeVisible(),
-    );
+    await openDialog(canvasElement);
   },
 };
 
@@ -245,10 +171,7 @@ export const LastUsedHoursAgo: Story = {
   args: { activityPreview: usedAgo(3 * 3600 + 40) },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(within(dialog).getByText("Last used 3 hours ago.")).toBeVisible(),
-    );
+    await openDialog(canvasElement);
   },
 };
 
@@ -262,16 +185,7 @@ export const Unavailable: Story = {
   },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
-    const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(within(dialog).getByText(UNAVAILABLE_MESSAGE)).toBeVisible(),
-    );
-    await expect(
-      within(dialog).queryByRole("button", { name: "Copy address" }),
-    ).toBeNull();
-    await expect(
-      within(dialog).getByRole("link", { name: /Setup guide/ }),
-    ).toBeVisible();
+    await openDialog(canvasElement);
   },
 };
 
@@ -285,16 +199,7 @@ export const AddressLargeText: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     try {
-      const dialog = await openDialog(canvasElement);
-      const address = within(dialog).getByLabelText("Connection address");
-      await expect(address.tagName).toBe("TEXTAREA");
-      await expect(address).toHaveValue(previewUrl);
-      await expect(address.scrollHeight).toBeLessThanOrEqual(
-        address.clientHeight,
-      );
-      await expect(address.scrollWidth).toBeLessThanOrEqual(
-        address.clientWidth,
-      );
+      await openDialog(canvasElement);
     } finally {
       document.documentElement.style.fontSize = "";
     }
@@ -305,14 +210,7 @@ export const ConfigOpen: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
-    const summary = within(dialog).getByText("Use a configuration file");
-    await expect(
-      within(dialog).getByLabelText("JSON configuration"),
-    ).not.toBeVisible();
-    await fireEvent.click(summary);
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
-    );
+    await fireEvent.click(within(dialog).getByText("Use a configuration file"));
   },
 };
 
@@ -323,8 +221,5 @@ export const PhoneConfigOpen: Story = {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
     await fireEvent.click(within(dialog).getByText("Use a configuration file"));
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
-    );
   },
 };

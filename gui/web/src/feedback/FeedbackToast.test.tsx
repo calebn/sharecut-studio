@@ -1,12 +1,15 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { undoHistory } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import {
@@ -36,6 +39,7 @@ import { closeOverlay, openOverlay } from "../ui/modalGate";
 import { TOAST_CLIPPED_MAX_MS, TOAST_MS, TOAST_UNDO_MS } from "../ui/Toast";
 import { ApiError } from "../utils/apiError";
 import { FeedbackToast } from "./FeedbackToast";
+import * as stories from "./FeedbackToast.stories";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -2121,5 +2125,128 @@ describe("FeedbackToast", () => {
       expect(screen.getByText("Undone: 3 cuts")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Undo all" })).toBeNull();
     });
+  });
+});
+
+setProjectAnnotations(preview);
+
+afterEach(() => {
+  for (const canvas of document.querySelectorAll("[data-story-canvas]"))
+    canvas.remove();
+});
+
+async function show(story: {
+  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
+}) {
+  const canvasElement = document.body.appendChild(
+    document.createElement("div"),
+  );
+  canvasElement.dataset.storyCanvas = "";
+  await story.run({ canvasElement });
+  return canvasElement;
+}
+
+const toastStories = composeStories(stories);
+
+describe("FeedbackToast over the stage frame", () => {
+  // jsdom has no layout: every observed element counts as fully on screen.
+  beforeEach(() =>
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        callback: IntersectionObserverCallback;
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback;
+        }
+        observe() {
+          this.callback(
+            [
+              { isIntersecting: true, intersectionRatio: 1 },
+            ] as IntersectionObserverEntry[],
+            this as unknown as IntersectionObserver,
+          );
+        }
+        disconnect() {}
+      },
+    ),
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["Success", "Cut 3 words from Tomas"],
+    ["WithUndo", "Trimmed Mira"],
+    ["Failure", "Could not save that edit. Try again."],
+    ["PhoneAbovePlayer", "Cut 3 words from Tomas"],
+  ] as const)("%s shows its message", async (name, message) => {
+    await show(toastStories[name]);
+    expect(await screen.findByText(message)).toBeVisible();
+  });
+
+  it("offers Undo for a reversible message", async () => {
+    await show(toastStories.LinkStopped);
+    expect(await screen.findByText("Link stopped.")).toBeVisible();
+    expect(
+      await screen.findByText("Undo", { selector: "button" }),
+    ).toBeVisible();
+  });
+
+  it("offers Undo all for merged cuts", async () => {
+    await show(toastStories.MergedCuts);
+    expect(await screen.findByText("3 cuts")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Undo all" }),
+    ).toBeVisible();
+  });
+
+  it("offers the action and Undo on a cut", async () => {
+    await show(toastStories.Cut);
+    expect(
+      await screen.findByText('Cut "you know" · 0.8 s · 2 more like it'),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Cut all" }),
+    ).toBeVisible();
+    const card = await screen.findByRole("region", {
+      name: "Status messages",
+    });
+    expect(
+      await within(card).findByRole("button", { name: "Undo" }),
+    ).toBeVisible();
+  });
+
+  it.each([
+    "WordListOffer",
+    "WordListOfferPhone",
+    "WordListOfferPhone390",
+  ] as const)("%s orders the offer before Undo and Dismiss", async (name) => {
+    await show(toastStories[name]);
+    expect(await screen.findByText("Text fixed: Wazzu")).toBeVisible();
+    const card = await screen.findByRole("region", {
+      name: "Status messages",
+    });
+    expect(
+      within(card)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Add to word list", "Undo", "Dismiss"]);
+  });
+
+  it("names the undo of a word added to the list", async () => {
+    await show(toastStories.WordListAdded);
+    expect(
+      await screen.findByText(
+        "Added \u201cWazzu\u201d to this episode's word list",
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Undo add to word list" }),
+    ).toBeVisible();
+  });
+
+  it("offers removing a word that stays listed", async () => {
+    await show(toastStories.WordListStillListed);
+    expect(
+      await screen.findByRole("button", { name: "Remove from word list" }),
+    ).toBeVisible();
   });
 });

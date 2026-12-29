@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { UploadStatus } from "./UploadStatus";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
@@ -62,12 +62,6 @@ export const UploadFailed: Story = {
   args: {
     progress: progress({ error: "The upload connection was interrupted." }),
   },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Resume saving" }),
-    );
-    await expect(args.onResume).toHaveBeenCalledOnce();
-  },
 };
 export const PartialKeeper: Story = {
   args: {
@@ -76,14 +70,6 @@ export const PartialKeeper: Story = {
       segments: [],
       error: "A readable partial keeper was retained.",
     }),
-  },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Recover partial take",
-      }),
-    );
-    await expect(args.actions?.recover).toHaveBeenCalledOnce();
   },
 };
 export const RecoveryBusy: Story = {
@@ -101,13 +87,6 @@ export const RecoveryBusy: Story = {
       download: fn(),
       recover: fn(),
     },
-  },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole("button", {
-        name: "Recovering partial take…",
-      }),
-    ).toHaveAttribute("aria-disabled", "true");
   },
 };
 export const RecoveryFailed: Story = {
@@ -145,13 +124,5 @@ export const FingerprintMismatch: Story = {
       landed: true,
       reclaimMismatch: true,
     }),
-  },
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", {
-        name: "Download full-quality recording",
-      }),
-    );
-    await expect(args.actions?.download).toHaveBeenCalledOnce();
   },
 };

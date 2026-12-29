@@ -549,3 +549,18 @@ describe("Cover", () => {
     );
   });
 });
+
+describe("Cover as a section", () => {
+  it("is a region named by its title, holding that heading", () => {
+    render(
+      <Cover size="page" glyph="eye-off" title="Nothing here">
+        Body.
+      </Cover>,
+    );
+    const section = screen.getByRole("region", { name: "Nothing here" });
+    expect(
+      within(section).getByRole("heading", { name: "Nothing here" }),
+    ).toBeVisible();
+    expect(within(section).queryAllByRole("button")).toHaveLength(0);
+  });
+});

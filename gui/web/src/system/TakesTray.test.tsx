@@ -1,7 +1,11 @@
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
+import preview from "../../.storybook/preview";
 import { TakesTray } from "./TakesTray";
+import * as stories from "./TakesTray.stories";
 import type { TakeInput } from "./takesTrayModel";
 
 const JON = { name: "Jon", colorIndex: 3 };
@@ -94,5 +98,140 @@ describe("TakesTray", () => {
   it("shows no actions without handlers", () => {
     render(<TakesTray takes={TAKES} defaultExpanded={["t2"]} />);
     expect(screen.queryByRole("button", { name: /^Hear|^Retry/ })).toBeNull();
+  });
+});
+
+setProjectAnnotations(preview);
+
+const {
+  Empty,
+  Saved,
+  LiveTake,
+  Saving,
+  MultipleSegments,
+  LandFailed,
+  WithClipping,
+  ClippingTruncated,
+  GuestOwnClipping,
+  TwelveTakes,
+  LongNamesPhone,
+} = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("TakesTray stories", () => {
+  it("says there are no takes yet", async () => {
+    const canvasElement = await runStory(Empty);
+    expect(within(canvasElement).getByText(/No takes yet/)).toBeInTheDocument();
+  });
+
+  it("offers Hear on a saved take", async () => {
+    const canvasElement = await runStory(Saved);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Take 1")).toBeInTheDocument();
+    expect(
+      canvas.getByRole("button", { name: "Hear Take 1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no Hear on the live take", async () => {
+    const canvasElement = await runStory(LiveTake);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Recording · 3:11 · 3 people")).toBeInTheDocument();
+    expect(canvas.getAllByRole("button", { name: /^Hear/ })).toHaveLength(1);
+  });
+
+  it("shows each saving percentage and no Hear", async () => {
+    const canvasElement = await runStory(Saving);
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("Saving 40%")).toBeInTheDocument();
+    expect(canvas.getByText("Saving 90%")).toBeInTheDocument();
+    expect(
+      canvas.queryByRole("button", { name: /^Hear/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names who it is waiting for", async () => {
+    const canvasElement = await runStory(MultipleSegments);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("Waiting for Jon to come back online"),
+    ).toBeInTheDocument();
+    expect(canvas.getAllByRole("button", { name: /^Hear/ })).toHaveLength(2);
+  });
+
+  it("keeps Retry on a take that failed to land", async () => {
+    const canvasElement = await runStory(LandFailed);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("Couldn't add to the timeline"),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Retry Jon, Take 2" }),
+    );
+    expect(
+      canvas.getByRole("button", { name: "Retry Jon, Take 2" }),
+    ).toBeInTheDocument();
+  });
+
+  it("words the clipping on each take", async () => {
+    const canvasElement = await runStory(WithClipping);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText(
+        "14:32 · 3 people · Jon clipped 3 times, Anneke de Vries clipped 1 time",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      canvas.getByText("Saved · Clipped 3 times · 02:14, 05:40, 09:02"),
+    ).toBeInTheDocument();
+    expect(canvas.getByText("5:00 · 3 people")).toBeInTheDocument();
+  });
+
+  it("says later clipping was not recorded", async () => {
+    const canvasElement = await runStory(ClippingTruncated);
+    expect(
+      within(canvasElement).getByText(
+        "Saved · Clipped 3 times · 02:14, 05:40, 09:02 · later clipping not recorded",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a guest their own clipping and no Hear", async () => {
+    const canvasElement = await runStory(GuestOwnClipping);
+    const canvas = within(canvasElement);
+    expect(
+      canvas.getByText("7:01 · 1 person · Jon clipped 2 times"),
+    ).toBeInTheDocument();
+    expect(canvas.queryByRole("button", { name: /Hear/ })).toBeNull();
+  });
+
+  it("offers Hear on all twelve takes", async () => {
+    const canvasElement = await runStory(TwelveTakes);
+    expect(
+      within(canvasElement).getAllByRole("button", { name: /^Hear/ }),
+    ).toHaveLength(12);
+  });
+
+  it("keeps long names and long durations", async () => {
+    const canvasElement = await runStory(LongNamesPhone);
+    expect(
+      within(canvasElement).getByText(
+        "Waiting for Bartholomew Featherstonehaugh-Wellington to come back online",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(canvasElement).getByText("1:02:05 · 3 people"),
+    ).toBeInTheDocument();
   });
 });

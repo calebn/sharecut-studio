@@ -1,10 +1,20 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import preview from "../../../.storybook/preview";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { ApiError } from "../../utils/apiError";
 import { SaveSegmentCard, type SaveSegmentCardProps } from "./SaveSegmentCard";
+import * as stories from "./SaveSegmentCard.stories";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -416,5 +426,61 @@ describe("SaveSegmentCard across the phone and desktop forms", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     finish();
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+setProjectAnnotations(preview);
+
+const { Open, Refused, Phone } = composeStories(stories);
+
+async function runStory(story: object) {
+  const Story = story as ComponentType & {
+    args: object;
+    play?: (context: object) => unknown;
+  };
+  for (const arg of Object.values(Story.args))
+    (arg as { mockClear?: () => void } | undefined)?.mockClear?.();
+  const { container } = render(<Story />);
+  await Story.play?.({ canvasElement: container, args: Story.args });
+  return container;
+}
+
+describe("SaveSegmentCard stories", () => {
+  it("focuses Name, requires it and saves what was typed", async () => {
+    await runStory(Open);
+    const card = within(document.body);
+    const name = await card.findByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(card.getByRole("combobox", { name: "Kind" })).toHaveValue("intro");
+    await waitFor(() => expect(card.getByText("3 clips, 0:22")).toBeVisible());
+    await userEvent.click(card.getByRole("button", { name: "Save" }));
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "Enter a name for the segment.",
+    );
+    await userEvent.type(name, "Cold open{Enter}");
+    expect(Open.args.onSave).toHaveBeenCalledWith({
+      name: "Cold open",
+      kind: "intro",
+    });
+  });
+
+  it("shows the refusal and stays open", async () => {
+    await runStory(Refused);
+    const card = within(document.body);
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "A clip in this selection is too short to save.",
+    );
+    expect(Refused.args.onClose).not.toHaveBeenCalled();
+  });
+
+  it("focuses Name in the phone sheet", async () => {
+    await runStory(Phone);
+    const inside = within(
+      screen.getByRole("dialog", { name: "Save as segment" }),
+    );
+    await waitFor(() =>
+      expect(inside.getByRole("textbox", { name: "Name" })).toHaveFocus(),
+    );
+    expect(inside.getByRole("combobox", { name: "Kind" })).toHaveValue("intro");
   });
 });
