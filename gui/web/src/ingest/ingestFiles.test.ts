@@ -269,9 +269,30 @@ describe("ingestFiles", () => {
     const whole = new File(["RIFF"], "whole.wav");
     expect(await ingestIntoNewProject("/p", [whole, half])).toEqual({
       added: 2,
-      cutOff: line,
+      fileNotes: line,
     });
     expect(await ingestIntoNewProject("/p", [whole])).toEqual({ added: 1 });
+  });
+
+  it("says when a file came in as one side, after what was cut off", async () => {
+    uploadMock.mockImplementation(async (_path, file, opts) => ({
+      ...stagedResponse(file, opts),
+      one_side: file.name !== "half.wav",
+      cut_off: file.name === "half.wav" ? { sec: 60, whole_sec: 120 } : null,
+    }));
+    refreshMock.mockResolvedValue(minimalProject());
+    const files = ["half.wav", "ava.wav", "ben.wav"].map(
+      (name) => new File(["RIFF"], name),
+    );
+
+    await ingestFiles([files[1]!], { kind: "new" });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Added ava — The two sides of ava.wav canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so it is mono now.",
+    );
+
+    expect((await ingestIntoNewProject("/p", files)).fileNotes).toBe(
+      "half.wav looks cut off: it has 1:00 of 2:00. If you have a whole copy, import that instead. The two sides of 2 of those files, such as ava.wav, canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so they are mono now.",
+    );
   });
 
   it("takes its files off the host again when the import is refused, not when the answer is lost", async () => {

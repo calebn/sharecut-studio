@@ -129,8 +129,8 @@ export type NewProjectIngest = {
   cancelled?: boolean;
   /** What stopped the import; nothing was added. */
   failed?: unknown;
-  /** What to say of files that were cut off. */
-  cutOff?: string;
+  /** What to say of the files that came in: one was cut off, or came in as one side. */
+  fileNotes?: string;
 };
 
 export type NewProjectIngestOptions = {
@@ -173,7 +173,7 @@ export async function ingestIntoNewProject(
       { batch_id: batchId, items },
       { commandId },
     );
-    return { added: files.length, cutOff: cutOffLine(staged) || undefined };
+    return { added: files.length, fileNotes: fileNotesOf(staged) || undefined };
   } catch (err: unknown) {
     if (!committing || wasRefused(err)) {
       await cancelBatchBestEffort(projectPath, batchId);
@@ -246,13 +246,24 @@ function cutOffLine(staged: readonly StagedUploadEntry[]): string {
   return toastCopy("ingest.cutOff", cut.length, first.file.name, of);
 }
 
-/** Home imported the audio of a drop. Says what it left out or found cut off, now that the show is open. */
-export function sayImportNotes({ names, cameras, cutOff }: ImportNotes): void {
+function fileNotesOf(staged: readonly StagedUploadEntry[]): string {
+  const kept = staged.filter((one) => one.oneSide);
+  const name = kept[0]?.file.name;
+  const oneSide = name && toastCopy("ingest.oneSide", kept.length, name);
+  return [cutOffLine(staged), oneSide].filter(Boolean).join(" ");
+}
+
+/** Home imported the audio of a drop. Says what it left out or found in it, now that the show is open. */
+export function sayImportNotes({
+  names,
+  cameras,
+  fileNotes,
+}: ImportNotes): void {
   const key = cameras ? "ingest.isVideo" : "ingest.notAudio";
   const videos = names.length > 0 && toastCopy(key, names.length, names[0]);
   useDawStore
     .getState()
-    .announceStatus([cutOff, videos].filter(Boolean).join(" "), {
+    .announceStatus([fileNotes, videos].filter(Boolean).join(" "), {
       action:
         videos && cameras
           ? { label: "Open Cameras", run: openCameras }
@@ -372,8 +383,8 @@ export async function ingestFiles(
       }
 
       committing = true;
-      const cutOff = cutOffLine(staged);
-      if (cutOff) said = ` — ${cutOff}${refusal && ` ${refusal}`}`;
+      const fileNotes = fileNotesOf(staged);
+      if (fileNotes) said = ` — ${fileNotes}${refusal && ` ${refusal}`}`;
       const latest = useDawStore.getState();
       const taken = new Set((latest.project?.tracks ?? []).map((t) => t.id));
       let items: ImportMediaBatchItemInput[];

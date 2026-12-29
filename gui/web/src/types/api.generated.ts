@@ -4513,6 +4513,7 @@ export interface UploadChunkStaged {
   bytes: number;
   duration_sec: number;
   cut_off: CutOff | null;
+  one_side: boolean;
   sample_rate: number | null;
   channels: number | null;
 }

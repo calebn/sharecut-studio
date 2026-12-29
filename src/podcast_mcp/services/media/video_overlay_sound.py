@@ -27,10 +27,11 @@ from podcast_mcp.models import (
     OverlaySound,
     SourceRecording,
 )
-from podcast_mcp.services.media.video_sound_file import full_disk_told, made_sounds, sound_to_make
+from podcast_mcp.services.media.video_sound_file import made_sounds, sound_to_make
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.file_locks import acquire_file_lock, shared_file_lock
 from podcast_mcp.util.project_state import overlay_sound_lock_path
+from podcast_mcp.util.write_failure import full_disk_told
 
 #: The level that Prepare gives the talk, where the settings name none (``balance.dialogue_lufs``).
 TALK_LUFS = -20.0

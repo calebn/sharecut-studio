@@ -6,7 +6,6 @@ gets its name only when it is whole. A cancel or a full disk leaves nothing behi
 
 from __future__ import annotations
 
-import errno
 import logging
 import shutil
 import tempfile
@@ -34,8 +33,8 @@ from podcast_mcp.util.progress import resolve_progress_task
 from podcast_mcp.util.text import sizes_apart
 from podcast_mcp.util.write_failure import (
     DiskSpaceShortError,
+    full_disk_told,
     is_disk_full,
-    project_write_failed,
 )
 
 __all__ = [
@@ -43,7 +42,6 @@ __all__ = [
     "MadeSound",
     "SoundToMake",
     "add_video_sound",
-    "full_disk_told",
     "made_sounds",
     "prepare_new_track",
     "publish_sound",
@@ -223,18 +221,6 @@ class AddedSound:
     media: MediaAsset
     #: Which sound track of several it is, and what is missing of a damaged file.
     note: str | None
-
-
-@contextmanager
-def full_disk_told(folder: Path) -> Iterator[None]:
-    """Say a full disk in a plain sentence with a code, also where FFmpeg met it."""
-    try:
-        yield
-    except (OSError, process.CalledProcessError) as exc:
-        if not is_disk_full(exc):
-            raise
-        met = exc if isinstance(exc, OSError) else OSError(errno.ENOSPC, "No space left on device")
-        raise project_write_failed(met, folder) or met from exc
 
 
 @contextmanager

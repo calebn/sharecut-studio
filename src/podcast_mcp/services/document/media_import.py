@@ -20,6 +20,7 @@ from podcast_mcp.services.media import (
     ensure_audio_in_workspace,
     is_reserved_raw_path,
     load_staged_item,
+    one_side_in_workspace,
 )
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.plain_text import is_hidden_char, trim_name
@@ -27,6 +28,11 @@ from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
 
 log = logging.getLogger(__name__)
+
+_ONE_SIDE = (
+    "The two sides of {} canceled each other out, which loses the voice on one speaker and in "
+    "the transcript. ShareCut kept one side, so it is mono now."
+)
 
 
 @dataclass(frozen=True)
@@ -72,7 +78,8 @@ class StagedAudio(NamedTuple):
     media: MediaAsset
     #: The import made the file, so it goes again when the commit doesn't land.
     is_new: bool
-    #: What to tell of the sound of a video file: which sound track it is, what is missing.
+    #: What to tell of a video file (which sound track it is, what is missing), or of an audio
+    #: file whose two sides canceled each other out.
     note: str | None = None
 
 
@@ -85,8 +92,9 @@ def stage_external_audio_for_commit(
 ) -> StagedAudio:
     """Validate and probe *file_path* BEFORE copying into ``raw/`` or taking the commit lock.
 
-    Of a video file it takes the sound. That can take minutes, so with the project *locked*
-    already a video of the project folder is the track's audio as it is.
+    Of a video file it takes the sound, and of a file whose two sides cancel each other out one
+    side. That can take minutes, so with the project *locked* already a file of the project
+    folder is the track's audio as it is.
     """
     audio_in = Path(file_path).expanduser().resolve()
     if not audio_in.is_file():
@@ -98,6 +106,10 @@ def stage_external_audio_for_commit(
         made = add_video_sound(ws_dir, audio_in, reserved)
         return StagedAudio(made.path, made.media.path, made.media, True, made.note)
     probed = media_asset_from_path(audio_in, store_path="")
+    if not locked and (one_side := one_side_in_workspace(ws_dir, audio_in, reserved)):
+        store = one_side.relative_to(ws_dir).as_posix()
+        media = media_asset_from_path(one_side, store_path=store)
+        return StagedAudio(one_side, store, media, True, _ONE_SIDE.format(audio_in.name))
     audio, store = ensure_audio_in_workspace(ws_dir, audio_in, reserved)
     media = MediaAsset(
         path=store,

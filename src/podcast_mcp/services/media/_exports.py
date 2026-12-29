@@ -91,6 +91,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "verify_result_to_dict": "ingest",
     "write_alignment_report": "ingest_listen",
     "ensure_audio_in_workspace": "media_store",
+    "one_side_in_workspace": "media_store",
     "gui_media_chunk_max_bytes": "media_store",
     "gui_media_max_bytes": "media_store",
     "write_upload_chunk": "media_store",

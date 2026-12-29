@@ -11,6 +11,7 @@ export type StagedUploadEntry = {
   stageId: string;
   /** Its length and the length it should have, when the file is cut off. */
   cutOff?: { sec: number; wholeSec: number };
+  oneSide?: true;
 };
 
 /** Generate a backend-valid batch id matching `[a-fA-F0-9_-]{8,64}`. */
@@ -87,6 +88,7 @@ export async function stageFilesForBatch(
       ...(cutOff && {
         cutOff: { sec: cutOff.sec, wholeSec: cutOff.whole_sec },
       }),
+      ...(uploaded.one_side && { oneSide: true }),
     });
     completedBytes += weight;
     completedFiles += 1;

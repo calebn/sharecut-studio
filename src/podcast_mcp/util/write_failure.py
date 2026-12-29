@@ -5,6 +5,8 @@ from __future__ import annotations
 import errno
 import shutil
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from filelock import Timeout
@@ -110,3 +112,15 @@ def project_write_failed(exc: BaseException, folder: Path) -> ProjectWriteFailed
     if disk_error:
         return ProjectWriteFailedError(_DISK_ERROR_TEXT, status=500)
     return None
+
+
+@contextmanager
+def full_disk_told(folder: Path) -> Iterator[None]:
+    """Say a full disk in a plain sentence with a code, also where FFmpeg met it."""
+    try:
+        yield
+    except (OSError, CalledProcessError) as exc:
+        if not is_disk_full(exc):
+            raise
+        met = exc if isinstance(exc, OSError) else OSError(errno.ENOSPC, "No space left on device")
+        raise project_write_failed(met, folder) or met from exc

@@ -237,6 +237,15 @@ class DecodeMixin:
             )
         )
 
+    def stream_sides_f32(
+        self: FFmpegSelf, path: Path, *, sample_rate: int
+    ) -> Generator[np.ndarray, None, None]:
+        """Decode *path* in stereo at ``sample_rate`` as ``(frames, 2)`` float32 chunks."""
+        argv = self._pcm_f32_argv(path, sample_rate, 2)
+        return self._read_pcm_f32(
+            argv, 2, chunk_frames=PCM_STREAM_CHUNK_FRAMES, timeout_sec=PCM_STREAM_TIMEOUT_SEC
+        )
+
     def decode_window_f32(
         self: FFmpegSelf,
         path: Path,

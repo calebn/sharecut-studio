@@ -21,6 +21,7 @@ from podcast_mcp.engines.ffmpeg import (
     LateMpegAudioError,
 )
 from podcast_mcp.engines.media_names import create_empty, fill_claimed
+from podcast_mcp.engines.opposite_sides import OneSide, side_to_keep
 from podcast_mcp.models import MediaAsset
 from podcast_mcp.models.episode import workspace_artifacts_dir
 from podcast_mcp.services.media.media_store_results import UploadChunkStaged
@@ -31,6 +32,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 from podcast_mcp.util.wav import cut_off_wav
 from podcast_mcp.util.workspace_paths import resolve_within
+from podcast_mcp.util.write_failure import full_disk_told
 
 log = logging.getLogger(__name__)
 
@@ -145,6 +147,15 @@ def _probe_staged_audio(dest: Path) -> tuple[float, int | None, int | None]:
     return duration, probe.sample_rate, probe.channels
 
 
+def _repaired(side: OneSide) -> Path:
+    """The upload as one *side*, in place of the file whose two sides cancel each other out."""
+    made = side.source.with_name(f"one-side-{side.name}")
+    with full_disk_told(made.parent):
+        side.write(made)
+    side.source.unlink()
+    return made.replace(side.source.with_name(side.name))
+
+
 def touch_batch_dir(batch_dir: Path) -> None:
     with contextlib.suppress(OSError):
         os.utime(batch_dir, None)
@@ -161,6 +172,12 @@ def _finalize_staged_item(
 ) -> UploadChunkStaged:
     try:
         duration, sample_rate, channels = _probe_staged_audio(audio_path)
+        cut_off = cut_off_wav(audio_path)
+        side = side_to_keep(audio_path) if channels == 2 else None
+        if side is not None:
+            audio_path = _repaired(side)
+            safe_name = audio_path.name
+            duration, sample_rate, channels = _probe_staged_audio(audio_path)
         size = audio_path.stat().st_size
         sha256 = _stream_sha256(audio_path)
         stage_id = f"{batch_id}/{item_id}"
@@ -188,7 +205,8 @@ def _finalize_staged_item(
         "filename": safe_name,
         "bytes": size,
         "duration_sec": duration,
-        "cut_off": cut_off_wav(audio_path),
+        "cut_off": cut_off,
+        "one_side": side is not None,
         "sample_rate": sample_rate,
         "channels": channels,
     }
