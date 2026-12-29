@@ -24,6 +24,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import StorageStatus, StorageStatusWire, status_of
 from podcast_mcp.services.media.storage_picture import kept_for_picture
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_record import heard_paths, released_paths
 from podcast_mcp.services.media.storage_release import linked_in_place
 from podcast_mcp.services.media.storage_sync import (
     LedgerEntry,
@@ -245,6 +246,20 @@ def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[
     """The originals that are not here and are in the project's bucket."""
     originals = _originals(project, profiles)[0]
     return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
+
+
+def missing_recordings(project: EpisodeProject) -> tuple[int, tuple[str, ...]]:
+    """How many recordings the sound is played from, and those not found that nobody freed."""
+    used = heard_paths(project)
+
+    def is_here(path: str) -> bool:
+        try:
+            return resolve_under_workspace(project, path).is_file()
+        except ValueError:
+            return False
+
+    gone = sorted(path for path in used - released_paths(project) if not is_here(path))
+    return len(used), tuple(gone)
 
 
 def uncopied(project: EpisodeProject, profiles: ByoProfileStore) -> FileTally:
