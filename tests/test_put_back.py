@@ -6,6 +6,7 @@ import pytest
 
 from podcast_mcp.edits.timeline_moves import CutOut, Opened, TimelineMove
 from podcast_mcp.models import HistoryEntry, ProjectHistory
+from podcast_mcp.models.history import MOVES_PARAM
 from podcast_mcp.project.history import put_back
 from podcast_mcp.project.history.moves import moves_between, with_moves
 from podcast_mcp.project.history.put_back import PutBack, without_restored_cuts
@@ -40,6 +41,35 @@ def test_a_pause_is_not_the_audio_of_a_cut_in_its_place() -> None:
     back = moves_between(history, "step1", "start")
     assert back == (CutOut(((60.0, 64.0),)), Opened(60.0, 4.0))
     assert moves_between(history, "start", "step1") == back
+
+
+def test_a_pause_tried_and_cut_out_again_many_times_stays_quick() -> None:
+    history = _history(*[("insert_gap", Opened(60.0, 4.0)), CUT] * 200)
+    places = put_back._places_before
+    longest = 0
+
+    def counted(move, at):
+        nonlocal longest
+        before = places(move, at)
+        longest = max(longest, len(before))
+        return before
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(put_back, "_places_before", counted)
+        assert moves_between(history, "step399", "start") is not None
+    assert 0 < longest <= 2
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[["zzz", 1]], [["cut", [1]]], [["open", None, 2]], [["open", 1]], 5, "abc"],
+    ids=["a newer kind", "one end", "no number", "too short", "a number", "a word"],
+)
+def test_what_a_damaged_step_moved_is_unknown(rows) -> None:
+    history = _history(CUT, ("insert_gap", Opened(70.0, 1.0)))
+    history.entries[-1].params = {MOVES_PARAM: rows}
+    assert moves_between(history, "start", "step1") is None
+    assert moves_between(history, "start", "step0") == (CUT[1],)
 
 
 @pytest.mark.parametrize("newest_first", [True, False])
