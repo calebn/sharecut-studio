@@ -12,7 +12,14 @@ from podcast_mcp.engines.camera_frame import camera_syncs, on_other_lead
 from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_segment_leads import leave_places, move_rows, take_off_rows
-from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, SourceRecording
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    CameraSync,
+    EpisodeProject,
+    Shot,
+    SourceRecording,
+)
 from podcast_mcp.models.video import camera_name
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
@@ -244,9 +251,15 @@ def places_to_keep(
 
 
 def keep_places(
-    project: EpisodeProject, cameras: Sequence[Camera], sources: Sequence[SourceRecording]
+    project: EpisodeProject,
+    cameras: Sequence[Camera],
+    sources: Sequence[SourceRecording],
+    shots: Sequence[Shot] = (),
 ) -> None:
-    """Take over ``places_to_keep``. In auto, the show is cut again where those files are."""
+    """Take over ``places_to_keep``. In auto, the show is cut again where those files are.
+
+    A new shot that is one of *shots*, those there now, has its id: it is no change.
+    """
     kept = places_to_keep(project, cameras, sources)
     if not kept:
         return
@@ -255,7 +268,16 @@ def keep_places(
     for media in _files(project):
         if (place := kept.get(media.id)) is not None:
             media.sync, media.left_sync = place.sync, place.left_sync
+    known = {shot.id for shot in project.timeline.program.shots}
     redirect_after_media(project, set(kept), before)
+    there = {_without_id(shot): shot.id for shot in shots if shot.id not in known}
+    for shot in project.timeline.program.shots:
+        if shot.id not in known:
+            shot.id = there.get(_without_id(shot), shot.id)
+
+
+def _without_id(shot: Shot) -> str:
+    return shot.model_dump_json(exclude={"id"})
 
 
 def only_places_differ(cameras: Sequence[Camera], kept: Collection[str]) -> str | None:

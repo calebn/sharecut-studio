@@ -319,12 +319,13 @@ class HistoryService:
 
         A camera keeps the place it got since, where ``target`` has none as good (#6041)."""
         cameras, sources = into.timeline.cameras, into.sources
+        shots = into.timeline.program.shots
         try:
             apply_snapshot_to_project(into, target.snapshot, keep_review_versions=True)
         except ObjectUnavailableError:
             fresh = self._mgr.target(self.ws.project, entry_id=entry_id, snapshot_id=snapshot_id)
             apply_snapshot_to_project(into, fresh.snapshot, keep_review_versions=True)
-        keep_places(into, cameras, sources)
+        keep_places(into, cameras, sources, shots)
 
     def _reached(
         self,
