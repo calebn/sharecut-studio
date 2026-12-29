@@ -96,6 +96,21 @@ export function toKeeperPcm(
   return floatToInt16(resampled, muted);
 }
 
+/** Flatten queued Int16 PCM chunks into one little-endian byte buffer for WAV writes. */
+export function pcmBytes(chunks: Int16Array[], samples: number): Uint8Array {
+  const [only] = chunks;
+  if (chunks.length === 1 && only) {
+    return new Uint8Array(only.buffer, only.byteOffset, only.byteLength);
+  }
+  const joined = new Int16Array(samples);
+  let at = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, at);
+    at += chunk.length;
+  }
+  return new Uint8Array(joined.buffer);
+}
+
 /** Encode keeper PCM and report where the samples reached the clip threshold. */
 export function encodeKeeperPcm(
   input: Float32Array,

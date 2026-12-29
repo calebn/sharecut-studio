@@ -55,6 +55,17 @@ export function emptyKeeperCursor(): KeeperCursor {
   return { takeIndex: -1, nextSegmentIndex: 0, open: null };
 }
 
+/** Move an unstarted segment's join offset forward to when samples actually begin. */
+export function reanchorJoinOffset(
+  open: OpenSegment,
+  recordingMs: number,
+): OpenSegment {
+  const actual = Math.max(open.joinOffsetMs, Math.round(recordingMs));
+  return actual === open.joinOffsetMs
+    ? open
+    : { ...open, joinOffsetMs: actual };
+}
+
 export function planKeeperSegment(
   gate: KeeperGate,
   cursor: KeeperCursor,

@@ -3109,6 +3109,55 @@ describe("Record stage capture and storage", () => {
     ).toBeNull();
   });
 
+  it("surfaces a stage alert when a stopped host take reports 0 segments", async () => {
+    setRoom({
+      state: "stopped",
+      take_index: 0,
+      participants: [
+        hostPerson(),
+        recordParticipant({
+          participant_id: "p_g",
+          role: "guest",
+          display_name: "Jon",
+        }),
+      ],
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 0,
+          session_start_iso: "2026-01-01T00:00:00Z",
+          stopped_wall_ms: 8_300,
+          consented_participant_ids: ["p_host", "p_g"],
+          pauses: [],
+          segment_reports: { p_host: 0, p_g: 1 },
+        },
+      ],
+    });
+    const guestRow = {
+      take_index: 0,
+      participant_id: "p_g",
+      segment_index: 0,
+      acked_parts: [0],
+      expected_parts: 1,
+      file_ack: true,
+      landed: true,
+      byte_length: 44 + 96 * 8_300,
+      join_offset_ms: 0,
+    };
+    uploadStatus.mockResolvedValue({ segments: [guestRow] });
+    try {
+      const { baseElement } = mount({
+        micStatus: "granted",
+      });
+      expect(await screen.findByText("Host: nothing recorded")).toBeVisible();
+      expect(screen.getByText("Saved 1 of 2")).toBeVisible();
+      expect(screen.queryByText(/Saving · 1 of 2/)).toBeNull();
+      await expectNoA11yViolations(baseElement);
+    } finally {
+      uploadStatus.mockResolvedValue({ segments: [] });
+    }
+  });
+
   it("does not expect a local keeper when the host did not join the capture stream", async () => {
     setRoom({ state: "stopped", take_index: 0 });
     mount();

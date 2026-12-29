@@ -569,6 +569,7 @@ function RecordStageBody({
       videoStopped,
       staleLinks: staleLinkNames(people, peerStaleLinks),
       cantHear: cantHearGroups(people, peerCantHear),
+      incompleteProblems: phase.kind === "incomplete" ? phase.problems : null,
     },
     {
       retryMic: cap.onRetryMic,

@@ -1403,4 +1403,26 @@ describe("KeeperSession pause cutoff truncation", () => {
     expect(meta?.complete).toBe(false);
     expect(session.files).toEqual([]);
   });
+
+  it("stamps joinOffsetMs from the first pushed samples rather than stale gate open time", async () => {
+    const sink = new MemorySink();
+    const clippingEvents: Array<{ joinOffsetMs: number }> = [];
+    const session = new KeeperSession(sink, undefined, {
+      onClipping: (event) =>
+        clippingEvents.push({ joinOffsetMs: event.joinOffsetMs }),
+    });
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(new Float32Array(480).fill(0.95), KEEPER_SAMPLE_RATE, 5_000);
+    await session.flush();
+    const pendingMeta = parseKeeperMeta(
+      await sink.read(keeperMetaPath(segmentPath(0))),
+    );
+    expect(pendingMeta?.joinOffsetMs).toBe(5_000);
+
+    // Subsequent pushes later in the same segment must not shift joinOffsetMs again.
+    session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE, 7_500);
+    await session.dispose();
+    expect(session.files[0]?.joinOffsetMs).toBe(5_000);
+    expect(clippingEvents.at(-1)?.joinOffsetMs).toBe(5_000);
+  });
 });

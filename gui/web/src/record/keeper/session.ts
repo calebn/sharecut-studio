@@ -2,7 +2,12 @@ import { pcmWavHeader } from "../../audio/wavHeader";
 import { raceTimeout } from "../../utils/raceTimeout";
 import { ClipRegionTracker, type KeeperClipRegion } from "./clipRegions";
 import { keeperFileFingerprint } from "./fingerprint";
-import { encodeKeeperPcm, KEEPER_SAMPLE_RATE, resampleLinear } from "./pcm";
+import {
+  encodeKeeperPcm,
+  KEEPER_SAMPLE_RATE,
+  pcmBytes,
+  resampleLinear,
+} from "./pcm";
 import {
   emptyKeeperCursor,
   type KeeperGate,
@@ -10,6 +15,7 @@ import {
   type PauseCutoff,
   pauseCutoffSamples,
   planKeeperSegment,
+  reanchorJoinOffset,
 } from "./segments";
 import {
   type ByteSink,
@@ -46,7 +52,7 @@ const BYTES_PER_SAMPLE = 2;
 const KEEPER_SEGMENT_SAMPLES = KEEPER_SAMPLE_RATE * 60 * 20;
 
 type SegmentWriter = {
-  readonly open: OpenSegment;
+  open: OpenSegment;
   readonly sessionId: string;
   readonly participantId: string;
   readonly wavPath: string;
@@ -58,6 +64,7 @@ type SegmentWriter = {
   stream: ByteStream | null;
   pendingMeta: Promise<void> | null;
   pendingMetaFailed: boolean;
+  metaJoinOffsetMs: number | null;
 };
 
 /** Clipping in the open segment (segment-relative): a region opened, the open one grew by CLIP_REGION_EMIT_STEP_MS, the cap was hit, or the segment closed. */
@@ -86,20 +93,6 @@ export class KeeperStallError extends Error {
     super(KEEPER_STALL_MESSAGE, { cause: new Error(detail) });
     this.name = "KeeperStallError";
   }
-}
-
-function pcmBytes(chunks: Int16Array[], samples: number): Uint8Array {
-  const [only] = chunks;
-  if (chunks.length === 1 && only) {
-    return new Uint8Array(only.buffer, only.byteOffset, only.byteLength);
-  }
-  const joined = new Int16Array(samples);
-  let at = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, at);
-    at += chunk.length;
-  }
-  return new Uint8Array(joined.buffer);
 }
 
 export class KeeperSession {
@@ -253,8 +246,21 @@ export class KeeperSession {
     await this.lock(() => this.applyLocked(gate));
   }
 
-  push(pcm: Float32Array, sourceRate: number): void {
+  push(pcm: Float32Array, sourceRate: number, recordingMs?: number): void {
     if (!this.writing || !this.tail) return;
+    if (this.tail.accepted === 0 && recordingMs !== undefined) {
+      const nextOpen = reanchorJoinOffset(this.tail.open, recordingMs);
+      if (nextOpen !== this.tail.open) {
+        this.tail.open = nextOpen;
+        if (
+          this.cursor.open &&
+          this.cursor.open.takeIndex === nextOpen.takeIndex &&
+          this.cursor.open.segmentIndex === nextOpen.segmentIndex
+        ) {
+          this.cursor = { ...this.cursor, open: nextOpen };
+        }
+      }
+    }
     const resampled = resampleLinear(pcm, sourceRate, KEEPER_SAMPLE_RATE);
     if (
       this.pendingSamples + this.inFlightSamples + resampled.length >
@@ -339,6 +345,7 @@ export class KeeperSession {
       stream: null,
       pendingMeta: null,
       pendingMetaFailed: false,
+      metaJoinOffsetMs: null,
     };
     this.segments.push(segment);
     this.tail = segment;
@@ -399,6 +406,19 @@ export class KeeperSession {
           await this.openWriter(segment, epoch);
         }
         if (epoch !== this.epoch || !segment.stream) return;
+        if (
+          segment.metaJoinOffsetMs !== segment.open.joinOffsetMs &&
+          !segment.pendingMetaFailed
+        ) {
+          segment.metaJoinOffsetMs = segment.open.joinOffsetMs;
+          const previousMeta = segment.pendingMeta ?? Promise.resolve();
+          segment.pendingMeta = previousMeta
+            .then(() => this.writeMeta(segment, 0, false))
+            .catch((error: unknown) => {
+              segment.pendingMetaFailed = true;
+              this.fail(error);
+            });
+        }
         const chunks = segment.pending;
         const count = segment.pendingSamples;
         segment.pending = [];
@@ -463,6 +483,7 @@ export class KeeperSession {
       throw error;
     }
     if (epoch !== this.epoch) return;
+    segment.metaJoinOffsetMs = segment.open.joinOffsetMs;
     segment.pendingMeta = this.writeMeta(segment, 0, false).catch(
       (error: unknown) => {
         segment.pendingMetaFailed = true;
