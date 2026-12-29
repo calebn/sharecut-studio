@@ -365,7 +365,8 @@ def plan_with_steadier_reference(
             if plan.method == BLEED_LAG_METHOD:
                 plan.detail = f"{plan.detail}; {note}"
     unread = align_lane_clock.unconfirmed_note(result, clock)
-    result.steps_note = "; ".join(filter(None, (result.steps_note, unread))) or None
+    unsure = align_lane_clock.unverified_note(project, result, clock, settings)
+    result.steps_note = "; ".join(filter(None, (result.steps_note, unread, unsure))) or None
     return result
 
 
