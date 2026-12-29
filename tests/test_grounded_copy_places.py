@@ -549,3 +549,19 @@ def test_a_duplicate_does_not_follow_a_link_to_show_notes(
     (root / "artifacts" / "deliver").symlink_to(tmp_path / "elsewhere")
     copied = duplicate_project(ws.path)[0]
     assert not (copied.parent / "artifacts" / "deliver").exists()
+
+
+def test_a_list_read_earlier_does_not_bring_a_rejected_note_back(ws: ProjectWorkspace) -> None:
+    first, second = GroundedCopyService(ws), GroundedCopyService(ws)
+    first.propose(
+        show_notes=[{"at_sec": 100.0, "text": NOTE}, {"at_sec": 100.0, "text": f"{NOTE}!"}],
+        include_detected_callouts=False,
+    )
+    listed = [str(n["id"]) for n in second.list_proposals(detect_callouts=False)["show_notes"]]
+    first.decide(reject_ids=listed[:1])
+    done = second.decide(accept_ids=listed, allow_ungrounded=True, keep_rejected=True)
+    assert done["accepted_ids"] == listed[1:]
+    # An accepted one can still be taken out of the notes.
+    assert second.decide(reject_ids=listed, keep_rejected=True)["rejected_ids"] == listed[1:]
+    # By its ID, as on the command line, a rejected note can still be accepted.
+    assert second.decide(accept_ids=listed[:1])["accepted_ids"] == listed[:1]

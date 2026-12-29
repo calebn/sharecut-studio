@@ -159,6 +159,7 @@ def decide_grounded_copy(
             accept_ids=body.accept_ids,
             reject_ids=body.reject_ids,
             allow_ungrounded=body.allow_ungrounded,
+            keep_rejected=True,
         )
     except CodedValueError as exc:
         status = 404 if exc.code in {"proposal_not_found", "social_clip_not_found"} else 400
