@@ -135,6 +135,166 @@ def _placed_before_and_after(
     return graphs[0], graphs[1], before_plain
 
 
+@dataclass(frozen=True, slots=True)
+class _EffectEmissionContext:
+    """Shared context for emitting CutAudioEffect rows on one modified track."""
+
+    track_id: str
+    contributors: frozenset[str]
+    contributors_by_clip: Mapping[str, frozenset[str]] | None
+    before_plain: tuple[Audio, str] | None
+
+
+def _track_clip_pair(
+    before: EpisodeProject, candidate: EpisodeProject, track_id: str
+) -> tuple[list[Clip], list[Clip]]:
+    clip_sets: list[list[Clip]] = []
+    for project in (before, candidate):
+        clips = clips_for_track(project, track_id)
+        lane = project.track_by_id(track_id)
+        if (
+            not clips
+            and lane
+            and not lane.timeline_empty
+            and lane.media
+            and lane.media.duration_sec
+        ):
+            clips = [full_span_clip(track_id, lane.media.duration_sec)]
+        clip_sets.append(clips)
+    return clip_sets[0], clip_sets[1]
+
+
+def _make_cut_audio_effect(
+    ctx: _EffectEmissionContext,
+    leaf: PlacedSource,
+    start: float,
+    end: float,
+    join: CutJoin,
+    *,
+    retained: bool = False,
+    envelope: GainRamp | MuteSampleEnvelope | None = None,
+    before_leaf: PlacedSource | None = None,
+) -> CutAudioEffect:
+    source = leaf.source
+    ids = (ctx.contributors_by_clip or {}).get(source.clip_id or "", ctx.contributors)
+    valid_before = (
+        before_leaf
+        if before_leaf is not None
+        and before_leaf.source.src_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
+        and before_leaf.source.src_end >= end - SOURCE_GEOMETRY_TOLERANCE_SEC
+        else None
+    )
+    return CutAudioEffect(
+        ctx.track_id,
+        source.source_id,
+        source.path.resolve(),
+        start,
+        end,
+        join,
+        ids,
+        retained,
+        envelope,
+        leaf.timeline_at(start),
+        valid_before,
+        before_plain_graph=ctx.before_plain,
+    )
+
+
+def _leaf_effect_envelopes(
+    leaf: PlacedSource,
+) -> list[tuple[float, float, CutJoin, bool, GainRamp | MuteSampleEnvelope | None]]:
+    source = leaf.source
+    result: list[tuple[float, float, CutJoin, bool, GainRamp | MuteSampleEnvelope | None]] = [
+        (source.src_start, source.src_start, CutJoin.SPLICE, False, None),
+        (source.src_end, source.src_end, CutJoin.SPLICE, False, None),
+    ]
+    for ramp in leaf.ramps:
+        if _is_manual_long_fade(ramp, source):
+            continue
+        local = replace(
+            ramp,
+            start=max(source.src_start, leaf.source_at(ramp.start)),
+            end=min(source.src_end, leaf.source_at(ramp.end)),
+        )
+        result.append((local.start, local.end, CutJoin.SPLICE, True, local))
+    if source.mute_spans:
+        rate = scoped_by_file(
+            "complete_effect_probe",
+            source.path,
+            None,
+            partial(_probe_on_miss, source.path),
+        ).sample_rate
+        for mute in source.mute_spans:
+            samples = mute.samples(rate, source_start=source.src_start)
+            result.append(
+                (
+                    max(source.src_start, samples.first / rate),
+                    min(source.src_end, samples.last / rate),
+                    CutJoin.MUTE,
+                    False,
+                    samples,
+                )
+            )
+            if samples.fade_out + samples.fade_in <= samples.last - samples.first:
+                for first, last in (
+                    (samples.first, samples.first + samples.fade_out),
+                    (samples.last - samples.fade_in, samples.last),
+                ):
+                    lo, hi = (
+                        max(source.src_start, first / rate),
+                        min(source.src_end, last / rate),
+                    )
+                    if lo < hi:
+                        result.append((lo, hi, CutJoin.MUTE, True, samples))
+    return result
+
+
+def _collect_track_effects(
+    ctx: _EffectEmissionContext,
+    old: Sequence[PlacedSource],
+    new: Sequence[PlacedSource],
+    bindings: Sequence[int | None],
+) -> list[CutAudioEffect]:
+    effects: list[CutAudioEffect] = []
+    surviving_by_occurrence: dict[int, list[tuple[float, float]]] = {}
+    for leaf, binding in zip(new, bindings, strict=True):
+        before_leaf = old[binding] if binding is not None else None
+        previous = _leaf_effect_envelopes(before_leaf) if before_leaf is not None else []
+        for start, end, join, retained, envelope in _leaf_effect_envelopes(leaf):
+            if not any(
+                prior_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
+                and end <= prior_end + SOURCE_GEOMETRY_TOLERANCE_SEC
+                and (join, retained) == (prior_join, prior_retained)
+                and _same_envelope(envelope, prior_envelope)
+                for prior_start, prior_end, prior_join, prior_retained, prior_envelope in previous
+            ):
+                effects.append(
+                    _make_cut_audio_effect(
+                        ctx,
+                        leaf,
+                        start,
+                        end,
+                        join,
+                        retained=retained,
+                        envelope=envelope,
+                        before_leaf=before_leaf,
+                    )
+                )
+        if binding is not None:
+            surviving_by_occurrence.setdefault(binding, []).append(
+                (leaf.source.src_start, leaf.source.src_end)
+            )
+    for index, leaf in enumerate(old):
+        for start, end in subtract_intervals(
+            [(leaf.source.src_start, leaf.source.src_end)],
+            surviving_by_occurrence.get(index, []),
+        ):
+            effects.append(
+                _make_cut_audio_effect(ctx, leaf, start, end, CutJoin.SPLICE, before_leaf=leaf)
+            )
+    return effects
+
+
 def completed_audio_effects(
     before: EpisodeProject,
     candidate: EpisodeProject,
@@ -152,142 +312,20 @@ def completed_audio_effects(
             before, track.id
         ) == clips_for_track(candidate, track.id):
             continue
-        clip_sets = []
-        for project in (before, candidate):
-            clips = clips_for_track(project, track.id)
-            lane = project.track_by_id(track.id)
-            if (
-                not clips
-                and lane
-                and not lane.timeline_empty
-                and lane.media
-                and lane.media.duration_sec
-            ):
-                clips = [full_span_clip(track.id, lane.media.duration_sec)]
-            clip_sets.append(clips)
-        old_clips, new_clips = clip_sets
+        old_clips, new_clips = _track_clip_pair(before, candidate, track.id)
         if old_clips == new_clips:
             continue
         old, new, before_plain = _placed_before_and_after(
             before, candidate, track, old_clips, new_clips, curve, defaults
         )
         bindings = _before_occurrences(old, new, introduced_clips)
-
-        def append(
-            leaf: PlacedSource,
-            start: float,
-            end: float,
-            join: CutJoin,
-            retained: bool = False,
-            envelope: GainRamp | MuteSampleEnvelope | None = None,
-            track_id: str = track.id,
-            before_leaf: PlacedSource | None = None,
-            before_plain_graph: tuple[Audio, str] | None = before_plain,
-        ) -> None:
-            source = leaf.source
-            ids = (contributors_by_clip or {}).get(source.clip_id or "", contributors)
-            effects.append(
-                CutAudioEffect(
-                    track_id,
-                    source.source_id,
-                    source.path.resolve(),
-                    start,
-                    end,
-                    join,
-                    ids,
-                    retained,
-                    envelope,
-                    leaf.timeline_at(start),
-                    before_leaf
-                    if before_leaf is not None
-                    and before_leaf.source.src_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
-                    and before_leaf.source.src_end >= end - SOURCE_GEOMETRY_TOLERANCE_SEC
-                    else None,
-                    before_plain_graph=before_plain_graph,
-                )
-            )
-
-        def envelopes(
-            leaf: PlacedSource,
-        ) -> list[tuple[float, float, CutJoin, bool, GainRamp | MuteSampleEnvelope | None]]:
-            source = leaf.source
-            result: list[
-                tuple[float, float, CutJoin, bool, GainRamp | MuteSampleEnvelope | None]
-            ] = [
-                (source.src_start, source.src_start, CutJoin.SPLICE, False, None),
-                (source.src_end, source.src_end, CutJoin.SPLICE, False, None),
-            ]
-            for ramp in leaf.ramps:
-                if _is_manual_long_fade(ramp, source):
-                    continue
-                local = replace(
-                    ramp,
-                    start=max(source.src_start, leaf.source_at(ramp.start)),
-                    end=min(source.src_end, leaf.source_at(ramp.end)),
-                )
-                result.append((local.start, local.end, CutJoin.SPLICE, True, local))
-            if source.mute_spans:
-                rate = scoped_by_file(
-                    "complete_effect_probe",
-                    source.path,
-                    None,
-                    partial(_probe_on_miss, source.path),
-                ).sample_rate
-                for mute in source.mute_spans:
-                    samples = mute.samples(rate, source_start=source.src_start)
-                    result.append(
-                        (
-                            max(source.src_start, samples.first / rate),
-                            min(source.src_end, samples.last / rate),
-                            CutJoin.MUTE,
-                            False,
-                            samples,
-                        )
-                    )
-                    if samples.fade_out + samples.fade_in <= samples.last - samples.first:
-                        for first, last in (
-                            (samples.first, samples.first + samples.fade_out),
-                            (samples.last - samples.fade_in, samples.last),
-                        ):
-                            lo, hi = (
-                                max(source.src_start, first / rate),
-                                min(source.src_end, last / rate),
-                            )
-                            if lo < hi:
-                                result.append((lo, hi, CutJoin.MUTE, True, samples))
-            return result
-
-        for leaf, binding in zip(new, bindings, strict=True):
-            previous = envelopes(old[binding]) if binding is not None else []
-            for start, end, join, retained, envelope in envelopes(leaf):
-                if not any(
-                    prior_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
-                    and end <= prior_end + SOURCE_GEOMETRY_TOLERANCE_SEC
-                    and (join, retained) == (prior_join, prior_retained)
-                    and _same_envelope(envelope, prior_envelope)
-                    for prior_start, prior_end, prior_join, prior_retained, prior_envelope in previous
-                ):
-                    append(
-                        leaf,
-                        start,
-                        end,
-                        join,
-                        retained,
-                        envelope,
-                        before_leaf=old[binding] if binding is not None else None,
-                    )
-        surviving_by_occurrence: dict[int, list[tuple[float, float]]] = {}
-        for leaf, binding in zip(new, bindings, strict=True):
-            if binding is not None:
-                surviving_by_occurrence.setdefault(binding, []).append(
-                    (leaf.source.src_start, leaf.source.src_end)
-                )
-        for index, leaf in enumerate(old):
-            for start, end in subtract_intervals(
-                [(leaf.source.src_start, leaf.source.src_end)],
-                surviving_by_occurrence.get(index, []),
-            ):
-                append(leaf, start, end, CutJoin.SPLICE, before_leaf=leaf)
+        ctx = _EffectEmissionContext(
+            track_id=track.id,
+            contributors=contributors,
+            contributors_by_clip=contributors_by_clip,
+            before_plain=before_plain,
+        )
+        effects.extend(_collect_track_effects(ctx, old, new, bindings))
     return tuple(effects)
 
 
@@ -532,41 +570,32 @@ def unremoved_source_holds(
     ]
 
 
-def complete_effect_receipts(
-    before: EpisodeProject,
-    candidate: EpisodeProject,
-    accepted: Sequence[EditDecision] = (),
-    *,
-    operation_ids: frozenset[str] = frozenset(),
-    removal: RippleRemoval | None = None,
-    trim: TrimPlan | None = None,
-    clip_ids: tuple[str, ...] = (),
-    tail_state: TailReceiptState | None = None,
-) -> list[CutScopeHold]:
-    pad_origins = native_pad_origins()
-    old = before.editorial.edit_log
-    rows = candidate.editorial.edit_log
-    bad: set[str] = set()
-    ids = operation_ids | frozenset(edit.id for edit in accepted)
-    new_rows = rows[len(old) :]
+def _log_append_valid(
+    old: Sequence[Any],
+    rows: Sequence[Any],
+    new_rows: Sequence[Any],
+    tail_state: TailReceiptState | None,
+) -> bool:
     if tail_state is None:
-        if (
-            len(rows) < len(old)
-            or rows[: len(old)] != old
-            or len({row.id for row in rows}) != len(rows)
-        ):
-            bad.update(ids)
-    else:
-        seen_tail: set[str] = set()
-        if len(rows) < len(old):
-            bad.update(ids)
-        else:
-            for row in new_rows:
-                if row.id in seen_tail or row.id in tail_state.known_row_ids:
-                    bad.update(ids)
-                    break
-                seen_tail.add(row.id)
-    candidate_track_ids = {track.id for track in candidate.timeline.tracks}
+        return (
+            len(rows) >= len(old)
+            and rows[: len(old)] == old
+            and len({row.id for row in rows}) == len(rows)
+        )
+    if len(rows) < len(old):
+        return False
+    seen_tail: set[str] = set()
+    for row in new_rows:
+        if row.id in seen_tail or row.id in tail_state.known_row_ids:
+            return False
+        seen_tail.add(row.id)
+    return True
+
+
+def _bad_row_tracks_or_bounds(
+    new_rows: Sequence[Any], candidate_track_ids: set[str], ids: frozenset[str]
+) -> set[str]:
+    bad: set[str] = set()
     for row in new_rows:
         if any(track_id not in candidate_track_ids for track_id in row.track_ids):
             bad.update(row.decision_ids or ids)
@@ -577,46 +606,70 @@ def complete_effect_receipts(
                 and (not math.isfinite(lo) or not math.isfinite(hi) or lo < 0 or hi < lo)
             ):
                 bad.update(row.decision_ids or ids)
-    if trim is not None:
-        if not trim_receipt_ok(before, candidate, new_rows, trim):
-            bad.update(ids)
-    elif removal is not None and clip_ids:
+    return bad
+
+
+def _removal_receipts_bad(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    new_rows: Sequence[Any],
+    *,
+    removal: RippleRemoval,
+    clip_ids: tuple[str, ...],
+    ids: frozenset[str],
+) -> set[str]:
+    if clip_ids:
         selected = [clip for clip in before.clips if clip.id in clip_ids]
         if len(selected) != len(set(clip_ids)) or len(new_rows) != 1:
-            bad.update(ids)
+            return set(ids)
+        row = new_rows[0]
+        if row.params.get("mode") == "ripple":
+            expected_spans = {
+                tid: [list(span) for span in removal.spans]
+                for tid in ripple_track_ids(before, removal.edited_track_ids)
+            }
         else:
-            row = new_rows[0]
-            if row.params.get("mode") == "ripple":
-                expected_spans = {
-                    tid: [list(span) for span in removal.spans]
-                    for tid in ripple_track_ids(before, removal.edited_track_ids)
-                }
-            else:
-                expected_spans = {}
-                for clip in sorted(selected, key=lambda c: c.timeline_start, reverse=True):
-                    expected_spans.setdefault(clip.track_id, []).append(
-                        [clip.timeline_start, clip.timeline_end]
-                    )
-            if (
-                row.params.get("cut_spans") != expected_spans
-                or row.params.get("clip_ids") != list(clip_ids)
-                or any(clip.id in clip_ids for clip in candidate.clips)
-            ):
-                bad.update(ids)
-    elif removal is not None:
-        if {(row.timeline_start, row.timeline_end) for row in new_rows} != set(removal.spans):
+            expected_spans = {}
+            for clip in sorted(selected, key=lambda c: c.timeline_start, reverse=True):
+                expected_spans.setdefault(clip.track_id, []).append(
+                    [clip.timeline_start, clip.timeline_end]
+                )
+        if (
+            row.params.get("cut_spans") != expected_spans
+            or row.params.get("clip_ids") != list(clip_ids)
+            or any(clip.id in clip_ids for clip in candidate.clips)
+        ):
+            return set(ids)
+        return set()
+
+    bad: set[str] = set()
+    if {(row.timeline_start, row.timeline_end) for row in new_rows} != set(removal.spans):
+        bad.update(ids)
+    for row in new_rows:
+        if row.timeline_start is None or row.timeline_end is None:
             bad.update(ids)
-        for row in new_rows:
-            if row.timeline_start is None or row.timeline_end is None:
-                bad.update(ids)
-                continue
-            expected = seam_source_by_track(
-                {tid: clips_for_track(before, tid) for tid in row.track_ids},
-                row.timeline_start,
-                row.timeline_end,
-            )
-            if row.params.get("per_track_source") != expected:
-                bad.update(ids)
+            continue
+        expected = seam_source_by_track(
+            {tid: clips_for_track(before, tid) for tid in row.track_ids},
+            row.timeline_start,
+            row.timeline_end,
+        )
+        if row.params.get("per_track_source") != expected:
+            bad.update(ids)
+    return bad
+
+
+def _accepted_decision_bad(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    accepted: Sequence[EditDecision],
+    new_rows: Sequence[Any],
+    *,
+    tail_state: TailReceiptState | None,
+    pad_origins: dict[str, PadEffect],
+) -> set[str]:
+    bad: set[str] = set()
+    old = before.editorial.edit_log
     prior_decision_ids = (
         tail_state.known_decision_ids
         if tail_state is not None
@@ -651,6 +704,54 @@ def complete_effect_receipts(
         bad.update(
             find_unremoved_sources(before, candidate, remaining, written_by_edit, pad_origins)
         )
+    return bad
+
+
+def complete_effect_receipts(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    accepted: Sequence[EditDecision] = (),
+    *,
+    operation_ids: frozenset[str] = frozenset(),
+    removal: RippleRemoval | None = None,
+    trim: TrimPlan | None = None,
+    clip_ids: tuple[str, ...] = (),
+    tail_state: TailReceiptState | None = None,
+) -> list[CutScopeHold]:
+    pad_origins = native_pad_origins()
+    old = before.editorial.edit_log
+    rows = candidate.editorial.edit_log
+    ids = operation_ids | frozenset(edit.id for edit in accepted)
+    new_rows = rows[len(old) :]
+    bad: set[str] = set()
+    if not _log_append_valid(old, rows, new_rows, tail_state):
+        bad.update(ids)
+    candidate_track_ids = {track.id for track in candidate.timeline.tracks}
+    bad.update(_bad_row_tracks_or_bounds(new_rows, candidate_track_ids, ids))
+    if trim is not None:
+        if not trim_receipt_ok(before, candidate, new_rows, trim):
+            bad.update(ids)
+    elif removal is not None:
+        bad.update(
+            _removal_receipts_bad(
+                before,
+                candidate,
+                new_rows,
+                removal=removal,
+                clip_ids=clip_ids,
+                ids=ids,
+            )
+        )
+    bad.update(
+        _accepted_decision_bad(
+            before,
+            candidate,
+            accepted,
+            new_rows,
+            tail_state=tail_state,
+            pad_origins=pad_origins,
+        )
+    )
     return [
         CutScopeHold(edit_id, (), "source_geometry", detail="source_receipt")
         for edit_id in sorted(bad)

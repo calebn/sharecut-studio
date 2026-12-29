@@ -57,8 +57,6 @@
     "timeline/hitRouting.ts": 1182
   },
   "python_functions": {
-    "edits/cut_effects.py::complete_effect_receipts": 138,
-    "edits/cut_effects.py::completed_audio_effects": 156,
     "edits/cut_placement.py::original_pause_support": 161,
     "edits/cut_safety.py::complete_effect_acoustics": 248,
     "edits/cut_safety.py::complete_effect_placement": 144,
