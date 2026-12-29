@@ -249,7 +249,7 @@ function prepareSource(track: TrackView, input: SessionsInput): PrepareSource {
   return {
     id: track.id,
     state,
-    name: track.speaker?.trim() ?? "",
+    name: track.speaker ?? "",
     fileName: mediaName(track),
     audioTime: audioTime(track),
     playing: input.playingId === track.id,
