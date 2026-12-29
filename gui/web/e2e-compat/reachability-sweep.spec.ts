@@ -150,56 +150,38 @@ const SIZE_EXEMPT = [".sys-marker-hit"];
 /** Surfaces that pan sideways by design. */
 const PANS_SIDEWAYS = [".timeline-scroll"];
 
-/**
- * Panes that pan sideways today at 200% text. Fix the layout, then delete the
- * row. The Prepare stage's Import audio tile and the track Inspector's note row
- * are each wider than a 360 or 390 px phone.
- */
-const KNOWN_SIDEWAYS_200 = [
-  ".stage-host:has(.sys-prepare .sys-start-pair)",
-  ".sys-inspector-scroll:has(.sys-inspector-note)",
-];
-
 /** The page and every scroll pane wider than its box. */
 async function sidewaysScroll(page: Page): Promise<Reach[]> {
-  return page.evaluate(
-    ({ pans, known }) => {
-      const out: Reach[] = [];
-      const root = document.documentElement;
-      const allowed =
-        root.style.fontSize === "32px" ? `${pans},${known}` : pans;
-      for (const el of [
-        root,
-        ...document.body.querySelectorAll<HTMLElement>("*"),
-      ]) {
-        if (el !== root) {
-          if (!/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
-          if (el.matches(allowed) || !el.checkVisibility()) continue;
-          // A text field scrolls its own value.
-          if (el.matches("input, textarea, select")) continue;
-        }
-        // One pixel of slack for subpixel layout.
-        if (el.scrollWidth <= el.clientWidth + 1) continue;
-        const box = el.getBoundingClientRect();
-        out.push({
-          failure: "scrolls-sideways",
-          control: `${el.tagName.toLowerCase()}.${el.classList[0] ?? ""} by ${el.scrollWidth - el.clientWidth}px`,
-          layout: { width: el.clientWidth, height: el.clientHeight },
-          rect: {
-            left: box.left,
-            top: box.top,
-            right: box.right,
-            bottom: box.bottom,
-          },
-        });
+  return page.evaluate((pans) => {
+    const out: Reach[] = [];
+    const root = document.documentElement;
+    for (const el of [
+      root,
+      ...document.body.querySelectorAll<HTMLElement>("*"),
+    ]) {
+      if (el !== root) {
+        if (!/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+        if (el.matches(pans) || !el.checkVisibility()) continue;
+        // A text field scrolls its own value.
+        if (el.matches("input, textarea, select")) continue;
       }
-      return out;
-    },
-    {
-      pans: PANS_SIDEWAYS.join(","),
-      known: KNOWN_SIDEWAYS_200.join(","),
-    },
-  );
+      // One pixel of slack for subpixel layout.
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      const box = el.getBoundingClientRect();
+      out.push({
+        failure: "scrolls-sideways",
+        control: `${el.tagName.toLowerCase()}.${el.classList[0] ?? ""} by ${el.scrollWidth - el.clientWidth}px`,
+        layout: { width: el.clientWidth, height: el.clientHeight },
+        rect: {
+          left: box.left,
+          top: box.top,
+          right: box.right,
+          bottom: box.bottom,
+        },
+      });
+    }
+    return out;
+  }, PANS_SIDEWAYS.join(","));
 }
 
 /** The control scan, with the sideways check where the viewport is a phone's. */
