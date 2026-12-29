@@ -225,6 +225,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=NO_GUI_SENDER,
         mcp=named("open_gui_tool"),
         cli=named("podcast gui"),
+        generic_refusal="only open_gui_tool and `podcast gui` check host sharing authorization before opening the viewer",
         agent=HOLD,
         agent_off=NO_HISTORY_AT_OFF,
         describe=describe_open_network_viewer,

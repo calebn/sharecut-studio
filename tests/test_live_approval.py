@@ -246,8 +246,15 @@ def test_live_approval_authz_roles_pinned_and_ws_broadcast(
     pinned = _mint_share(ws, role="commenter", follow_latest=False)
     listen_only = _mint_share(ws, follow_latest=True, caps=[CAP_PLAY])
 
-    # Viewer can read (can_approve=False) without creating sync.db, and cannot approve or clear.
+    # Minting shares logs delegated-sharing Activity in sync.db; remove it first so
+    # this check still proves read-only approval queries do not recreate sync.db.
+    from podcast_mcp.services.session_sync.store_cache import drop_cached_stores_under
+
     sync_db = ws.project.workspace_path() / "artifacts" / "session" / "sync.db"
+    drop_cached_stores_under(ws.project.workspace_path())
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{sync_db}{suffix}").unlink(missing_ok=True)
+    # Viewer can read (can_approve=False) without creating sync.db, and cannot approve or clear.
     assert not sync_db.exists()
     assert LiveApprovalService.host_status(ws)["status"] == "none"
     v_status = LiveApprovalService.guest_status(viewer["token"])
