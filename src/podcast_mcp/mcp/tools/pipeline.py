@@ -102,9 +102,10 @@ def pipeline_run(
     At ``off`` an assistant's ``config`` is saved over the staged settings it does not name, and its
     ``unattended`` is not saved. A run that reaches the export does not replace a file: taken
     names wait for the host (``pending_host_approval``), no gate is waived, and ``extra_args``
-    are refused, in ``config`` too even when the run stops before the export. A ``config`` that
-    moves a gate mode toward ``off`` or raises ``align.large_move_sec`` is refused, or ignored
-    with ``use_working_set=false``. Replacing
+    are refused. A ``config`` that changes the staged ``extra_args`` is also refused when the run
+    stops before the export, unless ``use_working_set=false``. A ``config`` that moves a gate mode
+    toward ``off`` or raises ``align.large_move_sec`` is refused, or ignored with
+    ``use_working_set=false``. Replacing
     edited transcripts is refused when ``unattended``; the host runs attended, or confirms in
     Studio (Prepare, Advanced, More on Transcribe each track, Run again from here).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply

@@ -85,7 +85,7 @@ Bleed mute uses enrolled profiles to keep owner speech open across short inter-w
 ## MCP
 
 - `speaker_doctor_tool`
-- `speaker_enroll_tool` (optional `speaker_id`, `start_sec`, `end_sec`, `home_track_id`; writes only the voiceprint cache, so it applies at once for an agent too)
+- `speaker_enroll_tool` (optional `speaker_id`, `start_sec`, `end_sec`, `home_track_id`; writes only the voiceprint cache, so it applies at once for an agent too; an agent is refused when it would replace a voiceprint made from a chosen range)
 - `speaker_profiles_tool`
 - `speaker_score_tool`
 - `speaker_compare_window_tool`
