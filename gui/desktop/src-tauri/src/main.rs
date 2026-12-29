@@ -132,8 +132,7 @@ fn request_close_confirmation(webview: &WebviewWindow, risk: sharecut::CloseRisk
             status.exiting = true;
             drop(status);
 
-            // A failed destroy clears the confirmed flag, so the guard stays armed, and says
-            // that the room is still open.
+            // A failed destroy clears the confirmed flag, so the guard stays armed.
             if let Err(err) = closing_webview.destroy() {
                 eprintln!("Sharecut Studio: could not destroy confirmed close: {err}");
                 if let Ok(mut status) = state.0.lock() {
