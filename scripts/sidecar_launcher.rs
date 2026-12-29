@@ -26,7 +26,6 @@ const CLI_FLAG: &str = "--cli";
 /// Python-side marker: the packaged CLI must not start a second GUI host.
 const PACKAGED_CLI_ENV: &str = "PODCAST_PACKAGED_CLI";
 const ENTITLEMENT_KEYS_ENV: &str = "PODCAST_DISTRIBUTION_ENTITLEMENT_KEYS";
-/// The distribution profile's lease keys, set for rustc by build_sidecar.py.
 const COMPILED_ENTITLEMENT_KEYS: Option<&str> = option_env!("SHARECUT_LAUNCHER_ENTITLEMENT_KEYS");
 /// `-P`: never put the (untrusted) caller cwd on `sys.path`. Not `-I`/`-E`,
 /// which would ignore the `PYTHONHOME` relocation below.
@@ -273,8 +272,7 @@ fn apply_python_home(cmd: &mut Command, runtime: &Path, keep_inherited: bool) {
     }
 }
 
-/// Pin the build's lease keys so an inherited value never decides which leases verify.
-fn apply_entitlement_keys(cmd: &mut Command, keys: Option<&str>) {
+fn pin_entitlement_keys(cmd: &mut Command, keys: Option<&str>) {
     match keys {
         Some(keys) => cmd.env(ENTITLEMENT_KEYS_ENV, keys),
         None => cmd.env_remove(ENTITLEMENT_KEYS_ENV),
@@ -299,7 +297,7 @@ fn python_command(
         "PODCAST_MCP_FFMPEG_BUNDLE",
         runtime.join("ffmpeg").join("bin"),
     );
-    apply_entitlement_keys(&mut cmd, COMPILED_ENTITLEMENT_KEYS);
+    pin_entitlement_keys(&mut cmd, COMPILED_ENTITLEMENT_KEYS);
     match mode {
         LauncherMode::Gui => {
             cmd.args(PYTHON_MODULE_ARGS)
@@ -583,7 +581,7 @@ mod tests {
         let cmd_env = |keys| {
             let mut cmd = Command::new("python");
             cmd.env(ENTITLEMENT_KEYS_ENV, "inherited");
-            apply_entitlement_keys(&mut cmd, keys);
+            pin_entitlement_keys(&mut cmd, keys);
             env_value(&cmd, ENTITLEMENT_KEYS_ENV)
         };
         assert_eq!(cmd_env(Some("pinned")), Some(Some("pinned".into())));
