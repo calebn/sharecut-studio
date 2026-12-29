@@ -5,31 +5,37 @@ import type { NeedTarget } from "../../models";
 import { at, first } from "../../test/at";
 import { pipelineJobSnapshot, sampleTrack } from "../../test/fixtures";
 import {
-  applyCleanup,
-  cleanupFromConfig,
-  countSourceFiles,
-  handoffProps,
-  isWorking,
-  languagePlanOf,
-  oneRunSkipSteps,
-  PROCESS_NEW_AUDIO,
-  planNote,
-  prepareHandoff,
-  preparePhase,
-  prepareSessions,
   type ReadyInput,
-  type RerunPlan,
   readyRows,
   readySummary,
-  reuseNote,
   rowOutcome,
   rowProgress,
-  STILL_GETTING_READY,
+} from "./prepareMappers";
+import {
+  languagePlanOf,
+  oneRunSkipSteps,
+  planNote,
+  type RerunPlan,
+  reuseNote,
+} from "./preparePlan";
+import {
+  countSourceFiles,
+  prepareSessions,
   sourceTracks,
   transcriptIndex,
+} from "./prepareSessions";
+import {
+  applyCleanup,
+  cleanupFromConfig,
+  handoffProps,
+  isWorking,
+  PROCESS_NEW_AUDIO,
+  prepareHandoff,
+  preparePhase,
+  STILL_GETTING_READY,
   vocabularyChips,
   vocabularyFromChips,
-} from "./prepareMappers";
+} from "./prepareSettings";
 import { ReadyList } from "./ReadyList";
 
 const WHISPER_NEED: NeedTarget = {

@@ -8,7 +8,8 @@ import {
   pipelineJobSnapshot,
   sampleTrack,
 } from "../../test/fixtures";
-import { preparePhase, readyRows } from "./prepareMappers";
+import { readyRows } from "./prepareMappers";
+import { preparePhase } from "./prepareSettings";
 import { useJobCoverage } from "./useJobCoverage";
 
 type Props = { id: string | null; key: string };

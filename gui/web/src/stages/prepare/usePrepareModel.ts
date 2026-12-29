@@ -31,24 +31,27 @@ import {
   enrichCleanRowWithAutoEditLink,
   firstRestorableTrackAutoEditTrackId,
 } from "./prepareAutoEditLinks";
+import { readyRows, readySummary } from "./prepareMappers";
 import {
-  countSourceFiles,
-  handoffProps,
-  handoffStage,
-  hasMedia,
   languagePlanOf,
   planNote,
-  prepareHandoff,
-  preparePhase,
-  prepareSessions,
   type RerunPlan,
-  readyRows,
-  readySummary,
   reuseNote,
+} from "./preparePlan";
+import {
+  countSourceFiles,
+  hasMedia,
+  prepareSessions,
   sourceTracks,
   trackLabel,
   transcriptIndex,
-} from "./prepareMappers";
+} from "./prepareSessions";
+import {
+  handoffProps,
+  handoffStage,
+  prepareHandoff,
+  preparePhase,
+} from "./prepareSettings";
 import type { ReadyActionArgs, ReadyRowId } from "./ReadyList";
 import type { SplitSpeakersEntryProps } from "./SplitSpeakersPanel";
 import {

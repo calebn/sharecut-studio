@@ -9,7 +9,7 @@ import { Button, Field, SegmentedControl, ToggleButton } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
 import type { SplitSpeakersPreviewResult } from "../../utils/speakerSplit";
 import { formatTimeShort } from "../../utils/time";
-import { trackLabel } from "./prepareMappers";
+import { trackLabel } from "./prepareSessions";
 import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
 import {
   defaultSpeakerName,

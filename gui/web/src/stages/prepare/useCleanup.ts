@@ -4,7 +4,7 @@ import { useDawStore } from "../../state/dawStore";
 import { errorMessage } from "../../utils/apiError";
 import { toastCopy } from "../../utils/toastCatalog";
 import type { CleanupSettings } from "./PrepareView";
-import { applyCleanup, cleanupFromConfig } from "./prepareMappers";
+import { applyCleanup, cleanupFromConfig } from "./prepareSettings";
 
 /**
  * Cleanup for this project: How tight sets the tighten intensity and Loudness
