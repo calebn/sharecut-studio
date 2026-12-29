@@ -223,9 +223,7 @@ export function goBackReason(
   if (liveHead !== null && liveHead !== preview.headAtOpen) {
     return UPDATING_POINT_REASON;
   }
-  return preview.data.already_here
-    ? "The project already matches this point."
-    : undefined;
+  return preview.data.already_here_reason ?? undefined;
 }
 
 export async function goBack(projectPath: string): Promise<ExecuteResult> {

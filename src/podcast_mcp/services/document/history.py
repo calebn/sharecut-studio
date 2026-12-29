@@ -9,7 +9,7 @@ from typing import Any, Literal, NotRequired, TypeVar
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.edits.camera_places import keep_places, places_to_keep
+from podcast_mcp.edits.camera_places import keep_places, only_places_differ, places_to_keep
 from podcast_mcp.edits.timeline_moves import keep_for_history
 from podcast_mcp.engines.history_stale import AudioStateBefore, mark_history_move_stale
 from podcast_mcp.models import (
@@ -80,15 +80,15 @@ class RestorePlan:
 _RECORDING = re.compile(r"^rec-(?P<session>[0-9a-f]{12})-\d+-[^-]+")
 
 
-def _places_kept(project: EpisodeProject, target: HistoryTarget) -> int:
-    """How many camera files stay in sync by a place they got since ``target``."""
+def _places_kept(project: EpisodeProject, target: HistoryTarget) -> set[str]:
+    """The camera files that stay in sync by a place they got since ``target``."""
     if not project.timeline.cameras:
-        return 0
+        return set()
     then = project.model_copy()
     then.timeline = TimelineSection.model_validate(target.snapshot.timeline)
     then.sources = [SourceRecording.model_validate(row) for row in target.snapshot.sources]
     kept = places_to_keep(then, project.timeline.cameras, project.sources)
-    return sum(any(row.found for row in place.sync) for place in kept.values())
+    return {media_id for media_id, place in kept.items() if any(row.found for row in place.sync)}
 
 
 def _comment_ids(review: dict[str, Any]) -> set[str]:
@@ -332,17 +332,26 @@ class HistoryService:
         target: HistoryTarget,
         entry_id: str | None,
         snapshot_id: str | None,
-    ) -> tuple[ProjectStateSnapshot, int]:
+    ) -> tuple[ProjectStateSnapshot, set[str]]:
         """The state that going back to ``target`` gives, where what is saved without a step stays,
-        and how many camera files keep the place they got since."""
+        and the camera files that keep the place they got since."""
         # Going back puts whole new sections in, but writes into these two.
         apart = {"meta": project.meta.model_copy(), "render": project.render.model_copy()}
         shown = project.model_copy(update=apart)
         try:
             self._apply_target(shown, target, entry_id, snapshot_id)
         except ObjectUnavailableError:
-            return target.snapshot, 0
+            return target.snapshot, set()
         return snapshot_from_project(shown), _places_kept(project, target)
+
+    def _already_here(
+        self, project: EpisodeProject, reached: ProjectStateSnapshot, kept: set[str]
+    ) -> str | None:
+        """Why going back would change nothing, or None where it does."""
+        if not snapshot_matches_live(reached, snapshot_from_project(project)):
+            return None
+        kept_only = only_places_differ(project.timeline.cameras, kept)
+        return kept_only or "The project already matches this point."
 
     def plan_restore(
         self,
@@ -360,11 +369,9 @@ class HistoryService:
                 code="history_job_running",
             )
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
-        reached, _ = self._reached(project, target, entry_id, snapshot_id)
-        if snapshot_matches_live(reached, snapshot_from_project(project)):
-            raise CodedValueError(
-                "The project already matches this point.", code="history_already_here"
-            )
+        reached = self._reached(project, target, entry_id, snapshot_id)
+        if (reason := self._already_here(project, *reached)) is not None:
+            raise CodedValueError(reason, code="history_already_here")
         defaults = self.ws.effective_config()
 
         def apply(current: EpisodeProject) -> None:
@@ -416,7 +423,8 @@ class HistoryService:
         project = self.ws.project
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
         now = snapshot_from_project(project)
-        reached, places_kept = self._reached(project, target, entry_id, snapshot_id)
+        reached, kept = self._reached(project, target, entry_id, snapshot_id)
+        already_here = self._already_here(project, reached, kept)
         return HistoryPreviewResult(
             entry_id=target.entry_id,
             snapshot_id=target.saved.id if target.saved else None,
@@ -428,8 +436,9 @@ class HistoryService:
             cleared_undone=self._mgr.undone_steps(project),
             comments_removed=len(_comment_ids(now.review) - _comment_ids(reached.review)),
             recordings_removed=len(_recordings(now) - _recordings(reached)),
-            camera_places_kept=places_kept,
-            already_here=snapshot_matches_live(reached, now),
+            camera_places_kept=len(kept),
+            already_here=already_here is not None,
+            already_here_reason=already_here,
         )
 
     def preview_project(self, *, entry_id: str | None, snapshot_id: str | None) -> EpisodeProject:

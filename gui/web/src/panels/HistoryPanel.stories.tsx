@@ -80,6 +80,7 @@ const PREVIEW_RESPONSE = {
   recordings_removed: 0,
   camera_places_kept: 0,
   already_here: false,
+  already_here_reason: null,
   view: episode(),
 };
 

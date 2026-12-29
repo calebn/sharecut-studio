@@ -102,6 +102,7 @@ const PREVIEW = {
   recordings_removed: 1,
   camera_places_kept: 2,
   already_here: false,
+  already_here_reason: null,
   view: { chapters: [] } as never,
 };
 
@@ -599,6 +600,25 @@ describe("History preview", () => {
       reason: "gone",
     });
     expect(vi.mocked(submitHistoryRestore)).not.toHaveBeenCalled();
+  });
+
+  it("says why there is nothing to go back to", async () => {
+    const reason =
+      "Nothing else changed since this point, and Wide keeps its newer place. " +
+      "If that's off, sync it again or set its offset in Video, Cameras.";
+    vi.mocked(loadHistoryPreview).mockResolvedValue({
+      ...PREVIEW,
+      already_here: true,
+      already_here_reason: reason,
+    });
+    const { container } = renderPanel();
+    fireEvent.click(rowAt(container, 0)!);
+    expect(
+      await screen.findByRole("button", {
+        name: "Go back to this",
+        description: reason,
+      }),
+    ).toBeGated();
   });
 
   it("refreshes what is different when the project changes while viewing", async () => {

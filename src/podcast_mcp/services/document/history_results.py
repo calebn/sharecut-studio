@@ -117,6 +117,8 @@ class HistoryPreviewResult(_HistoryResult):
     #: Camera files that stay where they were synced since then.
     camera_places_kept: int
     already_here: bool
+    #: Why nothing would change, in words.
+    already_here_reason: str | None
 
 
 class EmptyHistoryDiffResult(_HistoryResult):

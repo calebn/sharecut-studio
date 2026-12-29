@@ -1737,6 +1737,7 @@ export interface HistoryPreviewViewResponse {
   recordings_removed: number;
   camera_places_kept: number;
   already_here: boolean;
+  already_here_reason: string | null;
   view: ProjectView;
 }
 
