@@ -14,8 +14,8 @@ of ``CHECKS`` and leaving every other speaker at their floor. The voice detector
 "voiced", and without it ``voiced`` would pass silently, so no bed is cut without one.
 
 The written file is read back with the same validation a registered bed gets
-(:func:`~podcast_mcp.engines.room_tone_recorded_bed.room_tone_bed`'s verdict); a bed that would not render
-is never registered. Nothing here calls the project: :func:`plan_extracted_bed` reads and
+(:func:`~podcast_mcp.engines.room_tone_recorded_bed.room_tone_bed`'s verdict); a bed that
+would not render is never registered. Nothing here calls the project: :func:`plan_extracted_bed` reads and
 writes files, and the caller registers the result under the project lock.
 """
 

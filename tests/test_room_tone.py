@@ -1488,7 +1488,6 @@ def test_a_pool_sample_cut_down_by_an_avoid_to_a_quarter_second_is_still_tiled(
 def test_a_quarter_second_vetted_sample_is_tiled_for_a_longer_pad_without_a_pool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-
     host = _noise(FLOOR_DB, seed=1054)
     for start in (0.0, 1.05, 2.1, 3.15, 4.2, 5.25, 6.3, 7.35, 8.4, 9.45):
         _add_voice(host, start, min(start + 0.5, DURATION_SEC), VOICE_DB)

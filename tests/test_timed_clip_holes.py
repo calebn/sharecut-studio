@@ -11,8 +11,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from conftest import patched_room_tone_pool
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import room_tone, room_tone_floor, room_tone_pool, room_tone_recorded_bed
+from podcast_mcp.engines import room_tone, room_tone_floor, room_tone_recorded_bed
 from podcast_mcp.engines.audio import SourceAudio, duration, sources
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.room_tone_tiles import tile_span
@@ -37,15 +38,6 @@ from test_timed_clip_render import (
 _BED_ID = room_tone_recorded_bed.room_tone_source_id("host")
 
 
-@contextmanager
-def _patched_pool(value: object) -> Iterator[None]:
-    with (
-        patch.object(room_tone, "read_room_tone_pool", return_value=value),
-        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
-    ):
-        yield
-
-
 def _lane(steps: list[dict], *, end: float = 4.0, **extra) -> Clip:
     return Clip.model_validate(
         {
@@ -63,13 +55,13 @@ def _lane(steps: list[dict], *, end: float = 4.0, **extra) -> Clip:
 @contextmanager
 def _pool(*samples: tuple[float, float]) -> Iterator[None]:
     pool = tuple(room_tone_floor.Sample(a, b, -40.0, None) for a, b in samples)
-    with _patched_pool(pool):
+    with patched_room_tone_pool(pool):
         yield
 
 
 @contextmanager
 def _no_pool() -> Iterator[None]:
-    with _patched_pool(None):
+    with patched_room_tone_pool(None):
         yield
 
 

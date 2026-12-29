@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -568,6 +568,17 @@ def _speaker_mock_backend(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def real_room_tone_scheduling() -> None:
     """Ask for the real background room-tone pool recording (see ``_room_tone_pool_threads``)."""
+
+
+@contextmanager
+def patched_room_tone_pool(pool: object) -> Iterator[None]:
+    from podcast_mcp.engines import room_tone, room_tone_pool
+
+    with (
+        patch.object(room_tone, "read_room_tone_pool", return_value=pool),
+        patch.object(room_tone_pool, "read_room_tone_pool", return_value=pool),
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

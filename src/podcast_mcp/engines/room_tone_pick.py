@@ -6,8 +6,8 @@ the cut from each, and returns the first window that passes every row of ``CHECK
 leaves every other speaker at their floor; with no such window among the first few that
 pass, the one under the quietest other speaker.
 
-A pick, the pool's included, also rejects a window whose level envelope follows another track's voice: that
-voice reaches this microphone as bleed under the level checks.
+A pick, the pool's included, also rejects a window whose level envelope follows another
+track's voice: that voice reaches this microphone as bleed under the level checks.
 """
 
 from __future__ import annotations
