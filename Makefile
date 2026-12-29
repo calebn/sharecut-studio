@@ -126,11 +126,23 @@ desktop-linux-appimage-docker:
 # Optional local mirror of required GitHub CI: Python quality + coverage +
 # ShareCut Studio unit/a11y + Playwright axe. GitHub Actions remains the gate
 # for public pushes and pull requests.
-.PHONY: ci-body
+.PHONY: ci-body ci-full test-related test-storybook
 ci:
 	@$(MAKE) --no-print-directory ci-body
 
 ci-body: lint-py format-py-check typecheck generated-check docs-sync doc-links test test-web test-web-e2e
+
+# The Python tests an ordinary PR runs, for the commits on this branch.
+test-related:
+	files="$$(python3 scripts/ci_plan.py changed-tests --base origin/$(BASE) --head HEAD)" && uv run pytest -n auto --no-cov -m "not e2e_slow and not e2e_real" $$files
+
+# Story sweep, layout tests and Storybook geometry. Mirrors storybook.yml.
+test-storybook:
+	cd gui/web && npm ci && npm run test:e2e:install && npm run test:stories && npm run test:layout && npm run test:e2e:storybook
+
+# Everything one machine can run of the promotion's checks: run it for risky changes.
+ci-full: ci test-storybook
+	cd gui/web && npm run test:e2e:video-upload
 
 # Regenerate docs/daw-shortcuts.md + ux/pages/shortcuts.md from KEYMAP_COMMANDS.
 cheatsheet:

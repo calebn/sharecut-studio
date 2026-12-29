@@ -6,13 +6,17 @@ Usage:
   python3 scripts/ci_plan.py plan --event push          # develop: lint, types and Vitest only
   python3 scripts/ci_plan.py plan --event workflow_dispatch  # promotion and dispatch: everything
   python3 scripts/ci_plan.py subset-tests web|docs|web-docs  # pytest files that read that scope
-  python3 scripts/ci_plan.py changed-tests --base <sha> --head <sha>  # pytest files a diff reaches
+  python3 scripts/ci_plan.py changed-tests --base <sha> --head <sha>  # pytest files an ordinary PR runs
   python3 scripts/ci_plan.py required-checks [--check]   # the required-checks table in the docs
 
 `plan` prints `key=value` lines for `$GITHUB_OUTPUT`: `gui` (run Vitest and the
 browser suites), `pytest` (`full`, `web`, `docs`, `web-docs`, `changed`, `quick` or `release`), `release-only`
 (digit `1` proves a release update), `e2e-matrix` (the browser jobs), and seven
 `skip-native-*` proofs from `ci_native` (digit `1` skips a native family; `0` runs it).
+An ordinary pull request never gets `pytest=full`, so it does not enforce the coverage
+floor: its `changed` scope runs `SMOKE_TESTS` plus the reached files that fit
+`REACHED_BUDGET_SECONDS`. The promotion run (`workflow_dispatch`) runs the full suite and
+the floor.
 `REQUIRED_CHECKS` is the one list of required status contexts: `required-checks` renders
 it into docs/testing.md and docs/contributing.md, the merge gate reads it, and
 `tests/test_ci_plan.py` diffs it against `make ci-body` and the workflows.
@@ -28,7 +32,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -41,6 +45,7 @@ if str(ROOT) not in sys.path:
 from scripts import branches, e2e_shards
 from scripts.ci_native import NativeSelection, select_native
 from scripts.path_vocab import Glob
+from scripts.pytest_shards import load_durations
 from scripts.version_policy import problems
 
 PULL_REQUEST = "pull_request"
@@ -91,14 +96,57 @@ UI_PATHS = (
     "gui/web/src/styles/",
     "gui/web/e2e",
 )
-# A diff that selects more pytest files than this touched a core module: run the whole suite.
-MAX_CHANGED_TESTS = 120
-# Files every test depends on: a change to one runs the whole suite.
-SUITE_WIDE_PATHS = ("pyproject.toml", "uv.lock")
-SUITE_WIDE_NAMES = ("conftest.py",)
 # A workflow, contract or config file is also named by its basename in tests that read it.
 DISTINCT_NAME_DIRS = (".github/workflows/", "contracts/", "config/")
 MIN_BASENAME_LENGTH = 8
+# Pytest files every ordinary pull request runs: broad repo guards and a thin end-to-end
+# slice. `tests/test_ci_plan.py` caps their recorded seconds.
+SMOKE_TESTS = (
+    "tests/test_ci_plan.py",
+    "tests/test_pytest_sharding.py",
+    "tests/test_generated_artifacts.py",
+    "tests/test_code_size_ratchet.py",
+    "tests/test_module_size_budget.py",
+    "tests/test_import_order.py",
+    "tests/test_import_direction.py",
+    "tests/test_service_boundaries.py",
+    "tests/test_actor_boundaries.py",
+    "tests/test_css_policy.py",
+    "tests/test_docs_sync.py",
+    "tests/test_contracts.py",
+    "tests/test_capabilities_manifest.py",
+    "tests/test_command_registry.py",
+    "tests/test_mcp_tools.py",
+    "tests/test_cli_pipeline.py",
+    "tests/test_project_store.py",
+    "tests/test_project_io.py",
+    "tests/test_history.py",
+    "tests/test_pipeline.py",
+    "tests/test_export_audio.py",
+    "tests/test_gui_static_root.py",
+    "tests/e2e/test_fixture_edits.py",
+    "tests/e2e/test_fixture_hygiene.py",
+    "tests/e2e/test_fixture_play.py",
+    "tests/e2e/test_fixture_smoke.py",
+    "tests/e2e/test_fixture_social.py",
+)
+# Recorded seconds a pull request spends on the other test files its diff reaches.
+REACHED_BUDGET_SECONDS = 500
+UNRECORDED_SECONDS = 5.0
+# Areas where a pull request's related tests are not enough: the author also runs the
+# whole suite on their own machine (`make ci-full`).
+RISKY_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "shared UI or phone layout",
+        ("gui/web/src/system/", "gui/web/src/stage", "gui/web/src/styles/"),
+    ),
+    ("recording", ("gui/web/src/record/", "src/podcast_mcp/services/record/")),
+    ("project files", ("src/podcast_mcp/project/", "src/podcast_mcp/models/", "schemas/")),
+)
+
+
+def risky_areas(changed: Sequence[str]) -> list[str]:
+    return [area for area, roots in RISKY_PATHS if any(p.startswith(roots) for p in changed)]
 
 
 def owned_by(owns: Iterable[Glob], changed: Sequence[str]) -> bool:
@@ -696,9 +744,9 @@ def plan(
 ) -> CiPlan:
     """Plan the jobs an event needs.
 
-    Pull requests run the fast checks, the pytest files their diff reaches and a
-    browser smoke set (plus the compat reachability sweep for UI paths); the
-    promotion run keeps the rest. Pushes to develop run the fast checks. Every
+    Pull requests run the fast checks, the pytest files their diff reaches within a
+    time budget and a browser smoke set (plus the compat reachability sweep for UI
+    paths); only a release PR runs the full suite, and the promotion run keeps the rest. Pushes to develop run the fast checks. Every
     other event (nightly, manual dispatch) runs everything.
     """
     if event == PUSH:
@@ -720,10 +768,6 @@ def plan(
         (name for name, subset in SUBSETS.items() if subset.covers(changed)),
         "web-docs" if union_covers(changed) else "changed",
     )
-    if scope == "changed":
-        reached = changed_tests(changed)
-        if not changed or not reached:
-            scope = "full"
     ui_jobs = (ui_compat_job(),) if any(path.startswith(UI_PATHS) for path in changed) else ()
     return CiPlan(
         gui=gui,
@@ -787,23 +831,53 @@ def subset_tests(
     return sorted(selected)
 
 
-def _needles(path: str) -> list[re.Pattern[str]]:
-    """Patterns a pytest file matches when it exercises the file at *path*."""
-    needles = [re.escape(path)]
+def _dotted(path: str) -> str | None:
+    """The module name of a `src/` Python file, or None for any other path."""
+    if not (path.startswith("src/") and path.endswith(".py")):
+        return None
+    return path.removeprefix("src/").removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+
+
+def _names(path: str) -> Callable[[str], bool]:
+    """Whether a pytest file's source names the file at *path*."""
+    literals = [path]
+    pattern: re.Pattern[str] | None = None
+    words: tuple[str, ...] = ()
     name = Path(path).name
-    if path.startswith("src/") and path.endswith(".py"):
-        dotted = path.removeprefix("src/").removesuffix(".py").removesuffix("/__init__")
-        package, _, module = dotted.replace("/", ".").rpartition(".")
-        needles.append(re.escape(dotted.replace("/", ".")))
+    if dotted := _dotted(path):
+        literals.append(dotted)
+        package, _, module = dotted.rpartition(".")
         if package:
-            needles.append(
+            words = (package, module)
+            pattern = re.compile(
                 rf"from\s+{re.escape(package)}\s+import\s+(?:\([^)]*|[^\n(]*)\b{re.escape(module)}\b"
             )
     elif path.startswith("tests/") and path.endswith(".py"):
-        needles.append(rf"\b(?:import|from)\s+(?:tests\.)?{re.escape(Path(path).stem)}\b")
+        words = (Path(path).stem,)
+        pattern = re.compile(rf"\b(?:import|from)\s+(?:tests\.)?{re.escape(words[0])}\b")
     elif path.startswith(DISTINCT_NAME_DIRS) and len(name) >= MIN_BASENAME_LENGTH:
-        needles.append(re.escape(name))
-    return [re.compile(needle) for needle in needles]
+        literals.append(name)
+
+    def names(source: str) -> bool:
+        if any(literal in source for literal in literals):
+            return True
+        # The substring test is far cheaper than the search, over every test file.
+        return (
+            pattern is not None
+            and all(word in source for word in words)
+            and pattern.search(source) is not None
+        )
+
+    return names
+
+
+def _names_parent_package(path: str) -> Callable[[str], bool] | None:
+    """A matcher for the package holding a `src/` module, unless that is all of podcast_mcp."""
+    package = (_dotted(path) or "").rpartition(".")[0]
+    if package in ("", "podcast_mcp"):
+        return None
+    pattern = re.compile(rf"{re.escape(package)}\b")
+    return lambda source: package in source and pattern.search(source) is not None
 
 
 TREE_WALK_RE = re.compile(r"\.r?glob\(|os\.walk|walk_packages|ls-files")
@@ -822,61 +896,108 @@ def _src_tree_guards(sources: dict[str, str]) -> set[str]:
     }
 
 
-def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None:
-    """Pytest files a diff can reach, or None when it reaches too many to be a smoke set.
+def _script_importers(changed: Sequence[str], root: Path) -> dict[str, set[str]]:
+    """Each changed script path, with its name and the names of the scripts importing it."""
+    scripts = {p: Path(p).stem for p in changed if p.startswith("scripts/") and p.endswith(".py")}
+    if not scripts:
+        return {}
+    sources = _script_sources(root)
+    names = {*sources, *scripts.values()}
+    # Imports only: this file and ci_native.py list the paths of scripts they don't use.
+    imports = {
+        name: _referenced_scripts(source, names, SCRIPT_IMPORT_RES)
+        for name, source in sources.items()
+    }
+    importers = {}
+    for path, stem in scripts.items():
+        reached = {stem}
+        while grown := {n for n, used in imports.items() if n not in reached and used & reached}:
+            reached |= grown
+        importers[path] = reached
+    return importers
 
-    A changed test file runs. So does every test that names a changed path, the dotted
-    module of a changed source file, or a changed script it loads or imports, also through
-    another script. The promotion run keeps the full suite, so a missed link costs a night,
-    not a release. Guards that walk the src tree are selected on any src change; the promotion
-    full run is the backstop for the ones that heuristic misses.
+
+def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
+    """The test files a diff reaches: one group per changed path, docs or web subset, and guard."""
+    sources = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in (root / "tests").rglob("test_*.py")
+    }
+    importers = _script_importers(changed, root)
+    scripts = set().union(*importers.values())
+    script_refs = (
+        {test: _referenced_scripts(source, scripts) for test, source in sources.items()}
+        if scripts
+        else {}
+    )
+    queues: list[tuple[str | None, Iterable[str]]] = []
+    for path in sorted(set(changed)):
+        names = _names(path)
+        reached = [
+            test
+            for test, source in sources.items()
+            if names(source) or script_refs.get(test, set()) & importers.get(path, set())
+        ]
+        # The planner's own tests quote paths as fixtures, so naming one there covers nothing.
+        if all("ci_plan" in sources[test] for test in reached) and (
+            parent := _names_parent_package(path)
+        ):
+            reached += [test for test, source in sources.items() if parent(source)]
+        stem = Path(path).stem
+        queues.append((Path(path).parent.name if stem == "__init__" else stem, reached))
+    for name, subset in SUBSETS.items():
+        if any(subset.covers([path]) for path in changed):
+            queues.append((None, subset_tests(name, root)))
+    if any(path.startswith("src/") for path in changed):
+        queues.append((None, _src_tree_guards(sources)))
+    durations = load_durations()
+
+    def rank(stem: str | None) -> Callable[[str], tuple[bool, float, str]]:
+        return lambda test: (
+            stem is None or stem not in Path(test).name,
+            durations.get(test, UNRECORDED_SECONDS),
+            test,
+        )
+
+    return [sorted(set(tests), key=rank(stem)) for stem, tests in queues]
+
+
+def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
+    """The pytest files an ordinary pull request runs, sorted.
+
+    `SMOKE_TESTS` and every changed test file always run. The files the diff reaches
+    (naming a changed path, its dotted module or a script that imports a changed script,
+    reading a changed docs or gui/web path, or walking the src tree) share
+    `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change cannot crowd out a
+    narrow one. The promotion run keeps the full suite, so a missed or unaffordable link
+    costs a night, not a release.
     """
-    if any(path in SUITE_WIDE_PATHS or Path(path).name in SUITE_WIDE_NAMES for path in changed):
-        return None
-    tests = {
+    edited = {
         path
         for path in changed
         if path.startswith("tests/")
         and Path(path).name.startswith("test_")
         and path.endswith(".py")
+        and (root / path).is_file()
     }
-    existing = {path for path in tests if (root / path).is_file()}
-    others = [path for path in changed if path not in tests]
-    script_stems = {Path(p).stem for p in others if p.startswith("scripts/") and p.endswith(".py")}
-    if script_stems:
-        # Imports only: this file and ci_native.py list the paths of scripts they don't use.
-        script_stems = _with_users(script_stems, _script_sources(root), SCRIPT_IMPORT_RES)
-    needles = [needle for path in changed for needle in _needles(path)]
-    selected = set(existing)
-    for name, subset in SUBSETS.items():
-        if any(subset.covers([path]) for path in others):
-            selected.update(subset_tests(name, root))
-    sources = {
-        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
-        for path in (root / "tests").rglob("test_*.py")
-    }
-    for test_path, source in sources.items():
-        if any(needle.search(source) for needle in needles) or _referenced_scripts(
-            source, script_stems
-        ):
-            selected.add(test_path)
-    if any(path.startswith("src/") for path in changed):
-        selected |= _src_tree_guards(sources)
-    # The planner's own tests quote paths as fixtures, so they vouch for nothing.
-    witnesses = {name: src for name, src in sources.items() if "ci_plan" not in src}
-    # A file that no test names and no docs or web subset owns cannot be vouched for by a
-    # grep: run the whole suite rather than none.
-    for path in others:
-        owned = any(subset.covers([path]) for subset in SUBSETS.values())
-        stem = {Path(path).stem} if path.startswith("scripts/") and path.endswith(".py") else set()
-        named = any(
-            any(pattern.search(source) for pattern in _needles(path))
-            or _referenced_scripts(source, stem)
-            for source in witnesses.values()
-        )
-        if not (owned or named):
-            return None
-    return None if len(selected) > MAX_CHANGED_TESTS else sorted(selected)
+    durations = load_durations()
+
+    def seconds(test: str) -> float:
+        return durations.get(test, UNRECORDED_SECONDS)
+
+    selected = {*SMOKE_TESTS, *edited}
+    budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - set(SMOKE_TESTS))
+    pending = [iter(queue) for queue in _reach_queues(changed, root)]
+    while pending:
+        for queue in list(pending):
+            for test in queue:
+                if test not in selected and seconds(test) <= budget:
+                    selected.add(test)
+                    budget -= seconds(test)
+                    break
+            else:
+                pending.remove(queue)
+    return sorted(selected)
 
 
 def changed_files(base: str, head: str, root: Path = ROOT) -> list[str]:
@@ -925,7 +1046,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1 if stale and args.check else 0
 
     if args.command == "changed-tests":
-        _print_lines(changed_tests(changed_files(args.base, args.head)) or ())
+        changed = changed_files(args.base, args.head)
+        _print_lines(changed_tests(changed))
+        if areas := risky_areas(changed):
+            # stderr: stdout is the file list the workflow and `make test-related` run.
+            print(
+                f"this diff touches {', '.join(areas)}: also run `make ci-full` locally",
+                file=sys.stderr,
+            )
         return 0
 
     if args.command == "subset-tests":

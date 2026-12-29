@@ -129,10 +129,7 @@ def test_no_rule_is_shadowed_by_an_earlier_one() -> None:
     "path",
     ["brand-new-dir/x.py", "src/podcast_mcp/new_package/x.py", "gui/new_shell/main.ts"],
 )
-def test_an_unclassified_path_runs_the_browser_suites(
-    path: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cp, "changed_tests", lambda changed, root=cp.ROOT: ["tests/test_x.py"])
+def test_an_unclassified_path_runs_the_browser_suites(path: str) -> None:
     assert cp.rule_for(path) is None
     plan = cp.plan("pull_request", [path])
     assert plan.gui is True
@@ -200,7 +197,7 @@ def test_an_unclassified_path_runs_the_browser_suites(
         ([".github/workflows/desktop.yml"], False, "changed", []),
         (["gui/desktop/src-tauri/src/main.rs"], False, "changed", []),
         (["scripts/desktop/lib.sh", "scripts/desktop/pack_macos_dmg.sh"], False, "changed", []),
-        ([], True, "full", PR_E2E),
+        ([], True, "changed", PR_E2E),
     ],
 )
 def test_pull_request_plan(
@@ -208,9 +205,7 @@ def test_pull_request_plan(
     gui: bool,
     pytest_scope: str,
     e2e: list[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(cp, "changed_tests", lambda changed, root=cp.ROOT: ["tests/test_x.py"])
     plan = cp.plan("pull_request", changed)
     assert (plan.gui, plan.pytest, _names(plan)) == (gui, pytest_scope, e2e)
 
@@ -401,7 +396,14 @@ def _tests_tree(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_changed_tests_selects_changed_test_files_and_their_references(tmp_path: Path) -> None:
+@pytest.fixture
+def no_smoke(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cp, "SMOKE_TESTS", ())
+
+
+def test_changed_tests_selects_changed_test_files_and_their_references(
+    tmp_path: Path, no_smoke: None
+) -> None:
     root = _tests_tree(tmp_path)
     assert cp.changed_tests(["src/podcast_mcp/edits/cuts.py"], root) == [
         "tests/test_cuts.py",
@@ -420,11 +422,13 @@ def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
         "tests/test_module_size_budget.py",
         "tests/test_service_boundaries.py",
     }
-    assert guards <= set(cp.changed_tests(["src/podcast_mcp/engines/debleed_pipeline.py"]) or [])
-    assert not guards & set(cp.changed_tests(["docs/setup.md"], ROOT) or [])
+    assert guards <= set(cp.changed_tests(["src/podcast_mcp/engines/debleed_pipeline.py"]))
+    assert not guards & set(cp.changed_tests(["docs/setup.md"])) - set(cp.SMOKE_TESTS)
 
 
-def test_src_guards_are_found_by_content_and_never_the_planner_tests(tmp_path: Path) -> None:
+def test_src_guards_are_found_by_content_and_never_the_planner_tests(
+    tmp_path: Path, no_smoke: None
+) -> None:
     root = _tests_tree(tmp_path)
     (root / "tests" / "test_walk.py").write_text('FILES = (ROOT / "src").rglob("*.py")\n')
     (root / "tests" / "test_mentions.py").write_text('NAME = "src"\n')
@@ -440,31 +444,173 @@ def test_src_guards_are_found_by_content_and_never_the_planner_tests(tmp_path: P
     )
 
 
-def test_changed_tests_ignores_a_deleted_test_file(tmp_path: Path) -> None:
+def test_changed_tests_ignores_a_deleted_test_file(tmp_path: Path, no_smoke: None) -> None:
     root = _tests_tree(tmp_path)
     assert cp.changed_tests(["tests/test_gone.py"], root) == []
 
 
-def test_a_diff_reaching_too_many_tests_is_not_a_smoke_set(
+def _priced_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tests: dict[str, tuple[str, float]]
+) -> Path:
+    """A tree of `tests/<name>.py` files holding the given source and recorded seconds."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "scripts").mkdir()
+    for name, (source, _) in tests.items():
+        (tmp_path / "tests" / f"{name}.py").write_text(source)
+    seconds = {f"tests/{name}.py": cost for name, (_, cost) in tests.items()}
+    monkeypatch.setattr(cp, "load_durations", lambda: seconds)
+    monkeypatch.setattr(cp, "SMOKE_TESTS", ())
+    return tmp_path
+
+
+def _stems(paths: list[str]) -> list[str]:
+    return [Path(path).stem for path in paths]
+
+
+CUTS = "import podcast_mcp.edits.cuts\n"
+MIX = "import podcast_mcp.engines.mix\n"
+
+
+def test_every_pull_request_runs_the_smoke_tests(tmp_path: Path) -> None:
+    root = _tests_tree(tmp_path)
+    assert cp.changed_tests(["README.md"], root) == sorted(cp.SMOKE_TESTS)
+    assert cp.changed_tests([], root) == sorted(cp.SMOKE_TESTS)
+
+
+def test_the_budget_is_shared_round_robin_between_changed_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    root = _priced_tree(
+        tmp_path,
+        monkeypatch,
+        {
+            "test_a1": (CUTS, 1),
+            "test_a2": (CUTS, 2),
+            "test_a3": (CUTS, 3),
+            "test_b1": (MIX, 90),
+            "test_b2": (MIX, 91),
+        },
+    )
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 94)
+    changed = ["src/podcast_mcp/engines/mix.py", "src/podcast_mcp/edits/cuts.py"]
+    # Round one takes a1 and b1, round two a2; b2 no longer fits and a3 does not either.
+    assert _stems(cp.changed_tests(changed, root)) == ["test_a1", "test_a2", "test_b1"]
+
+
+def test_a_test_over_the_remaining_budget_is_skipped_not_the_end_of_its_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(
+        tmp_path,
+        monkeypatch,
+        {"test_cuts_slow": (CUTS, 600), "test_quick": (CUTS, 1)},
+    )
+    assert _stems(cp.changed_tests(["src/podcast_mcp/edits/cuts.py"], root)) == ["test_quick"]
+
+
+def test_a_test_named_for_the_module_is_picked_before_a_cheaper_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(
+        tmp_path,
+        monkeypatch,
+        {"test_cheap": (CUTS, 1), "test_cuts_deep": (CUTS, 8), "test_dear": (CUTS, 2)},
+    )
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 9)
+    changed = ["src/podcast_mcp/edits/cuts.py"]
+    assert _stems(cp.changed_tests(changed, root)) == ["test_cheap", "test_cuts_deep"]
+
+
+def test_changed_test_files_spend_the_budget_but_are_never_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(
+        tmp_path,
+        monkeypatch,
+        {"test_big": ("", 700), "test_new": ("", 700), "test_quick": (CUTS, 1)},
+    )
+    changed = ["tests/test_big.py", "tests/test_new.py", "src/podcast_mcp/edits/cuts.py"]
+    assert _stems(cp.changed_tests(changed, root)) == ["test_big", "test_new"]
+
+
+def test_an_unrecorded_test_file_costs_five_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(tmp_path, monkeypatch, {"test_new": (CUTS, 0)})
+    monkeypatch.setattr(cp, "load_durations", dict)
+    changed = ["src/podcast_mcp/edits/cuts.py"]
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 4)
+    assert cp.changed_tests(changed, root) == []
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 5)
+    assert cp.changed_tests(changed, root) == ["tests/test_new.py"]
+
+
+def test_a_source_file_no_test_names_reaches_its_parent_package(
+    tmp_path: Path, no_smoke: None
+) -> None:
     root = _tests_tree(tmp_path)
-    monkeypatch.setattr(cp, "MAX_CHANGED_TESTS", 1)
-    assert cp.changed_tests(["src/podcast_mcp/edits/cuts.py", "tests/test_other.py"], root) is None
+    (root / "tests" / "test_sibling.py").write_text("from podcast_mcp.edits_old import x\n")
+    # The planner's own tests quote paths as fixtures, so naming one there covers nothing.
+    (root / "tests" / "test_meta.py").write_text(
+        'import ci_plan\nPATH = "src/podcast_mcp/edits/unnamed.py"\n'
+    )
+    assert _stems(cp.changed_tests(["src/podcast_mcp/edits/unnamed.py"], root)) == [
+        "test_cuts",
+        "test_dotted",
+        "test_meta",
+    ]
+    assert cp.changed_tests(["src/podcast_mcp/unnamed.py"], root) == []
 
 
-def test_a_pull_request_that_reaches_no_pytest_file_runs_the_full_suite(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "changed",
+    [
+        ["pyproject.toml"],
+        ["uv.lock"],
+        ["tests/conftest.py"],
+        ["deploy/relay/Dockerfile"],
+        ["src/podcast_mcp/edits/unnamed.py"],
+        [f"src/podcast_mcp/edits/module_{i}.py" for i in range(300)],
+    ],
+)
+def test_an_ordinary_pull_request_never_runs_the_full_suite(changed: list[str]) -> None:
+    assert cp.plan("pull_request", changed).pytest == "changed"
+
+
+def test_a_broad_diff_stays_within_the_budget() -> None:
+    changed = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "src").rglob("*.py"))[
+        :100
+    ]
+    durations = cp.load_durations()
+    reached = set(cp.changed_tests(changed)) - set(cp.SMOKE_TESTS)
+    assert reached
+    assert sum(durations.get(path, 5) for path in reached) <= cp.REACHED_BUDGET_SECONDS
+
+
+def test_every_smoke_test_exists_and_the_set_is_fast() -> None:
+    assert len(set(cp.SMOKE_TESTS)) == len(cp.SMOKE_TESTS)
+    for path in cp.SMOKE_TESTS:
+        source = (ROOT / path).read_text(encoding="utf-8")
+        assert not re.search(r"^pytestmark.*e2e_(slow|real)", source, re.MULTILINE), path
+    durations = cp.load_durations()
+    assert sum(durations.get(path, 5) for path in cp.SMOKE_TESTS) <= 250
+
+
+@pytest.mark.parametrize(
+    ("changed", "areas"),
+    [
+        (["docs/setup.md"], []),
+        (["gui/web/src/system/Button.tsx"], ["shared UI or phone layout"]),
+        (
+            ["src/podcast_mcp/services/record/control.py", "schemas/a.json"],
+            ["recording", "project files"],
+        ),
+    ],
+)
+def test_risky_areas_name_what_needs_the_whole_suite_locally(
+    changed: list[str], areas: list[str]
 ) -> None:
-    monkeypatch.setattr(cp, "changed_tests", lambda changed, root=cp.ROOT: [])
-    assert cp.plan("pull_request", ["src/podcast_mcp/edits/cuts.py"]).pytest == "full"
-
-
-def test_a_pull_request_that_reaches_too_much_runs_the_full_suite(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cp, "changed_tests", lambda changed, root=cp.ROOT: None)
-    assert cp.plan("pull_request", ["src/podcast_mcp/edits/cuts.py"]).pytest == "full"
+    assert cp.risky_areas(changed) == areas
 
 
 def test_every_smoke_spec_exists() -> None:
@@ -769,19 +915,15 @@ def test_the_merge_gate_reads_the_same_required_checks() -> None:
     assert tuple(check.name for check in cp.REQUIRED_CHECKS) == gate.REQUIRED_CHECKS
 
 
-def test_a_source_file_no_test_names_runs_the_whole_suite(tmp_path: Path) -> None:
-    root = _tests_tree(tmp_path)
-    assert cp.changed_tests(["src/podcast_mcp/edits/unnamed.py"], root) is None
-    assert cp.changed_tests(["tests/helper_nobody_imports.py"], root) is None
-
-
-def test_a_shared_test_helper_reaches_the_tests_that_import_it(tmp_path: Path) -> None:
+def test_a_shared_test_helper_reaches_the_tests_that_import_it(
+    tmp_path: Path, no_smoke: None
+) -> None:
     root = _tests_tree(tmp_path)
     (root / "tests" / "test_uses_helper.py").write_text("from bleed_helpers import make\n")
     assert cp.changed_tests(["tests/bleed_helpers.py"], root) == ["tests/test_uses_helper.py"]
 
 
-def test_a_parenthesised_from_import_reaches_the_module(tmp_path: Path) -> None:
+def test_a_parenthesised_from_import_reaches_the_module(tmp_path: Path, no_smoke: None) -> None:
     root = _tests_tree(tmp_path)
     (root / "tests" / "test_multi.py").write_text(
         "from podcast_mcp.gui.routes import (\n    other,\n    export_routes,\n)\n"
@@ -794,10 +936,12 @@ def test_a_parenthesised_from_import_reaches_the_module(tmp_path: Path) -> None:
 def test_a_workflow_named_test_yml_reaches_the_tests_that_read_it(tmp_path: Path) -> None:
     root = _tests_tree(tmp_path)
     (root / "tests" / "test_reads.py").write_text('p = ".github" / "workflows" / "test.yml"\n')
-    assert "tests/test_reads.py" in (cp.changed_tests([".github/workflows/test.yml"], root) or [])
+    assert "tests/test_reads.py" in cp.changed_tests([".github/workflows/test.yml"], root)
 
 
-def test_a_changed_test_module_reaches_the_tests_that_import_it(tmp_path: Path) -> None:
+def test_a_changed_test_module_reaches_the_tests_that_import_it(
+    tmp_path: Path, no_smoke: None
+) -> None:
     root = _tests_tree(tmp_path)
     (root / "tests" / "test_base.py").write_text("x = 1\n")
     (root / "tests" / "test_user.py").write_text("from test_base import x\n")
@@ -808,7 +952,7 @@ def test_a_changed_test_module_reaches_the_tests_that_import_it(tmp_path: Path) 
 
 
 def test_a_mixed_diff_keeps_the_docs_readers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_smoke: None
 ) -> None:
     root = _tests_tree(tmp_path)
     monkeypatch.setattr(
@@ -818,21 +962,8 @@ def test_a_mixed_diff_keeps_the_docs_readers(
     assert reached == ["tests/test_docs_reader.py", "tests/test_other.py"]
 
 
-def test_a_non_python_file_no_test_names_runs_the_whole_suite(tmp_path: Path) -> None:
-    root = _tests_tree(tmp_path)
-    assert cp.changed_tests(["deploy/relay/Dockerfile"], root) is None
-
-
-def test_a_planner_meta_test_does_not_vouch_for_a_path(tmp_path: Path) -> None:
-    root = _tests_tree(tmp_path)
-    (root / "tests" / "test_meta.py").write_text(
-        'import ci_plan\nPATH = "deploy/relay/Dockerfile"\n'
-    )
-    assert cp.changed_tests(["deploy/relay/Dockerfile"], root) is None
-
-
 def test_biome_format_and_checkable_exporters_reach_their_tests() -> None:
-    assert "tests/test_biome_format.py" in (cp.changed_tests(["scripts/biome_format.py"]) or [])
+    assert "tests/test_biome_format.py" in cp.changed_tests(["scripts/biome_format.py"])
     checkable = sorted(
         f"scripts/{path.name}"
         for path in (ROOT / "scripts").glob("export_*.py")
@@ -840,9 +971,7 @@ def test_biome_format_and_checkable_exporters_reach_their_tests() -> None:
     )
     assert checkable
     for exporter in checkable:
-        reached = cp.changed_tests([exporter])
-        assert reached is not None
-        assert "tests/test_generated_artifacts.py" in reached, exporter
+        assert "tests/test_generated_artifacts.py" in cp.changed_tests([exporter]), exporter
 
 
 @pytest.mark.parametrize(
@@ -859,11 +988,11 @@ def test_biome_format_and_checkable_exporters_reach_their_tests() -> None:
 def test_a_shared_script_reaches_the_tests_of_the_scripts_that_import_it(
     script: str, reached_through_importers: set[str]
 ) -> None:
-    reached = cp.changed_tests([f"scripts/{script}.py"]) or []
+    reached = cp.changed_tests([f"scripts/{script}.py"])
     assert reached_through_importers <= {Path(path).stem for path in reached}
 
 
-def test_a_script_that_only_lists_a_path_is_no_importer(tmp_path: Path) -> None:
+def test_a_script_that_only_lists_a_path_is_no_importer(tmp_path: Path, no_smoke: None) -> None:
     root = _tests_tree(tmp_path)
     for name, source in {
         "scripts/my_tool.py": "X = 1\n",
