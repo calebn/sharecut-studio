@@ -17,6 +17,7 @@ from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.io import open_project
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
 from podcast_mcp.project.transcript_objects import referenced_objects
+from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_chunks
 
@@ -39,7 +40,7 @@ def _beside_it(folder: Path, scratch: Path) -> list[ZipMember]:
         copy = scratch / str(number)
         with contextlib.suppress(OSError):
             if not (folder / name).is_symlink():
-                copy.write_bytes((folder / name).read_bytes())
+                write_bytes_atomic(copy, (folder / name).read_bytes())
                 members.append(ZipMember.of(name, copy))
     return members
 
@@ -61,6 +62,6 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
             store.get(sha256)
             members.append(ZipMember.of(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256)))
         with tempfile.TemporaryDirectory() as scratch:
-            members += _beside_it(project_file.parent, Path(scratch))
+            members += _beside_it(project_file.parent, Path(scratch).resolve())
             data = b"".join(stored_zip_chunks(members))
     return data, saved.mtime_ns / 1_000_000_000
