@@ -32,7 +32,8 @@ from podcast_mcp.gui.routes.record_upload_http import (
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
     is_direct_loopback,
-    rate_limit_share,
+    rate_limit_record_link,
+    rate_limit_record_person,
 )
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.collaboration import SHARE_KIND_RECORD, share_public_origin
@@ -94,7 +95,7 @@ async def post_record_upload_presign(
 ) -> RecordUploadPresignResponse | JSONResponse:
     response.headers["Cache-Control"] = "no-store"
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "mutate")
+    rate_limit_record_link(token, "mutate")
     with guest_boundary(log, "record upload presign"):
         _ws, session_id, pid, removal_cut = authorize_guest_record_upload(
             token=token,
@@ -103,6 +104,7 @@ async def post_record_upload_presign(
             kind=body.kind,
             take_index=body.take_index,
         )
+        rate_limit_record_person(token, pid, "mutate")
         parsed_kind = parse_upload_kind(body.kind)
         limit = record_upload_body_limit(parsed_kind)
         if body.byte_length < 1:
@@ -290,7 +292,7 @@ async def post_record_upload_commit(
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any] | JSONResponse:
     check_share_token(token, kind=SHARE_KIND_RECORD)
-    rate_limit_share(token, "mutate")
+    rate_limit_record_link(token, "mutate")
     with guest_boundary(log, "record upload commit"):
         ws, session_id, pid, before_ingest = authorize_guest_record_upload(
             token=token,
@@ -299,6 +301,7 @@ async def post_record_upload_commit(
             kind=body.kind,
             take_index=body.take_index,
         )
+        rate_limit_record_person(token, pid, "mutate")
         parsed_kind = parse_upload_kind(body.kind)
         if not verify_direct_upload_key(
             body.object_key,

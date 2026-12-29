@@ -1181,8 +1181,18 @@ read pipeline settings.
 | `PODCAST_RATE_LIMIT_READ_BURST` | `60` | Burst allowance for host read requests. |
 | `PODCAST_RATE_LIMIT_MUTATE_RPM` | `60` | Requests per minute allowed for host mutating requests. |
 | `PODCAST_RATE_LIMIT_MUTATE_BURST` | `20` | Burst allowance for host mutating requests. |
-| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` | `120` | Requests per minute allowed for guest video upload requests. |
-| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_BURST` | `40` | Burst allowance for guest video upload requests. |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` | `120` | Requests per minute allowed for one recording person's video uploads. |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_BURST` | `40` | Burst allowance for one recording person's video uploads. |
+| `PODCAST_RATE_LIMIT_RECORD_READ_RPM` | `300` | Requests per minute allowed for one recording person's upload status reads. |
+| `PODCAST_RATE_LIMIT_RECORD_READ_BURST` | `60` | Burst allowance for one recording person's upload status reads. |
+| `PODCAST_RATE_LIMIT_RECORD_MUTATE_RPM` | `60` | Requests per minute allowed for one recording person's audio upload requests. |
+| `PODCAST_RATE_LIMIT_RECORD_MUTATE_BURST` | `20` | Burst allowance for one recording person's audio upload requests. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_READ_RPM` | `2700` | Requests per minute allowed for upload status reads on one record link. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_READ_BURST` | `540` | Burst allowance for upload status reads on one record link. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE_RPM` | `540` | Requests per minute allowed for audio upload requests on one record link. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE_BURST` | `180` | Burst allowance for audio upload requests on one record link. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD_RPM` | `1080` | Requests per minute allowed for video upload requests on one record link. |
+| `PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD_BURST` | `360` | Burst allowance for video upload requests on one record link. |
 | `PODCAST_GUEST_WS_PRESENCE_RPM` | `900` | Requests per minute allowed for guest presence websocket messages. |
 | `PODCAST_GUEST_WS_PRESENCE_BURST` | `60` | Burst allowance for guest presence websocket messages. |
 | `PODCAST_GUEST_WS_PRESENCE_TOKEN_RPM` | `3600` | Requests per minute allowed for guest presence messages per share token. |

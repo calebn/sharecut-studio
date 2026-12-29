@@ -20,6 +20,8 @@ import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
 import { setRecordedMic } from "./syncSound";
 
+const TAP_OPEN_ALARM_MS = 10_000;
+
 type Args = {
   enabled: boolean;
   role: RecordRole;
@@ -116,7 +118,7 @@ export function useKeeperCapture({
   const sessionRef = useRef<KeeperSession | null>(null);
   const sessionParticipantRef = useRef<string | null>(null);
   const tapRef = useRef<KeeperTap | null>(null);
-  // State twin of tapRef: the watchdog arms only once a tap is attached and
+  // State twin of tapRef: the silence watchdog arms once a tap is attached and
   // re-arms whenever a new tap replaces it.
   const [openTap, setOpenTap] = useState<{
     readonly tap: KeeperTap;
@@ -592,10 +594,7 @@ export function useKeeperCapture({
 
   const recordingLocally = writing && stream !== null;
   const watchdogActive =
-    recordingLocally &&
-    !muted &&
-    snapshot?.state === "recording" &&
-    openTap !== null;
+    recordingLocally && !muted && snapshot?.state === "recording";
   useEffect(() => {
     setNoAudio(false);
     setMicCheckFailed(false);
@@ -603,6 +602,11 @@ export function useKeeperCapture({
     if (!watchdogActive) {
       watchdog.disarm();
       return;
+    }
+    if (openTap === null) {
+      // An open that never settles (a resume() left pending) throws nothing.
+      const late = setTimeout(() => setNoAudio(true), TAP_OPEN_ALARM_MS);
+      return () => clearTimeout(late);
     }
     watchdog.arm(performance.now());
     const id = setInterval(() => {

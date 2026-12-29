@@ -1765,7 +1765,8 @@ listener before stopping tracks and does not show the warning.
 
 **Silent PCM watchdog.** A live track can still deliver nothing (a suspended
 `AudioContext`, a hardware mute, a dead device). While local capture is active
-(`recordingLocally`, not muted, room `recording`) and the keeper tap is attached, the tap is watched (a tap reopened mid-take restarts the window):
+(`recordingLocally`, not muted, room `recording`), a keeper tap that has not attached after 10 s
+shows the same alert, since an open that never settles raises no error. Once attached, the tap is watched (a tap that attaches late or reopens mid-take clears the alert and restarts the window):
 about 5 s without any PCM sample above 2^-24 (all zeros **or** no PCM at all)
 shows the persistent "No sound is reaching the recorder." room alert with a
 **Check mic** action for host and guest. It yields to mic-loss and keeper-error UI. It clears only on real

@@ -1037,6 +1037,16 @@ describe("useKeeperCapture silent PCM watchdog", () => {
     expect(result.current.noAudio).toBe(true);
   });
 
+  it("alarms when the keeper tap never opens", async () => {
+    graphOpen.mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = await setup();
+    await advance(9000);
+    expect(result.current.noAudio).toBe(false);
+    await advance(2000);
+    expect(result.current.noAudio).toBe(true);
+    expect(result.current.recordingLocally).toBe(true);
+  });
+
   it("re-arms when the tap reopens mid-take", async () => {
     const hook = renderHook(
       (props: { onActivity: () => void }) =>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from podcast_mcp.services.remote_mcp.results import JsonRpcErrorResponse
 from podcast_mcp.util.rate_limit import (
@@ -19,6 +19,7 @@ from podcast_mcp.util.rate_limit import (
     rate_limit_detail,
 )
 from podcast_mcp.util.ws_limits import (
+    RECORD_LINK_GUEST_SEATS,
     RECORD_LINK_MAX_SOCKETS,
     RECORD_LINK_MESSAGE_BURST,
     RECORD_LINK_MESSAGE_RPM,
@@ -87,6 +88,31 @@ class HostLimiters(LimiterSet):
             "PODCAST_RATE_LIMIT_VIDEO_UPLOAD",
             120.0,
             40.0,
+        ),
+        RateSpec("record_read", "host_record_read", "PODCAST_RATE_LIMIT_RECORD_READ", 300.0, 60.0),
+        RateSpec(
+            "record_mutate", "host_record_mutate", "PODCAST_RATE_LIMIT_RECORD_MUTATE", 60.0, 20.0
+        ),
+        RateSpec(
+            "record_link_read",
+            "host_record_link_read",
+            "PODCAST_RATE_LIMIT_RECORD_LINK_READ",
+            RECORD_LINK_GUEST_SEATS * 300.0,
+            RECORD_LINK_GUEST_SEATS * 60.0,
+        ),
+        RateSpec(
+            "record_link_mutate",
+            "host_record_link_mutate",
+            "PODCAST_RATE_LIMIT_RECORD_LINK_MUTATE",
+            RECORD_LINK_GUEST_SEATS * 60.0,
+            RECORD_LINK_GUEST_SEATS * 20.0,
+        ),
+        RateSpec(
+            "record_link_video_upload",
+            "host_record_link_video_upload",
+            "PODCAST_RATE_LIMIT_RECORD_LINK_VIDEO_UPLOAD",
+            RECORD_LINK_GUEST_SEATS * 120.0,
+            RECORD_LINK_GUEST_SEATS * 40.0,
         ),
         GateSpec(
             "audio_concurrent", "host_audio_concurrent", "PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", 8
@@ -190,6 +216,11 @@ class HostLimiters(LimiterSet):
     review_frame: KeyedLimiter
     review_frame_concurrent: ConcurrencyGate
     guest_video_upload: KeyedLimiter
+    record_link_video_upload: KeyedLimiter
+    record_link_mutate: KeyedLimiter
+    record_link_read: KeyedLimiter
+    record_mutate: KeyedLimiter
+    record_read: KeyedLimiter
     audio_concurrent: ConcurrencyGate
     guest_ws_concurrent: ConcurrencyGate
     guest_ws_record_concurrent: ConcurrencyGate
@@ -267,11 +298,42 @@ def check_host_bucket(token: str, kind: str) -> RateLimitDecision:
     lim = get_host_limiters()
     if kind == "mutate":
         return lim.mutate.allow(token)
-    if kind == "guest_video_upload":
-        return lim.guest_video_upload.allow(token)
     if kind == "audio":
         return RateLimitDecision(allowed=True, bucket="host_audio")
     return lim.read.allow(token)
+
+
+RecordBucket = Literal["read", "mutate", "video_upload"]
+
+
+def _record_limiters(kind: RecordBucket) -> tuple[KeyedLimiter, KeyedLimiter]:
+    lim = get_host_limiters()
+    return {
+        "read": (lim.record_link_read, lim.record_read),
+        "mutate": (lim.record_link_mutate, lim.record_mutate),
+        "video_upload": (lim.record_link_video_upload, lim.guest_video_upload),
+    }[kind]
+
+
+def check_record_link_bucket(token: str, kind: RecordBucket) -> RateLimitDecision:
+    """Spend from a record link's bucket, before the sender is checked."""
+    if not host_rate_limit_enabled():
+        return RateLimitDecision(allowed=True, bucket=f"host_record_link_{kind}")
+    return _record_limiters(kind)[0].allow(token)
+
+
+def check_record_person_bucket(
+    token: str, participant_id: str, kind: RecordBucket
+) -> RateLimitDecision:
+    """Spend from one person's bucket; ``participant_id`` must be verified, or anyone could
+    mint buckets. A refusal gives the link its token back."""
+    if not host_rate_limit_enabled():
+        return RateLimitDecision(allowed=True, bucket=f"host_record_{kind}")
+    link, person = _record_limiters(kind)
+    decision = person.allow(f"{token}:{participant_id}")
+    if not decision.allowed:
+        link.refund(token)
+    return decision
 
 
 def mcp_rate_limit_error(req_id: Any, decision: RateLimitDecision) -> JsonRpcErrorResponse:
@@ -290,7 +352,10 @@ def mcp_rate_limit_error(req_id: Any, decision: RateLimitDecision) -> JsonRpcErr
 
 
 __all__ = [
+    "RecordBucket",
     "check_host_bucket",
+    "check_record_link_bucket",
+    "check_record_person_bucket",
     "classify_mcp_rpc",
     "classify_review_request",
     "get_host_limiters",
