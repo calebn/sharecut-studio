@@ -43,11 +43,18 @@ from podcast_mcp.services.record.video_host_fragments import (
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
 from podcast_mcp.services.record.video_segment_probe import (
     ProbeToolMissingError,
+    ProbeUnavailableError,
     probe_staged_video,
 )
-from podcast_mcp.services.record.video_segment_store import VideoSegmentRow, VideoSegmentState
+from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentRow,
+    VideoSegmentState,
+    cached_video_segment_store,
+)
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
+from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.workspace_admission import project_ref
 
 _S = VideoSegmentState
 NS = 10**9
@@ -528,17 +535,97 @@ def test_a_write_that_fails_on_a_full_disk_is_said_too(
     assert_code(grow(room, b"def", 3), 507, "disk_full")
 
 
-def test_a_discarded_take_deletes_its_video(room: VideoRoom, clip: bytes) -> None:
+def _discard(room: VideoRoom) -> None:
+    RecordUploadService(project_of(room)).tombstone_take(room.sid, 0)
+
+
+def _discarded_listing(room: VideoRoom) -> list[dict[str, Any]]:
+    videos = session_videos(project_of(room), room.sid, None, ended=True, tombstoned={0})
+    video = videos.by_person.get(HOST_PARTICIPANT_ID)
+    return [] if video is None else list(video["unused"])
+
+
+def _delete_listed(room: VideoRoom) -> None:
+    delete_unused_video(ProjectWorkspace.open(room.ws.path), room.sid, HOST_PARTICIPANT_ID)
+
+
+def _assert_kept_then_deleted(room: VideoRoom, data: bytes) -> None:
+    (one,) = _discarded_listing(room)
+    path = room.ws.project.workspace_path() / one["file"]
+    assert (one["kind"], path.read_bytes()) == ("discarded", data)
+    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0, "takes": []}
+    _delete_listed(room)
+    run_worker(room)
+    assert not path.exists()
+    assert _discarded_listing(room) == []
+
+
+def test_a_discarded_take_keeps_the_hosts_video(room: VideoRoom, clip: bytes) -> None:
     record(room, clip)
     command(room, "Stop", 20_000)
-    RecordUploadService(project_of(room)).tombstone_take(room.sid, 0)
+    _discard(room)
     assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0, "takes": []}
-    command(room, "Start", 30_000)
-    # Also while the next take runs.
+    assert_code(start(room), 409, "take_discarded")
     run_worker(room)
     assert files(room) == []
     assert_code(grow(room, b"x"), 409, "take_discarded")
-    assert_code(start(room), 409, "take_discarded")
+    _assert_kept_then_deleted(room, clip)
+
+
+@pytest.mark.parametrize("stopped_after", ["reserve", "install"])
+def test_a_discard_while_the_hosts_video_is_taken_up_keeps_it(
+    room: VideoRoom, clip: bytes, monkeypatch: pytest.MonkeyPatch, stopped_after: str
+) -> None:
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    real = video_host_collect.install_staged
+
+    def discard_now() -> None:
+        _discard(room)
+        store = cached_video_segment_store(
+            sync_db_path(project_of(room)), workspace_ref=project_ref(project_of(room))
+        )
+        store.mark_take_discarded(room.sid, 0)
+
+    def interrupted(staged: Path, final: Path, sha256: str) -> bool:
+        if stopped_after == "reserve":
+            discard_now()
+        installed = real(staged, final, sha256)
+        if stopped_after == "install":
+            discard_now()
+        return installed
+
+    monkeypatch.setattr(video_host_collect, "install_staged", interrupted)
+    run_worker(room)
+    _assert_kept_then_deleted(room, clip)
+
+
+def test_a_discarded_take_keeps_the_hosts_video_that_was_not_checked_yet(
+    room: VideoRoom, clip: bytes
+) -> None:
+    def unreadable(path: Path, *, cancel: Any = None) -> Any:
+        raise ProbeUnavailableError("no")
+
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    run_worker(room, probe=unreadable)
+    assert [row.state for row in rows(room)] == ["uploaded"]
+    _discard(room)
+    run_worker(room)
+    _assert_kept_then_deleted(room, clip)
+
+
+def test_a_discarded_take_keeps_the_hosts_unreadable_video(room: VideoRoom, clip: bytes) -> None:
+    broken = clip.replace(b"moov", b"free")
+    start(room)
+    grow(room, broken)
+    command(room, "Stop", 20_000)
+    run_worker(room, later_s=21)
+    [kept] = (room.ws.project.workspace_path() / "media" / "video_segments").rglob("*.mp4")
+    _discard(room)
+    run_worker(room)
+    assert kept.is_file()
+    _assert_kept_then_deleted(room, kept.read_bytes())
 
 
 def test_a_host_who_declined_their_own_recording_records_no_video(room: VideoRoom) -> None:

@@ -43,6 +43,8 @@ class UnusedSegment:
     kind: UnusedKind
     file: str
     size_bytes: int
+    #: The row's time is in a sum of the session's video, to be taken out of it.
+    counted: bool
 
     def listed(self) -> UnusedVideo:
         return {
@@ -63,11 +65,9 @@ def _kind(row: VideoSegmentRow, *, tombstoned: bool) -> UnusedKind | None:
             return "discarded" if tombstoned else "not_added"
         case _S.DISCARDED:
             return None if row.relpath is None else "discarded"
-        case _S.FAILED if not tombstoned:
-            if row.reason == VideoSegmentReason.SHA256_MISMATCH.value:
-                return "damaged"
+        case _S.FAILED if row.reason == VideoSegmentReason.NOT_VIDEO.value:
             # Only the host's own keeps its file here.
-            return "unreadable" if row.reason == VideoSegmentReason.NOT_VIDEO.value else None
+            return "discarded" if tombstoned else "unreadable"
         case _:
             # Still on its way; the landing worker adds or purges it.
             return None
@@ -94,26 +94,39 @@ def unused_segments(
     judge_gone = (root / "media").is_dir()
     found = UnusedSegments([], [])
     for row in rows:
-        kind = _kind(row, tombstoned=row.take_index in tombstoned)
-        if kind is None:
-            continue
+        discarded = row.take_index in tombstoned
         file = video_segment_relpath(
             row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256
         )
-        if kind == "damaged":
-            file += MISMATCH_SUFFIX
-        if file in used:
-            continue
-        path = root / file
-        try:
-            size = path.stat().st_size if path.is_file() else None
-        except OSError:
-            continue
+        kind = _kind(row, tombstoned=discarded)
+        if kind is not None and file not in used:
+            size = _size(root / file)
+            if size is not None:
+                counted = kind != "discarded"
+                found.held.append(UnusedSegment(row, kind, file, size, counted))
+                # One entry a segment: what was set aside is listed once this one is deleted.
+                continue
+            if judge_gone and row.state is _S.LANDED:
+                found.gone.append(row)
+        # A file set aside stays listed whatever became of its row since.
+        aside = file + MISMATCH_SUFFIX
+        size = _size(root / aside)
         if size is not None:
-            found.held.append(UnusedSegment(row, kind, file, size))
-        elif judge_gone and row.state is _S.LANDED:
-            found.gone.append(row)
+            counted = (
+                not discarded
+                and row.state is _S.FAILED
+                and row.reason == VideoSegmentReason.SHA256_MISMATCH.value
+            )
+            found.held.append(UnusedSegment(row, "damaged", aside, size, counted))
     return found
+
+
+def _size(path: Path) -> int | None:
+    """None when there is no file here, or it can't be looked at."""
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
 
 
 __all__ = ["UnusedKind", "UnusedSegment", "UnusedSegments", "UnusedVideo", "unused_segments"]

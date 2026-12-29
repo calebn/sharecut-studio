@@ -22,10 +22,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import is_peer_video_key, video_segment_relpath
-from podcast_mcp.services.record.video_host_collect import (
-    collect_host_video,
-    remove_discarded_host_video,
-)
+from podcast_mcp.services.record.video_host_collect import collect_host_video
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import (
     Verdict,
@@ -235,7 +232,6 @@ class VideoLandingCycle:
         host = HostVideoFiles(self._root)
         if not (store.non_terminal_rows() or store.rows_owing_purge() or host.takes()):
             return False
-        remove_discarded_host_video(self)
         if self._heal():
             return True
         if self._purge():
@@ -334,9 +330,8 @@ class VideoLandingCycle:
             take_index=row.take_index,
             segment_index=row.segment_index,
             sha256=row.sha256,
-            # What was saved here stays; only the host deletes it.
             keep_final=rel in used or row.relpath is not None,
-            keep_mismatch=row.relpath is not None,
+            keep_mismatch=row.state is not _S.REFUSED,
         )
         client = self._part_store(row)
         if client is None:
@@ -437,7 +432,6 @@ class VideoLandingCycle:
             self._acted = True
             target = _S.REFUSED
             if row.state is _S.STAGED:
-                # The file was saved on a "yes", so only the host removes it.
                 log.error("video was not allowed after it was saved; the file is kept")
                 target = _S.LAND_FAILED
             store.transition(
@@ -588,6 +582,7 @@ class VideoLandingCycle:
                 take_index=row.take_index,
                 segment_index=row.segment_index,
                 sha256=row.sha256,
+                keep_mismatch=True,
             )
         return self._fail(row, _R.NOT_VIDEO)
 

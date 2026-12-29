@@ -254,7 +254,7 @@ def _list_unused(out: dict[str, SessionVideo], unused: UnusedSegments) -> None:
     for segment in unused.held:
         video = out.setdefault(segment.row.participant_id, _no_video())
         video["unused"].append(segment.listed())
-        if segment.kind != "discarded":
+        if segment.counted:
             _uncount(video, segment.row)
     for row in unused.gone:
         if row.participant_id in out:

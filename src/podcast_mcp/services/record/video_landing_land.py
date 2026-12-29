@@ -113,7 +113,6 @@ def _prelock(
         return False
     stamp = file_stamp(path)
     if row.file_stamp == stamp_text(stamp):
-        # Checked when it was saved, and not written since.
         return stamp
     for _ in range(HASH_READS):
         stamp = file_stamp(path)

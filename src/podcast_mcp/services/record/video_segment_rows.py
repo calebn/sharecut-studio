@@ -167,15 +167,11 @@ def row_of(raw: sqlite3.Row) -> VideoSegmentRow:
 
 
 class StagedFile(NamedTuple):
-    """What is known of a file that was just saved."""
-
     probe_json: str
-    #: See ``stamp_text``.
     file_stamp: str
 
 
 def stamp_text(stamp: FileStamp) -> str:
-    """A ``file_stamp`` cell."""
     return f"{stamp.size}:{stamp.mtime_ns}"
 
 
