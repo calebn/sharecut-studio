@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.engines import debleed_pipeline, room_tone
+from podcast_mcp.engines import debleed_pipeline, room_tone_recorded_bed
 from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -57,7 +57,11 @@ def _fill_source_path(
 
 def _hole_fill_paths(project: EpisodeProject, track: Track) -> dict[Path, None]:
     paths = {_source_audio_path(project, track, None, owner=f"track {track.id}"): None}
-    bed = project.source_by_id(room_tone.room_tone_source_id(track.id)) if track.room_tone else None
+    bed = (
+        project.source_by_id(room_tone_recorded_bed.room_tone_source_id(track.id))
+        if track.room_tone
+        else None
+    )
     if bed is not None:
         paths[resolve_under_workspace(project, bed.path)] = None
     return paths

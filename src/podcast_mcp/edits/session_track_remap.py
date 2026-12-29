@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from podcast_mcp.edits.session_suggestions import find_session_suggestion, staged_take_key
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.models import EpisodeProject
 
 

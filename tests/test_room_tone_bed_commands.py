@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.extracted_bed import clear_extracted_bed
 from podcast_mcp.edits.record_placement import place_room_tone
-from podcast_mcp.engines.room_tone import RecordedBedSample, room_tone_bed
+from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample, room_tone_bed
 from podcast_mcp.gui.assembler import build_track_views
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import TrackRole, load_project, save_project

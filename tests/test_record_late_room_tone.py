@@ -10,7 +10,11 @@ import numpy as np
 import pytest
 
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.room_tone import BedUnavailable, room_tone_bed, room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import (
+    BedUnavailable,
+    room_tone_bed,
+    room_tone_source_id,
+)
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import load_project, record_artifacts_dir, save_project
 from podcast_mcp.services.app import ProjectWorkspace

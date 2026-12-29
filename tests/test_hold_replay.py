@@ -218,7 +218,7 @@ def test_an_approval_that_applied_nothing_is_audited_unchanged(svc: DocumentSync
 def test_the_replays_inside_an_approval_never_wait_for_room_tone(
     svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
     from podcast_mcp.services.document_sync import document_submit_lock
 
     host(svc, "ProposeChapter", time=1.0, title="Intro")
@@ -231,7 +231,7 @@ def test_the_replays_inside_an_approval_never_wait_for_room_tone(
             calls.append(document_submit_lock(svc.ws.project)._is_owned())
         return []
 
-    monkeypatch.setattr(room_tone, "await_room_tone_pools", spy)
+    monkeypatch.setattr(room_tone_pool, "await_room_tone_pools", spy)
     result = _approve(svc, [chapter, envelope])
     assert result["approved_ids"] == [chapter, envelope]
     assert calls == [False]

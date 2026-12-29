@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone, room_tone_pick, room_tone_pool, room_tone_recorded_bed
 from podcast_mcp.engines.audio import At, Audio, MixAudio, StoredFillFades
 from podcast_mcp.engines.clip_sources import _fill_source_path
 from podcast_mcp.engines.media_probe import audio_start_sec
@@ -207,7 +207,7 @@ def _hole_room_tone(
     None is digital silence: a track with neither a recorded bed nor a pool is not measured at
     render time.
     """
-    if track.room_tone is None and not room_tone.read_room_tone_pool(project, track.id):
+    if track.room_tone is None and not room_tone_pool.read_room_tone_pool(project, track.id):
         return None
     at = hole.right.source_start
     pick = room_tone.room_tone_span(
@@ -218,9 +218,9 @@ def _hole_room_tone(
         duration_sec=gap_sec,
         avoid=_skipped_source_spans(project, track, hole.parent),
     )
-    if isinstance(pick, room_tone.RecordedBedSample):
+    if isinstance(pick, room_tone_recorded_bed.RecordedBedSample):
         path, source_id, lo, hi = pick.path, pick.source_id, pick.start, pick.end
-    elif isinstance(pick, room_tone.OwnQuietSample):
+    elif isinstance(pick, room_tone_pick.OwnQuietSample):
         owner = f"clip {hole.parent.id} timing hole"
         path = _source_audio_path(project, track, None, owner=owner)
         source_id, lo, hi = None, pick.sample.start, pick.sample.end

@@ -28,7 +28,13 @@ from podcast_mcp.edits import (
 from podcast_mcp.edits.audio_cache import build_track_audio_caches, source_jump_caches
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_source_remove import precompute_verdicts
-from podcast_mcp.engines import decode_memo, room_tone
+from podcast_mcp.engines import (
+    decode_memo,
+    room_tone,
+    room_tone_floor,
+    room_tone_pick,
+    room_tone_pool,
+)
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.pcm_cache import recording_samples
@@ -206,7 +212,7 @@ def test_a_studio_accept_decodes_no_recording_at_16_khz(
     _propose(project, cut, padded=padded)
     if padded:
         for tid in TRACKS:
-            assert room_tone.record_room_tone_pool(project, tid)
+            assert room_tone_pool.record_room_tone_pool(project, tid)
     decodes.clear()
 
     outcome = _approve(project, cut, CutIntent.HUMAN_BOUNDARIES)
@@ -229,7 +235,7 @@ def test_a_second_studio_accept_decodes_no_recording(
     _propose(project, "second", padded=padded)
     if padded:
         for tid in TRACKS:
-            assert room_tone.record_room_tone_pool(project, tid)
+            assert room_tone_pool.record_room_tone_pool(project, tid)
     assert _approve(project, "filler", CutIntent.HUMAN_BOUNDARIES)["count"] == 1
     decodes.clear()
     streams.clear()
@@ -259,6 +265,7 @@ def _decode_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cut_source_remove, "source_jump_caches", jumps)
     monkeypatch.setattr(cut_proof, "build_track_rms_caches", unshared)
     monkeypatch.setattr(room_tone, "_warm_floors", lambda _project: None)
+    monkeypatch.setattr(room_tone_pool, "_warm_floors", lambda _project: None)
 
 
 def _observed(monkeypatch: pytest.MonkeyPatch, run: Callable[[], dict]) -> tuple[dict, list]:
@@ -301,7 +308,7 @@ def test_an_approve_proves_and_writes_what_whole_source_caches_would(
         )
 
     def run() -> dict:
-        room_tone._track_floor.cache_clear()
+        room_tone_floor._track_floor.cache_clear()
         project = _project(tmp_path, rate=rate, channels=channels)
         _propose(project, cut, padded=padded)
         return _approve(project, cut, intent)
@@ -451,7 +458,7 @@ def test_an_agent_accept_reads_whole_source_audio_and_sums_the_fill_once(
     project = _project(tmp_path)
     _propose(project, "filler", padded=True)
     for tid in TRACKS:
-        assert room_tone.record_room_tone_pool(project, tid)
+        assert room_tone_pool.record_room_tone_pool(project, tid)
     summed: list[int] = []
     real = audio_cache.composite_rms_cache
 
@@ -497,7 +504,7 @@ def test_a_pick_on_a_gated_track_reads_no_peer(tmp_path: Path, streams: list[str
         project, "host", near_sec=8.0, near_source_id=None, duration_sec=0.2
     )
 
-    assert isinstance(found, room_tone.SampleAbsent)
+    assert isinstance(found, room_tone_pick.SampleAbsent)
     assert found.cause == "gated_live"
     assert streams == ["host.wav"]
 

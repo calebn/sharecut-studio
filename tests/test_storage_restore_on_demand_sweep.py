@@ -29,7 +29,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
-from podcast_mcp.engines.room_tone import ensure_room_tone_pools
+from podcast_mcp.engines.room_tone_pool import ensure_room_tone_pools
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import edits

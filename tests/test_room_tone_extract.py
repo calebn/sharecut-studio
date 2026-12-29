@@ -14,15 +14,15 @@ from pydantic import ValidationError
 
 from podcast_mcp.edits.extracted_bed import register_extracted_bed
 from podcast_mcp.edits.record_placement import place_room_tone
-from podcast_mcp.engines import room_tone as room_tone_module
-from podcast_mcp.engines import room_tone_extract
-from podcast_mcp.engines.room_tone import RecordedBedSample, SampleAbsent, room_tone_bed
+from podcast_mcp.engines import room_tone_extract, room_tone_floor, room_tone_recorded_bed
 from podcast_mcp.engines.room_tone_extract import (
     EXTRACT_DIR,
     EXTRACTOR_REV,
     ExtractedBed,
     plan_extracted_bed,
 )
+from podcast_mcp.engines.room_tone_pick import SampleAbsent
+from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample, room_tone_bed
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
     Clip,
@@ -135,14 +135,14 @@ def test_the_bed_is_cut_from_the_clean_stretch_and_describes_its_source(tmp_path
 
     assert plan.rel.startswith(f"{EXTRACT_DIR}/host-")
     assert plan.path.is_file()
-    assert plan.duration_sec >= room_tone_module.BED_MIN_USABLE_SEC
+    assert plan.duration_sec >= room_tone_recorded_bed.BED_MIN_USABLE_SEC
     # Speech, transcribed or not, ends at 5 s: the bed is all room.
     assert plan.origin.source_start >= 5.0
     assert plan.origin.source_end <= DURATION_SEC
     assert plan.origin.extractor_rev == EXTRACTOR_REV
     assert plan.origin.source_id is None
     assert plan.origin.media_size == (tmp_path / "raw" / "host.wav").stat().st_size
-    assert plan.origin.checks == [name for name, _ in room_tone_module.CHECKS]
+    assert plan.origin.checks == [name for name, _ in room_tone_floor.CHECKS]
 
 
 def test_the_same_audio_gives_the_same_file_and_it_is_not_written_twice(tmp_path: Path) -> None:
@@ -571,7 +571,7 @@ def test_replanning_same_stat_audio_uses_its_new_quiet_runs(tmp_path: Path, held
     source = tmp_path / "raw/host.wav"
     with batch_scope():
         if held:
-            load_mono_full(source, sample_rate=room_tone_module.SAMPLE_RATE)
+            load_mono_full(source, sample_rate=room_tone_floor.SAMPLE_RATE)
         first = plan_extracted_bed(project, "host")
         assert isinstance(first, ExtractedBed)
         stamp = source.stat()

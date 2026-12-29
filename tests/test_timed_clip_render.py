@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import wave
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone, room_tone_floor, room_tone_pool
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.ungated_audio import raw_timeline_samples, raw_timeline_window
@@ -25,6 +27,15 @@ _STEPS = [
 _HOLES = [(1.0, 1.2), (3.1, 3.25)]
 # (source_start, source_end, timeline_start) of the four pieces the steps above make.
 _PIECES = [(0.0, 1.0, 0.0), (1.0, 2.0, 1.2), (2.1, 3.0, 2.2), (3.0, 4.0, 3.25)]
+
+
+@contextmanager
+def _patched_pool(value: object) -> Iterator[None]:
+    with (
+        patch.object(room_tone, "read_room_tone_pool", return_value=value),
+        patch.object(room_tone_pool, "read_room_tone_pool", return_value=value),
+    ):
+        yield
 
 
 def _frames(seconds: float) -> int:
@@ -118,7 +129,7 @@ def test_three_step_lane_renders_sample_identical_to_four_pieces(tmp_path: Path)
 
 def test_hole_without_a_pool_is_digital_silence(tmp_path: Path) -> None:
     project = _project(tmp_path, [_mapped()], _source(room=0.02))
-    with patch.object(room_tone, "read_room_tone_pool", return_value=None):
+    with _patched_pool(None):
         samples = _render(project, tmp_path)
     for start, end in _HOLES:
         assert not samples[_frames(start) : _frames(end)].any()
@@ -129,8 +140,8 @@ def test_hole_with_a_pool_is_the_tracks_room_tone(tmp_path: Path) -> None:
         _project(tmp_path / "plain", [_mapped()], _source(room=0.02)), tmp_path / "plain"
     )
     project = _project(tmp_path, [_mapped()], _source(room=0.02))
-    pool = (room_tone.Sample(5.0, 7.0, -40.0, None),)
-    with patch.object(room_tone, "read_room_tone_pool", return_value=pool):
+    pool = (room_tone_floor.Sample(5.0, 7.0, -40.0, None),)
+    with _patched_pool(pool):
         samples = _render(project, tmp_path)
     inside = samples[_frames(1.0) + _frames(0.03) : _frames(1.2) - _frames(0.03)].astype(float)
     assert inside.any()

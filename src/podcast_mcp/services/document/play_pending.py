@@ -28,13 +28,13 @@ from podcast_mcp.engines.play_audit import (
     premix_path,
     stem_is_fresh,
 )
-from podcast_mcp.engines.room_tone import (
+from podcast_mcp.engines.room_tone_pool import (
     PREVIEW_POOL_WAIT_SEC,
     record_room_tone_pool,
     require_room_tone_pools,
-    room_tone_bed_digest,
     room_tone_pool_digest,
 )
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_bed_digest
 from podcast_mcp.engines.room_tone_synth import room_tone_synth_digest
 from podcast_mcp.engines.timeline_render import (
     WINDOW_RENDER_SEMANTICS_REV,

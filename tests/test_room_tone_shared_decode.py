@@ -1,4 +1,4 @@
-"""room_tone._track_floor reads the batch's 16 kHz decode instead of decoding the file again."""
+"""room_tone_floor._track_floor reads the batch's 16 kHz decode instead of decoding the file again."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from podcast_mcp.edits.audio_cache import recording_audio_cache
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_floor
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.room_tone import SAMPLE_RATE, track_floor
+from podcast_mcp.engines.room_tone_floor import SAMPLE_RATE, track_floor
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.util.batch_scope import batch_scope
 
@@ -25,21 +25,21 @@ def test_slices_of_the_held_decode_give_the_one_shot_floor(
     wav = _write_wav(tmp_path / "t.wav", 1)
     with batch_scope():
         load_mono_full(wav, sample_rate=SAMPLE_RATE)
-        whole = room_tone._track_floor(wav, room_tone.file_revision(wav))
-        room_tone._track_floor.cache_clear()
-        monkeypatch.setattr(room_tone, "_HELD_CHUNK", 1000 * SAMPLE_RATE // 1000 + 7)
-        sliced = room_tone._track_floor(wav, room_tone.file_revision(wav))
+        whole = room_tone_floor._track_floor(wav, room_tone_floor.file_revision(wav))
+        room_tone_floor._track_floor.cache_clear()
+        monkeypatch.setattr(room_tone_floor, "_HELD_CHUNK", 1000 * SAMPLE_RATE // 1000 + 7)
+        sliced = room_tone_floor._track_floor(wav, room_tone_floor.file_revision(wav))
     assert sliced == whole
 
 
 def test_a_missing_file_inside_a_batch_reads_as_it_does_outside(tmp_path: Path) -> None:
     held = _write_wav(tmp_path / "held.wav", 1)
     gone = tmp_path / "gone.wav"
-    outside = room_tone._track_floor(gone, room_tone.file_revision(held))
-    room_tone._track_floor.cache_clear()
+    outside = room_tone_floor._track_floor(gone, room_tone_floor.file_revision(held))
+    room_tone_floor._track_floor.cache_clear()
     with batch_scope():
         load_mono_full(held, sample_rate=SAMPLE_RATE)
-        inside = room_tone._track_floor(gone, room_tone.file_revision(held))
+        inside = room_tone_floor._track_floor(gone, room_tone_floor.file_revision(held))
     assert inside == outside
 
 
@@ -60,9 +60,9 @@ def _write_wav(path: Path, channels: int) -> Path:
 
 @pytest.fixture(autouse=True)
 def _fresh_floor_cache() -> Iterator[None]:
-    room_tone._track_floor.cache_clear()
+    room_tone_floor._track_floor.cache_clear()
     yield
-    room_tone._track_floor.cache_clear()
+    room_tone_floor._track_floor.cache_clear()
 
 
 @pytest.fixture
@@ -98,7 +98,7 @@ def test_the_floor_comes_from_the_held_decode_without_a_second_decode(
     wav = _write_wav(tmp_path / "t.wav", channels)
     alone = track_floor(wav)
     assert streams == [wav.resolve()]
-    room_tone._track_floor.cache_clear()
+    room_tone_floor._track_floor.cache_clear()
     streams.clear()
     with batch_scope():
         recording_audio_cache(wav)

@@ -14,8 +14,9 @@ from podcast_mcp.edits import pad_binding
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.pad_binder import bind_pending_pad_picks
 from podcast_mcp.edits.timeline_ops import LaneSample, room_tone_pad
-from podcast_mcp.engines import room_tone
-from podcast_mcp.engines.room_tone import OwnQuietSample, RecordedBedSample
+from podcast_mcp.engines import room_tone, room_tone_pool
+from podcast_mcp.engines.room_tone_pick import OwnQuietSample
+from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample
 from podcast_mcp.engines.room_tone_synth import SynthSample
 from podcast_mcp.models import (
     CutIntent,
@@ -79,7 +80,7 @@ def _two_pending(tmp_path: Path) -> EpisodeProject:
     track = project.track_by_id("host")
     assert track is not None and track.media is not None
     track.media.duration_sec = LENGTH_SEC
-    room_tone.record_room_tone_pool(project, "host")
+    room_tone_pool.record_room_tone_pool(project, "host")
     project.edit_decisions = [_pending(FIRST), _pending(SECOND)]
     return project
 
@@ -247,7 +248,7 @@ def test_a_changed_pool_binds_again(tmp_path: Path) -> None:
     import test_room_tone
 
     test_room_tone._write_wav(tmp_path / "raw" / "host.wav", _noise(-66.0, seed=5)[: 40 * SR])
-    room_tone._POOLS.clear()
+    room_tone_pool._POOLS.clear()
 
     assert pad_binding.lane_digest(project, "host") != lane.digest
     assert bind_pending_pad_picks(project, defaults=DEFAULTS) >= 1
@@ -516,7 +517,7 @@ def _many_pending(tmp_path: Path) -> EpisodeProject:
     media = project.track_by_id("host").media
     assert media is not None
     media.duration_sec = LENGTH_SEC
-    room_tone.record_room_tone_pool(project, "host")
+    room_tone_pool.record_room_tone_pool(project, "host")
     project.edit_decisions = [
         EditDecision(
             id=f"c{i:02d}",

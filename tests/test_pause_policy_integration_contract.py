@@ -22,7 +22,7 @@ from pause_policy_public_helpers import (
 from podcast_mcp.edits.cut_inspect import inspect_source_remove
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pending_preview
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pick
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.room_tone import room_tone_span
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -590,14 +590,14 @@ def test_public_selection_preserves_mixed_real_rejection_and_window_decode_evide
     voice(audio, 0.7, 1, db=-20)
     write_wav(path, audio)
     result.track_by_id("host").media.duration_sec = 2.4
-    real_read = room_tone.load_mono_window
+    real_read = room_tone_pick.load_mono_window
 
     def fail_first_window(path, **kwargs):
         if kwargs["start_sec"] < 0.55:
             raise OSError("first candidate decode failed after real floor measurement")
         return real_read(path, **kwargs)
 
-    monkeypatch.setattr(room_tone, "load_mono_window", fail_first_window)
+    monkeypatch.setattr(room_tone_pick, "load_mono_window", fail_first_window)
 
     selected = room_tone_span(
         result, "host", near_sec=0, near_source_id=None, timeline_sec=0, duration_sec=0.25
@@ -607,7 +607,7 @@ def test_public_selection_preserves_mixed_real_rejection_and_window_decode_evide
     assert getattr(selected, "cause", None) == "rejected"
     assert selected.rejected_checks == ("near_speech",)
     assert selected.unreadable_windows == 1
-    monkeypatch.setattr(room_tone, "load_mono_window", real_read)
+    monkeypatch.setattr(room_tone_pick, "load_mono_window", real_read)
     clean = room(seconds=2.4, seed=1262)
     voice(clean, 0.7, 1)
     write_wav(path, clean)

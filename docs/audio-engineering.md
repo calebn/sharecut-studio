@@ -713,7 +713,7 @@ that power spectrum. It reads that noise from one of two places, in order:
    the track has pauses of its own.
 2. **The track's own room**, when no hold is measured. Some gates stay open through
    whole pauses and close long after the voice, so no closure has the voice within reach.
-   The step then uses the quiet runs the room-tone sampler finds (`engines/room_tone.py`,
+   The step then uses the quiet runs the room-tone sampler finds (`engines/room_tone_floor.py`,
    #1054): stretches within 10 dB of the track's floor, trimmed 150 ms from speech and
    digital silence. It needs at least 1 s of them.
 

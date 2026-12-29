@@ -895,9 +895,9 @@ class DocumentSyncService:
                 proposals.leave_agent_items_to_the_host(command, self.ws.project)
             )
         if wait_for_room_tone and proposals.applies_cuts(held, self.ws.project):
-            from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
+            from podcast_mcp.engines import room_tone_pool as pool
 
-            await_room_tone_pools(self.ws.project, wait_sec=APPROVE_POOL_WAIT_SEC)
+            pool.await_room_tone_pools(self.ws.project, wait_sec=pool.APPROVE_POOL_WAIT_SEC)
 
         from podcast_mcp.services.document_sync.projections import projection_for_command
 

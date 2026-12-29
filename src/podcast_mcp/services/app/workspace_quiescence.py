@@ -284,7 +284,7 @@ def _wait_participant(
 
 
 def _cleanup_room_tone_owner(owner_id: int) -> None:
-    from podcast_mcp.engines.room_tone import clear_room_tone_pause_owner
+    from podcast_mcp.engines.room_tone_pool import clear_room_tone_pause_owner
 
     clear_room_tone_pause_owner(owner_id)
 
@@ -416,7 +416,7 @@ class WorkspaceQuiescenceCoordinator:
         Any refusal, cancellation, timeout, or error before ``DRAINED`` cleanly restores
         admission at generation ``G + 1`` so the original workspace remains immediately usable.
         """
-        from podcast_mcp.engines.room_tone import (
+        from podcast_mcp.engines.room_tone_pool import (
             pause_workspace_room_tone,
             resume_workspace_room_tone,
         )
@@ -525,7 +525,7 @@ class WorkspaceQuiescenceCoordinator:
                 slot.warmup_suspended = False
 
     def _resume_drained(self, key: Path, generation: int) -> int:
-        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import resume_workspace_room_tone
 
         with self._lock:
             slot = self._slots.get(key)
@@ -540,7 +540,7 @@ class WorkspaceQuiescenceCoordinator:
         return new_gen
 
     def _rebind_drained(self, source: Path, generation: int, destination: Path) -> int:
-        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import resume_workspace_room_tone
 
         if source == destination:
             raise CodedValueError(
@@ -576,7 +576,7 @@ class WorkspaceQuiescenceCoordinator:
 
     def reactivate_vacated(self, workspace: Path | str) -> int | None:
         """Reopen a retired workspace slot at ``G + 1`` when a fresh episode occupies the path."""
-        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import resume_workspace_room_tone
 
         key = normalize_workspace_path(workspace)
         new_gen: int | None = None
@@ -594,7 +594,7 @@ class WorkspaceQuiescenceCoordinator:
 
     def suspend_target(self, workspace: Path | str) -> None:
         """Suspend warmups and announcements on a relocation target until commit or rollback."""
-        from podcast_mcp.engines.room_tone import pause_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import pause_workspace_room_tone
 
         key = normalize_workspace_path(workspace)
         with self._lock:
@@ -608,7 +608,7 @@ class WorkspaceQuiescenceCoordinator:
 
     def release_target(self, workspace: Path | str) -> None:
         """Release target warmup suspension after a cancelled or rolled-back relocation."""
-        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import resume_workspace_room_tone
 
         key = normalize_workspace_path(workspace)
         with self._lock:
@@ -628,7 +628,7 @@ class WorkspaceQuiescenceCoordinator:
         cancel_check: Callable[[], bool] | None = None,
     ) -> bool:
         """Drain any resources opened under ``workspace`` before reverse rename on rollback."""
-        from podcast_mcp.engines.room_tone import pause_workspace_room_tone
+        from podcast_mcp.engines.room_tone_pool import pause_workspace_room_tone
         from podcast_mcp.services.app.workspace_release import drain_workspace_resources
 
         key = normalize_workspace_path(workspace)
@@ -664,7 +664,7 @@ class WorkspaceQuiescenceCoordinator:
             return key in self._slots
 
     def reset_for_tests(self) -> None:
-        from podcast_mcp.engines.room_tone import clear_room_tone_pause_owner
+        from podcast_mcp.engines.room_tone_pool import clear_room_tone_pause_owner
 
         with self._lock:
             self._slots.clear()

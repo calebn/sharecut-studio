@@ -216,7 +216,8 @@ def _hole_room_tone_identity(
 ) -> dict[str, Any] | None:
     """The room-tone pool and recorded bed a timing hole of ``track_id`` fills from, None
     when it has neither."""
-    from podcast_mcp.engines.room_tone import room_tone_pool_digest, room_tone_source_id
+    from podcast_mcp.engines.room_tone_pool import room_tone_pool_digest
+    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
     from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
     track = project.track_by_id(track_id)

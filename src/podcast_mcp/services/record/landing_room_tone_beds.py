@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.edits.session_suggestions import hold_room_tone
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.models import EpisodeProject, StagedRoomTone
 from podcast_mcp.services.record.landing_math import duration_s
 from podcast_mcp.services.record.landing_results import RoomToneAsk

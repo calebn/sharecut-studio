@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import room_tone_pool
 from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.routes.ws_quiescence import WS_CLOSE_RELOCATING
 from podcast_mcp.gui.server import create_app
@@ -717,7 +717,7 @@ def test_vacated_source_path_reuse_succeeds_while_stale_workspace_fails_closed(
     with write_grant(WriteGrantKind.DISPATCHER):
         fresh_ws = ProjectWorkspace.create(source_dir, name="Fresh Episode")
     assert is_workspace_admitting(source_dir)
-    assert not room_tone.is_workspace_room_tone_paused(source_dir)
+    assert not room_tone_pool.is_workspace_room_tone_paused(source_dir)
     reopened = ProjectWorkspace.open(fresh_ws.path)
     assert reopened.project.name == "Fresh Episode"
 

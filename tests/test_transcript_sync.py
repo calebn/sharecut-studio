@@ -6,7 +6,8 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.clips_ops import punch_timeline_range_from_clips
-from podcast_mcp.engines.room_tone import OwnQuietSample, Sample
+from podcast_mcp.engines.room_tone_floor import Sample
+from podcast_mcp.engines.room_tone_pick import OwnQuietSample
 from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
 )

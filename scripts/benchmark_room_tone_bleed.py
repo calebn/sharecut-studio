@@ -3,7 +3,7 @@
 Run with ``uv run python scripts/benchmark_room_tone_bleed.py --help``.
 
 A room tone sample must not hold a peer's voice reaching this microphone (``_no_foreign_voice``
-in ``engines/room_tone.py``): ``follows`` (``engines/room_tone_bleed.py``) rejects a window
+in ``engines/room_tone_pick.py``): ``follows`` (``engines/room_tone_bleed.py``) rejects a window
 whose 10 ms level envelope follows a speaking peer's at 0.5 as it is, or at ``bleed_bar``
 once each loses its 0.5 s running mean.
 This builds scenes from the checked-in LibriSpeech utterances (18 s of speech, repeated for
@@ -35,13 +35,13 @@ from typing import Any
 
 import numpy as np
 
-from podcast_mcp.engines.room_tone import FLOOR_BAND_DB, FRAME_SEC, SAMPLE_RATE
 from podcast_mcp.engines.room_tone_bleed import (
     bleed_bar,
     envelope_correlations,
     envelope_db,
     follows,
 )
+from podcast_mcp.engines.room_tone_floor import FLOOR_BAND_DB, FRAME_SEC, SAMPLE_RATE
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SPEECH = ROOT / "tests" / "fixtures" / "word_boundary"

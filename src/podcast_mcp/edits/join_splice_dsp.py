@@ -14,8 +14,8 @@ from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.edits.recording_slices import Samples
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track, splice_joins
-from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.room_tone_pads import PadSpan, logged_pad_spans, plays_logged_pad
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.engines.room_tone_synth import SYNTH_ID_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineSec
 from podcast_mcp.models.episode import EpisodeProject

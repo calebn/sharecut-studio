@@ -11,7 +11,7 @@ from podcast_mcp.edits.track_removal import drop_track, forget_speech_suggestion
 from podcast_mcp.edits.track_roles import take_back_the_mix
 from podcast_mcp.engines.alignment_key import ingest_pins_kept
 from podcast_mcp.engines.render_invalidations import record_invalidation
-from podcast_mcp.engines.room_tone import schedule_room_tone_pool
+from podcast_mcp.engines.room_tone_pool import schedule_room_tone_pool
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import (

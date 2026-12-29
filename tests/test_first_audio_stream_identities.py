@@ -16,7 +16,7 @@ from podcast_mcp.engines import (
     gate_fill,
     level_profile,
     play_audit,
-    room_tone,
+    room_tone_pool,
     speaker_id,
     waveform_media,
     waveform_pyramid,
@@ -69,7 +69,7 @@ def test_probe_counts_audio_streams(tmp_path: Path, mono_wav: Path) -> None:
 
 def test_revisions_that_feed_decodes_keep_their_main_values() -> None:
     assert level_profile._RECORD_REV == 3
-    assert room_tone._POOL_REV == 7
+    assert room_tone_pool._POOL_REV == 7
     assert waveform_pyramid._BUILD_REVISION == 2
     assert prosody_profile.ALGORITHM_VERSION == 5
 
@@ -343,15 +343,15 @@ def test_level_record_name_follows_the_first_stream_for_several_only(
 def test_pool_record_name_follows_the_first_stream_for_several_only(tmp_path: Path) -> None:
     project = EpisodeProject.create("Pools", str(tmp_path))
     revision = (1, 2, 3, 4)
-    unprobeable = room_tone._pool_record_path(project, ("/ws/mono.wav", revision, ()))
+    unprobeable = room_tone_pool._pool_record_path(project, ("/ws/mono.wav", revision, ()))
     assert unprobeable.name == MAIN_POOL_RECORD_NAME
     several = media.multistream(tmp_path, "two_b.mkv")
     parts = [7, str(several), str(revision), "()"]
     old = short_digest(json.dumps(parts))
-    assert room_tone._pool_record_path(project, (str(several), revision, ())).stem != old
+    assert room_tone_pool._pool_record_path(project, (str(several), revision, ())).stem != old
     mono = media.single_stream_media(tmp_path)["wav"]
     kept = short_digest(json.dumps([7, str(mono), str(revision), "()"]))
-    assert room_tone._pool_record_path(project, (str(mono), revision, ())).stem == kept
+    assert room_tone_pool._pool_record_path(project, (str(mono), revision, ())).stem == kept
 
 
 def test_pool_written_under_the_old_name_is_not_read_for_several_streams(
@@ -359,16 +359,16 @@ def test_pool_written_under_the_old_name_is_not_read_for_several_streams(
 ) -> None:
     several = media.multistream(tmp_path, "two_b.mkv")
     project = _project(tmp_path, several)
-    monkeypatch.setattr(room_tone, "_POOLS", {})
-    key = room_tone._pool_key(project, "t")
+    monkeypatch.setattr(room_tone_pool, "_POOLS", {})
+    key = room_tone_pool._pool_key(project, "t")
     assert key is not None
-    path = room_tone._pool_record_path(project, key)
+    path = room_tone_pool._pool_record_path(project, key)
     old = path.with_name(f"{short_digest(json.dumps([4, *map(str, key)]))}.json")
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_text(json.dumps({"samples": [[0.0, 1.0, -60.0, None]]}))
-    assert room_tone.read_room_tone_pool(project, "t") is None
+    assert room_tone_pool.read_room_tone_pool(project, "t") is None
     path.write_text(old.read_text())
-    assert room_tone.read_room_tone_pool(project, "t") is not None
+    assert room_tone_pool.read_room_tone_pool(project, "t") is not None
 
 
 def test_pyramid_current_key_marks_several_streams_only(tmp_path: Path, mono_wav: Path) -> None:

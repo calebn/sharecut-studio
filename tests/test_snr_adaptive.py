@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import gate_fill, level_profile, room_tone, snr_adaptive
+from podcast_mcp.engines import gate_fill, level_profile, room_tone, room_tone_pick, snr_adaptive
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
@@ -318,7 +318,7 @@ def test_24db_snr_bleed_and_voiced_candidates_are_still_strictly_rejected(
     picked = room_tone.room_tone_span(
         project, "host", near_sec=6.0, near_source_id=None, duration_sec=0.5
     )
-    assert isinstance(picked, room_tone.OwnQuietSample)
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     assert picked.sample.end <= 4.5 or picked.sample.start >= 7.5
     assert picked.sample.rms_db == pytest.approx(-44.0, abs=2.0)
 
@@ -329,7 +329,7 @@ def test_24db_snr_bleed_and_voiced_candidates_are_still_strictly_rejected(
     absent = room_tone.room_tone_span(
         project, "host", near_sec=6.0, near_source_id=None, duration_sec=0.5
     )
-    assert isinstance(absent, room_tone.SampleAbsent)
+    assert isinstance(absent, room_tone_pick.SampleAbsent)
 
 
 # --- 3. Wide-LRA vs AGC LevelProfile & gated/dominant-speech room_db ---------------
@@ -465,7 +465,7 @@ def test_committed_lab_tighten_fixtures_lana_and_caleb(tmp_path: Path) -> None:
     picked = room_tone.room_tone_span(
         proj, "caleb", near_sec=14.2, near_source_id=None, duration_sec=0.25
     )
-    assert isinstance(picked, room_tone.OwnQuietSample)
+    assert isinstance(picked, room_tone_pick.OwnQuietSample)
     seg = load_mono_full(ws_dir / "raw" / "caleb.flac", sample_rate=SR)[
         round(picked.sample.start * SR) : round(picked.sample.end * SR)
     ]
@@ -504,5 +504,5 @@ def test_committed_lab_bleed_fixture_rejects_real_peer_bleed(tmp_path: Path) -> 
             Clip(id=f"c_{tid}", track_id=tid, source_start=0.0, source_end=dur, timeline_start=0.0)
         )
 
-    clear = room_tone._no_foreign_voice(proj, "caleb")
+    clear = room_tone_pick._no_foreign_voice(proj, "caleb")
     assert clear((0.5, 2.0)) is None

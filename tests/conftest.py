@@ -580,10 +580,10 @@ def _room_tone_pool_threads(
     thread decodes a test's media or writes ``room_tone_pools`` after the test ends. Every
     ``room-tone-pool-*`` thread is joined at teardown and one that stays alive fails the test.
     """
-    from podcast_mcp.engines import room_tone
+    from podcast_mcp.engines import room_tone_pool
 
     if "real_room_tone_scheduling" not in request.fixturenames:
-        monkeypatch.setattr(room_tone, "schedule_room_tone_pools", lambda *_a, **_k: 0)
+        monkeypatch.setattr(room_tone_pool, "schedule_room_tone_pools", lambda *_a, **_k: 0)
     yield
     alive = []
     for thread in threading.enumerate():
@@ -591,9 +591,9 @@ def _room_tone_pool_threads(
             thread.join(30)
             if thread.is_alive():
                 alive.append(thread.name)
-    with room_tone._POOLS_LOCK:
-        room_tone._PENDING_POOLS.clear()
-        room_tone._UNRECORDED.clear()
+    with room_tone_pool._POOLS_LOCK:
+        room_tone_pool._PENDING_POOLS.clear()
+        room_tone_pool._UNRECORDED.clear()
     assert not alive, f"room-tone pool threads outlived the test: {alive}"
 
 

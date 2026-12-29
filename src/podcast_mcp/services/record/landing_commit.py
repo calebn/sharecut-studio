@@ -11,7 +11,7 @@ from podcast_mcp.edits.session_suggestions import (
     session_suggestion_for,
 )
 from podcast_mcp.engines.render_invalidations import record_invalidation
-from podcast_mcp.engines.room_tone import room_tone_source_id
+from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
 from podcast_mcp.engines.track_media import refresh_timeline_duration
 from podcast_mcp.models import (
     EpisodeProject,

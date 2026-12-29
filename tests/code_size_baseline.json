@@ -15,7 +15,6 @@
     "engines/clips_ops.py": 1142,
     "engines/gate_fill.py": 813,
     "engines/play_audit.py": 937,
-    "engines/room_tone.py": 1489,
     "engines/track_evidence.py": 865,
     "engines/transcribe.py": 1280,
     "engines/waveform_pyramid.py": 882,
