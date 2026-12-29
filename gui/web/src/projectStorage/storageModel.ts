@@ -19,7 +19,6 @@ export function copiesToBucket(panel: StoragePanelResponse): boolean {
   return effective_mode !== "local" && target === "byo";
 }
 
-/** Stored as something this version cannot do (hosted storage). */
 export function unsupportedStorage(panel: StoragePanelResponse): string | null {
   const { stored_mode, target } = panel.status;
   return stored_mode !== "local" && target === "hosted"
