@@ -41,7 +41,7 @@ def test_coded_error_is_a_refusal_with_its_message_and_code() -> None:
     exc = CodedKeyError("comment not found: c9", code="comment_not_found")
     assert tool_refusal(exc) == ToolRefusal("comment not found: c9", "comment_not_found")
     assert tool_refusal(exc, for_guest=True) == ToolRefusal(
-        GENERIC_GUEST_MESSAGE, "comment_not_found"
+        "That comment was deleted. Add a new comment instead.", "comment_not_found"
     )
 
 
