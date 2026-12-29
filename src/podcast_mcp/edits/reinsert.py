@@ -21,6 +21,7 @@ from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
 from podcast_mcp.edits.overlay_sound_levels import curves_to_open
+from podcast_mcp.edits.overlay_sound_track import has_sound_track_id
 from podcast_mcp.edits.reinsert_scope import (
     moved_again,
     without_segments_across,
@@ -439,7 +440,9 @@ def apply_reinsert(
             shift_clips_timeline(clips, at, inverse.duration_sec)
             set_track_clips(project, tid, clips)
         if inverse.levels is not None:
-            lanes = {*ripple, *curves_to_open(project, inverse)}
+            # b-roll's sound can also be on someone's own track, whose curve goes with its clips.
+            theirs = {tid for tid in located.whole if not has_sound_track_id(tid)}
+            lanes = {*ripple, *theirs, *curves_to_open(project, inverse)}
             restore_levels(project, inverse.levels, at, inverse.duration_sec, lanes)
         used = {c.id for c in project.clips}
         for seam in inverse.tracks:

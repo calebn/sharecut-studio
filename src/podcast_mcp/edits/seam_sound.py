@@ -30,7 +30,8 @@ def without_sound(
     has a clip of someone's own from that track.
     """
     lanes = {*record.track_ids, *(seam.track_id for seam in inverse.tracks)}
-    lanes = {lane for lane in lanes if has_sound_track_id(lane)}
+    dragged = {seam.track_id for seam in inverse.tracks if _only_sound(project, seam)}
+    lanes = {lane for lane in lanes if lane in dragged or has_sound_track_id(lane)}
     if not lanes:
         return
     overlays = [*with_sound(project).values(), *cut_away(project)]
@@ -54,6 +55,13 @@ def without_sound(
     whole = frozenset(lane for lane in lanes - theirs if project.track_by_id(lane) is not None)
     seams = [seam for seam in seams if seam.track_id not in lanes - theirs]
     yield inverse.model_copy(update={"tracks": seams}), whole
+
+
+def _only_sound(project: EpisodeProject, seam: TrackSeam) -> bool:
+    """Whether a track has only b-roll's sound in a cut, as one that some was dragged to can."""
+    edges = [edge.source_id for edge in (seam.pre, seam.post) if edge is not None]
+    played = [*edges, *(clip.source_id for clip in seam.removed)]
+    return bool(played) and all(plays_sound_file(project, source_id) for source_id in played)
 
 
 __all__ = ["without_sound"]
