@@ -116,6 +116,16 @@ def test_a_part_that_was_cut_meanwhile_is_not_edited(show, kind, payload) -> Non
     assert _all(show) == before
 
 
+def test_a_pause_as_long_as_the_cut_does_not_bring_its_words_back(show) -> None:
+    head = show.sync.ws.project.history.head_id()
+    show.cut(60, 64)
+    show.send("InsertGap", {"at_time": 60.0, "duration_sec": 4.0})
+    with pytest.raises(CodedError) as refused:
+        _draw(show, QUIET, [], head)
+    assert refused.value.code == "times_cut"
+    assert _volume(show) == []
+
+
 def test_without_a_step_the_times_are_those_of_now(show) -> None:
     show.cut(40, 50)
     _send(show, "AddChapter", {"time": 62, "title": "Here"}, None)
