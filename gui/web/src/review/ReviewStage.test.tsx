@@ -1797,7 +1797,9 @@ describe("ReviewStage held cut feedback", () => {
     const onHold = vi.fn();
     const onDecide = vi.fn();
     setup({ initialItems: withRisk, onHold, onDecide });
-    const bulk = screen.getByRole("button", { name: /^Cut \d+ clean edits?$/ });
+    const bulk = screen.getByRole("button", {
+      name: /^Approve \d+ clean edits?$/,
+    });
     const count = Number(
       /\d+/.exec(
         bulk.getAttribute("aria-label") ?? bulk.textContent ?? "",
@@ -1873,7 +1875,7 @@ describe("ReviewStage held cut feedback", () => {
   it("moves focus to Cut anyway when a bulk arms the gate", async () => {
     setup({ initialItems: withRisk });
     await userEvent.click(
-      screen.getByRole("button", { name: /^Cut \d+ clean edits?$/ }),
+      screen.getByRole("button", { name: /^Approve \d+ clean edits?$/ }),
     );
     expect(cutAnyway()).toHaveFocus();
   });

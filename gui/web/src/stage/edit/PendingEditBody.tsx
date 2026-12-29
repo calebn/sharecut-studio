@@ -66,6 +66,7 @@ import {
   errorMessage,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
 } from "../../utils/apiError";
+import { personOf } from "../../utils/clipLabels";
 import {
   resolveCommentActor,
   sessionDisplayName,
@@ -433,26 +434,24 @@ export function PendingEditBody({
     entered?: Readonly<{ edge: "start" | "end"; value: number }>;
   }) => {
     await run(async () => {
-      try {
-        const result = await updatePendingEdit(
-          capture.projectPath,
-          capture.editId,
-          start,
-          end,
-          snap,
-          trackIds,
-          capture.expected,
-        );
-        if (!currentTimingEdit(capture)) return;
-        setQueued(result.queued, result.queued ? result.commandId : undefined);
-        setEnteredEdge(
-          result.queued && entered
-            ? { ...entered, commandId: result.commandId }
-            : null,
-        );
-      } catch (error) {
-        if (currentTimingEdit(capture)) throw error;
-      }
+      if (end < start || (entered && end === start))
+        throw new Error("The end has to be after the start.");
+      const result = await updatePendingEdit(
+        capture.projectPath,
+        capture.editId,
+        start,
+        end,
+        snap,
+        trackIds,
+        capture.expected,
+      );
+      if (!currentTimingEdit(capture)) return;
+      setQueued(result.queued, result.queued ? result.commandId : undefined);
+      setEnteredEdge(
+        result.queued && entered
+          ? { ...entered, commandId: result.commandId }
+          : null,
+      );
     });
   };
 
@@ -476,10 +475,6 @@ export function PendingEditBody({
     if (!capture) return;
     const start = edge === "start" ? value : capture.expected.start;
     const end = edge === "end" ? value : capture.expected.end;
-    if (end <= start) {
-      setError("Source start/end must be valid with end > start");
-      return;
-    }
     await saveTiming({
       capture,
       start,
@@ -546,7 +541,8 @@ export function PendingEditBody({
       : edge === "start"
         ? edit.source_start
         : edit.source_end;
-  const speaker = project?.tracks.find((t) => t.id === edit.track_id)?.label;
+  const track = project?.tracks.find((t) => t.id === edit.track_id);
+  const speaker = track && personOf(track, track.id);
   const length =
     isSplit || edit.source_start == null || edit.source_end == null
       ? null
@@ -608,6 +604,7 @@ export function PendingEditBody({
             <span id={pendingEditTimingFieldId(edit.id, "start")}>
               <ScrubField
                 label="Cut time"
+                subject={edit.id}
                 value={edit.source_start}
                 unit="s"
                 step={0.01}
@@ -645,6 +642,7 @@ export function PendingEditBody({
               <span id={pendingEditTimingFieldId(edit.id, edge)}>
                 <ScrubField
                   label={edge === "start" ? "Source start" : "Source end"}
+                  subject={edit.id}
                   value={shownEdge(edge)}
                   unit="s"
                   step={0.01}

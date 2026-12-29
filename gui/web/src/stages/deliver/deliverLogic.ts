@@ -39,12 +39,21 @@ export function partSeconds(part: ExportPart, total: number): number {
   return part.mode === "whole" ? total : Math.max(0, part.end - part.start);
 }
 
-/** In and Out stay inside the episode and keep at least a second between them. */
+/**
+ * In and Out stay inside the episode and keep at least a second between them. The one
+ * that was `set` stays where it was put, and the other one makes room.
+ */
 export function clampPart(
   next: { start: number; end: number; name?: string },
   total: number,
+  set: "start" | "end" = "start",
 ): ExportPart {
   const gap = Math.min(1, total);
+  if (set === "end") {
+    const end = Math.max(Math.min(total, next.end), gap);
+    const start = Math.min(Math.max(0, next.start), end - gap);
+    return { ...next, mode: "part", start, end };
+  }
   const start = Math.min(Math.max(0, next.start), total - gap);
   const end = Math.max(Math.min(total, next.end), start + gap);
   return { ...next, mode: "part", start, end };

@@ -9,7 +9,6 @@ import type {
   PendingKind,
   SessionSuggestionView,
   TimelineComment,
-  TrackView,
   TranscriptCheckStatus,
   TranscriptWordView,
 } from "../types/project";
@@ -18,6 +17,7 @@ import {
   agentSlugOf,
   authorDisplayName,
 } from "../utils/agentDisplayName";
+import { type NamedTrack, personOf } from "../utils/clipLabels";
 import { isPendingProposalOp } from "../utils/edits";
 import { formatSpan } from "../utils/formatSpan";
 import { pendingTypeLabel } from "../utils/pendingEditLabels";
@@ -126,7 +126,7 @@ function takeOptionsOf(
  */
 export function sessionEntriesOf(
   suggestions: readonly SessionSuggestionView[],
-  tracks: readonly Pick<TrackView, "id" | "label">[],
+  tracks: readonly NamedTrack[],
   details: ReadonlyMap<string, SessionTakes> = new Map(),
 ): ReviewEntry[] {
   return suggestions.map((s): ReviewEntry => {
@@ -143,8 +143,11 @@ export function sessionEntriesOf(
         : start !== null && end !== null
           ? `Replace ${time}–${formatTimeShort(end)} with Session ${s.session_number}`
           : `Replace with Session ${s.session_number}`;
-    const names = s.track_ids.map(
-      (id) => tracks.find((t) => t.id === id)?.label ?? id,
+    const names = s.track_ids.map((id) =>
+      personOf(
+        tracks.find((t) => t.id === id),
+        id,
+      ),
     );
     const take = takeToPlace(s);
     const at1 = take === undefined ? -1 : s.take_indexes.indexOf(take);
@@ -193,7 +196,7 @@ export function sessionEntriesOf(
 /** "This also removes speech from Host and Guest." from a held replace's reply, or null when it was not held. */
 export function pickupConfirmation(
   reply: Record<string, unknown>,
-  tracks: readonly Pick<TrackView, "id" | "label">[],
+  tracks: readonly NamedTrack[],
 ): string | null {
   const ask = reply.needs_confirmation;
   if (typeof ask !== "object" || ask === null) return null;
@@ -208,7 +211,10 @@ export function pickupConfirmation(
     const name =
       typeof speaker === "string" && speaker
         ? speaker
-        : tracks.find((t) => t.id === id)?.label;
+        : personOf(
+            tracks.find((t) => t.id === id),
+            "",
+          );
     return name ? [name] : [];
   });
   return names.length
@@ -367,7 +373,7 @@ const SUGGESTED = ["cut", "shorten", "lower", "leave"] as const;
 
 function entryOf(
   edit: PendingEditView,
-  tracks: readonly Pick<TrackView, "id" | "label">[],
+  tracks: readonly NamedTrack[],
   eligibleWords?: ReadonlyMap<string, WordTarget>,
 ): ReviewEntry {
   const at = Number.isFinite(edit.timeline_start)
@@ -434,8 +440,10 @@ function entryOf(
   const speaker = edit.track_id
     ? {
         id: edit.track_id,
-        label:
-          tracks.find((t) => t.id === edit.track_id)?.label ?? edit.track_id,
+        label: personOf(
+          tracks.find((t) => t.id === edit.track_id),
+          edit.track_id,
+        ),
       }
     : null;
   return {
@@ -560,7 +568,7 @@ export const needsReview = (e: PendingEditView) =>
 
 export const reviewEntriesOf = (
   pending: readonly PendingEditView[],
-  tracks: readonly Pick<TrackView, "id" | "label">[] = [],
+  tracks: readonly NamedTrack[] = [],
   eligibleWords?: ReadonlyMap<string, WordTarget>,
 ): ReviewEntry[] =>
   pending

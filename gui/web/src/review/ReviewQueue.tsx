@@ -572,7 +572,7 @@ export function ReviewQueue({
   const inTime = byTime ? timeQueue(shown) : [];
   const lowRisk = canDecide && !bulkRunning ? lowRiskBulk(shown) : null;
   const lowRiskLabel = lowRisk
-    ? `Cut ${lowRisk.ids.length} clean ${lowRisk.ids.length === 1 ? "edit" : "edits"}`
+    ? `${verbOf(lowRisk.verb).label} ${lowRisk.ids.length} clean ${lowRisk.ids.length === 1 ? "edit" : "edits"}`
     : "";
   const decided = decidedItems(shown);
   // The group has left the queue; the row follows the filter that showed it.
@@ -955,7 +955,6 @@ export function ReviewQueue({
             <Button
               className="rv-bulk"
               onClick={() => onBulkIds?.(lowRisk.ids)}
-              tip={`${lowRiskLabel}${hintOf(verbOf("applyAll"))}`}
             >
               <SystemIcon name={iconOf("approve")} size={14} />
               {lowRiskLabel}

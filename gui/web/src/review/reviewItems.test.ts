@@ -1793,6 +1793,15 @@ describe("pickupConfirmation", () => {
     needs_confirmation: { message: "x", speech: { tracks: rows } },
   });
 
+  it("names the person on a track whose speech has no name", () => {
+    expect(
+      pickupConfirmation(
+        { needs_confirmation: { speech: { tracks: [{ track_id: "t" }] } } },
+        [{ id: "t", label: "zoom_0001", speaker: "Maria" }],
+      ),
+    ).toBe("This also removes speech from Maria.");
+  });
+
   it("names the speakers whose speech goes", () => {
     expect(
       pickupConfirmation(

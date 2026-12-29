@@ -486,4 +486,61 @@ describe("range fields", () => {
       expect(screen.queryByRole("spinbutton")).toBeNull();
     });
   });
+
+  it("drops a number typed for one range when another one is picked", () => {
+    const pick = (start: number, end: number) =>
+      act(() =>
+        useDawStore.setState({
+          project,
+          selection: {
+            kind: "range",
+            target: makeRangeTarget(project, [{ start, end }], ["a"])!,
+          },
+        }),
+      );
+    pick(1, 2);
+    render(<RangeFields always />);
+    fireEvent.keyDown(screen.getByRole("spinbutton", { name: "In" }), {
+      key: "Enter",
+    });
+    const input = screen.getByRole("textbox", { name: "In" });
+    fireEvent.change(input, { target: { value: "1.5" } });
+    pick(3, 4);
+    fireEvent.blur(input);
+    const { selection } = useDawStore.getState();
+    expect(selection?.kind === "range" && selection.target.intervals).toEqual([
+      { start: 3, end: 4 },
+    ]);
+  });
+
+  it("takes a drag of Out that starts while In is still open", async () => {
+    act(() =>
+      useDawStore.setState({
+        project,
+        selection: {
+          kind: "range",
+          target: makeRangeTarget(project, [{ start: 1, end: 2 }], ["a"])!,
+        },
+      }),
+    );
+    render(<RangeFields always />);
+    fireEvent.keyDown(screen.getByRole("spinbutton", { name: "In" }), {
+      key: "Enter",
+    });
+    const input = screen.getByRole("textbox", { name: "In" });
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "1.5" } });
+    const out = screen.getByRole("spinbutton", { name: "Out" });
+    const pointer = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+    fireEvent.pointerDown(out, { ...pointer, button: 0, clientX: 100 });
+    act(() => out.focus());
+    for (const clientX of [110, 120, 160])
+      fireEvent.pointerMove(out, { ...pointer, clientX });
+    fireEvent.pointerUp(out, { ...pointer, button: 0, clientX: 160 });
+    const { selection } = useDawStore.getState();
+    const [span] =
+      selection?.kind === "range" ? selection.target.intervals : [];
+    expect(span?.start).toBe(1.5);
+    expect(span?.end).toBeGreaterThan(2);
+  });
 });

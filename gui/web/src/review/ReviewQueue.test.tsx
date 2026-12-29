@@ -768,7 +768,7 @@ describe("ReviewQueue", () => {
         onBulkIds={onBulkIds}
       />,
     );
-    fireEvent.click(getByRole("button", { name: "Cut 2 clean edits" }));
+    fireEvent.click(getByRole("button", { name: "Approve 2 clean edits" }));
     expect(onBulkIds).toHaveBeenCalledWith(["a", "b"]);
     expect(getByRole("button", { name: /all 2$/ })).toBeInTheDocument();
   });
@@ -797,11 +797,11 @@ describe("ReviewQueue", () => {
       />
     );
     const { unmount } = render(view(35));
-    const btn = screen.getByRole("button", { name: "Cut 2 clean edits" });
+    const btn = screen.getByRole("button", { name: "Approve 2 clean edits" });
     expect(btn.previousElementSibling?.textContent).toBe("1 min 10 s");
     unmount();
     render(view(0.01));
-    const quiet = screen.getByRole("button", { name: "Cut 2 clean edits" });
+    const quiet = screen.getByRole("button", { name: "Approve 2 clean edits" });
     expect(
       quiet.previousElementSibling?.classList.contains("rv-group-count"),
     ).toBe(true);
