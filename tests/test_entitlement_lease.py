@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+from types import ModuleType
+
+import pytest
+
+from podcast_mcp.util.entitlement_lease import (
+    MAX_LEASE_CHARS,
+    CurrentLease,
+    LeaseState,
+    UnusableLease,
+    check_lease,
+)
+from script_loader import load_script
+
+gen: ModuleType = load_script("export_entitlement_lease_vectors", register=True)
+VECTORS = gen.VectorFile.model_validate_json(gen.OUT.read_text(encoding="utf-8"))
+KEYS = {gen.PINNED_KID: gen.public_point(gen.PINNED_SEED)}
+
+
+def _state(token: str | None, now: float = gen.IAT) -> LeaseState:
+    return check_lease(token, KEYS, now=now).state
+
+
+def _token(protected: str, payload: str) -> str:
+    return f"{protected}.{payload}.{gen.sign(f'{protected}.{payload}')}"
+
+
+@pytest.mark.parametrize("vector", VECTORS.cases, ids=lambda v: v.name)
+def test_vector(vector) -> None:
+    assert _state(vector.token, vector.now) == vector.state
+
+
+def test_committed_vectors_match_the_generator() -> None:
+    assert gen.main(["--check"]) == 0
+
+
+def test_generator_writes_then_reports_a_stale_file(tmp_path, monkeypatch) -> None:
+    out = tmp_path / "vectors.json"
+    monkeypatch.setattr(gen, "OUT", out)
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
+    assert gen.main(["--check"]) == 1
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+
+
+def test_published_public_points_are_the_pinned_test_key() -> None:
+    assert VECTORS.public_points == {gen.PINNED_KID: gen.b64(KEYS[gen.PINNED_KID])}
+
+
+def test_current_lease_carries_typed_claims() -> None:
+    lease = check_lease(VECTORS.cases[0].token, KEYS, now=gen.IAT)
+
+    assert isinstance(lease, CurrentLease)
+    assert lease.claims.sub == "acct_" + "a" * 26
+    writable, lapsed, none = lease.claims.workspaces
+    assert (writable.access, writable.ceiling) == ("read_write", "hybrid")
+    assert (lapsed.access, lapsed.why) == ("read_only", "lapsed")
+    assert (none.access, none.why) == ("none", "no_plan")
+
+
+def test_fraction_of_a_second_before_exp_is_still_valid() -> None:
+    assert _state(VECTORS.cases[0].token, gen.EXP - 0.001) == LeaseState.VALID
+
+
+@pytest.mark.parametrize("token", [None, ""])
+def test_no_token_is_absent(token: str | None) -> None:
+    assert check_lease(token, KEYS, now=gen.IAT) == UnusableLease(LeaseState.ABSENT)
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "one-part",
+        "a.b",
+        "a.b.c.d",
+        "é.b.c",
+        "!!!.b.c",
+        "a" * (MAX_LEASE_CHARS + 1),
+    ],
+)
+def test_text_that_is_not_a_compact_jws_is_invalid(token: str) -> None:
+    assert _state(token) == LeaseState.INVALID
+
+
+@pytest.mark.parametrize(
+    "header_json",
+    [
+        b"[]",
+        b"not json",
+        b"[" * 5000,
+        b'{"alg":"none","alg":"ES256","typ":"sharecut-lease+jwt","kid":"test-lease-1"}',
+    ],
+)
+def test_malformed_header_is_invalid(header_json: bytes) -> None:
+    token = _token(gen.b64(header_json), gen.encode_json(gen.claims()))
+
+    assert _state(token) == LeaseState.INVALID
+
+
+@pytest.mark.parametrize("payload_json", [b"[]", b"not json", b'{"exp":1,"exp":2}', b"\xff"])
+def test_signed_payload_that_is_not_a_claims_object_is_invalid(payload_json: bytes) -> None:
+    token = _token(gen.encode_json(gen.header()), gen.b64(payload_json))
+
+    assert _state(token) == LeaseState.INVALID
+
+
+@pytest.mark.parametrize("segment", [0, 1, 2])
+def test_padded_segments_are_invalid(segment: int) -> None:
+    parts = VECTORS.cases[0].token.split(".")
+    parts[segment] += "="
+
+    assert _state(".".join(parts)) == LeaseState.INVALID
+
+
+def test_non_canonical_signature_spelling_is_invalid() -> None:
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    good = VECTORS.cases[0]
+    # The last character of 64 bytes carries four unused bits.
+    last = alphabet[alphabet.index(good.signature[-1]) ^ 1]
+
+    assert _state(f"{good.protected}.{good.payload}.{good.signature[:-1]}{last}") == "invalid"
+
+
+def test_a_pinned_key_that_is_not_a_point_is_a_configuration_error() -> None:
+    with pytest.raises(ValueError):
+        check_lease(VECTORS.cases[0].token, {gen.PINNED_KID: b"\x04" * 65}, now=gen.IAT)
+
+
+def test_without_cryptography_a_lease_reports_no_verifier(monkeypatch) -> None:
+    for name in [n for n in sys.modules if n.split(".")[0] == "cryptography"]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "cryptography", None)
+
+    assert _state(VECTORS.cases[0].token) == LeaseState.NO_VERIFIER
+    assert _state(None) == LeaseState.ABSENT
+
+
+def test_module_imports_without_cryptography() -> None:
+    probe = (
+        "import sys; sys.modules['cryptography'] = None; import podcast_mcp.util.entitlement_lease"
+    )
+
+    subprocess.run([sys.executable, "-c", probe], check=True)

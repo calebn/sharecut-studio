@@ -29,6 +29,7 @@ PYTEST_JOB_CHECKS: tuple[tuple[str, ...], ...] = (
     ("scripts/export_roles.py", "--check"),
     ("scripts/export_actor_policy.py", "--check"),
     ("scripts/export_guest_inbox_fixtures.py", "--check"),
+    ("scripts/export_entitlement_lease_vectors.py", "--check"),
     ("scripts/export_persistent_stores.py", "--check"),
     ("scripts/export_api_types.py", "--check"),
 )
