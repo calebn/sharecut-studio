@@ -123,7 +123,7 @@ Start on pay as you go.
 
 - Plan upgrade: in our app, preview with `POST /v1/invoices/create_preview`, then update the plan item with `proration_behavior=always_invoice`.
 - Downgrade: use a subscription schedule at period end.
-- Turning the vault on: add the item. Turning it off: remove it and check that the open usage gets billed (test 6).
+- Turning the vault on: add the item. Turning it off: remove it and check that the open usage gets billed.
 - Cancel: [`invoice_now=true`](https://docs.stripe.com/api/subscriptions/cancel) bills unbilled usage on an immediate cancel. The default is false.
 - Keep the portal for cards, invoices, billing details and cancel.
 - A cancelled subscription bills nothing for vault data kept afterwards (inferred).
