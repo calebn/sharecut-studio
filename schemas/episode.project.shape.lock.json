@@ -654,6 +654,12 @@
               ],
               "default": null
             },
+            "left_sync": {
+              "items": {
+                "$ref": "#/$defs/CameraSync"
+              },
+              "type": "array"
+            },
             "source_id": {
               "minLength": 1,
               "type": "string"
@@ -7155,6 +7161,12 @@
                 }
               ],
               "default": null
+            },
+            "left_sync": {
+              "items": {
+                "$ref": "#/$defs/CameraSync"
+              },
+              "type": "array"
             },
             "source_id": {
               "minLength": 1,

@@ -212,7 +212,12 @@
         "source_id": { "type": "string", "minLength": 1 },
         "kind": { "enum": ["file", "chapter", "segment"] },
         "label": { "type": ["string", "null"] },
-        "sync": { "type": "array", "items": { "$ref": "#/$defs/CameraSync" } }
+        "sync": { "type": "array", "items": { "$ref": "#/$defs/CameraSync" } },
+        "left_sync": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CameraSync" },
+          "description": "Sync rows for recordings that are not in the project now; absent when there are none (format 2.38)."
+        }
       }
     },
     "Camera": {
