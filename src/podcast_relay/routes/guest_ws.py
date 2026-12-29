@@ -34,6 +34,42 @@ from podcast_relay.state import (
 # ASCII, so a large record frame with one is no browser's (each would take six bytes queued).
 _NOT_PRINTABLE = re.compile(r"[^\x20-\x7e]")
 GUEST_STALL_TIMEOUT_S = 60.0
+READ_AHEAD_FRAMES = 64
+READ_AHEAD_CHARS = 64 * 1024
+
+
+class _GuestInbox:
+    def __init__(self, websocket: WebSocket) -> None:
+        self.gone = asyncio.Event()
+        self._frames: asyncio.Queue[str | Exception] = asyncio.Queue()
+        self._chars = 0
+        self._room = asyncio.Event()
+        self._reading = asyncio.create_task(self._read(websocket))
+
+    async def _read(self, websocket: WebSocket) -> None:
+        while True:
+            while self._frames.qsize() >= READ_AHEAD_FRAMES or self._chars >= READ_AHEAD_CHARS:
+                self._room.clear()
+                await self._room.wait()
+            try:
+                text = await websocket.receive_text()
+            except Exception as exc:
+                self._frames.put_nowait(exc)
+                self.gone.set()
+                return
+            self._chars += len(text)
+            self._frames.put_nowait(text)
+
+    async def receive_text(self) -> str:
+        item = await self._frames.get()
+        if isinstance(item, Exception):
+            raise item
+        self._chars -= len(item)
+        self._room.set()
+        return item
+
+    def stop(self) -> None:
+        self._reading.cancel()
 
 
 async def _admit(
@@ -42,19 +78,24 @@ async def _admit(
     size: int,
     link: str,
     stream: GuestWsStream,
+    inbox: _GuestInbox,
 ) -> bool:
     if session.enqueue_guest_frame(frame, size, link):
         return True
     room = asyncio.create_task(session.guest_frame_room(frame, size, link))
     closed = asyncio.create_task(stream.closed.wait())
+    gone = asyncio.create_task(inbox.gone.wait())
     try:
         await asyncio.wait(
-            {room, closed}, timeout=GUEST_STALL_TIMEOUT_S, return_when=asyncio.FIRST_COMPLETED
+            {room, closed, gone},
+            timeout=GUEST_STALL_TIMEOUT_S,
+            return_when=asyncio.FIRST_COMPLETED,
         )
     finally:
         room.cancel()
         closed.cancel()
-        await asyncio.gather(room, closed, return_exceptions=True)
+        gone.cancel()
+        await asyncio.gather(room, closed, gone, return_exceptions=True)
     return not room.cancelled() and room.result()
 
 
@@ -117,8 +158,10 @@ async def bridge_guest_ws(
     stream = GuestWsStream()
     session.ws_streams[stream_id] = stream
     session.ws_stream_tokens[stream_id] = token
-    if not await _admit(session, opened, queued_bytes(opened), token, stream):
-        if not stream.closed.is_set():
+    inbox = _GuestInbox(websocket)
+    if not await _admit(session, opened, queued_bytes(opened), token, stream, inbox):
+        inbox.stop()
+        if not stream.closed.is_set() and not inbox.gone.is_set():
             close_relay_guest_stream(
                 stream,
                 "relay.guest_backlog_full",
@@ -169,7 +212,7 @@ async def bridge_guest_ws(
                 )
 
         pump = asyncio.create_task(_pump_to_guest())
-        recv = asyncio.create_task(websocket.receive_text())
+        recv = asyncio.create_task(inbox.receive_text())
 
         async def close_stream() -> None:
             await stream.closed.wait()
@@ -231,10 +274,13 @@ async def bridge_guest_ws(
                             presence = is_presence_ws_text(text)
                             spends = [Spend(lim.ws_presence if presence else lim.ws_msg, token)]
                         if not allow_all(spends).allowed:
-                            recv = asyncio.create_task(websocket.receive_text())
+                            recv = asyncio.create_task(inbox.receive_text())
                             continue
-                    if not await _admit(session, data, size, token, stream):
+                    if not await _admit(session, data, size, token, stream, inbox):
                         if stream.closed.is_set():
+                            await asyncio.wait({closing})
+                            break
+                        if inbox.gone.is_set():
                             break
                         # Only this guest goes: the rest of the backlog keeps the tunnel open.
                         close_relay_guest_stream(
@@ -247,12 +293,13 @@ async def bridge_guest_ws(
                             discard=True,
                         )
                         break
-                    recv = asyncio.create_task(websocket.receive_text())
+                    recv = asyncio.create_task(inbox.receive_text())
         finally:
             if not pump.done():
                 pump.cancel()
             if not recv.done():
                 recv.cancel()
+            inbox.stop()
             if not closing.done():
                 closing.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

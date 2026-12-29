@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from fastapi import WebSocketDisconnect
 
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_relay.backlog import HostBacklog
+from podcast_relay.routes import guest_ws
+from podcast_relay.state import TunnelSession
 
 
 def _frame(stream: str, text: str = "x", kind: str = "ws_data") -> dict[str, Any]:
@@ -171,3 +176,114 @@ async def test_a_wait_cancelled_after_its_frame_was_queued_reports_it_queued() -
     waiting.cancel()
     assert await waiting is True
     assert queue.get_nowait()["id"] == "a2"
+
+
+class _GuestSocket:
+    def __init__(self) -> None:
+        self.url = SimpleNamespace(query="")
+        self.inbox: asyncio.Queue[str | None] = asyncio.Queue()
+        self.writable = asyncio.Event()
+        self.sent: list[str] = []
+        self.closed: tuple[int, str] | None = None
+
+    async def accept(self) -> None:
+        pass
+
+    async def receive_text(self) -> str:
+        text = await self.inbox.get()
+        if text is None:
+            raise WebSocketDisconnect(1001)
+        return text
+
+    async def send_text(self, text: str) -> None:
+        await self.writable.wait()
+        self.sent.append(text)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.closed = (code, reason)
+
+
+async def _until(done: Callable[[], object]) -> None:
+    async with asyncio.timeout(5):
+        while not done():
+            await _start()
+
+
+def _bridge(monkeypatch: pytest.MonkeyPatch) -> tuple[TunnelSession, _GuestSocket, asyncio.Task]:
+    monkeypatch.setattr(guest_ws, "relay_rate_limit_enabled", lambda: False)
+    session = TunnelSession(host_id="h", websocket=cast(Any, SimpleNamespace(scope={})))
+    session.to_host.stream_frames = 1
+    state = cast(Any, SimpleNamespace(tunnel_for_token=lambda _token: session))
+    socket = _GuestSocket()
+    bridge = guest_ws.bridge_guest_ws(
+        state, cast(Any, socket), "tok", path="p", required_cap="view"
+    )
+    return session, socket, asyncio.create_task(bridge)
+
+
+@pytest.mark.asyncio
+async def test_a_host_close_while_a_guest_frame_waits_still_delivers_the_hosts_frames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, socket, bridge = _bridge(monkeypatch)
+    await _until(lambda: session.ws_streams)
+    stream = next(iter(session.ws_streams.values()))
+    for n in range(3):
+        stream.queue.put_nowait(f"host-{n}")
+    socket.inbox.put_nowait("waits")
+    await _until(lambda: session.to_host._waiting)
+    stream.close(1000, "done")
+    await _until(lambda: not session.to_host._waiting)
+    for _ in range(50):
+        await _start()
+    socket.writable.set()
+    await asyncio.wait_for(bridge, 5)
+    assert socket.sent == ["host-0", "host-1", "host-2"]
+    assert socket.closed == (1000, "done")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("behind", [0, 3])
+async def test_a_paused_guest_that_leaves_drops_its_waiting_frame(
+    monkeypatch: pytest.MonkeyPatch, behind: int
+) -> None:
+    session, socket, bridge = _bridge(monkeypatch)
+    await _until(lambda: session.ws_streams)
+    socket.inbox.put_nowait("waits")
+    await _until(lambda: session.to_host._waiting)
+    for _ in range(behind):
+        socket.inbox.put_nowait("behind")
+    socket.inbox.put_nowait(None)
+    await asyncio.wait_for(bridge, 5)
+    assert not session.to_host._waiting and not session.ws_streams
+    frames = [session.to_host.get_nowait() for _ in range(session.to_host.qsize())]
+    assert [f["type"] for f in frames if f] == ["ws_open", "ws_close"]
+
+
+@pytest.mark.asyncio
+async def test_a_guest_that_leaves_before_it_could_open_is_not_called_tunnel_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(HostBacklog, "_fits", lambda *_args: False)
+    session, socket, bridge = _bridge(monkeypatch)
+    await _until(lambda: session.to_host._waiting)
+    socket.inbox.put_nowait(None)
+    await asyncio.wait_for(bridge, 5)
+    assert not session.to_host._waiting and not session.ws_streams
+    assert socket.closed is None or socket.closed[1] != "tunnel busy"
+
+
+@pytest.mark.asyncio
+async def test_a_paused_guest_is_only_read_a_little_ahead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session, socket, bridge = _bridge(monkeypatch)
+    await _until(lambda: session.ws_streams)
+    for _ in range(500):
+        socket.inbox.put_nowait("x")
+    await _until(lambda: session.to_host._waiting)
+    for _ in range(500):
+        await _start()
+    assert socket.inbox.qsize() >= 400
+    bridge.cancel()
+    await asyncio.gather(bridge, return_exceptions=True)

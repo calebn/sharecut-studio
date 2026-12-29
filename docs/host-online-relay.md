@@ -1833,26 +1833,31 @@ a full per-stream queue discards the backlog and closes the affected stream with
 streams never receive a fabricated document resync frame.
 
 The relay-to-host backlog (`podcast_relay/backlog.py`) is bounded by bytes, with
-limits that follow `PODCAST_RELAY_WS_MAX_SIZE`. Guests' frames share that many
-bytes (16 MiB by default) and 4096 frames; one link may hold a quarter of the
-bytes and 1024 frames, and one socket 128 frames, under the 256 a host accepts
-per stream. Every link also keeps a reserve of 64 KiB and 32 frames that other
-links cannot use, so a new link can always open. The backlog counts a frame as
-its JSON, where a control character a guest sends takes six bytes. Links take
-turns, and each socket's frames keep their order.
+limits that follow `PODCAST_RELAY_WS_MAX_SIZE`. Guests' frames share a budget of
+that many bytes (16 MiB by default) and 4096 frames; one link may hold a quarter
+of the bytes and 1024 frames, and one socket 128 frames, under the 256 a host
+accepts per stream. Every link can also always queue up to 64 KiB and 32 frames,
+so a new link can always open. That reserve and close frames are taken even when
+the budget is used up, so the totals are not hard ceilings. The backlog counts a
+frame as its JSON, where a control character a guest sends takes six bytes. Links
+take turns, and each socket's frames keep their order.
 
-A guest frame with no room is not refused: the relay stops reading that socket,
-so the browser holds the rest, and queues the frame when room frees. Other
-sockets and the host's replies are not held up. Only a socket that finds no room
-for 60 s closes with `1013` `tunnel busy`. The relay does not time out the
-keepalive of a socket it is not reading. A close frame is always taken. Host
-replies (acks, pongs, limit notices) go ahead of guest frames and have their own
-256-frame limit; a host that lets them fill it closes that tunnel with `1013`
-`tunnel backlog full`, and every guest using it reconnects. A full individual
-guest queue closes that guest without blocking another guest's output. A replacement
-tunnel retires the old connection and releases its queues. Late advertisements
-and teardown from that old connection cannot change the replacement's routing.
-Stream close codes and UTF-8-bounded reasons propagate in both directions.
+A guest frame with no room is not refused: the relay holds it until room frees,
+reads at most 64 more frames or about 64 KiB from that socket, and then stops
+reading it, so the browser holds the rest. Sockets on other links and the host's
+replies are not held up. Another socket on the same link queues behind the
+waiting one until it gets room. Only a socket that finds no room for 60 s closes
+with `1013` `tunnel busy`. A guest that leaves while its frame waits is dropped
+at once, with that frame, unless it had sent more than the relay reads ahead.
+The relay does not time out the keepalive of a socket it is not reading. A close
+frame is always taken. Host replies (acks, pongs, limit notices) go ahead of
+guest frames and have their own 256-frame limit; a host that lets them fill it
+closes that tunnel with `1013` `tunnel backlog full`, and every guest using it
+reconnects. A full individual guest queue closes that guest without blocking
+another guest's output. A replacement tunnel retires the old connection and
+releases its queues. Late advertisements and teardown from that old connection
+cannot change the replacement's routing. Stream close codes and UTF-8-bounded
+reasons propagate in both directions.
 
 `util/ws_delivery.py` owns the shared queue accounting and serialized writer.
 Writes to a guest socket have a five-second deadline that includes waiting for

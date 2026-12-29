@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
+from packaging.requirements import Requirement
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from podcast_relay import ws_protocol
@@ -12,6 +15,8 @@ from podcast_relay.ws_protocol import (
     TUNNEL_PING_TIMEOUT_S,
     RelayWsProtocol,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _connected(path: str, monkeypatch: Any) -> RelayWsProtocol:
@@ -56,3 +61,15 @@ def test_a_socket_the_relay_stopped_reading_is_not_timed_out(monkeypatch: Any) -
     protocol.read_paused = False
     protocol.keepalive_timeout()
     timed_out.assert_called_once()
+
+
+def test_every_declared_uvicorn_has_the_keepalive_the_relay_needs() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    declared = [
+        Requirement(line)
+        for lines in project["optional-dependencies"].values()
+        for line in lines
+        if line.startswith("uvicorn")
+    ] + [Requirement(line) for line in project["dependencies"] if line.startswith("uvicorn")]
+    assert declared
+    assert [str(r) for r in declared if r.specifier.contains("0.43.0")] == []
