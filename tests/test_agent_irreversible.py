@@ -8,6 +8,7 @@ import dataclasses
 import json
 import re
 import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -27,6 +28,7 @@ from tests.test_held_av_exports import (
 )
 from tests.test_held_av_exports import jobs as jobs
 from tests.test_held_av_exports import project as project
+from tests.test_video_frame_shots import SEC, _crops, _shots, _show
 from typer.testing import CliRunner
 
 from actors import HOST_AGENT, HOST_PERSON
@@ -38,6 +40,7 @@ from podcast_mcp.edits.align_accept_status import ALIGN_GATE, AlignAcceptRequire
 from podcast_mcp.edits.align_artifact import align_artifact_path
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
 from podcast_mcp.engines.agent_files import refuse_agent_voiceprint
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.speaker_id import MOCK_BACKEND_ENV
 from podcast_mcp.mcp import agent_tools
 from podcast_mcp.mcp import server as mcp_server
@@ -94,6 +97,7 @@ STEPLESS = {
 #: A sample the fixture cannot run, and the test that shows its command undoes or loses nothing.
 PROVEN_ELSEWHERE: dict[str, str] = {
     "TrimClipEdge": "tests/test_trim_clip_edge.py::test_trim_clip_edge_tool_is_undoable",
+    "AutoFrameShots": "tests/test_agent_irreversible.py::test_undo_brings_back_the_crops_an_assistant_framed",
     "TransferOriginals": "tests/test_held_storage_transfers.py::test_a_copy_check_and_an_off_copy_run_at_once",
     "TrimOverlay": "tests/test_video_overlay_commands.py::test_each_edit_is_one_labelled_undo_step",
     "UnpinShots": "tests/test_video_program_commands.py::test_unpin_by_ids_returns_the_shots_to_the_director",
@@ -203,6 +207,27 @@ def test_what_runs_unasked_is_undone_by_the_host(
         return
     host_reply(svc, "UndoHistory", expected_head_id=after)
     assert (_state(path), _lost(files, path)) == (state, [])
+
+
+def test_undo_brings_back_the_crops_an_assistant_framed(tmp_path: Path) -> None:
+    path = _show(tmp_path / "ep", _shots((10.0, "a"), (SEC, "b")))
+    _review(path, "off")
+    svc = DocumentSyncService.open(path)
+    state = _state(path)
+    shot = {
+        "shot_id": "s2",
+        "camera_id": "b",
+        "framing": {"aspect": "9:16", "cx": 0.7},
+        "instead_of": {"aspect": "9:16"},
+    }
+    cameras = [{"camera_id": "a", "framing": {"aspect": "9:16", "cx": 0.3}}]
+    command = agent_command(svc, "AutoFrameShots", cameras=cameras, shots=[shot])
+
+    svc.submit(command, actor=HOST_AGENT)
+    assert _crops(path) == {"a": 0.3, "b": None, "s1": None, "s2": 0.7}
+    host_reply(svc, "UndoHistory", expected_head_id=load_project(path).history.head_id())
+
+    assert _state(path) == state
 
 
 def test_the_proof_tables_name_live_commands_and_tests() -> None:
@@ -653,19 +678,39 @@ def test_two_bounces_in_one_second_take_two_names(
     assert second != first and sorted(first.parent.iterdir()) == sorted([first, second])
 
 
+@pytest.mark.parametrize("kind", ["wav", "mp4"])
 def test_undo_brings_back_the_audio_an_assistants_consolidate_took_over(
-    terminal: Path, tmp_path: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+    terminal: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
 ) -> None:
+    names = (f"a.{kind}", f"b.{kind}")
     manifest = tmp_path / "m.yaml"
     manifest.write_text(
-        "speakers:\n  - name: Ann\n    sources: [a.wav]\n  - name: Bob\n    sources: [b.wav]\n",
+        f"speakers:\n  - name: Ann\n    sources: [{names[0]}]\n"
+        f"  - name: Bob\n    sources: [{names[1]}]\n",
         encoding="utf-8",
     )
     folders = [tmp_path / "first", tmp_path / "second"]
     for folder in folders:
         folder.mkdir()
-        for name in ("a.wav", "b.wav"):
-            shutil.copy(sample_wav, folder / name)
+        for name in names:
+            if kind == "wav":
+                shutil.copy(sample_wav, folder / name)
+            else:
+                picture = [
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=gray:s=64x64:r=10:d=4",
+                    "-i",
+                    str(sample_wav),
+                ]
+                argv = [FFmpegEngine().ffmpeg, "-y", "-v", "error", *picture, "-shortest"]
+                argv += ["-c:v", "mpeg4", "-c:a", "aac", str(folder / name)]
+                subprocess.run(argv, check=True, timeout=60)
 
     def consolidate(folder: Path, start: str) -> None:
         argv = ["ingest", "consolidate", "--audio-dir", str(folder), "--manifest", str(manifest)]
