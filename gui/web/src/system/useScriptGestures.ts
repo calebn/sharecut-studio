@@ -167,6 +167,9 @@ export function useScriptGestures(
       }
       release();
       if (!p.selecting) return;
+      // The Action bar can mount under the finger before it lifts, and the
+      // release must not click it.
+      if (p.kind === "touch" && committed && at !== undefined) fired = true;
       armSwallow(p.id, committed && at !== undefined);
       ctl.current.end(
         p.anchor,
