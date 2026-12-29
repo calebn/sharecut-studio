@@ -2,10 +2,9 @@
 
 A room copy keeps the harmonic and formant detail of the voice it copies; another
 voice speaking into the mic does not. Frames are the copy grid of
-``envelope_lag.copy_levels_db`` (100 ms on 10 ms hops). The bleed gate judges
-fifth-of-a-second windows with it, and reconcile judges a word before reading
-the word as another speaker's (#1052). Both confirm a copy lag with it first
-(#1070).
+``envelope_lag.copy_levels_db`` (100 ms on 10 ms hops). Reconcile judges a word
+with it before reading the word as another speaker's (#1052), and confirms a
+copy lag with it first (#1070).
 """
 
 from __future__ import annotations
@@ -204,7 +203,7 @@ def confirmed_likeness(
     every word moves it later (60 ms for a synthetic gate 180 ms late on every word). A
     gate never opens early, so the likeness and its nulls are read at the lag from half
     a frame before ``lag`` up to ``lag`` where the likeness is highest. The likeness
-    returned is the one at ``lag``, where the gate reads the copy.
+    returned is the one at ``lag``, where reconcile reads the copy.
 
     Own sound whose pitch follows the peer's (singing in unison, speaking along at the
     peer's pitch) matches the peer's fine spectrum at the lag as a copy does, and passes
