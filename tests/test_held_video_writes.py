@@ -142,14 +142,18 @@ def test_a_cut_and_a_choice_elsewhere_do_not_hold_it_back(
     assert read(path) != before
 
 
-def test_a_crop_for_another_shape_is_kept(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "asked", [{"framing": {"1:1": _box(0.3, "1:1")}}, {"whole": True}], ids=["crop", "whole"]
+)
+def test_a_crop_for_another_shape_is_kept(tmp_path: Path, asked: dict[str, Any]) -> None:
     path = _show(tmp_path, [(60.0, 64.0)])
     overlay = _program(path).overlays[0].id
-    ids = _propose(path, "UpdateOverlay", overlay_id=overlay, framing={"1:1": _box(0.3, "1:1")})
+    ids = _propose(path, "UpdateOverlay", overlay_id=overlay, **asked)
     _send(path, "UpdateOverlay", overlay_id=overlay, framing={"9:16": _box(0.8)})
 
     assert _approve(path, ids) == ["held_times_changed"]
-    assert list(_program(path).overlays[0].framing or {}) == ["9:16"]
+    ((aspect, box),) = (_program(path).overlays[0].framing or {}).items()
+    assert (aspect, box.cx, box.whole) == ("9:16", 0.8, False)
 
 
 @pytest.mark.parametrize(
