@@ -21,6 +21,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import Actor, acting_as
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -523,3 +524,35 @@ def test_the_cli_says_when_framing_is_not_json(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 2
     assert "not JSON" in result.output
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("MoveOverlay", {"overlay_id": "clip", "start": 9000.0}),
+        ("AddOverlay", {"kind": "lower_third", "ref": "track-0", "start": 5000.0, "end": 5004.0}),
+        ("UpdateOverlay", {"overlay_id": "clip", "start": 5000.0, "end": 5004.0}),
+    ],
+)
+@pytest.mark.parametrize("asking", [HOST_PERSON, HOST_AGENT])
+def test_a_start_after_the_show_is_refused(
+    tmp_path: Path, command: str, payload: dict[str, Any], asking: Actor
+) -> None:
+    path = _episode(tmp_path)
+    before = path.read_bytes()
+    with acting_as(asking), pytest.raises(CodedError, match="not in the show") as refused:
+        _send(path, command, payload)
+    assert refused.value.code == "out_of_range"
+    assert path.read_bytes() == before
+
+
+def test_an_overlay_already_after_the_show_can_still_change(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    project = load_project(path)
+    project.timeline.program.overlays[0].start = 9000.0
+    project.timeline.program.overlays[0].end = 9006.0
+    save_project(project)
+    with acting_as(HOST_PERSON):
+        _send(path, "UpdateOverlay", {"overlay_id": "clip", "framing": BOX})
+        _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 30.0})
+    assert load_project(path).timeline.program.overlays[0].start == 30.0
