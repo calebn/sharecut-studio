@@ -21,6 +21,9 @@ EXPORT_FACTS_OPERATION = "keep_export_facts"
 """On an entry for a state saved without a step: all that changed since the entry under it is what
 an export noted down."""
 
+OWN_STEPS = frozenset({"render_preview", EXPORT_FACTS_OPERATION})
+"""Steps the app took itself. Undo takes back the edit under them."""
+
 MERGED_HISTORY_LABEL = "after merging concurrent edits"
 """Label of the entry a save makes when it takes in what someone else saved meanwhile."""
 
@@ -29,12 +32,11 @@ LISTING_OPERATION = "set_listing_field"
 
 _UNEDITED_OPERATIONS = frozenset(
     {
-        "render_preview",
         "set_deliver_skip",
         "reorder_track",
-        EXPORT_FACTS_OPERATION,
         LISTING_OPERATION,
     }
+    | OWN_STEPS
 )
 
 _NOT_EXPORTED = re.compile(
@@ -132,15 +134,16 @@ class ProjectHistory(BaseModel):
         one and brought back to their last one. Each stays an entry of its own, because a
         running job or a saved snapshot may hold its id.
 
-        Undo steps back from the edit that caused an automatic preview (#1675). Redo
-        can land on a preview before reaching the edit that governs guest ownership.
+        Undo steps back from the edit under the app's own steps (``OWN_STEPS``, #1675). Redo
+        brings back what an export noted down along with the edit under it, and can land on a preview before reaching the
+        edit that governs guest ownership.
         """
         if not 0 <= self.cursor < len(self.entries):
             return HistoryNavigation(None, None, None)
 
         origin = self.cursor
         while origin > 0:
-            if self.entries[origin].operation != "render_preview" and not (skip and skip(origin)):
+            if self.entries[origin].operation not in OWN_STEPS and not (skip and skip(origin)):
                 break
             origin -= 1
         origin = self._together(origin, -1)
@@ -148,18 +151,24 @@ class ProjectHistory(BaseModel):
         redo_index = None
         redo_owner = None
         for index in range(self.cursor + 1, len(self.entries)):
-            if skip and skip(index):
+            operation = self.entries[index].operation
+            if operation == EXPORT_FACTS_OPERATION or (skip and skip(index)):
                 continue
             if redo_index is None:
                 redo_index = self._together(index, 1)
-            if self.entries[index].operation != "render_preview":
+                while (
+                    redo_index + 1 < len(self.entries)
+                    and self.entries[redo_index + 1].operation == EXPORT_FACTS_OPERATION
+                ):
+                    redo_index += 1
+            if operation != "render_preview":
                 redo_owner = index
                 break
         return HistoryNavigation(origin if origin > 0 else None, redo_index, redo_owner)
 
     def _together(self, index: int, step: Literal[-1, 1]) -> int:
         """The furthest entry from ``index`` in ``step``'s direction that moves with it, across
-        preview renders. Never the first entry, which nothing comes before."""
+        the app's own steps. Never the first entry, which nothing comes before."""
         first = self.entries[index]
         if first.operation not in TOGETHER_OPERATIONS or not first.asked:
             return index
@@ -173,7 +182,7 @@ class ProjectHistory(BaseModel):
                 first.author,
             ):
                 reached = look
-            elif entry.operation != "render_preview":
+            elif entry.operation not in OWN_STEPS:
                 break
             look += step
         return reached

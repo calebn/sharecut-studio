@@ -39,7 +39,6 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   insert_gap: "Inserted a gap",
   insert_room_tone_pad: "Added room tone",
   insert_segment: "Inserted a section",
-  keep_export_facts: "Saved the export's details",
   move_by_text: "Moved a passage",
   move_clips: "Moved clips",
   move_lane_span: "Moved a section",
@@ -181,6 +180,8 @@ export function historyStep(
   switch (operation) {
     case "render_preview":
       return { label: "Updated the mix", hidden: true };
+    case "keep_export_facts":
+      return { label: "Saved the export's details", hidden: true };
     case "set_deliver_skip": {
       const titles: Record<string, string> = {
         chapters: "Chapters",

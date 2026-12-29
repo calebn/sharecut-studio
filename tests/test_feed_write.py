@@ -380,9 +380,10 @@ def test_the_guid_survives_undoing_back_past_the_first_write(
     guid = load_project(episode).feed.guid
 
     _undo(episode)
-    _undo(episode)
 
     assert load_project(episode).feed.guid == guid
+    history = ProjectWorkspace.open(episode).project.history
+    assert not history.can_undo()  # the line went in one step, past the write
 
 
 def test_episodes_are_numbered_in_the_order_they_are_first_written(

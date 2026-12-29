@@ -269,14 +269,14 @@ describe("where the project is", () => {
 });
 
 describe("keep_export_facts history step", () => {
-  it("says what an export saved by itself", () => {
+  it("isn't a step to go back to, like an updated mix", () => {
     const group = {
       operation: "keep_export_facts",
       label: "before minting the episode id",
     };
     expect(step(group)).toEqual({
       label: "Saved the export's details",
-      hidden: false,
+      hidden: true,
     });
   });
 });
