@@ -78,3 +78,22 @@ describe.each(["light", "dark"])("a focused gate, %s theme", (theme) => {
     expect(ink).not.toBe(getComputedStyle(control).color);
   });
 });
+
+describe("a focused control that is not gated", () => {
+  it.each(["ui-control", "ui-control primary", "sys-icon-btn"])(
+    "%s shows a ring outside its edge on keyboard focus",
+    async (className) => {
+      const control = document.body.appendChild(
+        document.createElement("button"),
+      );
+      control.className = className;
+      control.textContent = "Label";
+      await userEvent.tab();
+      expect(control.matches(":focus-visible")).toBe(true);
+      const style = getComputedStyle(control);
+      expect(style.outlineStyle).toBe("solid");
+      expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(2);
+      expect(Number.parseFloat(style.outlineOffset)).toBeGreaterThanOrEqual(0);
+    },
+  );
+});
