@@ -3,6 +3,11 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.app.cut_speech import (
+        cli_actor_label,
+        cli_audio_check_override,
+        pending_cut_speech_message,
+    )
     from podcast_mcp.services.app.fanout_hub import FanoutHub, drop_oldest_overflow
     from podcast_mcp.services.app.gui_launch import (
         PACKAGED_CLI_ENV,
@@ -171,6 +176,8 @@ __all__ = [
     "busy_notice",
     "cancel_handoff_run",
     "check_handoff_token",
+    "cli_actor_label",
+    "cli_audio_check_override",
     "create_episode_project",
     "current_workspace_generation",
     "default_workspace_dir",
@@ -205,6 +212,7 @@ __all__ = [
     "open_episode_project",
     "open_validated_project",
     "packaged_cli_gui_refusal",
+    "pending_cut_speech_message",
     "prepare_audio_transport_inputs",
     "project_file_download_name",
     "quiesce_workspace",
@@ -226,6 +234,9 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
+    "cli_actor_label": "cut_speech",
+    "cli_audio_check_override": "cut_speech",
+    "pending_cut_speech_message": "cut_speech",
     "FanoutHub": "fanout_hub",
     "drop_oldest_overflow": "fanout_hub",
     "PACKAGED_CLI_ENV": "gui_launch",
