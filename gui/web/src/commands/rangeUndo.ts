@@ -18,6 +18,7 @@ interface ConsumedRange {
 }
 
 let consumed: ConsumedRange | null = null;
+let stopWaiting: () => void = () => undefined;
 
 /** A range Cut or Split left `head`; remember the range it consumed. */
 export function rememberConsumedRange(
@@ -57,9 +58,31 @@ function stillShowsWhatTheEditLeft(
   );
 }
 
+/** Whether the range can be selected again; "wait" while its words are still being read. */
+function restorable(memory: ConsumedRange): boolean | "wait" {
+  const s = useDawStore.getState();
+  if (
+    s.projectPath !== memory.projectPath ||
+    s.projectEpoch !== memory.epoch ||
+    !s.project ||
+    s.rangeArmed ||
+    s.rangeDraft !== null ||
+    !stillShowsWhatTheEditLeft(s.selection, memory.pieces)
+  )
+    return false;
+  if (memory.range.kind === "range")
+    return rangeIsCurrent(s.project, memory.range.target);
+  const { targets, refreshing } = resolveSelectionRange(
+    s.project,
+    memory.range,
+  );
+  return refreshing ? "wait" : targets.length === 1;
+}
+
 /**
  * This tab's Undo reverted `undone`. When that is the remembered Cut or Split
- * and the person has selected nothing else since, select its range again.
+ * and the person has selected nothing else since, select its range again. Words
+ * can land after the Undo; the wait for them ends when the history moves on.
  */
 export function restoreConsumedRange(
   projectPath: string,
@@ -68,26 +91,22 @@ export function restoreConsumedRange(
   const memory = consumed;
   if (memory === null || memory.head !== undone) return;
   consumed = null;
-  const s = useDawStore.getState();
-  if (
-    s.projectPath !== projectPath ||
-    memory.projectPath !== projectPath ||
-    s.projectEpoch !== memory.epoch ||
-    !s.project ||
-    s.rangeArmed ||
-    s.rangeDraft !== null ||
-    !stillShowsWhatTheEditLeft(s.selection, memory.pieces)
-  )
-    return;
-  if (
-    memory.range.kind === "range"
-      ? !rangeIsCurrent(s.project, memory.range.target)
-      : resolveSelectionRange(s.project, memory.range).targets.length !== 1
-  )
-    return;
-  s.setSelection(memory.range, { shownOn: [] });
+  if (memory.projectPath !== projectPath) return;
+  const shownHead = () => useDawStore.getState().project?.history.head_id;
+  const landed = shownHead();
+  const settled = () => {
+    const ready = shownHead() === landed && restorable(memory);
+    if (ready === "wait") return false;
+    stopWaiting();
+    if (ready)
+      useDawStore.getState().setSelection(memory.range, { shownOn: [] });
+    return true;
+  };
+  stopWaiting();
+  if (!settled()) stopWaiting = useDawStore.subscribe(settled);
 }
 
 export function _resetConsumedRangeForTests(): void {
   consumed = null;
+  stopWaiting();
 }
