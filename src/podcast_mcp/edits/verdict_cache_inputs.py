@@ -8,7 +8,6 @@ from itertools import accumulate
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from podcast_mcp.models import ClipJoinMode, FadeCurve
-from podcast_mcp.util.fingerprint import file_stamp
 
 if TYPE_CHECKING:
     from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
@@ -84,11 +83,3 @@ def _outside_ramp_edges(clip: Clip, opens: bool, closes: bool) -> tuple[bool, bo
 
 def _ramp_word_range(at: float, fade_ms: int) -> tuple[float, float]:
     return at - fade_ms / 1000 - 1, at + fade_ms / 1000 + 1
-
-
-def _disk_stamps(project: EpisodeProject) -> list[list[str]]:
-    """Files the speaker-bleed check reads besides the audio: profiles and transcript context."""
-    workspace = project.workspace_path()
-    files = sorted((project.artifacts_dir() / "speaker_profiles").glob("*.json"))
-    files += [workspace / "show_glossary.yaml", workspace / "transcript_context.yaml"]
-    return [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]

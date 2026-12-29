@@ -52,7 +52,6 @@ from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.cut_speech import SourceExtent, _chosen_on_timeline
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.verdict_cache_inputs import (
-    _disk_stamps,
     _outside_ramp_edges,
     _outside_ramps,
     _ramp_word_range,
@@ -739,3 +738,11 @@ def _join_folds(
         if right_heard:
             folds.append(_JoinFold("in", ms, borrow))
     return folds
+
+
+def _disk_stamps(project: EpisodeProject) -> list[list[str]]:
+    """Files the speaker-bleed check reads besides the audio: profiles and transcript context."""
+    workspace = project.workspace_path()
+    files = sorted((project.artifacts_dir() / "speaker_profiles").glob("*.json"))
+    files += [workspace / "show_glossary.yaml", workspace / "transcript_context.yaml"]
+    return [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]
