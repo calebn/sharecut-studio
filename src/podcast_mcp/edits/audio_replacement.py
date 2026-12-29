@@ -54,11 +54,13 @@ _Part = TypeVar("_Part", EdgeFade, SourceEdge, SplitClipPair, UnmuteSpan)
 _SHORTEST_S = 0.01
 """What the new file must hold of a clip for the clip to play."""
 
-_SAME_LENGTH_S = 1.0
+SAME_LENGTH_S = 1.0
 """How far the lengths of a recording and a cleaned copy of it may be apart."""
 
 
-def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset) -> list[str]:
+def replace_track_audio(
+    project: EpisodeProject, track: Track, media: MediaAsset, *, later_sec: float | None = None
+) -> list[str]:
     """Attach *media* to *track*, in place of the file it played.
 
     A file as long as the old one is a copy of it, cleaned for example: the track keeps its
@@ -67,15 +69,16 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     clip, and what was found in the old one leaves with it. So does a track whose clips name
     several recordings of their own.
 
-    A camera in step with the old file is in step with its copy too. With another recording it has
-    to be synced again: the names of those cameras are returned.
+    A camera in step with the old file is in step with a copy too that has the same sound
+    *later_sec* later. Without that, which only the two sounds tell, or with another recording it
+    has to be synced again: the names of those cameras are returned.
     """
     cameras = places_before(project, track.id)
     own = project.equivalent_source_ids(track.id, None) | {None}
     clips = clips_for_track(project, track.id)
     handed = hand_words_on(project, track.id)
     if not _is_copy(project, track, clips, own, media):
-        another = _seconds_apart(track, media) > _SAME_LENGTH_S
+        another = _seconds_apart(track, media) > SAME_LENGTH_S
         if track.media is not None or clips:
             _forget_old_recording(project, track.id)
             _settle_social_clips(project, track.id, words_left=another)
@@ -106,7 +109,7 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     if handed:
         own_words = {t.key for t in project.transcripts if t.track_id == track.id}
         archive_unplayed_words(project, handed | own_words)
-    carry_places(project, cameras, media.path)
+    carry_places(project, cameras, media.path, later_sec)
     set_aside_places(project, cameras)
     return cameras_to_sync(project, cameras)
 
@@ -182,7 +185,7 @@ def _is_copy(
     """Whether *media* can play wherever the track's own file did."""
     old_end = track.media.duration_sec if track.media is not None else None
     end = media.duration_sec
-    if not old_end or not end or _seconds_apart(track, media) > _SAME_LENGTH_S:
+    if not old_end or not end or _seconds_apart(track, media) > SAME_LENGTH_S:
         return False
     reads = [clip for clip in clips if clip.source_id in own]
     if not reads or (len(reads) < len(clips) and all(clip.source_id for clip in reads)):

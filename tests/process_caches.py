@@ -111,6 +111,10 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier digest, so each test starts empty "
         "(#4578)."
     ),
+    "podcast_mcp.services.media.copy_sound:_FOUND": (
+        "Keyed by the content of two audio files; tests replace the comparison on the same "
+        "fixture audio, so each test starts empty (#6041)."
+    ),
     "podcast_mcp.util.fingerprint:_sha256_at": (
         "Keyed by resolved path and file_stamp; tests patch the hasher and rewrite fixtures at the "
         "same path inside one clock tick, so each test starts empty."

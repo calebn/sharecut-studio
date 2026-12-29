@@ -5,13 +5,16 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media, spans_by_file
 from podcast_mcp.engines.camera_frame import camera_syncs, on_other_lead
 from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_segment_leads import leave_places, move_rows, take_off_rows
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, SourceRecording
 from podcast_mcp.models.video import camera_name
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 
 @dataclass(frozen=True)
@@ -62,23 +65,47 @@ def places_before(project: EpisodeProject, track_id: str) -> PlacesBefore:
     )
 
 
-def carry_places(project: EpisodeProject, before: PlacesBefore, path: str) -> None:
-    """Let each camera file follow the copy at *path* as it followed the track's own recording."""
+def followed_ids(project: EpisodeProject) -> set[str]:
+    """The recordings that some camera file has a place by."""
+    return {row.lead_source_id for media in _files(project) for row in media.sync}
+
+
+def followed_file(project: EpisodeProject, track_id: str) -> Path | None:
+    """The track's own audio file, where some camera file has a place by it."""
+    track = project.track_by_id(track_id)
+    if track is None or track.media is None or not (followed := followed_ids(project)):
+        return None
+    if followed.isdisjoint(_own(project, track_id)):
+        return None
+    return resolve_under_workspace(project, track.media.path)
+
+
+def carry_places(
+    project: EpisodeProject, before: PlacesBefore, path: str, later_sec: float | None
+) -> None:
+    """Let each camera file follow the copy at *path* as it followed the track's own recording.
+
+    The copy has the same sound *later_sec* later. Without it nothing says where the cameras are.
+    """
     new = next((source.id for source in project.sources if source.path == path), None)
-    if new is not None and new not in before.own:
-        follow_copy(project, before.own, new)
+    if new is None or new in before.own or later_sec is None:
+        return
+    follow_copy(project, before.own, new, later_sec)
+    if later_sec:
+        spans = [span for shown in before.shown.values() for span in shown]
+        redirect_after_media(project, set(before.synced), spans)
 
 
-def follow_copy(project: EpisodeProject, old: Collection[str], new: str) -> None:
+def follow_copy(project: EpisodeProject, old: Collection[str], new: str, later_sec: float) -> None:
     """Give each camera file that has a place by one of the *old* recordings the same place by
-    *new*, a copy that counts the same seconds."""
+    *new*, a copy that has the same sound *later_sec* later."""
     for media in _files(project):
         row = next((row for row in media.sync if row.lead_source_id in old), None)
         if row is None:
             continue
         rows = [other for other in media.sync if other.lead_source_id != new]
-        row_id = media.id_beside(row, {other.id for other in rows})
-        media.sync = [*rows, on_other_lead(row, new, 0.0, row_id)]
+        row_id = media.id_beside(row, {other.id for other in (*rows, *media.left_sync)})
+        media.sync = [*rows, on_other_lead(row, new, later_sec, row_id)]
 
 
 def forget_recordings(project: EpisodeProject, gone: Collection[str]) -> None:
@@ -112,16 +139,30 @@ def cameras_to_sync(project: EpisodeProject, before: PlacesBefore) -> list[str]:
     ]
 
 
-def _same_recording(now: SourceRecording | None, then: SourceRecording) -> bool:
-    """Whether two states of the project mean the same recording by one id. That of a room is it
-    also once it left the project, or landed again as another file."""
-    if RECORD_SOURCE_ID.match(then.id):
-        return True
+def _same_recording(
+    project: EpisodeProject, now: SourceRecording | None, then: SourceRecording
+) -> bool:
+    """Whether two states of *project* mean the same recording by one id.
+
+    That of a room is it also once it left the project, or landed again to another file. The same
+    file it is then, since one that begins at another second gives a camera another place."""
+    of_room = RECORD_SOURCE_ID.match(then.id) is not None
     if now is None:
-        return False
+        return of_room
     if now.storage is not None and then.storage is not None and then.storage.quick_fp:
         return now.storage.quick_fp == then.storage.quick_fp
-    return now.path == then.path
+    if now.path == then.path:
+        return True
+    if not of_room or now.duration_sec != then.duration_sec:
+        return False
+    try:
+        one, other = (
+            compute_quick_fp(resolve_under_workspace(project, source.path))
+            for source in (now, then)
+        )
+    except (OSError, ValueError):
+        return False
+    return one == other
 
 
 @dataclass(frozen=True)
@@ -141,17 +182,30 @@ def _better(
     video = source.video if source is not None else None
     end = video.start_pts_sec + video.duration_sec if video is not None else 0.0
     kept = media.model_copy(update={"sync": list(media.sync), "left_sync": list(media.left_sync)})
-    since = [row for row in (*now.sync, *now.left_sync) if row.found]
+    held_now = (*now.sync, *now.left_sync)
+    since = [row for row in held_now if row.found]
+    names: dict[str, str] = {}
+    for row in (*media.sync, *media.left_sync):
+        # An id that stands for another measurement in the other version.
+        if row not in held_now and (name := media.measured_as(row)) != media.landed_row_id:
+            both = {*map(media.measured_as, (*media.sync, *media.left_sync, *held_now))}
+            names[name] = media.new_row_id(f"{media.id}_sync", both | set(names.values()))
+    added: list[CameraSync] = []
     for row in since:
         was = kept.sync_for(row.lead_source_id)
-        if row.lead_source_id not in sources or (was is not None and was.found):
-            continue
-        if was is not None:
+        if was is None:
+            added.append(row)
+        elif row.lead_source_id in sources and not was.found:
             move_rows(kept, row.model_copy(update={"id": was.id}), end)
-        else:
-            row_id = kept.id_beside(row, {other.id for other in kept.sync})
+            names[media.measured_as(row)] = media.measured_as(was)
+    renamed = [
+        row.model_copy(update={"id": names.get(media.measured_as(row), row.id)}) for row in added
+    ]
+    for row in renamed:
+        if row.lead_source_id in sources:
+            row_id = kept.id_beside(row, {r.id for r in (*kept.sync, *kept.left_sync)})
             kept.sync = [*kept.sync, row.model_copy(update={"id": row_id})]
-    leave_places(kept, [r for r in since if project.source_by_id(r.lead_source_id) is None])
+    leave_places(kept, [r for r in renamed if project.source_by_id(r.lead_source_id) is None])
     if (kept.sync, kept.left_sync) == (media.sync, media.left_sync):
         return None
     return KeptPlace(kept.sync, kept.left_sync)
@@ -168,7 +222,11 @@ def places_to_keep(
     the file where the room's clock put it.
     """
     now = {source.id: source for source in sources}
-    same = {source.id for source in project.sources if _same_recording(now.get(source.id), source)}
+    same = {
+        source.id
+        for source in project.sources
+        if _same_recording(project, now.get(source.id), source)
+    }
     held = {(c.id, c.follows_track_id, m.id): m for c in cameras for m in c.media}
     out: dict[str, KeptPlace] = {}
     for camera in project.timeline.cameras:
@@ -198,3 +256,25 @@ def keep_places(
         if (place := kept.get(media.id)) is not None:
             media.sync, media.left_sync = place.sync, place.left_sync
     redirect_after_media(project, set(kept), before)
+
+
+def only_places_differ(cameras: Sequence[Camera], kept: Collection[str]) -> str | None:
+    """Why there is nothing to go back to where an older version differs only in the place of the
+    files *kept*. None without one that is in the show."""
+    named = [
+        camera_name(camera, cameras)
+        for camera in cameras
+        if any(media.id in kept for media in camera.media)
+    ]
+    if not named:
+        return None
+    if len(named) == 1:
+        return (
+            f"Nothing else changed since this point, and {named[0]} keeps its newer place. "
+            "If that's off, sync it again or set its offset in Video, Cameras."
+        )
+    return (
+        f"Nothing else changed since this point, and {', '.join(named[:-1])} and {named[-1]} keep "
+        "their newer places. If they're off, sync them again or set their offsets in Video, "
+        "Cameras."
+    )

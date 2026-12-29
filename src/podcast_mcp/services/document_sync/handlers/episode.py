@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.document_sync.handlers.media_import import (
     commit_media_import_batch,
 )
+from podcast_mcp.services.media import compare_new_audio
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -60,6 +62,15 @@ def set_record_session_name(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[
         .set_record_session_name(str(p["session_id"]), str(p["name"]))
         .model_dump()
     )
+
+
+def compare_track_media(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
+    """Compare the file of ``SetTrackMedia`` with the audio it replaces, for the cameras that
+    follow it. What the edit refuses is refused there."""
+    with suppress(ValueError, OSError):
+        root = Path(ws.project.workspace_dir)
+        new = resolve_workspace_raw_audio(root, str(payload["rel_path"]))
+        compare_new_audio(ws.project, str(payload["track_id"]), new)
 
 
 def set_track_media(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

@@ -67,6 +67,7 @@ from podcast_mcp.services.media.ingest_results import (
 )
 from podcast_mcp.services.media.ingest_sources import (
     CamerasBefore,
+    compare_extracted_again,
     consolidated_sources,
     earlier_outputs,
     kept_sources,
@@ -286,9 +287,7 @@ class IngestService:
         groups = manifest.resolve_sources(audio_dir)
         cut = videos_cut(groups, extract_start_sec, extract_duration_sec)
         # An assistant's run takes new names, so Undo still finds the earlier audio.
-        earlier = (
-            set() if must_ask(Effect.REPLACE_FILE) else earlier_outputs(self.ws.project.sources)
-        )
+        earlier = set() if must_ask(Effect.REPLACE_FILE) else earlier_outputs(self.ws.project)
         with full_disk_told(raw_dir), video_wavs(groups, raw_dir, cut) as videos:
             result = consolidate_speakers(
                 manifest,
@@ -430,6 +429,8 @@ class IngestService:
                 ) from None
             rel = str(resolved.relative_to(ws_path)).replace("\\", "/")
             media_by_speaker[name] = media_asset_from_path(resolved, store_path=rel)
+
+        compare_extracted_again(self.ws.project, result, ws_path, source_durations)
 
         def mutate(p: EpisodeProject) -> None:
             warnings[:] = result.sound_notes

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from typing import Any
 
 from typing_extensions import TypedDict
@@ -23,6 +24,8 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.media import (
     cleanup_staged_batch_best_effort,
+    compare_new_audio,
+    new_audio_distance,
     publish_staged_items,
     reserved_raw_paths,
     schedule_track_waveforms,
@@ -47,6 +50,16 @@ class ImportMediaBatchResult(TypedDict):
     tracks: list[ImportMediaBatchTrackResult]
     focus_track_id: str
     replaced_track_id: str | None
+
+
+def compare_batch(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
+    """Compare the files of ``ImportMediaBatch`` with the audio they replace, for the cameras that
+    follow it. What the batch refuses is refused there."""
+    with suppress(ValueError, OSError):
+        batch_id = validate_batch_id(str(payload["batch_id"]))
+        for plan in plan_media_import_batch(ws.project, batch_id, list(payload["items"])):
+            if plan.replace_existing:
+                compare_new_audio(ws.project, plan.track_id, plan.staged.audio_path)
 
 
 def commit_media_import_batch(
@@ -74,7 +87,10 @@ def commit_media_import_batch(
                 track = p.track_by_id(plan.track_id)
                 if track is None:
                     raise unknown_track(plan.track_id)
-                out_of_sync[track.id] = replace_track_audio(p, track, pub.media_asset)
+                later = new_audio_distance(p, track.id, pub.raw_path)
+                out_of_sync[track.id] = replace_track_audio(
+                    p, track, pub.media_asset, later_sec=later
+                )
             else:
                 track = Track(
                     id=plan.track_id,
