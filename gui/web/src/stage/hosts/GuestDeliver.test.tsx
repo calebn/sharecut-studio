@@ -17,6 +17,20 @@ vi.mock("../../api", async (importOriginal) => ({
   addChapter: listed.addChapter,
   setDeliverSkip: listed.setDeliverSkip,
 }));
+const waiting = vi.hoisted(() => ({ count: 0, broken: false }));
+vi.mock("../../services/offlineQueue/offlineStore", async (original) => ({
+  ...(await original<
+    typeof import("../../services/offlineQueue/offlineStore")
+  >()),
+  loadGuestAttention: async () => {
+    if (waiting.broken) throw new DOMException("No store.", "UnknownError");
+    return {
+      pending: waiting.count,
+      conflicts: [],
+      queuedCommandIds: [],
+    };
+  },
+}));
 vi.mock("../../stages/deliver/useFeed", async () => {
   const { READY } = await import("../../stages/deliver/feedFixture");
   return {
@@ -90,6 +104,8 @@ function asGuest(
 }
 
 beforeEach(() => {
+  waiting.count = 0;
+  waiting.broken = false;
   localStorage.clear();
   resetDeliverView();
   stubViewportShell("desktop");
@@ -487,5 +503,59 @@ describe("GuestDeliver export", () => {
       "chapters",
       true,
     );
+  });
+
+  it("follows the host's chapters when this device can't keep edits", async () => {
+    waiting.broken = true;
+    asGuest("edit");
+    render(<GuestDeliver />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Chapters/ }),
+    );
+    const { project } = useDawStore.getState();
+    act(() =>
+      useDawStore.getState().setProject({
+        ...project!,
+        chapters: [{ time: 10, title: "Hello" }],
+      }),
+    );
+    expect(await screen.findByDisplayValue("Hello")).toBeInTheDocument();
+  });
+
+  const addAtPlayhead = async () => {
+    asGuest("edit");
+    useDawStore.setState({ playheadSec: 60 });
+    render(<GuestDeliver />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Chapters/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add at playhead" }),
+    );
+    await userEvent.click(document.body);
+  };
+  const titles = () => screen.queryAllByRole("textbox", { name: /^Title of/ });
+
+  it("keeps a chapter that could not be saved, and says so", async () => {
+    listed.addChapter.mockRejectedValue(
+      new ApiError("The host is out of space.", "disk_full", 507),
+    );
+    await addAtPlayhead();
+    expect(
+      await screen.findByText("Could not save your changes"),
+    ).toBeInTheDocument();
+    expect(titles()).toHaveLength(2);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the saved version" }),
+    );
+    expect(screen.queryByText("Could not save your changes")).toBeNull();
+    expect(titles()).toHaveLength(1);
+  });
+
+  it("keeps a chapter that waits for the connection, and says so", async () => {
+    waiting.count = 1;
+    await addAtPlayhead();
+    expect(await screen.findByText("Not saved yet")).toBeInTheDocument();
+    expect(titles()).toHaveLength(2);
   });
 });
