@@ -31,7 +31,7 @@ This goes against Stripe's own advice. Stripe says to [use Metronome for any new
 | With Stripe Subscriptions | One invoice | Separate subscription and usage invoices |
 | Portal and Dashboard | Portal limits above | Stripe Dashboard support missing per the [comparison](https://docs.stripe.com/billing/subscriptions/usage-based/compare-metronome) |
 
-Two invoices mean a second fixed card fee. (inferred)
+Two invoices mean a second fixed card fee (inferred).
 
 ## Meter rules that matter
 
@@ -123,7 +123,7 @@ Start on pay as you go.
 - Turning the vault on: add the item. Turning it off: remove it and check that the open usage gets billed (test 6).
 - Cancel: [`invoice_now=true`](https://docs.stripe.com/api/subscriptions/cancel) bills unbilled usage on an immediate cancel. The default is false.
 - Keep the portal for cards, invoices, billing details and cancel.
-- The plan keeps vault data until day 90 or 120 after a lapse. A cancelled subscription bills none of that (inferred).
+- Vault data is kept until day 90 or 120 after a lapse. A cancelled subscription bills none of that (inferred).
 
 ## Webhooks
 
@@ -139,7 +139,7 @@ Start on pay as you go.
 
 None of the meter behavior above has been run. It needs write access in the sandbox.
 
-**Restricted key permissions (sandbox key only).** Labels are from memory except the two ids above. The API's 403 message names any that are missing.
+**Restricted key permissions (sandbox key only).** Labels are from memory except `tax_settings_read`. The API's 403 message names any that are missing.
 
 - Write: Billing Meters, Meter events, Products, Prices, Customers, PaymentMethods, Subscriptions, Subscription schedules, Invoices, Test clocks, Checkout Sessions, Customer portal, Webhook Endpoints, Event destinations.
 - Read: Events, Tax Settings and Registrations (`tax_settings_read`), Tax codes.
@@ -162,6 +162,6 @@ None of the meter behavior above has been run. It needs write access in the sand
 **Other open items**
 
 - Whether tax is part of the 0.7% Billing volume. No page I read says.
-- Whether hot plans have annual billing. It decides contradiction 2.
+- Whether hot plans have annual billing. It decides limit 2 above.
 - Whether vault without a plan is sold.
 - The owner should accept the Metronome advice as a known risk, or ask Stripe sales whether Meters stays open to new accounts.

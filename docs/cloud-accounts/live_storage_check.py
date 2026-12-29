@@ -2,10 +2,12 @@
 
 Usage: python3 live_storage_check.py r2 | b2
 
-Reads keys from the environment and never prints them or any signed URL.
+Reads keys from the environment and never prints them, the account id or any
+signed URL.
 r2: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (bucket sharecut-dev)
 b2: B2_KEY_ID, B2_APP_KEY (bucket sharecut-vault-dev)
-Writes only under live-check/<random>/ and deletes what it wrote.
+Writes only under live-check/<random>/ and deletes what it wrote. It fails if
+anything is left.
 S3_ENDPOINT and S3_BUCKET override the target (for a local S3 server).
 Needs: pip install boto3
 """
@@ -31,7 +33,8 @@ PART = 5 * 1024 * 1024
 def target(name: str) -> tuple[str, str, str, str, str]:
     env = os.environ
     if name == "r2":
-        endpoint = f"https://{env.get('R2_ACCOUNT_ID', '')}.r2.cloudflarestorage.com"
+        account = "" if "S3_ENDPOINT" in env else env["R2_ACCOUNT_ID"]
+        endpoint = f"https://{account}.r2.cloudflarestorage.com"
         region, bucket = "auto", "sharecut-dev"
         key, secret = env["R2_ACCESS_KEY_ID"], env["R2_SECRET_ACCESS_KEY"]
     elif name == "b2":
@@ -86,7 +89,8 @@ def run(name: str) -> int:
             fn()
             return "accepted"
         except ClientError as exc:
-            return str(exc.response["ResponseMetadata"]["HTTPStatusCode"])
+            status = exc.response["ResponseMetadata"]["HTTPStatusCode"]
+            return f"{status} {exc.response['Error'].get('Code', '')}".rstrip()
 
     def sign(op: str, expires: int = 900, **params) -> str:
         return s3.generate_presigned_url(op, Params={"Bucket": bucket, **params}, ExpiresIn=expires)
@@ -108,7 +112,7 @@ def run(name: str) -> int:
         check("presigned GET", status == 200 and body == data[:4096], str(status))
         url = sign("put_object", Key=prefix + "short.bin", ContentLength=4096)
         status, _, _ = http("PUT", url, data[:4000])
-        check("signed length refuses a short body", status != 200, str(status))
+        check("signed length refuses a short body", 400 <= status < 500, str(status))
         info(
             "create-only PUT onto an existing object (If-None-Match)",
             code(lambda: s3.put_object(Bucket=bucket, Key=small, Body=b"x", IfNoneMatch="*")),
@@ -148,35 +152,54 @@ def run(name: str) -> int:
 
         dead = s3.create_multipart_upload(Bucket=bucket, Key=prefix + "abort.bin")["UploadId"]
         url = sign("upload_part", Key=prefix + "abort.bin", UploadId=dead, PartNumber=1)
-        http("PUT", url, data[:PART])
+        status, _, _ = http("PUT", url, data[:PART])
+        check("presigned UploadPart before abort", status == 200, str(status))
         s3.abort_multipart_upload(Bucket=bucket, Key=prefix + "abort.bin", UploadId=dead)
         status = code(lambda: s3.list_parts(Bucket=bucket, Key=prefix + "abort.bin", UploadId=dead))
-        check("abort removes the upload", status == "404", status)
+        check("abort removes the upload", status.startswith("404"), status)
 
         url = sign("get_object", expires=1, Key=small)
         time.sleep(3)
         status, _, _ = http("GET", url)
         check("expired URL refused", status == 403, str(status))
+    except Exception as exc:
+        # The message can carry the endpoint, which holds the R2 account id.
+        detail = type(exc).__name__
+        if isinstance(exc, ClientError):
+            detail = f"{exc.operation_name} {exc.response['Error'].get('Code', '')}"
+        check("run stopped early", False, detail)
     finally:
-        cleanup(s3, bucket, prefix)
+        try:
+            left = cleanup(s3, bucket, prefix, versioned=name == "b2")
+            check("cleanup", left == 0, f"left {left} under {prefix}")
+        except Exception as exc:
+            check("cleanup", False, f"{type(exc).__name__}, remove {prefix} by hand")
     print(f"{len(failures)} failed")
     return 1 if failures else 0
 
 
-def cleanup(s3, bucket: str, prefix: str) -> None:
-    for upload in s3.list_multipart_uploads(Bucket=bucket, Prefix=prefix).get("Uploads", []):
-        s3.abort_multipart_upload(Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"])
-    try:
+def cleanup(s3, bucket: str, prefix: str, *, versioned: bool) -> int:
+    """Delete everything under prefix and return how much is still there."""
+
+    def uploads() -> list:
+        return s3.list_multipart_uploads(Bucket=bucket, Prefix=prefix).get("Uploads", [])
+
+    def objects() -> list:
+        if not versioned:
+            found = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
+            return [{"Key": i["Key"]} for i in found.get("Contents", [])]
+        # B2 keeps hidden versions, which a plain listing does not show.
         found = s3.list_object_versions(Bucket=bucket, Prefix=prefix)
         items = found.get("Versions", []) + found.get("DeleteMarkers", [])
-        keys = [{"Key": i["Key"], "VersionId": i["VersionId"]} for i in items]
-    except ClientError:
-        found = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
-        keys = [{"Key": i["Key"]} for i in found.get("Contents", [])]
-    for item in keys:
+        return [{"Key": i["Key"], "VersionId": i["VersionId"]} for i in items]
+
+    for upload in uploads():
+        s3.abort_multipart_upload(Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"])
+    found = objects()
+    for item in found:
         s3.delete_object(Bucket=bucket, **item)
-    left = s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("KeyCount", 0)
-    print(f"INFO cleanup: deleted {len(keys)}, left {left}")
+    print(f"INFO cleanup: deleted {len(found)}")
+    return len(objects()) + len(uploads())
 
 
 if __name__ == "__main__":

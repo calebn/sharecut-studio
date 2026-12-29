@@ -2,7 +2,7 @@
 
 Labels used below. Documented means an official WorkOS page says it. Measured means a GET I ran against the staging environment or a public discovery document. Guessed means my inference, not yet tested.
 
-**Decision:** Keep WorkOS AuthKit. Make the account service the only WorkOS client and have it issue its own DPoP-bound tokens to desktop and iOS. Budget $99 per month for the custom domain if passkeys ship in production. The owner has to approve that charge. 
+**Decision:** Keep WorkOS AuthKit. Make the account service the only WorkOS client and have it issue its own DPoP-bound tokens to desktop and iOS. Budget $99 per month for the custom domain if passkeys ship in production. The owner has to approve that charge.
 
 ## Charges
 
