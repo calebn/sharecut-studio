@@ -590,3 +590,58 @@ def test_revise_puts_the_batch_back_when_the_reapply_fails(
 
     assert load_project(Path(path)).history.head_id() == applied.head_id()
     assert _layout(path) == applied_layout
+
+
+def test_describe_sounds_reuses_one_frozen_timeline_and_matches_per_decision_ranges(
+    tmp_path, sample_wav, monkeypatch
+) -> None:
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.edits.decisions import edit_timeline_range
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+
+    path = _project(tmp_path, sample_wav)
+    proj = load_project(Path(path))
+    proj.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            speaker="Guest",
+            media=MediaAsset(path="raw/host.wav", duration_sec=10.0),
+        )
+    )
+    proj.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=4.0, timeline_start=0.0),
+        Clip(id="c2", track_id="host", source_start=4.5, source_end=10.0, timeline_start=4.0),
+        Clip(id="g1", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=1.0),
+    ]
+    decisions = [
+        EditDecision(
+            id=f"d{i}",
+            track_id="host" if i % 2 == 0 else "guest",
+            type=EditDecisionType.REMOVE,
+            start=float(i % 8) + 0.2,
+            end=float(i % 8) + 0.4,
+            reason="filler:um",
+            applied=False,
+        )
+        for i in range(12)
+    ]
+    actions = {d.id: "cut" for d in decisions}
+
+    init_calls: list[bool] = []
+    real_init = SessionTimeline.__init__
+
+    def spy_init(self, project, *, frozen: bool = False) -> None:
+        init_calls.append(frozen)
+        real_init(self, project, frozen=frozen)
+
+    monkeypatch.setattr(SessionTimeline, "__init__", spy_init)
+    rows = suggested_actions.describe_sounds(proj, decisions, actions, defaults=load_defaults())
+    assert init_calls == [True]
+    monkeypatch.undo()
+    expected = [
+        (edit_timeline_range(proj, d)[0] if edit_timeline_range(proj, d) else None)
+        for d in decisions
+    ]
+    assert [row["timeline_start"] for row in rows] == expected

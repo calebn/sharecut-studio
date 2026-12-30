@@ -1115,3 +1115,67 @@ def test_a_cached_pause_verdict_equals_a_cold_check_for_pad_samples_that_are_not
     )
     assert before != cold, "the change must move the cold verdict"
     assert cached == cold
+
+
+def test_word_index_memoize_words_hits_and_invalidates_on_word_mutations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits import verdict_cache_inputs
+
+    tr = Transcript(
+        track_id="host",
+        words=[
+            TranscriptWord(text="one", start=1.0, end=1.3),
+            TranscriptWord(text="two", start=2.0, end=2.3),
+            TranscriptWord(text="three", start=4.0, end=4.3),
+        ],
+    )
+    builds = 0
+    real_build = verdict_cache_inputs._WordIndex.build
+
+    def spy_build(words: Any) -> Any:
+        nonlocal builds
+        builds += 1
+        return real_build(words)
+
+    monkeypatch.setattr(verdict_cache_inputs._WordIndex, "build", spy_build)
+
+    idx1 = verdict_cache_inputs._word_index(tr)
+    idx2 = verdict_cache_inputs._word_index(tr)
+    assert idx1 is idx2
+    assert builds == 1
+
+    # Kept-words index hits without rebuilding _WordIndex
+    kept1 = verdict_cache_inputs._kept_word_index(tr)
+    kept2 = verdict_cache_inputs._kept_word_index(tr)
+    assert kept1 is kept2
+    assert builds == 1
+
+    # 1. append mutates list -> invalidates both memos
+    tr.words.append(TranscriptWord(text="four", start=5.0, end=5.3))
+    idx3 = verdict_cache_inputs._word_index(tr)
+    assert idx3 is not idx1
+    assert [w.text for w in idx3.overlapping(4.8, 5.5)] == ["four"]
+    assert builds == 2
+
+    # 2. in-place attribute edit -> invalidates both _WordIndex and _KeptWordIndex
+    tr.words[1].suppressed = True
+    kept3 = verdict_cache_inputs._kept_word_index(tr)
+    assert kept3 is not kept2
+    assert [w.text for w in kept3.by_start] == ["one", "three", "four"]
+    assert builds == 3
+
+    tr.words[0].start = 0.5
+    idx4 = verdict_cache_inputs._word_index(tr)
+    assert idx4 is not idx3
+    assert [w.text for w in idx4.overlapping(0.4, 0.7)] == ["one"]
+    assert builds == 4
+
+    # 3. whole-list replacement -> fresh TranscriptWords drops memo and rebuilds
+    tr.words = [TranscriptWord(text="fresh", start=10.0, end=10.2)]
+    idx5 = verdict_cache_inputs._word_index(tr)
+    kept4 = verdict_cache_inputs._kept_word_index(tr)
+    assert idx5 is not idx4
+    assert [w.text for w in idx5.words] == ["fresh"]
+    assert [w.text for w in kept4.by_start] == ["fresh"]
+    assert builds == 5

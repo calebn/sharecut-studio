@@ -1243,3 +1243,112 @@ def test_source_span_cursor_matches_full_mapper_across_edge_cases(tmp_path):
         )
         for s, e in words
     ]
+
+
+def test_frozen_session_timeline_index_matches_unfrozen_and_buckets_clips_in_one_pass(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Iterable, Sequence
+
+    from podcast_mcp.engines import session_timeline
+    from podcast_mcp.engines.clip_origin import ClipOrigin
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+
+    raw = tmp_path / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    for name in ("host", "guest", "empty", "unclipped"):
+        (raw / f"{name}.wav").write_bytes(name.encode())
+
+    p = EpisodeProject.create("frozen-index", str(tmp_path))
+    p.tracks = [
+        Track(
+            id=name,
+            label=name,
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path=f"raw/{name}.wav", duration_sec=100.0),
+            timeline_empty=(name == "empty"),
+        )
+        for name in ("host", "guest", "empty", "unclipped")
+    ]
+    p.sources = [
+        SourceRecording(id="s_host", path="raw/host.wav", duration_sec=100.0),
+        SourceRecording(id="s_guest", path="raw/guest.wav", duration_sec=100.0),
+    ]
+    p.clips = [
+        Clip(
+            id="h1",
+            track_id="host",
+            source_id="s_host",
+            source_start=0.0,
+            source_end=15.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="h2",
+            track_id="host",
+            source_id="s_host",
+            source_start=20.0,
+            source_end=35.0,
+            timeline_start=15.0,
+            timing=ClipTiming(steps=[TimingStep(at=25.0, delta_sec=1.0)]),
+        ),
+        # Moved clip: lives on guest track but its origin is host (s_host)
+        Clip(
+            id="moved",
+            track_id="guest",
+            source_id="s_host",
+            source_start=40.0,
+            source_end=50.0,
+            timeline_start=32.0,
+        ),
+        Clip(
+            id="g1",
+            track_id="guest",
+            source_id="s_guest",
+            source_start=0.0,
+            source_end=20.0,
+            timeline_start=0.0,
+        ),
+    ]
+
+    unfrozen = SessionTimeline(p, frozen=False)
+    frozen = SessionTimeline(p, frozen=True)
+    for track_id in ("host", "guest", "empty", "unclipped"):
+        for sec in (1.0, 18.0, 26.0, 42.0):
+            assert frozen.source_to_timeline(track_id, SourceSec(sec)) == (
+                unfrozen.source_to_timeline(track_id, SourceSec(sec))
+            )
+            assert frozen.timeline_to_source(track_id, TimelineSec(sec)) == (
+                unfrozen.timeline_to_source(track_id, TimelineSec(sec))
+            )
+        assert frozen.map_source_span(track_id, SourceSec(0.0), SourceSec(50.0)) == (
+            unfrozen.map_source_span(track_id, SourceSec(0.0), SourceSec(50.0))
+        )
+        assert frozen.map_timeline_spans(track_id, TimelineSec(0.0), TimelineSec(50.0)) == (
+            unfrozen.map_timeline_spans(track_id, TimelineSec(0.0), TimelineSec(50.0))
+        )
+
+    bucket_calls = 0
+    visited_clips = 0
+    real_group = session_timeline.group_clips_by_origin
+    real_keys = session_timeline._clip_keys
+
+    def spy_group(clips: Sequence[Clip], origin: ClipOrigin) -> dict[str, tuple[Clip, ...]]:
+        nonlocal bucket_calls
+        bucket_calls += 1
+        return real_group(clips, origin)
+
+    def spy_keys(clips: Iterable[Clip]) -> tuple[tuple[float, float, float, float], ...]:
+        nonlocal visited_clips
+        given = list(clips)
+        visited_clips += len(given)
+        return real_keys(given)
+
+    monkeypatch.setattr(session_timeline, "group_clips_by_origin", spy_group)
+    monkeypatch.setattr(session_timeline, "_clip_keys", spy_keys)
+
+    counted = SessionTimeline(p, frozen=True)
+    for track_id in ("host", "guest", "empty", "unclipped"):
+        counted.source_to_timeline(track_id, SourceSec(5.0))
+    assert bucket_calls == 1
+    assert visited_clips == len(p.clips)

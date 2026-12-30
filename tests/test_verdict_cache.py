@@ -1209,3 +1209,87 @@ def test_a_crossfade_ending_with_the_left_clip_does_not_borrow_into_the_window(
     assert max(left.timeline_end, right.timeline_end) < lo
     assert crossfade_borrow_sec(project, left, right) == 0.0
     assert verdict_cache.verdict_key(project, edit, **{**_KEY_ARGS, "span": span}) is not None
+
+
+def test_chosen_by_track_in_window_matches_brute_force_and_preview_words_invalidate(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.edits.cut_speech import RecordingSourceExtent, _chosen_on_timeline
+    from podcast_mcp.edits.verdict_cache_inputs import chosen_by_track_in_window
+
+    project = _project(tmp_path)
+    (tmp_path / "raw" / "alt.wav").write_bytes(b"\0\0" * 100)
+    project.tracks.append(
+        Track(
+            id="unclipped",
+            label="Unclipped",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/alt.wav", duration_sec=SECONDS, sample_rate=SR, channels=1),
+        )
+    )
+    project.sources = [
+        SourceRecording(id="s_host", path="raw/host.wav", duration_sec=SECONDS),
+        SourceRecording(id="s_alt", path="raw/alt.wav", duration_sec=SECONDS),
+    ]
+    project.clips = [
+        Clip(
+            id="c1",
+            track_id="host",
+            source_id="s_host",
+            source_start=0.0,
+            source_end=20.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="s_host",
+            source_start=20.0,
+            source_end=SECONDS,
+            timeline_start=20.0,
+        ),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="s_host",
+            words=[
+                TranscriptWord(text="a", start=4.5, end=4.8),
+                TranscriptWord(text="um", start=5.0, end=5.4),
+                TranscriptWord(text="b", start=5.7, end=6.0),
+            ],
+        )
+    ]
+    batch = (
+        LaneSourceExtent("host", 4.0, 4.3),
+        RecordingSourceExtent("host", 5.5, 6.2, "s_host"),
+        LaneSourceExtent("host", 35.0, 36.0),
+        RecordingSourceExtent("unclipped", 5.0, 5.5, "s_alt"),
+        LaneSourceExtent("missing", 5.0, 5.5),
+    )
+    track_ids = [t.id for t in project.tracks]
+    lo, hi = 3.0, 8.0
+    got = chosen_by_track_in_window(project, track_ids, batch, lo, hi, _chosen_on_timeline)
+    expected = {
+        tid: _chosen_on_timeline(project, tid, batch, lo, hi)
+        for tid in track_ids
+        if any(e.track_id == tid for e in batch)
+    }
+    assert got == expected
+
+    # suggested_preview_words requires all non-empty media tracks to be clipped
+    project.tracks = [t for t in project.tracks if t.id != "unclipped"]
+    edit = project.edit_decisions[0]
+    defaults = _KEY_ARGS["defaults"]
+    w1 = verdict_cache.suggested_preview_words(project, edit, (5.0, 5.4), defaults)
+    assert w1 is not None
+    assert {w.text for w in w1} >= {"a", "um", "b"}
+    project.transcripts[0].words.append(TranscriptWord(text="added", start=5.45, end=5.55))
+    w2 = verdict_cache.suggested_preview_words(project, edit, (5.0, 5.4), defaults)
+    assert w2 is not None and "added" in {w.text for w in w2}
+    project.transcripts[0].words[0].suppressed = True
+    w3 = verdict_cache.suggested_preview_words(project, edit, (5.0, 5.4), defaults)
+    assert w3 is not None
+    project.transcripts[0].words = [TranscriptWord(text="only", start=5.1, end=5.2)]
+    w4 = verdict_cache.suggested_preview_words(project, edit, (5.0, 5.4), defaults)
+    assert w4 is not None and [w.text for w in w4] == ["only"]
