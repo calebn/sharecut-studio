@@ -8,7 +8,7 @@ are ignored; a missing one, a wrong type or an unknown enum value is not.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, get_args
 
 from podcast_mcp.engines.guest_inbox import (
@@ -21,10 +21,16 @@ from podcast_mcp.engines.guest_inbox import (
     Rejected,
     RejectReason,
 )
+from podcast_mcp.engines.guest_inbox_capability import (
+    InboxCapability,
+    Revocation,
+    checked_capability,
+)
 from podcast_mcp.engines.guest_inbox_host_port import (
     AttemptRef,
     ClosedView,
     HostEvent,
+    HostRevocationKind,
     InboxStateView,
     ListedAttempt,
     ListedStateView,
@@ -40,6 +46,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     MANIFEST_OBJECT,
     CapabilityId,
     EnvelopeId,
+    KeyId,
     Sha256,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -62,6 +69,8 @@ _ERROR_CODES = (
     "rate_limited",
     "unavailable",
     "internal",
+    "conflict",
+    "not_entitled",
 )
 
 
@@ -197,6 +206,59 @@ def error_code(value: object) -> str | None:
     """The protocol's own code of an error reply, never other text a broker sent."""
     code = value.get("code") if isinstance(value, dict) else None
     return code if code in _ERROR_CODES else None
+
+
+def decode_registered(value: object) -> int:
+    """The stored expiry in ns."""
+    raw = _object(value)
+    decode_done(raw)
+    return _time_ns(raw, "notAfterMs")
+
+
+def decode_done(value: object) -> None:
+    if _field(_object(value), "kind") != "ok":
+        raise _bad("not an ok")
+
+
+def encode_registration(
+    cap: InboxCapability, token_hash: Sha256, not_after_ns: int
+) -> Mapping[str, object]:
+    """Key ids are derived by the broker, and the workspace comes from the credential."""
+    keys = checked_capability(cap).public_keys
+    return {
+        "tokenHash": token_hash.hex(),
+        "suiteId": int(cap.suite_id),
+        "inboxPk": keys.inbox_pk.hex(),
+        "recoveryPk": keys.recovery_pk.hex(),
+        "takeRefs": sorted(ref.hex() for ref in cap.take_refs),
+        "maxSegmentsPerTake": cap.max_segments_per_take,
+        "maxBytes": cap.max_bytes,
+        "notAfterMs": not_after_ns // NS_PER_MS,
+    }
+
+
+def encode_renewal(not_after_ns: int) -> Mapping[str, int]:
+    return {"notAfterMs": not_after_ns // NS_PER_MS}
+
+
+def _revocation(revocation: Revocation) -> Mapping[str, object]:
+    if revocation.kind not in get_args(HostRevocationKind):
+        raise CodedValueError("a host may not state this revocation", code="inbox_bad_revocation")
+    takes = revocation.take_refs
+    return {
+        "kind": revocation.kind,
+        "atMs": revocation.at_ns // NS_PER_MS,
+        "seq": revocation.seq,
+        "takeRefs": None if takes is None else sorted(ref.hex() for ref in takes),
+    }
+
+
+def encode_revocations(revocations: Sequence[Revocation]) -> Mapping[str, object]:
+    return {"revocations": [_revocation(item) for item in revocations]}
+
+
+def encode_retired_key(key: KeyId) -> Mapping[str, str]:
+    return {"keyId": key.hex()}
 
 
 def encode_event(event: HostEvent) -> Mapping[str, str]:

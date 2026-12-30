@@ -44,6 +44,13 @@ type Trace = {
 
 const { traces } = fixture<{ traces: Trace[] }>("broker_traces.json");
 
+/** What the traces record: a guest's view, and the reason only the host sees. */
+function recorded(state: Envelope) {
+  return state.kind === "needs_review"
+    ? { ...stateView(state), reason: state.reason }
+    : stateView(state);
+}
+
 function run(trace: Trace): void {
   const headers = trace.headers.map((hex) => fromHex(hex));
   const states = new Map<number, Envelope>();
@@ -104,12 +111,12 @@ function run(trace: Trace): void {
       const result = apply(state, step.event, step.at_ms);
       if (result.kind === "rejected") {
         expect(
-          { rejected: result.reason, state: stateView(state) },
+          { rejected: result.reason, state: recorded(state) },
           label,
         ).toEqual(step.expect);
       } else {
         states.set(step.header, result);
-        expect({ state: stateView(result) }, label).toEqual(step.expect);
+        expect({ state: recorded(result) }, label).toEqual(step.expect);
       }
     } else if (step.op === "complete" || step.op === "status") {
       const state = states.get(step.header);
@@ -118,7 +125,7 @@ function run(trace: Trace): void {
       const result = run(cap, state, step.at_ms);
       if (result.kind === "rejected") throw new Error(label);
       states.set(step.header, result);
-      expect({ state: stateView(result) }, label).toEqual(step.expect);
+      expect({ state: recorded(result) }, label).toEqual(step.expect);
     } else if (step.op === "revoke") {
       cap = {
         ...cap,

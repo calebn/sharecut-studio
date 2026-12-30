@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
 from podcast_mcp.engines.guest_inbox import (
     CloseCause,
@@ -16,7 +16,8 @@ from podcast_mcp.engines.guest_inbox import (
     PartStaged,
     Rejected,
 )
-from podcast_mcp.engines.guest_inbox_wire import CapabilityId, EnvelopeId, Sha256
+from podcast_mcp.engines.guest_inbox_capability import InboxCapability, Revocation
+from podcast_mcp.engines.guest_inbox_wire import CapabilityId, EnvelopeId, KeyId, Sha256
 from podcast_mcp.util.coded_error import CodedError
 
 
@@ -38,6 +39,22 @@ class BrokerDenied(BrokerError):
 
 class ObjectGone(BrokerError):
     code = "inbox_object_gone"
+
+
+class CapabilityConflict(BrokerError):
+    """The capability id is taken with another scope or by another workspace, or a key is retired."""
+
+    code = "inbox_capability_conflict"
+
+
+class NotEntitled(BrokerDenied):
+    """The workspace may not register a capability."""
+
+    code = "inbox_not_entitled"
+
+
+HostRevocationKind = Literal["link", "removed", "consent", "tombstone"]
+"""The revocations a host may state; the broker records the others itself."""
 
 
 @dataclass(frozen=True)
@@ -124,4 +141,25 @@ class HostBroker(Protocol):
 
     def report(self, ref: AttemptRef, event: HostEvent) -> InboxStateView | Rejected:
         """Idempotent by ``(ref, event)``; answers the resulting state."""
+        ...
+
+
+class HostCapabilities(Protocol):
+    """The host's links at the broker. Every call may be repeated."""
+
+    def register(self, cap: InboxCapability, token_hash: Sha256, not_after_ns: int) -> int:
+        """Registers or renews the same scope; the stored expiry. The workspace is the
+        credential's, never ``cap.workspace_ref``."""
+        ...
+
+    def renew(self, capability_id: CapabilityId, not_after_ns: int) -> int:
+        """The stored expiry, which never moves earlier."""
+        ...
+
+    def revoke(self, capability_id: CapabilityId, revocations: Sequence[Revocation]) -> None:
+        """Records facts of a ``HostRevocationKind``; nothing removes one."""
+        ...
+
+    def retire_key(self, key: KeyId) -> None:
+        """Closes every live upload sealed to ``key``, which deletes its staged audio."""
         ...

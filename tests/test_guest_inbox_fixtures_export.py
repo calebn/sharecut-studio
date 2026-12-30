@@ -63,6 +63,7 @@ def test_the_http_rows_cover_every_route_error_and_given(built: dict[str, str]) 
     assert {(row["side"], row["op"]) for row in rows} == {
         *(("guest", op) for op in ("keys", "intent", "presign", "complete", "status", "withdraw")),
         *(("host", op) for op in ("list", "fetch", "report")),
+        *(("host", op) for op in ("register", "renew", "revoke", "retire_key")),
     }
     codes = {
         body["code"]
@@ -81,6 +82,8 @@ def test_the_http_rows_cover_every_route_error_and_given(built: dict[str, str]) 
         "rate_limited",
         "unavailable",
         "internal",
+        "conflict",
+        "not_entitled",
     }
     assert {row["given"] for row in rows} - {None} <= set(givens)
 

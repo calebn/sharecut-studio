@@ -35,6 +35,10 @@ PART_FILL = 0x11
 MANIFEST_FILL = 0x22
 PRESIGN_URL = "https://bucket.test/object"
 REMOVAL_WAIT_MS = capability.NS_PER_DAY // NS_PER_MS
+HOUR_MS = capability.NS_PER_HOUR // NS_PER_MS
+LINK_MS = capability.CAPABILITY_TTL_NS // NS_PER_MS
+# The golden link has three days left, so a renewal can be seen to extend it.
+GOLDEN_NOT_AFTER_MS = CLOCK_MS + 72 * HOUR_MS
 
 Row = dict[str, Any]
 
@@ -63,6 +67,23 @@ class _Golden:
         self.mac = wire.saved_mac_for(
             self.link_secret, self.header.envelope_id, self.file_sha256
         ).hex()
+        half = len(self.public_keys) // 2
+        self.inbox_key_id = wire.key_id(self.public_keys[:half]).hex()
+        second_take = wire.take_ref_for(self.link_secret, SESSION, 1)
+        self.take_refs = sorted([self.take_ref.hex(), second_take.hex()])
+
+    def registration(self) -> Row:
+        """The register request of the golden link, which every setup but ``empty`` starts from."""
+        return {
+            "tokenHash": wire.sha256(bytes.fromhex(self.cap_token)).hex(),
+            "suiteId": int(wire.SUITE_2),
+            "inboxPk": "$inboxPk",
+            "recoveryPk": "$recoveryPk",
+            "takeRefs": self.take_refs,
+            "maxSegmentsPerTake": 4,
+            "maxBytes": 1_000_000_000,
+            "notAfterMs": GOLDEN_NOT_AFTER_MS,
+        }
 
     def _header(self, segment: int) -> wire.InboxHeader:
         half = len(self.public_keys) // 2
@@ -93,6 +114,8 @@ class _Golden:
             "suite1Header": suite1.hex(),
             "badHeader": broken.hex(),
             "publicKeys": self.public_keys.hex(),
+            "inboxPk": self.public_keys[: len(self.public_keys) // 2].hex(),
+            "recoveryPk": self.public_keys[len(self.public_keys) // 2 :].hex(),
         }
 
 
@@ -104,7 +127,7 @@ PART_SHA = _digest(PART_FILL, PART_LEN)
 MANIFEST_SHA = _digest(MANIFEST_FILL, MANIFEST_LEN)
 
 
-def _givens(mac: str) -> dict[str, dict[str, object]]:
+def _givens(mac: str, inbox_key_id: str) -> dict[str, dict[str, object]]:
     """Each broker setup: another setup, then the steps on top of it."""
 
     def given(base: str | None, *steps: Mapping[str, object]) -> dict[str, object]:
@@ -114,7 +137,11 @@ def _givens(mac: str) -> dict[str, dict[str, object]]:
     part = {"op": "store", "name": "p00000.bin", "fill": PART_FILL, "len": PART_LEN}
     manifest = {"op": "store", "name": "m.bin", "fill": MANIFEST_FILL, "len": MANIFEST_LEN}
     return {
+        "empty": given(None, {"op": "empty"}),
         "registered": given(None),
+        "no_plan": given("registered", {"op": "no_plan"}),
+        "held_elsewhere": given("empty", {"op": "held_elsewhere"}),
+        "key_retired": given("registered", {"op": "retire_key", "keyId": inbox_key_id}),
         "passed": given("registered", {"op": "pass"}),
         "reserved": given("passed", intent),
         "landed": given("reserved", part, manifest),
@@ -1028,9 +1055,180 @@ def _host_rows(golden: _Golden) -> list[Row]:
     return h.rows
 
 
+def _capability_rows(golden: _Golden) -> list[Row]:
+    rows_: list[Row] = []
+    cap = golden.capability_id.hex()
+    base = golden.registration()
+    ok = {"kind": "ok"}
+    done = {"ok": True}
+    unavailable = {"error": "BrokerUnavailable"}
+    conflict = {"error": "CapabilityConflict"}
+
+    def add(
+        name: str,
+        op: str,
+        input_: Row,
+        body: Row,
+        response: Row,
+        result: object,
+        *,
+        given: str | None,
+        server_only: bool = False,
+    ) -> None:
+        path = "retire-key" if op == "retire_key" else f"{input_['capabilityId']}/{op}"
+        row: Row = {
+            "name": f"{op}: {name}",
+            "side": "host",
+            "op": op,
+            "given": given,
+            "input": input_,
+            "request": {
+                "method": "POST",
+                "path": f"/inbox/v1/host/capabilities/{path}",
+                "headers": {"authorization": HOST_AUTH, "content-type": "application/json"},
+                "body": body,
+            },
+            "response": response,
+            "result": result,
+        }
+        if server_only:
+            row["serverOnly"] = True
+        rows_.append(row)
+
+    def register(
+        name: str, response: Row, result: object, *, given: str | None = None, **kw: Any
+    ) -> None:
+        body = {**base, **kw.pop("patch", {})}
+        input_ = {"capabilityId": cap, **body}
+        add(name, "register", input_, body, response, result, given=given, **kw)
+
+    def renew(
+        name: str, until: int, response: Row, result: object, *, given: str | None = None
+    ) -> None:
+        body = {"notAfterMs": until}
+        add(name, "renew", {"capabilityId": cap, **body}, body, response, result, given=given)
+
+    def revoke(name: str, facts: list[Row], response: Row, result: object, **kw: Any) -> None:
+        body = {"revocations": facts}
+        add(name, "revoke", {"capabilityId": cap, **body}, body, response, result, **kw)
+
+    def retire(
+        name: str, key: str, response: Row, result: object, *, given: str | None = None
+    ) -> None:
+        body = {"keyId": key}
+        add(name, "retire_key", body, body, response, result, given=given)
+
+    def stored(until: int) -> tuple[Row, Row]:
+        return _response(200, {**ok, "notAfterMs": until}), {"notAfterMs": until}
+
+    not_found = _error(404, "not_found")
+    bad = _error(400, "bad_request")
+    taken = _error(409, "conflict")
+    golden_stored = stored(GOLDEN_NOT_AFTER_MS)
+
+    register("new", *golden_stored, given="empty")
+    register("repeated", *golden_stored, given="registered")
+    register(
+        "limited to 168 h",
+        *stored(CLOCK_MS + LINK_MS),
+        given="empty",
+        patch={"notAfterMs": CLOCK_MS + 30 * 24 * HOUR_MS},
+    )
+    register(
+        "does not shorten",
+        *golden_stored,
+        given="registered",
+        patch={"notAfterMs": CLOCK_MS + HOUR_MS},
+    )
+    register("other scope", taken, conflict, given="registered", patch={"maxBytes": 5})
+    register(
+        "fewer takes",
+        taken,
+        conflict,
+        given="registered",
+        patch={"takeRefs": golden.take_refs[:1]},
+    )
+    register("held elsewhere", taken, conflict, given="held_elsewhere")
+    register("retired key", taken, conflict, given="key_retired")
+    register(
+        "not entitled",
+        _error(403, "not_entitled"),
+        {"error": "NotEntitled"},
+        given="no_plan",
+    )
+    register("lookup failed", _error(503, "unavailable", retry_after="2"), unavailable)
+    register(
+        "unknown field", bad, unavailable, given="empty", patch={"plan": "x"}, server_only=True
+    )
+    takes = sorted(f"{n:032x}" for n in range(513))
+    register("too many takes", bad, unavailable, given="empty", patch={"takeRefs": takes})
+    register(
+        "over the byte cap",
+        bad,
+        unavailable,
+        given="empty",
+        patch={"maxBytes": 60_000_000_001},
+    )
+    register("unreadable", _response(200, ok), unavailable)
+
+    later = CLOCK_MS + 96 * HOUR_MS
+    renew("extends", later, *stored(later), given="registered")
+    renew("after expiry", later, *stored(later), given="expired_link")
+    renew("without a plan", later, *stored(later), given="no_plan")
+    renew("unknown id", later, not_found, unavailable, given="empty")
+    renew("unreadable", later, _response(200, ok), unavailable)
+
+    def fact(kind: str, at: int = CLOCK_MS, takes_: list[str] | None = None) -> Row:
+        return {"kind": kind, "atMs": at, "seq": 1, "takeRefs": takes_}
+
+    recorded = _response(200, ok)
+    unreadable = _response(200, {"kind": "done"})
+    for kind in ("link", "removed", "consent", "tombstone"):
+        revoke(kind, [fact(kind)], recorded, done, given="staged")
+    revoke("replay", [fact("link")], recorded, done, given="revoked")
+    revoke(
+        "one take, and a later removal",
+        [fact("tombstone", takes_=golden.take_refs[:1]), fact("removed", CLOCK_MS + HOUR_MS)],
+        recorded,
+        done,
+        given="registered",
+    )
+    revoke("future link", [fact("link", CLOCK_MS + 1)], bad, unavailable, given="registered")
+    for name, kind in (
+        ("a guest's withdrawal", "guest_withdrew"),
+        ("a retired key", "key_retired"),
+    ):
+        revoke(name, [fact(kind)], bad, unavailable, given="registered", server_only=True)
+    revoke(
+        "unknown kind beside a good one",
+        [fact("link"), fact("new_kind")],
+        bad,
+        unavailable,
+        given="staged",
+        server_only=True,
+    )
+    revoke(
+        "take outside the link",
+        [fact("tombstone", takes_=[golden.other_take_ref.hex()])],
+        bad,
+        unavailable,
+        given="registered",
+    )
+    revoke("no takes", [fact("tombstone", takes_=[])], bad, unavailable, given="registered")
+    revoke("nothing", [], bad, unavailable, given="registered")
+    revoke("unknown id", [fact("link")], not_found, unavailable, given="empty")
+    revoke("unreadable", [fact("link")], unreadable, unavailable, given=None)
+
+    retire("closes a staged upload", golden.inbox_key_id, recorded, done, given="staged")
+    retire("unknown key", "00" * 8, recorded, done, given="registered")
+    retire("replay", golden.inbox_key_id, recorded, done, given="key_retired")
+    retire("unreadable", golden.inbox_key_id, unreadable, unavailable)
+    return rows_
+
+
 def rows() -> list[Row]:
     golden = _Golden()
-    return _guest_rows(golden) + _host_rows(golden)
+    return _guest_rows(golden) + _host_rows(golden) + _capability_rows(golden)
 
 
 def _origins() -> list[Row]:
@@ -1070,7 +1268,8 @@ def http_protocol_fixture() -> str:
             "hostAuthorization": HOST_AUTH,
             "turnstilePass": TURNSTILE_PASS,
             "values": golden.values(),
-            "givens": _givens(golden.mac),
+            "registration": golden.registration(),
+            "givens": _givens(golden.mac, golden.inbox_key_id),
             "rows": rows(),
             "origins": _origins(),
         }

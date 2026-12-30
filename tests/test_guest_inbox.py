@@ -325,7 +325,7 @@ def test_the_fake_broker_applies_a_removal_at_complete() -> None:
     at = NOW + NS_PER_DAY
     broker = FakeBroker()
     ref = broker.start(encode_header(HEADER))
-    broker.revoke(HEADER.capability_id, Revocation("removed", at, 1))
+    broker.apply_revocation(HEADER.capability_id, Revocation("removed", at, 1))
     for event in stage_events(HEADER)[:-1]:
         broker.apply(ref, event)
     broker.now_ns = at

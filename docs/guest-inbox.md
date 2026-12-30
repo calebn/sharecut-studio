@@ -308,7 +308,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 - Before `status` or `complete` answers, the broker reconciles the parts that landed in the bucket.
 - The adapter (`httpBroker.ts`) reports a network error, a timeout (30 s), a 5xx, a 429 and any reply that cannot be decoded as `unreachable`; for a PUT it follows the PUT table in [What the clients make of an answer](#what-the-clients-make-of-an-answer). An unknown state or reason, a wrong attempt id and an out-of-range part number cannot be decoded. None of them ever becomes Closed or Saved.
 - `status` and `withdraw` keep working after the link has expired or been revoked, for as long as an envelope or its tombstone exists. A link lives 168 hours and staged audio 14 days, so without this a guest could neither withdraw nor learn of Saved.
-- Errors and logs never contain the fragment, `link_secret`, `cap_token`, `ck` or a presigned URL.
+- Errors and logs never contain the fragment, `link_secret`, `cap_token`, `ck` or an upload URL.
 
 The host side is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `fetch` and `report`. It has no delete call, so the broker deletes, and only at `Saved` or `Closed`. A broker must keep these promises to Studio:
 
@@ -359,14 +359,15 @@ Every guest route is a POST with `Authorization: Bearer <cap_token>`. The token 
 
 ### The PUT
 - The client sends a PUT with the sealed bytes as the body and exactly the returned `headers`. It sends no `Authorization`, cookie or referrer.
-- The URL is `https` (the client also takes `http` to this computer, for development), valid 900 seconds, create-only and for exactly `ctLen` bytes. The signature covers `host`, `content-length` and `if-none-match: *`. `headers` holds `if-none-match`, whose value is `*`, and any `x-amz-*` or `content-type` header that was signed. Names are lowercase, values are strings, and the client refuses any other name. `content-length` is signed but not listed: the browser sets it. `expiresInMs` is an integer from 1 to 900000, and the URL has no userinfo or fragment.
+- The URL may be the object store's or the broker's own, and the client takes any `https` URL (`http` to this computer too, for development). It is valid 900 seconds, create-only and for exactly `ctLen` bytes, and whoever serves it enforces `ctSha256` or leaves the digest to the reconcile below. `headers` holds `if-none-match`, whose value is `*`, and any `x-amz-*` or `content-type` header the URL requires. Names are lowercase, values are strings, and the client refuses any other name. The browser sets `content-length`. `expiresInMs` is an integer from 1 to 900000, and the URL has no userinfo or fragment.
+- A URL the broker serves stops storing as soon as its attempt closes, and may answer 429, which the client reads as `failed`.
 - The broker refuses `ctLen` over 16 MiB with 400, then `decide_presign` checks the exact length for the part (2,880,016 for a full one) or the manifest bound.
-- When the broker reconciles, it deletes an object whose length is not the one signed, so the part can be sent again.
+- When the broker reconciles, it deletes an object whose length is not the one granted, so the part can be sent again.
 - `ctSha256` is the guest's claim. The digest stored and listed is the one the broker computes over the object when it reconciles, or one the store is proven to enforce at PUT.
-- After an envelope closes or is saved, the broker deletes its objects and deletes again once the last issued URL has expired. The `inbox/` prefix has no object-age lifecycle rule. A sweep deletes objects whose attempt is unknown, closed or saved.
+- After an envelope closes or is saved, the broker deletes its objects and deletes again once no issued URL can still store. The `inbox/` prefix has no object-age lifecycle rule. A sweep deletes objects whose attempt is unknown, closed or saved.
 
 ### Host routes
-Each request carries the HTTP headers that the host's credential provider returns. The workspace comes from the credential only. A ref in another workspace is 404 `not_found`, the same as an unknown one. These routes keep working while the workspace has envelopes, whatever its entitlement.
+Each request carries the HTTP headers that the host's credential provider returns. The workspace comes from the credential only. A ref in another workspace is 404 `not_found`, the same as an unknown one. The attempt routes keep working while the workspace has envelopes, whatever its entitlement. The [capability routes](#capability-routes) say which of them need it.
 
 | Route | Request | 200 |
 |---|---|---|
@@ -379,16 +380,36 @@ Each request carries the HTTP headers that the host's credential provider return
 - An event is `{type:"host_fetched"}`, `{type:"host_landed", savedMac}`, `{type:"host_needs_review", reason}` or `{type:"host_refused", kind}`, with the engine's values.
 - The cursor is a position in an immutable creation order, never an offset, so a landing between pages skips nothing. `nextCursor` is null on the last page. An attempt is in the listing index before its `intent` is answered.
 - `object_gone` means the workspace has or had this attempt and it holds no such object. Only an attempt the workspace never had, or no longer remembers, is `not_found`.
-- `host/capabilities` is reserved for register, renew, revoke and retire-key, which have no port yet.
+- `host/capabilities/...` holds the [capability routes](#capability-routes).
 - With DPoP, `htu` is the URL without its query, which is the URL the credential provider is given. The broker accepts an `iat` within 5 minutes of its clock either way and remembers a `jti` for 10 minutes. It never sends a nonce challenge, because the provider does not see replies.
 - An object reply always carries `Content-Length`, also when the broker streams it.
 - Studio sends `User-Agent: sharecut-studio`. It proves nothing, and the broker does not decide on it.
+
+### Capability routes
+`POST {origin}/inbox/v1/host/capabilities/...` with the host credential and no CORS, a body of at most 64 KiB (413) and no unknown field (400). Every call may be repeated. The workspace comes from the credential only. `HttpHostBroker` implements them as `HostCapabilities` in `guest_inbox_host_port.py`.
+
+| Path | Request | 200 |
+|---|---|---|
+| `{capId}/register` | `{tokenHash, suiteId, inboxPk, recoveryPk, takeRefs, maxSegmentsPerTake, maxBytes, notAfterMs}` | `{kind:"ok", notAfterMs}` |
+| `{capId}/renew` | `{notAfterMs}` | `{kind:"ok", notAfterMs}` |
+| `{capId}/revoke` | `{revocations:[{kind, atMs, seq, takeRefs}]}`, 1 to 32 | `{kind:"ok"}` |
+| `retire-key` | `{keyId}` | `{kind:"ok"}` |
+
+- `register`: `tokenHash` is 32 bytes, `suiteId` 2, `inboxPk` and `recoveryPk` 1216 bytes each, `takeRefs` 1 to 512 distinct 16-byte values, `maxSegmentsPerTake` 1 to 1000 and `maxBytes` 1 to 60,000,000,000. A value out of range is 400, never clamped, so Studio's record and the broker's agree. The broker derives the key ids.
+- The stored expiry is at most 168 hours from now and never moves earlier. `register` and `renew` reply with the stored value.
+- The same id with the same scope (every field but `notAfterMs`, `takeRefs` as a set) renews, and keeps revocations, reservations, closed attempts and the Turnstile pass. Another scope, a retired key, or an id another workspace holds is 409 `conflict`, with one body for all three.
+- `register` needs write access, checked before the id is looked up, else 403 `not_entitled`. A lookup that fails is 503. `renew`, `revoke` and `retire-key` never need it.
+- `renew` and `revoke` of an unknown id, or of another workspace's, are 404.
+- `revoke` takes the kinds `link`, `removed`, `consent` and `tombstone`. Any other kind, `guest_withdrew` and `key_retired` among them, is 400. `takeRefs` is null or a non-empty subset of the capability's. `atMs` after now is accepted only for `removed`. A batch with one bad fact is refused whole. A revocation is identified by its whole value, and the facts and their effect on live attempts apply together. A batch over the body limit is sent as smaller ones.
+- `retire-key`: `keyId` is 8 bytes. It records a `key_retired` revocation on each of the workspace's links that uses it as inbox or recovery key and closes their live attempts. An unknown key is ok, and a later `register` with it is `conflict`. **It deletes staged audio**, so Studio must pick up what it can and ask the host before it calls this.
 
 ### Errors
 | Status | Body | When |
 |---|---|---|
 | 409 | `{kind:"refused", refused:{reason, revocation}, snapshot}` | `intent` or `presign` refused, any reason |
 | 409 | `{kind:"rejected", reason}` | the engine answered `Rejected` to a host event |
+| 409 | `{kind:"error", code:"conflict"}` | a [capability route](#capability-routes) only |
+| 403 | code `not_entitled` | `register` only |
 | 400 | `{kind:"error", code:"bad_request"}` | malformed request |
 | 401 | code `unauthorized` | missing or wrong credential |
 | 403 | codes `forbidden`, `turnstile_required`, `turnstile_failed` | not allowed |
@@ -397,7 +418,7 @@ Each request carries the HTTP headers that the host's credential provider return
 | 429, 503 | codes `rate_limited`, `unavailable` | with `Retry-After` in whole seconds |
 | 500 | code `internal` | a broker fault |
 
-Status and body must agree: 200 never carries a refusal. No refusal reason has its own status: a client reads the reason from the body.
+`conflict` and `not_entitled` belong to the capability routes, which are new in the space v1 reserved, so no earlier v1 route changes what it sends. Status and body must agree: 200 never carries a refusal. No refusal reason has its own status: a client reads the reason from the body.
 
 ### Turnstile
 - Without a recorded pass, `keys` with no token is 403 `turnstile_required`, and with a token that fails verification 403 `turnstile_failed`. The broker verifies the token server side, checks its hostname and the action `inbox`, and records the pass on the capability. The pass lasts as long as the capability; renewal keeps it. After a pass `keys` needs no token and ignores one.
@@ -405,7 +426,7 @@ Status and body must agree: 200 never carries a refusal. No refusal reason has i
 
 ### CORS
 - Guest routes, errors included: `Access-Control-Allow-Origin: *`, method `POST`, request headers `Authorization, Content-Type`, exposed `Retry-After`, `Max-Age: 7200`, never `Allow-Credentials`. The preflight needs no credential. `*` is safe because the token is explicit, not ambient.
-- Host routes: no CORS headers. Bucket: `PUT` from any origin, allowed headers exactly those `presign` can return. The store's 412 carries the CORS header too, or the browser reads a network error instead of `exists`.
+- Host routes: no CORS headers. Upload URLs, whoever serves them: `PUT` and its preflight from any origin, allowed headers exactly those `presign` can return. Every reply, 412 included, carries the CORS header, or the browser reads a network error instead of `exists`.
 
 ### What the clients make of an answer
 | Guest call | Result |
@@ -425,6 +446,8 @@ One undecodable item in `status` is unreachable alone.
 
 | Host call | Result |
 |---|---|
+| capability route 409 `conflict` | `CapabilityConflict` |
+| capability route 403 `not_entitled` | `NotEntitled`, a `BrokerDenied` |
 | 401, 403 | `BrokerDenied` |
 | object 404 `object_gone` | `ObjectGone` |
 | events 409 `rejected`, known reason | `Rejected` |
@@ -607,7 +630,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 ## Requirements for later slices
 
 - Broker: `status` and `withdraw` answer for an expired or revoked link while an envelope or its tombstone exists.
-- Broker: every presigned PUT is create-only. After an envelope closes, the broker deletes its objects and deletes again once the last issued URL has expired (900 seconds).
+- Broker: every upload URL is create-only. After an envelope closes, the broker deletes its objects and deletes again once no issued URL can still store (900 seconds at the latest).
 - Broker: no object-age lifecycle rule on `inbox/`; an upload that keeps gaining parts, with renewals, can live over a year. A sweep deletes what the broker's own deletes miss (see [The PUT](#the-put)).
 - Broker: keep a capability, its closed attempts and tombstones until 90 days after the later of the link's expiry and the end of its last envelope.
 - Broker: store `saved_commit` with a closed envelope; without it a later Saved proof is ignored.
@@ -634,7 +657,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 6. Broker clock. `completed_ns` comes from the broker. A dishonest or skewed clock can make a late upload look as if it finished before a link was revoked or a removal took effect. One running behind can make an upload finished just after a removal count as before it, which skips the length check. A removal's date comes from Studio's clock, so a skewed one moves the date. One running ahead can make an upload finished just before a removal count as after it, which applies the length check to a take and refuses room tone. To refuse a removed person's audio still in temporary storage, the host chooses **Stop adding recordings**, which depends on neither clock; otherwise the host discards the take while its room is current.
 7. Recovery copy of the key. Studio cannot tell from the header whether both wraps hold the same content key. A faulty guest client would be noticed only during recovery, so the client suite must open every test envelope with both keys.
 8. After recovery. The recovery code proves who sent an envelope and for which take. It does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless step 5 or 6 of pickup already refuses it.
-9. Presigned URLs. A URL issued just before a revocation works for up to 900 seconds. The bytes cost storage and are normally refused at pickup, though a removal still allows an upload completed [in time](#a-removed-participant).
+9. Upload URLs. One the object store serves, issued just before a revocation, works for up to 900 seconds; one the broker serves stops storing once its attempt closes. The bytes cost storage and are normally refused at pickup, though a removal still allows an upload completed [in time](#a-removed-participant).
 10. Late landing. If an envelope expires after the host fetched it but before it landed, the guest sees Expired until a Saved proof arrives. The page asks again every 15 minutes while it is open and visible.
 11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store is a 0600 file today; an OS keychain, with an optional passphrase fallback, belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
 12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
@@ -652,7 +675,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 ## What is verified here
 
 - The engine is pure: no I/O, no network, no cipher implementation. The cipher is a port; tests supply Studio's suite 2 cipher (`cryptography`'s HPKE with X-Wing, and AES-GCM), and a binding test double with suite 2's sizes for layout checks.
-- `http_protocol.json` (built in `tests/guest_inbox_http_vectors.py`) holds the [wire protocol](#wire-protocol) as rows. A string that is exactly `$name` stands for `values[name]`; a row with a `given` setup also runs against a fake server from that setup; a row without one runs against the adapter only, and is either a reply a broker sends in a state the fakes are not set up to reach or a reply it must never send; and `challenge` marks a resend after `turnstile_required`. Each adapter runs every row of its side that it can send (`serverOnly` marks the one it cannot) (`httpBroker.test.ts`, `tests/test_guest_inbox_http_broker.py`). Each fake server runs the rows of its side that have a setup: `httpBrokerServer.ts` the guest routes, `tests/guest_inbox_http_server.py` the host routes. The pickup service, fault, hold and race suites run on the fake broker and again over HTTP, and `httpBroker.scenarios.test.ts` runs the guest client over HTTP.
+- `http_protocol.json` (built in `tests/guest_inbox_http_vectors.py`) holds the [wire protocol](#wire-protocol) as rows. A string that is exactly `$name` stands for `values[name]`; a row with a `given` setup also runs against a fake server from that setup; a row without one runs against the adapter only, and is either a reply a broker sends in a state the fakes are not set up to reach or a reply it must never send; and `challenge` marks a resend after `turnstile_required`. Each adapter runs every row of its side that it can send (`serverOnly` marks those it cannot) (`httpBroker.test.ts`, `tests/test_guest_inbox_http_broker.py`). Each fake server runs the rows of its side that have a setup: `httpBrokerServer.ts` the guest routes, `tests/guest_inbox_http_server.py` the host routes. The pickup service, fault, hold and race suites run on the fake broker and again over HTTP, and `httpBroker.scenarios.test.ts` runs the guest client over HTTP.
 - The fixtures in `tests/fixtures/guest_inbox/` tie the Python engine and the browser client together. `scripts/export_guest_inbox_fixtures.py` writes `suite2_vector.json`, `receipts.json`, `constants.json`, `broker_traces.json`, `wire_rejects.json` and `http_protocol.json` (`--check` compares); `ts_sealed_suite2.json` is sealed by the browser code and opened by `tests/test_guest_inbox_ts_sealed.py` with both keys; `xwing_ts.json` is described below.
 - Suite 2 (`tests/test_guest_inbox_suite2.py`, `suite2.test.ts`, `xwing.test.ts`, `inbox.suite2.test.ts`): `cryptography`'s HPKE KEM is X-Wing rebuilt by hand from ML-KEM-768, X25519 and SHA3-256 plus the RFC 9180 key schedule; X-Wing vectors cross both ways (`suite2_vector.json` holds encapsulations Python made, which the browser opens; `xwing_ts.json` holds deterministic ones the browser made, which Python opens); the suite 2 vector opens with both keys and reseals byte for byte in both languages; the recovery code alone re-derives the recovery key and opens it; fragment version 2 and the 2452-byte header are parsed strictly; keys that miss their pins are refused; an old suite 1 header, a header naming suite 1 and a version 1 fragment are refused by the parsers, the capability, the seal and the cipher, and a guest stores nothing for a version 1 link; flipping any bound header byte breaks the wraps, the parts and the origin MAC. The wraps and Python's encapsulations are random, so the export keeps the committed ones while they still open.
 - `tests/fixtures/guest_inbox/suite2_vector.json` also freezes the golden three-part envelope. `tests/test_guest_inbox_seal.py` unwraps it with both the inbox and recovery keys, checks the envelope id, `saved_mac` and `saved_commit`, re-seals every part and the manifest and compares digests and lengths, decrypts, rebuilds the 44-byte header and checks `file_sha256`. Where `cryptography` lacks HPKE or X-Wing it skips with a stated reason, except in CI, where it fails. The wraps in the vector come from one run, because HPKE uses a fresh encapsulation each time; everything else is reproduced from fixed inputs. The guest TypeScript suite passes the same file (`seal.test.ts`, and the guest client's rig uses its link).
@@ -663,7 +686,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 
 ## Later slices
 
-1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, report, retire key. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile at link open (`keys`), which `intent` then requires (see [Turnstile](#turnstile)). The broker must refuse to register a revocation kind it does not know.
+1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, report, retire key. One Durable Object per workspace runs the engine's rules for its capabilities, with a directory entry per capability, mirrored by the golden vector and the test list. Turnstile at link open (`keys`), which `intent` then requires (see [Turnstile](#turnstile)). The broker must refuse to register a revocation kind it does not know.
 2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, adding a key to the store, mint at recovery link creation, a revocation outbox written in the same transaction as the host action (for a removal, one `removed` per capability of the person, `take_refs` null, `at_ns` the removal time plus 24 hours, and no `consent` or `link` revocation beside it, because either would act at once), renewal on open, rotation, keychain. A refusal must also write a `removed` revocation with `at_ns` the time of the refusal, if that is before the 24 hours end, so an unfinished upload stops at once.
 3. Guest client wiring (the client, the [recovery page](#recovery-page) screen and the broker adapter are built): the adapter in `inboxBroker`, the Turnstile widget, the host's name in the disclosure, Withdraw, and a device matrix for the golden vector.
 4. Studio pickup wiring, with the real broker: the credential provider, a worker, MCP and CLI status and pickup twins, manifest rows and a skill (the [pickup](#pickup-studio) service is built).

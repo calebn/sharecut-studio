@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, get_args
 
 from tests import guest_inbox_fixtures as fx
 
@@ -13,12 +13,16 @@ from podcast_mcp.engines import guest_inbox as inbox
 from podcast_mcp.engines import guest_inbox_capability as capability
 from podcast_mcp.engines.guest_inbox_host_port import (
     AttemptRef,
+    BrokerUnavailable,
+    CapabilityConflict,
     ClosedView,
     HostEvent,
+    HostRevocationKind,
     InboxStateView,
     ListedAttempt,
     ListedStateView,
     NeedsReviewView,
+    NotEntitled,
     ObjectGone,
     Page,
     PickedUpView,
@@ -29,12 +33,25 @@ from podcast_mcp.engines.guest_inbox_host_port import (
 from podcast_mcp.engines.guest_inbox_wire import (
     MANIFEST_OBJECT,
     CapabilityId,
+    KeyId,
+    Sha256,
+    WorkspaceRef,
     encode_header,
     header_hash,
     parse_header,
     part_object_name,
     sha256,
 )
+
+MAX_TAKE_REFS = 512
+MAX_SEGMENTS_PER_TAKE = 1_000
+MAX_LINK_BYTES = 60_000_000_000
+MAX_REVOCATIONS = 32
+
+
+class UnknownCapability(BrokerUnavailable):
+    """The route's 404, which the adapter reads as any other failed call."""
+
 
 Fault = Callable[[str, "AttemptRef | None", "object | None"], None]
 
@@ -71,6 +88,11 @@ class FakeBroker:
         self.page_size = page_size
         self.attempts: dict[AttemptRef, _Attempt] = {}
         self.capabilities: dict[CapabilityId, capability.CapabilityState] = {}
+        self.workspace = WorkspaceRef("ws_golden")
+        """The workspace of the host's credential."""
+        self.has_plan = True
+        self.registrations: dict[CapabilityId, tuple[capability.InboxCapability, Sha256]] = {}
+        self.retired_keys: set[tuple[WorkspaceRef, KeyId]] = set()
         self.fetched: list[tuple[AttemptRef, str]] = []
         self.reports: list[tuple[AttemptRef, HostEvent]] = []
         self.before: Fault | None = None
@@ -114,10 +136,79 @@ class FakeBroker:
             self._capability(capability_id), revocation
         )
 
-    def revoke(self, capability_id: CapabilityId, revocation: capability.Revocation) -> None:
+    def apply_revocation(
+        self, capability_id: CapabilityId, revocation: capability.Revocation
+    ) -> None:
+        """Records a fact and applies it to the live attempts together."""
         self.register_revocation(capability_id, revocation)
         for ref in [ref for ref in self.attempts if ref.capability_id == capability_id]:
             self.apply(ref, inbox.Revoked(revocation))
+
+    def register(
+        self, cap: capability.InboxCapability, token_hash: Sha256, not_after_ns: int
+    ) -> int:
+        capability.checked_capability(cap)
+        if not (
+            0 < len(cap.take_refs) <= MAX_TAKE_REFS
+            and 0 < cap.max_segments_per_take <= MAX_SEGMENTS_PER_TAKE
+            and 0 < cap.max_bytes <= MAX_LINK_BYTES
+        ):
+            raise ValueError("capability out of range")
+        if not self.has_plan:
+            raise NotEntitled("no plan")
+        mine = replace(cap, workspace_ref=self.workspace)
+        known = self.registrations.get(cap.capability_id)
+        keys = (cap.inbox_key_id, cap.recovery_key_id)
+        if (known is not None and known != (mine, token_hash)) or any(
+            (self.workspace, key) in self.retired_keys for key in keys
+        ):
+            raise CapabilityConflict("conflict")
+        existing = None if known is None else self.capabilities[cap.capability_id]
+        state = capability.register_capability(mine, self.now_ns, not_after_ns, existing)
+        self.registrations[cap.capability_id] = (mine, token_hash)
+        self.capabilities[cap.capability_id] = state
+        return state.not_after_ns
+
+    def _registered(self, capability_id: CapabilityId) -> capability.InboxCapability:
+        known = self.registrations.get(capability_id)
+        if known is None or known[0].workspace_ref != self.workspace:
+            raise UnknownCapability("not found")
+        return known[0]
+
+    def renew(self, capability_id: CapabilityId, not_after_ns: int) -> int:
+        self._registered(capability_id)
+        state = capability.renew(self.capabilities[capability_id], self.now_ns, not_after_ns)
+        self.capabilities[capability_id] = state
+        return state.not_after_ns
+
+    def revoke(
+        self, capability_id: CapabilityId, revocations: Sequence[capability.Revocation]
+    ) -> None:
+        if not 0 < len(revocations) <= MAX_REVOCATIONS:
+            raise ValueError("bad batch")
+        cap = self._registered(capability_id)
+        for fact in revocations:
+            takes = fact.take_refs
+            if (
+                fact.kind not in get_args(HostRevocationKind)
+                or (takes is not None and not (takes and takes <= cap.take_refs))
+                or (fact.kind != "removed" and fact.at_ns > self.now_ns)
+            ):
+                raise ValueError("bad revocation")
+        for fact in revocations:
+            self.apply_revocation(capability_id, fact)
+
+    def retire_key(self, key: KeyId) -> None:
+        if (self.workspace, key) in self.retired_keys:
+            return
+        self.retired_keys.add((self.workspace, key))
+        fact = capability.Revocation("key_retired", self.now_ns, 0)
+        for capability_id, (cap, _) in self.registrations.items():
+            if cap.workspace_ref == self.workspace and key in (
+                cap.inbox_key_id,
+                cap.recovery_key_id,
+            ):
+                self.apply_revocation(capability_id, fact)
 
     def complete(self, ref: AttemptRef) -> InboxStateView | inbox.Rejected:
         cap_state = self._capability(ref.capability_id)

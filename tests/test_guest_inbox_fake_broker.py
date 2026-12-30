@@ -77,7 +77,7 @@ def test_the_host_list_shows_a_removal_closed_from_its_date() -> None:
     ref = broker.start(encode_header(header))
     broker.put(ref, part_object_name(0), b"x" * 2_880_016)
     at = broker.now_ns + capability.NS_PER_DAY
-    broker.revoke(header.capability_id, capability.Revocation("removed", at, 1))
+    broker.apply_revocation(header.capability_id, capability.Revocation("removed", at, 1))
 
     broker.now_ns = at - 1
     assert broker.list_attempts().attempts[0].state == UploadingView()

@@ -8,6 +8,7 @@ import json
 import threading
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,15 +18,27 @@ from tests.guest_inbox_http_server import Canned, HostServer, credentials, servi
 from tests.test_https_exchange import raw_server
 
 from podcast_mcp.engines import guest_inbox as inbox
+from podcast_mcp.engines import guest_inbox_capability as capability
 from podcast_mcp.engines.guest_inbox_host_port import (
     AttemptRef,
     BrokerDenied,
     BrokerError,
     BrokerUnavailable,
+    CapabilityConflict,
     ObjectGone,
     Page,
 )
-from podcast_mcp.engines.guest_inbox_wire import CapabilityId, EnvelopeId, Sha256
+from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys
+from podcast_mcp.engines.guest_inbox_wire import (
+    CapabilityId,
+    EnvelopeId,
+    KeyId,
+    Sha256,
+    SuiteId,
+    TakeRef,
+    WorkspaceRef,
+    key_id,
+)
 from podcast_mcp.services.record.inbox import http_broker
 from podcast_mcp.services.record.inbox.http_broker import HttpHostBroker
 from podcast_mcp.util.https_exchange import exchange
@@ -65,6 +78,37 @@ def _event(spec: Mapping[str, str]) -> Any:
         "host_refused": lambda: inbox.HostRefused(spec["kind"]),
     }
     return builders[spec["type"]]()
+
+
+def _capability(capability_id: str, spec: Mapping[str, Any]) -> capability.InboxCapability:
+    keys = PublicKeys(bytes.fromhex(spec["inboxPk"]), bytes.fromhex(spec["recoveryPk"]))
+    return capability.InboxCapability(
+        CapabilityId(bytes.fromhex(capability_id)),
+        WorkspaceRef("ws_golden"),
+        frozenset(TakeRef(bytes.fromhex(ref)) for ref in spec["takeRefs"]),
+        spec["maxSegmentsPerTake"],
+        spec["maxBytes"],
+        key_id(keys.inbox_pk),
+        key_id(keys.recovery_pk),
+        SuiteId(spec["suiteId"]),
+        keys,
+    )
+
+
+def _revocation(spec: Mapping[str, Any]) -> capability.Revocation:
+    takes = spec["takeRefs"]
+    return capability.Revocation(
+        spec["kind"],
+        spec["atMs"] * 1_000_000,
+        spec["seq"],
+        None if takes is None else frozenset(TakeRef(bytes.fromhex(ref)) for ref in takes),
+    )
+
+
+def _register(broker: Any, capability_id: str, spec: Mapping[str, Any]) -> int:
+    cap = _capability(capability_id, spec)
+    token_hash = Sha256(bytes.fromhex(spec["tokenHash"]))
+    return broker.register(cap, token_hash, spec["notAfterMs"] * 1_000_000)
 
 
 def _state(state: Any) -> dict[str, object]:
@@ -112,6 +156,18 @@ def _listing(page: Page) -> dict[str, object]:
 def _run(broker: HttpHostBroker, row: dict[str, Any]) -> object:
     given = row["input"]
     try:
+        if row["op"] == "register":
+            return {"notAfterMs": _register(broker, given["capabilityId"], given) // 1_000_000}
+        if row["op"] == "retire_key":
+            broker.retire_key(KeyId(bytes.fromhex(given["keyId"])))
+            return {"ok": True}
+        if row["op"] in ("renew", "revoke"):
+            capability_id = CapabilityId(bytes.fromhex(given["capabilityId"]))
+            if row["op"] == "renew":
+                until = broker.renew(capability_id, given["notAfterMs"] * 1_000_000)
+                return {"notAfterMs": until // 1_000_000}
+            broker.revoke(capability_id, [_revocation(spec) for spec in given["revocations"]])
+            return {"ok": True}
         if row["op"] == "list":
             return _listing(broker.list_attempts(given["cursor"]))
         if row["op"] == "fetch":
@@ -133,7 +189,10 @@ def _body(response: Mapping[str, Any]) -> bytes:
     return json.dumps(response["body"]).encode()
 
 
-@pytest.mark.parametrize("row", ROWS, ids=[row["name"] for row in ROWS])
+SENDABLE = [row for row in ROWS if not row.get("serverOnly")]
+
+
+@pytest.mark.parametrize("row", SENDABLE, ids=[row["name"] for row in SENDABLE])
 def test_the_adapter_sends_and_reads_each_row(row: dict[str, Any]) -> None:
     sent: list[tuple[str, str, dict[str, str], bytes | None]] = []
     auth = row["input"].get("authorization", FIXTURE["hostAuthorization"])
@@ -175,9 +234,30 @@ def _set_up(given: str) -> FakeBroker:
         base = steps(setup["from"]) if setup["from"] else []
         return base + _fill(setup["steps"])
 
-    for step in steps(given):
+    golden = _fill(FIXTURE["registration"])
+    capability_id = CapabilityId(bytes.fromhex(FIXTURE["capabilityId"]))
+    chain = steps(given)
+    if {"op": "empty"} not in chain:
+        _register(broker, FIXTURE["capabilityId"], golden)
+    for step in chain:
         op = step["op"]
-        if op == "intent":
+        if op == "empty":
+            continue
+        if op == "no_plan":
+            broker.has_plan = False
+        elif op == "held_elsewhere":
+            mine, broker.workspace = broker.workspace, WorkspaceRef("ws_other")
+            _register(broker, FIXTURE["capabilityId"], golden)
+            broker.workspace = mine
+        elif op == "retire_key":
+            broker.retire_key(KeyId(bytes.fromhex(step["keyId"])))
+        elif op == "expire":
+            held = broker.capabilities[capability_id]
+            broker.capabilities[capability_id] = replace(held, not_after_ns=broker.now_ns)
+        elif op == "revoke":
+            assert "kind" not in step, "no host row needs a dated revocation"
+            broker.revoke(capability_id, [capability.Revocation("link", broker.now_ns, 1)])
+        elif op == "intent":
             refs.append(broker.start(bytes.fromhex(step["header"])))
         elif op == "store":
             broker.put(refs[0], step["name"], bytes([step["fill"]]) * step["len"])
@@ -216,7 +296,7 @@ def test_the_fake_server_answers_each_row_with_a_setup(row: dict[str, Any]) -> N
         assert json.loads(raw) == response["body"]
 
 
-REF = _ref(ROWS[-1]["input"]["ref"])
+REF = _ref(next(row for row in ROWS if row["op"] == "report")["input"]["ref"])
 
 
 @pytest.fixture
@@ -491,6 +571,98 @@ def test_the_server_limits_and_checks_an_event_body() -> None:
             )
             assert status == expected
     assert broker.reports == []
+
+
+CAP_ID = CapabilityId(bytes.fromhex(FIXTURE["capabilityId"]))
+
+
+def _golden() -> tuple[capability.InboxCapability, Sha256]:
+    spec = _fill(FIXTURE["registration"])
+    return (
+        _capability(FIXTURE["capabilityId"], spec),
+        Sha256(bytes.fromhex(spec["tokenHash"])),
+    )
+
+
+@pytest.mark.parametrize("kind", ["guest_withdrew", "key_retired", "made_up"])
+def test_a_revocation_the_host_may_not_state_sends_nothing(kind: Any) -> None:
+    def never(*args: Any, **kwargs: Any) -> tuple[int, bytes]:
+        raise AssertionError("sent")
+
+    broker = HttpHostBroker(ORIGIN, credentials, exchange=never)
+    facts = [capability.Revocation("link", 0, 1), capability.Revocation(kind, 0, 2)]
+    with pytest.raises(ValueError, match="revocation"):
+        broker.revoke(CAP_ID, facts)
+
+
+def test_times_round_down_and_takes_go_out_sorted() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def answer(method: str, url: str, headers: Any, body: bytes, **kwargs: Any) -> Any:
+        sent.append(json.loads(body))
+        return 200, b'{"kind":"ok","notAfterMs":7}'
+
+    broker = HttpHostBroker(ORIGIN, credentials, exchange=answer)
+    cap, token_hash = _golden()
+    assert broker.register(cap, token_hash, 9_999_999) == 7_000_000
+    takes = frozenset(TakeRef(bytes([n]) * 16) for n in (9, 1, 5))
+    broker.revoke(CAP_ID, [capability.Revocation("tombstone", 2_999_999, 3, takes)])
+    assert sent[0]["notAfterMs"] == 9
+    assert sent[0]["takeRefs"] == sorted(sent[0]["takeRefs"])
+    assert sent[1]["revocations"] == [
+        {"kind": "tombstone", "atMs": 2, "seq": 3, "takeRefs": ["01" * 16, "05" * 16, "09" * 16]}
+    ]
+
+
+def test_retiring_a_key_closes_its_uploads_and_bars_it() -> None:
+    broker = _set_up("staged")
+    ref = next(iter(broker.attempts))
+    cap, token_hash = _golden()
+    with serving(broker) as server:
+        server.client().retire_key(cap.inbox_key_id)
+        with pytest.raises(CapabilityConflict):
+            server.client().register(cap, token_hash, broker.now_ns)
+    assert broker.state(ref) == inbox.Closed("key_retired")
+
+
+def test_a_refused_batch_records_nothing() -> None:
+    broker = _set_up("staged")
+    before = broker.capabilities[CAP_ID]
+    facts = [
+        capability.Revocation("consent", broker.now_ns, 1),
+        capability.Revocation("link", broker.now_ns + 1_000_000, 2),
+    ]
+    with serving(broker) as server, pytest.raises(BrokerUnavailable):
+        server.client().revoke(CAP_ID, facts)
+    assert broker.capabilities[CAP_ID] == before
+
+
+def test_registering_again_keeps_what_the_link_holds() -> None:
+    broker = _set_up("revoked")
+    before = broker.capabilities[CAP_ID]
+    cap, token_hash = _golden()
+    broker.register(cap, token_hash, broker.now_ns)
+    assert broker.capabilities[CAP_ID] == before
+
+
+def test_the_server_limits_and_checks_a_capability_body() -> None:
+    broker = _set_up("registered")
+    with serving(broker) as server:
+        for path, body, expected in (
+            ("retire-key", b'{"keyId":"' + b"0" * 16 + b'","more":1}', 400),
+            ("retire-key", b"[]", 400),
+            (f"{CAP_ID.hex()}/renew", b'{"notAfterMs":true}', 400),
+            (f"{CAP_ID.hex()}/renew", b'{"notAfterMs":1}' + b" " * 65_536, 413),
+        ):
+            status, _ = exchange(
+                "POST",
+                f"{server.origin}/inbox/v1/host/capabilities/{path}",
+                credentials("POST", ""),
+                body,
+                timeout=5,
+                limit=1000,
+            )
+            assert status == expected
 
 
 def test_nothing_in_the_product_constructs_the_adapter_or_the_pickup_service() -> None:
