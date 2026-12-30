@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.config.defaults import cache_dir
 from podcast_mcp.util.atomic_json import write_bytes_atomic
-from podcast_mcp.util.bind_address import is_wildcard_bind, network_address
+from podcast_mcp.util.bind_address import network_address
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
@@ -62,11 +62,10 @@ def _san_entries(hosts: tuple[str, ...]) -> list[x509.GeneralName]:
 
 
 def _san_hosts_for_bind(host: str) -> tuple[str, ...]:
-    if is_wildcard_bind(host):
-        named = network_address(host)
-        ordered = [] if named is None else [named]
-    else:
-        ordered = [_normalize_host(host)]
+    named = network_address(host)
+    ordered = [] if named is None else [named]
+    if host.strip():
+        ordered.append(_normalize_host(host))
     ordered += ["localhost", "127.0.0.1", "::1"]
     deduped: list[str] = []
     for item in ordered:

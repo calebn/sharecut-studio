@@ -180,7 +180,7 @@ def _run_foreground_viewer(
     tls_cert = ensure_local_tls_cert(host) if tls else None
     if session_token is not None:
         typer.echo(
-            f"Warning: binding to {host} enables PODCAST_SESSION_AUTHZ=strict. "
+            f"Warning: binding to {host.strip() or 'all interfaces'} enables PODCAST_SESSION_AUTHZ=strict. "
             "Use the printed URL (includes session_token).",
             err=True,
         )
