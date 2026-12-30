@@ -1,0 +1,698 @@
+/* Room alert slot: one 44 px row. Every alert row in the slot, the top one and
+   the rest, draws its glyph at 20 px here rather than the 16 px of other rows. */
+.sys-room-alert-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-room-alert-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-room-alert-live {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.sys-room-alert-slot .sys-status--alert .sys-glyph > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.sys-room-alert-more {
+  flex: none;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+}
+
+/* Room view: a fixed-height column in the live phase. The header is 48 px (plus
+   the script row when a Replace over words is parked), the dock 80 px; the alert slot is 0 px with no alert and one 44 px row with one. */
+.sys-room-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+/* A bare page has no sized parent, so a percentage height resolves to auto:
+   the room takes the dynamic viewport and clears the notch. */
+.sys-room-view[data-page] {
+  block-size: 100dvh;
+  padding-block-start: env(safe-area-inset-top);
+}
+
+.sys-room-view-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-block-size: 3rem;
+  padding-inline: var(--space-5);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+/* A wide target (Replaces 12:04-17:29) wraps under the label at phone width
+   instead of squeezing it. */
+.sys-room-view-header--embedded {
+  justify-content: flex-end;
+  min-block-size: 2.5rem;
+}
+
+/* End room is the header's rightmost item, set off from the status pill and far from the dock's Record. */
+/* Pill and End room travel together; outside the host landscape header the wrapper is not a box. */
+.sys-room-view-status {
+  display: contents;
+}
+
+.sys-room-view-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-4);
+}
+
+.sys-room-view-end-status {
+  color: var(--color-text-secondary);
+}
+
+.sys-room-view-end .ui-control {
+  min-block-size: 2.75rem;
+}
+
+/* A portrait phone has no room for a fourth item in the row: End room takes its own right-aligned row. */
+.sys-room-view[data-width="phone"] .sys-room-view-end {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  margin-inline-start: 0;
+}
+
+.sys-room-view-session {
+  flex: 0 1 auto;
+  min-inline-size: 6rem;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  margin-inline-end: auto;
+}
+
+.sys-room-view-session:has(+ .sys-room-view-target) {
+  margin-inline-end: var(--space-3);
+}
+
+.sys-room-view-target {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin-inline-end: auto;
+}
+
+.sys-room-view-railtabs {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-block-size: 0;
+}
+
+.sys-room-view-tabs {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sys-room-view-tabpanel {
+  display: flex;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.sys-room-view-tabpanel > * {
+  flex: 1 1 auto;
+}
+
+.sys-room-view-wordmark {
+  flex: none;
+  block-size: 1.5rem;
+}
+
+.sys-room-view-symbol {
+  display: none;
+}
+
+.sys-room-view-title {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-ui);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The slot takes no height with no alert; the stage pads its edges. */
+.sys-room-view-alert {
+  flex: none;
+}
+
+.sys-room-view-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.sys-room-view-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--space-5);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.sys-room-view-grid {
+  display: grid;
+  grid-template-columns: repeat(
+      var(--sys-room-view-columns, 2),
+      minmax(0, 1fr)
+    );
+  gap: var(--space-3);
+  max-inline-size: 45rem;
+  margin-block: auto;
+  margin-inline: auto;
+  inline-size: 100%;
+}
+
+.sys-room-slot {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.sys-room-tile-menu {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+}
+
+.sys-room-view-rail {
+  display: flex;
+  flex: none;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.sys-room-view[data-width="desktop"]:not([data-embedded]) {
+  .sys-room-view-rail {
+    max-inline-size: 50%;
+  }
+
+  .sys-room-view-rail .sys-notes {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .sys-room-view-body:has(> .sys-room-view-rail) > .sys-room-view-stage {
+    container: sys-room-stage / inline-size;
+  }
+}
+
+@container sys-room-stage (inline-size < 13.5rem) {
+  .sys-room-view-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sys-room-view-dock {
+  display: flex;
+  flex: none;
+}
+
+.sys-room-view-dock > .sys-dock {
+  flex: 1 1 auto;
+}
+
+.sys-room-view[data-width="phone"] .sys-room-view-header,
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-header {
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-4);
+}
+
+/* On a portrait phone the brand symbol leaves room for up to two title lines.
+   The status takes its own row when the title and status cannot fit together. */
+.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-room-view-symbol {
+  display: block;
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.sys-room-view[data-width="phone"]:not([data-embedded])
+  .sys-room-view-wordmark {
+  display: none;
+}
+
+.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-room-view-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-inline-size: 5rem;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sys-room-view[data-width="phone"] .sys-room-view-stage,
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-stage {
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.sys-room-view[data-width="phone"] .sys-room-view-grid,
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-grid {
+  gap: var(--space-3);
+  max-inline-size: none;
+}
+
+.sys-room-view[data-width="phone"] .sys-room-tile,
+.sys-room-view[data-width="phone-landscape"] .sys-room-tile {
+  aspect-ratio: 1;
+}
+
+/* The embedded host studio keeps its centring. */
+.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-room-view-grid {
+  margin-block: 0;
+}
+
+.sys-room-view-peek {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-block-size: var(--touch-min);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-5);
+  border: 0;
+  border-block-start: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-ui);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sys-room-view-peek > svg {
+  flex: none;
+}
+
+.sys-room-view-peek-label {
+  flex: none;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.sys-room-view-peek-text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-room-view-peek-time {
+  flex: none;
+}
+
+.sys-room-view[data-width="phone"] .sys-room-view-dock > .sys-dock {
+  min-block-size: 5.5rem;
+}
+
+/* One height for every labelled state: border, padding, the 64 px disc, its word
+   and the gap above it, so a lone Leave does not make the dock jump at Start. */
+.sys-room-view[data-width="phone"]
+  .sys-room-view-dock
+  > .sys-dock[data-labelled] {
+  min-block-size: calc(1px + 2 * var(--space-3) + 4rem + var(--space-1) + 1rem);
+}
+
+.sys-room-view[data-width="phone-landscape"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-header {
+  grid-column: 1 / -1;
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-body {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-dock {
+  grid-column: 2;
+  grid-row: 2;
+  min-block-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-room-view-dock > .sys-dock {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  min-block-size: 0;
+  padding: var(--space-3) var(--space-4);
+  padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-block-start: 0;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+/* The standalone rail takes its width from the controls and wraps long status
+   text. When the viewport is short, its first action stays in the scroll area. */
+.sys-room-view[data-width="phone-landscape"]:not([data-embedded]) {
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+
+  .sys-room-view-dock > .sys-dock {
+    container-type: normal;
+    justify-content: safe center;
+  }
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-dock-center {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+
+.sys-room-view[data-width="phone-landscape"]
+  .sys-dock[data-seat="host"]
+  .sys-dock-notes {
+  display: inline-flex;
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-dock-far {
+  margin-inline-start: 0;
+}
+
+/* Landscape tiles are too small for the cue beside the avatar. */
+.sys-room-view[data-width="phone-landscape"] .sys-room-devices {
+  display: none;
+}
+
+.sys-room-view[data-width="phone-landscape"] .sys-dock-hint {
+  position: fixed;
+  inset-block-end: var(--space-4);
+  inset-inline-end: 6rem;
+  flex: none;
+  inline-size: max-content;
+  max-inline-size: 16rem;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-floating);
+  text-align: start;
+  z-index: 1;
+}
+
+/* The embedded host on a short landscape phone (spec-record, Room: row of 4 and a
+   right-edge bar). The frame folds on Record, so the room has the whole body: one
+   header row, tiles sized by the height left, the Comments peek under them and a
+   2x3 rail of controls spanning the room's height. Guest and producer landscape
+   keep the shared rules above. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] {
+  /* The header's row is max-content: an auto row is squeezed when the room is
+     shorter than its rows, and a wrapped header would spill over the tiles. */
+  grid-template-rows: max-content minmax(0, 1fr) auto;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-header {
+  grid-column: 1;
+  grid-row: 1;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  row-gap: var(--space-1);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-3);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-body {
+  grid-row: 2;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-peek {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+/* The name keeps a floor of 6rem (or its own width, when shorter); what does not fit
+   wraps to a second row instead of squeezing it: chip beside the name, the pill and
+   End room together at the right. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-session {
+  flex: 1 1 0;
+  min-inline-size: min(6rem, 100%);
+  max-inline-size: max-content;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-target {
+  display: flex;
+  flex: 0 1 auto;
+  margin-inline-end: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-status {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  row-gap: var(--space-1);
+  min-inline-size: 0;
+  /* Clamps the hypothetical size, so a group wider than the header is measured
+     at the width it will wrap to and the header's row is as tall as it ends up. */
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-trigger {
+  white-space: nowrap;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-trigger
+  > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-target,
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-chip {
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-chip
+  > span:not(.sys-target-reason) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Said to a screen reader, not printed: a description must stay in the tree. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-reason {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-script {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* End room never shrinks; at large text the pill gives way first, as on the portrait page. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-end {
+  flex: none;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-pill {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-pill-text {
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-end {
+  margin-inline-start: var(--space-3);
+}
+
+/* Tiles take the height the room has left, so four of them stay one readable row and a
+   media server room's 5 to 10 share it in rows of equal height. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-stage {
+  /* Size-contained so the grid can be sized from the stage, not from what
+     else sits in it: the looking-in line then scrolls the stage and never
+     shrinks a tile. */
+  container-type: size;
+  padding: var(--space-3);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-grid {
+  /* cqb is the stage's content box; the looking-in line and listener row
+     scroll the stage. */
+  flex: none;
+  block-size: max(5rem, 100cqb);
+  margin-block: 0;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-slot {
+  min-block-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-tile {
+  aspect-ratio: auto;
+  block-size: 100%;
+}
+
+/* The rail: two 48 px columns in the DOM's order read row by row (Mute, Comment,
+   Record, Pause or Stop, More), so Tab follows the picture. The frame already
+   pads the safe area, so the shared rule's own inset is not added again. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-dock {
+  grid-row: 1 / -1;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-dock
+  > .sys-dock {
+  display: grid;
+  grid-template-columns: 3rem 3rem;
+  grid-template-areas:
+    "reason reason"
+    "mute comment"
+    "record record"
+    "pause more";
+
+  /* A rail taller than the room (large text) grows downward, so its top stays in reach. */
+  align-content: safe center;
+  justify-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  overflow: visible;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-center,
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-far {
+  display: contents;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock[data-seat="host"]
+  .sys-dock-notes {
+  display: none;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="mute"] {
+  grid-area: mute;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="more"] {
+  grid-area: more;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="comment"] {
+  grid-area: comment;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  :is([data-slot="pause"], [data-slot="stop"]) {
+  grid-area: pause;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  :is(.sys-record, .sys-dock-status) {
+  grid-area: record;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  .sys-dock-reason {
+  grid-area: reason;
+}
+
+/* The stop question opens toward the room, not off the viewport's edge. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-record-confirm {
+  inset-block: 50% auto;
+  inset-inline: auto calc(100% + var(--space-3));
+  translate: 0 -50%;
+}
+
+.sys-takes-tray {
+  box-sizing: border-box;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.sys-takes-empty {
+  margin: 0;
+  padding: var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-takes-tray .sys-status-children .sys-status[data-state="failed"] {
+  background: transparent;
+}

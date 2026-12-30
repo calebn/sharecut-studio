@@ -12,7 +12,7 @@ import {
 const css = readFileSync(
   join(
     dirname(fileURLToPath(import.meta.url)),
-    "../styles/partials/system-record.css",
+    "../styles/partials/system-record-sheets.css",
   ),
   "utf8",
 );

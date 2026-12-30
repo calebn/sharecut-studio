@@ -1,0 +1,471 @@
+/* Room tile: the live form of the person tile. */
+
+.sys-room-tile {
+  --sys-room-cue-space: calc(var(--space-5) + var(--space-1));
+  --sys-ring-base: 0.1875rem;
+  --sys-ring-grow: 0.3125rem;
+  container: sys-room-tile / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  aspect-ratio: 4 / 3;
+  min-inline-size: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-room-tile[data-speaking] {
+  border-color: var(--sys-person-color);
+}
+
+.sys-room-tile:is([data-presence="joining"], [data-presence="notInTake"]) {
+  border-style: dashed;
+}
+
+.sys-room-tile--skeleton {
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.sys-room-tile--skeleton > .sys-skeleton-block--circle {
+  align-self: center;
+  inline-size: min(4rem, 60%);
+}
+
+.sys-room-tile--skeleton
+  > .sys-skeleton-block:not(.sys-skeleton-block--circle) {
+  block-size: var(--space-4);
+  inline-size: 60%;
+}
+
+.sys-room-view-title-skeleton {
+  inline-size: 10rem;
+  max-inline-size: 100%;
+  block-size: var(--space-5);
+}
+
+.sys-room-view[data-loading] .sys-room-view-dock {
+  opacity: 0.5;
+}
+
+.sys-room-tile--placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border-style: dashed;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-ui);
+  cursor: pointer;
+}
+
+/* The self tile's press target covers the tile; the tile's text stays readable under it. */
+.sys-room-press {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The "Quiet please" numeral: large over the avatar disc, which it covers whole; it is hidden from
+   assistive tech (the room hears one announcement) and leaves the name and meter at full contrast. */
+.sys-room-numeral {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.sys-room-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Keep the save label clear of the ring and the ring clear of the Devices cue. */
+.sys-room-view:not([data-embedded])
+  .sys-room-main:has(> .sys-room-face > .sys-room-saving) {
+  gap: var(--space-3);
+  padding-block-start: var(--space-1);
+}
+
+.sys-room-face {
+  --sys-room-level: 0;
+  position: relative;
+  flex: none;
+  inline-size: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 0
+    calc(var(--sys-ring-base) + var(--sys-ring-grow) * var(--sys-room-level))
+    var(--sys-room-ring, var(--sys-person-color));
+}
+
+.sys-room-view[data-width="desktop"][data-seat="guest"]:not([data-embedded])
+  .sys-room-tile[data-presence="live"]
+  .sys-room-main:not(:has(> .sys-room-status))
+  > .sys-room-face {
+  margin-block: calc(var(--sys-ring-base) + var(--sys-ring-grow));
+}
+
+.sys-room-face .sys-person-avatar {
+  inline-size: 100%;
+  block-size: 100%;
+  font-size: var(--font-size-emphasis);
+}
+
+/* Away states dim the colour, not the text, so words keep their contrast. */
+.sys-room-tile[data-presence]:not([data-presence="live"]) .sys-room-face {
+  --sys-room-dim: color-mix(
+    in srgb,
+    var(--sys-person-color) 40%,
+    var(--color-bg-elevated)
+  );
+  --sys-room-ring: var(--sys-room-dim);
+}
+
+.sys-room-tile[data-presence]:not([data-presence="live"]) .sys-person-avatar {
+  background: var(--sys-room-dim);
+  color: var(--color-text-primary);
+}
+
+.sys-room-tile[data-presence="lost"],
+.sys-room-tile[data-presence="left"] {
+  border-color: var(--color-border-subtle);
+}
+
+.sys-room-main:has(> .sys-room-status) {
+  gap: calc(var(--sys-ring-base) + var(--sys-ring-grow));
+  padding-block-start: calc(var(--sys-ring-base) + var(--sys-ring-grow));
+}
+
+.sys-room-status {
+  line-height: 1;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  text-align: center;
+}
+
+.sys-room-host {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.sys-room-badges {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sys-room-clip {
+  min-inline-size: 1.25rem;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-canvas);
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+/* The word shows only where the tile has room; a narrow tile keeps the numeral
+   (the tile's name says "clipped N times" either way). */
+.sys-room-clip-word {
+  display: none;
+}
+
+@container sys-room-tile (min-width: 9rem) {
+  .sys-room-clip-word {
+    display: inline;
+  }
+}
+
+.sys-room-alert {
+  display: inline-flex;
+  color: var(--color-warning-on-surface);
+}
+
+.sys-room-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sys-room-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.sys-room-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sys-room-number,
+.sys-room-you {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* The guest's own tile: a quiet pill that says the tile leads to Devices. It sits
+   top-start, where only the host's Record glyph ever goes. */
+.sys-room-devices {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1rem;
+}
+
+/* Every guest-page tile, not just the own one, so the avatars stay level and
+   clear the Devices cue and the speaking ring. A landscape phone has no cue. */
+.sys-room-view:not([data-embedded], [data-width="phone-landscape"])
+  .sys-room-main {
+  margin-block-start: var(--sys-room-cue-space);
+}
+
+.sys-room-cues {
+  display: contents;
+}
+
+/* A guest can have both a Devices cue and a clipping badge. Give the pair a
+   header that can wrap while the avatar and name remain in their own rows. */
+.sys-room-view:not([data-embedded], [data-width="phone-landscape"])
+  .sys-room-tile:has(> .sys-room-cues > .sys-room-badges) {
+  grid-template-rows: max-content 1fr auto;
+
+  > .sys-room-cues {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    align-items: start;
+    gap: var(--space-1);
+    min-block-size: var(--sys-room-cue-space);
+  }
+
+  > .sys-room-main {
+    margin-block-start: 0;
+  }
+
+  .sys-room-cues > :is(.sys-room-badges, .sys-room-devices) {
+    position: static;
+  }
+
+  .sys-room-badges {
+    margin-inline-start: auto;
+  }
+}
+
+@container sys-room-tile (max-width: 7.5rem) {
+  .sys-room-view:not([data-embedded], [data-width="phone-landscape"])
+    .sys-room-cues:has(> .sys-room-badges) {
+    /* Leave a gap below a wrapped badge, including the full level ring. */
+    padding-block-end: calc(var(--space-3) + var(--space-0));
+  }
+}
+
+@container sys-room-tile (max-width: 4.5rem) {
+  .sys-room-view:not([data-embedded], [data-width="phone-landscape"]) {
+    .sys-room-devices {
+      --sys-room-cue-inset: calc(var(--space-3) - var(--space-0));
+      inset-inline-start: var(--sys-room-cue-inset);
+      max-inline-size: calc(100% - 2 * var(--sys-room-cue-inset));
+      padding-inline: var(--space-0);
+      overflow-wrap: anywhere;
+    }
+
+    .sys-room-devices > svg {
+      display: none;
+    }
+
+    .sys-room-cues:has(> .sys-room-badges) {
+      margin-inline: calc(-1 * var(--space-0));
+
+      .sys-room-devices {
+        max-inline-size: 100%;
+      }
+    }
+  }
+}
+
+.sys-room-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-room-meter {
+  display: block;
+  block-size: 0.5rem;
+  border-radius: var(--radius-xl);
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.sys-room-meter-fill {
+  --sys-room-level: 0;
+  display: block;
+  inline-size: calc(100% * var(--sys-room-level));
+  block-size: 100%;
+  background: var(--color-accent-solid);
+}
+
+.sys-room-glyphs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.sys-room-signal--weak {
+  color: var(--color-warning-on-surface);
+}
+
+.sys-room-signal--lost {
+  color: var(--color-danger);
+}
+
+.sys-room-saving {
+  position: absolute;
+  inset: calc(-1 * var(--space-1));
+  inline-size: calc(100% + 2 * var(--space-1));
+  block-size: calc(100% + 2 * var(--space-1));
+  fill: none;
+  stroke-width: 6;
+}
+
+.sys-room-saving-track {
+  stroke: var(--color-border);
+}
+
+.sys-room-saving-fill {
+  stroke: var(--color-accent-solid);
+  stroke-linecap: round;
+}
+
+.sys-room-saving--success .sys-room-saving-fill {
+  stroke: var(--color-success);
+}
+
+.sys-room-saving--warning .sys-room-saving-fill {
+  stroke: var(--color-warning-on-surface);
+}
+
+.sys-room-saving-mark {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+}
+
+.sys-room-saving-mark--success {
+  color: var(--color-success);
+}
+
+.sys-room-saving-mark--warning {
+  color: var(--color-warning-on-surface);
+}
+
+.sys-room-listeners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-room-looking-in {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+
+.sys-room-looking-in > svg {
+  flex: none;
+}
+
+.sys-room-listener {
+  position: relative;
+  display: inline-flex;
+}
+
+.sys-room-listener-glyph {
+  position: absolute;
+  inset-block-end: calc(-1 * var(--space-1));
+  inset-inline-end: calc(-1 * var(--space-1));
+  display: inline-flex;
+  padding: var(--space-0);
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+}
+
+.sys-room-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  max-inline-size: 45rem;
+  margin: 0;
+  padding: 0;
+}

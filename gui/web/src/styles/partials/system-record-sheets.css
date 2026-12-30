@@ -1,0 +1,701 @@
+/* Device sheet: the shared centred card (--centered-card-width) 96 px from the
+   top on the desktop. Rows are Status rows with their control underneath, on
+   the row's left edge. */
+html:not([data-shell="phone"], [data-shell="tablet"])
+  .sys-sheet-centered.sys-join-sheet {
+  --sys-join-top: 6rem;
+  /* Tall enough that the denied state's Details link clears the body's
+     scroll edge at 800 high; the body still scrolls on a shorter window. */
+  max-block-size: min(
+    46rem,
+    calc(100dvh - var(--sys-join-top) - var(--space-4))
+  );
+  align-self: start;
+  margin-block-start: var(--sys-join-top);
+}
+
+/* Join sheet (JoinSheet.tsx). The dialog root spans the viewport, so its
+   inline size carries the room's 600 rule (spec-record, Room: phone under
+   600). From 600: the centred card 96 px from the top over the room. Under
+   600: it rises from the bottom as tall as its rows, at most 88%, so the
+   room's header, pill and tile tops show above it. */
+.ui-dialog-root:has(> .sys-join-dialog) {
+  container: sys-join / size;
+}
+
+.command-palette-panel.sys-join-dialog {
+  --sys-join-top: clamp(var(--space-4), 12dvh, 6rem);
+  align-self: start;
+  inline-size: min(var(--centered-card-width), calc(100% - 2 * var(--space-5)));
+  max-block-size: min(
+    46rem,
+    calc(100dvh - var(--sys-join-top) - var(--space-4))
+  );
+  margin-block-start: var(--sys-join-top);
+}
+
+@container sys-join (width < 37.5rem) {
+  .command-palette-panel.sys-join-dialog {
+    align-self: end;
+    inline-size: 100%;
+    max-block-size: 88dvh;
+    margin: 0;
+    padding-block-end: calc(var(--space-4) + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    box-shadow: var(--shadow-floating-up);
+  }
+}
+
+/* A short screen (a phone on its side, or a small phone upright): the sheet
+   scrolls as one, footer included, so the rows and the consent sentence keep
+   their room. */
+@container sys-join (height < 30rem) or (
+  (width < 37.5rem) and (height < 44rem)
+) {
+  .command-palette-panel.sys-join-dialog {
+    --sys-join-top: var(--space-3);
+    overflow-y: auto;
+    /* The local surface cover hides the edge shadow at the end of the scroll. */
+    background-image:
+      linear-gradient(transparent, var(--color-bg-overlay) 70%),
+      radial-gradient(
+        farthest-side at 50% 100%,
+        var(--color-shadow),
+        transparent
+      );
+    background-position: bottom;
+    background-size:
+      100% 2rem,
+      100% 0.75rem;
+    background-repeat: no-repeat;
+    background-attachment: local, scroll;
+  }
+
+  .command-palette-panel.sys-join-dialog > .command-palette-body {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @container sys-join (width < 37.5rem) {
+    .command-palette-panel.sys-join-dialog {
+      animation: bottom-sheet-up var(--motion-panel) var(--motion-ease-out) both;
+    }
+  }
+}
+
+.sys-join {
+  padding-block-end: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* The Join form breathes; the Device sheet's .sys-join keeps its rhythm. */
+.sys-join[data-seat] {
+  gap: var(--space-5);
+}
+
+@container sys-join (width < 37.5rem) {
+  .sys-join[data-seat] {
+    gap: var(--space-4);
+  }
+}
+
+/* Every control in the Join sheet is a thumb target, Not now and Details included. */
+.sys-join-dialog .ui-control {
+  min-block-size: var(--touch-min);
+}
+
+/* A row still to do reads as a checklist bullet, not a control. */
+.sys-join-row .sys-status[data-state="queued"] .sys-glyph {
+  color: var(--color-text-secondary);
+}
+
+.sys-join-here {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.sys-join-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-end: var(--focus-ring-width);
+  border-radius: var(--radius-md);
+}
+
+/* The label line takes its own height; the control under it is the thumb
+   target, so the line needs no 3rem floor. */
+.sys-join-dialog .sys-join-row > .sys-status--list {
+  min-block-size: 0;
+}
+
+.sys-join-row[data-step="storage"] .sys-status-detail {
+  flex-basis: 100%;
+  max-inline-size: 60ch;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body);
+}
+
+.sys-join-control {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
+}
+
+.sys-join-control > .ui-control {
+  inline-size: 100%;
+}
+
+/* The headphones toggle and the mic action are thumb targets on a phone. */
+.sys-join-control .ui-control {
+  min-block-size: var(--touch-min);
+}
+
+.sys-headphones-choice {
+  display: flex;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.sys-headphones-choice > .ui-control {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  justify-content: center;
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+  border: 1px solid var(--color-text-secondary);
+  background: transparent;
+  color: var(--color-text-primary);
+}
+
+@container sys-join (width < 20rem) {
+  .sys-join-dialog [data-step="headphones"] .sys-join-control {
+    padding-inline: 0;
+  }
+
+  .sys-join-dialog .sys-headphones-choice {
+    block-size: auto;
+    gap: var(--space-1);
+  }
+
+  .sys-join-dialog .sys-headphones-choice > .ui-control {
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+    white-space: normal;
+  }
+}
+
+.sys-headphones-choice > .ui-control[aria-pressed="true"] {
+  border-color: var(--color-text-primary);
+  box-shadow: inset 0 0 0 1px var(--color-text-primary);
+  background: var(--color-chip-selected);
+  font-weight: 600;
+}
+
+.sys-join-notes.sys-headphones-note:empty {
+  display: block;
+  position: absolute;
+}
+
+@media (forced-colors: active) {
+  .sys-headphones-choice > .ui-control[aria-pressed="true"] {
+    border-width: var(--focus-ring-width);
+  }
+}
+
+.sys-join-control:empty {
+  display: none;
+}
+
+/* End early and Cancel wrap under each other at 320 px instead of overflowing. */
+.sys-device-tone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.sys-join-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-field);
+}
+
+.sys-join-field {
+  inline-size: 100%;
+}
+
+.sys-mic-input-root {
+  --menu-item-min-block-size: var(--touch-min);
+  display: block;
+  inline-size: 100%;
+}
+
+.sys-mic-input {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-min);
+  text-align: start;
+}
+
+.sys-mic-input-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sys-join-meter {
+  position: relative;
+  inline-size: 100%;
+}
+
+/* The clip tick lights at the meter's right end and clears itself. */
+.sys-join-clip {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: var(--space-1);
+  background: var(--color-danger);
+  opacity: 0;
+}
+
+.sys-join-clip[data-lit] {
+  opacity: 1;
+}
+
+.sys-join-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sys-join-notes:empty {
+  display: none;
+}
+
+.sys-join-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--color-warning-on-surface);
+  font-size: var(--font-size-ui);
+}
+
+.sys-join-note > svg {
+  flex: none;
+}
+
+.sys-join-consent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-block-end: var(--space-3);
+  text-align: start;
+}
+
+.sys-join-consent > .ui-control {
+  padding-inline-start: 0;
+  border-inline-start-width: 0;
+}
+
+.sys-join-line,
+.sys-join-name-note,
+.sys-join-reason {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-join-lines [role="status"] > .sys-join-line {
+  margin-block-end: var(--space-1);
+}
+
+.sys-join-listen {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+}
+
+.sys-join-listen > svg {
+  flex: none;
+}
+
+.sys-join-seen {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-join-details {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-join-details > p {
+  margin: 0 0 var(--space-3);
+}
+
+.sys-join-footer {
+  /* The Join primary is 52 tall on both forms (spec-record, Join sheet). */
+  --sys-join-primary: 3.25rem;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  text-align: center;
+}
+
+/* The shared footer rule sizes the wrapper; the primary inside fills it. */
+.sys-join-footer > .primary {
+  inline-size: 100%;
+  min-block-size: var(--sys-join-primary);
+}
+
+.sys-join-reason:empty {
+  display: none;
+}
+
+.sys-join-name-note:empty,
+.sys-join-slow-status:empty {
+  position: absolute;
+}
+
+/* Declined: tiles dim to 40%, a light layer takes the pointer, and a 72 px
+   peek bar docks at the bottom edge above the safe area. */
+.sys-room-view[data-declined] .sys-room-view-grid,
+.sys-room-view[data-declined] .sys-room-listeners {
+  opacity: 0.4;
+}
+
+.sys-declined {
+  container: sys-declined / size;
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+}
+
+.sys-declined-scrim {
+  position: absolute;
+  inset: 0;
+  --sys-declined-dim: color-mix(
+    in srgb,
+    var(--color-bg-canvas) 40%,
+    transparent
+  );
+  background: var(--sys-declined-dim);
+}
+
+.sys-declined-panel {
+  position: relative;
+  max-block-size: 100%;
+  margin-block-start: auto;
+  overflow-y: auto;
+}
+
+.sys-declined-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  min-block-size: 4.5rem;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-5);
+  padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+/* Overlap the bar's top rule so the notice and bar read as one surface. */
+.sys-declined-looking-in {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  margin: 0;
+  margin-block-end: -1px;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-5);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+
+/* Keep the ring below the notice and clear of the scrollport's edges. */
+.sys-declined-panel:has(> .sys-declined-looking-in):focus-visible {
+  outline: none;
+}
+
+.sys-declined-panel:has(> .sys-declined-looking-in):focus-visible
+  > .sys-declined-bar {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * (var(--focus-ring-width) + 1px));
+}
+
+.sys-declined-looking-in > svg {
+  flex: none;
+}
+
+.sys-declined-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+  line-height: 1.2;
+}
+
+.sys-declined-line,
+.sys-declined-reason {
+  margin: 0;
+}
+
+.sys-declined-line {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.sys-declined-reason {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-declined-bar .primary {
+  flex: none;
+  min-block-size: var(--touch-min);
+}
+
+@container sys-declined ((inline-size < 14rem) and (block-size < 15rem)) or (
+  (inline-size < 16rem) and (block-size < 10rem)
+) {
+  .sys-declined-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    min-block-size: 0;
+    padding-block-start: var(--space-1);
+    padding-inline: var(--space-3);
+  }
+
+  .sys-declined-looking-in {
+    padding-block: var(--space-1) 0;
+    padding-inline: var(--space-3);
+  }
+
+  .sys-declined-bar .primary {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* Room full: the occupants' avatars under the line. */
+.sys-cover-people {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+/* Upload and storage status lines (UploadStatus, StorageHeadroomWarning). */
+.record-warn {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--color-text-primary);
+  background: var(--color-warning-callout-bg);
+  box-shadow: inset 0.1875rem 0 0 var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+.record-roster {
+  margin: 0;
+  padding-inline-start: var(--s1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.sys-device-tone {
+  display: contents;
+}
+
+/* Dedicated post-session recovery upload surface (/rec/<recovery-token>). */
+.sys-recovery {
+  container: sys-recovery / inline-size;
+  min-block-size: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sys-recovery-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  inline-size: 100%;
+  max-inline-size: 30rem;
+  text-align: center;
+}
+
+.sys-recovery-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+}
+
+.sys-recovery-episode {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+}
+
+.sys-recovery-eyebrow {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--color-warning-callout-bg);
+  color: var(--color-warning-on-surface);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.sys-recovery-status-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-elevated);
+}
+
+.sys-recovery-status {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-emphasis);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-recovery-progress {
+  inline-size: 100%;
+  block-size: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-border);
+  accent-color: var(--color-accent-solid);
+  overflow: hidden;
+}
+
+.sys-recovery-feedback {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-recovery-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+}
+
+.sys-recovery-actions .ui-control {
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-5);
+}
+
+@container sys-recovery (max-width: 40rem) {
+  .sys-recovery {
+    align-items: flex-start;
+    padding: var(--space-4);
+  }
+
+  .sys-recovery-actions .ui-control:not(.linkish) {
+    inline-size: 100%;
+  }
+}
+
+/* Persistent recovery notice on ended live-room covers with local OPFS audio. */
+.sys-cover-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-callout-bg);
+  text-align: start;
+}
+
+.sys-cover-recovery-title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.sys-cover-recovery-text {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  line-height: 1.45;
+}
+
+/* Leave room confirmation dialog when unsent segments remain on this device. */
+.sys-leave-dialog {
+  max-inline-size: 28rem;
+}
+
+.sys-leave-dialog-copy {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+
+.sys-leave-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  inline-size: 100%;
+}
