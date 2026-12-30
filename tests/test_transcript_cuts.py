@@ -9,6 +9,7 @@ from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_safety import ResolvedCutScope
 from podcast_mcp.edits.edit_plan import apply_edit_plan
 from podcast_mcp.edits.transcript_cuts import (
+    AppendDecisionOptions,
     append_remove_decision,
     coalesce_edits,
     cut_text_match,
@@ -511,9 +512,11 @@ def test_append_remove_decision_stores_cut_metadata(tmp_path):
         1.0,
         2.0,
         reason="test",
-        cut_confidence=0.85,
-        boundary_mode="vocal_transcript_guided",
         defaults=load_defaults(),
+        options=AppendDecisionOptions(
+            cut_confidence=0.85,
+            boundary_mode="vocal_transcript_guided",
+        ),
     )
     assert decision.cut_confidence == 0.85
     assert decision.boundary_mode == "vocal_transcript_guided"

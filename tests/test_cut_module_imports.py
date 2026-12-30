@@ -53,6 +53,7 @@ _NO_INLINE_IMPORTS = (
     "timeline_room_tone",
     "timeline_segments",
     "timeline_span",
+    "transcript_cut_groups",
     "transcript_cuts",
     "transcript_search",
     "windowed_source_cache",

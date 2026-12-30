@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.transcript_cuts import append_remove_decision, coalesce_edits
+from podcast_mcp.edits.transcript_cuts import (
+    AppendDecisionOptions,
+    append_remove_decision,
+    coalesce_edits,
+)
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import CombinedUtterance, EditDecision, EpisodeProject
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
@@ -226,8 +230,8 @@ class _FocusProposalState:
                 end,
                 reason=reason,
                 review_required=self.cfg.review_required,
-                crossfade_ms=self.cfg.crossfade_ms,
                 defaults=self.defaults,
+                options=AppendDecisionOptions(crossfade_ms=self.cfg.crossfade_ms),
             )
         except ScopeChangedAtApproval as held:
             for hold in held.held:
