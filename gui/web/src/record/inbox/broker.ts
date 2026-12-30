@@ -177,7 +177,7 @@ export function isSecureOrLoopback(url: URL): boolean {
   );
 }
 
-/** A presigned URL lives 900 s; a broker cannot make the client wait longer. */
+/** An upload URL lives 900 s; a broker cannot make the client wait longer. */
 const MAX_PRESIGN_MS = 900_000;
 const SIGNED_HEADER = /^(if-none-match|content-type|x-amz-[a-z0-9-]+)$/;
 
