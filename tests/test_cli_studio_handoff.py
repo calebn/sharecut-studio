@@ -53,6 +53,7 @@ from podcast_mcp.services.app import (
     HandoffRefused,
     StudioHost,
     announce_studio_host,
+    ensure_local_tls_cert,
     hand_off,
     read_studio_host,
     studio_host_path,
@@ -61,6 +62,7 @@ from podcast_mcp.services.app import studio_host as studio_host_module
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.project_state import current_cancel_check, project_commit_lock
 from studio_ping_helpers import ping_answering
+from studio_tls_helpers import studio_server, tls_impostor
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -84,7 +86,7 @@ class StudioRun:
 
 
 def _start_studio(
-    project: Path, monkeypatch: pytest.MonkeyPatch, bind_host: str = "127.0.0.1"
+    project: Path, monkeypatch: pytest.MonkeyPatch, bind_host: str = "127.0.0.1", *, tls: bool = False
 ) -> tuple[StudioRun, Callable[[], None]]:
     run_app = create_app(served_project=project, bind_host=bind_host)
     try:
@@ -93,7 +95,11 @@ def _start_studio(
         pytest.skip(f"cannot bind {bind_host}: {exc}")
     run_app.state.listen_port = sock.getsockname()[1]
     run_app.state.listen_host = sock.getsockname()[0]
-    server = uvicorn.Server(uvicorn.Config(run_app, log_level="warning"))
+    if tls:
+        cert = ensure_local_tls_cert(bind_host, cert_dir=project.parent / "tls")
+        server = studio_server(run_app, sock, cert)
+    else:
+        server = uvicorn.Server(uvicorn.Config(run_app, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     _wait_until(lambda: server.started, "Studio did not start")
@@ -301,6 +307,42 @@ def test_a_studio_on_the_ipv6_wildcard_takes_the_command_on_ipv6_loopback(
     assert result.returncode == 0, result.stderr
     assert comment_bodies(minimal_project) == ["over ipv6"]
     assert [argv[:2] for argv in run.commands] == [["comment", "add"]]
+
+
+def test_a_command_runs_in_the_studio_serving_https(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, stop = _start_studio(minimal_project, monkeypatch, tls=True)
+    try:
+        result = comment_add(minimal_project, "over https")
+    finally:
+        stop()
+
+    assert result.returncode == 0, result.stderr
+    assert comment_bodies(minimal_project) == ["over https"]
+    assert [argv[:2] for argv in run.commands] == [["comment", "add"]]
+
+
+@pytest.mark.parametrize("case", ["another certificate", "no certificate named", "plain http"])
+def test_nothing_is_sent_or_written_when_https_cannot_prove_it_is_studio(
+    minimal_project: Path, tmp_path: Path, case: str
+) -> None:
+    studios = ensure_local_tls_cert("127.0.0.1", cert_dir=tmp_path / "studio-tls")
+    certfile = "" if case == "no certificate named" else str(studios.certfile)
+    with tls_impostor(tmp_path / "other-tls", tls=case != "plain http") as impostor:
+        announce_studio_host(
+            minimal_project,
+            StudioHost(
+                "gone", os.getpid(), "127.0.0.1", impostor.port, "tok", "0",
+                tls=True, tls_certfile=certfile,
+            ),  # fmt: skip
+        )
+        result = comment_add(minimal_project, "behind its back")
+
+    assert impostor.requests == []
+    assert result.returncode == 1
+    assert "could not be verified" in result.stderr
+    assert comment_bodies(minimal_project) == []
 
 
 def test_command_runs_in_studio_and_waits_for_studio_to_release_the_project(

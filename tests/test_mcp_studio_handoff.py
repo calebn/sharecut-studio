@@ -38,9 +38,11 @@ from podcast_mcp.services.app import (
     HANDOFF_PROTOCOL,
     StudioHost,
     announce_studio_host,
+    ensure_local_tls_cert,
     studio_host_path,
 )
 from studio_ping_helpers import ping_answering
+from studio_tls_helpers import studio_server
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -72,7 +74,9 @@ def minimal_project(tmp_workspace: Path) -> Path:
     return save_project(project)
 
 
-def _serve(project: Path, bind_host: str, listen_on: str = "127.0.0.1") -> Iterator[Path]:
+def _serve(
+    project: Path, bind_host: str, listen_on: str = "127.0.0.1", *, tls: bool = False
+) -> Iterator[Path]:
     run_app = create_app(served_project=project, bind_host=bind_host)
     try:
         sock = exclusive_listen_socket(listen_on, 0)
@@ -80,7 +84,11 @@ def _serve(project: Path, bind_host: str, listen_on: str = "127.0.0.1") -> Itera
         pytest.skip(f"cannot bind {listen_on}: {exc}")
     run_app.state.listen_port = sock.getsockname()[1]
     run_app.state.listen_host = sock.getsockname()[0]
-    server = uvicorn.Server(uvicorn.Config(run_app, log_level="warning"))
+    if tls:
+        cert = ensure_local_tls_cert(bind_host, cert_dir=project.parent / "tls")
+        server = studio_server(run_app, sock, cert)
+    else:
+        server = uvicorn.Server(uvicorn.Config(run_app, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     _wait_until(lambda: server.started, "Studio did not start")
@@ -101,6 +109,16 @@ def studio(minimal_project: Path) -> Iterator[Path]:
 def wildcard_studio(minimal_project: Path) -> Iterator[Path]:
     """A Studio bound to 0.0.0.0: it announces 127.0.0.1 but mounts no /mcp."""
     yield from _serve(minimal_project, "0.0.0.0", "0.0.0.0")
+
+
+@pytest.fixture
+def https_studio(minimal_project: Path) -> Iterator[Path]:
+    yield from _serve(minimal_project, "127.0.0.1", tls=True)
+
+
+@pytest.fixture
+def https_wildcard_studio(minimal_project: Path) -> Iterator[Path]:
+    yield from _serve(minimal_project, "0.0.0.0", "0.0.0.0", tls=True)
 
 
 @pytest.fixture
@@ -672,6 +690,27 @@ def test_tool_call_runs_in_the_studio_serving_the_project(studio: Path) -> None:
     assert not result.is_error
     assert server.calls == []
     assert json.loads(result.content[0].text) is not None  # type: ignore[union-attr]
+
+
+def test_tool_call_runs_in_the_studio_serving_https(https_studio: Path) -> None:
+    server = _wrapped()
+    result = asyncio.run(
+        server.call_tool("list_clips_tool", {"project_path": str(https_studio)})
+    )
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error, result.content
+    assert server.calls == []
+
+
+def test_an_https_studio_that_serves_no_mcp_refuses_the_call(https_wildcard_studio: Path) -> None:
+    server = _wrapped()
+    result = asyncio.run(
+        server.call_tool("list_clips_tool", {"project_path": str(https_wildcard_studio)})
+    )
+    assert server.calls == []
+    assert isinstance(result, CallToolResult)
+    assert result.is_error
+    assert "does not serve MCP" in result.content[0].text  # type: ignore[union-attr]
 
 
 def test_the_handoff_forwards_the_agent_slug_to_the_studio(studio: Path) -> None:
