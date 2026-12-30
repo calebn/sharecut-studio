@@ -445,11 +445,14 @@ A keeper may read and upload the durable bytes of a segment that is still open:
 the bytes up to `durable_len`, which the keeper records after each `flush()`.
 Reads go through the writer worker that owns the segment
 (`gui/web/src/record/keeper/syncWriter.worker.ts`), never through a second
-handle on the file. The upload is paced to leave room for the live call. Its
-budget is the measured uplink, minus the live call's send bitrate, minus 20%.
-The budget halves when the round trip rises more than 100 ms over its baseline
-or jitter passes 30 ms for 2 s, and it grows back by 10% every 5 s. Video upload
-never delays audio capture or audio upload.
+handle on the file. The upload is paced to leave 20% headroom for the live
+call: when whole-line uplink is supplied, the budget is `(uplink - live call
+send) * 0.8`; otherwise it paces at 80% of achieved upload throughput alongside
+live-call RTT and jitter monitoring rather than per-connection WebRTC estimates
+(never stalling at zero while call latency and jitter are healthy). The budget
+halves when the round trip rises more than 100 ms over its baseline or jitter
+passes 30 ms for 2 s, and it grows back by 10% every 5 s. Video upload never
+delays audio capture or audio upload.
 
 The video keeper ([video-editing.md](video-editing.md#local-recording)) uploads
 complete 16 MiB durable parts of its open segment during the take (#7357): it
