@@ -432,14 +432,24 @@ def sanitize_guest_session_event(
     return _drop_absolute_path_strings(out)
 
 
+#: Person-typed keys a guest reply model or client types as ``str``, so None breaks the page.
+_HIDDEN_TEXT_KEYS = frozenset(
+    {"author", "body", "display_name", "label", "name", "participant_name", "title"}
+)
+#: Must not read as a path itself: guest payloads are sanitized twice.
+_HIDDEN_TEXT = "Hidden: contains a file path"
+
+
 def drop_absolute_path_strings(obj: Any) -> Any:
-    """Fail-closed scan: drop string values that look like absolute filesystem paths."""
+    """Fail-closed scan: withhold, whole, string values that look like absolute filesystem paths."""
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
         for k, v in obj.items():
             if isinstance(v, str) and looks_like_abs_fs_path(v):
                 log.debug("Stripped absolute path from guest payload key %s", k)
-                out[k] = None
+                # ``done`` marks a comment action item; transcript ``text`` stays nullable.
+                required = k in _HIDDEN_TEXT_KEYS or (k == "text" and "done" in obj)
+                out[k] = _HIDDEN_TEXT if required else None
             else:
                 out[k] = drop_absolute_path_strings(v)
         return out
