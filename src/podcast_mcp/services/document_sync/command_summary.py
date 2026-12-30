@@ -100,7 +100,9 @@ def default_describer(payload: Mapping[str, Any]) -> Summary:
 
 
 def describe_set_room_tone_extract(payload: Mapping[str, Any]) -> Summary:
-    state = "on" if payload.get("enabled") else "off"
+    if payload.get("enabled") is None:
+        return Summary("Clear the saved room-tone bed choice", None, ())
+    state = "on" if payload["enabled"] else "off"
     return Summary(f"Turn {state} the room-tone bed in pipeline runs", None, ())
 
 

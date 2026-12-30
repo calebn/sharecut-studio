@@ -1517,8 +1517,8 @@ export interface SetRecordSessionNamePayload {
 }
 
 export interface SetRoomToneExtractPayload {
-  /** true: pipeline runs cut a room-tone bed from each dialogue track. false: they skip it. */
-  enabled: boolean;
+  /** true: pipeline runs cut a room-tone bed from each dialogue track. false: they skip it. null: clear the saved choice, so the default applies. */
+  enabled: boolean | null;
 }
 
 export interface SetShotAnglePayload {

@@ -110,11 +110,34 @@ def test_a_run_given_other_settings_keeps_the_saved_switch(
     assert extracts(episode) is False
 
 
-def test_switching_back_on_leaves_no_field_in_the_project(episode: Path) -> None:
-    switch_in_studio(episode, False)
-    assert load_project(episode).meta.model_dump()["room_tone_extract_bed"] is False
-    switch_in_studio(episode, True)
+def test_an_untouched_switch_saved_from_studio_leaves_no_field_in_the_project(
+    episode: Path,
+) -> None:
+    current = studio_config(episode)
+    reply = studio().put(
+        "/api/pipeline/config",
+        json={
+            "path": str(episode),
+            "config": current["config"],
+            "enabled_steps": current["enabled_steps"],
+        },
+    )
+    assert reply.status_code == 200, reply.text
     assert "room_tone_extract_bed" not in json.loads(episode.read_text())["meta"]
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_a_choice_matching_this_computers_default_is_saved(
+    episode: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    own = tmp_path / "own-defaults.yaml"
+    own.write_text(f"room_tone:\n  extract_bed: {str(on).lower()}\n")
+    with monkeypatch.context() as computer:
+        computer.setenv("PODCAST_MCP_PIPELINE_DEFAULTS", str(own))
+        submit_host_command_result(episode, "SetRoomToneExtract", {"enabled": on})
+    restart(monkeypatch)
+    assert saved(episode) is on
+    assert extracts(episode) is on
 
 
 def saved(path: Path) -> object:

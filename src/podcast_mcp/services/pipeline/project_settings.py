@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
+from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 _FIELD = "room_tone_extract_bed"
@@ -14,10 +14,6 @@ _FIELD = "room_tone_extract_bed"
 
 def room_tone_switch(config: Mapping[str, Any]) -> bool:
     return bool((config.get("room_tone") or {}).get("extract_bed"))
-
-
-def shipped_room_tone_switch() -> bool:
-    return room_tone_switch(load_defaults())
 
 
 @lru_cache(maxsize=64)

@@ -27,9 +27,9 @@ class SetAgentReviewCommand(DocumentCommandEnvelope):
 class SetRoomToneExtractPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = Field(
+    enabled: bool | None = Field(
         description="true: pipeline runs cut a room-tone bed from each dialogue track. "
-        "false: they skip it."
+        "false: they skip it. null: clear the saved choice, so the default applies."
     )
 
 

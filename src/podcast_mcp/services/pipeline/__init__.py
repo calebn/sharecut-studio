@@ -109,7 +109,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.pipeline.part_request import validate_part_request
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
-    from podcast_mcp.services.pipeline.project_settings import shipped_room_tone_switch
     from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
     from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
     from podcast_mcp.services.pipeline.run_result import (
@@ -275,7 +274,6 @@ __all__ = [
     "run_doing",
     "run_summary",
     "set_by_path",
-    "shipped_room_tone_switch",
     "skip_steps_from_enabled",
     "split_agent_run",
     "stale_stream_notices",
@@ -383,7 +381,6 @@ _MODULE_BY_NAME = {
     "merge_pipeline_config": "config",
     "merge_project_config": "config",
     "project_defaults": "config",
-    "shipped_room_tone_switch": "project_settings",
     "parse_config_assignments": "settings_text",
     "set_by_path": "settings_text",
     "PARAM_FIELDS": "tuning",
