@@ -10,7 +10,6 @@
   "python_files": {
     "edits/inaudible_cuts.py": 881,
     "engines/clips_ops.py": 1142,
-    "engines/gate_fill.py": 813,
     "engines/play_audit.py": 937,
     "engines/track_evidence.py": 865,
     "engines/waveform_pyramid.py": 882,
