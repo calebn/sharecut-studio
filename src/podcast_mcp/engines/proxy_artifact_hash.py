@@ -15,6 +15,7 @@ from podcast_mcp.engines.play_audit import (
 )
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.hashing import short_digest
 
 
@@ -31,13 +32,15 @@ def track_artifact_hash(
     track_clips = clips_for_track(project, track_id)
     one_per_source = {str(c.source_id): c for c in track_clips}
     media = {sid: _selected_media_identity(project, track, c) for sid, c in one_per_source.items()}
-    ignored_lookup = IgnoredWordRegions(project)
-    payload: dict[str, Any] = {
-        "render_rev": RENDER_SEMANTICS_REV,
-        "track_id": track_id,
-        "timeline_empty": bool(track and track.timeline_empty),
-        "media": media if track_clips else _selected_media_identity(project, track),
-        "restored_clips": [
+    restored_clips = [c for c in track_clips if not c.auto_reduction or c.bleed_restore is not None]
+    restored_payload: list[dict[str, Any]] = []
+    if restored_clips:
+        ignored_lookup = frozen(
+            ("ignored_word_regions", id(project)),
+            lambda: IgnoredWordRegions(project),
+            keep=project,
+        )
+        restored_payload = [
             {
                 "id": c.id,
                 "source_id": c.source_id,
@@ -50,9 +53,14 @@ def track_artifact_hash(
                 "mute_regions": mute_regions_payload(c.mute_regions),
                 "ignored_words": mute_regions_payload(ignored_lookup.for_clip(c)),
             }
-            for c in track_clips
-            if not c.auto_reduction or c.bleed_restore is not None
-        ],
+            for c in restored_clips
+        ]
+    payload: dict[str, Any] = {
+        "render_rev": RENDER_SEMANTICS_REV,
+        "track_id": track_id,
+        "timeline_empty": bool(track and track.timeline_empty),
+        "media": media if track_clips else _selected_media_identity(project, track),
+        "restored_clips": restored_payload,
     }
     if track is not None and track.gate_fill is not None:
         from podcast_mcp.engines.gate_fill import gate_fill_payload
@@ -60,7 +68,7 @@ def track_artifact_hash(
         payload["gate_fill"] = gate_fill_payload(project, track)
     if track is not None and (track.debleed is not None or track.debleed_disabled):
         payload["debleed"] = debleed_payload(project, track)
-    if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
+    if any(c.auto_reduction and c.bleed_restore is not None for c in restored_clips):
         payload["bleed_restore_policy"] = {
             "revision": RESTORE_RENDER_REV,
             "media": {

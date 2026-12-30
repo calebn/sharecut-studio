@@ -81,34 +81,35 @@ def proxy_render_hashes(
     selection: ManifestSelection | None = None,
 ) -> Mapping[str, str]:
     """Per-track render hashes matching :attr:`ProxyProjectBasis.render_hashes` without building clips."""
-    resolved_origin = origin if origin is not None else origin_resolver(project)
-    resolved_selection = (
-        selection if selection is not None else select_manifest(project, origin=resolved_origin)
-    )
-    restored = set(resolved_selection.restored)
-    restored_by_track: dict[str, list[str]] = {}
-    if restored:
-        restored_by = {
-            clip.id: resolved_origin(clip) for clip in project.clips if clip.id in restored
-        }
-        for cid, context in restored_by.items():
-            restored_by_track.setdefault(context, []).append(cid)
-    legacy = set(resolved_selection.legacy)
-    recordings = resolved_selection.recordings
-    return {
-        tid: short_digest(
-            json.dumps(
-                [
-                    proxy_render_hash(project, tid, defaults=defaults),
-                    track_artifact_hash(project, tid, defaults=defaults),
-                    tid in legacy,
-                    recording_bindings(recordings, tid),
-                    sorted(restored_by_track.get(tid, ())),
-                ]
-            )
+    with frozen_state():
+        resolved_origin = origin if origin is not None else origin_resolver(project)
+        resolved_selection = (
+            selection if selection is not None else select_manifest(project, origin=resolved_origin)
         )
-        for tid in resolved_selection.track_ids
-    }
+        restored = set(resolved_selection.restored)
+        restored_by_track: dict[str, list[str]] = {}
+        if restored:
+            restored_by = {
+                clip.id: resolved_origin(clip) for clip in project.clips if clip.id in restored
+            }
+            for cid, context in restored_by.items():
+                restored_by_track.setdefault(context, []).append(cid)
+        legacy = set(resolved_selection.legacy)
+        recordings = resolved_selection.recordings
+        return {
+            tid: short_digest(
+                json.dumps(
+                    [
+                        proxy_render_hash(project, tid, defaults=defaults),
+                        track_artifact_hash(project, tid, defaults=defaults),
+                        tid in legacy,
+                        recording_bindings(recordings, tid),
+                        sorted(restored_by_track.get(tid, ())),
+                    ]
+                )
+            )
+            for tid in resolved_selection.track_ids
+        }
 
 
 def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyProjectBasis:
@@ -120,14 +121,23 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
     track as an artifact's context (a legacy artifact, the recordings and restored clips that
     read it). File contents and binaries are left to the artifacts' own input hashes.
     """
-    origin = origin_resolver(project)
-    selection = select_manifest(project, origin=origin)
-    return ProxyProjectBasis(
-        history_head_id=project.history.head_id(),
-        render_hashes=dict(
+    with frozen_state():
+        raw_origin = origin_resolver(project)
+        origins: dict[int, str] = {}
+
+        def origin(clip: Clip) -> str:
+            key = id(clip)
+            resolved = origins.get(key)
+            if resolved is None:
+                resolved = raw_origin(clip)
+                origins[key] = resolved
+            return resolved
+
+        selection = select_manifest(project, origin=origin)
+        render_hashes = dict(
             proxy_render_hashes(project, defaults, origin=origin, selection=selection)
-        ),
-        clips={
+        )
+        clips = {
             clip.id: ProxyClipBasis(
                 track_id=clip.track_id,
                 origin_track_id=origin(clip),
@@ -138,8 +148,19 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
                 timeline_end=clip.timeline_end,
             )
             for clip in project.clips
-        },
-    )
+        }
+        head_id = project.history.head_id()
+        if isinstance(head_id, str) and len(head_id) >= 1:
+            return ProxyProjectBasis.model_construct(
+                history_head_id=head_id,
+                render_hashes=render_hashes,
+                clips=clips,
+            )
+        return ProxyProjectBasis(
+            history_head_id=head_id,
+            render_hashes=render_hashes,
+            clips=clips,
+        )
 
 
 @dataclass(frozen=True)

@@ -40,7 +40,7 @@ from podcast_mcp.util.atomic_file import atomic_write, read_bytes_shared
 
 _JSON = TypeAdapter(dict[str, Any])
 _PLAIN = re.compile(rb"\s*\{")
-_COMPRESS_LEVEL = 6
+_COMPRESS_LEVEL = 1
 
 
 def encode_snapshot(data: bytes) -> bytes:

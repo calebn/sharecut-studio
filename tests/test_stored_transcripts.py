@@ -815,3 +815,53 @@ def test_active_words_with_ordinals_matches_naive_set_probe() -> None:
             archived_words=[ArchivedTranscriptWord(ordinal=o, word=words[0]) for o in ords],
         )
         assert tr.active_words_with_ordinals() == naive(tr)
+
+
+def test_coerce_dense_values_edge_cases() -> None:
+    from podcast_mcp.models.stored_transcripts import (
+        _coerce_dense_values,
+        _optional_float,
+        _optional_text,
+        _text,
+        _time,
+    )
+
+    # _text: ASCII fast path, UTF-8 fallback, and invalid inputs.
+    assert _coerce_dense_values(["hello", "world"], _text) == ["hello", "world"]
+    assert _coerce_dense_values(["hello", "wörld", "😀"], _text) == ["hello", "wörld", "😀"]
+    with pytest.raises(StoredWordsError):
+        _coerce_dense_values(["ok", "\ud800"], _text)
+    with pytest.raises(StoredWordsError):
+        _coerce_dense_values(["ok", None], _text)
+
+    # _time: finite floats (incl. -0.0), sum overflow on finite 1e308, int->float, and errors.
+    neg_zero = _coerce_dense_values([-0.0, 1.5], _time)
+    assert [_bits(v) for v in neg_zero] == [_bits(-0.0), _bits(1.5)]
+    assert _coerce_dense_values([1e308, 1e308], _time) == [1e308, 1e308]
+    ints = _coerce_dense_values([1, 2.0], _time)
+    assert ints == [1.0, 2.0] and all(type(v) is float for v in ints)
+    for bad in ([True, 1.0], [float("nan")], [float("inf")], [float("-inf")], ["1.0"]):
+        with pytest.raises(StoredWordsError):
+            _coerce_dense_values(bad, _time)
+
+    # _optional_float: all-None, finite + None, NaN/inf -> None, 1e308 overflow, int, bool error.
+    assert _coerce_dense_values([None, None], _optional_float) == [None, None]
+    opt_neg = _coerce_dense_values([None, -0.0, 0.5], _optional_float)
+    assert [_bits(v) for v in opt_neg] == [None, _bits(-0.0), _bits(0.5)]
+    assert _coerce_dense_values(
+        [0.25, float("nan"), float("inf"), float("-inf"), None], _optional_float
+    ) == [0.25, None, None, None, None]
+    assert _coerce_dense_values([1e308, 1e308, None], _optional_float) == [1e308, 1e308, None]
+    opt_int = _coerce_dense_values([1, None], _optional_float)
+    assert opt_int == [1.0, None] and type(opt_int[0]) is float
+    with pytest.raises(StoredWordsError):
+        _coerce_dense_values([None, False], _optional_float)
+
+    # _optional_text: all-None, ASCII + None, non-ASCII + None, lone surrogate, non-str error.
+    assert _coerce_dense_values([None, None], _optional_text) == [None, None]
+    assert _coerce_dense_values(["ok", None], _optional_text) == ["ok", None]
+    assert _coerce_dense_values([None, "wörld", "😀"], _optional_text) == [None, "wörld", "😀"]
+    with pytest.raises(StoredWordsError):
+        _coerce_dense_values([None, "\ud800"], _optional_text)
+    with pytest.raises(StoredWordsError):
+        _coerce_dense_values([None, 123], _optional_text)
