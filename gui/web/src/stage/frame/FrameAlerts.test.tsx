@@ -1,7 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { memo, useContext, useSyncExternalStore } from "react";
+import { expect, it, vi } from "vitest";
 import { FrameAlertProvider, FrameAlertSlot, FrameAlerts } from "./FrameAlerts";
 import {
+  AlertStoreContext,
+  createAlertStore,
   FRAME_ALERT_PRIORITY,
   useFrameAlert,
   useFrameAlertList,
@@ -101,4 +104,178 @@ it("shows an alert raised by a sibling of the slot, as a stage body is", () => {
     </FrameAlertProvider>,
   );
   expect(screen.getByText("Your mic stopped.")).toBeVisible();
+});
+
+it("suppresses snapshot rebuilds and listener calls for equivalent alert updates, and notifies on any real change", () => {
+  const store = createAlertStore();
+  const listener = vi.fn();
+  store.subscribe(listener);
+
+  const onAction = vi.fn();
+  const onSecondary = vi.fn();
+  const onTertiary = vi.fn();
+  const onLinkClick = vi.fn();
+
+  store.set("a", FRAME_ALERT_PRIORITY.failed, {
+    state: "failed",
+    title: "Audio unavailable",
+    detail: "Retry when back online",
+    progress: 0.5,
+    action: {
+      label: "Retry",
+      name: "Retry audio",
+      onAction,
+    },
+    linkAction: {
+      label: "Download",
+      href: "blob:x",
+      download: "a.wav",
+      onClick: onLinkClick,
+    },
+    secondaryAction: {
+      label: "Save copy",
+      onAction: onSecondary,
+    },
+    tertiaryAction: {
+      label: "Drop",
+      onAction: onTertiary,
+    },
+  });
+  const firstSnapshot = store.getSnapshot();
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  // Fresh object wrappers with identical primitive/callback fields must be a no-op.
+  for (let i = 0; i < 5; i += 1) {
+    store.set("a", FRAME_ALERT_PRIORITY.failed, {
+      state: "failed",
+      title: "Audio unavailable",
+      detail: "Retry when back online",
+      progress: 0.5,
+      action: {
+        label: "Retry",
+        name: "Retry audio",
+        onAction,
+      },
+      linkAction: {
+        label: "Download",
+        href: "blob:x",
+        download: "a.wav",
+        onClick: onLinkClick,
+      },
+      secondaryAction: {
+        label: "Save copy",
+        onAction: onSecondary,
+      },
+      tertiaryAction: {
+        label: "Drop",
+        onAction: onTertiary,
+      },
+    });
+  }
+  expect(store.getSnapshot()).toBe(firstSnapshot);
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  // Clearing an unknown key is also a no-op.
+  store.set("missing", 0, null);
+  expect(store.getSnapshot()).toBe(firstSnapshot);
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  // Changing action callback reference updates snapshot and notifies.
+  const nextAction = vi.fn();
+  store.set("a", FRAME_ALERT_PRIORITY.failed, {
+    state: "failed",
+    title: "Audio unavailable",
+    detail: "Retry when back online",
+    progress: 0.5,
+    action: {
+      label: "Retry",
+      name: "Retry audio",
+      onAction: nextAction,
+    },
+    linkAction: {
+      label: "Download",
+      href: "blob:x",
+      download: "a.wav",
+      onClick: onLinkClick,
+    },
+    secondaryAction: {
+      label: "Save copy",
+      onAction: onSecondary,
+    },
+    tertiaryAction: {
+      label: "Drop",
+      onAction: onTertiary,
+    },
+  });
+  expect(store.getSnapshot()).not.toBe(firstSnapshot);
+  expect(listener).toHaveBeenCalledTimes(2);
+
+  // Changing disabledReason or priority updates snapshot and notifies.
+  const secondSnapshot = store.getSnapshot();
+  store.set("a", FRAME_ALERT_PRIORITY.failed, {
+    state: "failed",
+    title: "Audio unavailable",
+    detail: "Retry when back online",
+    progress: 0.5,
+    action: {
+      label: "Retry",
+      name: "Retry audio",
+      onAction: nextAction,
+      disabledReason: "Offline",
+    },
+  });
+  expect(store.getSnapshot()).not.toBe(secondSnapshot);
+  expect(listener).toHaveBeenCalledTimes(3);
+
+  const thirdSnapshot = store.getSnapshot();
+  store.set("a", FRAME_ALERT_PRIORITY.needsYou, {
+    state: "failed",
+    title: "Audio unavailable",
+    detail: "Retry when back online",
+    progress: 0.5,
+    action: {
+      label: "Retry",
+      name: "Retry audio",
+      onAction: nextAction,
+      disabledReason: "Offline",
+    },
+  });
+  expect(store.getSnapshot()).not.toBe(thirdSnapshot);
+  expect(listener).toHaveBeenCalledTimes(4);
+
+  // Clearing an active alert notifies and empties snapshot.
+  store.set("a", 0, null);
+  expect(store.getSnapshot()).toEqual([]);
+  expect(listener).toHaveBeenCalledTimes(5);
+});
+
+it("suppresses FrameAlertSlot re-renders when useFrameAlertList receives equivalent rows", () => {
+  const renders = vi.fn();
+  const MemoConsumer = memo(function MemoConsumer() {
+    const store = useContext(AlertStoreContext)!;
+    useSyncExternalStore(
+      (listener) => store.subscribe(listener),
+      () => store.getSnapshot(),
+    );
+    renders();
+    return null;
+  });
+  const tree = (title: string) => (
+    <FrameAlertProvider>
+      <MemoConsumer />
+      <FrameAlertSlot />
+      <RaiseList titles={[title]} />
+    </FrameAlertProvider>
+  );
+  const { rerender } = render(tree("Mic muted"));
+  const afterMount = renders.mock.calls.length;
+  act(() => {
+    rerender(tree("Mic muted"));
+  });
+  expect(renders).toHaveBeenCalledTimes(afterMount);
+
+  act(() => {
+    rerender(tree("Mic unplugged"));
+  });
+  expect(renders).toHaveBeenCalledTimes(afterMount + 1);
 });

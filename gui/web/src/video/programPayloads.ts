@@ -16,6 +16,7 @@ import type {
   ProgramCameraView,
   ProgramShotView,
 } from "../types/project.generated";
+import { upperBound } from "../utils/math";
 import {
   redoPendingRipplePoint,
   redoPendingRippleSpan,
@@ -55,10 +56,63 @@ export function nonEmpty<T>(items: readonly T[]): NonEmpty<T> | null {
   return head === undefined ? null : [head, ...rest];
 }
 
+type ShotIndex = {
+  readonly sorted: boolean;
+  readonly starts: number[];
+  readonly prefixMaxEnds: number[];
+};
+
+const shotIndexCache = new WeakMap<readonly ProgramShotView[], ShotIndex>();
+
+function getShotIndex(shots: readonly ProgramShotView[]): ShotIndex {
+  const existing = shotIndexCache.get(shots);
+  if (existing) return existing;
+  const n = shots.length;
+  const starts = new Array<number>(n);
+  const prefixMaxEnds = new Array<number>(n);
+  let prevStart = Number.NEGATIVE_INFINITY;
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  let sorted = true;
+  for (let i = 0; i < n; i += 1) {
+    const shot = shots[i]!;
+    if (
+      !Number.isFinite(shot.start) ||
+      !Number.isFinite(shot.end) ||
+      shot.start < prevStart
+    ) {
+      sorted = false;
+      break;
+    }
+    prevStart = shot.start;
+    if (shot.end > maxEnd) maxEnd = shot.end;
+    starts[i] = shot.start;
+    prefixMaxEnds[i] = maxEnd;
+  }
+  const index: ShotIndex = sorted
+    ? { sorted: true, starts, prefixMaxEnds }
+    : { sorted: false, starts: [], prefixMaxEnds: [] };
+  shotIndexCache.set(shots, index);
+  return index;
+}
+
 export function activeShotAt(
   shots: readonly ProgramShotView[],
   sec: number,
 ): ProgramShotView | null {
+  if (shots.length === 0) return null;
+  const index = getShotIndex(shots);
+  if (index.sorted && Number.isFinite(sec)) {
+    const hi = upperBound(index.starts, sec);
+    if (hi === 0 || index.prefixMaxEnds[hi - 1]! <= sec) {
+      return null;
+    }
+    const lo = upperBound(index.prefixMaxEnds, sec);
+    for (let i = lo; i < hi; i += 1) {
+      const shot = shots[i]!;
+      if (shot.start <= sec && sec < shot.end) return shot;
+    }
+    return null;
+  }
   return shots.find((s) => s.start <= sec && sec < s.end) ?? null;
 }
 

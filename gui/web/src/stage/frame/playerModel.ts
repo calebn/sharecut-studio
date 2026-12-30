@@ -4,6 +4,7 @@ import { hasCutsSaved } from "../../system/seconds";
 import type { ChapterMarker } from "../../types/project";
 import type { AuditionMode } from "../../types/session";
 import { formatSpan } from "../../utils/formatSpan";
+import { upperBound } from "../../utils/math";
 import { clampToSession, formatTimeShort } from "../../utils/time";
 
 const HEAR_FOR_AUDITION = {
@@ -62,11 +63,47 @@ export function playerChapters(
   });
 }
 
+type ChapterIndex = {
+  readonly sorted: boolean;
+  readonly times: number[];
+};
+
+const chapterIndexCache = new WeakMap<readonly ChapterMarker[], ChapterIndex>();
+
+function getChapterIndex(sorted: readonly ChapterMarker[]): ChapterIndex {
+  const existing = chapterIndexCache.get(sorted);
+  if (existing) return existing;
+  const n = sorted.length;
+  const times = new Array<number>(n);
+  let prev = Number.NEGATIVE_INFINITY;
+  let isSorted = true;
+  for (let i = 0; i < n; i += 1) {
+    const t = sorted[i]!.time;
+    if (!Number.isFinite(t) || t < prev) {
+      isSorted = false;
+      break;
+    }
+    prev = t;
+    times[i] = t;
+  }
+  const entry: ChapterIndex = isSorted
+    ? { sorted: true, times }
+    : { sorted: false, times: [] };
+  chapterIndexCache.set(sorted, entry);
+  return entry;
+}
+
 /** The chapter the playhead is in: the last one that has started. */
 export function chapterIndexAt(
   sorted: readonly ChapterMarker[],
   playheadSec: number,
 ): number | undefined {
+  if (sorted.length === 0) return undefined;
+  const cached = getChapterIndex(sorted);
+  if (cached.sorted && Number.isFinite(playheadSec)) {
+    const idx = upperBound(cached.times, playheadSec) - 1;
+    return idx < 0 ? undefined : idx;
+  }
   const index = sorted.findLastIndex((chapter) => chapter.time <= playheadSec);
   return index < 0 ? undefined : index;
 }

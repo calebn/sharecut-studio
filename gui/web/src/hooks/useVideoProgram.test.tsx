@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import * as fc from "fast-check";
 import { useLayoutEffect } from "react";
 import {
   afterEach,
@@ -15,13 +16,18 @@ import type { DawStore } from "../state/types";
 import { minimalProject } from "../test/fixtures";
 import {
   programCamera,
+  programOverlay,
   programShot,
   programView,
 } from "../test/programFixtures";
-import type { ProgramView } from "../types/project.generated";
+import type {
+  ProgramOverlayView,
+  ProgramView,
+} from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
 import { useProgramSession } from "./useProgramSession";
 import {
+  nextOverlayIdAt,
   type UseVideoProgramOptions,
   useVideoProgram as useVideoProgramHook,
 } from "./useVideoProgram";
@@ -421,5 +427,67 @@ describe("useVideoProgram", () => {
       result.current.selectShot("shot-1");
     });
     expect(result.current.activeShot?.id).toBe("shot-1");
+  });
+});
+
+function referenceNextOverlayId(
+  overlays: readonly ProgramOverlayView[],
+  playheadSec: number,
+  selectedId: string | null,
+): string | null {
+  const ahead = overlays.filter(({ end }) => end > playheadSec);
+  const selected = ahead.find(
+    ({ id, start }) => id === selectedId && start <= playheadSec,
+  );
+  return (selected ?? ahead[0] ?? overlays.at(-1))?.id ?? null;
+}
+
+describe("nextOverlayIdAt parity", () => {
+  it("handles empty overlays, NaN playhead, past-all overlays, and duplicate IDs", () => {
+    expect(nextOverlayIdAt([], 5, null)).toBeNull();
+    const overlays = [
+      programOverlay("dup", 0, 3),
+      programOverlay("b", 4, 8),
+      programOverlay("dup", 5, 10),
+    ];
+    expect(nextOverlayIdAt(overlays, Number.NaN, "dup")).toBe("dup");
+    expect(nextOverlayIdAt(overlays, 20, "dup")).toBe("dup");
+    expect(nextOverlayIdAt(overlays, 6, "dup")).toBe("dup");
+    expect(nextOverlayIdAt(overlays, 1, "b")).toBe("dup");
+    expect(nextOverlayIdAt(overlays, 6, null)).toBe("b");
+  });
+
+  it("matches reference filter/find across randomized overlays", async () => {
+    const overlayArb = fc.record({
+      id: fc.constantFrom("o0", "o1", "o2", "dup", ""),
+      start: fc.double({
+        min: -5,
+        max: 100,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+      len: fc.double({
+        min: -2,
+        max: 20,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+    });
+    await fc.assert(
+      fc.property(
+        fc.array(overlayArb, { minLength: 0, maxLength: 35 }),
+        fc.double({ min: -10, max: 120, noNaN: true, noDefaultInfinity: true }),
+        fc.constantFrom<string | null>(null, "o0", "o1", "dup", "", "missing"),
+        (raw, sec, selectedId) => {
+          const overlays = raw.map((r) =>
+            programOverlay(r.id, r.start, r.start + r.len),
+          );
+          expect(nextOverlayIdAt(overlays, sec, selectedId)).toBe(
+            referenceNextOverlayId(overlays, sec, selectedId),
+          );
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });

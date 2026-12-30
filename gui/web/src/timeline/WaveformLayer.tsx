@@ -203,6 +203,40 @@ function quietBands(
   );
 }
 
+const WaveformTileCanvas = memo(function WaveformTileCanvas({
+  k,
+  left,
+  width,
+  sw,
+  heightDev,
+  onCanvas,
+}: {
+  k: number;
+  left: number;
+  width: number;
+  sw: number;
+  heightDev: number;
+  onCanvas: (k: number, canvas: HTMLCanvasElement | null) => void;
+}) {
+  const ref = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      onCanvas(k, canvas);
+    },
+    [k, onCanvas],
+  );
+  const style = useMemo(() => ({ left, width }), [left, width]);
+  return (
+    <canvas
+      data-testid={timelineTestIds.waveformTile}
+      className="clip-waveform-tile"
+      width={sw}
+      height={heightDev}
+      style={style}
+      ref={ref}
+    />
+  );
+});
+
 /**
  * One clip's waveform: source-anchored render tiles drawn from cached
  * bitmaps, rasterized off the main thread. Moving, trimming or splitting a
@@ -273,7 +307,7 @@ function WaveformLayerView({
     ),
   );
   const wanted = useRef(new Set<string>());
-  const [, bumpData] = useReducer((n: number) => n + 1, 0);
+  const [dataRev, bumpData] = useReducer((n: number) => n + 1, 0);
   // Bumps when this media's pyramid tiles land: the only data the quiet wash
   // reads (PCM and raster-done events re-render the layer but reuse it).
   const [pyramidRev, bumpPyramid] = useReducer((n: number) => n + 1, 0);
@@ -308,17 +342,20 @@ function WaveformLayerView({
     };
   }, [mediaKey]);
 
-  const identity: TileIdentity | null =
-    meta && style && heightDev > 0
-      ? {
-          mediaKey: meta.key,
-          zoom,
-          d,
-          heightDev,
-          styleKey: styleKey(style, scale),
-          ampZoom: gain,
-        }
-      : null;
+  const identity = useMemo<TileIdentity | null>(
+    () =>
+      meta && style && heightDev > 0
+        ? {
+            mediaKey: meta.key,
+            zoom,
+            d,
+            heightDev,
+            styleKey: styleKey(style, scale),
+            ampZoom: gain,
+          }
+        : null,
+    [meta, style, scale, heightDev, zoom, d, gain],
+  );
   const ready = identity != null;
   const tiles = useMemo<Tile[]>(() => {
     const r = parseRange(range);
@@ -339,6 +376,16 @@ function WaveformLayerView({
   const drawn = useRef(new WeakMap<HTMLCanvasElement, string>());
   const mounted = useMountedRef();
   const fetchOwner = useId();
+  const onTileCanvas = useCallback(
+    (k: number, canvas: HTMLCanvasElement | null) => {
+      if (canvas) {
+        canvases.current.set(k, canvas);
+      } else {
+        canvases.current.delete(k);
+      }
+    },
+    [],
+  );
 
   useEffect(
     () => () => {
@@ -347,6 +394,8 @@ function WaveformLayerView({
     },
     [fetchOwner],
   );
+
+  const tooNarrow = clipWidthCss < minWidthCss;
 
   // Draw what is cached, stand in for the rest, and ask for data and rasters.
   useLayoutEffect(() => {
@@ -555,7 +604,29 @@ function WaveformLayerView({
     }
     replaceTileRequests(fetchOwner, tileRequests);
     replacePcmRequests(fetchOwner, pcmRequests);
-  });
+    // `pyramidRev` and `dataRev` bump when new pyramid bins, PCM, or rasters arrive;
+    // `mediaRef` re-checks when a prop change keeps holding the previous ref.
+  }, [
+    meta,
+    style,
+    identity,
+    tiles,
+    projectPath,
+    dataRef,
+    mediaRef,
+    clipLeftCss,
+    zoom,
+    d,
+    heightDev,
+    origin,
+    gain,
+    scale,
+    fetchOwner,
+    mounted,
+    pyramidRev,
+    dataRev,
+    tooNarrow,
+  ]);
 
   const showSilence = useDawStore((s) => s.layers.showSilence);
   // Only the tile range, geometry or loaded pyramid tiles change the bands.
@@ -565,7 +636,7 @@ function WaveformLayerView({
       : [];
   }, [meta, range, origin, zoom, clipWidthCss, pyramidRev, showSilence]);
 
-  if (clipWidthCss < minWidthCss) {
+  if (tooNarrow) {
     return null;
   }
   return (
@@ -576,20 +647,14 @@ function WaveformLayerView({
       ref={setEl}
     >
       {tiles.map(({ k, rect }) => (
-        <canvas
+        <WaveformTileCanvas
           key={k}
-          data-testid={timelineTestIds.waveformTile}
-          className="clip-waveform-tile"
-          width={rect.sw}
-          height={heightDev}
-          style={{ left: rect.left, width: rect.width }}
-          ref={(canvas) => {
-            if (canvas) {
-              canvases.current.set(k, canvas);
-            } else {
-              canvases.current.delete(k);
-            }
-          }}
+          k={k}
+          left={rect.left}
+          width={rect.width}
+          sw={rect.sw}
+          heightDev={heightDev}
+          onCanvas={onTileCanvas}
         />
       ))}
       {quiet.map((band) => (
