@@ -59,7 +59,6 @@ PROJECT_BUSY_MESSAGE = "Project is busy in another process; try again"
 #: lock, #396/#401): its default ``str()`` includes the lock path, which adapters must not leak.
 LOCK_BUSY_MESSAGE = "This project is busy; try again"
 #: Fixed text for a busy transcript-context lock (#396/#401), shared by the CLI and GUI.
-TRANSCRIPT_CONTEXT_BUSY_MESSAGE = "Transcript context is busy; try again"
 
 log = logging.getLogger(__name__)
 _P = ParamSpec("_P")
@@ -147,11 +146,6 @@ def project_commit_lock_path(project: EpisodeProject) -> Path:
 def render_lock_path(project: EpisodeProject) -> Path:
     """Lock file serializing writers of stems, ``premix.wav`` and ``mastered.wav`` (#482)."""
     return workspace_artifacts_dir(project.workspace_path().resolve()) / "render.lock"
-
-
-def transcript_context_lock_path(workspace: Path) -> Path:
-    """Writer lock for ``transcript_context.yaml``; stores nothing."""
-    return workspace_artifacts_dir(workspace) / "transcript_context.yaml.lock"
 
 
 def asr_cache_lock_path(project: EpisodeProject, family: str) -> Path:

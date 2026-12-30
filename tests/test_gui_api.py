@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from filelock import Timeout
 
+from context_helpers import write_files
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.tighten_hits import is_tighten_reason, join_risk_from_decision
 from podcast_mcp.engines.transcribe import TranscriptionEngine
@@ -3289,10 +3290,13 @@ def test_api_transcript_vocabulary_prompt_metadata(minimal_project, enabled, lim
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.project.transcript_context import TranscriptContext
 
-    TranscriptContext(
-        show_title="Example show",
-        transcribe={"initial_prompt": enabled, "initial_prompt_max_chars": limit},
-    ).save(minimal_project.parent)
+    write_files(
+        TranscriptContext(
+            show_title="Example show",
+            transcribe={"initial_prompt": enabled, "initial_prompt_max_chars": limit},
+        ),
+        minimal_project.parent,
+    )
     response = TestClient(create_app()).get(
         "/api/transcript/vocabulary", params={"path": str(minimal_project)}
     )
@@ -3327,7 +3331,7 @@ def test_api_transcript_vocabulary_roundtrip_and_validation(minimal_project) -> 
     assert response.json()["terms"] == ["Kaczynski"]
     assert response.json()["guest_names"] == ["Alice"]
     assert client.get("/api/transcript/vocabulary", params={"path": path}).json() == response.json()
-    assert (minimal_project.parent / "transcript_context.yaml").is_file()
+    assert not (minimal_project.parent / "transcript_context.yaml").exists()
 
     bad = client.put(
         "/api/transcript/vocabulary",
@@ -3361,38 +3365,6 @@ def test_api_transcript_vocabulary_roundtrip_and_validation(minimal_project) -> 
         },
     )
     assert too_many.status_code == 422
-
-
-def test_api_transcript_vocabulary_busy_lock_is_project_busy_503(
-    minimal_project, monkeypatch
-) -> None:
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-
-    from podcast_mcp.gui.server import create_app
-    from podcast_mcp.services.media.transcript_precorrect import (
-        TranscriptContextBusyError,
-        TranscriptPrecorrectService,
-    )
-    from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
-
-    def busy(self, **kwargs):
-        raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE)
-
-    monkeypatch.setattr(TranscriptPrecorrectService, "set_vocabulary", busy)
-    response = TestClient(create_app()).put(
-        "/api/transcript/vocabulary",
-        json={
-            "path": str(minimal_project),
-            "terms": ["Kaczynski"],
-            "guest_names": [],
-            "base_revision": None,
-        },
-    )
-    assert response.status_code == 503
-    assert response.headers["X-Sharecut-Error-Code"] == "project_busy"
-    assert response.json() == {"detail": TRANSCRIPT_CONTEXT_BUSY_MESSAGE}
-    assert "/artifacts" not in response.text
 
 
 def test_api_transcript_vocabulary_rejects_unauthorized_remote(
@@ -4720,33 +4692,6 @@ def test_gui_package_create_app() -> None:
 
     app = create_app()
     assert app.title == "Podcast MCP Viewer"
-
-
-def test_api_transcript_vocabulary_busy_lock_returns_503(minimal_project, monkeypatch) -> None:
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-
-    from podcast_mcp.gui.server import create_app
-    from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
-
-    def busy(self, **_kwargs):
-        raise TranscriptContextBusyError("Transcript context is busy; retry")
-
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.transcript_precorrect.TranscriptPrecorrectService.set_vocabulary",
-        busy,
-    )
-    client = TestClient(create_app())
-    response = client.put(
-        "/api/transcript/vocabulary",
-        json={
-            "path": str(minimal_project),
-            "terms": ["A"],
-            "guest_names": [],
-            "base_revision": None,
-        },
-    )
-    assert response.status_code == 503
 
 
 def test_api_pipeline_run_force_transcribe_is_run_only(minimal_project, monkeypatch) -> None:

@@ -964,7 +964,7 @@ def test_set_expected_speaker_count_persists(minimal_project) -> None:
 
     ws = ProjectWorkspace.open(minimal_project)
     SpeakerService(ws).set_expected_speaker_count(2, source="user")
-    ctx = load_transcript_context(ws.project.workspace_path())
+    ctx = load_transcript_context(ProjectWorkspace.open(minimal_project).project)
     assert ctx.speaker_id.expected_speaker_count == 2
     assert ctx.speaker_id.speaker_count_source == "user"
 

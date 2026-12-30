@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from context_helpers import read_files
+from context_helpers import read_files, write_files
 from podcast_mcp.project.transcript_context import (
     DEFAULT_PROMPT_PRIMER,
     TranscriptContext,
@@ -53,7 +53,9 @@ def test_vocabulary_save_allowed_below_primer_length_when_it_fits(
     from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 
     ws = ProjectWorkspace.open(minimal_project)
-    TranscriptContext(transcribe={"initial_prompt_max_chars": 10}).save(ws.project.workspace_path())
+    write_files(
+        TranscriptContext(transcribe={"initial_prompt_max_chars": 10}), ws.project.workspace_path()
+    )
     svc = TranscriptPrecorrectService(ws)
     result = svc.set_vocabulary(
         terms=["Alpha"], guest_names=[], base_revision=svc.get_vocabulary()["revision"]
@@ -78,7 +80,9 @@ def test_vocabulary_save_still_rejected_when_it_actually_overflows_a_low_limit(
     from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 
     ws = ProjectWorkspace.open(minimal_project)
-    TranscriptContext(transcribe={"initial_prompt_max_chars": 5}).save(ws.project.workspace_path())
+    write_files(
+        TranscriptContext(transcribe={"initial_prompt_max_chars": 5}), ws.project.workspace_path()
+    )
     svc = TranscriptPrecorrectService(ws)
     with pytest.raises(ValueError, match="prompt limit"):
         svc.set_vocabulary(
@@ -94,7 +98,8 @@ def test_context_update_merges_latest_vocabulary(minimal_project: Path) -> None:
     second = TranscriptPrecorrectService(ProjectWorkspace.open(minimal_project))
     first.set_vocabulary(terms=["A"], guest_names=[], base_revision=None)
     second.update_context(values={"show_title": "Episode"}, terms=["B"])
-    assert first.get_vocabulary()["terms"] == ["A", "B"]
+    reopened = TranscriptPrecorrectService(ProjectWorkspace.open(minimal_project))
+    assert reopened.get_vocabulary()["terms"] == ["A", "B"]
 
 
 def test_context_from_dict_initial_prompt() -> None:
@@ -161,7 +166,7 @@ def test_replacements_sorted_longest_first() -> None:
 
 def test_context_roundtrip_save(tmp_path: Path) -> None:
     ctx = TranscriptContext(show_title="Test", terms=["One"])
-    path = ctx.save(tmp_path)
+    path = write_files(ctx, tmp_path)
     assert path.is_file()
     loaded = read_files(tmp_path)
     assert loaded.show_title == "Test"
@@ -285,7 +290,7 @@ def test_speaker_id_config_roundtrip(tmp_path: Path) -> None:
         speaker_count_source="user",
         max_speaker_gap_sec=0.4,
     )
-    ctx.save(tmp_path)
+    write_files(ctx, tmp_path)
     loaded = read_files(tmp_path)
     assert loaded.speaker_id.mode == "auto"
     assert loaded.speaker_id.expected_speaker_count == 3
@@ -375,7 +380,9 @@ def test_vocabulary_saves_long_lists_when_prompting_disabled(minimal_project: Pa
     from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 
     ws = ProjectWorkspace.open(minimal_project)
-    TranscriptContext(transcribe={"initial_prompt": False}).save(ws.project.workspace_path())
+    write_files(
+        TranscriptContext(transcribe={"initial_prompt": False}), ws.project.workspace_path()
+    )
     svc = TranscriptPrecorrectService(ws)
     terms = [str(index) + "a" * 99 for index in range(5)]
     result = svc.set_vocabulary(
@@ -405,52 +412,6 @@ def test_context_update_validates_entry_length(minimal_project: Path) -> None:
         svc.update_context(terms=["x" * 101])
 
 
-def test_context_lock_is_reentrant_and_under_artifacts(tmp_path: Path) -> None:
-    from podcast_mcp.project.transcript_context import context_lock
-    from podcast_mcp.util.file_locks import shared_file_lock
-    from podcast_mcp.util.project_state import transcript_context_lock_path
-
-    path = transcript_context_lock_path(tmp_path)
-    assert path.parent == (tmp_path / "artifacts").resolve()
-    with context_lock(tmp_path) as held:
-        assert held is shared_file_lock(path)
-        # Re-enters the same instance while already held (TranscriptContext.save does this).
-        TranscriptContext(terms=["A"]).save(tmp_path)
-    saved = yaml.safe_load((tmp_path / "transcript_context.yaml").read_text())
-    assert saved["terms"] == ["A"]
-    assert not (tmp_path / "transcript_context.yaml.lock").exists()
-
-
-def test_context_lock_times_out_after_context_lock_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import threading
-
-    from filelock import Timeout
-
-    import podcast_mcp.project.transcript_context as tc_module
-
-    monkeypatch.setattr(tc_module, "CONTEXT_LOCK_TIMEOUT_SEC", 0.05)
-    started = threading.Event()
-    release = threading.Event()
-
-    def hold() -> None:
-        with tc_module.context_lock(tmp_path):
-            started.set()
-            release.wait(timeout=5)
-
-    thread = threading.Thread(target=hold)
-    thread.start()
-    try:
-        assert started.wait(timeout=5)
-        with pytest.raises(Timeout):
-            with tc_module.context_lock(tmp_path):
-                pass
-    finally:
-        release.set()
-        thread.join(timeout=5)
-
-
 @pytest.mark.parametrize("enabled", [True, False])
 def test_transcription_vocabulary_snapshot(enabled):
     ctx = TranscriptContext(
@@ -463,35 +424,6 @@ def test_transcription_vocabulary_snapshot(enabled):
     ctx.vocabulary_revision = "revision-two"
     assert snapshot.initial_prompt == (f"{DEFAULT_PROMPT_PRIMER} Kaczynski" if enabled else None)
     assert snapshot.revision == "revision-one"
-
-
-@pytest.mark.parametrize("method", ["set_context", "update_context", "set_vocabulary"])
-def test_context_service_wraps_busy_lock(minimal_project, monkeypatch, method):
-    from contextlib import contextmanager
-
-    from filelock import Timeout
-
-    import podcast_mcp.services.media.transcript_precorrect as module
-    from podcast_mcp.services.app.workspace import ProjectWorkspace
-    from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
-
-    @contextmanager
-    def busy(_workspace):
-        raise Timeout("/secret/transcript_context.yaml.lock")
-        yield
-
-    monkeypatch.setattr(module, "context_lock", busy)
-    service = module.TranscriptPrecorrectService(ProjectWorkspace.open(minimal_project))
-    kwargs = {
-        "set_context": {"ctx": TranscriptContext()},
-        "update_context": {"terms": ["A"]},
-        "set_vocabulary": {"terms": ["A"], "guest_names": [], "base_revision": None},
-    }[method]
-    with pytest.raises(module.TranscriptContextBusyError) as error:
-        getattr(service, method)(**kwargs)
-    assert str(error.value) == TRANSCRIPT_CONTEXT_BUSY_MESSAGE
-    assert isinstance(error.value.__cause__, Timeout)
-    assert not service.load_context().terms
 
 
 def test_context_vocabulary_removal_merges_then_adds_then_removes(minimal_project):
@@ -590,9 +522,9 @@ def _pairs(ws: Path) -> list[tuple[str, str]]:
     return [(r.match, r.replace) for r in read_files(ws).replacements]
 
 
-def test_show_rule_added_after_a_save_is_effective(tmp_path: Path) -> None:
+def test_show_rule_added_after_the_episode_file_is_effective(tmp_path: Path) -> None:
     _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")])
-    read_files(tmp_path).save(tmp_path)
+    write_files(read_files(tmp_path), tmp_path)
     _write_show(
         tmp_path,
         replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
@@ -600,41 +532,13 @@ def test_show_rule_added_after_a_save_is_effective(tmp_path: Path) -> None:
     assert sorted(_pairs(tmp_path)) == [("pie torch", "PyTorch"), ("wazoo", "Wazzu")]
 
 
-def test_show_rule_removed_after_a_save_is_gone(tmp_path: Path) -> None:
+def test_show_rule_removed_after_the_episode_file_is_gone(tmp_path: Path) -> None:
     _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")], show_title="Old")
-    read_files(tmp_path).save(tmp_path)
+    write_files(read_files(tmp_path), tmp_path)
     _write_show(tmp_path, replacements=[], show_title="New")
     ctx = read_files(tmp_path)
     assert ctx.replacements == []
     assert ctx.show_title == "New"
-
-
-def test_save_writes_only_the_episode_layer(tmp_path: Path) -> None:
-    _write_show(
-        tmp_path,
-        show_title="Show",
-        terms=["Alpha"],
-        replacements=[_rule("wazoo", "Wazzu")],
-    )
-    ctx = read_files(tmp_path)
-    ctx.terms = ["Alpha", "Beta"]
-    ctx.replacements = [
-        *ctx.replacements,
-        *context_from_dict({"replacements": [_rule("teh", "the")]}).replacements,
-    ]
-    ctx.vocabulary_revision = "rev-one"
-    ctx.save(tmp_path)
-    assert _episode_file(tmp_path) == {
-        "terms": ["Alpha", "Beta"],
-        "vocabulary_revision": "rev-one",
-        "replacements": [_rule("teh", "the")],
-    }
-
-
-def test_save_of_an_untouched_context_keeps_only_the_revision(tmp_path: Path) -> None:
-    _write_show(tmp_path, show_title="Show", replacements=[_rule("wazoo", "Wazzu")])
-    read_files(tmp_path).save(tmp_path)
-    assert _episode_file(tmp_path) == {"vocabulary_revision": None}
 
 
 def test_replacements_union_across_layers_with_upper_winning(tmp_path: Path) -> None:
@@ -667,18 +571,8 @@ def test_old_snapshot_file_heals_without_migration(tmp_path: Path) -> None:
         replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
     )
     assert sorted(_pairs(tmp_path)) == [("pie torch", "PyTorch"), ("wazoo", "Wazzu")]
-    read_files(tmp_path).save(tmp_path)
+    write_files(read_files(tmp_path), tmp_path)
     assert "replacements" not in _episode_file(tmp_path)
-
-
-def test_save_with_defaults_does_not_freeze_pipeline_speaker_id(tmp_path: Path) -> None:
-    defaults = {"analysis": {"speaker_id": {"mode": "always", "bleed_word_threshold": 12}}}
-    ctx = read_files(tmp_path, defaults=defaults)
-    ctx.terms = ["Alpha"]
-    ctx.save(tmp_path, defaults=defaults)
-    assert "analysis" not in _episode_file(tmp_path)
-    changed = {"analysis": {"speaker_id": {"mode": "never", "bleed_word_threshold": 3}}}
-    assert read_files(tmp_path, defaults=changed).speaker_id.bleed_word_threshold == 3
 
 
 @pytest.mark.parametrize(
@@ -704,12 +598,14 @@ def test_every_writer_saves_against_the_effective_config(
         precorrect.set_vocabulary(terms=["Alpha"], guest_names=[], base_revision=None)
     else:
         SpeakerService(ws).set_expected_speaker_count(2)
-    saved = _episode_file(ws.project.workspace_path())
-    speaker = (saved.get("analysis") or {}).get("speaker_id") or {}
-    assert "mode" not in speaker
-    assert "bleed_word_threshold" not in speaker
+    kept = {key: leaf.value for key, leaf in ws.project.setup.context.items()}
+    assert "analysis.speaker_id.mode" not in kept
+    assert "analysis.speaker_id.bleed_word_threshold" not in kept
     if writer == "set_expected_speaker_count":
-        assert speaker == {"expected_speaker_count": 2, "speaker_count_source": "user"}
+        assert kept == {
+            "analysis.speaker_id.expected_speaker_count": 2,
+            "analysis.speaker_id.speaker_count_source": "user",
+        }
     loaded = precorrect.load_context()
     assert loaded.speaker_id.mode == "always"
     assert loaded.speaker_id.bleed_word_threshold == 12

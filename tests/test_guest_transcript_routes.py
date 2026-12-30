@@ -374,7 +374,7 @@ def test_a_waiver_records_the_share_and_a_marked_reason(world) -> None:
     [
         ("transcript_refine_done", ["stamp_review_gate"]),
         ("transcript_refine_waive", ["stamp_review_gate"]),
-        ("transcript_vocabulary_put", []),
+        ("transcript_vocabulary_put", ["set_transcript_vocabulary"]),
     ],
 )
 def test_each_guest_write_records_its_step_as_the_share(world, name, steps) -> None:

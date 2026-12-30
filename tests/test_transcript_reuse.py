@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import multistream_media as media
+from context_helpers import write_files
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import transcript_reuse
 from podcast_mcp.edits.transcript_correct import correct_word
@@ -214,7 +215,9 @@ def test_run_transcribe_plan_forwards_stamps_and_merges(job, tmp_path, caplog):
         workspace=str(tmp_path),
     )
     p.workspace_path().mkdir(parents=True, exist_ok=True)
-    TranscriptContext(terms=["Kaczynski"], vocabulary_revision="rev-1").save(p.workspace_path())
+    write_files(
+        TranscriptContext(terms=["Kaczynski"], vocabulary_revision="rev-1"), p.workspace_path()
+    )
     plan = plan_transcription(p, [job], overwrite=True, unattended=False)
     engine = MagicMock()
     engine.transcribe_all_dialogue.return_value = [
@@ -242,7 +245,7 @@ def test_run_transcribe_plan_warns_when_primer_truncates_saved_vocabulary(job, t
     p.workspace_path().mkdir(parents=True, exist_ok=True)
     # 380 chars of vocabulary fit under the old (unprimed) 400-char budget but not
     # alongside the new punctuation primer (#769).
-    TranscriptContext(terms=["a" * 380]).save(p.workspace_path())
+    write_files(TranscriptContext(terms=["a" * 380]), p.workspace_path())
     plan = plan_transcription(p, [job], overwrite=True, unattended=False)
     engine = MagicMock()
     engine.transcribe_all_dialogue.return_value = []
@@ -260,7 +263,7 @@ def test_run_transcribe_plan_does_not_warn_when_vocabulary_fits(job, tmp_path, c
 
     p = _project(workspace=str(tmp_path))
     p.workspace_path().mkdir(parents=True, exist_ok=True)
-    TranscriptContext(terms=["Kaczynski"]).save(p.workspace_path())
+    write_files(TranscriptContext(terms=["Kaczynski"]), p.workspace_path())
     plan = plan_transcription(p, [job], overwrite=True, unattended=False)
     engine = MagicMock()
     engine.transcribe_all_dialogue.return_value = []
@@ -615,7 +618,7 @@ def test_plan_retime_fallback_read_also_skips_the_loop_guard(job, tmp_path):
 
     p = _project(_tr(), workspace=str(tmp_path))
     p.workspace_path().mkdir(parents=True, exist_ok=True)
-    TranscriptContext(terms=["Kaczynski"]).save(p.workspace_path())
+    write_files(TranscriptContext(terms=["Kaczynski"]), p.workspace_path())
     plan = TranscribePlan(overwrite=False, reused=[job], audio_hashes={job.key: "sha"})
     engine = _FakeEngine(None)
     plan_retime(p, plan, engine, language="en", allow_edited=False)
@@ -679,7 +682,7 @@ def test_run_transcribe_plan_reuses_fallback_prompt_when_cache_still_present(job
 
     p = _project(workspace=str(tmp_path))
     p.workspace_path().mkdir(parents=True, exist_ok=True)
-    TranscriptContext(terms=["Kaczynski"]).save(p.workspace_path())
+    write_files(TranscriptContext(terms=["Kaczynski"]), p.workspace_path())
     plan = TranscribePlan(
         overwrite=False,
         run=[job],
@@ -712,7 +715,7 @@ def test_run_transcribe_plan_falls_back_to_primed_prompt_when_cache_evicted(job,
 
     p = _project(workspace=str(tmp_path))
     p.workspace_path().mkdir(parents=True, exist_ok=True)
-    TranscriptContext(terms=["Kaczynski"]).save(p.workspace_path())
+    write_files(TranscriptContext(terms=["Kaczynski"]), p.workspace_path())
     plan = TranscribePlan(
         overwrite=False,
         run=[job],
@@ -770,12 +773,12 @@ def test_transcribe_run_keeps_prompt_revision_snapshot_during_vocabulary_save(jo
     from podcast_mcp.project.transcript_context import DEFAULT_PROMPT_PRIMER, TranscriptContext
 
     project = _project(workspace=str(tmp_path))
-    TranscriptContext(terms=["Original"], vocabulary_revision="old").save(tmp_path)
+    write_files(TranscriptContext(terms=["Original"], vocabulary_revision="old"), tmp_path)
     plan = plan_transcription(project, [job], overwrite=True, unattended=False)
     engine = MagicMock()
 
     def decode(*args, **kwargs):
-        TranscriptContext(terms=["Changed"], vocabulary_revision="new").save(tmp_path)
+        write_files(TranscriptContext(terms=["Changed"], vocabulary_revision="new"), tmp_path)
         assert kwargs["initial_prompt"] == f"{DEFAULT_PROMPT_PRIMER} Original"
         return [Transcript(track_id="host", words=[])]
 

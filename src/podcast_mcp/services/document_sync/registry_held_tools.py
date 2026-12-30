@@ -72,7 +72,6 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("set_transcript_vocabulary_tool"),
         cli=named("podcast transcript context set"),
         agent=HOLD,
-        loses=Effect.NO_STEP,
         describe=describe_set_transcript_vocabulary,
     ),
     "AddGlossaryEntry": CommandSpec(
@@ -83,7 +82,6 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("add_glossary_entry_tool"),
         cli=named("podcast transcript glossary add"),
         agent=HOLD,
-        loses=Effect.NO_STEP,
         describe=describe_add_glossary_entry,
     ),
     "RemoveGlossaryEntry": CommandSpec(
@@ -94,7 +92,6 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("remove_glossary_entry_tool"),
         cli=named("podcast transcript glossary remove"),
         agent=HOLD,
-        loses=Effect.NO_STEP,
         describe=describe_remove_glossary_entry,
     ),
     "SetExpectedSpeakerCount": CommandSpec(
@@ -105,7 +102,6 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("speaker_set_count_tool"),
         cli=named("podcast speaker set-speaker-count"),
         agent=HOLD,
-        loses=Effect.NO_STEP,
         describe=describe_set_expected_speaker_count,
     ),
     "DebleedTracks": CommandSpec(

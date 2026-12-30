@@ -1165,7 +1165,9 @@ CASES: dict[str, Case] = {
         lambda r, t: {"terms": ["Wazzu"], "guest_names": [], "base_revision": None}
     ),
     "AddGlossaryEntry": _once(lambda r, t: {"heard": "wazoo", "corrected": "Wazzu"}),
-    "RemoveGlossaryEntry": _once(lambda r, t: {"entry_id": "none"}),
+    "RemoveGlossaryEntry": _once(
+        lambda r, t: {"entry_id": "none", "match": "wazoo", "replace": "Wazzu"}
+    ),
     "SetExpectedSpeakerCount": _once(lambda r, t: {"count": 2}),
     "DebleedTracks": _once(lambda r, t: {"force": True}, _prepare_debleed),
     "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from context_helpers import write_files
 from model_pin_helpers import plant_pinned_word_aligner
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -618,7 +619,7 @@ def test_transcribe_tracks_mock(minimal_project, sample_wav, tmp_workspace):
     )
 
     ctx = TranscriptContext(terms=["Kaczynski"], vocabulary_revision="revision-one")
-    ctx.save(proj.workspace_path())
+    write_files(ctx, proj.workspace_path())
     mock_tr = MagicMock()
     mock_tr.track_id = "host"
     mock_tr.words = []
@@ -631,7 +632,7 @@ def test_transcribe_tracks_mock(minimal_project, sample_wav, tmp_workspace):
         )
     assert proj.transcripts
     assert mock_tr.vocabulary_revision == "revision-one"
-    assert load_transcript_context(proj.workspace_path()).vocabulary_revision == "revision-one"
+    assert load_transcript_context(proj).vocabulary_revision == "revision-one"
 
 
 def test_transcribe_tracks_reruns_a_transcript_made_in_another_language(
@@ -663,11 +664,14 @@ def test_transcribe_keeps_revision_stale_when_vocabulary_changes_during_run(
     from podcast_mcp.project.transcript_context import TranscriptContext, load_transcript_context
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
-    TranscriptContext(terms=["Old"], vocabulary_revision="revision-one").save(proj.workspace_path())
+    write_files(
+        TranscriptContext(terms=["Old"], vocabulary_revision="revision-one"), proj.workspace_path()
+    )
 
     def transcribe(*_args, **_kwargs):
-        TranscriptContext(terms=["New"], vocabulary_revision="revision-two").save(
-            proj.workspace_path()
+        write_files(
+            TranscriptContext(terms=["New"], vocabulary_revision="revision-two"),
+            proj.workspace_path(),
         )
         return []
 
@@ -675,7 +679,7 @@ def test_transcribe_keeps_revision_stale_when_vocabulary_changes_during_run(
         eng_cls.return_value.transcribe_all_dialogue.side_effect = transcribe
         steps.transcribe_tracks(proj, load_defaults())
 
-    ctx = load_transcript_context(proj.workspace_path())
+    ctx = load_transcript_context(proj)
     assert ctx.terms == ["New"]
     assert ctx.vocabulary_revision == "revision-two"
     assert all(t.vocabulary_revision is None for t in proj.transcripts)
@@ -688,11 +692,14 @@ def test_transcribe_records_started_revision_when_vocabulary_changes_during_run(
     from podcast_mcp.project.transcript_context import TranscriptContext, load_transcript_context
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
-    TranscriptContext(terms=["Old"], vocabulary_revision="revision-one").save(proj.workspace_path())
+    write_files(
+        TranscriptContext(terms=["Old"], vocabulary_revision="revision-one"), proj.workspace_path()
+    )
 
     def transcribe(*_args, **_kwargs):
-        TranscriptContext(terms=["New"], vocabulary_revision="revision-two").save(
-            proj.workspace_path()
+        write_files(
+            TranscriptContext(terms=["New"], vocabulary_revision="revision-two"),
+            proj.workspace_path(),
         )
         return [Transcript(track_id="host", words=[])]
 
@@ -703,7 +710,7 @@ def test_transcribe_records_started_revision_when_vocabulary_changes_during_run(
     assert [t.vocabulary_revision for t in proj.transcripts if t.track_id == "host"] == [
         "revision-one"
     ]
-    assert load_transcript_context(proj.workspace_path()).vocabulary_revision == "revision-two"
+    assert load_transcript_context(proj).vocabulary_revision == "revision-two"
 
 
 def test_transcribe_tracks_trims_a_stretched_word_onto_its_audio(
@@ -1365,7 +1372,9 @@ def test_transcribe_tracks_keeps_old_revision_on_rows_not_rerun(
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
     proj.transcripts = [Transcript(track_id="guest", words=[], vocabulary_revision="revision-zero")]
-    TranscriptContext(terms=["New"], vocabulary_revision="revision-one").save(proj.workspace_path())
+    write_files(
+        TranscriptContext(terms=["New"], vocabulary_revision="revision-one"), proj.workspace_path()
+    )
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [
             Transcript(track_id="host", words=[])
@@ -1406,7 +1415,7 @@ def test_transcribe_tracks_honours_input_keyed_cache(minimal_project, sample_wav
     from podcast_mcp.project.transcript_context import TranscriptContext
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
-    TranscriptContext(transcribe={"initial_prompt": False}).save(proj.workspace_path())
+    write_files(TranscriptContext(transcribe={"initial_prompt": False}), proj.workspace_path())
     engine = Engine(defaults=load_defaults())
     cache = engine.cache_path(proj, "host", tmp_workspace / "raw" / "host.wav", language="en")
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -2014,11 +2023,11 @@ def test_transcribe_tracks_retime_words_falls_back_to_pre_primer_cache(
     from podcast_mcp.services.pipeline.config import transcribe_run_config
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
-    TranscriptContext(transcribe={"initial_prompt": False}).save(proj.workspace_path())
+    write_files(TranscriptContext(transcribe={"initial_prompt": False}), proj.workspace_path())
     _first_pass(proj)
     # The project is re-opened under today's default (primed) prompt, as an older project
     # would be: nothing chose to disable priming, it simply predates #769.
-    TranscriptContext().save(proj.workspace_path())
+    write_files(TranscriptContext(), proj.workspace_path())
 
     defaults = transcribe_run_config(load_defaults(), force=False, retime_words=True)
     aligner = MagicMock()

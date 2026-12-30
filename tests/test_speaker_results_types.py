@@ -93,7 +93,6 @@ def test_set_expected_speaker_count_keys_and_types(tmp_path, sample_wav):
     assert result["expected_speaker_count"] == 3
     assert type(result["expected_speaker_count"]) is int
     assert result["speaker_count_source"] == "test"
-    assert type(result["saved_to"]) is str and result["saved_to"]
     assert json.loads(json.dumps(result)) == result
     assert svc.set_expected_speaker_count(2)["speaker_count_source"] == "user"
 

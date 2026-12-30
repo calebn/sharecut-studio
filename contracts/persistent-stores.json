@@ -30,7 +30,7 @@
       "literals": [
         "transcript_context.yaml"
       ],
-      "note": "Episode glossary, learned replacements and vocabulary revision; lives at the workspace root, not under artifacts."
+      "note": "Hand-written episode glossary and transcript settings, at the workspace root; the app reads it and keeps what it sets in episode.sharecut."
     },
     {
       "id": "show-glossary-layer",
@@ -229,7 +229,6 @@
       "paths": [
         "artifacts/episode.sharecut.lock",
         "artifacts/render.lock",
-        "artifacts/transcript_context.yaml.lock",
         "artifacts/transcript-cache-*.lock",
         "artifacts/peaks/.waveform.lock",
         "artifacts/play_cache/.cache.lock",
@@ -258,8 +257,7 @@
         "room.lock",
         "video-landing.lock",
         "video-host.lock",
-        "render.lock",
-        "transcript_context.yaml.lock"
+        "render.lock"
       ],
       "note": "Cross-process lock files that hold no data; they ride along on Move and are recreated on demand."
     },

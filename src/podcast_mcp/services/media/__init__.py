@@ -70,6 +70,7 @@ if TYPE_CHECKING:
         stand_in_rows,
     )
     from podcast_mcp.services.media.camera_use_changed import check_changed_file, use_changed_file
+    from podcast_mcp.services.media.context_write import ContextChange
     from podcast_mcp.services.media.copy_sound import compare_new_audio, new_audio_distance
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
@@ -290,7 +291,6 @@ if TYPE_CHECKING:
         partial_files,
     )
     from podcast_mcp.services.media.transcript_precorrect import (
-        TranscriptContextBusyError,
         TranscriptPrecorrectService,
         VocabularyConflictError,
     )
@@ -468,6 +468,7 @@ __all__ = [
     "CameraVideoSource",
     "CamerasImportResult",
     "ClearedPreviews",
+    "ContextChange",
     "CorsStatus",
     "DownloadBusy",
     "DownloadCancelled",
@@ -537,7 +538,6 @@ __all__ = [
     "SyncResult",
     "SyncStep",
     "TranscriptChangedSinceReviewError",
-    "TranscriptContextBusyError",
     "TranscriptPrecorrectService",
     "TranscriptRefineService",
     "UnavailableWaveformEntry",

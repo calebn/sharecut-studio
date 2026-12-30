@@ -111,10 +111,10 @@ def transcript_glossary_add(
     request: Request,
 ) -> dict[str, Any]:
     project_path = resolve_project(req.path, request)
+    service = GlossaryLearnService(ProjectWorkspace.open(project_path))
     try:
-        return dict(
-            GlossaryLearnService(ProjectWorkspace.open(project_path)).add(req.heard, req.corrected)
-        )
+        added = service.add(req.heard, req.corrected)
+        return {**added, "history_head_id": service.history_head_id}
     except GlossaryNotLearnableError as exc:
         raise coded_http_error(
             exc.http_status, {"detail": str(exc), "reason": exc.reason}, code=exc.code
@@ -130,7 +130,9 @@ def transcript_glossary_remove(
     path: str = Query(...),
 ) -> dict[str, Any]:
     project_path = resolve_project(path, request)
-    return dict(GlossaryLearnService(ProjectWorkspace.open(project_path)).remove(entry_id))
+    service = GlossaryLearnService(ProjectWorkspace.open(project_path))
+    removed = service.remove(entry_id)
+    return {**removed, "history_head_id": service.history_head_id}
 
 
 @router.get("/api/transcript/glossary", response_model=GlossaryListResponse)

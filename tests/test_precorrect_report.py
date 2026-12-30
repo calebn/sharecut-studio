@@ -42,6 +42,12 @@ def prepare(path: Path) -> TranscriptPrecorrectService:
     return service
 
 
+def correction_rows(path: Path) -> list[dict]:
+    """The journal without the word-list change ``prepare`` makes."""
+    rows = DocumentSyncService.open(path).store.commands_after(0)
+    return [row for row in rows if row["type"] == "PrecorrectTranscript"]
+
+
 def words(path: Path) -> list[str]:
     return [word.text for word in load_project(path).transcripts[0].words]
 
@@ -61,7 +67,7 @@ def test_named_correction_report_survives_restart_undo_redo_and_next_report(
     assert words(minimal_project) == ["the"]
     assert first["report"]["glossary"]["count"] == 1
     sync = DocumentSyncService.open(minimal_project)
-    rows = sync.store.commands_after(0)
+    rows = correction_rows(minimal_project)
     assert len(rows) == 1 and rows[0]["payload"] == {"result": ref}
     assert sync.ws.project.history.entries[-1].params["command_id"] == command_id
     assert set(rows[0]["payload"]["result"]) == {"report_id", "report_version"}
@@ -130,7 +136,7 @@ def test_uncommitted_edit_does_not_publish_its_staged_report(
     assert words(minimal_project) == ["teh"]
     with pytest.raises(CodedValueError, match="Correction report not found"):
         service.report(command_id)
-    assert DocumentSyncService.open(minimal_project).store.commands_after(0) == []
+    assert correction_rows(minimal_project) == []
 
 
 def test_recovery_journals_reference_without_reading_or_rerunning_report(
@@ -153,7 +159,7 @@ def test_recovery_journals_reference_without_reading_or_rerunning_report(
     precorrect_report_path(service.ws.project, command_id).unlink()
     # A normal next edit repairs the absent journal row. It must not need the report.
     submit_host_history_command(minimal_project, "UndoHistory", {}, unguarded=True)
-    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    rows = correction_rows(minimal_project)
     assert rows[0]["command_id"] == command_id
     assert rows[0]["payload"] == {"result": precorrect_report_reference(command_id)}
     assert service.report(command_id)["report_status"] == "unavailable"

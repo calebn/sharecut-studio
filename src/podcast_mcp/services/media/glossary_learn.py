@@ -1,10 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
-from filelock import Timeout
-
 from podcast_mcp.edits.glossary_learn import (
     LEARNED_LIST_LIMIT,
     ExistingRule,
@@ -23,11 +18,11 @@ from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     ReplacementRule,
     TranscriptContext,
-    context_lock,
     load_transcript_context,
-    write_learned_replacements,
+    store_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.context_write import ContextChange, write_context
 from podcast_mcp.services.media.glossary_learn_results import (
     GlossaryAddResult,
     GlossaryApplyResult,
@@ -36,11 +31,9 @@ from podcast_mcp.services.media.glossary_learn_results import (
     GlossaryRemoveResult,
     GlossarySuggestion,
 )
-from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.export_marker import merge_base_in_progress
-from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
 _REASON_MESSAGES: dict[GlossarySkipReason, str] = {
     "unchanged": "Nothing changed between the two texts.",
@@ -129,17 +122,19 @@ def _row_view(row: LearnedReplacement) -> GlossaryEntryView:
 class GlossaryLearnService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
+        self.history_head_id: str | None = None
+        """The History step of the last add or remove; None when it changed nothing."""
 
-    @contextmanager
-    def _context_lock(self) -> Iterator[None]:
-        try:
-            with context_lock(self.ws.project.workspace_path()):
-                yield
-        except Timeout as exc:
-            raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
+    def _load(self, project: EpisodeProject | None = None) -> TranscriptContext:
+        return load_transcript_context(
+            project or self.ws.project, defaults=self.ws.effective_config()
+        )
 
-    def _load(self) -> TranscriptContext:
-        return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
+    def _store_learned(
+        self, project: EpisodeProject, ctx: TranscriptContext, rows: list[LearnedReplacement]
+    ) -> None:
+        ctx.learned_replacements = rows
+        store_context(project, ctx, defaults=self.ws.effective_config())
 
     def suggest(self, heard: str, corrected: str) -> GlossarySuggestion:
         ctx = self._load()
@@ -196,35 +191,55 @@ class GlossaryLearnService:
         return None if row is None else _row_view(row)
 
     def add(self, heard: str, corrected: str) -> GlossaryAddResult:
-        with self._context_lock():
-            ctx = self._load()
+        written = write_context(self.ws, self.add_change(heard, corrected))
+        self.history_head_id = written.history_head_id
+        return written.result
+
+    def add_change(self, heard: str, corrected: str) -> ContextChange[GlossaryAddResult]:
+        def apply(project: EpisodeProject) -> GlossaryAddResult:
+            ctx = self._load(project)
             plan = self._plan_add(ctx, heard, corrected)
             if isinstance(plan, dict):
                 return plan
-            row = plan
-            write_learned_replacements(
-                self.ws.project.workspace_path(), [*ctx.learned_replacements, row]
-            )
-        return {
-            "added": True,
-            "already": False,
-            "entry": _row_view(row),
-            "message": (
-                f"Added '{row.match}' -> '{row.replace}' to this episode's word list. "
-                "It applies to future precorrect runs; apply_glossary_entries_tool fixes "
-                "the words already in the transcript."
-            ),
-        }
+            self._store_learned(project, ctx, [*ctx.learned_replacements, plan])
+            return {
+                "added": True,
+                "already": False,
+                "entry": _row_view(plan),
+                "message": (
+                    f"Added '{plan.match}' -> '{plan.replace}' to this episode's word list. "
+                    "It applies to future precorrect runs; apply_glossary_entries_tool fixes "
+                    "the words already in the transcript."
+                ),
+            }
+
+        return ContextChange("add to word list", "add_glossary_entry", apply)
 
     def remove(self, entry_id: str) -> GlossaryRemoveResult:
-        with self._context_lock():
-            ctx = self._load()
+        written = write_context(self.ws, self.remove_change(entry_id))
+        self.history_head_id = written.history_head_id
+        return written.result
+
+    def remove_change(
+        self, entry_id: str, *, expected: tuple[str, str] | None = None
+    ) -> ContextChange[GlossaryRemoveResult]:
+        """``expected`` is the rule's ``match`` and ``replace``, refused when they moved."""
+
+        def apply(project: EpisodeProject) -> GlossaryRemoveResult:
+            ctx = self._load(project)
             removed = next((row for row in ctx.learned_replacements if row.id == entry_id), None)
             if removed is None:
                 return {"removed": False, "entry": None}
+            if expected is not None and (removed.match, removed.replace) != expected:
+                raise CodedValueError(
+                    "The entry does not match the rule this item names",
+                    code="glossary_entry_mismatch",
+                )
             kept = [row for row in ctx.learned_replacements if row.id != entry_id]
-            write_learned_replacements(self.ws.project.workspace_path(), kept)
-        return {"removed": True, "entry": _row_view(removed)}
+            self._store_learned(project, ctx, kept)
+            return {"removed": True, "entry": _row_view(removed)}
+
+        return ContextChange("remove from word list", "remove_glossary_entry", apply)
 
     def list(self) -> GlossaryListView:
         ctx = self._load()

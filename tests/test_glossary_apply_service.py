@@ -199,7 +199,7 @@ def test_apply_is_one_history_entry_that_undo_and_redo_move_and_rows_stay(path: 
     reply = submit_host_document_command(path, "ApplyWordList", {"dry_run": False})
 
     history = load_project(path).history
-    assert len(history.entries) == entries_before + 2
+    assert len(history.entries) == entries_before + 1
     assert [e.operation for e in history.entries[-1:]] == [OPERATION]
     assert history.entries[-1].label == "after applying the word list"
     assert reply["history_head_id"] == history.head_id()
@@ -212,8 +212,8 @@ def test_apply_is_one_history_entry_that_undo_and_redo_move_and_rows_stay(path: 
     ctx_ids = [r["id"] for r in GlossaryLearnService(ProjectWorkspace.open(path)).list()["entries"]]
     assert ctx_ids == [row_id]
 
-    GlossaryLearnService(ProjectWorkspace.open(path)).remove(row_id)
     HistoryService(ProjectWorkspace.open(path)).redo()
+    GlossaryLearnService(ProjectWorkspace.open(path)).remove(row_id)
     assert _texts(path) == after
 
 

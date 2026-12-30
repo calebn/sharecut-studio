@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
-from filelock import Timeout
 from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
@@ -31,18 +29,18 @@ from podcast_mcp.project.transcript_context import (
     TranscriptContext,
     TranscriptContextView,
     context_from_dict,
-    context_lock,
     context_over_files,
     context_to_dict,
     load_transcript_context,
     new_vocabulary_revision,
+    store_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.context_write import ContextChange, write_context
 from podcast_mcp.services.media.transcript_precorrect_results import TranscriptVocabularyView
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.plain_text import require_plain_term
 from podcast_mcp.util.progress import ProgressReporter, bind_progress, resolve_progress
-from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
 
 class StaleTrackRow(TypedDict):
@@ -64,10 +62,6 @@ class VocabularyConflictError(CodedError):
     http_status = 409
 
 
-class TranscriptContextBusyError(RuntimeError):
-    """Another writer holds the transcript context lock."""
-
-
 @dataclass(frozen=True)
 class VocabularyPlan:
     terms: list[str]
@@ -79,6 +73,18 @@ class VocabularyPlan:
     beyond_vocabulary: tuple[str, ...]
 
 
+_LABELS = {
+    "set_transcript_vocabulary": "set names and terms",
+    "set_transcript_context": "set transcript settings",
+}
+
+T = TypeVar("T", bound=Mapping[str, Any])
+
+
+def _settings_change(operation: str, apply: Callable[[EpisodeProject], T]) -> ContextChange[T]:
+    return ContextChange(_LABELS[operation], operation, apply)
+
+
 _VOCABULARY_FIELDS = {"terms", "guest_names"}
 _SET_BY_SAVE = {"vocabulary_revision", "learned_replacements"}
 
@@ -87,31 +93,30 @@ class TranscriptPrecorrectService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
-    @contextmanager
-    def _context_lock(self) -> Iterator[None]:
-        try:
-            with context_lock(self.ws.project.workspace_path()):
-                yield
-        except Timeout as exc:
-            raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
-
     def load_context(self) -> TranscriptContext:
         return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
 
     def get_context(self) -> TranscriptContextView:
         return context_to_dict(self.load_context())
 
-    def set_context(self, ctx: TranscriptContext) -> str:
-        """Replace transcript_context.yaml with ``ctx`` under the context lock.
+    def set_context(self, ctx: TranscriptContext) -> None:
+        """Keep the settings of ``ctx`` that differ from what the episode reads now.
 
-        Raises ValueError when changed vocabulary would be truncated in the Whisper prompt,
-        and TranscriptContextBusyError when another writer holds the lock.
+        Raises ValueError when changed vocabulary would be truncated in the Whisper prompt.
         """
-        with self._context_lock():
-            current = self.load_context()
-            return self._save_context_locked(ctx, current)
 
-    def _save_context_locked(self, ctx: TranscriptContext, current: TranscriptContext) -> str:
+        def apply(project: EpisodeProject) -> dict[str, Any]:
+            self._store(project, ctx, self._read(project))
+            return {}
+
+        write_context(self.ws, _settings_change("set_transcript_context", apply))
+
+    def _read(self, project: EpisodeProject) -> TranscriptContext:
+        return load_transcript_context(project, defaults=self.ws.effective_config())
+
+    def _store(
+        self, project: EpisodeProject, ctx: TranscriptContext, current: TranscriptContext
+    ) -> None:
         ctx.learned_replacements = list(current.learned_replacements)
         if (ctx.terms, ctx.guest_names, ctx.initial_prompt_text()) != (
             current.terms,
@@ -122,7 +127,7 @@ class TranscriptPrecorrectService:
             ctx.vocabulary_revision = new_vocabulary_revision()
         else:
             ctx.vocabulary_revision = current.vocabulary_revision
-        return str(ctx.save(self.ws.project.workspace_path(), defaults=self.ws.effective_config()))
+        store_context(project, ctx, defaults=self.ws.effective_config())
 
     def update_context(
         self,
@@ -132,19 +137,23 @@ class TranscriptPrecorrectService:
         guest_names: list[str] | None = None,
         remove_terms: list[str] | None = None,
         remove_guest_names: list[str] | None = None,
-    ) -> str:
-        """Merge values, append terms/names, then remove entries under the context lock.
+    ) -> None:
+        """Merge values, append terms/names, then remove entries, as one History step.
 
         Raises ValueError when changed vocabulary would be truncated in the Whisper prompt,
-        or when changed terms or guest names break the entry limits, and TranscriptContextBusyError
-        when another writer holds the lock.
+        or when changed terms or guest names break the entry limits.
         """
-        with self._context_lock():
-            current = self.load_context()
-            next_ctx = _merged_context(
+
+        def apply(project: EpisodeProject) -> dict[str, Any]:
+            current = self._read(project)
+            merged = _merged_context(
                 current, values or {}, terms, guest_names, remove_terms, remove_guest_names
             )
-            return self._save_context_locked(next_ctx, current)
+            self._store(project, merged, current)
+            return {}
+
+        operation = "set_transcript_context" if values else "set_transcript_vocabulary"
+        write_context(self.ws, _settings_change(operation, apply))
 
     def plan_vocabulary(
         self,
@@ -180,8 +189,11 @@ class TranscriptPrecorrectService:
         return _as_text(current.terms), _as_text(current.guest_names)
 
     def get_vocabulary(self) -> TranscriptVocabularyView:
+        return self._view(self.ws.project)
+
+    def _view(self, project: EpisodeProject) -> TranscriptVocabularyView:
         return _vocabulary_response(
-            self.load_context(), TranscriptVocabularyState.from_project(self.ws.project)
+            self._read(project), TranscriptVocabularyState.from_project(project)
         )
 
     @staticmethod
@@ -235,14 +247,32 @@ class TranscriptPrecorrectService:
         base_terms: list[str] | None = None,
         base_guest_names: list[str] | None = None,
     ) -> TranscriptVocabularyView:
-        """Save terms and guest names.
+        """Save terms and guest names, as one History step.
 
-        Raises ValueError for invalid or prompt-overflowing vocabulary,
+        Raises ValueError for invalid or prompt-overflowing vocabulary, and
         VocabularyConflictError when ``base_revision`` or a given base list is not what is
-        saved, and TranscriptContextBusyError when the lock is busy.
+        saved.
         """
-        with self._context_lock():
-            ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
+        change = self.vocabulary_change(
+            terms=terms,
+            guest_names=guest_names,
+            base_revision=base_revision,
+            base_terms=base_terms,
+            base_guest_names=base_guest_names,
+        )
+        return write_context(self.ws, change).result
+
+    def vocabulary_change(
+        self,
+        *,
+        terms: list[str],
+        guest_names: list[str],
+        base_revision: str | None,
+        base_terms: list[str] | None = None,
+        base_guest_names: list[str] | None = None,
+    ) -> ContextChange[TranscriptVocabularyView]:
+        def apply(project: EpisodeProject) -> TranscriptVocabularyView:
+            ctx, current = self._staged_vocabulary(project, terms, guest_names, base_revision)
             if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
                 for base, saved in (
                     (base_terms, current.terms),
@@ -253,24 +283,29 @@ class TranscriptPrecorrectService:
                             "The terms or guest names changed after this was asked for. "
                             "Reject it and ask again"
                         )
-                self._save_context_locked(ctx, current)
-        return self.get_vocabulary()
+                self._store(project, ctx, current)
+            return self._view(project)
+
+        return _settings_change("set_transcript_vocabulary", apply)
 
     def check_vocabulary(
         self, *, terms: list[str], guest_names: list[str], base_revision: str | None
     ) -> bool:
         """Refuse what ``set_vocabulary`` would refuse, writing nothing; False when a no-op."""
-        with self._context_lock():
-            ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
-            if (ctx.terms, ctx.guest_names) == (current.terms, current.guest_names):
-                return False
-            _ensure_prompt_covers_vocabulary(ctx)
-            return True
+        ctx, current = self._staged_vocabulary(self.ws.project, terms, guest_names, base_revision)
+        if (ctx.terms, ctx.guest_names) == (current.terms, current.guest_names):
+            return False
+        _ensure_prompt_covers_vocabulary(ctx)
+        return True
 
     def _staged_vocabulary(
-        self, terms: list[str], guest_names: list[str], base_revision: str | None
+        self,
+        project: EpisodeProject,
+        terms: list[str],
+        guest_names: list[str],
+        base_revision: str | None,
     ) -> tuple[TranscriptContext, TranscriptContext]:
-        current = self.load_context()
+        current = self._read(project)
         # A list left as saved is not judged, as in ``update_context``.
         cleaned_terms = terms if terms == current.terms else _clean_vocabulary(terms)
         cleaned_names = (

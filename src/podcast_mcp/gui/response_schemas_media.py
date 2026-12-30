@@ -210,11 +210,13 @@ class GlossaryAddResponse(BaseModel):
     already: bool
     entry: GlossaryEntryResponse
     message: str
+    history_head_id: str | None = None
 
 
 class GlossaryRemoveResponse(BaseModel):
     removed: bool
     entry: GlossaryEntryResponse | None
+    history_head_id: str | None = None
 
 
 class GlossaryListResponse(BaseModel):

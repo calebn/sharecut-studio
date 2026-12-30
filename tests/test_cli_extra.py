@@ -432,7 +432,7 @@ def test_transcript_context_show_and_set(tmp_path):
         ],
     )
     assert set_ctx.exit_code == 0
-    assert "transcript_context.yaml" in set_ctx.stdout
+    assert set_ctx.stdout == "Saved\n"
 
 
 def test_transcript_precorrect_dry_run(tmp_path):
@@ -543,26 +543,6 @@ def test_transcript_context_set_reports_prompt_limit_without_traceback(tmp_path)
     result = runner.invoke(transcript_app, args)
     assert result.exit_code == 2
     assert not isinstance(result.exception, ValueError)
-
-
-def test_transcript_context_set_reports_busy_lock(tmp_path, monkeypatch):
-    from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
-
-    project = _init_project(tmp_path)
-
-    def busy(self, **_kwargs):
-        raise TranscriptContextBusyError("Transcript context is busy; retry")
-
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.transcript_precorrect.TranscriptPrecorrectService.update_context",
-        busy,
-    )
-    result = runner.invoke(
-        transcript_app, ["context", "set", "--project", str(project), "--term", "A"]
-    )
-    assert result.exit_code == 1
-    assert "busy" in result.output
-    assert "/artifacts" not in result.output
 
 
 def test_pipeline_run_force_sets_run_only_overwrite(tmp_path, sample_wav):

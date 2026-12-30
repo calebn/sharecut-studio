@@ -384,8 +384,9 @@ def test_transcript_precorrect_service(minimal_project):
     ctx = svc.load_context()
     assert isinstance(ctx, TranscriptContext)
     assert isinstance(svc.get_context(), dict)
-    path = svc.set_context(ctx)
-    assert path
+    before = svc.get_context()
+    svc.set_context(ctx)
+    assert svc.get_context() == before
     # dry_run path
     out = svc.precorrect(dry_run=True)
     assert isinstance(out, dict)
