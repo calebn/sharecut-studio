@@ -22,7 +22,7 @@ from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.session_control import SessionControlService
 from podcast_mcp.services.session_sync import log as session_sync_log
 from podcast_mcp.services.session_sync import store_cache as session_sync_store_cache
-from podcast_mcp.services.session_sync.commands import SyncCommand
+from podcast_mcp.services.session_sync.commands import AgentPlaySubmission, SyncCommand
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.services.session_sync.service import (
     SessionSyncService,
@@ -55,11 +55,13 @@ def test_play_os_vs_audition_commands(minimal_project) -> None:
     proj = load_project(minimal_project)
     svc = SessionSyncService(proj)
     os_play = svc.submit_play(
-        timeline_start_sec=10.0,
-        timeline_end_sec=20.0,
-        source="premix",
-        tier="premix",
-        dry_run=False,
+        AgentPlaySubmission(
+            timeline_start_sec=10.0,
+            timeline_end_sec=20.0,
+            source="premix",
+            tier="premix",
+            dry_run=False,
+        )
     )
     snap = os_play["snapshot"]
     assert snap["is_playing"] is False
@@ -67,11 +69,13 @@ def test_play_os_vs_audition_commands(minimal_project) -> None:
     assert snap["server_seq"] >= 1
 
     dry = svc.submit_play(
-        timeline_start_sec=30.0,
-        timeline_end_sec=40.0,
-        source="processed:host",
-        tier="stem",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=30.0,
+            timeline_end_sec=40.0,
+            source="processed:host",
+            tier="stem",
+            dry_run=True,
+        )
     )
     snap2 = dry["snapshot"]
     assert snap2["is_playing"] is True
@@ -464,12 +468,14 @@ def test_agent_play_with_selection(minimal_project) -> None:
     proj = load_project(minimal_project)
     svc = SessionSyncService(proj)
     r = svc.submit_play(
-        timeline_start_sec=3.0,
-        timeline_end_sec=5.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
-        selection={"kind": "seam", "id": "eb:a:b", "track_id": "host"},
+        AgentPlaySubmission(
+            timeline_start_sec=3.0,
+            timeline_end_sec=5.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+            selection={"kind": "seam", "id": "eb:a:b", "track_id": "host"},
+        )
     )
     snap = r["snapshot"]
     assert snap["region"]["start_sec"] == 3.0
@@ -2173,12 +2179,14 @@ def test_publish_agent_play_bumps_revision(minimal_project) -> None:
     proj = load_project(minimal_project)
     s1 = publish_agent_play(
         proj,
-        timeline_start_sec=10.0,
-        timeline_end_sec=20.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
-        query="party",
+        AgentPlaySubmission(
+            timeline_start_sec=10.0,
+            timeline_end_sec=20.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+            query="party",
+        ),
     )
     assert s1["server_seq"] == 1
     assert s1["origin"] == "agent"
@@ -2191,11 +2199,13 @@ def test_publish_agent_play_bumps_revision(minimal_project) -> None:
 
     s2 = publish_agent_play(
         proj,
-        timeline_start_sec=30.0,
-        timeline_end_sec=40.0,
-        source="processed:host",
-        tier="stem",
-        dry_run=False,
+        AgentPlaySubmission(
+            timeline_start_sec=30.0,
+            timeline_end_sec=40.0,
+            source="processed:host",
+            tier="stem",
+            dry_run=False,
+        ),
     )
     assert s2["server_seq"] == 2
     assert s2["last_command_id"] != s1["last_command_id"]
@@ -2210,11 +2220,13 @@ def test_viewer_snapshot_merge(minimal_project) -> None:
     proj = load_project(minimal_project)
     agent = publish_agent_play(
         proj,
-        timeline_start_sec=1.0,
-        timeline_end_sec=2.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=1.0,
+            timeline_end_sec=2.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     assert agent["region"] == {"start_sec": 1.0, "end_sec": 2.0}
     # While playing, viewer playhead is presence-only (no SetPlayhead journal).
@@ -2309,11 +2321,13 @@ def test_session_meta_missing_and_present(minimal_project) -> None:
     proj = load_project(minimal_project)
     publish_agent_play(
         proj,
-        timeline_start_sec=0.0,
-        timeline_end_sec=1.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=0.0,
+            timeline_end_sec=1.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     meta2 = SessionSyncService.open(minimal_project).meta()
     assert meta2["exists"] is True
@@ -2938,11 +2952,13 @@ def test_viewer_snapshot_field_commands(minimal_project) -> None:
     proj = load_project(minimal_project)
     agent = publish_agent_play(
         proj,
-        timeline_start_sec=1.0,
-        timeline_end_sec=2.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=1.0,
+            timeline_end_sec=2.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     out = publish_viewer_snapshot(
         proj,

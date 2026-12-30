@@ -14,6 +14,7 @@ from podcast_mcp.services import session_sync as session_sync_facade
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.session_control import SessionControlService
 from podcast_mcp.services.session_sync import (
+    AgentPlaySubmission,
     CommandAudit,
     JournalCommandRow,
     PresenceRosterEvent,
@@ -368,11 +369,13 @@ def test_service_viewer_and_session_control_wire_parity(minimal_project: Path) -
 
     play_snap = publish_agent_play(
         project,
-        timeline_start_sec=1.0,
-        timeline_end_sec=3.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=1.0,
+            timeline_end_sec=3.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     _strict_validate(SessionApiSnapshot, play_snap)
 

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.session_sync.commands import (
         GUEST_CLIENT_ID_PREFIX,
+        AgentPlaySubmission,
         SyncCommand,
         guest_display_name,
         normalize_presence_playhead,
@@ -112,6 +113,7 @@ if TYPE_CHECKING:
 __all__ = [
     "GUEST_CLIENT_ID_PREFIX",
     "ROSTER_REQUEST",
+    "AgentPlaySubmission",
     "AttributionFields",
     "AuditOutcome",
     "AuthzDecision",
@@ -197,6 +199,7 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
+    "AgentPlaySubmission": "commands",
     "AuthzDecision": "authz",
     "AttributionFields": "results",
     "AuditOutcome": "schema",

@@ -34,7 +34,7 @@ from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.document_sync import note_render_metadata_save
 from podcast_mcp.services.media import schedule_stem_waveforms
 from podcast_mcp.services.pipeline import rerender_preview
-from podcast_mcp.services.session_sync import publish_agent_play
+from podcast_mcp.services.session_sync import AgentPlaySubmission, publish_agent_play
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.coded_error import (
     CodedError,
@@ -285,15 +285,17 @@ class _PlayStems(_PlayCache):
     ) -> None:
         publish_agent_play(
             self.project,
-            timeline_start_sec=timeline_start,
-            timeline_end_sec=timeline_end,
-            source=result.source_label,
-            tier=result.tier,
-            dry_run=dry_run,
-            query=req.query,
-            match_index=req.match_index if req.query is not None else None,
-            wav=result.wav_path,
-            compare_segments=result.compare_segments,
+            AgentPlaySubmission(
+                timeline_start_sec=timeline_start,
+                timeline_end_sec=timeline_end,
+                source=result.source_label,
+                tier=result.tier,
+                dry_run=dry_run,
+                query=req.query,
+                match_index=req.match_index if req.query is not None else None,
+                wav=result.wav_path,
+                compare_segments=result.compare_segments,
+            ),
         )
 
     def _resolve_source_and_times(self, req: PlayRequest) -> tuple[str, float, float]:

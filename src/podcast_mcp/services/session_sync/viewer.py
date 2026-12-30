@@ -8,42 +8,24 @@ or more typed :class:`SyncCommand` submissions against that authority.
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.services.session_sync.commands import SyncCommand, normalize_presence_playhead
+from podcast_mcp.services.session_sync.commands import AgentPlaySubmission as AgentPlaySubmission
+from podcast_mcp.services.session_sync.commands import (
+    SyncCommand,
+    normalize_presence_playhead,
+)
 from podcast_mcp.services.session_sync.results import SessionApiSnapshot
 from podcast_mcp.services.session_sync.service import SessionSyncService, next_client_seq
 
 
 def publish_agent_play(
     project: EpisodeProject,
-    *,
-    timeline_start_sec: float,
-    timeline_end_sec: float,
-    source: str,
-    tier: str,
-    dry_run: bool,
-    query: str | None = None,
-    match_index: int | None = None,
-    wav: str | Path | None = None,
-    compare_segments: list[dict[str, Any]] | None = None,
-    selection: dict[str, Any] | None = None,
+    request: AgentPlaySubmission,
 ) -> SessionApiSnapshot:
     """Submit a play command and return the resulting snapshot."""
-    result = SessionSyncService(project).submit_play(
-        timeline_start_sec=timeline_start_sec,
-        timeline_end_sec=timeline_end_sec,
-        source=source,
-        tier=tier,
-        dry_run=dry_run,
-        query=query,
-        match_index=match_index,
-        wav=wav,
-        compare_segments=compare_segments,
-        selection=selection,
-    )
+    result = SessionSyncService(project).submit_play(request)
     return result["snapshot"]
 
 

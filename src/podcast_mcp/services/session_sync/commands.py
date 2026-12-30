@@ -7,6 +7,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 from uuid import uuid4
 
@@ -72,6 +73,22 @@ TRANSPORT_FIELDS = frozenset(
         "compare_segments",
     }
 )
+
+
+@dataclass(frozen=True)
+class AgentPlaySubmission:
+    """Parameters for submitting an agent play or browser-audition command."""
+
+    timeline_start_sec: float
+    timeline_end_sec: float
+    source: str
+    tier: str
+    dry_run: bool
+    query: str | None = None
+    match_index: int | None = None
+    wav: str | Path | None = None
+    compare_segments: list[dict[str, Any]] | None = None
+    selection: dict[str, Any] | None = None
 
 
 @dataclass

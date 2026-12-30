@@ -129,28 +129,34 @@ class _Analysis:
     rate: int
 
 
+@dataclass(frozen=True)
+class RoomToneGapRequest:
+    """Parameters describing the gap and constraints for ``room_tone_for_gap``."""
+
+    gap_sec: float
+    seed_sec: float
+    near_sec: float
+    near_source_id: str | None
+    duration_sec: float
+    timeline_sec: float | None = None
+    avoid: Sequence[Span] = ()
+    also_taken: Sequence[Span] = ()
+    slack_sec: float = 0.0
+
+
 def room_tone_for_gap(
     project: EpisodeProject,
     track_id: str,
-    *,
-    gap_sec: float,
-    seed_sec: float,
-    near_sec: float,
-    near_source_id: str | None,
-    timeline_sec: float | None = None,
-    duration_sec: float,
-    avoid: Sequence[Span] = (),
-    also_taken: Sequence[Span] = (),
-    slack_sec: float = 0.0,
+    request: RoomToneGapRequest,
 ) -> RoomToneSelection:
-    """``room_tone_span`` for ``gap_sec`` seconds, or synthesised tone when that would replay
-    more than ``SYNTH_MAX_REPLAY_SEC`` of the clean audio it finds.
+    """``room_tone_span`` for ``request.gap_sec`` seconds, or synthesised tone when that would
+    replay more than ``SYNTH_MAX_REPLAY_SEC`` of the clean audio it finds.
 
-    ``seed_sec`` is the fill's position (source seconds for a mute, timeline seconds for a
-    pad): it picks where in the synthesised file the fill reads. The other arguments are
-    ``room_tone_span``'s. ``slack_sec`` lengthens a synthesised span past the gap: a mute's
-    rendered region includes its fades, and a span shorter than that would be tiled in two.
-    The synthesised source is registered on ``project``.
+    ``request.seed_sec`` is the fill's position (source seconds for a mute, timeline seconds for a
+    pad): it picks where in the synthesised file the fill reads. The other fields match
+    ``room_tone_span``'s arguments. ``request.slack_sec`` lengthens a synthesised span past the
+    gap: a mute's rendered region includes its fades, and a span shorter than that would be tiled
+    in two. The synthesised source is registered on ``project``.
     """
 
     def span(request_sec: float, min_sample_sec: float | None = None) -> RoomToneSelection:
@@ -158,18 +164,18 @@ def room_tone_for_gap(
         return room_tone_span(
             project,
             track_id,
-            near_sec=near_sec,
-            near_source_id=near_source_id,
-            timeline_sec=timeline_sec,
+            near_sec=request.near_sec,
+            near_source_id=request.near_source_id,
+            timeline_sec=request.timeline_sec,
             duration_sec=request_sec,
-            avoid=avoid,
-            also_taken=also_taken,
+            avoid=request.avoid,
+            also_taken=request.also_taken,
             **longer,
         )
 
-    selection = span(duration_sec)
-    if gap_sec <= _replayed_sec(selection) + SYNTH_MAX_REPLAY_SEC:
-        return _fewer_replays(selection, span, gap_sec, duration_sec)
+    selection = span(request.duration_sec)
+    if request.gap_sec <= _replayed_sec(selection) + SYNTH_MAX_REPLAY_SEC:
+        return _fewer_replays(selection, span, request.gap_sec, request.duration_sec)
     basis = _basis(project, track_id, selection)
     if basis is None:
         return selection
@@ -179,15 +185,26 @@ def room_tone_for_gap(
         pooled = span(POOL_SAMPLE_SEC)
         if isinstance(pooled, SampleAbsent):
             return selection
-        if gap_sec <= _replayed_sec(pooled) + SYNTH_MAX_REPLAY_SEC:
-            return _fewer_replays(pooled, span, gap_sec, duration_sec)
+        if request.gap_sec <= _replayed_sec(pooled) + SYNTH_MAX_REPLAY_SEC:
+            return _fewer_replays(pooled, span, request.gap_sec, request.duration_sec)
         basis = _basis(project, track_id, pooled)
         if basis is None:
             return selection
-    synthesised = _synthesise(project, track_id, basis, gap_sec + slack_sec, seed_sec)
+    synthesised = _synthesise(
+        project,
+        track_id,
+        basis,
+        request.gap_sec + request.slack_sec,
+        request.seed_sec,
+    )
     if synthesised is not None:
         return synthesised
-    return _fewer_replays(pooled if swapped else selection, span, gap_sec, duration_sec)
+    return _fewer_replays(
+        pooled if swapped else selection,
+        span,
+        request.gap_sec,
+        request.duration_sec,
+    )
 
 
 def _fewer_replays(

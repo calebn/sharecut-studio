@@ -19,6 +19,7 @@ from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample, room_t
 from podcast_mcp.engines.room_tone_synth import (
     MAX_SAMPLE_REPLAYS,
     SYNTH_ID_PREFIX,
+    RoomToneGapRequest,
     SynthSample,
     room_tone_for_gap,
 )
@@ -54,12 +55,14 @@ def _pick(project: EpisodeProject, gap: float, *, seed_sec: float = 4.0):
     return room_tone_for_gap(
         project,
         "host",
-        gap_sec=gap,
-        seed_sec=seed_sec,
-        near_sec=4.0,
-        near_source_id=None,
-        timeline_sec=seed_sec,
-        duration_sec=gap,
+        RoomToneGapRequest(
+            gap_sec=gap,
+            seed_sec=seed_sec,
+            near_sec=4.0,
+            near_source_id=None,
+            timeline_sec=seed_sec,
+            duration_sec=gap,
+        ),
     )
 
 
@@ -286,12 +289,14 @@ def test_a_short_piece_of_a_long_bed_is_synthesised_when_the_gap_would_replay_it
     picked = room_tone_for_gap(
         project,
         "host",
-        gap_sec=6.0,
-        seed_sec=4.0,
-        near_sec=4.0,
-        near_source_id=None,
-        timeline_sec=4.0,
-        duration_sec=0.25,
+        RoomToneGapRequest(
+            gap_sec=6.0,
+            seed_sec=4.0,
+            near_sec=4.0,
+            near_source_id=None,
+            timeline_sec=4.0,
+            duration_sec=0.25,
+        ),
     )
 
     assert isinstance(picked, SynthSample)
@@ -391,11 +396,13 @@ def test_a_track_id_with_path_characters_stays_inside_the_synth_directory(
     picked = room_tone_for_gap(
         project,
         "../../host",
-        gap_sec=20.0,
-        seed_sec=4.0,
-        near_sec=4.0,
-        near_source_id=None,
-        duration_sec=20.0,
+        RoomToneGapRequest(
+            gap_sec=20.0,
+            seed_sec=4.0,
+            near_sec=4.0,
+            near_source_id=None,
+            duration_sec=20.0,
+        ),
     )
 
     if isinstance(picked, SynthSample):
@@ -443,12 +450,14 @@ def test_a_gap_that_would_replay_a_short_sample_many_times_takes_a_longer_clean_
     picked = room_tone_for_gap(
         project,
         "host",
-        gap_sec=2.0,
-        seed_sec=3.4,
-        near_sec=3.4,
-        near_source_id=None,
-        timeline_sec=3.4,
-        duration_sec=2.0,
+        RoomToneGapRequest(
+            gap_sec=2.0,
+            seed_sec=3.4,
+            near_sec=3.4,
+            near_source_id=None,
+            timeline_sec=3.4,
+            duration_sec=2.0,
+        ),
     )
 
     assert _own_length(picked) >= 2.0 / MAX_SAMPLE_REPLAYS
@@ -465,12 +474,14 @@ def test_a_short_sample_is_kept_when_the_track_has_no_longer_clean_one(tmp_path:
     picked = room_tone_for_gap(
         project,
         "host",
-        gap_sec=2.0,
-        seed_sec=3.4,
-        near_sec=3.4,
-        near_source_id=None,
-        timeline_sec=3.4,
-        duration_sec=2.0,
+        RoomToneGapRequest(
+            gap_sec=2.0,
+            seed_sec=3.4,
+            near_sec=3.4,
+            near_source_id=None,
+            timeline_sec=3.4,
+            duration_sec=2.0,
+        ),
     )
 
     assert _own_length(picked) < 0.6
