@@ -300,7 +300,9 @@ def test_the_vocabulary_saves_and_a_stale_save_is_the_owners_409(world, caplog) 
     _assert_logged_as_the_share(world, caplog)
 
     stale, owner = _pair(
-        world, "transcript_vocabulary_put", {**VOCABULARY, "base_revision": "stale"}
+        world,
+        "transcript_vocabulary_put",
+        {**VOCABULARY, "terms": ["Studio"], "base_revision": "stale"},
     )
 
     _assert_refused_like_owner(stale, owner, 409, "vocabulary_conflict")

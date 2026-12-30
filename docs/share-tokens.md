@@ -1055,7 +1055,8 @@ route answers 400.
 
 - Vocabulary: `GET` and `PUT …/vocabulary`. The `PUT` body is `terms`, `guest_names` (at most
   100 entries of 100 characters, counted before trimming) and `base_revision` (at most 64
-  characters, required); a stale revision is 409 `vocabulary_conflict`, as for the host, and
+  characters, required); a stale revision is 409 `vocabulary_conflict` unless the saved lists are
+  already the ones sent, as for the host, and
   saving changes what the next transcription is primed with, as it does for the host. Both
   answers carry only `terms`, `guest_names`, `prompt_limit`, `revision` and
   `needs_retranscription`: the show title and the tracks with hand edits are not sent. The

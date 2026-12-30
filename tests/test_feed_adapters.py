@@ -848,11 +848,9 @@ def test_post_write_with_a_blocker_is_a_400_and_a_guest_is_a_403(minimal_project
 def test_an_editor_share_may_write_the_feed_file_and_a_commenter_may_not(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
-
     client = TestClient(create_app(), client=("203.0.113.9", 50000))
-    editor = published_share(capabilities=capabilities_for_role("editor"))[2]["token"]
-    commenter = published_share(capabilities=capabilities_for_role("commenter"))[2]["token"]
+    editor = _host_link(published_share, "editor")
+    commenter = _host_link(published_share, "commenter")
 
     denied = client.post(f"/api/review/{commenter}/feed/write")
     allowed = client.post(f"/api/review/{editor}/feed/write")
@@ -883,10 +881,9 @@ def test_a_guest_may_edit_a_show_value_by_role(
     writable: Path, published_share, role: str, key: str, value: str, status: int
 ) -> None:
     from podcast_mcp.feed.show_store import ShowStore, default_directory
-    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
     client = TestClient(create_app(), client=("203.0.113.9", 50000))
-    token = published_share(capabilities=capabilities_for_role(role))[2]["token"]
+    token = _host_link(published_share, role)
 
     res = client.post(
         f"/api/review/{token}/feed/edit", json={"edit": {"op": "set", "key": key, "value": value}}
@@ -1004,11 +1001,18 @@ def test_the_host_may_edit_everything_a_guest_may_not(writable: Path) -> None:
         assert res.status_code == 200, res.text
 
 
-def _guest(published_share, role: str = "editor") -> tuple[TestClient, str]:
+def _host_link(published_share, role: str) -> str:
+    """A link the host made: one that their assistant makes is limited."""
     from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
+    with acting_as(HOST_PERSON):
+        return published_share(capabilities=capabilities_for_role(role))[2]["token"]
+
+
+def _guest(published_share, role: str = "editor") -> tuple[TestClient, str]:
+
     client = TestClient(create_app(), client=("203.0.113.9", 50000))
-    return client, published_share(capabilities=capabilities_for_role(role))[2]["token"]
+    return client, _host_link(published_share, role)
 
 
 def _guest_set(client: TestClient, token: str, key: str, value: str):
@@ -1144,12 +1148,11 @@ def _store_bad_value(path: Path) -> None:
 def test_a_stored_value_the_feed_now_refuses_is_a_blocker_on_every_surface(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
     _store_bad_value(writable)
     client = TestClient(create_app(), client=("127.0.0.1", 50000))
     guest = TestClient(create_app(), client=("203.0.113.9", 50000))
-    token = published_share(capabilities=capabilities_for_role("viewer"))[2]["token"]
+    token = _host_link(published_share, "viewer")
 
     shown = json.loads(_cli("show", "-p", str(writable), "--json"))
     host = client.get("/api/feed", params={"path": str(writable)})
@@ -1246,13 +1249,12 @@ def test_a_roster_edit_echoes_the_credits_not_null(episode: Path) -> None:
 def test_a_failed_publish_is_a_500_for_the_host_and_an_editor_and_hides_the_folder_from_a_guest(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
     _cli("set", "show", "The Long River", "-p", str(writable))
     (writable.parent / "export" / "test_episode.feed.xml").mkdir(parents=True)
     host = TestClient(create_app(), client=("127.0.0.1", 50000))
     guest = TestClient(create_app(), client=("203.0.113.9", 50000))
-    token = published_share(capabilities=capabilities_for_role("editor"))[2]["token"]
+    token = _host_link(published_share, "editor")
 
     on_host = host.post("/api/feed/write", json={"path": str(writable)})
     as_guest = guest.post(f"/api/review/{token}/feed/write")
@@ -1382,9 +1384,8 @@ def test_host_http_refuses_a_lone_surrogate_on_the_edit_and_the_command_route(
 def test_a_stored_lone_surrogate_in_notes_is_a_blocker_on_every_surface(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
-    token = published_share(capabilities=capabilities_for_role("viewer"))[2]["token"]
+    token = _host_link(published_share, "viewer")
     _hand_edit_surrogate(writable, "item.notes")
     client = TestClient(create_app(), client=("127.0.0.1", 50000))
     guest = TestClient(create_app(), client=("203.0.113.9", 50000))

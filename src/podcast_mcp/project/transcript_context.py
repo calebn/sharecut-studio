@@ -253,7 +253,8 @@ class WordListFileError(CodedValueError, yaml.YAMLError):
 def _load_yaml(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
-    raw = path.read_bytes()
+    with path.open("rb") as f:
+        raw = f.read()
     try:
         data = yaml.safe_load(raw.decode("utf-8"))
     except UnicodeDecodeError as exc:
