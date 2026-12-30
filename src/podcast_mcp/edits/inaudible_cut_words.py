@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+
+
+@dataclass(slots=True)
+class _LazyCutIndexes:
+    bleed_index: HalfOpenIntervalIndex | None = None
+    live_ends: tuple[float, ...] | None = None
+    live_index: HalfOpenIntervalIndex | None = None
 
 
 @dataclass(frozen=True)
@@ -20,10 +27,27 @@ class CutWordIndex:
     first_live: tuple[int, ...]
     first_audible: tuple[int, ...]
     original_starts: tuple[float, ...]
-    bleed_index: HalfOpenIntervalIndex
     live_spans: tuple[tuple[float, float], ...]
-    live_ends: tuple[float, ...]
-    live_index: HalfOpenIntervalIndex
+    _bleed_spans: tuple[tuple[float, float], ...] = field(repr=False)
+    _lazy: _LazyCutIndexes = field(default_factory=_LazyCutIndexes, repr=False, compare=False)
+
+    @property
+    def bleed_index(self) -> HalfOpenIntervalIndex:
+        if self._lazy.bleed_index is None:
+            self._lazy.bleed_index = HalfOpenIntervalIndex.build(self._bleed_spans)
+        return self._lazy.bleed_index
+
+    @property
+    def live_ends(self) -> tuple[float, ...]:
+        if self._lazy.live_ends is None:
+            self._lazy.live_ends = tuple(sorted(end for _start, end in self.live_spans))
+        return self._lazy.live_ends
+
+    @property
+    def live_index(self) -> HalfOpenIntervalIndex:
+        if self._lazy.live_index is None:
+            self._lazy.live_index = HalfOpenIntervalIndex.build(self.live_spans)
+        return self._lazy.live_index
 
     @classmethod
     def build(cls, project: EpisodeProject, track_id: str) -> CutWordIndex:
@@ -45,52 +69,75 @@ class CutWordIndex:
 
     @classmethod
     def _index_words(cls, words: list[TranscriptWord], track_id: str) -> CutWordIndex:
-        live_spans = tuple(
-            (float(w.start), float(w.end)) for w in words if not w.suppressed and w.end > w.start
-        )
-        boundaries = sorted(
-            (float(boundary), ordinal)
-            for i, w in enumerate(words)
-            if not w.suppressed
-            for ordinal, boundary in ((2 * i, w.start), (2 * i + 1, w.end))
-        )
-        retained = sorted(
-            (float(boundary), float(w.start), float(w.end))
-            for w in words
-            if not w.suppressed
-            for boundary in (w.start, w.end)
-        )
-        starts_with_indexes = sorted((float(w.start), i) for i, w in enumerate(words))
-        starts = tuple(start for start, _ in starts_with_indexes)
-        first_live: list[int] = [len(words)] * len(starts)
-        first_audible: list[int] = [len(words)] * len(starts)
-        live = audible = len(words)
-        for pos in range(len(starts) - 1, -1, -1):
-            i = starts_with_indexes[pos][1]
-            w = words[i]
-            if w.end > w.start:
-                live = min(live, i)
-                if not w.suppressed:
-                    audible = min(audible, i)
-            first_live[pos] = live
-            first_audible[pos] = audible
-        bleed = (
-            (float(w.start), float(w.end))
-            for w in words
-            if w.audibility_status == "bleed"
-            or (w.speaker_match_track and w.speaker_match_track != track_id)
-        )
+        n = len(words)
+        live_spans: list[tuple[float, float]] = []
+        boundaries: list[tuple[float, int]] = []
+        retained: list[tuple[float, float, float]] = []
+        bleed: list[tuple[float, float]] = []
+        original_starts_list: list[float] = []
+        starts_sorted = True
+        boundaries_sorted = True
+        prev_start = float("-inf")
+        prev_bound = float("-inf")
+        for i, w in enumerate(words):
+            ws = float(w.start)
+            we = float(w.end)
+            original_starts_list.append(ws)
+            if ws < prev_start:
+                starts_sorted = False
+            prev_start = ws
+            if not w.suppressed:
+                if we > ws:
+                    live_spans.append((ws, we))
+                if ws < prev_bound or we < ws:
+                    boundaries_sorted = False
+                prev_bound = we
+                boundaries.append((ws, 2 * i))
+                boundaries.append((we, 2 * i + 1))
+                retained.append((ws, ws, we))
+                retained.append((we, ws, we))
+            if w.audibility_status == "bleed" or (
+                w.speaker_match_track and w.speaker_match_track != track_id
+            ):
+                bleed.append((ws, we))
+        if not boundaries_sorted:
+            boundaries.sort()
+            retained.sort()
+        original_starts = tuple(original_starts_list)
+        first_live = [n] * n
+        first_audible = [n] * n
+        live = audible = n
+        if starts_sorted:
+            starts = original_starts
+            for i in range(n - 1, -1, -1):
+                w = words[i]
+                if w.end > w.start:
+                    live = i
+                    if not w.suppressed:
+                        audible = i
+                first_live[i] = live
+                first_audible[i] = audible
+        else:
+            starts_with_indexes = sorted((ws, i) for i, ws in enumerate(original_starts))
+            starts = tuple(start for start, _ in starts_with_indexes)
+            for pos in range(n - 1, -1, -1):
+                i = starts_with_indexes[pos][1]
+                w = words[i]
+                if w.end > w.start:
+                    live = min(live, i)
+                    if not w.suppressed:
+                        audible = min(audible, i)
+                first_live[pos] = live
+                first_audible[pos] = audible
         return cls(
             tuple(boundaries),
             tuple(retained),
             starts,
             tuple(first_live),
             tuple(first_audible),
-            tuple(float(w.start) for w in words),
-            HalfOpenIntervalIndex.build(bleed),
-            live_spans,
-            tuple(sorted(end for _start, end in live_spans)),
-            HalfOpenIntervalIndex.build(live_spans),
+            original_starts,
+            tuple(live_spans),
+            tuple(bleed),
         )
 
     def has_bleed_overlap(self, start: float, end: float) -> bool:

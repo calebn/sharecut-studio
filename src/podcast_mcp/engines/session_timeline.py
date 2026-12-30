@@ -581,6 +581,23 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         return _build_index(keys) if keys else None
 
     @frozen_cached
+    def _clips_by_primary_and_source(
+        self,
+    ) -> tuple[dict[str, tuple[Clip, ...]], dict[str, tuple[Clip, ...]]]:
+        """Group clips once per frozen pass: primary (``source_id is None``) by track, rest by source."""
+        primary: dict[str, list[Clip]] = {}
+        sourced: dict[str, list[Clip]] = {}
+        for clip in self._project.clips:
+            if clip.source_id is None:
+                primary.setdefault(clip.track_id, []).append(clip)
+            else:
+                sourced.setdefault(clip.source_id, []).append(clip)
+        return (
+            {tid: tuple(items) for tid, items in primary.items()},
+            {sid: tuple(items) for sid, items in sourced.items()},
+        )
+
+    @frozen_cached
     def _placements_index(
         self, track_id: str, source_ids: frozenset[str | None]
     ) -> _TrackIndex | None:
@@ -589,6 +606,23 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         A clip moved to another lane keeps playing its origin lane's recording.
         """
         plays = self.lane_player()
+        if self._frozen:
+            primary, sourced = self._clips_by_primary_and_source()
+            has_sourced = any(sid is not None and sid in sourced for sid in source_ids)
+            if not has_sourced:
+                clips: Iterable[Clip] = primary.get(track_id, ()) if None in source_ids else ()
+                keys = _clip_keys(clips)
+                return _build_index(keys) if keys else None
+            if None not in source_ids:
+                chosen = [
+                    clip
+                    for sid in source_ids
+                    if sid is not None
+                    for clip in sourced.get(sid, ())
+                    if plays(clip, track_id)
+                ]
+                keys = _clip_keys(chosen)
+                return _build_index(keys) if keys else None
         keys = _clip_keys(
             c for c in self._project.clips if c.source_id in source_ids and plays(c, track_id)
         )

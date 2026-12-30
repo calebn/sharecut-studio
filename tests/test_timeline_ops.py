@@ -22,6 +22,7 @@ from podcast_mcp.edits.timeline_ops import (
     list_clips,
     move_by_text,
     move_segment,
+    plan_ripple_delete,
     plan_ripple_delete_text,
     set_clip_fade,
     split_clip,
@@ -1429,3 +1430,36 @@ def test_move_segment_remaps_comments_and_chapters_and_leaves_edit_decisions() -
     ]
     assert [(ch.title, ch.time) for ch in p.editorial.chapters] == [("one", 1.0), ("two", 8.0)]
     assert [e.model_dump() for e in p.editorial.edit_decisions] == before
+
+
+def test_plan_ripple_delete_shares_single_frozen_session_timeline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits import timeline_ops
+
+    p = _two_track_project()
+    created: list[bool] = []
+    real_st = timeline_ops.SessionTimeline
+
+    def counted(project: EpisodeProject, *, frozen: bool = False) -> SessionTimeline:
+        created.append(frozen)
+        return real_st(project, frozen=frozen)
+
+    monkeypatch.setattr(timeline_ops, "SessionTimeline", counted)
+    removal = plan_ripple_delete(p, 2.0, 3.0, use_inaudible_opt=False, defaults=load_defaults())
+    assert created == [True]
+    assert removal.spans == ((2.0, 3.0),)
+
+
+def test_seam_source_clocks_over_clips_unsorted_and_sorted_parity() -> None:
+    from podcast_mcp.engines.session_timeline_clips import seam_source_clocks_over_clips
+
+    clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=4.0, timeline_start=0.0),
+        Clip(id="c2", track_id="host", source_start=4.0, source_end=8.0, timeline_start=4.0),
+        Clip(id="c3", track_id="host", source_start=8.0, source_end=12.0, timeline_start=8.0),
+    ]
+    unsorted = [clips[2], clips[0], clips[1]]
+    assert seam_source_clocks_over_clips(clips, 3.5, 5.5) == (3.5, 5.5)
+    assert seam_source_clocks_over_clips(unsorted, 3.5, 5.5) == (3.5, 5.5)
+    assert seam_source_clocks_over_clips(clips, 12.5, 13.0) is None
