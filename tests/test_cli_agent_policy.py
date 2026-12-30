@@ -792,20 +792,28 @@ def test_a_context_update_beyond_the_vocabulary_is_refused_whole(
     assert _files(project.parent) == before
 
 
-@pytest.mark.usefixtures("agent")
-@pytest.mark.parametrize(
-    ("args", "said"),
-    [
-        ("set-speaker-count --speakers 0", "must be 1 to 64"),
-        ("set-speaker-count --speakers 65", "must be 1 to 64"),
-        ("move-lane-span --from-lane a --to-lane b --start -1 --end 2", "must be 0 or more"),
-    ],
-)
-def test_a_speaker_number_out_of_range_is_refused_in_plain_words(
-    project: Path, args: str, said: str
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("review", ["required", "off"])
+@pytest.mark.parametrize("count", [0, 65])
+def test_a_speaker_count_out_of_range_is_refused_at_either_review_setting(
+    project: Path, monkeypatch: pytest.MonkeyPatch, count: int, review: str
 ) -> None:
-    ran = RUN.invoke(app, ["speaker", *args.split(), "--project", str(project)])
-    assert ran.exit_code == 2 and said in ran.output
+    ws = ProjectWorkspace.open(project)
+    ws.project.meta.agent_review = review
+    ws.save()
+    monkeypatch.setenv("CLAUDECODE", "1")
+    before = _files(project.parent)
+    argv = ["speaker", "set-speaker-count", "--speakers", str(count)]
+    ran = RUN.invoke(app, [*argv, "--project", str(project)])
+    assert ran.exit_code == 2 and "must be 1 to 64" in ran.output
+    assert _files(project.parent) == before
+
+
+@pytest.mark.usefixtures("agent")
+def test_a_lane_move_out_of_range_is_refused_in_plain_words(project: Path) -> None:
+    args = "speaker move-lane-span --from-lane a --to-lane b --start -1 --end 2"
+    ran = RUN.invoke(app, [*args.split(), "--project", str(project)])
+    assert ran.exit_code == 2 and "must be 0 or more" in ran.output
     assert not [e for e in load_project(project).edit_decisions if e.command_proposal]
 
 
