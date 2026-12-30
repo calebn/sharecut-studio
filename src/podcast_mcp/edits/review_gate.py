@@ -7,7 +7,7 @@ Writing a record changes the project in memory; the caller saves it, in a Histor
 
 A stage defines its gate once, as a :class:`ReviewGate` (name, older sidecar file, fingerprint
 function, ``defaults`` key that holds ``mode``). The mode is ``require``,
-``waive_unattended`` (the default) or ``off``. A stage whose clear check or sidecar carries
+``waive_unattended`` (the default) or ``off``. A stage whose clear check or record carries
 more than the fingerprint supplies the optional hooks.
 """
 

@@ -51,8 +51,8 @@ GUEST_VOCABULARY_KEYS = (
     "revision",
     "needs_retranscription",
 )
-# What the transcript check shows a guest; the gate's report also names a sidecar path and the
-# stored fingerprint, which stay on the host.
+# What the transcript check shows a guest; the gate's report also names the stored fingerprint,
+# which stays on the host.
 GUEST_REFINE_KEYS = (
     "status",
     "clear",

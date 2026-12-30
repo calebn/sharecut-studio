@@ -20,7 +20,7 @@ an agent's approved `pipeline_run` stops at this gate, and one that starts beyon
 clear, whatever the mode or Batch setting says. The start-beyond check accepts a `done` or `waived`
 review of the current align plans until `align_tracks` resets it to pending, so host-approved cuts,
 clip moves and added media do not re-arm it (a host Undo or Go back restores the sign-off of that
-step, which may be none). The gate step itself stays
+step; a step that holds none reads an older build's status file, if the episode has one). The gate step itself stays
 strict and judges the current clips, including when the run puts an unticked gate step back.
 
 ## Pipeline path (preferred after ASR)

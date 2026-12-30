@@ -1410,7 +1410,7 @@ sidecar write too, while moving staged takes is one History step; either can be 
 goes stale only when what it reviewed changes (the transcript text for refine,
 the clips or the alignment plan for align; an agent's before-the-run align check below does not
 compare the clips). Undo and Go back also close a gate, when the step they restore holds no
-sign-off for it.
+sign-off for it and no older build's status file records one.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
@@ -1545,8 +1545,9 @@ job starts. `only_step` with `reconcile_transcript` counts at its first place, b
 gate. Steps before a gate may be asked for before it is clear. For the align gate, this check
 accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still
 covers the align plans. It does not compare the clips, so host-approved cuts, clip moves and added
-media do not re-arm it (a host Undo or Go back restores the sign-off of that step, which may be
-none). The gate step itself stays strict: a run
+media do not re-arm it (a host Undo or Go back restores the sign-off of that step; a step that
+holds none reads an older build's status file, if the episode has one). The gate step itself stays
+strict: a run
 that reaches it judges the current clips, including when the run puts an unticked gate step back.
 Refused (`actor_not_permitted`): `unattended=true`, `reset=true`, skipping or turning off a gate
 step, and a `config` that changes a gate mode or `analysis.speaker_id`'s speaker count or its

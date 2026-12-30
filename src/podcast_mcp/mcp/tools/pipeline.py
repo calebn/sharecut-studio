@@ -126,8 +126,8 @@ def pipeline_run(
     refused up front if that gate is unclear (``align_accept_required`` /
     ``transcript_refine_required``; for align, a done or waived review of the current align plans
     that ``align_tracks`` has not reset counts, so host-approved cuts, clip moves and added media
-    do not re-arm it; a host Undo or Go back restores the sign-off of that step, which may be
-    none). ``unattended=true``, skipping a gate step,
+    do not re-arm it; a host Undo or Go back restores the sign-off of that step, and a step with
+    none reads an older build's status file, if any). ``unattended=true``, skipping a gate step,
     changing a gate mode or ``analysis.speaker_id``'s speaker count, setting
     ``transcribe.overwrite_edited`` and a run that would replace a hand-edited transcript are
     refused (``actor_not_permitted``).
