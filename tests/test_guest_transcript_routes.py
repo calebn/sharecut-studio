@@ -507,7 +507,7 @@ def test_an_empty_transcript_is_refused_on_a_write_and_previews_on_a_dry_run(wor
 
     guest, owner = _pair(world, "transcript_export", {})
 
-    _assert_refused_like_owner(guest, owner, 409, "transcript_empty")
+    _assert_refused_like_owner(guest, owner, 409, "transcript_missing")
     assert _guest(world, "transcript_export", {"dry_run": True}).status_code == 200
 
 

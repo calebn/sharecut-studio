@@ -36,10 +36,11 @@ from podcast_mcp.services.media import (
     check_held_range,
     video_export_files,
 )
-from podcast_mcp.services.pipeline.agent_runs import config_diff, settings_lines
+from podcast_mcp.services.pipeline.agent_runs import settings_lines
 from podcast_mcp.services.pipeline.config import merge_pipeline_config
 from podcast_mcp.services.pipeline.export_config import canonical_export_defaults
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dicts import config_diff
 
 EXPORT_COMMANDS = ("ExportAudio", "ExportPart", "ExportVideo")
 _FEED = "Refreshes the feed file and the show's artwork copy too, if the listing is ready."

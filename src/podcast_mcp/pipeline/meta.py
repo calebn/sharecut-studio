@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import bundled_defaults
@@ -1068,17 +1068,6 @@ def expand_enable(step_ids: set[str]) -> set[str]:
 def cascade_disable(enabled: set[str], disabled_id: str) -> set[str]:
     drop = {disabled_id} | dependents_of(disabled_id)
     return {s for s in enabled if s not in drop}
-
-
-@dataclass
-class WorkingSet:
-    """Session staging for GUI/agent shared pipeline config."""
-
-    config: dict[str, Any] = field(default_factory=dict)
-    enabled_steps: list[str] | None = None
-    unattended: bool = True
-    edited: bool = False
-    """True once something wrote this working set (``put`` / ``apply_patches``); ``get()``'s auto-created defaults stay False."""
 
 
 def set_by_path(data: dict[str, Any], path: str, value: Any) -> None:

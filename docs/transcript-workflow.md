@@ -663,7 +663,8 @@ with_text)`, and host HTTP `POST /api/transcript/export` all return the same res
   file it would write is already there, the whole call waits for the host as `ExportTranscript`
   ([share tokens](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
 - The files are written together or not at all. `--dry-run` takes no lock or slot and writes nothing.
-  An episode with no turns refuses a real write with `transcript_empty`; host HTTP/MCP and guest
+  An episode that nobody transcribed refuses a real write with `transcript_missing`, and one whose
+  words are all cut or muted with `transcript_empty`; host HTTP/MCP and guest
   transcript writes share a global 2-slot concurrency cap (`EXPORT_SLOTS`), with guests capped at 1
   slot (`GUEST_EXPORT_SLOTS`) so 1 slot is always reserved for the host (full slots or a render
   lock held past 30 s refuse with `export_busy`). A destination that is not a file

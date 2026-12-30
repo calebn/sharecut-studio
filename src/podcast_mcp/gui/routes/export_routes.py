@@ -213,7 +213,7 @@ def export_transcript(
     except ExportBusyError as exc:
         raise coded_exception_error(503, exc, code="export_busy") from exc
     except TranscriptEmptyError as exc:
-        raise coded_exception_error(409, exc, code="transcript_empty") from exc
+        raise coded_exception_error(409, exc, code=exc.code) from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="export_request_invalid") from exc
     except OSError as exc:

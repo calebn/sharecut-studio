@@ -9,8 +9,10 @@ from typing import Any
 import yaml
 
 from podcast_mcp import settings
+from podcast_mcp.config.setting_kinds import with_shipped_kinds
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.bounded_cache import BoundedCache
+from podcast_mcp.util.coded_error import CodedValueError
 
 EffectiveConfig = dict[str, Any]
 """The merged pipeline config one request runs against: the project's staged working set, else shipped defaults."""
@@ -66,6 +68,28 @@ def word_aligner_cache_dir() -> Path:
     return d
 
 
+class DefaultsFileError(CodedValueError, yaml.YAMLError):
+    """The pipeline defaults file can't be used: which one, what is wrong and where."""
+
+    def __init__(self, path: Path, problem: str, line: int | None = None) -> None:
+        where = "" if line is None else f" on line {line}"
+        super().__init__(
+            f'The pipeline defaults file "{path}" {problem}{where}. Correct it, or unset '
+            "PODCAST_MCP_PIPELINE_DEFAULTS to use the shipped settings.",
+            code="pipeline_config_value_invalid",
+        )
+
+
+def _yaml_mistake(path: Path, exc: yaml.MarkedYAMLError) -> DefaultsFileError:
+    mark = exc.problem_mark or exc.context_mark
+    tab = r"\t" in (exc.problem or "")
+    problem = "is indented with a tab instead of spaces" if tab else "has a mistake"
+    return DefaultsFileError(path, problem, None if mark is None else mark.line + 1)
+
+
+#: What PyYAML lets through from a value it can't build, such as the date 2026-99-99.
+_BAD_SCALAR = (ValueError, TypeError, IndexError, KeyError, AttributeError)
+
 _PARSED_DEFAULTS: BoundedCache[str, tuple[bytes, dict[str, Any]]] = BoundedCache(16)
 
 
@@ -79,16 +103,20 @@ def _parsed_defaults(path: Path) -> dict[str, Any]:
     key = str(path)
     hit = _PARSED_DEFAULTS.get(key)
     if hit is None or hit[0] != raw:
-        text = raw.decode("utf-8")
         try:
-            data = yaml.safe_load(text)
-        except (ValueError, TypeError, IndexError, KeyError, AttributeError) as exc:
-            raise yaml.YAMLError("Invalid pipeline defaults YAML value.") from exc
-        if data is None:
-            data = {}
-        if not isinstance(data, dict):
-            raise yaml.YAMLError("Pipeline defaults YAML must have a mapping root.")
-        hit = (raw, data)
+            data = yaml.safe_load(raw.decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            line = raw.count(b"\n", 0, exc.start) + 1
+            raise DefaultsFileError(path, "isn't saved as UTF-8", line) from exc
+        except yaml.MarkedYAMLError as exc:
+            raise _yaml_mistake(path, exc) from exc
+        except (yaml.YAMLError, *_BAD_SCALAR) as exc:
+            raise DefaultsFileError(path, "has a value that can't be read") from exc
+        if not isinstance(data, dict | None):
+            raise DefaultsFileError(path, "has no settings by name, such as `master:`")
+        if path != _DEFAULTS_PATH:
+            data = with_shipped_kinds(data, bundled_defaults(), strict=False)
+        hit = (raw, data or {})
         _PARSED_DEFAULTS.put(key, hit)
     return copy.deepcopy(hit[1])
 
@@ -105,9 +133,12 @@ def load_defaults() -> dict[str, Any]:
     """Pipeline defaults (``PODCAST_MCP_PIPELINE_DEFAULTS`` or the repo YAML) with the Whisper overlay.
 
     The YAML is parsed once per change to the file's contents; each caller gets its own copy.
+    A file of your own that is missing or has a mistake raises :class:`DefaultsFileError`.
     """
     override = settings.raw("PODCAST_MCP_PIPELINE_DEFAULTS")
     path = Path(override).expanduser() if override else _DEFAULTS_PATH
+    if override and not path.is_file():
+        raise DefaultsFileError(path, "doesn't exist")
     if path.is_file():
         data = _parsed_defaults(path)
         from podcast_mcp.engines.models.whisper import apply_whisper_model_to_defaults

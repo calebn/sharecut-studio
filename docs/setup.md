@@ -978,7 +978,7 @@ read pipeline settings.
 | `PODCAST_WORKSPACE_ROOT` | `~/ShareCut` | Folder that holds episodes Home creates when no folder is named. It must be a full path (`~` is expanded); a relative one is refused when Home creates an episode. |
 | `PODCAST_MCP_PROJECT` |  | Project path the MCP tools use when none is passed. |
 | `PODCAST_MCP_PROFILE` | `full` | Default MCP tool profile (edit, transcript, review, pipeline, full). |
-| `PODCAST_MCP_PIPELINE_DEFAULTS` |  | Pipeline defaults YAML replacing the shipped one. |
+| `PODCAST_MCP_PIPELINE_DEFAULTS` |  | Pipeline defaults YAML replacing the shipped one. A file that is missing or can't be read stops the command, with the line of the mistake. |
 | `PODCAST_SHARE_REGISTRY` | `~/.podcast_mcp/share_registry.sqlite` | Share registry database file. |
 | `PODCAST_SHARE_IDENTITY` | `~/.podcast_mcp/share_identity.sqlite` | Share identity database file. |
 | `PODCAST_E2E_PROJECT` |  | Project the end-to-end fixture serves instead of the built-in one. |

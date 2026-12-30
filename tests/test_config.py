@@ -83,11 +83,6 @@ def test_load_defaults_invalid_env_does_not_crash(tmp_path, monkeypatch):
     assert defaults["transcribe"]["model"] == "large-v3-turbo"
 
 
-def test_load_defaults_missing_override_returns_empty(tmp_path, monkeypatch):
-    monkeypatch.setenv("PODCAST_MCP_PIPELINE_DEFAULTS", str(tmp_path / "missing.yaml"))
-    assert load_defaults() == {}
-
-
 @pytest.mark.parametrize("source", ["- master\n", "plain scalar\n"])
 def test_load_defaults_rejects_non_mapping_yaml_roots(tmp_path, monkeypatch, source):
     path = tmp_path / "non-mapping.yaml"

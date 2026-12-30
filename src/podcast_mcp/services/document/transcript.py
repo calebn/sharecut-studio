@@ -147,6 +147,12 @@ class TranscriptEmptyError(CodedError, ValueError):
     code = "transcript_empty"
 
 
+class TranscriptMissingError(TranscriptEmptyError):
+    """The episode has no words yet: nobody transcribed it."""
+
+    code = "transcript_missing"
+
+
 @dataclass
 class TranscriptPreviewTurn:
     speaker: str
@@ -314,7 +320,8 @@ class TranscriptService(WorkspaceService):
         Files land in ``export_dir()`` next to the audio, written to temporary files first, and a
         destination that is not a file is refused before any file is replaced. ``dry_run``
         takes no lock, writes nothing and returns the preview only; ``with_text`` adds the
-        reading text. A real write of an episode with no turns raises ``transcript_empty``;
+        reading text. A real write of an episode with no turns raises ``transcript_empty``,
+        or ``transcript_missing`` when nobody transcribed it;
         a render held by another writer past the request timeout raises ``export_busy``.
         ``replaceable`` names the files the write may replace; it raises
         ``ExportFilesExistError`` if another of its files is already there. ``None`` replaces any.
@@ -358,6 +365,10 @@ class TranscriptService(WorkspaceService):
         limits = limits or _configured_limits(defaults)
         result = self._export_result(p, with_text, limits)
         if result.turns == 0:
+            if not any(row.words for row in p.transcript_data.per_track):
+                raise TranscriptMissingError(
+                    "This episode has no transcript yet. Transcribe it, then export."
+                )
             raise TranscriptEmptyError("Every word is cut or muted. Nothing to export.")
         rendered = render_transcript_formats(p, defaults, formats, limits)
         if (
