@@ -347,8 +347,8 @@ and decides:
 - Except for release-please PRs, a PR never runs the full pytest suite or
   enforces the 95% coverage floor; the promotion run does. Any other PR's pytest runs on one
   shard. Unless every changed file is docs or `gui/web/`, it runs a smoke set,
-  its changed test files, the route inventory and store catalog tests when `src/`
-  changes, and the reached files that fit a time budget
+  its changed test files, the fast src tree scans, route inventory and store
+  catalog tests when `src/` changes, and the reached files that fit a time budget
   ([testing § PR pytest selection](testing-ci.md#pr-pytest-selection)).
 - A PR that touches nothing GUI-facing skips Vitest and the browser suites.
 - A PR that touches only `gui/web/` runs just the Python tests that read

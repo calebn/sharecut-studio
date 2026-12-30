@@ -445,6 +445,35 @@ def test_a_src_change_always_selects_the_route_inventory_and_store_catalog(
     assert not guards & set(cp.changed_tests(["README.md"]))
 
 
+def test_a_src_change_always_selects_a_fast_tree_scan_unrelated_to_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 0)
+    changed = ["src/podcast_mcp/gui/routes/record_host_video.py"]
+    assert "tests/test_fingerprint.py" in cp.changed_tests(changed)
+
+
+def test_the_always_run_src_scans_stay_cheap() -> None:
+    sources = cp._test_sources(ROOT)
+    durations = cp.load_durations()
+    scans = cp._src_scans(cp._src_tree_guards(sources), durations)
+    assert set(cp.SRC_CATALOG_TESTS) < scans
+    assert sum(durations.get(path, cp.UNRECORDED_SECONDS) for path in scans) <= 100
+
+
+def test_a_slow_tree_scan_still_waits_for_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    walk = 'FILES = (ROOT / "src").rglob("*.py")\n'
+    root = _priced_tree(
+        tmp_path, monkeypatch, {"test_fast_walk": (walk, 5), "test_slow_walk": (walk, 6)}
+    )
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 0)
+    changed = ["src/podcast_mcp/edits/cuts.py"]
+    assert _stems(cp.changed_tests(changed, root)) == ["test_fast_walk"]
+    assert cp.changed_tests(["docs/setup.md"], root) == []
+
+
 def test_src_guards_are_found_by_content_and_never_the_planner_tests(
     tmp_path: Path, no_smoke: None
 ) -> None:
@@ -613,7 +642,8 @@ def test_a_broad_diff_stays_within_the_budget() -> None:
         :100
     ]
     durations = cp.load_durations()
-    reached = set(cp.changed_tests(changed)) - set(cp.SMOKE_TESTS) - set(cp.SRC_CATALOG_TESTS)
+    scans = cp._src_scans(cp._src_tree_guards(cp._test_sources(ROOT)), durations)
+    reached = set(cp.changed_tests(changed)) - set(cp.SMOKE_TESTS) - scans
     assert reached
     assert sum(durations.get(path, 5) for path in reached) <= cp.REACHED_BUDGET_SECONDS
 

@@ -14,8 +14,8 @@ browser suites), `pytest` (`full`, `web`, `docs`, `web-docs`, `changed`, `quick`
 (digit `1` proves a release update), `e2e-matrix` (the browser jobs), and seven
 `skip-native-*` proofs from `ci_native` (digit `1` skips a native family; `0` runs it).
 An ordinary pull request never gets `pytest=full`, so it does not enforce the coverage
-floor: its `changed` scope runs `SMOKE_TESTS` (plus `SRC_CATALOG_TESTS` when `src/`
-changes) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run
+floor: its `changed` scope runs `SMOKE_TESTS` (plus, when `src/` changes, the fast src tree
+scans and `SRC_CATALOG_TESTS`) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run
 (`workflow_dispatch`) runs the full suite and the floor.
 `REQUIRED_CHECKS` is the one list of required status contexts: `required-checks` renders
 it into docs/testing.md and docs/contributing.md, the merge gate reads it, and
@@ -142,8 +142,10 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_smoke.py",
     "tests/e2e/test_fixture_social.py",
 )
-# The `changed` scope runs these on every src/ change, outside the budget: any source file
-# can add a route or a store.
+# The `changed` scope runs these, and every src tree scan recorded at FAST_SCAN_SECONDS or
+# less, on every src/ change, outside the budget: any source file can break a repo-wide scan.
+# These two are named because a scan this important must not depend on its recorded time.
+FAST_SCAN_SECONDS = 5.0
 SRC_CATALOG_TESTS = (
     "tests/test_gui_route_inventory.py",
     "tests/test_persistent_store_catalog.py",
@@ -948,12 +950,23 @@ def _script_importers(changed: Sequence[str], root: Path) -> dict[str, set[str]]
     return importers
 
 
-def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
-    """The test files a diff reaches: one group per changed path, docs or web subset, and guard."""
-    sources = {
+def _test_sources(root: Path) -> dict[str, str]:
+    return {
         path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
         for path in (root / "tests").rglob("test_*.py")
     }
+
+
+def _src_scans(guards: set[str], durations: Mapping[str, float]) -> set[str]:
+    """The src tree scans every src/ change runs: the fast *guards* and SRC_CATALOG_TESTS."""
+    fast = {t for t in guards if durations.get(t, UNRECORDED_SECONDS) <= FAST_SCAN_SECONDS}
+    return fast.union(SRC_CATALOG_TESTS)
+
+
+def _reach_queues(
+    changed: Sequence[str], sources: dict[str, str], guards: set[str], root: Path
+) -> list[list[str]]:
+    """The test files a diff reaches: one group per changed path, docs or web subset, and guard."""
     importers = _script_importers(changed, root)
     scripts = set().union(*importers.values())
     script_refs = (
@@ -979,8 +992,8 @@ def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
     for name, subset in SUBSETS.items():
         if any(subset.covers([path]) for path in changed):
             queues.append((None, subset_tests(name, root)))
-    if any(path.startswith("src/") for path in changed):
-        queues.append((None, _src_tree_guards(sources)))
+    if guards:
+        queues.append((None, guards))
     durations = load_durations()
 
     def rank(stem: str | None) -> Callable[[str], tuple[bool, float, str]]:
@@ -996,8 +1009,8 @@ def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
 def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     """The pytest files the `changed` scope runs, sorted.
 
-    `SMOKE_TESTS`, every changed test file and, for a `src/` change, `SRC_CATALOG_TESTS`
-    always run. The files the diff reaches (naming a changed path, its dotted module or a
+    `SMOKE_TESTS`, every changed test file and, for a `src/` change, the src tree scans of
+    `_src_scans` always run. The files the diff reaches (naming a changed path, its dotted module or a
     script that imports a changed script, reading a changed docs or gui/web path, or walking
     the src tree) share `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change
     cannot crowd out a narrow one. The promotion run keeps the full suite, so it still runs a
@@ -1016,12 +1029,15 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     def seconds(test: str) -> float:
         return durations.get(test, UNRECORDED_SECONDS)
 
+    sources = _test_sources(root)
     always = set(SMOKE_TESTS)
+    guards: set[str] = set()
     if any(path.startswith("src/") for path in changed):
-        always.update(SRC_CATALOG_TESTS)
+        guards = _src_tree_guards(sources)
+        always |= _src_scans(guards, durations)
     selected = always | edited
     budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - always)
-    pending = [iter(queue) for queue in _reach_queues(changed, root)]
+    pending = [iter(queue) for queue in _reach_queues(changed, sources, guards, root)]
     while pending:
         for queue in list(pending):
             for test in queue:
