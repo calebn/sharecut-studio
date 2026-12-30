@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createLiveCallBudgetController,
   createVideoUploadPacer,
+  deriveLiveCallMetrics,
+  LIVE_CALL_AUDIO_BITRATE_BPS,
   NonRetryableUploadError,
   OFFLINE_UPLOAD_NOTICE,
   type PacerClock,
@@ -660,5 +663,247 @@ describe("videoUploadPacer retry scheduling", () => {
     for (let i = 0; i < 25; i += 1) await fake.advanceBy(1);
     await task.promise;
     expect(attempts).toBe(20);
+  });
+});
+
+describe("live-call bandwidth pacing (D-video-open-segment-durable-upload)", () => {
+  it("computes (measuredUplink - liveCallSend) * 0.8 and clamps at 0", () => {
+    const ctrl = createLiveCallBudgetController();
+    ctrl.observe(
+      { measuredUplinkBps: 10_000_000, liveCallSendBitrateBps: 2_000_000 },
+      0,
+    );
+    expect(ctrl.effectiveBudgetBps(0)).toBe(6_400_000);
+
+    ctrl.observe(
+      { measuredUplinkBps: 1_500_000, liveCallSendBitrateBps: 2_000_000 },
+      1_000,
+    );
+    expect(ctrl.effectiveBudgetBps(1_000)).toBe(0);
+
+    ctrl.observe(null, 2_000);
+    expect(ctrl.effectiveBudgetBps(2_000)).toBeNull();
+  });
+
+  it("halves budget when RTT rises > 100 ms over baseline, and not at <= 100 ms", () => {
+    const ctrl = createLiveCallBudgetController();
+    const base = {
+      measuredUplinkBps: 10_000_000,
+      liveCallSendBitrateBps: 2_000_000,
+    };
+    ctrl.observe({ ...base, rttMs: 40, jitterMs: 5 }, 0);
+    expect(ctrl.snapshot(0)).toMatchObject({
+      baselineRttMs: 40,
+      multiplier: 1,
+      effectiveBudgetBps: 6_400_000,
+    });
+
+    // Exactly +100 ms over baseline does not halve.
+    ctrl.observe({ ...base, rttMs: 140, jitterMs: 5 }, 1_000);
+    expect(ctrl.snapshot(1_000).multiplier).toBe(1);
+
+    // +101 ms over baseline halves to 0.5.
+    ctrl.observe({ ...base, rttMs: 141, jitterMs: 5 }, 2_000);
+    expect(ctrl.snapshot(2_000).multiplier).toBe(0.5);
+    expect(ctrl.effectiveBudgetBps(2_000)).toBe(3_200_000);
+  });
+
+  it("halves budget only when jitter stays > 30 ms for 2 s, ignoring brief spikes", () => {
+    const ctrl = createLiveCallBudgetController();
+    const base = {
+      measuredUplinkBps: 10_000_000,
+      liveCallSendBitrateBps: 2_000_000,
+      rttMs: 30,
+    };
+    ctrl.observe({ ...base, jitterMs: 10 }, 0);
+
+    // Brief spike (< 2 s) must not halve.
+    ctrl.observe({ ...base, jitterMs: 45 }, 1_000);
+    ctrl.observe({ ...base, jitterMs: 45 }, 2_900);
+    expect(ctrl.snapshot(2_900).multiplier).toBe(1);
+    ctrl.observe({ ...base, jitterMs: 12 }, 2_950);
+    expect(ctrl.snapshot(2_950).multiplier).toBe(1);
+
+    // Sustained jitter > 30 ms for 2_000 ms halves.
+    ctrl.observe({ ...base, jitterMs: 31 }, 4_000);
+    ctrl.observe({ ...base, jitterMs: 35 }, 5_999);
+    expect(ctrl.snapshot(5_999).multiplier).toBe(1);
+    ctrl.observe({ ...base, jitterMs: 35 }, 6_000);
+    expect(ctrl.snapshot(6_000).multiplier).toBe(0.5);
+
+    // Another 2_000 ms of sustained jitter halves again.
+    ctrl.observe({ ...base, jitterMs: 40 }, 8_000);
+    expect(ctrl.snapshot(8_000).multiplier).toBe(0.25);
+  });
+
+  it("grows budget back by 10% every 5 s while healthy, capped at 1.0", () => {
+    const ctrl = createLiveCallBudgetController();
+    const base = {
+      measuredUplinkBps: 10_000_000,
+      liveCallSendBitrateBps: 2_000_000,
+    };
+    ctrl.observe({ ...base, rttMs: 30, jitterMs: 5 }, 0);
+    ctrl.observe({ ...base, rttMs: 200, jitterMs: 5 }, 1_000);
+    expect(ctrl.snapshot(1_000).multiplier).toBe(0.5);
+
+    // Healthy again at t = 2_000.
+    ctrl.observe({ ...base, rttMs: 35, jitterMs: 5 }, 2_000);
+    expect(ctrl.snapshot(6_999).multiplier).toBe(0.5);
+    expect(ctrl.snapshot(7_000).multiplier).toBeCloseTo(0.55, 6);
+    expect(ctrl.snapshot(12_000).multiplier).toBeCloseTo(0.605, 6);
+    // After enough 5 s intervals, caps cleanly at 1.0.
+    expect(ctrl.snapshot(62_000).multiplier).toBe(1);
+  });
+
+  it("paces video dispatch intervals and pauses at zero budget without delaying audio or heartbeats", async () => {
+    const fake = createFakeClock(0);
+    const pacer = createVideoUploadPacer({ clock: fake.clock });
+    const started: string[] = [];
+
+    // 10 Mbps uplink - 2 Mbps live call = 8 Mbps * 0.8 = 6.4 Mbps (800_000 B/s).
+    pacer.setLiveCallMetrics({
+      measuredUplinkBps: 10_000_000,
+      liveCallSendBitrateBps: 2_000_000,
+      rttMs: 30,
+      jitterMs: 5,
+    });
+
+    // Two 800_000-byte video parts: second part must wait 1_000 ms for bit budget to refill.
+    const v1 = pacer.enqueue({
+      lane: "video",
+      id: "v1",
+      byteLength: 800_000,
+      run: async () => {
+        started.push("v1");
+      },
+    });
+    const v2 = pacer.enqueue({
+      lane: "video",
+      id: "v2",
+      byteLength: 800_000,
+      run: async () => {
+        started.push("v2");
+      },
+    });
+
+    await v1.promise;
+    await flushMicrotasks();
+    expect(started).toEqual(["v1"]);
+    expect(pacer.snapshot().videoPausedReason).toBe("bandwidth_budget");
+
+    // Audio and heartbeat still dispatch immediately while video waits on budget.
+    const hb = pacer.enqueue({
+      lane: "heartbeat",
+      id: "hb",
+      run: async () => {
+        started.push("hb");
+      },
+    });
+    const audio = pacer.enqueue({
+      lane: "audio",
+      id: "a1",
+      run: async () => {
+        started.push("a1");
+      },
+    });
+    await Promise.all([hb.promise, audio.promise]);
+    expect(started).toEqual(["v1", "hb", "a1"]);
+
+    await fake.advanceBy(999);
+    expect(started).toEqual(["v1", "hb", "a1"]);
+    await fake.advanceBy(1);
+    await v2.promise;
+    expect(started).toEqual(["v1", "hb", "a1", "v2"]);
+
+    // Drop budget to 0: video pauses immediately until budget recovers or live call stops.
+    pacer.setLiveCallMetrics({
+      measuredUplinkBps: 1_000_000,
+      liveCallSendBitrateBps: 2_000_000,
+      rttMs: 30,
+      jitterMs: 5,
+    });
+    const v3 = pacer.enqueue({
+      lane: "video",
+      id: "v3",
+      byteLength: 800_000,
+      run: async () => {
+        started.push("v3");
+      },
+    });
+    await flushMicrotasks();
+    expect(started).toEqual(["v1", "hb", "a1", "v2"]);
+    expect(pacer.snapshot().videoPausedReason).toBe("bandwidth_budget");
+    expect(pacer.snapshot().videoBudgetBps).toBe(0);
+
+    // Clearing live call metrics resumes immediately.
+    pacer.setLiveCallMetrics(null);
+    await v3.promise;
+    expect(started).toEqual(["v1", "hb", "a1", "v2", "v3"]);
+  });
+
+  it("derives live-call metrics from ICE diagnostics and mesh vs SFU fanout", () => {
+    const diagnostics = {
+      viaRelay: false,
+      restartCount: 0,
+      peers: {
+        p1: {
+          peerId: "p1",
+          localType: "host" as const,
+          remoteType: "srflx" as const,
+          viaRelay: false,
+          rttMs: 25,
+          jitterMs: 8,
+          packetsLost: 0,
+          availableOutgoingBitrateBps: 8_000_000,
+          observedAtMs: 1_000,
+        },
+        p2: {
+          peerId: "p2",
+          localType: "host" as const,
+          remoteType: "srflx" as const,
+          viaRelay: false,
+          rttMs: 65,
+          jitterMs: 18,
+          packetsLost: 1,
+          availableOutgoingBitrateBps: 5_000_000,
+          observedAtMs: 2_000,
+        },
+      },
+    };
+    expect(
+      deriveLiveCallMetrics({
+        iceDiagnostics: diagnostics,
+        liveMedia: "mesh",
+        remotePeerCount: 2,
+        sendingAudio: true,
+        videoSendBitrateBps: 500_000,
+      }),
+    ).toEqual({
+      measuredUplinkBps: 5_000_000,
+      liveCallSendBitrateBps: (LIVE_CALL_AUDIO_BITRATE_BPS + 500_000) * 2,
+      rttMs: 65,
+      jitterMs: 18,
+      observedAtMs: 2_000,
+    });
+    expect(
+      deriveLiveCallMetrics({
+        iceDiagnostics: diagnostics,
+        liveMedia: "sfu",
+        remotePeerCount: 2,
+        sendingAudio: true,
+        videoSendBitrateBps: 500_000,
+      }),
+    ).toMatchObject({
+      liveCallSendBitrateBps: LIVE_CALL_AUDIO_BITRATE_BPS + 500_000,
+    });
+    expect(
+      deriveLiveCallMetrics({
+        iceDiagnostics: null,
+        liveMedia: "mesh",
+        remotePeerCount: 0,
+        sendingAudio: true,
+        videoSendBitrateBps: 0,
+      }),
+    ).toBeNull();
   });
 });

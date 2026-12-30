@@ -528,6 +528,7 @@ function GuestRoomSession({
             people={view.people}
             headingLevel={2}
             liveMedia={room.liveMedia}
+            iceDiagnostics={room.monitor?.iceDiagnostics}
             videoEnabled={videoEnabledProp}
             bootstrapCapabilities={initialBootstrap.capabilities}
             bootstrapVideoEnabled={initialBootstrap.video_enabled}

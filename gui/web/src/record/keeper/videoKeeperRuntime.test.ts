@@ -1037,7 +1037,7 @@ describe("onSegmentOpened", () => {
   const harness = (
     takeClockSec = 50,
     more: Partial<VideoWriterSink> = {},
-    deps: Pick<VideoKeeperRuntimeDeps, "askedForSec"> = {},
+    deps: Pick<VideoKeeperRuntimeDeps, "askedForSec" | "onSegmentDurable"> = {},
   ) => {
     const { writer, state } = createFakeWriter();
     const digestSha256 = vi.fn(async () => "a".repeat(64));
@@ -1282,5 +1282,56 @@ describe("onSegmentOpened", () => {
     expect(status.notices.map((notice) => notice.message)).toContain(
       "Reduced recovery: a crash could lose about the last 10 seconds.",
     );
+  });
+
+  it("emits onSegmentDurable after each committed flush and when cutLateEnd shrinks bytes", async () => {
+    const durableEvents: unknown[] = [];
+    const { runtime } = harness(
+      20,
+      {},
+      {
+        askedForSec: () => 2,
+        onSegmentDurable: (progress) => durableEvents.push(progress),
+      },
+    );
+    await runtime.start();
+    await runtime.pushFragment({
+      data: new Uint8Array(100),
+      durationSec: 2,
+      ptsSec: 2,
+      startDelaySec: 0.5,
+    });
+    await runtime.pushFragment({
+      data: new Uint8Array(120),
+      durationSec: 2,
+      ptsSec: 4,
+    });
+    expect(durableEvents).toEqual([
+      {
+        takeIndex: 0,
+        segmentIndex: 0,
+        rung: "1080p30",
+        segmentStartedSec: 20.5,
+        durableLenBytes: 100,
+        durableDurationSec: 2,
+      },
+      {
+        takeIndex: 0,
+        segmentIndex: 0,
+        rung: "1080p30",
+        segmentStartedSec: 20.5,
+        durableLenBytes: 220,
+        durableDurationSec: 4,
+      },
+    ]);
+    await runtime.stop();
+    expect(durableEvents.at(-1)).toEqual({
+      takeIndex: 0,
+      segmentIndex: 0,
+      rung: "1080p30",
+      segmentStartedSec: 20.5,
+      durableLenBytes: 100,
+      durableDurationSec: 2,
+    });
   });
 });

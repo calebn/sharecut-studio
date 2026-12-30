@@ -14,6 +14,7 @@ import {
   cameraGrantFailed,
   canRecordLocalRoomVideo,
   defaultBrowserVideoAdapter,
+  deriveLiveCallMetrics,
   type GuestVideoUploader,
   type HostCamera,
   type LiveVideoSendCaps,
@@ -22,6 +23,7 @@ import {
   liveTakeOpen,
   lowerRung,
   type MediaStreamTrackLike,
+  type MeshIceDiagnostics,
   mapRoomToLiveVideo,
   type PressureParts,
   parkedVideoSend,
@@ -62,6 +64,8 @@ export type RecordRoomLiveVideoProps = {
   readonly headingLevel?: 2 | 3;
   /** `sfu` when live media goes through the host's media server (#6557). */
   readonly liveMedia?: "mesh" | "sfu";
+  /** Live-call ICE diagnostics (RTT, jitter, outgoing bitrate) for upload pacing. */
+  readonly iceDiagnostics?: MeshIceDiagnostics | null;
   readonly videoEnabled?: boolean;
   readonly keepSegmentRecords?: boolean;
   /** Where the panel shows, when that isn't here: null while that place isn't on screen. */
@@ -109,6 +113,7 @@ function RecordRoomLiveVideoActive({
   people,
   headingLevel = 2,
   liveMedia,
+  iceDiagnostics,
   effectiveVideoEnabled,
   roomCapabilityVideo,
   cameraNavigator,
@@ -187,6 +192,33 @@ function RecordRoomLiveVideoActive({
     },
     [participantId],
   );
+  const localVideoConsented = canRecordLocalRoomVideo(
+    snapshot,
+    normalizedLocalId,
+  );
+  const cameraActiveInRoom =
+    cameraGranted && effectiveVideoMode === "camera_on";
+  const sendTrack =
+    localVideoConsented && cameraActiveInRoom && sendCaps
+      ? (cameraStream?.getVideoTracks()[0] ?? null)
+      : null;
+  const remotePeerCount = snapshot.participants.filter(
+    ({ participant_id, connected, removed }) =>
+      participant_id !== normalizedLocalId && connected && !removed,
+  ).length;
+  const localParticipant = snapshot.participants.find(
+    (person) => person.participant_id === normalizedLocalId,
+  );
+  const liveCallMetrics = deriveLiveCallMetrics({
+    iceDiagnostics,
+    liveMedia,
+    remotePeerCount,
+    sendingAudio:
+      localParticipant !== undefined &&
+      localParticipant.role !== "producer" &&
+      !localParticipant.muted,
+    videoSendBitrateBps: sendTrack && sendCaps ? sendCaps.maxBitrateBps : 0,
+  });
   const keeper = useVideoKeeperCapture({
     enabled: true,
     keepSegmentRecords,
@@ -205,6 +237,7 @@ function RecordRoomLiveVideoActive({
     uploader,
     roomStopped: snapshot.state === "stopped",
     pacerOptions: PACER_OPTIONS,
+    liveCallMetrics,
     mediaStream: cameraStream,
     captureFactories,
     takeClockSec,
@@ -299,10 +332,6 @@ function RecordRoomLiveVideoActive({
     keeper.stopRecording,
   ]);
 
-  const localVideoConsented = canRecordLocalRoomVideo(
-    snapshot,
-    normalizedLocalId,
-  );
   // The host's video goes to the server, which keeps room on the disk itself.
   const reservesAudio =
     videoWriter === undefined &&
@@ -323,8 +352,6 @@ function RecordRoomLiveVideoActive({
     snapshot.take_index,
   ]);
 
-  const cameraActiveInRoom =
-    cameraGranted && effectiveVideoMode === "camera_on";
   const recordingActive =
     snapshot.state === "recording" &&
     localVideoConsented &&
@@ -352,10 +379,6 @@ function RecordRoomLiveVideoActive({
 
   // Live room video (VID-16): offer the camera to peers only while it is on in
   // the room, consented, and admitted by the paced plan. Audio stays first.
-  const sendTrack =
-    localVideoConsented && cameraActiveInRoom && sendCaps
-      ? (cameraStream?.getVideoTracks()[0] ?? null)
-      : null;
   useEffect(() => {
     // The mesh skips an offer with the same track and caps, so a re-render
     // never blinks the camera; only unmount below withdraws it.
@@ -366,10 +389,7 @@ function RecordRoomLiveVideoActive({
   useEffect(() => () => setLocalLiveVideo(null), []);
 
   const cameraTrack = cameraStream?.getVideoTracks()[0] ?? null;
-  const someoneElse = snapshot.participants.some(
-    ({ participant_id, connected, removed }) =>
-      participant_id !== normalizedLocalId && connected && !removed,
-  );
+  const someoneElse = remotePeerCount > 0;
   const live = useVideoPressure({
     takeKey,
     camera:

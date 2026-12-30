@@ -226,9 +226,18 @@ export class RecordMesh {
     let viaRelay = false;
     for (const [peerId, path] of this.paths) {
       peers[peerId] = { ...path };
-      if (path.viaRelay) viaRelay = true;
+      viaRelay ||= path.viaRelay;
     }
     return { peers, viaRelay, restartCount: this.restartCount };
+  }
+
+  refreshDiagnostics(): void {
+    if (this.closed) return;
+    for (const [id, slot] of this.peers) {
+      if (!slot.dead && this.isIceConnected(slot)) {
+        void this.inspectPeerPath(id, slot, false);
+      }
+    }
   }
 
   syncPeers(peers: Array<string | MeshPeerRef>, localGen?: number): void {
@@ -243,19 +252,14 @@ export class RecordMesh {
       incoming.set(peer.id, peer.gen);
     }
     for (const id of [...this.peers.keys()]) {
-      if (!this.wanted.has(id)) {
-        this.closePeer(id);
-      }
+      if (!this.wanted.has(id)) this.closePeer(id);
     }
     for (const id of this.wanted) {
       const gen = incoming.get(id) ?? 0;
       const prev = this.gens.get(id);
       this.gens.set(id, gen);
-      if (!this.peers.has(id)) {
-        this.openPeer(id);
-      } else if (prev !== undefined && prev !== gen) {
-        this.reconnectPeer(id);
-      }
+      if (!this.peers.has(id)) this.openPeer(id);
+      else if (prev !== undefined && prev !== gen) this.reconnectPeer(id);
       this.replayEarly(id);
     }
   }

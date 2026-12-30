@@ -24,7 +24,10 @@ export type VideoCompleteBody = {
   readonly sha256: string;
 };
 
-export type VideoPresignBody = VideoCompleteBody & {
+export type VideoPresignBody = {
+  readonly take_index: number;
+  readonly segment_index: number;
+  readonly sha256?: string | null;
   readonly declared_bytes: number;
   readonly start_session_sec: number;
   readonly duration_sec: number;
@@ -142,8 +145,16 @@ export function guestVideoTransport(
 
   return {
     sendPart,
-    presign: (body, signal) =>
-      control<VideoPresignAnswer>("/presign", body, signal),
+    presign: (body, signal) => {
+      const wire: VideoPresignBody =
+        body.sha256 == null
+          ? (() => {
+              const { sha256: _omitted, ...rest } = body;
+              return rest;
+            })()
+          : body;
+      return control<VideoPresignAnswer>("/presign", wire, signal);
+    },
     status: (signal) => control<VideoStatusResponse>("", null, signal),
     complete: (body, signal) =>
       control<VideoCompleteResponse>("/complete", body, signal),

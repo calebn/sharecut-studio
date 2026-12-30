@@ -213,6 +213,33 @@ describe("extractSelectedCandidatePair", () => {
     const none = extractSelectedCandidatePair("p_a", statsReport([]), 500);
     expect(none).toBeNull();
   });
+
+  it("extracts availableOutgoingBitrateBps when reported on the active candidate pair", () => {
+    const path = extractSelectedCandidatePair(
+      "p_b",
+      statsReport([
+        {
+          id: "pair-1",
+          type: "candidate-pair",
+          localCandidateId: "l1",
+          remoteCandidateId: "r1",
+          state: "succeeded",
+          selected: true,
+          currentRoundTripTime: 0.025,
+          availableOutgoingBitrate: 4_500_000,
+        },
+        { id: "l1", type: "local-candidate", candidateType: "host" },
+        { id: "r1", type: "remote-candidate", candidateType: "srflx" },
+      ]),
+      900,
+    );
+    expect(path).toMatchObject({
+      peerId: "p_b",
+      rttMs: 25,
+      availableOutgoingBitrateBps: 4_500_000,
+      observedAtMs: 900,
+    });
+  });
 });
 
 describe("nextRelayProbeDelayMs", () => {

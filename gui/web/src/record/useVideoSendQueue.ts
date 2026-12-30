@@ -11,11 +11,15 @@ import {
   type VideoCopyList,
 } from "./keeper/videoCopies";
 import type {
+  DurableSegmentProgress,
+  OpenedSegment,
   SealedSegmentDescriptor,
   VideoWriterSink,
 } from "./keeper/videoKeeperRuntime";
 import {
+  createOpenSegmentSource,
   createSegmentSource,
+  type OpenSegmentSourceController,
   openOpfsRoot,
   type SegmentOutcomeRecord,
 } from "./keeper/videoKeeperWriterHelpers";
@@ -38,7 +42,12 @@ const RECHECK_MS = 60_000;
 const NO_ENTRIES: readonly SendEntry[] = [];
 
 export type TrackedSegments = {
-  opened(segmentIndex: number): void;
+  opened(segment: OpenedSegment): void;
+  durable(progress: DurableSegmentProgress): void;
+  sealed(
+    segment: SealedSegmentDescriptor,
+    record: SegmentOutcomeRecord | null,
+  ): void;
   stopped(bytesUnsealed: boolean): void;
 };
 
@@ -220,15 +229,80 @@ export function useVideoSendQueue(params: {
   const signal = useCallback(() => abortRef.current.signal, []);
 
   const trackSegments = useCallback(
-    (takeIndex: number, durable: boolean): TrackedSegments => {
+    (
+      takeIndex: number,
+      writer: VideoWriterSink,
+      inFlightReads: Set<Promise<unknown>> | null,
+      uploadSignal: AbortSignal,
+    ): TrackedSegments => {
       const queue = ensureQueue();
+      const durable = writer.durable !== false;
       const keys = new Set<string>();
+      const openSources = new Map<number, OpenSegmentSourceController>();
       return {
-        opened: (segmentIndex) => {
-          keys.add(videoSendKey(takeIndex, segmentIndex));
-          queue?.opened(takeIndex, segmentIndex, durable);
+        opened: (segment) => {
+          const key = videoSendKey(takeIndex, segment.segmentIndex);
+          keys.add(key);
+          if (!queue || queue !== queueRef.current || uploadSignal.aborted) {
+            return;
+          }
+          let controller = openSources.get(segment.segmentIndex);
+          if (controller) {
+            controller.updateOpened(segment);
+          } else {
+            controller = createOpenSegmentSource({
+              takeIndex,
+              opened: segment,
+              writer,
+              inFlightReads,
+              signal: uploadSignal,
+            });
+            openSources.set(segment.segmentIndex, controller);
+          }
+          queue.opened(takeIndex, segment.segmentIndex, durable, {
+            source: controller.source,
+            record: null,
+            signal: uploadSignal,
+            inFlightReads,
+          });
+        },
+        durable: (progress) => {
+          if (!queue || queue !== queueRef.current || uploadSignal.aborted) {
+            return;
+          }
+          openSources.get(progress.segmentIndex)?.updateDurable(progress);
+          queue.durable(
+            progress.takeIndex,
+            progress.segmentIndex,
+            progress.durableLenBytes,
+            progress.durableDurationSec,
+          );
+        },
+        sealed: (segment, record) => {
+          if (!queue || queue !== queueRef.current || uploadSignal.aborted) {
+            return;
+          }
+          const controller = openSources.get(segment.segmentIndex);
+          openSources.delete(segment.segmentIndex);
+          if (controller) {
+            controller.seal(segment);
+            queue.add(controller.source, record, uploadSignal, inFlightReads);
+          } else {
+            queue.add(
+              createSegmentSource({
+                segment,
+                writer,
+                inFlightReads,
+                signal: uploadSignal,
+              }),
+              record,
+              uploadSignal,
+              inFlightReads,
+            );
+          }
         },
         stopped: (bytesUnsealed) => {
+          openSources.clear();
           if (!queue || queue !== queueRef.current) return;
           const onDisk = durable && latest.current.scansDisk;
           const left = queue.runtimeStopped(keys, bytesUnsealed && !onDisk);
@@ -242,30 +316,6 @@ export function useVideoSendQueue(params: {
       };
     },
     [ensureQueue, chain, scan],
-  );
-
-  const sealed = useCallback(
-    (
-      segment: SealedSegmentDescriptor,
-      writer: VideoWriterSink,
-      inFlightReads: Set<Promise<unknown>> | null,
-      uploadSignal: AbortSignal,
-      record: SegmentOutcomeRecord | null,
-    ) => {
-      if (uploadSignal.aborted) return;
-      ensureQueue()?.add(
-        createSegmentSource({
-          segment,
-          writer,
-          inFlightReads,
-          signal: uploadSignal,
-        }),
-        record,
-        uploadSignal,
-        inFlightReads,
-      );
-    },
-    [ensureQueue],
   );
 
   const retry = useCallback(() => queueRef.current?.retry(), []);
@@ -326,5 +376,5 @@ export function useVideoSendQueue(params: {
       ? { entries, checking, readDisk: !checking && scanned.readDisk }
       : null;
 
-  return { send, copies, signal, trackSegments, sealed, retry, reset };
+  return { send, copies, signal, trackSegments, retry, reset };
 }

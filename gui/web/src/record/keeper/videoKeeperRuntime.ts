@@ -80,6 +80,15 @@ export type VideoKeeperProbe = Omit<
   readonly isMediaRecorderTypeSupported?: (mime: string) => boolean;
 };
 
+export type DurableSegmentProgress = {
+  readonly takeIndex: number;
+  readonly segmentIndex: number;
+  readonly rung: Journal.ActiveVideoRungId;
+  readonly segmentStartedSec: number;
+  readonly durableLenBytes: number;
+  readonly durableDurationSec: number;
+};
+
 export type SealedSegmentDescriptor = Journal.SealedSegmentRecord & {
   readonly takeIndex: number;
   readonly durationSec: number;
@@ -120,6 +129,8 @@ export type VideoKeeperRuntimeDeps = {
   readonly rotateSec?: number;
   /** Told once more when the first picture says that the segment starts later. */
   readonly onSegmentOpened?: (segment: OpenedSegment) => void;
+  /** Told after pending fragments become durable (or shrink during a late-end cut). */
+  readonly onSegmentDurable?: (segment: DurableSegmentProgress) => void;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
   readonly onStopped?: (bytesUnsealed: boolean) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
@@ -459,15 +470,28 @@ class VideoKeeperRuntimeImpl {
     });
   }
 
+  private emitDurable(journal: Journal.KeeperJournalState): void {
+    this.deps.onSegmentDurable?.({
+      takeIndex: this.deps.takeIndex,
+      segmentIndex: journal.segmentIndex,
+      rung: journal.rung,
+      segmentStartedSec: this.takeBaseSec + journal.segmentStartedSec,
+      durableLenBytes: journal.durableLenBytes,
+      durableDurationSec: journal.durableDurationSec,
+    });
+  }
+
   /** Commits pending fragments only after the writer's flush resolves. */
   private async commitPending(): Promise<void> {
     const journal = this.journal;
     if (!journal || journal.pendingFragments.length === 0) return;
     await this.saving(() => this.deps.writer.flush(journal.segmentIndex));
-    this.journal = Journal.commitFlush(journal, {
+    const committed = Journal.commitFlush(journal, {
       fragmentCount: journal.pendingFragments.length,
     });
+    this.journal = committed;
     this.emitLedger();
+    this.emitDurable(committed);
   }
 
   private async flushNow(): Promise<void> {
@@ -521,6 +545,7 @@ class VideoKeeperRuntimeImpl {
     const cut = Journal.dropFragmentsFrom(journal, askedSec);
     if (cut !== journal) {
       this.journal = cut;
+      this.emitDurable(cut);
       // The digest and the upload go by the journal, also where the file stays longer.
       await deps.writer
         .truncate?.(cut.segmentIndex, cut.durableLenBytes)

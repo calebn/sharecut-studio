@@ -14,7 +14,11 @@ import {
 } from "./videoKeeperWriterHelpers";
 import { hostKeeps, type ReclaimOutcome } from "./videoSegmentReclaim";
 import type { SegmentFacts } from "./videoSegmentRecord";
-import type { UploadTaskHandle, VideoUploadPacer } from "./videoUploadPacer";
+import {
+  type UploadTaskHandle,
+  VIDEO_UPLOAD_PART_BYTES,
+  type VideoUploadPacer,
+} from "./videoUploadPacer";
 
 const FAULTS_READ_AS_HELD = 5;
 export const UNREADABLE_VIDEO = "unreadable";
@@ -30,7 +34,12 @@ type DeviceCopy = "held" | "removed" | "fixed";
 
 export type SendEntry = SendSegment &
   (
-    | { readonly state: "open" }
+    | {
+        readonly state: "open";
+        readonly durableBytes?: number;
+        readonly storedBytes?: number;
+        readonly reason?: HoldReason | null;
+      }
     | ({
         readonly state: "queued" | "held";
         readonly storedBytes: number;
@@ -118,6 +127,7 @@ export function createVideoSendQueue(deps: {
 }) {
   const entries = new Map<string, SendEntry>();
   const backings = new Map<string, SendBacking>();
+  const jobs = new Map<string, SegmentUploadJob>();
   const faults = new Map<string, number>();
   const failed = new Map<string, SegmentUploadJob>();
   const tasks = new Set<UploadTaskHandle<void>>();
@@ -144,12 +154,47 @@ export function createVideoSendQueue(deps: {
   };
 
   const onStep = (job: SegmentUploadJob, step: SegmentStep): void => {
+    const raw = entries.get(job.key);
+    if (!raw) return;
+    const storedBytes = job.upload.storedBytes();
+    if (raw.state === "open") {
+      if (step === "more") {
+        faults.delete(job.key);
+        put({ ...raw, storedBytes, reason: null });
+        return;
+      }
+      if (step === "wait") {
+        if ((raw.storedBytes ?? 0) !== storedBytes) {
+          put({ ...raw, storedBytes });
+        }
+        return;
+      }
+      const { fault } = step;
+      if (fault.kind === "stop") return;
+      if (fault.kind === "hold") {
+        put({ ...raw, storedBytes, reason: fault.reason });
+        return;
+      }
+      const count = (faults.get(job.key) ?? 0) + 1;
+      faults.set(job.key, count);
+      if (count >= FAULTS_READ_AS_HELD) {
+        put({ ...raw, storedBytes, reason: "other" });
+      } else if ((raw.storedBytes ?? 0) !== storedBytes) {
+        put({ ...raw, storedBytes });
+      }
+      return;
+    }
     const entry = unsentEntry(job.key);
     if (!entry) return;
-    const storedBytes = job.upload.storedBytes();
     if (step === "more") {
       faults.delete(job.key);
       put({ ...entry, state: "queued", reason: null, storedBytes });
+      return;
+    }
+    if (step === "wait") {
+      if (entry.storedBytes !== storedBytes) {
+        put({ ...entry, storedBytes });
+      }
       return;
     }
     const { fault } = step;
@@ -181,6 +226,7 @@ export function createVideoSendQueue(deps: {
         if (isActive()) onStep(stepped, step);
       },
       onSuccess: (key) => {
+        jobs.delete(key);
         const entry = unsentEntry(key);
         if (!entry) return;
         faults.delete(key);
@@ -195,17 +241,33 @@ export function createVideoSendQueue(deps: {
         });
       },
       onFailure: (failedJob, error) => {
-        const entry = unsentEntry(failedJob.key);
-        if (!entry) return;
+        const entry = entries.get(failedJob.key);
+        if (
+          !entry ||
+          (entry.state !== "open" &&
+            entry.state !== "queued" &&
+            entry.state !== "held")
+        ) {
+          return;
+        }
         if (
           failedJob.stopped &&
           error instanceof VideoUploadFaultError &&
           error.fault.kind === "stop"
         ) {
+          jobs.delete(failedJob.key);
           stopEntry(entry, error.fault.code);
           return;
         }
         failed.set(failedJob.key, failedJob);
+        if (entry.state === "open") {
+          put({
+            ...entry,
+            storedBytes: failedJob.upload.storedBytes(),
+            reason: "other",
+          });
+          return;
+        }
         put({ ...entry, state: "held", reason: "other" });
       },
     });
@@ -227,15 +289,15 @@ export function createVideoSendQueue(deps: {
       storedBytes: 0,
       reason: null,
     });
-    schedule(
-      createSegmentUploadJob({
-        source,
-        record: backing.record,
-        signal: backing.signal,
-        handler: uploader.handler,
-        inFlightReads: backing.inFlightReads,
-      }),
-    );
+    const job = createSegmentUploadJob({
+      source,
+      record: backing.record,
+      signal: backing.signal,
+      handler: uploader.handler,
+      inFlightReads: backing.inFlightReads,
+    });
+    jobs.set(segment.key, job);
+    schedule(job);
   };
 
   const resend = async (
@@ -262,10 +324,62 @@ export function createVideoSendQueue(deps: {
   };
 
   return {
-    opened(take: number, segment: number, durable: boolean): void {
+    opened(
+      take: number,
+      segment: number,
+      durable: boolean,
+      backing?: SendBacking,
+    ): void {
       const key = videoSendKey(take, segment);
-      if (entries.has(key)) return;
+      const existing = entries.get(key);
+      if (backing && (!existing || existing.state === "open")) {
+        backings.set(key, backing);
+      }
+      if (existing) return;
       put({ key, take, segment, durable, state: "open" });
+    },
+
+    durable(
+      take: number,
+      segment: number,
+      durableBytes: number,
+      _durableDurationSec?: number,
+    ): void {
+      const key = videoSendKey(take, segment);
+      const entry = entries.get(key);
+      if (!entry || entry.state !== "open") return;
+      const storedBytes = entry.storedBytes ?? 0;
+      if (entry.durableBytes !== durableBytes) {
+        put({ ...entry, durableBytes });
+      }
+      const uploadableBytes =
+        Math.floor(durableBytes / VIDEO_UPLOAD_PART_BYTES) *
+        VIDEO_UPLOAD_PART_BYTES;
+      if (uploadableBytes <= storedBytes) return;
+      const backing = backings.get(key);
+      if (!backing?.source || backing.signal.aborted) return;
+      const existingJob = jobs.get(key);
+      if (existingJob) {
+        existingJob.byteLength = uploadableBytes;
+        if (existingJob.active) {
+          existingJob.wakeRequested = true;
+        } else if (existingJob.waiting) {
+          schedule(existingJob);
+        }
+        return;
+      }
+      const uploader = deps.uploader();
+      if (!uploader) return;
+      const job = createSegmentUploadJob({
+        source: backing.source,
+        record: null,
+        signal: backing.signal,
+        handler: uploader.handler,
+        inFlightReads: backing.inFlightReads,
+      });
+      job.byteLength = uploadableBytes;
+      jobs.set(key, job);
+      schedule(job);
     },
 
     runtimeStopped(keys: ReadonlySet<string>, lost = false): boolean {
@@ -273,6 +387,15 @@ export function createVideoSendQueue(deps: {
       for (const key of keys) {
         const entry = entries.get(key);
         if (entry?.state !== "open") continue;
+        const job = jobs.get(key);
+        if (job) {
+          jobs.delete(key);
+          failed.delete(key);
+          faults.delete(key);
+          job.currentTask?.cancel("runtime-stopped");
+          job.release();
+        }
+        backings.delete(key);
         left = true;
         if (lost) stopEntry(entry, UNREADABLE_VIDEO);
         else entries.delete(key);
@@ -291,10 +414,48 @@ export function createVideoSendQueue(deps: {
       const { take, segment } = source.segment;
       const key = videoSendKey(take, segment);
       const known = entries.get(key);
+      if (known?.state === "stopped" && known.code !== UNREADABLE_VIDEO) {
+        void record?.stopped(known.code);
+        return;
+      }
       const replaceable =
         known?.state === "open" ||
         (known?.state === "stopped" && known.code === UNREADABLE_VIDEO);
       if (known && !replaceable) return;
+      const existingJob = known?.state === "open" ? jobs.get(key) : undefined;
+      if (known?.state === "open" && existingJob) {
+        backings.set(key, { source, record, signal, inFlightReads });
+        existingJob.record = record;
+        existingJob.byteLength = source.segment.bytes;
+        const storedBytes = Math.min(
+          source.segment.bytes,
+          Math.max(known.storedBytes ?? 0, existingJob.upload.storedBytes()),
+        );
+        const heldReason = known.reason ?? null;
+        if (failed.has(key)) {
+          put({
+            ...segmentOf(known),
+            ...factsOf(source.segment),
+            state: "held",
+            storedBytes,
+            reason: heldReason ?? "other",
+          });
+          return;
+        }
+        put({
+          ...segmentOf(known),
+          ...factsOf(source.segment),
+          state: heldReason ? "held" : "queued",
+          storedBytes,
+          reason: heldReason,
+        });
+        if (existingJob.active) {
+          existingJob.wakeRequested = true;
+        } else if (existingJob.waiting) {
+          schedule(existingJob);
+        }
+        return;
+      }
       enqueue(
         { key, take, segment, durable: source.durable },
         { source, record, signal, inFlightReads },
@@ -405,6 +566,8 @@ export function createVideoSendQueue(deps: {
       generation += 1;
       for (const task of tasks) task.cancel("retired");
       tasks.clear();
+      for (const job of jobs.values()) job.release();
+      jobs.clear();
       entries.clear();
       backings.clear();
       faults.clear();

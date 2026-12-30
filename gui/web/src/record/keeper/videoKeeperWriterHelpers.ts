@@ -1,7 +1,9 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
+  type SegmentStepOutcome,
   type SegmentUpload,
+  type UploadSegmentState,
   type UploadSource,
   VIDEO_STEP_RETRY,
   type VideoSegmentUploadHandler,
@@ -10,6 +12,7 @@ import {
 import { opfsDirHandle } from "./opfsPath";
 import { keeperDirPrefix } from "./store";
 import type {
+  DurableSegmentProgress,
   OpenedSegment,
   SealedSegmentDescriptor,
   VideoWriterSink,
@@ -75,18 +78,30 @@ export type SegmentOutcomeRecord = {
   }): Promise<ReclaimOutcome>;
 };
 
-export type SegmentStep = "more" | VideoUploadFaultError;
+export type SegmentStep = "more" | "wait" | VideoUploadFaultError;
 
 export type SegmentUploadJob = {
   readonly key: string;
   readonly upload: SegmentUpload;
-  readonly record: SegmentOutcomeRecord | null;
+  record: SegmentOutcomeRecord | null;
   readonly abortSignal: AbortSignal;
-  readonly byteLength: number;
+  byteLength: number;
   readonly release: () => void;
   seq?: number;
   steps: number;
   stopped: boolean;
+  active: boolean;
+  waiting: boolean;
+  wakeRequested: boolean;
+  currentTask: UploadTaskHandle<void> | null;
+};
+
+export type OpenSegmentSourceController = {
+  readonly source: UploadSource;
+  readonly updateOpened: (segment: OpenedSegment) => void;
+  readonly updateDurable: (progress: DurableSegmentProgress) => void;
+  readonly seal: (segment: SealedSegmentDescriptor) => void;
+  readonly durableBytes: () => number;
 };
 
 export function errorMessage(err: unknown): string {
@@ -483,6 +498,120 @@ export function createSegmentRecordKeeper(
   };
 }
 
+export function createOpenSegmentSource(params: {
+  readonly takeIndex: number;
+  readonly opened: OpenedSegment;
+  readonly writer: VideoWriterSink;
+  readonly inFlightReads: Set<Promise<unknown>> | null;
+  readonly signal: AbortSignal;
+}): OpenSegmentSourceController {
+  const { takeIndex, writer, inFlightReads, signal } = params;
+  const { segmentIndex } = params.opened;
+  let open = true;
+  let rung = params.opened.rung;
+  let startSec = params.opened.startSec;
+  let durableBytes = 0;
+  let durableDurationSec = 0;
+  let finalBytes = 0;
+  let finalDurationSec = 0;
+  let finalSha256 = "";
+
+  const availableBytes = (): number => (open ? durableBytes : finalBytes);
+
+  const read = async (
+    startBytes: number,
+    endBytes: number,
+  ): Promise<Uint8Array> => {
+    if (signal.aborted) {
+      throw new VideoUploadCancelledError(
+        `video-segment-${String(takeIndex)}:${String(segmentIndex)}`,
+        "video",
+        "retired",
+      );
+    }
+    const available = availableBytes();
+    const start = Math.max(0, Math.min(startBytes, available));
+    const end = Math.max(start, Math.min(endBytes, available));
+    if (end <= start) return new Uint8Array(0);
+    const readPromise = writer.read(segmentIndex, start, end);
+    inFlightReads?.add(readPromise);
+    try {
+      return await readPromise;
+    } finally {
+      inFlightReads?.delete(readPromise);
+    }
+  };
+
+  const progress = (): UploadSegmentState =>
+    open
+      ? {
+          open: true,
+          durableBytes,
+          durableDurationSec,
+          startSec,
+          rung,
+        }
+      : {
+          open: false,
+          bytes: finalBytes,
+          durationSec: finalDurationSec,
+          sha256: finalSha256,
+          startSec,
+          rung,
+        };
+
+  const segment: SegmentIdentity & SegmentFacts = {
+    v: 1,
+    take: takeIndex,
+    segment: segmentIndex,
+    get rung() {
+      return rung;
+    },
+    get startSec() {
+      return startSec;
+    },
+    get bytes() {
+      return open ? durableBytes : finalBytes;
+    },
+    get durationSec() {
+      return open ? durableDurationSec : finalDurationSec;
+    },
+    get sha256() {
+      return finalSha256;
+    },
+  };
+
+  return {
+    source: {
+      segment,
+      read,
+      durable: writer.durable !== false,
+      progress,
+    },
+    updateOpened(next) {
+      if (!open) return;
+      startSec = next.startSec;
+      rung = next.rung;
+    },
+    updateDurable(next) {
+      if (!open) return;
+      startSec = next.segmentStartedSec;
+      rung = next.rung;
+      durableBytes = next.durableLenBytes;
+      durableDurationSec = next.durableDurationSec;
+    },
+    seal(next) {
+      open = false;
+      rung = next.rung;
+      startSec = next.segmentStartedSec;
+      finalBytes = next.durableLenBytes;
+      finalDurationSec = next.durationSec;
+      finalSha256 = next.sha256;
+    },
+    durableBytes: () => durableBytes,
+  };
+}
+
 export function createSegmentSource(params: {
   readonly segment: SealedSegmentDescriptor;
   readonly writer: VideoWriterSink;
@@ -554,6 +683,10 @@ export function createSegmentUploadJob(params: {
     release,
     steps: 0,
     stopped: false,
+    active: false,
+    waiting: false,
+    wakeRequested: false,
+    currentTask: null,
   };
 }
 
@@ -573,8 +706,11 @@ export function scheduleSegmentUploadStep(params: {
     return;
   }
   job.steps += 1;
+  job.active = true;
+  job.waiting = false;
   const taskId = `video-segment-${key}-step-${String(job.steps)}`;
-  let outcome: "more" | "done" = "more";
+  let outcome: SegmentStepOutcome = "more";
+  let sentBytes = 0;
   let written: Promise<void> | undefined;
   const task = pacer.enqueue<void>({
     lane: "video",
@@ -582,12 +718,15 @@ export function scheduleSegmentUploadStep(params: {
     tag: "video-segment",
     seq: job.seq,
     byteLength: job.byteLength,
+    pacingBytes: () => sentBytes,
     signal: abortSignal,
     retry: VIDEO_STEP_RETRY,
     run: async (signal) => {
       if (abortSignal.aborted || !isActive()) {
         throw new VideoUploadCancelledError(taskId, "video", "retired");
       }
+      job.wakeRequested = false;
+      const beforeStored = job.upload.storedBytes();
       try {
         outcome = await job.upload.step(signal);
       } catch (error) {
@@ -603,6 +742,19 @@ export function scheduleSegmentUploadStep(params: {
         }
         throw error;
       }
+      sentBytes = Math.max(0, job.upload.storedBytes() - beforeStored);
+      if (outcome === "wait") {
+        if (job.wakeRequested) {
+          job.wakeRequested = false;
+          if (!signal.aborted) onStep?.(job, "wait");
+          scheduleSegmentUploadStep(params);
+        } else {
+          job.active = false;
+          job.waiting = true;
+          if (!signal.aborted) onStep?.(job, "wait");
+        }
+        return;
+      }
       if (!signal.aborted) onStep?.(job, "more");
       if (outcome === "done") {
         written = job.record?.sent();
@@ -612,17 +764,24 @@ export function scheduleSegmentUploadStep(params: {
     },
   });
   job.seq ??= task.seq;
+  job.currentTask = task;
   activeTasks.add(task);
   void task.promise.then(
     async () => {
       activeTasks.delete(task);
+      if (job.currentTask === task) job.currentTask = null;
       if (outcome !== "done") return;
+      job.active = false;
+      job.waiting = false;
       job.release();
       await written;
       if (isActive()) onSuccess(key);
     },
     async (err: unknown) => {
       activeTasks.delete(task);
+      if (job.currentTask === task) job.currentTask = null;
+      job.active = false;
+      job.waiting = false;
       if (err instanceof VideoUploadCancelledError || !isActive()) {
         job.release();
         return;

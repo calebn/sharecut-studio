@@ -100,6 +100,7 @@ export function useVideoKeeperCapture(
     takeClockSec,
     askedForSec,
     pacerOptions,
+    liveCallMetrics = null,
     mediaStream = null,
     captureFactories,
     onSegmentSealed,
@@ -214,11 +215,19 @@ export function useVideoKeeperCapture(
     [releaseAudioGate],
   );
 
+  const liveCallMetricsRef = useRef(liveCallMetrics);
+  useInsertionEffect(() => {
+    liveCallMetricsRef.current = liveCallMetrics;
+  });
+
   const ensurePacer = useCallback((): VideoUploadPacer | null => {
     if (!enabled) return null;
     if (pacerRef.current) return pacerRef.current;
     const nextPacer = createVideoUploadPacer(pacerOptions);
     nextPacer.setOnline(online);
+    if (liveCallMetricsRef.current) {
+      nextPacer.setLiveCallMetrics(liveCallMetricsRef.current);
+    }
     pacerRef.current = nextPacer;
     pacerUnsubRef.current = nextPacer.subscribe((snap) => {
       if (mountedRef.current) {
@@ -242,7 +251,6 @@ export function useVideoKeeperCapture(
     copies,
     signal: uploadSignal,
     trackSegments,
-    sealed: enqueueSealedSegment,
     retry: retrySend,
     reset: resetSend,
   } = useVideoSendQueue({
@@ -378,6 +386,37 @@ export function useVideoKeeperCapture(
       syncAudioGate(audioUploadActive, pacer);
     }
   }, [enabled, online, audioUploadActive, syncAudioGate, teardownActive]);
+
+  const liveMetricsUplink = liveCallMetrics?.measuredUplinkBps ?? null;
+  const liveMetricsSend = liveCallMetrics?.liveCallSendBitrateBps ?? null;
+  const liveMetricsRtt = liveCallMetrics?.rttMs ?? null;
+  const liveMetricsJitter = liveCallMetrics?.jitterMs ?? null;
+  const liveMetricsAt = liveCallMetrics?.observedAtMs ?? null;
+  const hasLiveMetrics = liveCallMetrics !== null;
+  useEffect(() => {
+    if (!enabled) return;
+    const pacer = pacerRef.current;
+    if (!pacer) return;
+    pacer.setLiveCallMetrics(
+      hasLiveMetrics
+        ? {
+            measuredUplinkBps: liveMetricsUplink,
+            liveCallSendBitrateBps: liveMetricsSend ?? 0,
+            rttMs: liveMetricsRtt,
+            jitterMs: liveMetricsJitter,
+            observedAtMs: liveMetricsAt ?? undefined,
+          }
+        : null,
+    );
+  }, [
+    enabled,
+    hasLiveMetrics,
+    liveMetricsUplink,
+    liveMetricsSend,
+    liveMetricsRtt,
+    liveMetricsJitter,
+    liveMetricsAt,
+  ]);
 
   useEffect(() => {
     const changed = prevResetKeyRef.current !== storageResetKey;
@@ -587,7 +626,6 @@ export function useVideoKeeperCapture(
         captureRef,
         isMounted: () => mountedRef.current,
         onSegmentSealed,
-        enqueueSealedSegment,
         onNotice,
         setPreflight,
         setStatus,
@@ -601,7 +639,6 @@ export function useVideoKeeperCapture(
       adapter,
       ensurePacer,
       ensureOwnedOpfsWriter,
-      enqueueSealedSegment,
       uploadSignal,
       trackSegments,
       writer,
