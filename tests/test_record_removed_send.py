@@ -42,7 +42,7 @@ from podcast_mcp.services.record.state import (
     RemovedCut,
     find_participant,
 )
-from podcast_mcp.services.record.upload import RecordUploadError, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadError, UploadPartOptions, sha256_hex
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -424,8 +424,9 @@ def test_two_parallel_parts_that_only_fit_alone_store_one(send: _Send) -> None:
                 part_seq=0,
                 data=data,
                 digest=sha256_hex(data),
-                join_offset_ms=0,
-                removed_cut=RemovedCut(3_000, 3_500, True),
+                options=UploadPartOptions(
+                    join_offset_ms=0, removed_cut=RemovedCut(3_000, 3_500, True)
+                ),
             )
         except RecordUploadError:
             return False

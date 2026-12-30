@@ -46,6 +46,7 @@ from podcast_mcp.services.record.upload import (
     RecordUploadError,
     RecordUploadService,
     RecordUploadStore,
+    UploadPartOptions,
     parse_clipping_regions,
     parse_upload_kind,
     sha256_hex,
@@ -194,7 +195,7 @@ def test_service_acks_parts_and_resumes_after_gap(minimal_project, sample_wav):
         part_seq=0,
         data=first,
         digest=h1,
-        expected_parts=2,
+        options=UploadPartOptions(expected_parts=2),
     )
     assert a["acked"] is True
     assert a["file_ack"] is False
@@ -212,7 +213,7 @@ def test_service_acks_parts_and_resumes_after_gap(minimal_project, sample_wav):
             digest=h2,
             file_sha256=file_hash,
             final=True,
-            expected_parts=2,
+            options=UploadPartOptions(expected_parts=2),
         )
     b = svc.ingest_part(
         session_id=sid,
@@ -224,7 +225,7 @@ def test_service_acks_parts_and_resumes_after_gap(minimal_project, sample_wav):
         digest=h2,
         file_sha256=file_hash,
         final=True,
-        expected_parts=2,
+        options=UploadPartOptions(expected_parts=2),
     )
     assert b["file_ack"] is True
     assert b["newly_acked"] is True
@@ -238,7 +239,7 @@ def test_service_acks_parts_and_resumes_after_gap(minimal_project, sample_wav):
         digest=h2,
         file_sha256=file_hash,
         final=True,
-        expected_parts=2,
+        options=UploadPartOptions(expected_parts=2),
     )
     assert again["file_ack"] is True
     assert again["newly_acked"] is False
@@ -270,7 +271,7 @@ def test_expected_chunks_survive_reconnect_and_gate_file_ack(minimal_project, sa
         part_seq=0,
         data=first,
         digest=first_hash,
-        expected_parts=2,
+        options=UploadPartOptions(expected_parts=2),
     )
     reset_record_runtime_for_tests()
     svc = RecordUploadService(ws.project)
@@ -301,7 +302,7 @@ def test_expected_chunks_survive_reconnect_and_gate_file_ack(minimal_project, sa
             digest=first_hash,
             file_sha256=file_hash,
             final=True,
-            expected_parts=2,
+            options=UploadPartOptions(expected_parts=2),
         )
     assert svc.status(session_id=sid)["segments"][0]["file_ack"] is False
     with pytest.raises(RecordUploadError, match="expected_parts mismatch"):
@@ -313,7 +314,7 @@ def test_expected_chunks_survive_reconnect_and_gate_file_ack(minimal_project, sa
             part_seq=1,
             data=second,
             digest=second_hash,
-            expected_parts=3,
+            options=UploadPartOptions(expected_parts=3),
         )
     assert svc.status(session_id=sid)["segments"][0]["acked_parts"] == [0]
     result = svc.ingest_part(
@@ -326,7 +327,7 @@ def test_expected_chunks_survive_reconnect_and_gate_file_ack(minimal_project, sa
         digest=second_hash,
         file_sha256=file_hash,
         final=True,
-        expected_parts=2,
+        options=UploadPartOptions(expected_parts=2),
     )
     assert result["file_ack"] is True
     segment = svc.status(session_id=sid)["segments"][0]
@@ -441,7 +442,7 @@ def test_service_rejects_bad_hash_and_path(minimal_project, sample_wav):
             digest="",
             file_sha256="ab",
             final=True,
-            expected_parts=1,
+            options=UploadPartOptions(expected_parts=1),
         )
     first, h1, _ = _pcm_part(32)
     svc.ingest_part(
@@ -542,7 +543,7 @@ def test_service_omits_missing_part_files_and_restores(minimal_project, sample_w
             digest="",
             file_sha256="ab",
             final=True,
-            expected_parts=1,
+            options=UploadPartOptions(expected_parts=1),
         )
 
 
@@ -582,7 +583,7 @@ def test_sweep_stale_parts_and_assembled_size_cap(
             digest=digest,
             file_sha256=wav_hash,
             final=True,
-            expected_parts=1,
+            options=UploadPartOptions(expected_parts=1),
         )
 
 
@@ -697,7 +698,7 @@ def test_join_offset_not_persisted_on_rejected_part(minimal_project, sample_wav)
             part_seq=0,
             data=pcm,
             digest="deadbeef",
-            join_offset_ms=100,
+            options=UploadPartOptions(join_offset_ms=100),
         )
     assert svc.status(session_id="room1")["segments"] == []
     with pytest.raises(RecordUploadError, match="empty part"):
@@ -709,7 +710,7 @@ def test_join_offset_not_persisted_on_rejected_part(minimal_project, sample_wav)
             part_seq=0,
             data=b"",
             digest="",
-            join_offset_ms=100,
+            options=UploadPartOptions(join_offset_ms=100),
         )
     assert svc.status(session_id="room1")["segments"] == []
     with pytest.raises(RecordUploadError, match="too large"):
@@ -721,7 +722,7 @@ def test_join_offset_not_persisted_on_rejected_part(minimal_project, sample_wav)
             part_seq=0,
             data=pcm,
             digest=digest,
-            join_offset_ms=JOIN_OFFSET_MAX_MS + 1,
+            options=UploadPartOptions(join_offset_ms=JOIN_OFFSET_MAX_MS + 1),
         )
     first = svc.ingest_part(
         session_id="room1",
@@ -733,8 +734,7 @@ def test_join_offset_not_persisted_on_rejected_part(minimal_project, sample_wav)
         digest=digest,
         file_sha256=wav_hash,
         final=True,
-        expected_parts=1,
-        join_offset_ms=250,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=250),
     )
     assert first["newly_acked"] is True
     assert first["landed"] is False
@@ -770,8 +770,7 @@ def test_join_offset_not_persisted_on_rejected_part(minimal_project, sample_wav)
             digest=digest,
             file_sha256=wav_hash,
             final=True,
-            expected_parts=1,
-            join_offset_ms=500,
+            options=UploadPartOptions(expected_parts=1, join_offset_ms=500),
         )
 
 
@@ -796,7 +795,7 @@ def test_room_tone_kind_acks_single_part(minimal_project, sample_wav):
         digest=digest,
         file_sha256=wav_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     assert result["kind"] == "room_tone"
     assert result["file_ack"] is True
@@ -839,7 +838,7 @@ def _ingest_room_tone(svc, chunks, whole, *, pid="p_aa"):
             digest=sha256_hex(chunk),
             file_sha256=wav_hash if final else None,
             final=final,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
     return result
 
@@ -894,7 +893,7 @@ def test_room_tone_kind_rejects_oversize_and_gapped_part(minimal_project, sample
             digest=digest,
             file_sha256=sha256_hex(pcm_wav_header(len(huge)) + huge),
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
     pcm, digest, wav_hash = _pcm_part(64)
     with pytest.raises(RecordUploadError, match=r"part gap|missing parts"):
@@ -908,7 +907,7 @@ def test_room_tone_kind_rejects_oversize_and_gapped_part(minimal_project, sample
             digest=digest,
             file_sha256=wav_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
     with pytest.raises(RecordUploadError, match="invalid"):
         svc.ingest_part(
@@ -921,7 +920,7 @@ def test_room_tone_kind_rejects_oversize_and_gapped_part(minimal_project, sample
             digest=digest,
             file_sha256=wav_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
 
 
@@ -1206,7 +1205,7 @@ def test_room_tone_replaced_during_its_land_is_not_reported_waiting(
             digest=digest,
             file_sha256=wav_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
 
     _land_does_not_complete(monkeypatch, during=replace_the_bed)
@@ -1382,7 +1381,7 @@ def test_room_tone_replace_supersedes_acked_bed(minimal_project, sample_wav):
         digest=digest,
         file_sha256=wav_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     second, digest2, wav_hash2 = _pcm_part(96)
     result = svc.ingest_part(
@@ -1395,7 +1394,7 @@ def test_room_tone_replace_supersedes_acked_bed(minimal_project, sample_wav):
         digest=digest2,
         file_sha256=wav_hash2,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     assert result["file_ack"] is True
     beds = svc.room_tone_status(session_id="room1")
@@ -1439,7 +1438,7 @@ def test_acked_file_sha256_tracks_ack_generation(minimal_project, sample_wav):
         digest=digest,
         file_sha256=wav_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     assert (
         svc.acked_file_sha256(
@@ -1462,7 +1461,7 @@ def test_acked_file_sha256_tracks_ack_generation(minimal_project, sample_wav):
         digest=digest2,
         file_sha256=wav_hash2,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     assert (
         svc.acked_file_sha256(
@@ -1852,10 +1851,12 @@ def _ingest_final(
         digest=digest,
         file_sha256=wav_hash if final else None,
         final=final,
-        expected_parts=1 if final else None,
-        clipping=clipping,
-        clipping_truncated=clipping_truncated,
-        kind=kind,
+        options=UploadPartOptions(
+            expected_parts=1 if final else None,
+            clipping=clipping,
+            clipping_truncated=clipping_truncated,
+            kind=kind,
+        ),
     )
 
 
@@ -1951,9 +1952,7 @@ def test_final_part_replay_after_land_is_idempotent(minimal_project, sample_wav)
         "digest": digest,
         "file_sha256": wav_hash,
         "final": True,
-        "expected_parts": 1,
-        "join_offset_ms": 250,
-        "clipping": "1-2",
+        "options": UploadPartOptions(expected_parts=1, join_offset_ms=250, clipping="1-2"),
     }
     svc.ingest_part(**part)
     svc.mark_landed(session_id="room1", take_index=0, participant_id="p_aa", segment_index=0)
@@ -1965,9 +1964,19 @@ def test_final_part_replay_after_land_is_idempotent(minimal_project, sample_wav)
     assert row["join_offset_ms"] == 250
     assert row["clipping_regions"] == [[1, 2]]
     with pytest.raises(RecordUploadError, match="join_offset refused after land"):
-        svc.ingest_part(**{**part, "join_offset_ms": 500})
+        svc.ingest_part(
+            **{
+                **part,
+                "options": UploadPartOptions(expected_parts=1, join_offset_ms=500, clipping="1-2"),
+            }
+        )
     with pytest.raises(RecordUploadError, match="clipping refused after land"):
-        svc.ingest_part(**{**part, "clipping": "5-6"})
+        svc.ingest_part(
+            **{
+                **part,
+                "options": UploadPartOptions(expected_parts=1, join_offset_ms=250, clipping="5-6"),
+            }
+        )
 
 
 def test_old_upload_db_gains_the_clipping_column(tmp_path: Path):
@@ -2230,7 +2239,7 @@ def test_assemble_failure_preserves_existing_dest_and_cleans_temp(minimal_projec
             digest=digest,
             file_sha256="0" * 64,
             final=True,
-            expected_parts=1,
+            options=UploadPartOptions(expected_parts=1),
         )
     assert dest.read_bytes() == b"previous-good-wav"
     assert list(dest.parent.glob(".*.tmp")) == []

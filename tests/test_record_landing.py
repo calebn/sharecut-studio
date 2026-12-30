@@ -85,6 +85,7 @@ from podcast_mcp.services.record.upload import (
     ROOM_TONE_TAKE_INDEX,
     LandRollbackKey,
     RecordUploadService,
+    UploadPartOptions,
     sha256_hex,
 )
 from podcast_mcp.util.project_state import record_land_lock_path
@@ -133,10 +134,12 @@ def _ack_pcm(
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        expected_parts=1,
-        join_offset_ms=join_offset_ms,
-        clipping=clipping,
-        clipping_truncated=clipping_truncated,
+        options=UploadPartOptions(
+            expected_parts=1,
+            join_offset_ms=join_offset_ms,
+            clipping=clipping,
+            clipping_truncated=clipping_truncated,
+        ),
     )
 
 
@@ -775,7 +778,7 @@ def test_second_take_lands_after_gap_while_first_still_uploading(
         part_seq=0,
         data=pcm,
         digest=digest,
-        join_offset_ms=0,
+        options=UploadPartOptions(join_offset_ms=0),
     )
     _ack(
         uploader,
@@ -876,7 +879,7 @@ def test_refuse_delete_while_non_terminal_then_tombstone_resets_offset(
         part_seq=0,
         data=pcm,
         digest=digest,
-        join_offset_ms=0,
+        options=UploadPartOptions(join_offset_ms=0),
     )
     landing = RecordLandingService(ws)
     with pytest.raises(RecordLandingError, match="not terminal"):
@@ -891,8 +894,7 @@ def test_refuse_delete_while_non_terminal_then_tombstone_resets_offset(
         digest=digest,
         file_sha256=wav_hash,
         final=True,
-        expected_parts=1,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     _ack(
         uploader,
@@ -1652,7 +1654,7 @@ def test_missing_acked_rerecorded_room_tone_does_not_reuse_old_bed(
             digest=digest,
             file_sha256=file_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
         return file_hash
 
@@ -1942,7 +1944,7 @@ def test_room_tone_reack_during_landed_mark_keeps_replacement_pending(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     replacement_hash = "f" * 64
     # Landing creates its own service instance; patch the class method for this call.
@@ -3066,7 +3068,7 @@ def test_land_sets_track_room_tone_under_lock(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     result = RecordLandingService(ws).land(align=lambda _p: None)
     assert result["clips"] == []
@@ -3115,7 +3117,7 @@ def test_land_rejects_oversize_room_tone_before_copy(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     acked = uploader.acked_wav(
         room["session_id"],
@@ -3151,7 +3153,7 @@ def test_missing_acked_room_tone_lands_only_with_registered_bed(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     result = RecordLandingService(ws).land(align=lambda _p: None)
     assert result["clips"] == []
@@ -3207,7 +3209,7 @@ def test_overlapping_sessions_room_tone_hold_the_loser_and_keep_the_winners_byte
             digest=digest,
             file_sha256=file_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
         return file_hash
 
@@ -3302,7 +3304,7 @@ def test_later_session_room_tone_keeps_recorded_bed_and_asks(
             digest=digest,
             file_sha256=file_hash,
             final=True,
-            kind="room_tone",
+            options=UploadPartOptions(kind="room_tone"),
         )
         return file_hash
 
@@ -3600,7 +3602,7 @@ def test_room_tone_race_during_project_commit_rolls_back_stale_bed(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     track_id = slug_track_id(guest)
     source_id = room_tone_source_id(track_id)
@@ -3666,8 +3668,7 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
         digest=digest_a,
         file_sha256=hash_a,
         final=True,
-        kind="room_tone",
-        input_device="dev",
+        options=UploadPartOptions(kind="room_tone", input_device="dev"),
     )
     landed_a = RecordLandingService(ws).land(align=lambda _p: None)
     assert landed_a["clips"] == []
@@ -3687,8 +3688,7 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
         digest=digest_b,
         file_sha256=hash_b,
         final=True,
-        kind="room_tone",
-        input_device="dev",
+        options=UploadPartOptions(kind="room_tone", input_device="dev"),
     )
 
     _pcm_c, _digest_c, hash_c = _pcm(160)
@@ -3748,7 +3748,7 @@ def test_room_tone_newer_bed_on_disk_before_rollback_is_kept(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     track_id = slug_track_id(guest)
     source_id = room_tone_source_id(track_id)
@@ -4180,7 +4180,7 @@ def test_failed_room_tone_rollback_is_retried_on_next_land(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     track_id = slug_track_id(guest)
     source_id = room_tone_source_id(track_id)
@@ -4340,7 +4340,7 @@ def test_deferred_bed_rollback_without_revision_is_dropped_with_warning(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
     RecordLandingService(ws).land(align=lambda _p: None)
     track_id = slug_track_id(guest)

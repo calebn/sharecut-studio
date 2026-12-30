@@ -21,7 +21,12 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record import RecordLandingError, acked_landing
 from podcast_mcp.services.record import upload_results as results
 from podcast_mcp.services.record.service import RecordSessionService
-from podcast_mcp.services.record.upload import RecordUploadService, RecordUploadStore, sha256_hex
+from podcast_mcp.services.record.upload import (
+    RecordUploadService,
+    RecordUploadStore,
+    UploadPartOptions,
+    sha256_hex,
+)
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -92,7 +97,7 @@ def _ingest(svc, session_id="room1"):
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(pcm_wav_header(len(pcm)) + pcm),
         final=True,
-        expected_parts=1,
+        options=UploadPartOptions(expected_parts=1),
     )
 
 
@@ -228,10 +233,9 @@ def test_file_row_with_clipping_is_strict(minimal_project, sample_wav):
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(pcm_wav_header(len(pcm)) + pcm),
         final=True,
-        expected_parts=1,
-        join_offset_ms=250,
-        clipping="10-20,30-40",
-        clipping_truncated=True,
+        options=UploadPartOptions(
+            expected_parts=1, join_offset_ms=250, clipping="10-20,30-40", clipping_truncated=True
+        ),
     )
     row = svc._store.file_row(
         session_id="room1", take_index=0, participant_id="p_aa", segment_index=0

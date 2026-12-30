@@ -37,7 +37,7 @@ from podcast_mcp.services.record import (
     RemovedCut,
     RemovedSend,
     StreamedPartSpec,
-    UploadPartExtras,
+    UploadPartOptions,
     find_participant,
     guest_upload_consented,
     ingest_part_from_file,
@@ -373,11 +373,15 @@ async def complete_record_upload_part(
 ) -> dict[str, Any]:
     """Ingest verified part bytes and trigger automatic timeline landing when newly ACKed."""
     parsed_kind = parse_upload_kind(meta.kind)
-    extras: UploadPartExtras = {}
-    if meta.input_device and parsed_kind == UPLOAD_KIND_ROOM_TONE:
-        extras["input_device"] = meta.input_device
-    if meta.removed_cut is not None:
-        extras["removed_cut"] = meta.removed_cut
+    options = UploadPartOptions(
+        expected_parts=meta.expected_parts,
+        join_offset_ms=meta.join_offset_ms,
+        kind=parsed_kind,
+        clipping=meta.clipping,
+        clipping_truncated=meta.clipping_truncated,
+        input_device=meta.input_device if parsed_kind == UPLOAD_KIND_ROOM_TONE else None,
+        removed_cut=meta.removed_cut,
+    )
     ack = await asyncio.to_thread(
         uploader.ingest_part,
         session_id=meta.session_id,
@@ -389,12 +393,7 @@ async def complete_record_upload_part(
         digest=meta.sha256,
         file_sha256=meta.file_sha256,
         final=meta.final,
-        expected_parts=meta.expected_parts,
-        join_offset_ms=meta.join_offset_ms,
-        kind=parsed_kind,
-        clipping=meta.clipping,
-        clipping_truncated=meta.clipping_truncated,
-        **extras,
+        options=options,
     )
     return await finalize_record_upload_part_ack(uploader, meta=meta, ack=ack)
 

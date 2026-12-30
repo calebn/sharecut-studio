@@ -35,8 +35,7 @@
     "styles/partials/ui.css": 1124
   },
   "python_functions": {
-    "services/document_sync/service.py::DocumentSyncService._submit": 149,
-    "services/record/upload.py::RecordUploadService._ingest_part_locked": 198
+    "services/document_sync/service.py::DocumentSyncService._submit": 149
   },
   "python_params": {
     "cli/ingest.py::ingest_suggest_cmd": 11,
@@ -58,8 +57,6 @@
     "mcp/tools/play.py::play_audio_tool": 12,
     "services/collaboration/review_shares.py::create_share": 11,
     "services/document/comment.py::CommentService.add": 11,
-    "services/record/upload.py::RecordUploadService._ingest_part_locked": 14,
-    "services/record/upload.py::RecordUploadService.ingest_part": 14,
     "services/session_sync/service.py::SessionSyncService.submit_play": 12,
     "services/session_sync/viewer.py::publish_agent_play": 11,
     "util/process.py::run": 11

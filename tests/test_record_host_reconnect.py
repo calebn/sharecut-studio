@@ -40,6 +40,7 @@ from podcast_mcp.services.record.state import (
 from podcast_mcp.services.record.upload import (
     KEEPER_SAMPLE_RATE,
     RecordUploadService,
+    UploadPartOptions,
     sha256_hex,
 )
 from podcast_mcp.util.wav import pcm_wav_header
@@ -85,8 +86,7 @@ def _ack(
         digest=digest,
         file_sha256=file_hash,
         final=True,
-        expected_parts=1,
-        join_offset_ms=join_offset_ms,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=join_offset_ms),
     )
 
 

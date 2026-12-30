@@ -33,6 +33,7 @@ from podcast_mcp.services.record.upload import (
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
     RecordUploadService,
+    UploadPartOptions,
     sha256_hex,
 )
 from podcast_mcp.util.wav import pcm_wav_header
@@ -118,7 +119,7 @@ def _upload_bed(ws, session_id: str, guest: str, pcm: bytes) -> None:
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
 
 
@@ -135,8 +136,7 @@ def _upload_take(ws, session_id: str, guest: str) -> None:
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        expected_parts=1,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
 
 

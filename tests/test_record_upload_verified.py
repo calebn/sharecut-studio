@@ -17,6 +17,7 @@ from podcast_mcp.services.record.upload import (
     ROOM_TONE_TAKE_INDEX,
     RecordUploadError,
     RecordUploadService,
+    UploadPartOptions,
     sha256_hex,
 )
 from podcast_mcp.services.record.upload_verified import (
@@ -87,7 +88,7 @@ def put_part(uploader: RecordUploadService, seq: int, data: bytes, **extra) -> N
         part_seq=seq,
         data=data,
         digest=sha256_hex(data),
-        **extra,
+        options=UploadPartOptions(**extra) if extra else None,
     )
 
 
@@ -222,13 +223,14 @@ def test_a_wrong_length_staged_file_is_refused(uploader, tmp_path: Path) -> None
 DIRECT_ROOM_TONE = """
 import sys
 from podcast_mcp.models import load_project
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 data = bytes([7, 8]) * 24_000
 RecordUploadService(load_project(sys.argv[1])).ingest_part(
     session_id="room1", take_index=0, participant_id="p_aa", segment_index=0, part_seq=0,
-    data=data, digest=sha256_hex(data), kind="room_tone", final=True,
+    data=data, digest=sha256_hex(data), final=True,
     file_sha256=sha256_hex(pcm_wav_header(len(data), 48_000) + data),
+    options=UploadPartOptions(kind="room_tone"),
 )
 """
 

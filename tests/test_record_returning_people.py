@@ -27,7 +27,7 @@ from podcast_mcp.services.record.service import (
     reset_record_runtime_for_tests,
 )
 from podcast_mcp.services.record.track_match import normalize_name
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -69,8 +69,7 @@ def _ack(ws, room, pid: str, take: int, *, seconds: float = 0.5) -> None:
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        expected_parts=1,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
 
 
@@ -958,11 +957,7 @@ def test_a_person_with_a_placed_bed_cannot_be_moved_to_land_it_twice(
     pid = _join_guest(svc, room, "Sam", 0)
     pcm = bytes(48_000 * 2)
     wav = pcm_wav_header(len(pcm)) + pcm
-    RecordUploadService(ws.project).ingest_part(
-        session_id=room["session_id"], take_index=0, participant_id=pid, segment_index=0,
-        part_seq=0, data=pcm, digest=sha256_hex(pcm), file_sha256=sha256_hex(wav),
-        final=True, kind="room_tone",
-    )  # fmt: skip
+    RecordUploadService(ws.project).ingest_part(session_id=room["session_id"], take_index=0, participant_id=pid, segment_index=0, part_seq=0, data=pcm, digest=sha256_hex(pcm), file_sha256=sha256_hex(wav), final=True, options=UploadPartOptions(kind="room_tone"))  # fmt: skip
     RecordLandingService(ws).land(align=lambda _p: None)
     ws.reload()
     assert ws.project.track_by_id(sam).room_tone is not None
@@ -1210,11 +1205,7 @@ def test_restore_followed_tracks_ignores_a_row_without_follows_and_handles_dropp
 def _bed_only(ws, room, pid: str) -> None:
     pcm = bytes(48_000 * 2)
     wav = pcm_wav_header(len(pcm)) + pcm
-    RecordUploadService(ws.project).ingest_part(
-        session_id=room["session_id"], take_index=0, participant_id=pid, segment_index=0,
-        part_seq=0, data=pcm, digest=sha256_hex(pcm), file_sha256=sha256_hex(wav),
-        final=True, kind="room_tone",
-    )  # fmt: skip
+    RecordUploadService(ws.project).ingest_part(session_id=room["session_id"], take_index=0, participant_id=pid, segment_index=0, part_seq=0, data=pcm, digest=sha256_hex(pcm), file_sha256=sha256_hex(wav), final=True, options=UploadPartOptions(kind="room_tone"))  # fmt: skip
 
 
 def test_a_removed_persons_bed_only_recording_does_not_make_the_next_ava_ambiguous(

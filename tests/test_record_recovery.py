@@ -50,7 +50,7 @@ from podcast_mcp.services.record.landing_math import (
 )
 from podcast_mcp.services.record.service import apply_record_ws_message
 from podcast_mcp.services.record.sessions import _summaries_path
-from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, sha256_hex
+from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, UploadPartOptions, sha256_hex
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import (
@@ -239,8 +239,7 @@ def test_ended_room_recovery_resume_chunks_and_land_exact_audio(
         part_seq=0,
         data=pcm_a,
         digest=sha256_hex(pcm_a),
-        expected_parts=2,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=2, join_offset_ms=0),
     )
 
     ShareService(ws).revoke_room(sid)
@@ -520,8 +519,7 @@ def test_partial_conflict_skip_then_explicit_add_and_replace_are_undoable(
         digest=sha256_hex(partial_pcm),
         file_sha256=sha256_hex(partial_wav),
         final=True,
-        expected_parts=1,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     RecordLandingService(ws, session_id=sid).land(align=lambda _p: None)
     ws.reload()
@@ -935,9 +933,8 @@ def test_non_overlapping_late_segment_lands_without_conflict_and_preserves_trimm
         data=seg0_pcm,
         digest=sha256_hex(seg0_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg0_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     RecordLandingService(ws, session_id=sid).land(align=lambda _p: None)
     ShareService(ws).revoke_room(sid)
@@ -1003,9 +1000,8 @@ def test_multi_segment_replace_lands_all_pending_segments_and_preserves_non_over
         data=seg0_pcm,
         digest=sha256_hex(seg0_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg0_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     seg3_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=450)
     seg3_wav = _wav_bytes(seg3_pcm)
@@ -1018,9 +1014,8 @@ def test_multi_segment_replace_lands_all_pending_segments_and_preserves_non_over
         data=seg3_pcm,
         digest=sha256_hex(seg3_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg3_wav),
-        join_offset_ms=2_000,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=2_000),
     )
     RecordLandingService(ws, session_id=sid).land(align=lambda _p: None)
     ShareService(ws).revoke_room(sid)
@@ -1046,9 +1041,8 @@ def test_multi_segment_replace_lands_all_pending_segments_and_preserves_non_over
         data=seg1_pcm,
         digest=sha256_hex(seg1_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg1_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     seg2_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=1100)
     seg2_wav = _wav_bytes(seg2_pcm)
@@ -1061,9 +1055,8 @@ def test_multi_segment_replace_lands_all_pending_segments_and_preserves_non_over
         data=seg2_pcm,
         digest=sha256_hex(seg2_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg2_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
 
     rep = client.post(
@@ -1132,9 +1125,8 @@ def test_segment_level_recovery_status_for_paused_resumed_take_and_unrecorded_ho
         data=seg0_pcm,
         digest=sha256_hex(seg0_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg0_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     RecordLandingService(ws, session_id=sid).land(align=lambda _p: None)
     ShareService(ws).revoke_room(sid)
@@ -1286,9 +1278,8 @@ def _land_host_wav(ws, session_id: str, duration_sec: float, *, take_index: int 
         data=pcm,
         digest=sha256_hex(pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     RecordLandingService(ws, session_id=session_id).land(align=lambda _p: None)
 
@@ -1411,9 +1402,8 @@ def test_partial_conflict_guard_still_triggers_after_session_2_lands(
         data=seg0_pcm,
         digest=sha256_hex(seg0_pcm),
         final=True,
-        expected_parts=1,
         file_sha256=sha256_hex(seg0_wav),
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     RecordLandingService(ws, session_id=sid1).land(align=lambda _p: None)
 

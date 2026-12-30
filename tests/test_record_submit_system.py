@@ -39,6 +39,7 @@ from podcast_mcp.services.record.track_choice import RecordTrackService
 from podcast_mcp.services.record.upload import (
     KEEPER_SAMPLE_RATE,
     RecordUploadService,
+    UploadPartOptions,
     sha256_hex,
 )
 from podcast_mcp.util.wav import pcm_wav_header
@@ -136,8 +137,7 @@ def _ack_wav(
         digest=sha256_hex(pcm),
         file_sha256=file_digest,
         final=True,
-        expected_parts=1,
-        join_offset_ms=0,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=0),
     )
     return file_digest
 
