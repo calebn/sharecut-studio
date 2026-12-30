@@ -603,9 +603,9 @@ def test_timeline_pause_gap_sec_excludes_a_hole_inside_the_gap():
     inside the gap -- whether from a session-wide ripple or an earlier
     track-local punch -- is already-removed material either way from this
     single-track sum's point of view, so it is excluded the same as the
-    ripple case above. This is a deliberate undercount, documented in
-    docs/filler-cut-quality.md: it can only make ``max_pause_sec`` harder to
-    reach, never propose a cut over audio that still plays.
+    ripple case above. This is a deliberate undercount: it can only make
+    ``max_pause_sec`` harder to reach, never propose a cut over audio that still
+    plays.
     """
     from podcast_mcp.edits.tighten.collect import _timeline_pause_gap_sec
 

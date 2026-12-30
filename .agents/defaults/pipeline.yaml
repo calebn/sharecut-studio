@@ -207,7 +207,7 @@ tighten:
   # skipped as kept_voice (#1064).
   filler_room_tone_replace: true
   # room_tone = the track's recorded bed, else a steady stretch of its own audio
-  # at its noise floor and 30+ dB under its speech, nearest the cut
+  # at its noise floor and 15+ dB under its speech, nearest the cut
   # (engines/room_tone.py, #1054); a track gated to digital silence stays silent
   # (default). silence = hard gap on every track. Also the fill laid under an
   # approved mute.
