@@ -404,8 +404,8 @@ def _unattended_check(
 ) -> None:
     """Refuse the unattended auto-waive while a plan move or unlocked clip needs a person.
 
-    Uses :func:`_align_findings`, the findings export QC formats, without a person's
-    accept to lean on.
+    Uses :func:`_align_findings`, the findings export QC formats, with no accept to
+    lean on.
     """
     payload, err = _align_artifact_or_error(project)
     if err:

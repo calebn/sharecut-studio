@@ -19,7 +19,8 @@ it with listen + `align_done_tool` (or an explicit waive). While the host review
 an agent's approved `pipeline_run` stops at this gate, and one that starts beyond it is refused, until the gate is
 clear, whatever the mode or Batch setting says. The start-beyond check accepts a `done` or `waived`
 review of the current align plans until `align_tracks` resets it to pending, so host-approved cuts,
-clip moves, added media and a host undo of `align_tracks` do not re-arm it. The gate step itself stays
+clip moves and added media do not re-arm it (a host Undo or Go back restores the sign-off of that
+step, which may be none). The gate step itself stays
 strict and judges the current clips, including when the run puts an unticked gate step back.
 
 ## Pipeline path (preferred after ASR)
@@ -43,7 +44,7 @@ An agent uses `align_done_tool` / `align_waive_tool`; the `done` and `waive` com
 | `podcast align done` / `align_done_tool` | Clear gate after listen |
 | `podcast align waive --reason …` / `align_waive_tool` | Explicit skip; the reason may be up to 2000 characters |
 
-An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` while agent review is `required` (the default); at `off` it applies as one History step the host can undo. While it waits the gate stays closed and the pipeline gate keeps stopping until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:`); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
+An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` while agent review is `required` (the default); at `off` it applies as one History step the host can undo. While it waits the gate stays closed and the pipeline gate keeps stopping until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:` at `required`; at `off` they apply); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
 
 1. If pipeline stopped on the gate, read **`align brief`**.
 2. **`play --compare --start 0 --end 90`** (and opening windows).

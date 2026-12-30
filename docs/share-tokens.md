@@ -1067,20 +1067,20 @@ route answers 400.
   `POST …/refine/waive` (`reason`). An Editor's mark clears the host's gate exactly as the
   host's would, in every mode: the gate looks only at the status and the transcript
   fingerprint, so a pipeline run that waited on the check (the host's, or a guest's with
-  `PODCAST_GUEST_RENDER`) proceeds, and so do the Editor's own gated edits. The gate file records
-  who acted: the host's routes write `source: "user"`, and an Editor's write `share:` plus the
-  link's registry id (the same actor string `EditDecision.author` carries), so an Editor cannot
-  appear as the host or an agent, and the body has no `source`. The host UI does not show the
-  actor or the note, so the host sees a cleared gate and cannot tell whose mark it is without
-  opening the file or reading the status response (`source` is `share:<id>`). `notes` and `reason`
-  are at most 500 characters and are stored after the fixed marker "From an Editor link: ". A
-  done mark without `expected_fingerprint` is accepted, as for the host, and a repeat while done
-  writes nothing. A waiver never overwrites a gate that is already clear (done or waived, by the
-  host or anyone): it leaves the record as it was and answers the status. A done mark does
-  replace a waiver, as the host's does. The status an Editor gets is the host's view with
-  `notes` always empty (the host's free text is not shown, nor an Editor's own), a `share:`
-  source shown as `guest`, and the host's `source` and `updated_at` as they are. The waive twin
-  answers that status view, not the host's raw gate record.
+  `PODCAST_GUEST_RENDER`) proceeds, and so do the Editor's own gated edits. The record in the
+  project says who acted: the host's routes write `source: "user"`, and an Editor's write `share:`
+  plus the link's registry id (the same actor string `EditDecision.author` carries), so an Editor
+  cannot appear as the host or an agent, and the body has no `source`. The History step is the
+  link's too. The Review stage does not show the actor or the note, so the host sees a cleared gate
+  and cannot tell there whose mark it is; the status response has it (`source` is `share:<id>`).
+  `notes` and `reason` are at most 500 characters and are stored after the fixed marker "From an
+  Editor link: ". A done mark without `expected_fingerprint` is accepted, as for the host, and a
+  repeat while done writes nothing. A waiver never overwrites a gate that is already clear (done or
+  waived, by the host or anyone): it leaves the record as it was and answers the status. A done mark
+  does replace a waiver, as the host's does. The status an Editor gets is the host's view with
+  `notes` always empty (the host's free text is not shown, nor an Editor's own), a `share:` source
+  shown as `guest`, and the host's `source` and `updated_at` as they are. The waive twin answers
+  that status view, not the host's raw gate record.
 - Read-only: `POST …/replacement-preview` (`search`, at most 200 characters and 20 words,
   `replacement`, at most 500, `match_case`) and `POST …/word-timing-context` (`target`,
   `expected_word`, strings capped at 200; 409 `transcript_timing_changed`, 404 `word_not_found`).
@@ -1407,9 +1407,10 @@ setting. When the host approves one, the agent's credit is the hold row and the 
 the edit log, and the command's journal row records the approving host. A review gate also records
 `source: agent` for an assistant. A recording track choice stored before the takes are staged is a
 sidecar write too, while moving staged takes is one History step; either can be set again. A gate
-goes stale, and closes again, only when what it reviewed changes (the transcript text for refine,
+goes stale only when what it reviewed changes (the transcript text for refine,
 the clips or the alignment plan for align; an agent's before-the-run align check below does not
-compare the clips).
+compare the clips). Undo and Go back also close a gate, when the step they restore holds no
+sign-off for it.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
@@ -1543,8 +1544,9 @@ host unticked. A run with a step after a gate in pipeline order but without that
 job starts. `only_step` with `reconcile_transcript` counts at its first place, before the refine
 gate. Steps before a gate may be asked for before it is clear. For the align gate, this check
 accepts a `done` or `waived` record that `align_tracks` has not reset to pending and that still
-covers the align plans. It does not compare the clips, so host-approved cuts, clip moves, added
-media and a host undo of `align_tracks` do not re-arm it. The gate step itself stays strict: a run
+covers the align plans. It does not compare the clips, so host-approved cuts, clip moves and added
+media do not re-arm it (a host Undo or Go back restores the sign-off of that step, which may be
+none). The gate step itself stays strict: a run
 that reaches it judges the current clips, including when the run puts an unticked gate step back.
 Refused (`actor_not_permitted`): `unattended=true`, `reset=true`, skipping or turning off a gate
 step, and a `config` that changes a gate mode or `analysis.speaker_id`'s speaker count or its
