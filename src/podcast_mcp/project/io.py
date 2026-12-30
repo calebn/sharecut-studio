@@ -198,14 +198,15 @@ def rewrite_workspace_dir(
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})
             if source is not None:
-                _take_held_over(data, source)
+                take_held_over(data, source)
             if not history.is_empty() or history.snapshots:
                 data["history"] = ProjectHistory().model_dump(mode="json")
         write_json_atomic(path, data, compact=True, ensure_ascii=False)
         return path
 
 
-def _take_held_over(data: dict[str, Any], source: Path) -> None:
+def take_held_over(data: dict[str, Any], source: Path) -> None:
+    """Make the suggestions waiting in *data*, a copy of *source* without History, fit it."""
     items = (data.get("editorial") or {}).get("edit_decisions") or []
     waiting = [item for item in items if item.get("command_proposal")]
     if not waiting:

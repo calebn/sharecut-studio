@@ -519,6 +519,8 @@ class ProjectWorkspace:
 
     @staticmethod
     def create(workspace_dir: Path | str, name: str = "episode") -> ProjectWorkspace:
+        from podcast_mcp.services.pipeline import config_store
+
         workspace = Path(workspace_dir).expanduser().resolve()
         with creation(workspace) as ref:
             project = EpisodeProject.create(name, str(workspace))
@@ -531,4 +533,5 @@ class ProjectWorkspace:
             HistoryManager(store).record(loaded, "initial", force=True)
             store.commit(loaded)
             get_quiescence_coordinator().reactivate_vacated(workspace)
+            config_store().forget(path)
             return ProjectWorkspace(path, loaded)

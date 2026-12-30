@@ -3,7 +3,8 @@ what a person did that is kept beside it.
 
 Since 2.30 the project file holds only references to its words, so the file alone does not
 open. This zip does: unzip it into an empty folder and open the ``episode.sharecut`` in it.
-History is not included, matching what the raw file download held.
+History is not included, so a suggestion that waits for approval is taken over as if it was
+made just now, as Duplicate does.
 """
 
 from __future__ import annotations
@@ -14,10 +15,11 @@ import tempfile
 from pathlib import Path
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
-from podcast_mcp.project.io import open_project
+from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.project.io import open_project, take_held_over
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
 from podcast_mcp.project.transcript_objects import referenced_objects
-from podcast_mcp.util.atomic_json import write_bytes_atomic
+from podcast_mcp.util.atomic_json import write_bytes_atomic, write_json_atomic
 from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_chunks
 
@@ -45,6 +47,16 @@ def _beside_it(folder: Path, scratch: Path) -> list[ZipMember]:
     return members
 
 
+def _without_history(project_file: Path, scratch: Path) -> ZipMember:
+    """The project file as it opens without its ``history/`` folder."""
+    data = json.loads(project_file.read_bytes())
+    take_held_over(data, project_file)
+    data["history"] = ProjectHistory().model_dump(mode="json")
+    copy = scratch / EPISODE_PROJECT_FILENAME
+    write_json_atomic(copy, data, compact=True, ensure_ascii=False)
+    return ZipMember.of(EPISODE_PROJECT_FILENAME, copy)
+
+
 def project_archive(project_file: Path) -> tuple[bytes, float]:
     """The zip of the project as last saved, and when that file was saved (its mtime).
 
@@ -57,11 +69,13 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
     store = ObjectStore(project_file.parent)
     with project_commit_lock(project):
         saved = ZipMember.of(EPISODE_PROJECT_FILENAME, project_file)
-        members = [saved]
+        members = []
         for sha256 in sorted(referenced_objects(json.loads(project_file.read_bytes()))):
             store.get(sha256)
             members.append(ZipMember.of(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256)))
         with tempfile.TemporaryDirectory() as scratch:
-            members += _beside_it(project_file.parent, Path(scratch).resolve())
+            folder = Path(scratch).resolve()
+            members.insert(0, _without_history(project_file, folder))
+            members += _beside_it(project_file.parent, folder)
             data = b"".join(stored_zip_chunks(members))
     return data, saved.mtime_ns / 1_000_000_000

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import uuid
+import zipfile
 from typing import Any
 
 import pytest
 
 from actors import HOST_AGENT, HOST_PERSON
+from hold_support import host
 from late_view import Show
 from podcast_mcp.mcp.tools.timeline import set_effect_bypass_tool
 from podcast_mcp.models.actor import SubmitActor, acting_as
+from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -384,3 +388,23 @@ def test_an_effect_label_leaves_out_where_a_model_is_on_the_hosts_disk() -> None
     assert (
         describe_remove_effect({"track_id": "host"}).text == "Remove every effect from track host"
     )
+
+
+def test_a_suggestion_still_fits_after_download_and_open(show, tmp_path) -> None:
+    move = {"clip_id": "e", "timeline_start": 95.0, "track_id": "host"}
+    ids = [
+        _suggest(show, "MoveClips", clips=[move]),
+        _suggest(show, "AddChapter", time=62.0, title="Later"),
+    ]
+    show.cut(40, 50)
+    data, _ = project_archive(show.sync.ws.path)
+    with zipfile.ZipFile(io.BytesIO(data)) as packed:
+        packed.extractall(tmp_path / "opened")
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        sync = DocumentSyncService(ProjectWorkspace.open(tmp_path / "opened/episode.sharecut"))
+        host(sync, "ApproveEdits", ids=ids)
+
+    project = sync.ws.project
+    assert next(c for c in project.clips if c.id == "e").timeline_start == pytest.approx(85.0)
+    assert [(c.title, c.time) for c in project.chapters] == [("Later", pytest.approx(52.0))]
