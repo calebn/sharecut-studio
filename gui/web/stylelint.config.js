@@ -7,6 +7,7 @@ export default {
     {
       files: [
         "src/styles/partials/timeline.css",
+        "src/styles/partials/timeline-overlays.css",
         "src/styles/partials/layout.css",
         "src/styles/partials/panels.css",
         "src/styles/partials/ingest.css",
