@@ -21,7 +21,7 @@ from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.actor import acting_as, author_of
 from podcast_mcp.project.history.diff import diff_snapshots
-from podcast_mcp.project.history.summary import summarize_diff
+from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import (
     WriteGrantKind,
@@ -31,7 +31,7 @@ from podcast_mcp.project.store import (
     write_grant,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import AlignAcceptService
+from podcast_mcp.services.document import AlignAcceptService, HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.media import TranscriptRefineService
 
@@ -166,6 +166,46 @@ def test_an_assistants_step_is_labelled_as_a_persons(
     )
 
     assert _head(episode).label == label.format(gate)
+
+
+@pytest.mark.parametrize(
+    ("gate", "status", "title"),
+    [
+        ("refine", "done", "Marked the transcript check done"),
+        ("refine", "waived", "Skipped the transcript check"),
+        ("align", "done", "Marked the alignment check done"),
+        ("align", "waived", "Skipped the alignment check"),
+    ],
+)
+def test_history_titles_a_sign_off_in_plain_words(
+    gate: str, status: str, title: str, episode: Path
+) -> None:
+    with acting_as(HOST_PERSON):
+        ws = ProjectWorkspace.open(episode)
+        if status == "done":
+            SERVICES[gate](ws).mark_done(source="user")
+        else:
+            SERVICES[gate](ws).waive(reason="ship it", source="user")
+
+        groups = HistoryService(ProjectWorkspace.open(episode)).list_entries().groups
+
+    assert groups[-1].title == title
+
+
+@pytest.mark.parametrize(
+    ("operation", "title"),
+    [
+        ("episode_setup", "Changed a review check"),
+        ("run_review_state", "Updated the review checks"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["mutation", "snapshot"])
+def test_history_titles_a_review_change_in_plain_words(
+    operation: str, title: str, kind: str
+) -> None:
+    shown = format_history_group_title(kind=kind, label="after step", operation=operation)
+
+    assert shown == title
 
 
 @pytest.mark.parametrize("gate", ["refine", "align"])

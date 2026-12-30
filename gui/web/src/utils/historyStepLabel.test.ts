@@ -25,6 +25,27 @@ const step = (g: Partial<HistoryGroup>) =>
   historyStep({ kind: "mutation", ...g }, ctx);
 
 describe("historyStep", () => {
+  it.each(["refine", "align"])(
+    "shows the server's plain title for a %s sign-off",
+    (gate) => {
+      expect(
+        step({
+          operation: "stamp_review_gate",
+          params: { gate, status: "waived" },
+          title: "Skipped the check",
+        }).label,
+      ).toBe("Skipped the check");
+    },
+  );
+
+  it.each([
+    ["stamp_review_gate", "Changed a review check"],
+    ["episode_setup", "Changed a review check"],
+    ["run_review_state", "Updated the review checks"],
+  ])("never shows the raw name of %s", (operation, label) => {
+    expect(step({ operation }).label).toBe(label);
+  });
+
   it.each([
     [
       { operation: "set_track_mute", params: { track_id: "ref", muted: true } },
