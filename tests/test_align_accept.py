@@ -588,7 +588,7 @@ def test_drift_report_says_accept_is_stale(tmp_path: Path) -> None:
     issues = alignment_drift_report(p, defaults=load_defaults())["issues"]
     assert len(issues) == 1
     assert "accept is stale" in issues[0]
-    assert "not accepted by a person" not in issues[0]
+    assert "was not accepted" not in issues[0]
 
 
 def test_drift_report_flags_unconfirmed_hold_until_done(tmp_path: Path) -> None:
@@ -603,6 +603,24 @@ def test_drift_report_flags_unconfirmed_hold_until_done(tmp_path: Path) -> None:
     assert steps.write_export_qc(p, defaults=load_defaults())["ok"] is False
     ALIGN_GATE.mark_done(p)
     assert alignment_drift_report(p, defaults=load_defaults())["issues"] == []
+
+
+@pytest.mark.parametrize(("status", "source"), [("done", "agent"), ("waived", "unattended")])
+def test_unconfirmed_hold_counts_any_accept_but_a_runs_own_waiver(
+    tmp_path: Path, status: str, source: str
+) -> None:
+    p = _two_track(tmp_path, guest_start=0.0)
+    if source == "unattended":  # a waiver from before the candidate appeared
+        ALIGN_GATE.write(p, status=status, source=source)
+        _write_unconfirmed(p, 40.0, clip_id="clip_guest")
+    else:
+        _write_unconfirmed(p, 40.0, clip_id="clip_guest")
+        ALIGN_GATE.write(p, status=status, source=source)
+
+    issues = alignment_drift_report(p, defaults=load_defaults())["issues"]
+
+    assert len(issues) == (0 if status == "done" else 1)
+    assert not any("person" in issue for issue in issues)
 
 
 def test_unattended_small_moves_pass_export_qc(tmp_path: Path) -> None:
