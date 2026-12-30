@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from podcast_mcp.engines.audio import At, SourceAudio, StoredFillFades
+from podcast_mcp.engines.audio import At, SourceAudio, StoredFades
 
 CROSSFADE_REACH_SEC = 0.02
 CROSSFADE_MS = round(2 * CROSSFADE_REACH_SEC * 1000)
@@ -121,7 +121,7 @@ def tile_at(
     edge_in: float,
     edge_out: float,
     gain_db: float = 0.0,
-    stored_fades: StoredFillFades | None = None,
+    stored_fades: StoredFades | None = None,
 ) -> At:
     """A room-tone tile; a tile edge that blends into its neighbour ramps over the blend, any
     other edge takes ``edge_in`` / ``edge_out``."""
@@ -139,6 +139,6 @@ def tile_at(
             reach_in=tile.reach_in,
             reach_out=tile.reach_out,
             gain_db=gain_db,
-            stored_fill_fades=stored_fades,
+            stored_fades=stored_fades,
         ),
     )

@@ -283,10 +283,12 @@ def mux_chunks_to_dest(
     *,
     picture_sec: float,
     audio_from: float | None = None,
+    edge_fade_sec: float = 0.0,
 ) -> tuple[int, str, bool]:
     """Concatenate cached chunk MP4s and optionally mux mastered WAV audio into *out_dest*.
 
-    The sound is the whole master, or as much as the picture lasts from *audio_from* on.
+    The sound is the whole master, or as much as the picture lasts from *audio_from* on, with
+    *edge_fade_sec* of fade at both ends of that range.
     """
     if master_audio is None:
         if len(chunk_paths) != 1:
@@ -325,6 +327,7 @@ def mux_chunks_to_dest(
                 audio_start_sec=audio_from,
                 audio_duration_sec=None if audio_from is None else picture_sec,
                 picture_sec=picture_sec,
+                edge_fade_sec=edge_fade_sec,
             ),
             out_dest,
         )

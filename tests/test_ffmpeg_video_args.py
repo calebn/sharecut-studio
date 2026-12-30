@@ -418,6 +418,21 @@ class TestChunkRenderMuxAndDigest:
         )
         assert part[part.index("-af") + 1].endswith("asetpts=PTS-STARTPTS,apad=whole_dur=3.000000")
 
+        # A clip starts and ends mid-signal, so its sound fades at both ends
+        faded = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip_fade.mp4",
+            audio_start_sec=0.0,
+            audio_duration_sec=3.0,
+            picture_sec=3.0,
+            edge_fade_sec=0.005,
+        )
+        assert faded[faded.index("-af") + 1].endswith(
+            "asetpts=PTS-STARTPTS,afade=t=in:d=0.005000,"
+            "afade=t=out:st=2.995000:d=0.005000,apad=whole_dur=3.000000"
+        )
+
         # Open-ended seek and duration-only window
         seek_only = build_mux_master_args(
             "staging/chunks.txt",

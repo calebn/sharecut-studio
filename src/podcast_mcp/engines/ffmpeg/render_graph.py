@@ -182,18 +182,20 @@ def _trim_leaves(graph: RenderGraph, plan: InputPlan, split_labels: list[str]) -
 
 def _leaf_fades(engine: FFmpegSelf, seg: SourceAudio) -> list[str]:
     dur = seg.src_end - seg.src_start
-    stored_fades = seg.stored_fill_fades
+    stored_fades = seg.stored_fades
     if stored_fades is None:
         return engine._fade_chain(
             dur, seg.fade_in_sec, seg.fade_out_sec, seg.fade_in_curve, seg.fade_out_curve
         )
     chain = engine._fade_chain(dur, seg.fade_in_sec, 0.0, seg.fade_in_curve)
-    chain.extend(["asettb=1/sr", f"asetpts=N+{stored_fades.elapsed_frames}"])
+    chain.extend(["asettb=1/sr", f"asetpts=N+round({stored_fades.elapsed_sec}*SR)"])
     chain.extend(
         engine._fade_chain(
-            stored_fades.tile_duration_sec,
+            stored_fades.whole_duration_sec,
             stored_fades.fade_in_sec,
             stored_fades.fade_out_sec,
+            stored_fades.fade_in_curve,
+            stored_fades.fade_out_curve,
         )
     )
     chain.append("asetpts=N")

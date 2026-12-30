@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -134,6 +135,14 @@ def test_approve_and_report():
     assert "export_video_tool" in report
 
 
+def _cuts_with(extract) -> MagicMock:
+    """An engine whose cut is *extract* and whose declick leaves the bytes alone."""
+    engine = MagicMock()
+    engine.extract_segment.side_effect = extract
+    engine.fade_edges.side_effect = lambda cut, out, _sec: shutil.copyfile(cut, out)
+    return engine
+
+
 def test_export_social_clips(tmp_path, monkeypatch):
     proj = EpisodeProject.create("ep", str(tmp_path))
     proj.ensure_dirs()
@@ -158,12 +167,7 @@ def test_export_social_clips(tmp_path, monkeypatch):
         out.write_bytes(b"wav")
         return out
 
-    mock_engine = MagicMock()
-    mock_engine.extract_segment = MagicMock(side_effect=extract)
-    monkeypatch.setattr(
-        "podcast_mcp.clips.social.FFmpegEngine",
-        lambda: mock_engine,
-    )
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: _cuts_with(extract))
 
     exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
     assert len(exported) == 1
@@ -188,9 +192,7 @@ def _one_approved_clip(tmp_path, monkeypatch, extract):
         proj, {"social_clips": {"min_sec": 15, "padding_ms": 0, "max_candidates": 1}}
     )
     approve_social_clips(proj, [clips[0].id])
-    engine = MagicMock()
-    engine.extract_segment = MagicMock(side_effect=extract)
-    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: engine)
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: _cuts_with(extract))
     return proj
 
 
@@ -214,10 +216,7 @@ def test_a_reader_never_meets_a_half_written_clip(tmp_path, monkeypatch):
         out.write_bytes(b"new-complete")
         return out
 
-    monkeypatch.setattr(
-        "podcast_mcp.clips.social.FFmpegEngine",
-        lambda: MagicMock(extract_segment=MagicMock(side_effect=second)),
-    )
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: _cuts_with(second))
     export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
     assert seen == [b"old-complete"]
@@ -240,10 +239,7 @@ def test_a_failed_clip_render_keeps_the_old_file_and_leaves_no_partial(tmp_path,
         out.write_bytes(b"half")
         raise RuntimeError("ffmpeg died")
 
-    monkeypatch.setattr(
-        "podcast_mcp.clips.social.FFmpegEngine",
-        lambda: MagicMock(extract_segment=MagicMock(side_effect=broken)),
-    )
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: _cuts_with(broken))
     with pytest.raises(RuntimeError, match="ffmpeg died"):
         export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
@@ -511,11 +507,8 @@ def test_export_social_clips_by_id_skips_unapproved(tmp_path, monkeypatch):
             approved=False,
         ),
     ]
-    mock_engine = MagicMock()
-    mock_engine.extract_segment = MagicMock(
-        side_effect=lambda s, o, a, b: o.write_bytes(b"wav") or o
-    )
-    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: mock_engine)
+    engine = _cuts_with(lambda _src, out, _start, _end: out.write_bytes(b"wav"))
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: engine)
 
     all_exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
     assert len(all_exported) == 1

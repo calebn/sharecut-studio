@@ -104,7 +104,7 @@ TARGET_INTEGRATED_LUFS: Mapping[ExportTarget, float] = MappingProxyType(
 )
 
 VARIANT_SEMANTICS_REV = 1
-ENCODING_SEMANTICS_REV = 1
+ENCODING_SEMANTICS_REV = 2
 RECEIPT_SCHEMA = 1
 _BUNDLE_ID = re.compile(r"[0-9a-f]{64}\Z")
 _EXT = re.compile(r"[a-z0-9]{1,8}\Z")

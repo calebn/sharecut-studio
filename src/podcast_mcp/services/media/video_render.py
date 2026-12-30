@@ -23,7 +23,11 @@ from podcast_mcp.services.media._video_export_notes import (
     encoder_change,
 )
 from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
-from podcast_mcp.services.media._video_master import check_master, held_master
+from podcast_mcp.services.media._video_master import (
+    check_master,
+    clip_edge_fade_sec,
+    held_master,
+)
 from podcast_mcp.services.media._video_piece_cache import (
     PIECE_DIR_REL,
     drop_crashed_parts,
@@ -701,6 +705,7 @@ class VideoRenderService:
             out_dest,
             master_audio,
             (clip_plan.start_sec, clip_plan.duration_sec),
+            clip_edge_fade_sec(ws),
             self._availability,
             prog,
             cancel_cb,

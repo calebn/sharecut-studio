@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig
+from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.engines.audio import edge_fades
 from podcast_mcp.engines.audio_identity import stable_gate_fill_payload
 from podcast_mcp.engines.clips_ops import (
@@ -89,7 +89,10 @@ class ClipAudio:
             for track in self._project.tracks
             if not track.muted and (lane := self._lane(track, start, end))
         ]
-        return short_digest("".join(sorted(json.dumps(lane, sort_keys=True) for lane in lanes)))
+        edge = f"edge {join_micro_fade_ms(self._defaults)}"
+        return short_digest(
+            edge + "".join(sorted(json.dumps(lane, sort_keys=True) for lane in lanes))
+        )
 
     def _lane(self, track: Track, start: float, end: float) -> dict[str, Any] | None:
         project = self._project

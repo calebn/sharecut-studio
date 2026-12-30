@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from typer.testing import CliRunner
 
 from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import clips as clip_tools
 from podcast_mcp.models import (
@@ -67,7 +69,11 @@ def _journal_rows(project_path: str | Path) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def seeded_clip_project(tmp_path: Path, sample_wav: Path) -> str:
+def seeded_clip_project(tmp_path: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    # The tests fake the cut, so there is no sound to declick.
+    monkeypatch.setattr(
+        FFmpegEngine, "fade_edges", lambda _self, cut, out, _sec: shutil.copyfile(cut, out)
+    )
     with write_grant(WriteGrantKind.DISPATCHER):
         path = mcp_server.episode_create(str(tmp_path / "ws"))
     project = load_project(Path(path))

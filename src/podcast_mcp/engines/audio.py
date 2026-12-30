@@ -83,13 +83,15 @@ def edge_fades(segment_duration: float, fade_in: float, fade_out: float) -> tupl
 
 
 @dataclass(frozen=True)
-class StoredFillFades:
-    """The uncropped tile clock for stored room-tone ramps in a playback window."""
+class StoredFades:
+    """The ramps of a piece that a playback window cuts, on the whole piece's own clock."""
 
-    tile_duration_sec: float
-    elapsed_frames: int
+    whole_duration_sec: float
+    elapsed_sec: float
     fade_in_sec: float
     fade_out_sec: float
+    fade_in_curve: FadeCurve = FadeCurve.LINEAR
+    fade_out_curve: FadeCurve = FadeCurve.LINEAR
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ class SourceAudio:
     is_fill: bool = False
     reach_in: float = field(default=0.0, compare=False)
     reach_out: float = field(default=0.0, compare=False)
-    stored_fill_fades: StoredFillFades | None = field(default=None, repr=False)
+    stored_fades: StoredFades | None = field(default=None, repr=False)
 
     @property
     def nominal_start(self) -> float:

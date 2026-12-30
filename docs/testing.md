@@ -972,7 +972,7 @@ cannot satisfy the test. The saved crossfade case checks 1,056,000 frames,
 `tests/test_crossfade_components.py` checks literal native TRI and qsin samples,
 independent actor contribution, the connected short-middle chain, and the first
 retained source-piece overlap cap. It also saves and reloads authored windows
-with source cuts and local fades. `tests/test_bleed_review.py` retains the
+with source cuts and the stem's fades. `tests/test_bleed_review.py` retains the
 half-sample window count and mute-origin checks. Envelope tests reject stems
 from render revisions 10, 13, and 14 under revision 15.
 `tests/test_render_precision.py` checks saved ordinary CUT boundaries and

@@ -19,6 +19,7 @@ from podcast_mcp.engines.audio import (
     RequestedExtent,
     SequenceAudio,
     SourceAudio,
+    StoredFades,
     duration,
 )
 from podcast_mcp.engines.clip_sources import _cached_gate_fill, _placement_source_path
@@ -363,24 +364,6 @@ def _stem_borrows(
     return borrow
 
 
-def _stem_leaf_bounds(
-    clip: Clip,
-    borrow: list[float],
-    index: int,
-    grid: TrackGrid | None,
-    src: Path,
-) -> tuple[float, float]:
-    """The source range clip ``index`` plays in the whole stem, borrowed blends included."""
-    scale, borrow_in = clip.time_scale, borrow[index] / clip.time_scale
-    borrow_out = (borrow[index + 1] if index + 1 < len(borrow) else 0.0) / scale
-    if grid is not None:
-        origin = grid.source_frame(src, clip.source_start)
-        frames = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
-        end = origin + source_frames(frames, scale) + grid.frame(borrow_out)
-        return grid.source_time(src, origin - grid.frame(borrow_in)), grid.source_time(src, end)
-    return clip.source_start - borrow_in, clip.source_end + borrow_out
-
-
 @dataclass
 class _PlacementEnv:
     project: EpisodeProject
@@ -407,6 +390,45 @@ class _PlacementEnv:
     gate_fills: dict[tuple[str | None, Path], Path | None]
     ignored_present: dict[tuple[str, str | None], bool]
     stem_borrow: list[float] | None = None
+
+
+def _stem_leaf_bounds(env: _PlacementEnv, index: int, clip: Clip, src: Path) -> tuple[float, float]:
+    """The source range clip ``index`` plays in the whole stem, borrowed blends included."""
+    if env.stem_borrow is None:
+        env.stem_borrow = _stem_borrows(env.project, env.sorted_clips, env.grid, env.mutes)
+    borrow, grid = env.stem_borrow, env.grid
+    scale, borrow_in = clip.time_scale, borrow[index] / clip.time_scale
+    borrow_out = (borrow[index + 1] if index + 1 < len(borrow) else 0.0) / scale
+    if grid is not None:
+        origin = grid.source_frame(src, clip.source_start)
+        frames = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
+        end = origin + source_frames(frames, scale) + grid.frame(borrow_out)
+        return grid.source_time(src, origin - grid.frame(borrow_in)), grid.source_time(src, end)
+    return clip.source_start - borrow_in, clip.source_end + borrow_out
+
+
+def _stored_fades(
+    env: _PlacementEnv, index: int, clip: Clip, src: Path, source_start: float
+) -> StoredFades | None:
+    """The clip's fades on its own clock when the window cuts it, so the window plays the stem's."""
+    fade_in_sec, fade_out_sec = env.fades[index]
+    if env.window is None or not (fade_in_sec or fade_out_sec):
+        return None
+    if clip.timeline_start >= env.window[0] and clip.timeline_end <= env.window[1]:
+        return None
+    stem_start, stem_end = _stem_leaf_bounds(env, index, clip, src)
+    elapsed_sec = source_start - stem_start
+    if env.grid is not None:
+        elapsed = env.grid.source_frame(src, source_start) - env.grid.source_frame(src, stem_start)
+        elapsed_sec = elapsed / env.grid.rate
+    return StoredFades(
+        stem_end - stem_start,
+        elapsed_sec,
+        fade_in_sec,
+        fade_out_sec,
+        clip.fade_in_curve,
+        clip.fade_out_curve,
+    )
 
 
 def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _PreparedClip:
@@ -458,10 +480,9 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         env.ignored_present[ignored_key] = has_ignored
     ignored = env.ignored_lookup.for_clip(clip) if has_ignored else ()
     fade_in_sec, fade_out_sec = env.fades[index]
-    if timeline_start > clip.timeline_start + 1e-4:
-        fade_in_sec = 0.0
-    if timeline_end < clip.timeline_end - 1e-4:
-        fade_out_sec = 0.0
+    stored_fades = _stored_fades(env, index, clip, src, source_start)
+    if stored_fades is not None:
+        fade_in_sec = fade_out_sec = 0.0
     leaf = SourceAudio(
         path=src,
         src_start=source_start,
@@ -482,13 +503,12 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         source_id=clip.source_id,
         reach_in=lead,
         reach_out=tail,
+        stored_fades=stored_fades,
     )
     if clip.mute_regions:
         stem_span = None
         if env.window and any(region.fill is not None for region in clip.mute_regions):
-            if env.stem_borrow is None:
-                env.stem_borrow = _stem_borrows(env.project, env.sorted_clips, env.grid, env.mutes)
-            stem_span = _stem_leaf_bounds(clip, env.stem_borrow, index, env.grid, src)
+            stem_span = _stem_leaf_bounds(env, index, clip, src)
         tiles = _room_tone_under_mutes(
             env.project,
             env.track,

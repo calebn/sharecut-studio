@@ -516,11 +516,13 @@ def build_mux_master_args(
     audio_start_sec: float | None = None,
     audio_duration_sec: float | None = None,
     picture_sec: float | None = None,
+    edge_fade_sec: float = 0.0,
 ) -> tuple[str, ...]:
     """Build final concat + sovereign ``mastered.wav`` AAC mux argv with ``+faststart`` & ``elst``.
 
     Sound that ends before *picture_sec* goes on as silence. ``-shortest`` is no way to end them
     together: it drops the last picture when the sound ends a part of a frame before it.
+    A range of the master starts and ends mid-signal: *edge_fade_sec* fades both ends of it.
     """
     concat_p = validate_cli_path(concat_list_path, "concat_list_path")
     audio_p = validate_cli_path(mastered_audio_path, "mastered_audio_path")
@@ -544,6 +546,10 @@ def build_mux_master_args(
         audio_input_args = seek.input_args(end_sec=end_val)
         length = "" if a_dur is None else f":duration={a_dur:.6f}"
         filters += [f"atrim=start={seek.offset(start_val)}{length}", "asetpts=PTS-STARTPTS"]
+    edge = _flt(edge_fade_sec, "edge_fade_sec")
+    if edge > 0 and a_dur is not None:
+        edge = min(edge, a_dur / 2)
+        filters += [f"afade=t=in:d={edge:.6f}", f"afade=t=out:st={a_dur - edge:.6f}:d={edge:.6f}"]
     if picture_sec is not None:
         filters.append(f"apad=whole_dur={_flt(picture_sec, 'picture_sec', positive=True):.6f}")
     audio_filter_args = ["-af", ",".join(filters)] if filters else []

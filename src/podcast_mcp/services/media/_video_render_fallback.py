@@ -82,6 +82,7 @@ class SocialClipAttemptContext:
     out_dest: Path
     master_audio: Path | None
     audio_window: tuple[float, float]
+    edge_fade_sec: float
     availability_fn: AvailabilityFn
     prog: ProgressTask
     cancel_check: Callable[[], bool] | None
@@ -343,6 +344,7 @@ def render_social_clip_with_fallback(
             ctx.out_dest.parent,
             audio_from=ctx.audio_window[0],
             picture_sec=ctx.audio_window[1],
+            edge_fade_sec=ctx.edge_fade_sec,
         )
         ctx.prog.advance(1, message="Clip ready")
     finally:

@@ -219,10 +219,10 @@ def _pair_clips() -> list[Clip]:
     "kind, start, end, frames, first, middle",
     [
         ("crossfade", 10.92, 11.02, 4800, 0, 0),
-        ("fade", 0.02, 0.08, 2880, 15000, 15000),
+        ("fade", 0.02, 0.08, 2880, 3000, 7500),
     ],
 )
-def test_authored_windows_keep_selected_piece_cap_and_local_fades(
+def test_authored_windows_play_the_stems_blend_and_fades(
     tmp_path: Path,
     kind: str,
     start: float,
