@@ -290,6 +290,52 @@ def _wav_piece_reader(
     return read_piece
 
 
+@dataclass(frozen=True)
+class _WavWindowMeta:
+    """Validated PCM WAV metadata and tail-frame check for windowed RMS reads."""
+
+    in_rate: int
+    nframes: int
+    channels: int
+    width: int
+    duration_sec: float
+
+
+def _wav_window_meta(resolved: Path, sample_rate: int) -> _WavWindowMeta | None:
+    def make_meta() -> _WavWindowMeta | None:
+        with open_wav(resolved) as wf:
+            in_rate = int(wf.getframerate() or 0)
+            channels = int(wf.getnchannels() or 0)
+            width = int(wf.getsampwidth() or 0)
+            nframes = int(wf.getnframes() or 0)
+            comptype = str(wf.getcomptype() or "NONE")
+            if (
+                in_rate <= 0
+                or nframes <= 0
+                or channels not in (1, 2)
+                or width not in (2, 3, 4)
+                or comptype != "NONE"
+            ):
+                return None
+            if in_rate != sample_rate and resampler_locality(in_rate, sample_rate) is None:
+                return None
+            try:
+                wf.setpos(nframes - 1)
+                if len(wf.readframes(1)) != channels * width:
+                    return None
+            except RuntimeError:
+                return None
+            return _WavWindowMeta(
+                in_rate=in_rate,
+                nframes=nframes,
+                channels=channels,
+                width=width,
+                duration_sec=nframes / in_rate,
+            )
+
+    return scoped_by_file("windowed_rms_meta", resolved, sample_rate, make_meta)
+
+
 def windowed_recording_rms_cache(
     path: Path,
     start_sec: float,
@@ -316,46 +362,30 @@ def windowed_recording_rms_cache(
     bucket: _BatchWindowBucket | None = None
     found: tuple[np.ndarray, int, int] | None = None
     try:
-        with open_wav(path) as wf:
-            in_rate = int(wf.getframerate() or 0)
-            channels = int(wf.getnchannels() or 0)
-            width = int(wf.getsampwidth() or 0)
-            nframes = int(wf.getnframes() or 0)
-            comptype = str(wf.getcomptype() or "NONE")
-            if (
-                in_rate <= 0
-                or nframes <= 0
-                or channels not in (1, 2)
-                or width not in (2, 3, 4)
-                or comptype != "NONE"
-            ):
-                return None
-            duration_sec = nframes / in_rate
-            if min_duration_sec > 0.0 and duration_sec <= min_duration_sec:
-                return None
-            if max_window_fraction < 1.0 and (hi - lo) >= duration_sec * max_window_fraction:
-                return None
-            if in_rate != sample_rate and resampler_locality(in_rate, sample_rate) is None:
-                return None
-            try:
-                wf.setpos(nframes - 1)
-                if len(wf.readframes(1)) != channels * width:
-                    return None
-            except RuntimeError:
-                return None
-            first = max(0, math.floor(lo * sample_rate) - slack_samples)
-            last = math.ceil(hi * sample_rate) + slack_samples
-            bucket = scoped_by_file(
-                "windowed_rms_windows",
-                path.resolve(),
-                (sample_rate, in_rate, nframes),
-                _BatchWindowBucket,
-            )
-            cached = bucket.find(first, last)
-            if cached is None:
-                read_piece = _wav_piece_reader(wf, in_rate=in_rate, channels=channels, width=width)
+        resolved = path.resolve()
+        meta = _wav_window_meta(resolved, sample_rate)
+        if meta is None:
+            return None
+        if min_duration_sec > 0.0 and meta.duration_sec <= min_duration_sec:
+            return None
+        if max_window_fraction < 1.0 and (hi - lo) >= meta.duration_sec * max_window_fraction:
+            return None
+        first = max(0, math.floor(lo * sample_rate) - slack_samples)
+        last = math.ceil(hi * sample_rate) + slack_samples
+        bucket = scoped_by_file(
+            "windowed_rms_windows",
+            resolved,
+            (sample_rate, meta.in_rate, meta.nframes),
+            _BatchWindowBucket,
+        )
+        cached = bucket.find(first, last)
+        if cached is None:
+            with open_wav(resolved) as wf:
+                read_piece = _wav_piece_reader(
+                    wf, in_rate=meta.in_rate, channels=meta.channels, width=meta.width
+                )
                 found = resampled_window(
-                    Piece(nframes, read_piece), in_rate, sample_rate, first, last
+                    Piece(meta.nframes, read_piece), meta.in_rate, sample_rate, first, last
                 )
     except (OSError, EOFError, wave.Error, SubprocessError, _TruncatedWavError):
         return None
