@@ -2817,6 +2817,15 @@ describe("useProxyTransport: audio that cannot be fetched for now", () => {
     expect(useDawStore.getState().isPlaying).toBe(true);
   });
 
+  it("gives the engine a way to ask this link's host", async () => {
+    const fetch = vi.fn(async (_url: string) => new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    await playing();
+    const options = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[3];
+    await expect(options?.hostAnswers?.()).resolves.toBe(true);
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/review/tok/daw/meta");
+  });
+
   it("keeps a slow request that is still receiving", async () => {
     const { fail, wait } = await playing();
     let progress: (() => void) | undefined;
