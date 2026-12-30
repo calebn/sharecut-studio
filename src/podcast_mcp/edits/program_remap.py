@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -104,12 +105,125 @@ def remap_program_for_replace(
     return _apply(program, place)
 
 
+@dataclass(frozen=True, slots=True)
+class _CutIndex:
+    cuts_desc: tuple[tuple[float, float], ...]
+    cuts_asc: tuple[tuple[float, float], ...]
+    starts_asc: tuple[float, ...]
+    ends_asc: tuple[float, ...]
+    prefix_deltas: tuple[float, ...]
+    disjoint: bool
+
+
+def _build_cut_index(spans: Sequence[tuple[float, float]]) -> _CutIndex | None:
+    cuts_desc = tuple(
+        sorted(
+            ((float(start), float(end)) for start, end in spans if end > start),
+            key=lambda span: span[0],
+            reverse=True,
+        )
+    )
+    if not cuts_desc:
+        return None
+    cuts_asc = cuts_desc[::-1]
+    disjoint = cuts_asc[0][0] >= 0.0 and all(
+        cuts_asc[i][1] <= cuts_asc[i + 1][0] for i in range(len(cuts_asc) - 1)
+    )
+    if not disjoint:
+        return _CutIndex(
+            cuts_desc=cuts_desc,
+            cuts_asc=(),
+            starts_asc=(),
+            ends_asc=(),
+            prefix_deltas=(),
+            disjoint=False,
+        )
+    starts_asc = tuple(start for start, _ in cuts_asc)
+    ends_asc = tuple(end for _, end in cuts_asc)
+    prefix_deltas: list[float] = [0.0]
+    total = 0.0
+    for start, end in cuts_asc:
+        total += end - start
+        prefix_deltas.append(total)
+    return _CutIndex(
+        cuts_desc=cuts_desc,
+        cuts_asc=cuts_asc,
+        starts_asc=starts_asc,
+        ends_asc=ends_asc,
+        prefix_deltas=tuple(prefix_deltas),
+        disjoint=True,
+    )
+
+
+def _remap_span_for_cuts(start: float, end: float, index: _CutIndex) -> tuple[float, float] | None:
+    if index.disjoint and start >= 0.0 and end >= start:
+        lo = bisect_right(index.ends_asc, start - _EPS)
+        hi = bisect_left(index.starts_asc, end + _EPS)
+        for idx in range(hi - 1, lo - 1, -1):
+            cut_start, cut_end = index.cuts_asc[idx]
+            moved = interval_remap.remap_interval_for_cut(start, end, cut_start, cut_end)
+            if moved is None or moved.end is None or moved.end <= moved.start + _EPS:
+                return None
+            start, end = moved.start, moved.end
+        if lo > 0:
+            shift = index.prefix_deltas[lo]
+            start = max(start - shift, 0.0)
+            end = end - shift
+        if end <= start + _EPS:
+            return None
+        return start, end
+
+    for cut_start, cut_end in index.cuts_desc:
+        if cut_start >= end + _EPS:
+            continue
+        moved = interval_remap.remap_interval_for_cut(start, end, cut_start, cut_end)
+        if moved is None or moved.end is None or moved.end <= moved.start + _EPS:
+            return None
+        start, end = moved.start, moved.end
+    if end <= start + _EPS:
+        return None
+    return start, end
+
+
+def _remap_items_for_cuts(items: list[_Timed], index: _CutIndex) -> tuple[list[_Timed], bool]:
+    kept: list[_Timed] = []
+    changed = False
+    for item in items:
+        remapped = _remap_span_for_cuts(item.start, item.end, index)
+        if remapped is None:
+            changed = True
+            continue
+        new_start, new_end = remapped
+        if new_start != item.start or new_end != item.end:
+            kept.append(item.model_copy(update={"start": new_start, "end": new_end}))
+            changed = True
+        else:
+            kept.append(item)
+    return kept, changed
+
+
+def _remap_program_for_cuts(program: Program, spans: Sequence[tuple[float, float]]) -> Program:
+    if not program.shots and not program.overlays:
+        return program
+    index = _build_cut_index(spans)
+    if index is None:
+        return program
+    shots, shots_changed = _remap_items_for_cuts(program.shots, index)
+    overlays, overlays_changed = _remap_items_for_cuts(program.overlays, index)
+    if not shots_changed and not overlays_changed:
+        return program
+    updates: dict[str, object] = {}
+    if shots_changed:
+        updates["shots"] = shots
+    if overlays_changed:
+        updates["overlays"] = overlays
+    return program.model_copy(update=updates)
+
+
 def moved_program(program: Program, move: TimelineMove) -> Program:
     """*program* after one move of the timeline: every edit takes shots and overlays along here."""
     if isinstance(move, CutOut):
-        for cut_start, cut_end in sorted(move.spans, key=lambda r: r[0], reverse=True):
-            program = remap_program_for_cut(program, cut_start, cut_end).program
-        return program
+        return _remap_program_for_cuts(program, move.spans)
     if isinstance(move, Opened):
         return shift_program_for_insert(program, move.at, move.duration).program
     if isinstance(move, Swapped):

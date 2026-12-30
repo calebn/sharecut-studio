@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import random
 
 import pytest
 from tests.video_fixtures import (
@@ -21,11 +22,13 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.program_remap import (
     ProgramRemap,
+    moved_program,
     new_shot_ids,
     remap_program_for_cut,
     remap_program_for_replace,
     shift_program_for_insert,
 )
+from podcast_mcp.edits.timeline_moves import CutOut
 from podcast_mcp.edits.timeline_ops import (
     copy_segment,
     duplicate_segment,
@@ -421,3 +424,106 @@ def test_new_shots_get_ids_that_none_had_before() -> None:
     first, second, again = (next(new_shot_ids(shots)) for _ in range(3))
     assert len({"shot-0001", first, second, again}) == 4
     assert first.startswith("shot-")
+
+
+def _sequential_cutout_program(program: Program, spans: tuple[tuple[float, float], ...]) -> Program:
+    ref = program
+    for cut_start, cut_end in sorted(spans, key=lambda r: r[0], reverse=True):
+        ref = remap_program_for_cut(ref, cut_start, cut_end).program
+    return ref
+
+
+def _assert_program_approx(got: Program, want: Program) -> None:
+    assert [s.id for s in got.shots] == [s.id for s in want.shots]
+    for g, w in zip(got.shots, want.shots, strict=True):
+        assert (g.start, g.end) == pytest.approx((w.start, w.end), abs=1e-12)
+    assert [o.id for o in got.overlays] == [o.id for o in want.overlays]
+    for g, w in zip(got.overlays, want.overlays, strict=True):
+        assert (g.start, g.end) == pytest.approx((w.start, w.end), abs=1e-12)
+
+
+def test_moved_program_cutout_edge_cases_and_identity() -> None:
+    base = program_of(
+        shot("a", 0.0, 3.0),
+        shot("b", 3.0, 6.0),
+        shot("c", 6.0, 10.0),
+        overlays=[title("ov1", 2.0, 7.0), title("ov2", 8.0, 9.0)],
+    )
+    assert moved_program(Program(), CutOut(spans=((1.0, 2.0),))) == Program()
+    assert moved_program(base, CutOut(spans=())) is base
+    assert moved_program(base, CutOut(spans=((5.0, 5.0), (20.0, 25.0)))) is base
+
+    touching = ((3.0, 5.0), (5.0, 7.0))
+    _assert_program_approx(
+        moved_program(base, CutOut(spans=touching)),
+        _sequential_cutout_program(base, touching),
+    )
+
+    overlapping = ((2.0, 5.0), (4.0, 7.0), (4.0, 4.5))
+    _assert_program_approx(
+        moved_program(base, CutOut(spans=overlapping)),
+        _sequential_cutout_program(base, overlapping),
+    )
+
+    eps_collapse = program_of(shot("tiny", 4.0, 4.0 + 2e-9), shot("keep", 10.0, 12.0))
+    collapse_spans = ((4.0 + 1.5e-9, 8.0),)
+    _assert_program_approx(
+        moved_program(eps_collapse, CutOut(spans=collapse_spans)),
+        _sequential_cutout_program(eps_collapse, collapse_spans),
+    )
+
+
+def test_moved_program_cutout_120_case_fuzz_parity() -> None:
+    rng = random.Random(7434)
+    for case_idx in range(120):
+        n_shots = rng.randint(0, 18)
+        n_overlays = rng.randint(0, 8)
+        shots = []
+        cursor = 0.0
+        for i in range(n_shots):
+            cursor += rng.choice([0.0, 0.25, 1.5])
+            dur = rng.choice([1e-6, 0.1, 0.75, 2.5, 5.0])
+            shots.append(shot(f"s{i}", cursor, cursor + dur, cam=f"cam{i % 3}"))
+            cursor += dur
+        overlays = []
+        for i in range(n_overlays):
+            start = round(rng.uniform(0.0, max(cursor, 5.0)), 4)
+            dur = rng.choice([1e-6, 0.2, 1.5, 4.0])
+            overlays.append(title(f"o{i}", start, start + dur, z=i % 3))
+        program = program_of(*shots, overlays=overlays)
+
+        mode = case_idx % 4
+        raw_spans: list[tuple[float, float]] = []
+        if mode == 0:
+            # Strictly disjoint + occasional degenerate cut
+            pos = 0.0
+            for _ in range(rng.randint(1, 10)):
+                pos += rng.uniform(0.1, 2.0)
+                w = rng.choice([0.0, 0.25, 1.0, 2.5])
+                raw_spans.append((pos, pos + w))
+                pos += w
+            rng.shuffle(raw_spans)
+        elif mode == 1:
+            # Touching cuts
+            pos = round(rng.uniform(0.0, 3.0), 3)
+            for _ in range(rng.randint(2, 8)):
+                w = rng.uniform(0.2, 2.0)
+                raw_spans.append((pos, pos + w))
+                pos += w
+            rng.shuffle(raw_spans)
+        elif mode == 2:
+            # Overlapping & duplicate-start cuts
+            for _ in range(rng.randint(2, 10)):
+                s = round(rng.uniform(0.0, max(cursor, 10.0)), 3)
+                w = rng.choice([0.0, 0.3, 1.2, 3.5])
+                raw_spans.append((s, s + w))
+        else:
+            # Boundary / _EPS / zero-clamp cuts
+            for s_item in shots[:4]:
+                raw_spans.append((s_item.start, s_item.end - 5e-10))
+            raw_spans.append((0.0, rng.uniform(0.5, 3.0)))
+
+        spans = tuple(raw_spans)
+        got = moved_program(program, CutOut(spans=spans))
+        want = _sequential_cutout_program(program, spans)
+        _assert_program_approx(got, want)

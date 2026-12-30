@@ -189,9 +189,20 @@ def _resolve(
     return out
 
 
-def collect_media_refs(project: EpisodeProject, *, defaults: EffectiveConfig) -> MediaRefs:
+def collect_media_candidates(project: EpisodeProject) -> list[_Candidate | None]:
+    """Walk tracks, clips, and transcripts once to gather candidate waveform refs."""
+    return _project_candidates(project)
+
+
+def collect_media_refs(
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+    candidates: list[_Candidate | None] | None = None,
+) -> MediaRefs:
     """Every raw and (fresh) stem ref of *project*."""
-    return _resolve(project, _project_candidates(project), fresh_only=True, defaults=defaults)
+    resolved = candidates if candidates is not None else _project_candidates(project)
+    return _resolve(project, resolved, fresh_only=True, defaults=defaults)
 
 
 def resolve_media_refs(project: EpisodeProject, refs: Iterable[str]) -> MediaRefs:
@@ -206,14 +217,19 @@ def resolve_media_refs(project: EpisodeProject, refs: Iterable[str]) -> MediaRef
     return _resolve(project, candidates, fresh_only=False, defaults=None)
 
 
-def media_watch_paths(project: EpisodeProject) -> tuple[Path, ...]:
+def media_watch_paths(
+    project: EpisodeProject,
+    *,
+    candidates: list[_Candidate | None] | None = None,
+) -> tuple[Path, ...]:
     """Files whose appearance or change can flip a ref without touching the project JSON.
 
     Derived from the same walk as ``collect_media_refs``: each candidate's path, plus
     the ``.hash`` sidecar of each stem (an input to ``stem_is_fresh``).
     """
+    resolved = candidates if candidates is not None else _project_candidates(project)
     paths: list[Path] = []
-    for cand in _project_candidates(project):
+    for cand in resolved:
         if cand is None or cand.path is None:
             continue
         paths.append(cand.path)
@@ -257,12 +273,19 @@ def current_ref_key(project_path: Path, ref: str, *, defaults: EffectiveConfig) 
     return current_key(entry) if entry is not None else None
 
 
-def pyramid_target(artifacts_dir: Path, ref: str, entry: MediaEntry) -> PyramidTarget:
+def pyramid_target(
+    artifacts_dir: Path,
+    ref: str,
+    entry: MediaEntry,
+    *,
+    peaks_dir: Path | None = None,
+) -> PyramidTarget:
     """Current key and file for *ref* (``stat()`` on every call; ``OSError`` if gone)."""
     kind, _, ref_id = ref.partition(":")
     key = current_key(entry)
     slug = ref_slug(kind, ref_id)
-    return PyramidTarget(slug=slug, key=key, out=pyramid_path(artifacts_dir / "peaks", slug, key))
+    base = peaks_dir if peaks_dir is not None else artifacts_dir / "peaks"
+    return PyramidTarget(slug=slug, key=key, out=pyramid_path(base, slug, key))
 
 
 def schedule_media_ref(

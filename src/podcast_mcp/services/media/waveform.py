@@ -29,6 +29,7 @@ import logging
 import re
 import time
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
@@ -44,6 +45,7 @@ from podcast_mcp.engines.waveform_media import (
     MediaEntry,
     MediaKind,
     MediaRefs,
+    collect_media_candidates,
     collect_media_refs,
     current_key,
     current_ref_key,
@@ -250,11 +252,16 @@ def media_index(project_path: Path) -> MediaIndex:
     before = file_revision(project_path)
     _, project = open_project(project_path)
     after = file_revision(project_path)
-    watch_paths = media_watch_paths(project)
+    candidates = collect_media_candidates(project)
+    watch_paths = media_watch_paths(project, candidates=candidates)
     watch_sig = _watch_signature(watch_paths)  # before collecting: a later change misses next time
     from podcast_mcp.services.pipeline import run_defaults_for
 
-    refs = collect_media_refs(project, defaults=dict(run_defaults_for(project_path)))
+    refs = collect_media_refs(
+        project,
+        defaults=dict(run_defaults_for(project_path)),
+        candidates=candidates,
+    )
     artifacts_dir = _artifacts_dir(project_path)
     refs = _with_freed_refs(project, artifacts_dir / "peaks", refs)
     index = MediaIndex(
@@ -334,11 +341,12 @@ def _ref_status(
     ref: str,
     entry: MediaEntry,
     *,
+    peaks_dir: Path,
     workspace: WorkspaceRef,
-    defaults: EffectiveConfig,
+    get_defaults: Callable[[], EffectiveConfig],
 ) -> WaveformEntry:
     try:
-        target = pyramid_target(artifacts_dir, ref, entry)
+        target = pyramid_target(artifacts_dir, ref, entry, peaks_dir=peaks_dir)
     except OSError:
         return UnavailableWaveformEntry(reason=REASON_NO_MEDIA)
     # Pending first: a job drops its pending mark only after os.replace (#421).
@@ -349,8 +357,9 @@ def _ref_status(
             return _ready_entry(target.key, _meta(target.out, target.key))
         except (OSError, ValueError):
             _drop_pyramid(target.out, target.key)
-    if pyramid_build_failed(target.out.parent, target.key):
+    if pyramid_build_failed(peaks_dir, target.key):
         return UnavailableWaveformEntry(reason=REASON_DECODE_FAILED)
+    defaults = get_defaults()
     if schedule_pyramid_build(
         ref,
         target.key,
@@ -375,9 +384,17 @@ def waveform_status(project_path: Path, kind: MediaKind) -> WaveformStatusResult
             gc_pyramids(project_path, index)
         except Exception:
             log.warning("waveform pyramid GC failed for %s", project_path, exc_info=True)
-        from podcast_mcp.services.pipeline import run_defaults_for
+        cached_defaults: EffectiveConfig | None = None
 
-        defaults = dict(run_defaults_for(project_path))
+        def get_defaults() -> EffectiveConfig:
+            nonlocal cached_defaults
+            if cached_defaults is None:
+                from podcast_mcp.services.pipeline import run_defaults_for
+
+                cached_defaults = dict(run_defaults_for(project_path))
+            return cached_defaults
+
+        peaks_dir = index.artifacts_dir / "peaks"
         media: dict[str, WaveformEntry] = {}
         for ref, entry in index.refs.items():
             if entry.kind == kind:
@@ -386,8 +403,9 @@ def waveform_status(project_path: Path, kind: MediaKind) -> WaveformStatusResult
                     index.artifacts_dir,
                     ref,
                     entry,
+                    peaks_dir=peaks_dir,
                     workspace=workspace,
-                    defaults=defaults,
+                    get_defaults=get_defaults,
                 )
         for ref, reason in index.unavailable.items():
             if _ref_kind(ref) == kind:

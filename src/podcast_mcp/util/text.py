@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from itertools import count
@@ -32,6 +33,7 @@ def straight_apostrophes(text: str) -> str:
     return text.translate(_APOSTROPHES)
 
 
+@functools.lru_cache(maxsize=8192)
 def lexicon_form(text: str) -> str:
     """Comparison form for matching ASR words against a word lexicon.
 
