@@ -320,7 +320,6 @@ def _partitions(
     penalties: Sequence[float],
     check: Callable[[], None] = lambda: None,
 ) -> list[list[Run] | None]:
-    """Fit one partition per finite penalty, sharing one span row at a time."""
     count, size = evidence.count, evidence.fit.shape[1]
     lags = np.arange(size)
     offsets = np.abs(np.subtract.outer(lags, lags))

@@ -356,7 +356,10 @@ def _together_advice(
     moves = [change for lane in group for change in changes.get(lane, ())]
     apart = max(moves, default=0.0) - min(moves, default=0.0)
     if apart <= settings.tolerance_sec:
-        return together
+        return (
+            f"listen where those voices answer each other: get {names} in time with each other "
+            "if they are not, then move their clips together"
+        )
     return (
         f"this run changed the timing between {' and '.join(sorted(group))} by "
         f"{apart * 1000:.0f} ms: first get them in time with each other, and undo the move "
@@ -370,6 +373,7 @@ def _unchecked_notes(
     result: AlignResult,
     groups: list[set[str]],
     settings: bleed_latency.LatencySettings,
+    movers: set[str],
 ) -> list[str]:
     if not groups:
         return []
@@ -413,6 +417,7 @@ def _unchecked_notes(
             for lane in lanes
             if lane in placed
         )
+        movers |= group
         notes.append(
             f"{', '.join(lanes)}: compared with {others} but not with "
             f"{', '.join(sorted(main))}{moves} ({_together_advice(group, changes, settings)})"
@@ -423,6 +428,7 @@ def _unchecked_notes(
         "early or late)"
         for lane in sorted(unchecked & placed.keys())
     ]
+    movers |= unchecked
     if silent := sorted(unchecked - placed.keys()):
         notes.append(
             f"{', '.join(silent)}: timing not checked, no clear reading against the other "
@@ -439,7 +445,9 @@ def unverified_note(
     clock: bleed_lag_session.SessionClock | None,
     settings: bleed_latency.LatencySettings,
 ) -> str | None:
-    notes = _unchecked_notes(before, after, result, _linked_groups(result, clock), settings)
+    movers: set[str] = set()
+    groups = _linked_groups(result, clock)
+    notes = _unchecked_notes(before, after, result, groups, settings, movers)
     if clock and clock.steady:
         found: dict[tuple[bool, bool], dict[str, float]] = {}
         for lane, off in sorted(_off_lanes(before, after, result, clock, settings).items()):
@@ -452,6 +460,13 @@ def unverified_note(
                 for lane, apart in lanes.items()
             )
             notes.append(f"{pairs} ({_off_advice(list(lanes), moved, confirmed)})")
+            if not confirmed:
+                movers |= {*lanes, clock.reference}
+    if stuck := sorted(movers & {c.track_id for c in after.clips if c.timeline_start < 1e-3}):
+        notes.append(
+            f"{', '.join(stuck)}: a clip at 0:00 cannot move earlier (to make one earlier, "
+            "move every other lane's clips later instead)"
+        )
     return "; ".join(notes) or None
 
 
