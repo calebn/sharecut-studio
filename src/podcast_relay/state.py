@@ -402,7 +402,6 @@ class RelayState:
                 live = self.token_to_host.get(token)
                 if live is not None and live != key:
                     continue
-                # A recording link takes no slot: the cap never keeps a take from the host.
                 if not can_record(caps):
                     if cap and counted >= cap:
                         session.refused_shares += 1

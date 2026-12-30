@@ -148,18 +148,15 @@ def test_a_take_recorded_past_the_monthly_cap_lands_on_the_host(
                 joined = _until_frame(guest, lambda f: "lease" in f)
                 participant, lease = joined["participant_id"], joined["lease"]
                 _guest_command(guest, "Consent", {"accepted": True, "display_name": "Ava"}, 2)
-                _until_frame(guest, lambda f: f.get("command_type") == "Consent" or "snapshot" in f)
-                wait_for(
+                assert wait_for(
                     lambda: any(
-                        p.get("consented_take_indexes") is not None or p.get("consent")
-                        for p in service.snapshot().get("participants", [])
-                        if p.get("participant_id") == participant
+                        p["participant_id"] == participant and p.get("consented") is True
+                        for p in service.snapshot()["participants"]
                     )
                 )
                 _host_command(service, "Start", 1000)
                 _host_command(service, "Stop", 2000)
 
-                # A take far larger than the whole month's allowance.
                 pcm = bytes(range(256)) * 1024
                 headers = {"X-Record-Participant": participant, "X-Record-Lease": lease}
                 before = ledger.used(key)
@@ -245,9 +242,9 @@ async def test_a_spent_month_still_serves_every_route_a_send_needs_and_no_other(
     app, _session = await _spent_relay(monkeypatch, tmp_path, {"tok": capabilities})
     async with client(app) as http:
         for method, path in SEND_ROUTES:
-            # No root route takes POST, so only the routes the relay has are asked.
             response = await http.request(method, path.format(t="tok"))
             assert response.status_code == 200, (method, path)
+        # The relay has no POST route outside the API, so those answer 405.
         for method, path in PAUSED_ROUTES:
             response = await http.request(method, path.format(t="tok"))
             assert response.status_code in (SPENT_PAGE, 405), (method, path)

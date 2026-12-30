@@ -14,7 +14,6 @@ from collections.abc import Iterable
 _RECORDING_CAPS = frozenset({"join", "recover"})
 _RECORDING_PATHS = ("rec/", "api/rec/")
 
-# The take's bytes: not counted against the month.
 _TAKE_UPLOAD = ("POST", "api/rec/upload")
 _SEND_ROUTES = frozenset(
     {
