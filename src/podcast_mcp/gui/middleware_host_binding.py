@@ -25,6 +25,7 @@ from starlette.websockets import WebSocket
 
 from podcast_mcp.services.session_sync import is_loopback_host
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.bind_address import is_wildcard_bind
 from podcast_mcp.util.host_session_wire import EXCHANGE_PATH
 
 # Host-only mutating (and related) surfaces — share/review routes are token-scoped.
@@ -89,14 +90,21 @@ def _host_without_port(host_header: str) -> str:
     return raw
 
 
-def _bound_literal_ip(connection: HTTPConnection) -> str | None:
-    """Return this server's explicitly bound non-loopback, non-unspecified IP literal, if any."""
+def _own_literal_ip(connection: HTTPConnection) -> str | None:
+    """The one non-loopback IP literal this connection may use to name this server, if any.
+
+    A Studio bound to one address has that address. One bound to every interface has the
+    address this connection arrived on, read from the accepted socket and never from a header.
+    """
     app = getattr(connection, "app", None)
     state = getattr(app, "state", None)
     studio_host = getattr(state, "studio_host", None)
     raw = getattr(studio_host, "listen_host", None) or getattr(studio_host, "bind_host", None)
     if not isinstance(raw, str):
         return None
+    if is_wildcard_bind(raw):
+        server = connection.scope.get("server")
+        raw = server[0] if server else ""
     cleaned = raw.strip().lower()
     if not cleaned or is_loopback_host(cleaned):
         return None
@@ -104,9 +112,11 @@ def _bound_literal_ip(connection: HTTPConnection) -> str | None:
         parsed = ipaddress.ip_address(cleaned)
     except ValueError:
         return None
-    if parsed.is_unspecified:
+    # A dual-stack ``::`` socket reports an IPv4 caller's address in its mapped form.
+    address = getattr(parsed, "ipv4_mapped", None) or parsed
+    if address.is_unspecified:
         return None
-    return str(parsed)
+    return str(address)
 
 
 def host_header_is_allowed(host_header: str, *, bound_ip: str | None = None) -> bool:
@@ -121,8 +131,8 @@ def host_header_is_allowed(host_header: str, *, bound_ip: str | None = None) -> 
 
 
 def _origin_is_bound_ip(origin: str | None, connection: HTTPConnection) -> bool:
-    """True when *origin* targets this server's explicitly bound LAN IP literal and scheme/port."""
-    bound_ip = _bound_literal_ip(connection)
+    """True when *origin* targets this server's own LAN IP literal and scheme/port."""
+    bound_ip = _own_literal_ip(connection)
     if bound_ip is None or origin is None or not str(origin).strip():
         return False
     parsed = urlparse(str(origin).strip())
@@ -215,7 +225,7 @@ def websocket_host_binding_denied(websocket: WebSocket) -> str | None:
     WS handlers must call this before ``accept``.
     """
     host = websocket.headers.get("host") or ""
-    if not host_header_is_allowed(host, bound_ip=_bound_literal_ip(websocket)):
+    if not host_header_is_allowed(host, bound_ip=_own_literal_ip(websocket)):
         return "invalid Host header for host GUI"
     origin = websocket.headers.get("origin")
     if not _origin_allowed(origin, websocket):
@@ -235,7 +245,7 @@ class HostOriginBindingMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if _is_bound(path):
             host = request.headers.get("host") or ""
-            if not host_header_is_allowed(host, bound_ip=_bound_literal_ip(request)):
+            if not host_header_is_allowed(host, bound_ip=_own_literal_ip(request)):
                 return JSONResponse(
                     {"detail": "invalid Host header for host GUI"},
                     status_code=400,

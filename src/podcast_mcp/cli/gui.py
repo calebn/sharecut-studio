@@ -18,6 +18,7 @@ from podcast_mcp.services.collaboration import (
     record_delegated_sharing_activity,
 )
 from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.bind_address import local_address, network_address
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 gui_app = typer.Typer(help="DAW-style episode viewer.")
@@ -186,7 +187,8 @@ def _run_foreground_viewer(
 
     app = create_app(served_project=project, bind_host=host)
     scheme = "https" if tls else "http"
-    url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    opens_at = local_address(host)
+    url_host = f"[{opens_at}]" if ":" in opens_at and not opens_at.startswith("[") else opens_at
     if project is not None:
         url = viewer_url(host, port, project, session_token=session_token, tls=tls)
     else:
@@ -203,6 +205,10 @@ def _run_foreground_viewer(
         if not static_bundle_ready(static_root):
             typer.echo(f"Warning: {missing_bundle_message(static_root)}", err=True)
         typer.echo(f"Viewer: {url}")
+        lan = network_address(host)
+        if lan is not None and project is not None:
+            shared = viewer_url(lan, port, project, session_token=session_token, tls=tls)
+            typer.echo(f"On your network: {shared}")
         if not no_open:
             webbrowser.open(url)
 
