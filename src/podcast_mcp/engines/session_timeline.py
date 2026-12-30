@@ -24,6 +24,7 @@ from podcast_mcp.engines.camera_frame import CameraFrameMixin
 from podcast_mcp.engines.clip_origin import (
     ClipOrigin,
     LanePlayer,
+    group_clips_by_origin,
     lane_player,
     origin_resolver,
 )
@@ -304,9 +305,16 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         return origin_resolver(self._project)
 
     @frozen_cached
+    def _clips_by_origin(self) -> dict[str, tuple[Clip, ...]]:
+        return group_clips_by_origin(self._project.clips, self.clip_origin())
+
+    @frozen_cached
     def _index(self, track_id: str) -> _TrackIndex | None:
-        origin = self.clip_origin()
-        keys = _clip_keys(c for c in self._project.clips if origin(c) == track_id)
+        if self._frozen:
+            keys = _clip_keys(self._clips_by_origin().get(track_id, ()))
+        else:
+            origin = self.clip_origin()
+            keys = _clip_keys(c for c in self._project.clips if origin(c) == track_id)
         track = self._project.track_by_id(track_id)
         if not keys and track is not None and track.timeline_empty:
             return _build_index(())
@@ -537,11 +545,8 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         elif (index := self._snapshot_index(track_id, source_ids)) is not None:
             indexes = [index]
         elif end > start:
-            return [
-                TimelineSourceSpan(
-                    TimelineSec(start), TimelineSec(end), SourceSec(start), SourceSec(end)
-                )
-            ]
+            s, e = TimelineSec(start), TimelineSec(end)
+            return [TimelineSourceSpan(s, e, SourceSec(start), SourceSec(end))]
         else:
             return []
         pieces = [
@@ -732,12 +737,8 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
             ov_end = e0 if e0 <= span.source_end else span.source_end
             if ov_end > ov_start + _EPS:
                 tl_start = span.timeline_start + (ov_start - span.source_start) * span.scale
-                out.append(
-                    (
-                        TimelineSec(tl_start),
-                        TimelineSec(tl_start + (ov_end - ov_start) * span.scale),
-                    )
-                )
+                tl_end = tl_start + (ov_end - ov_start) * span.scale
+                out.append((TimelineSec(tl_start), TimelineSec(tl_end)))
         if len(out) <= 1:
             return out
         return [(TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(out, gap=_MERGE_EPS)]
@@ -757,20 +758,14 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
             return [TimelineSourceSpan(start, end, SourceSec(float(start)), SourceSec(float(end)))]
         out: list[TimelineSourceSpan] = []
         for span in _candidates_timeline(idx, float(start), float(end)):
-            ov_start, ov_end = (
-                max(float(start), span.timeline_start),
-                min(float(end), span.timeline_end),
-            )
+            ov_start = max(float(start), span.timeline_start)
+            ov_end = min(float(end), span.timeline_end)
             if ov_end <= ov_start + _EPS:
                 continue
-            out.append(
-                TimelineSourceSpan(
-                    TimelineSec(ov_start),
-                    TimelineSec(ov_end),
-                    SourceSec(src_start := span.source_at(ov_start)),
-                    SourceSec(src_start + (ov_end - ov_start) / span.scale),
-                )
-            )
+            src_start = span.source_at(ov_start)
+            ts, te = TimelineSec(ov_start), TimelineSec(ov_end)
+            ss, se = SourceSec(src_start), SourceSec(src_start + (ov_end - ov_start) / span.scale)
+            out.append(TimelineSourceSpan(ts, te, ss, se))
         return out
 
     @frozen_cached

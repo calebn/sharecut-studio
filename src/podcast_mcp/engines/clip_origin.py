@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.split_lanes import clip_speaker, split_for_track
@@ -86,6 +86,14 @@ def origin_resolver(project: EpisodeProject) -> ClipOrigin:
 def origin_track_id_for_clip(project: EpisodeProject, clip: Clip) -> str:
     """Track whose media this clip plays (``source_id`` path, else current lane)."""
     return origin_resolver(project)(clip)
+
+
+def group_clips_by_origin(clips: Sequence[Clip], origin: ClipOrigin) -> dict[str, tuple[Clip, ...]]:
+    """Bucket clips by their resolved origin track in one pass."""
+    grouped: dict[str, list[Clip]] = {}
+    for clip in clips:
+        grouped.setdefault(origin(clip), []).append(clip)
+    return {track_id: tuple(items) for track_id, items in grouped.items()}
 
 
 def lane_player(project: EpisodeProject, origin: ClipOrigin | None = None) -> LanePlayer:

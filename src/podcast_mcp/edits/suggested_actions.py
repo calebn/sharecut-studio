@@ -16,11 +16,13 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_safety
 from podcast_mcp.edits.cut_policy import decision_policy, is_non_speech_sound
 from podcast_mcp.edits.decisions import edit_timeline_range, reject_edits
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
     SoundActionRecord,
 )
+from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.chapter_title import dropped_chapters_sentence
 
 log = logging.getLogger(__name__)
@@ -81,25 +83,27 @@ def describe_sounds(
     timeline are read here, before the batch runs.
     """
     rows: list[dict[str, Any]] = []
-    for decision in decisions:
-        info = decision_policy(decision)
-        mapped = edit_timeline_range(project, decision)
-        action = actions[decision.id]
-        if action == "lower":
-            over = another_speaker_over(project, decision, defaults=defaults)
-            if over is False:
-                action = "leave"  # what apply_suggested_to_project will do with it
-            elif over is None:
-                action = "pending"  # the check could not read audio; the sound stays pending
-        rows.append(
-            {
-                "id": decision.id,
-                "label": info.label if info else decision.reason,
-                "track_id": decision.track_id,
-                "timeline_start": mapped[0] if mapped else None,
-                "action": action,
-            }
-        )
+    with frozen_state():
+        timeline = SessionTimeline(project, frozen=True)
+        for decision in decisions:
+            info = decision_policy(decision)
+            mapped = edit_timeline_range(project, decision, timeline)
+            action = actions[decision.id]
+            if action == "lower":
+                over = another_speaker_over(project, decision, defaults=defaults)
+                if over is False:
+                    action = "leave"  # what apply_suggested_to_project will do with it
+                elif over is None:
+                    action = "pending"  # the check could not read audio; the sound stays pending
+            rows.append(
+                {
+                    "id": decision.id,
+                    "label": info.label if info else decision.reason,
+                    "track_id": decision.track_id,
+                    "timeline_start": mapped[0] if mapped else None,
+                    "action": action,
+                }
+            )
     return rows
 
 
@@ -179,11 +183,12 @@ def is_decided_sound(project: EpisodeProject, decision: EditDecision) -> bool:
 
 def drop_decided_sounds(project: EpisodeProject) -> int:
     """Drop pending non-speech proposals of sounds already lowered or left; returns the count."""
-    kept = [
-        e
-        for e in project.edit_decisions
-        if e.applied or not is_non_speech_sound(e.reason) or not is_decided_sound(project, e)
-    ]
+    with frozen_state():
+        kept = [
+            e
+            for e in project.edit_decisions
+            if e.applied or not is_non_speech_sound(e.reason) or not is_decided_sound(project, e)
+        ]
     dropped = len(project.edit_decisions) - len(kept)
     project.edit_decisions = kept
     return dropped

@@ -52,11 +52,14 @@ from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.cut_speech import SourceExtent, _chosen_on_timeline
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.verdict_cache_inputs import (
+    _kept_word_index,
     _outside_ramp_edges,
     _outside_ramps,
     _ramp_word_range,
-    _WordIndex,
+    _word_index,
     _words_near,
+    chosen_by_track_in_window,
+    cuts_overlapping_window,
 )
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
@@ -73,6 +76,7 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
+from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
 
@@ -272,7 +276,13 @@ def suggested_preview_words(
             or not clip.auto_reduction
             or clip.bleed_restore is not None
             or clip.join_in_mode != ClipJoinMode.FADE
-            or any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(clip, lo, hi))
+            or (
+                (
+                    clip.fade_in_ms > LONG_FADE_NO_CACHE_SEC * 1000
+                    or clip.fade_out_ms > LONG_FADE_NO_CACHE_SEC * 1000
+                )
+                and any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(clip, lo, hi))
+            )
         ):
             return None
         key = (clip.track_id, clip.source_id)
@@ -311,11 +321,9 @@ def _words_and_neighbours(
     transcript: Transcript, bounds: set[tuple[float, float]]
 ) -> list[TranscriptWord]:
     """Words overlapping each range and the closest kept words on each side."""
-    index = _WordIndex.build(transcript.words)
-    kept_by_start = [word for word in index.words if not word.ignored and not word.suppressed]
-    kept_by_end = sorted(kept_by_start, key=lambda word: word.end)
-    starts = [word.start for word in kept_by_start]
-    ends = [word.end for word in kept_by_end]
+    index = _word_index(transcript)
+    kept = _kept_word_index(transcript)
+    kept_by_start, kept_by_end, starts, ends = kept
     found: list[TranscriptWord] = []
     for first, last in sorted(bounds):
         found.extend(index.overlapping(first, last))
@@ -346,13 +354,7 @@ def batch_cuts_read(
     try:
         reach = check_reach_sec(project, edit, span, defaults)
         lo, hi = float(span[0]) - reach, float(span[1]) + reach
-        timeline = SessionTimeline(project)
-        return frozenset(
-            cut_id
-            for cut_id, extent in batch.items()
-            if cut_id != edit.id
-            and _chosen_on_timeline(project, extent.track_id, (extent,), lo, hi, timeline)
-        )
+        return cuts_overlapping_window(project, batch, edit.id, lo, hi, _chosen_on_timeline)
     except (OSError, ValueError, KeyError):
         return None
 
@@ -381,6 +383,8 @@ def verdict_key(
 
 def _ramps_in_window(clip: Any, lo: float, hi: float) -> list[int]:
     """The requested fades (ms) of ``clip`` whose ramps run into ``[lo, hi]`` on the timeline."""
+    if clip.fade_in_ms <= 0 and clip.fade_out_ms <= 0:
+        return []
     ramps = (
         (clip.fade_in_ms, clip.timeline_start, clip.timeline_start + clip.fade_in_ms / 1000),
         (clip.fade_out_ms, clip.timeline_end - clip.fade_out_ms / 1000, clip.timeline_end),
@@ -429,7 +433,10 @@ def _scan_window_clips(
     heard_ids_by_track: dict[str, set[str]] = {}
     earlier_crossfade_tracks: set[str] = set()
     for c in project.clips:
-        if any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(c, lo, hi)):
+        if (
+            c.fade_in_ms > LONG_FADE_NO_CACHE_SEC * 1000
+            or c.fade_out_ms > LONG_FADE_NO_CACHE_SEC * 1000
+        ) and any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(c, lo, hi)):
             return None
         in_window = c.timeline_start < hi and c.timeline_end > lo
         if in_window:
@@ -503,76 +510,76 @@ def _payload(
     """
     from podcast_mcp.util.tracks import recording_audio_path
 
-    seen = _held_pause_span(project, edit, span, defaults)
-    reach = _reach_sec(project, edit, span, defaults, seen)
-    lo, hi = float(span[0]) - reach, float(span[1]) + reach
-    s_lo, s_hi = edit.start - reach, edit.end + reach
-    mutes = cache(lambda: MuteIndex(project))
-    near = _words_near(project)
-    scan = _scan_window_clips(project, edit, (lo, hi, s_lo, s_hi), near)
-    if scan is None:
-        return None
-    folds = _collect_join_folds(project, scan, mutes, defaults, lo)
-    if folds is None:
-        return None
-    track_ids = [t.id for t in project.tracks]
-    pairs: set[tuple[str, str | None]] = {(str(h[0]), h[1]) for h in scan.heard}
-    pairs |= {(str(e[0]), cast("str | None", e[1])) for e in scan.elsewhere}
-    media = {
-        f"{t}|{sid}": [
-            str(path := recording_audio_path(project, t, sid)),
-            repr(file_stamp(path).revision),
-        ]
-        for t, sid in sorted(pairs, key=repr)
-    }
-    words = []
-    for h in scan.heard:
-        first, last = h[3] - 1.0, h[4] + 1.0
-        if (found := near(h[0], h[1], first, last)) is not None:
-            words.append([h[0], h[1], first, last, found])
-    chosen = {
-        tid: _chosen_on_timeline(project, tid, batch, lo, hi)
-        for tid in track_ids
-        if any(e.track_id == tid for e in batch)
-    }
-    return {
-        "edit": edit.model_dump(mode="json"),
-        "manual": manual,
-        "defaults": defaults,
-        "span": [float(span[0]), float(span[1])],
-        "heard": scan.heard,
-        "elsewhere": scan.elsewhere,
-        "downstream": scan.downstream,
-        "joins": folds,
-        "tracks": [t.model_dump(mode="json") for t in project.tracks],
-        "sources": [s.model_dump(mode="json") for s in project.sources],
-        "chains": [c.model_dump(mode="json") for c in project.processing_chains],
-        "envelopes": [
-            env.model_dump(mode="json")
-            for tid in track_ids
-            if (env := project.volume_envelope_for(tid)) is not None
-        ],
-        "media": media,
-        "words": words,
-        "pause": _pause_words_seen(project, edit, span, near),
-        # A held pause records its observation span (``peer_observation_span``), which fade_reach_sec
-        # widens: by the cut crossfade, the pad fade config and the longest fade of a clip on the
-        # track whose edge touches the cut, also one ending before the window that nothing else
-        # here hashes. The words' places clamp the span. The two ends are hashed (not their
-        # inputs), so a fade that moves neither still hits. The gap between the words needs no
-        # entry: each word is hashed in ``pause`` and placed by the clips in the window, or else
-        # by its end of the span.
-        "pause_span": None if seen is None else [seen.lo, seen.hi],
-        "pad_records": _pad_records_seen(project, edit, s_lo, s_hi),
-        "batch": chosen,
-        "disk": _disk_stamps(project),
-        "semantics": [SEMANTICS, *(s.id for s in project.editorial.speaker_splits)],
-        "base_profile": base_profile,
-        "policy": [
-            repr(sorted(cut_policy.CUT_ACTION_TABLE.items())),
-            repr(cut_policy.CUT_EDGE_CHECKS),
-        ],
-    }
+    with frozen_state():
+        seen = _held_pause_span(project, edit, span, defaults)
+        reach = _reach_sec(project, edit, span, defaults, seen)
+        lo, hi = float(span[0]) - reach, float(span[1]) + reach
+        s_lo, s_hi = edit.start - reach, edit.end + reach
+        mutes = cache(lambda: MuteIndex(project))
+        near = _words_near(project)
+        scan = _scan_window_clips(project, edit, (lo, hi, s_lo, s_hi), near)
+        if scan is None:
+            return None
+        folds = _collect_join_folds(project, scan, mutes, defaults, lo)
+        if folds is None:
+            return None
+        track_ids = [t.id for t in project.tracks]
+        pairs: set[tuple[str, str | None]] = {(str(h[0]), h[1]) for h in scan.heard}
+        pairs |= {(str(e[0]), cast("str | None", e[1])) for e in scan.elsewhere}
+        media = {
+            f"{t}|{sid}": [
+                str(path := recording_audio_path(project, t, sid)),
+                repr(file_stamp(path).revision),
+            ]
+            for t, sid in sorted(pairs, key=repr)
+        }
+        words = []
+        for h in scan.heard:
+            first, last = h[3] - 1.0, h[4] + 1.0
+            if (found := near(h[0], h[1], first, last)) is not None:
+                words.append([h[0], h[1], first, last, found])
+        timeline = SessionTimeline(project, frozen=True)
+        chosen = chosen_by_track_in_window(
+            project, track_ids, batch, lo, hi, _chosen_on_timeline, timeline
+        )
+        return {
+            "edit": edit.model_dump(mode="json"),
+            "manual": manual,
+            "defaults": defaults,
+            "span": [float(span[0]), float(span[1])],
+            "heard": scan.heard,
+            "elsewhere": scan.elsewhere,
+            "downstream": scan.downstream,
+            "joins": folds,
+            "tracks": [t.model_dump(mode="json") for t in project.tracks],
+            "sources": [s.model_dump(mode="json") for s in project.sources],
+            "chains": [c.model_dump(mode="json") for c in project.processing_chains],
+            "envelopes": [
+                env.model_dump(mode="json")
+                for tid in track_ids
+                if (env := project.volume_envelope_for(tid)) is not None
+            ],
+            "media": media,
+            "words": words,
+            "pause": _pause_words_seen(project, edit, span, near),
+            # A held pause records its observation span (``peer_observation_span``), which fade_reach_sec
+            # widens: by the cut crossfade, the pad fade config and the longest fade of a clip on the
+            # track whose edge touches the cut, also one ending before the window that nothing else
+            # here hashes. The words' places clamp the span. The two ends are hashed (not their
+            # inputs), so a fade that moves neither still hits. The gap between the words needs no
+            # entry: each word is hashed in ``pause`` and placed by the clips in the window, or else
+            # by its end of the span.
+            "pause_span": None if seen is None else [seen.lo, seen.hi],
+            "pad_records": _pad_records_seen(project, edit, s_lo, s_hi),
+            "batch": chosen,
+            "disk": _disk_stamps(project),
+            "semantics": [SEMANTICS, *(s.id for s in project.editorial.speaker_splits)],
+            "base_profile": base_profile,
+            "policy": [
+                repr(sorted(cut_policy.CUT_ACTION_TABLE.items())),
+                repr(cut_policy.CUT_EDGE_CHECKS),
+            ],
+        }
 
 
 def _pause_words_seen(

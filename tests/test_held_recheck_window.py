@@ -237,3 +237,141 @@ def test_source_remove_spy_intercepts_cut_source_remove_and_siblings(tmp_path, m
     assert applied == 2
     assert [h.edit_id for h in held] == ["held"]
     assert runs == {"ok-b": 2, "held": 2, "ok-a": 3}
+
+
+def test_batch_cuts_read_randomized_parity_against_brute_force(tmp_path: Path) -> None:
+    import random
+
+    from podcast_mcp.edits.cut_speech import (
+        LaneSourceExtent,
+        RecordingSourceExtent,
+        _chosen_on_timeline,
+    )
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+    from podcast_mcp.models import SourceRecording
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+
+    defaults = load_defaults()
+    rng = random.Random(7426)
+
+    for seed in range(25):
+        ws = tmp_path / f"case_{seed}"
+        raw = ws / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        for name in ("host", "guest", "alt"):
+            (raw / f"{name}.wav").write_bytes(b"\0\0" * 100)
+        proj = EpisodeProject.create(f"parity-{seed}", str(ws))
+        proj.tracks = [
+            Track(
+                id="host",
+                label="Host",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/host.wav", duration_sec=200.0),
+            ),
+            Track(
+                id="guest",
+                label="Guest",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/guest.wav", duration_sec=200.0),
+            ),
+            Track(
+                id="unclipped",
+                label="Unclipped",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/alt.wav", duration_sec=200.0),
+            ),
+        ]
+        proj.sources = [
+            SourceRecording(id="s_host", path="raw/host.wav", duration_sec=200.0),
+            SourceRecording(id="s_guest", path="raw/guest.wav", duration_sec=200.0),
+            SourceRecording(id="s_alt", path="raw/alt.wav", duration_sec=200.0),
+        ]
+        # Include non-monotonic placements, moved clip (origin != track_id), and ClipTiming.
+        proj.clips = [
+            Clip(
+                id="h1",
+                track_id="host",
+                source_id="s_host",
+                source_start=40.0,
+                source_end=60.0,
+                timeline_start=0.0,
+            ),
+            Clip(
+                id="h2",
+                track_id="host",
+                source_id="s_host",
+                source_start=5.0,
+                source_end=25.0,
+                timeline_start=20.0,
+                timing=ClipTiming(
+                    steps=[TimingStep(at=15.0, delta_sec=1.5)],
+                    drift_ppm=250.0,
+                ),
+            ),
+            Clip(
+                id="h3",
+                track_id="host",
+                source_id=None,
+                source_start=70.0,
+                source_end=90.0,
+                timeline_start=45.0,
+            ),
+            # Moved clip: plays s_host on guest track (origin == "host" != "guest")
+            Clip(
+                id="moved",
+                track_id="guest",
+                source_id="s_host",
+                source_start=100.0,
+                source_end=120.0,
+                timeline_start=10.0,
+            ),
+            Clip(
+                id="g1",
+                track_id="guest",
+                source_id="s_guest",
+                source_start=0.0,
+                source_end=30.0,
+                timeline_start=32.0,
+            ),
+        ]
+        edit = _cut("target", 45.0, 46.0)
+        span = (5.0, 6.0)
+        reach = verdict_cache.check_reach_sec(proj, edit, span, defaults)
+        lo, hi = span[0] - reach, span[1] + reach
+
+        batch: dict[str, LaneSourceExtent | RecordingSourceExtent] = {
+            "target": _source_extents([edit])["target"]
+        }
+        # Deterministic boundary touches around mapped edges + random extents
+        boundary_points = [0.0, 5.0, 15.0, 25.0, 40.0, 45.0, 51.0, 60.0, 70.0, 100.0, 110.0]
+        for idx, pt in enumerate(boundary_points):
+            for delta in (-1e-6, 0.0, 1e-6):
+                tid = rng.choice(["host", "guest", "unclipped", "missing"])
+                sid = rng.choice([None, "s_host", "s_guest", "s_alt"])
+                if (idx + int(delta * 1e6)) % 2 == 0:
+                    batch[f"b_{idx}_{delta}"] = LaneSourceExtent(tid, pt + delta - 0.3, pt + delta)
+                else:
+                    batch[f"b_{idx}_{delta}"] = RecordingSourceExtent(
+                        tid, pt + delta, pt + delta + 0.3, sid
+                    )
+        for k in range(30):
+            tid = rng.choice(["host", "guest", "unclipped", "missing"])
+            s0 = rng.uniform(-2.0, 125.0)
+            s1 = s0 + rng.uniform(0.0, 8.0)
+            if k % 2 == 0:
+                batch[f"r_{k}"] = LaneSourceExtent(tid, s0, s1)
+            else:
+                batch[f"r_{k}"] = RecordingSourceExtent(
+                    tid, s0, s1, rng.choice([None, "s_host", "s_guest", "s_alt"])
+                )
+        # Duplicate extent under distinct id
+        batch["dup_copy"] = batch["r_0"]
+
+        got = verdict_cache.batch_cuts_read(proj, edit, span, defaults, batch)
+        tl = SessionTimeline(proj)
+        expected = frozenset(
+            cid
+            for cid, ext in batch.items()
+            if cid != edit.id and _chosen_on_timeline(proj, ext.track_id, (ext,), lo, hi, tl)
+        )
+        assert got == expected

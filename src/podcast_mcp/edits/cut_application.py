@@ -40,6 +40,7 @@ from podcast_mcp.edits.source_removals import (
     cut_label,
     long_fades,
 )
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
@@ -74,7 +75,8 @@ def _playable_selection(
         held_out.extend(
             HeldEdit(i, cut_label(project, by_id[i]), STALE_REASON, "stale") for i in unplayed
         )
-        return [e for e in to_apply if e.id not in unplayed]
+        unplayed_set = set(unplayed)
+        return [e for e in to_apply if e.id not in unplayed_set]
     raise CodedValueError(
         f"{len(unplayed)} proposal(s) point at audio that was cut away and no longer plays "
         f"({', '.join(unplayed)}); reject them or run propose_edits again",
@@ -315,8 +317,10 @@ def _apply_removes(
             defaults=rules.defaults,
             application_intent=rules.application_intent,
         )
+    _timeline = SessionTimeline(project, frozen=True)
     neighbours = _CutNeighbours(
-        _source_extents(removes), {e.id: edit_timeline_range(project, e) for e in removes}
+        _source_extents(removes),
+        {e.id: edit_timeline_range(project, e, _timeline) for e in removes},
     )
     mute_base = _cut_copy(project)
     mute_ids = applied_ids.copy()
