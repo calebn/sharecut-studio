@@ -553,6 +553,27 @@ describe("sequenced project bootstrap", () => {
       expect(calls()).toBe(2);
     });
 
+    it.each([
+      ["answers", async () => new Response("{}"), "busy"],
+      [
+        "does not answer",
+        async () => Promise.reject(new TypeError("failed")),
+        "unreachable",
+      ],
+    ])(
+      "calls a timed-out load by whether the host %s",
+      async (_name, answer, kind) => {
+        vi.stubGlobal("fetch", vi.fn(answer));
+        const hook = await failedGuest(
+          new DOMException("The server didn't answer.", "TimeoutError"),
+        );
+        expect(hook.result.current.failure).toMatchObject({
+          failure: { kind },
+        });
+        vi.unstubAllGlobals();
+      },
+    );
+
     it("makes one attempt, not two, when the connection returns while an attempt is out", async () => {
       const onLine = vi
         .spyOn(navigator, "onLine", "get")

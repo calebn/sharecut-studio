@@ -41,6 +41,8 @@ export const AUDIO_WAITING_DEVICE =
   "You're offline. Playback resumes by itself when your connection is back.";
 export const AUDIO_WAITING_SERVER =
   "Couldn't reach the server. Playback resumes by itself when it answers.";
+export const AUDIO_WAITING_SLOW =
+  "The host's computer is busy. Playback resumes by itself when it answers.";
 export const AUDIO_WAITING_BUSY =
   "This link is busy right now. Playback resumes by itself in a moment.";
 
@@ -50,6 +52,7 @@ const WAITING_LABELS: ReadonlyMap<string, string> = new Map([
   [AUDIO_WAITING_DEVICE, "You're offline"],
   [AUDIO_WAITING_SERVER, "Can't reach the server"],
   [AUDIO_WAITING_BUSY, "Link is busy"],
+  [AUDIO_WAITING_SLOW, "Host is busy"],
 ]);
 
 export function isAudioWaiting(message: string | null): boolean {

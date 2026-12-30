@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from aligned_share_world import AlignedShareWorld, build_aligned_share_world
+from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
@@ -16,6 +18,7 @@ from podcast_mcp.services.collaboration.share_page import render_share_spa_html
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.media import object_store_cors, proxy_media, review_media
 from podcast_mcp.util.object_store import ObjectStoreConfig
+from podcast_mcp.util.project_state import project_commit_lock
 
 RELAYED = {"X-ShareCut-Relayed": "1"}
 
@@ -191,3 +194,12 @@ def test_an_uploaded_chunk_that_is_no_longer_current_is_not_signed(world, monkey
 
     assert res.status_code == 404, res.text
     assert "location" not in res.headers
+
+
+def test_a_busy_project_still_answers_the_question_that_tells_it_from_an_absent_host(
+    world: AlignedShareWorld,
+) -> None:
+    url = f"/api/review/{world.tokens['editor']}/daw/meta"
+    with ThreadPoolExecutor(max_workers=1) as pool, project_commit_lock(load_project(world.path)):
+        res = pool.submit(world.client.get, url, headers=RELAYED).result(timeout=10)
+    assert res.status_code == 200, res.text

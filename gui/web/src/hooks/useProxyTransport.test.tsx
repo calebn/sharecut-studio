@@ -2802,6 +2802,21 @@ describe("useProxyTransport: audio that cannot be fetched for now", () => {
     expect(useDawStore.getState().audioError).toBe(AUDIO_WAITING_SERVER);
   });
 
+  it("says the host is busy when a held request stalls but the host answers", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}")),
+    );
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockImplementation(hangs);
+    fail(offline());
+    await wait(30_000);
+    expect(useDawStore.getState().audioError).toBe(
+      "The host's computer is busy. Playback resumes by itself when it answers.",
+    );
+    expect(useDawStore.getState().isPlaying).toBe(true);
+  });
+
   it("keeps a slow request that is still receiving", async () => {
     const { fail, wait } = await playing();
     let progress: (() => void) | undefined;

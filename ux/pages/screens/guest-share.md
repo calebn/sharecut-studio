@@ -57,9 +57,9 @@ Pressing **Try now** or **Retry** answers on the same button: it reads "Tryingâ€
 
 | Why it did not load | Title | Sentence | Button | Tries again by itself |
 |---|---|---|---|---|
-| The host cannot be reached (502, 504, a 503 that is not busy, no answer, a read that never answers) | The host's computer is asleep | This page tries again every 30 seconds. | **Try now** | every 30 seconds |
+| The host cannot be reached (502, 504, a 503 that is not busy, no answer, a read that never answers from a host that answers nothing else either) | The host's computer is asleep | This page tries again every 30 seconds. | **Try now** | every 30 seconds |
 | No answer while the browser reports this device offline | You're offline | This page opens the episode by itself when your connection is back. | **Try now** | when the connection returns, and every 30 seconds |
-| The host is busy (503 `project_busy`) | The transcript didn't load (Review) or Could not load the project | This episode is busy for a moment; this page tries again every 30 seconds. | **Try again** | every 30 seconds |
+| The host is busy (503 `project_busy`, or a read unanswered after 30 seconds while the host still answers) | The transcript didn't load (Review) or Could not load the project | This episode is busy for a moment; this page tries again every 30 seconds. | **Try again** | every 30 seconds |
 | Too many requests (429) | the region's title | This link is busy right now; this page tries again in a moment (or in about a minute, in about two minutes). | **Try again** | after the server's wait, 5 to 120 seconds, else 30 |
 | Sign-in required (401) | the region's title | This link needs a sign-in; ask the person who sent it how to sign in. | none | no |
 | Access refused (403) | the region's title | This link is only for certain people; ask the person who sent it to check it was made for you. | none | no |

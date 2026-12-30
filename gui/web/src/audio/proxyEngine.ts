@@ -86,6 +86,7 @@ export interface ProxyEngineOptions {
   supplier?: ChunkSupplierOptions;
   now?: () => number;
   stallMs?: number;
+  hostAnswers?: () => Promise<boolean>;
   suspendFallbackMs?: number;
 }
 
@@ -118,6 +119,7 @@ export class ProxyEngine {
   private readonly ids = new SegmentIdInterner();
   private readonly fetches = new Set<AbortController>();
   private readonly stallMs: number;
+  private readonly hostAnswers: (() => Promise<boolean>) | undefined;
   private readonly suspendFallbackMs: number;
   private readonly sessionEvents = {
     onSystemPause: () => this.events.onSinkStopped(),
@@ -159,6 +161,7 @@ export class ProxyEngine {
     this.fetchChunk = fetchChunk;
     this.events = events;
     this.stallMs = opts.stallMs ?? STALL_MS;
+    this.hostAnswers = opts.hostAnswers;
     this.suspendFallbackMs = opts.suspendFallbackMs ?? SUSPEND_FALLBACK_MS;
     ctx.addEventListener("statechange", this.onContextStateChange);
     this.master = ctx.createGain();
@@ -557,6 +560,7 @@ export class ProxyEngine {
       (io) => this.fetchChunk(ref, io),
       controller,
       this.stallMs,
+      this.hostAnswers,
     ).finally(() => this.fetches.delete(controller));
   }
 
