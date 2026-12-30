@@ -25,7 +25,7 @@ An Editor's Undo and Redo move only their own step ([Whose step a guest can move
 
 A successful Undo or Go back in Studio also clears the Script's strike on words a Cut removed while the new transcript is still loading ([daw-editing.md](daw-editing.md)).
 
-A successful host Undo tells the toast layer which step it took back (`commands/historyUndoneHost.ts`). Studio uses it for one next step: undoing a fix whose word was added to the episode's word list offers **Remove from word list**, and never removes the word by itself, because the word list is not History state. The offer follows the trap, not the link: every Undo of such a fix while the word stays listed offers Remove again, and a Redo retires the stale offer.
+Names and terms, other transcript settings, the word list and the expected speaker count are History steps: Undo, Redo and Go back move them like any edit. A step keeps only what the app set in the project (`setup.context`), so a setting edited by hand in `transcript_context.yaml` since then stays as written ([transcript-precorrect.md](transcript-precorrect.md)). A change made before this shipped has no step.
 
 The browser may retain a history command briefly in its IndexedDB queue to
 reserve its place relative to other edits. History commands are never replayed.
@@ -142,7 +142,7 @@ Every step records its author (the host, an agent by name, the system, or a shar
 
 Go back and the snapshot commands stay out of guest reach: a go back rewinds everyone's steps, and snapshots belong to the host's history log. A guest cannot restore alone a cut or mute that only History Undo can bring back.
 
-The host's Undo and Redo may take back a guest's edit or comment, and when the host made that move in Studio it announces "Undid a guest's change." or "Redid a guest's change.". History shows an agent's step as "by Claude Code", "by Cursor" or "by Agent". Holding an agent command is its own step. When approving it records a History step, one Undo takes the command back and returns the pending item; writes that record no step, such as glossary entries, are not undone ([session-sync.md](session-sync.md)).
+The host's Undo and Redo may take back a guest's edit or comment, and when the host made that move in Studio it announces "Undid a guest's change." or "Redid a guest's change.". History shows an agent's step as "by Claude Code", "by Cursor" or "by Agent". Holding an agent command is its own step. When approving it records a History step, one Undo takes the command back and returns the pending item; writes that record no step, such as clearing a review approval, are not undone ([session-sync.md](session-sync.md)).
 
 ## In Studio
 

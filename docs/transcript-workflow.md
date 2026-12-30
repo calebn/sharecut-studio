@@ -145,13 +145,13 @@ See [testing.md § Lab tape: alignment testing grounds](test-results.md#lab-tape
 | File | Purpose |
 |------|---------|
 | `{workspace}/show_glossary.yaml` | Show title, recurring terms, replacements |
-| `{workspace}/transcript_context.yaml` | Guest names, skip spans, episode overrides, and `learned_replacements` (the learned word list, written only by `podcast transcript glossary`; `list` marks a row `active: false` when a hand rule overrides it) |
+| `{workspace}/transcript_context.yaml` | Guest names, skip spans, and episode overrides, written by hand. The app reads it and keeps what it changes (the learned word list among them; `glossary list` marks a row `active: false` when a hand rule overrides it) in `setup.context` of `episode.sharecut` |
 | `artifacts/transcript_timing.json` | Stretched ASR word flags from transcribe (words the plausibility trim could not reach; no time rewrite) + `asr_loops` (one entry per transcribe job, a track's own media or an extra source file, that had anything to report; a job with nothing to report has no entry. Fields: `label`, `track_id`, `dropped` (looped words removed), `start`/`end` (seconds, unrounded; `null` when `dropped` is 0), `dense_words` (kept words in squeezed runs), `looped_segments` (decode windows over the compression-ratio threshold that dropped no word). This run only, not stored in the project or the ASR cache; a stored, unedited transcript that still holds a loop is repaired on reuse and recorded here once (the run that dropped the words, archive slots renumbered around them; edited transcripts and ones holding a person's decision (a locked, ignored or re-timed word) are left as stored, a repair renumbers later word indices and archive ordinals and reopens the refine review, and Undo restores the words); the guard's 2.4 compression-ratio threshold is fixed. The pipeline summary shows entries with `dropped` > 0 as "dropped N looped word(s) at A.AA-B.BBs on <track>" (two decimals, as in the log), and past 3 such entries as "dropped N looped word(s) on M tracks, first at A.AA-B.BBs on <track>", N being the total and M the number of jobs) + `forced_alignment` per-job outcomes (each freshly-aligned job also carries `align_sec`, the wall time `WordAligner.align` took; a cache hit or a kept-Whisper failure has no `align_sec`; `no_evidence_words` counts words below `min_word_score` when the floor is on, #195) |
 | `artifacts/transcript_precorrect_report.json` (latest dry run / pipeline report) | Glossary/cross-track fixes, `deferred_queue`, `garble_hits` |
 | `setup.sign_offs.refine` in `episode.sharecut` | Gate: `pending` / `done` / `waived` + the `fingerprint` of the reviewed word text (reported as `transcript_fingerprint`). The same `edits/review_gate.ReviewGate` as `setup.sign_offs.align`; `REFINE_GATE` in `edits/transcript_refine_status.py` supplies only the fingerprint and brief |
 
-The Studio Prepare stage edits per-project **Terms** and **Guest names** in
-`transcript_context.yaml`. These values join the show title in Whisper's
+The Studio Prepare stage edits per-project **Terms** and **Guest names**. Each change is
+one History step in `episode.sharecut`, over what `transcript_context.yaml` says. These values join the show title in Whisper's
 initial prompt (`TranscriptContext.initial_prompt_text()`, read by the
 faster-whisper engine that `transcribe_tracks` actually calls; the
 `whisper.cpp` engine (`engines/whisper_cpp.py`) accepts the same kind of
@@ -174,8 +174,8 @@ layered glossary/context YAML, so titles, prompt budgets and vocabulary edits ap
 immediately. Cold reads and changed files still validate the full project.
 
 Each transcript stores the vocabulary revision it was produced with. Studio
-asks for re-transcription when any transcript differs from the revision in
-`transcript_context.yaml`: single-track runs update only that track, a concurrent
+asks for re-transcription when any transcript differs from the episode's revision
+(`vocabulary_revision`): single-track runs update only that track, a concurrent
 edit stays stale, and a project without transcripts never asks. ASR caches
 include model, language, prompt, and the VAD / decode options (`transcribe.vad`,
 `transcribe.decode`). The prompt
@@ -203,9 +203,8 @@ and an edited transcript is kept and reported until its replacement is confirmed
 `TranscriptContext.transcription_vocabulary()` captures the prompt and revision
 together. A vocabulary save during ASR leaves that run stamped with its original
 revision, so Studio can still report it as stale. Vocabulary limits live in
-`project/transcript_context.py`. Context writers raise `TranscriptContextBusyError`
-from the service when the lock times out. Studio reports HTTP 503 and CLI context
-updates exit with code 1 without exposing the lock path.
+`project/transcript_context.py`. A writer is one History step under the project lock; a busy
+project is reported as any other (Studio HTTP 503).
 
 **Punctuation priming (#769).** A project with no show title, terms or guest
 names used to send Whisper no prompt at all. For some tracks (rambling,
@@ -573,8 +572,8 @@ Both lists replace the saved lists; empty lists clear them. Pass `null` only if
 the read returned a null revision. A stale revision rejects the entire save;
 reload and review the current values before retrying. Show title and other
 context settings are preserved. An agent's
-call is held for the host at either agent review setting (`pending_host_approval`; read the
-vocabulary again after approval). The tools use the same prompt-budget and
+call is held for the host while agent review is `required` (`pending_host_approval`; read the
+vocabulary again after approval). Each save is one History step. The tools use the same prompt-budget and
 entry-limit validation as Studio.
 
 ### Example `show_glossary.yaml`

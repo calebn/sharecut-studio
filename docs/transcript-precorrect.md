@@ -35,12 +35,13 @@ Three glossary layers plus pipeline `analysis.speaker_id` defaults (merged in or
 3. `{workspace}/show_glossary.yaml` — show title, recurring terms, replacements, show overrides
 4. `{workspace}/transcript_context.yaml` — guest names, skip spans, explicit per-episode overrides (win over `pipeline.yaml`)
 
-Saving context writes only the episode layer: keys that differ from layers 1 to 3, plus
-`vocabulary_revision`. Editing `show_glossary.yaml` by hand (adding or removing a rule, changing
-the show title) therefore stays live after any later save. `replacements` merge by union across
-layers, keyed by `match` (case-insensitive), the upper layer winning, so an older
-`transcript_context.yaml` that holds a full copy of the show rules still picks up new show rules;
-a show rule removed by hand stays in such a file until that episode's context is next saved.
+The app reads these files and never writes them. A setting changed in Studio, by CLI or by an
+MCP tool is kept in the project (`setup.context` in `episode.sharecut`) as one History step, and
+only the settings that changed are kept. It applies over `transcript_context.yaml` while that
+file still says what it said at the time; a later hand edit of that setting wins (the word list
+and `vocabulary_revision` belong to the app and stay). Editing `show_glossary.yaml` by hand
+(adding or removing a rule, changing the show title) stays live. `replacements` merge by union
+across layers, keyed by `match` (case-insensitive), the upper layer winning.
 
 ```bash
 podcast transcript context show --project episode.sharecut
@@ -53,7 +54,7 @@ Remove entries with repeatable `--remove-term` / `--remove-guest-name` on
 exactly after trimming spaces. Host MCP `get_transcript_vocabulary_tool` reads
 both lists and their revision. `set_transcript_vocabulary_tool` replaces both
 lists using that required `base_revision`, rejecting a stale save unless both lists are already the ones sent. An agent's
-call is held for the host at either agent review setting (`pending_host_approval`). Vocabulary
+call is held for the host while agent review is `required` (`pending_host_approval`); each save is one History step. Vocabulary
 changes affect future ASR prompts, while glossary replacements below affect
 existing words.
 
@@ -136,12 +137,12 @@ again when you fix it again.
   refuses with `job_running` while a pipeline run or export is writing. When agent review is
   on, an agent's `dry_run=false` is held for the host to approve: the reply has `status`
   `pending_host_approval` and `proposal_ids`, not `changed`; the preview is never held.
-- **Storage.** Rows live in the `learned_replacements` key of
-  `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
-  written only by these verbs (`context set --file` ignores a
-  `learned_replacements` key), so a hand-edited `show_glossary.yaml` is never
-  rewritten. `add` and `remove` do not change `vocabulary_revision`, so they
-  never prompt a re-transcribe. The key survives every context save.
+- **Storage.** Rows live in `setup.context.learned_replacements` of `episode.sharecut`
+  (`id`, `match`, `replace`, `match_type`, `added_at`); rows an older version wrote to
+  `transcript_context.yaml` are read until the first change. Only these verbs write them
+  (`context set --file` ignores a `learned_replacements` key), so no YAML is rewritten. Each
+  `add` or `remove` is one History step, and Undo takes the word off or puts it back. They do not
+  change `vocabulary_revision`, so they never prompt a re-transcribe.
 - **Precedence.** A hand `replacements` rule with the same match wins over a
   learned row. Rules run longest first, hand before learned on ties. A word
   already claimed by an earlier rule is left alone. A learned row that chains

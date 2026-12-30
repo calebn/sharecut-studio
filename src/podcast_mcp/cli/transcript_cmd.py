@@ -519,7 +519,7 @@ def transcript_context_show_cmd(
 def transcript_context_set_cmd(
     project: Path = typer.Option(..., "--project"),
     context_file: Path | None = typer.Option(
-        None, "--file", help="YAML file to merge into transcript_context.yaml"
+        None, "--file", help="YAML file of transcript settings to merge into the episode's"
     ),
     show_title: str | None = typer.Option(None, "--show-title"),
     guest_name: list[str] = typer.Option(None, "--guest-name"),

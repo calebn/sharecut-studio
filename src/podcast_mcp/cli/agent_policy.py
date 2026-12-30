@@ -3,8 +3,8 @@
 Every built-in leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
 command (whose own gate holds or refuses an agent), or are the assistant's to run. Those in
 ``SUBMITS_WHEN_HELD`` submit for an agent at agent review ``required``. Of those,
-``NO_STEP_IN_OLDER_STUDIO`` are written with no History step by an older Studio, and those that
-still have no step here submit and wait at either setting. ``WAITS`` commands
+``NO_STEP_IN_OLDER_STUDIO`` are written with no History step by an older Studio, so while one
+is running they run in the caller. ``WAITS`` commands
 write without that gate: one that loses something (``Waits.loses``) is refused to an agent at
 either setting, the others at ``required``. ``EXPORTS`` commands run but may not replace a file.
 An extension's command is in no table and runs, as its MCP tools do: the extension answers for
