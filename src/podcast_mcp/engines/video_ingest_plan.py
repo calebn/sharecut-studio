@@ -28,8 +28,9 @@ DEFAULT_PROXY_BITRATE_BPS: int = 2_000_000
 DEFAULT_SPRITE_BYTES_PER_MIN: int = 1_500_000
 DEFAULT_STILL_RESERVE_BYTES: int = 5_000_000
 
+#: The sound files that every import takes. ``gui/web/src/ingest/dropLabels.ts`` has the same list.
 AUDIO_MEDIA_EXTENSIONS: frozenset[str] = frozenset(
-    {".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg"}
+    {".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg", ".opus"}
 )
 REFUSED_RAW_EXTENSIONS: frozenset[str] = frozenset({".braw", ".r3d", ".ari", ".dng"})
 
@@ -162,6 +163,7 @@ _VENDOR_NOISE_TOKENS: frozenset[str] = frozenset(
         "mp3",
         "aac",
         "ogg",
+        "opus",
         "mp4",
         "mov",
         "m4v",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -113,39 +114,88 @@ async def test_a_change_that_does_nothing_after_an_undo_leaves_the_redo(
     assert "Mine" in _move(svc, "RedoHistory")
 
 
+def _add_clip(project: EpisodeProject) -> None:
+    project.social_clip_candidates.append(
+        SocialClipCandidate(id="c1", track_id="host", start=0.0, end=1.0, score=1.0)
+    )
+
+
+def _end_clip_at(end: float) -> Callable[[EpisodeProject], None]:
+    def resize(project: EpisodeProject) -> None:
+        clip = project.social_clip_candidates[-1]
+        clip.end, clip.exported_path = end, None
+
+    return resize
+
+
+def _export_clip(svc: DocumentSyncService, name: str) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER), svc.ws.transaction() as project:
+        project.social_clip_candidates[-1].exported_path = name
+        svc.ws.save()
+
+
+def _clip_file(svc: DocumentSyncService) -> str | None:
+    return svc.ws.project.social_clip_candidates[-1].exported_path
+
+
 def test_an_exported_clip_keeps_its_file_when_another_edit_is_undone(
     svc: DocumentSyncService,
 ) -> None:
-    def add(project: EpisodeProject) -> None:
-        project.social_clip_candidates.append(
-            SocialClipCandidate(id="c1", track_id="host", start=0.0, end=1.0, score=1.0)
-        )
-
-    def move(project: EpisodeProject) -> None:
-        clip = project.social_clip_candidates[-1]
-        clip.end, clip.exported_path = 0.8, None
-
-    def path() -> str | None:
-        return svc.ws.project.social_clip_candidates[-1].exported_path
-
     with write_grant(WriteGrantKind.DISPATCHER):
-        svc.ws.mutate("before clip", "after clip", add)
+        svc.ws.mutate("before clip", "after clip", _add_clip)
         _chapter(svc, 1.5, "Mine")
-        with svc.ws.transaction() as project:
-            project.social_clip_candidates[-1].exported_path = "export/clips/c1.wav"
-            svc.ws.save()
+        _export_clip(svc, "export/clips/c1.wav")
     _move(svc, "UndoHistory")
-    assert path() == "export/clips/c1.wav"
+    assert _clip_file(svc) == "export/clips/c1.wav"
     _move(svc, "RedoHistory")
-    assert path() == "export/clips/c1.wav"
+    assert _clip_file(svc) == "export/clips/c1.wav"
 
     with write_grant(WriteGrantKind.DISPATCHER):
-        svc.ws.mutate("before resize", "after resize", move)
-        with svc.ws.transaction() as project:
-            project.social_clip_candidates[-1].exported_path = "export/clips/c1-short.wav"
-            svc.ws.save()
+        svc.ws.mutate("before resize", "after resize", _end_clip_at(0.8))
+        _export_clip(svc, "export/clips/c1-short.wav")
     _move(svc, "UndoHistory")
-    assert path() == "export/clips/c1.wav"
+    assert _clip_file(svc) == "export/clips/c1.wav"
+    _move(svc, "RedoHistory")
+    assert _clip_file(svc) == "export/clips/c1-short.wav"
+
+
+def test_redo_gives_a_clip_its_newest_file_wherever_it_was_exported(
+    svc: DocumentSyncService,
+) -> None:
+    """The first and the third step hold the clip the same; it was exported again at the first."""
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.ws.mutate("before clip", "after clip", _add_clip)
+        svc.ws.mutate("before short", "after short", _end_clip_at(0.8))
+        svc.ws.mutate("before long", "after long", _end_clip_at(1.0))
+    _export_clip(svc, "old.wav")
+    _move(svc, "UndoHistory")
+    _move(svc, "UndoHistory")
+    _export_clip(svc, "new.wav")
+    _move(svc, "RedoHistory")
+    assert _clip_file(svc) is None
+    _move(svc, "RedoHistory")
+    assert _clip_file(svc) == "new.wav"
+
+
+def test_a_move_gives_no_clip_a_file_that_a_later_export_replaced(
+    svc: DocumentSyncService,
+) -> None:
+    """Both steps export to one name: it says the title and the id, not the times."""
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.ws.mutate("before clip", "after clip", _add_clip)
+        _export_clip(svc, "c1.wav")
+        svc.ws.mutate("before short", "after short", _end_clip_at(0.8))
+    _export_clip(svc, "c1.wav")
+    _move(svc, "UndoHistory")
+    assert _clip_file(svc) is None
+    _move(svc, "RedoHistory")
+    assert _clip_file(svc) == "c1.wav"
+    _move(svc, "UndoHistory")
+    _export_clip(svc, "c1.wav")
+    _move(svc, "RedoHistory")
+    assert _clip_file(svc) is None
+    _move(svc, "UndoHistory")
+    assert _clip_file(svc) == "c1.wav"
 
 
 def test_a_show_linked_after_an_undo_is_a_step_of_its_own(

@@ -8,38 +8,47 @@ export const AUDIO_INGEST_EXTENSIONS = [
   ".aiff",
   ".aif",
   ".ogg",
+  ".opus",
+  ".aac",
 ] as const;
 
-export function isAudioIngestFile(file: {
-  name: string;
-  type: string;
-}): boolean {
-  if (file.type.startsWith("audio/")) {
-    return true;
-  }
+type NamedFile = { name: string; type: string };
+
+function endsIn(file: NamedFile, endings: readonly string[]): boolean {
   const lower = file.name.toLowerCase();
-  return AUDIO_INGEST_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  return endings.some((ending) => lower.endsWith(ending));
+}
+
+/** By its ending, as the host decides: a type that only the browser knows is refused there after the upload. */
+export function isAudioIngestFile(file: NamedFile): boolean {
+  return endsIn(file, AUDIO_INGEST_EXTENSIONS);
 }
 
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".mkv", ".webm", ".m4v"] as const;
 
-export function isVideoFile(file: { name: string; type: string }): boolean {
-  if (isAudioIngestFile(file)) return false;
-  const lower = file.name.toLowerCase();
-  return (
-    file.type.startsWith("video/") ||
-    VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext))
-  );
+export function isVideoFile(file: NamedFile): boolean {
+  if (isAudioIngestFile(file) || file.type.startsWith("audio/")) return false;
+  return file.type.startsWith("video/") || endsIn(file, VIDEO_EXTENSIONS);
+}
+
+// Browsers often give these no type.
+const OTHER_AUDIO_EXTENSIONS = [".amr", ".wma", ".caf", ".3ga"] as const;
+
+/** Sound in a kind of file that the host refuses. */
+export function isOtherAudioFile(file: NamedFile): boolean {
+  if (isAudioIngestFile(file) || isVideoFile(file)) return false;
+  return file.type.startsWith("audio/") || endsIn(file, OTHER_AUDIO_EXTENSIONS);
 }
 
 export function audioFilesFromDrop(list: FileList | File[]): File[] {
   return Array.from(list).filter(isAudioIngestFile);
 }
 
-/** The same with the videos, for a target that says where a video goes instead. */
+/** The same with videos and other sound files, for a target that says what to do with those instead. */
 export function mediaFilesFromDrop(list: FileList | File[]): File[] {
   return Array.from(list).filter(
-    (file) => isAudioIngestFile(file) || isVideoFile(file),
+    (file) =>
+      isAudioIngestFile(file) || isVideoFile(file) || isOtherAudioFile(file),
   );
 }
 

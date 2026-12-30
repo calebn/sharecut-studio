@@ -8,7 +8,9 @@ from itertools import pairwise
 from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
     current_project_revision,
+    lanes_silent,
     nearest_place_spans,
+    point_plays,
     resolve_point_anchors,
 )
 from podcast_mcp.edits.comment_time_mentions import (
@@ -45,6 +47,42 @@ def _fewer_spans(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
         return spans
     gaps = sorted(b[0] - a[1] for a, b in pairwise(spans))
     return merge_intervals(spans, gap=gaps[len(spans) - _MAX_SPANS - 1])
+
+
+def _with_uncovered_ends(
+    tl: SessionTimeline, comment: TimelineComment, spans: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """*spans*, out to the parts of the comment's range before and after all of its audio.
+
+    A range can start or end where its tracks have no clip, and no anchor holds that part. An end
+    where the comment's own audio stopped playing (trimmed, deleted) stays at what still plays.
+    """
+    start, end = comment.timeline_start, comment.timeline_end
+    head, tail = spans[0], spans[-1]
+    if end is None or head[0] < start - _HOME_EPS or tail[1] > end + _HOME_EPS:
+        return spans
+    anchors = comment.source_anchors
+    lanes = {a.track_id for a in anchors}
+    first = (
+        head[0] > start + _HOME_EPS
+        and lanes_silent(tl, lanes, start + _HOME_EPS, head[0] - _HOME_EPS)
+        and all(point_plays(tl, a) for a in anchors)
+    )
+    last = (
+        tail[1] < end - _HOME_EPS
+        and lanes_silent(tl, lanes, tail[1] + _HOME_EPS, end - _HOME_EPS)
+        and all(
+            point_plays(tl, a.model_copy(update={"source_start": a.source_end}), before=True)
+            for a in anchors
+            if a.source_end is not None
+        )
+    )
+    out = list(spans)
+    if first:
+        out[0] = (start, out[0][1])
+    if last:
+        out[-1] = (out[-1][0], end)
+    return out
 
 
 def resolve_comment_from_anchors(
@@ -92,7 +130,8 @@ def resolve_comment_from_anchors(
 
     if span_hits:
         merged = _fewer_spans(merge_intervals(span_hits, gap=_MERGE_EPS))
-        merged_clean = [(round(s, 6), round(e, 6)) for s, e in merged]
+        whole = _with_uncovered_ends(tl, comment, merged)
+        merged_clean = [(round(s, 6), round(e, 6)) for s, e in whole]
         new_start = merged_clean[0][0]
         new_end = merged_clean[-1][1]
         if new_end <= new_start + _EPS:

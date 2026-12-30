@@ -33,6 +33,7 @@ from podcast_mcp.engines.transcript_align import (
     cross_speaker_offsets_from_transcripts,
     load_transcripts,
 )
+from podcast_mcp.engines.video_ingest_plan import AUDIO_MEDIA_EXTENSIONS
 from podcast_mcp.engines.video_sound import SoundWav
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -557,8 +558,6 @@ def _alignment_confidence(
 
 
 def list_audio_files(audio_dir: Path) -> list[Path]:
-    from podcast_mcp.ingest.import_folder import AUDIO_EXTENSIONS
-
     return sorted(
-        p for p in audio_dir.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
+        p for p in audio_dir.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_MEDIA_EXTENSIONS
     )

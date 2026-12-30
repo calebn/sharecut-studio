@@ -277,20 +277,28 @@ export const TOAST_COPY = {
     percent: number,
     skipped: string = "",
   ) => `Importing ${count} ${plural(count, "file")} · ${percent}%${skipped}`,
-  "ingest.isVideo": (count: number, firstName?: string) =>
+  "ingest.isVideo": (count: number, firstName: string) =>
     count === 1
-      ? `${firstName ?? ""} is a video. Add it in Video, Cameras, and its sound comes with it.`
+      ? `${firstName} is a video. Add it in Video, Cameras, and its sound comes with it.`
       : `${count} of those files are videos. Add them in Video, Cameras, and their sound comes with them.`,
-  "ingest.notAudio": (count: number, firstName?: string) =>
+  "ingest.notAudio": (count: number, firstName: string) =>
     `${
       count === 1
-        ? `${firstName ?? ""} is not an audio file.`
+        ? `${firstName} is not an audio file.`
         : `${count} of those files are not audio.`
-    } WAV, MP3, M4A, FLAC, AIFF and OGG work.`,
+    } WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.`,
   "ingest.oneSide": (count: number, firstName: string) =>
     count === 1
       ? `The two sides of ${firstName} canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so it is mono now.`
       : `The two sides of ${count} of those files, such as ${firstName}, canceled each other out, so the voice was gone on one speaker. ShareCut kept one side, so they are mono now.`,
+  "ingest.otherAudio": (count: number, firstName: string) =>
+    count === 1
+      ? `${firstName} is a kind of audio file that ShareCut can't open. Save it as WAV, MP3 or M4A, then import that.`
+      : `${count} of those files are kinds of audio that ShareCut can't open, such as ${firstName}. Save them as WAV, MP3 or M4A, then import those.`,
+  "ingest.videoOff": (count: number, firstName: string) =>
+    count === 1
+      ? `${firstName} is a video, and ShareCut needs the sound file. For a Zoom recording, that's the M4A in the same folder.`
+      : `${count} of those files are videos, and ShareCut needs the sound files. For Zoom recordings, those are the M4A files in the same folder.`,
   "library.preparingExport": (name: string) => `Preparing ${name} to export…`,
   "markers.movedMeanwhile": (kind: string) =>
     `That ${kind} changed while you were moving it. Try again.`,
@@ -361,7 +369,7 @@ export const TOAST_COPY = {
   "prepare.soundScanStartUnconfirmed":
     "Could not confirm this browser's choice for sound actions. Check Advanced before processing. The sound actions switch resets when ShareCut restarts.",
   "prepare.waitingForSetup":
-    "ShareCut is still getting ready. Get the transcription model, then this episode transcribes by itself.",
+    "ShareCut is still getting ready. This episode transcribes by itself once its downloads are in.",
   "prepare.startRunFailed": (detail: string) => `Could not start: ${detail}`,
   "presence.gone": "They are not here any more",
   "presence.following": (name: string) => `Following ${name}`,

@@ -133,6 +133,7 @@ describe("useHostKeeperCapture", () => {
     renderHook(() => useHostKeeperCapture());
     expect(mic).toHaveBeenLastCalledWith(false, "", expect.anything());
     expect(useRecordHostStore.getState().micLive).toBe(false);
+    expect(useRecordHostStore.getState().micMissing).toBe(false);
     expect(keeper).toHaveBeenLastCalledWith(
       expect.objectContaining({ enabled: false, participantId: null }),
     );
@@ -142,6 +143,7 @@ describe("useHostKeeperCapture", () => {
     withStream(null, "Permission denied");
     renderHook(() => useHostKeeperCapture());
     expect(useRecordHostStore.getState().micLive).toBe(false);
+    expect(useRecordHostStore.getState().micMissing).toBe(true);
   });
 
   it("resets the flag on unmount", () => {

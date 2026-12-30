@@ -46,6 +46,7 @@ export function useHostKeeperCapture(enabled = true): {
   const sink = useRecordHostStore((s) => s.keeperSink);
   const setCaptureHealth = useRecordHostStore((s) => s.setCaptureHealth);
   const setMicLive = useRecordHostStore((s) => s.setMicLive);
+  const setMicMissing = useRecordHostStore((s) => s.setMicMissing);
   const pathRef = useRef(projectPath);
 
   useEffect(() => {
@@ -106,6 +107,11 @@ export function useHostKeeperCapture(enabled = true): {
     setMicLive(micOpen);
     return () => setMicLive(false);
   }, [micOpen, setMicLive]);
+  const micMissing = micLive && !micOpen;
+  useEffect(() => {
+    setMicMissing(micMissing);
+    return () => setMicMissing(false);
+  }, [micMissing, setMicMissing]);
   const staleMic = mic.staleDeviceId !== null;
   useEffect(() => {
     // A dead id is forgotten in storage without re-opening the stream.

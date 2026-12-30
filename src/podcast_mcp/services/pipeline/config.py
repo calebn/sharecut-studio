@@ -353,6 +353,18 @@ def ensure_word_aligner_override_supported_for_run(
         )
 
 
+def run_lacks_word_aligner(
+    config: Mapping[str, Any] | None = None, *, skip_steps: list[str] | None = None
+) -> bool:
+    """Whether this run would time words with the aligner if it were installed."""
+    alignment = AsrOptions.from_defaults(dict(merge_pipeline_config(config))).forced_alignment
+    return (
+        _transcribes(None, None, skip_steps)
+        and alignment.requested is not False
+        and not alignment.installed
+    )
+
+
 def _transcribes(
     from_step: str | None, only_step: str | None, skip_steps: list[str] | None
 ) -> bool:

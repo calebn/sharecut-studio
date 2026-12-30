@@ -1,4 +1,4 @@
-import type { RecordSnapshot } from "./types";
+import type { RecordParticipant, RecordSnapshot } from "./types";
 
 const HOST_ID = "p_host";
 
@@ -8,13 +8,24 @@ export function hostRecordsMic(snapshot: RecordSnapshot | null): boolean {
   return host?.consented !== false;
 }
 
-/** Whether anyone who records has accepted, so a take could start; the server holds the same rule. */
-export function someoneAccepted(snapshot: RecordSnapshot): boolean {
+function accepted(
+  snapshot: RecordSnapshot,
+  roles: readonly RecordParticipant["role"][],
+): boolean {
   return snapshot.participants.some(
     (p) =>
-      (p.role === "host" || p.role === "guest") &&
+      roles.includes(p.role) &&
       p.connected &&
       !p.removed &&
       p.consented === true,
   );
+}
+
+/** Whether anyone who records has accepted, so a take could start; the server holds the same rule. */
+export function someoneAccepted(snapshot: RecordSnapshot): boolean {
+  return accepted(snapshot, ["host", "guest"]);
+}
+
+export function guestAccepted(snapshot: RecordSnapshot): boolean {
+  return accepted(snapshot, ["guest"]);
 }

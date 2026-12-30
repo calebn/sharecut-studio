@@ -8,13 +8,14 @@ carries them along.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
 from podcast_mcp.models import EpisodeProject, HistoryEntry
 from podcast_mcp.models.history import (
     EXPORT_FACTS_OPERATION,
+    EXPORTED_PARAM,
     ProjectStateSnapshot,
 )
 from podcast_mcp.models.social import SocialClipCandidate
@@ -54,6 +55,53 @@ def keeping_unstepped_facts(project: EpisodeProject) -> Iterator[None]:
     editorial.edit_log.extend(record for record in settled if record.id not in logged)
     done = {each for record in settled for each in record.decision_ids}
     editorial.edit_decisions = [d for d in editorial.edit_decisions if d.id not in done]
+
+
+def exported_clips(project: EpisodeProject) -> list[list[object]]:
+    """Each exported clip as it is now, with its file last."""
+    return [
+        [*_as_exported(clip), clip.exported_path]
+        for clip in project.social_clip_candidates
+        if clip.exported_path
+    ]
+
+
+def note_exported_clips(
+    entries: Sequence[HistoryEntry], left: Sequence[HistoryEntry], clips: list[list[object]]
+) -> None:
+    """Keep on the steps a move *left* the files their clips had, for the move back to them."""
+    if not clips:
+        return
+    number = 1 + max((_noted(entry)[0] for entry in entries), default=0)
+    for entry in left:
+        entry.params = {**(entry.params or {}), EXPORTED_PARAM: [number, clips]}
+
+
+def bring_back_exported_clips(
+    project: EpisodeProject, entries: Sequence[HistoryEntry], entry: HistoryEntry
+) -> None:
+    """Give the clips of the step just reached the files they had when a move left it.
+
+    A clip exported again since, at another step that holds it the same, has that newer file. A
+    file's name says only the title and the id, so an export at a step with other times may have
+    replaced what it held: then the clip has no file.
+    """
+    own = {tuple(clip[:-1]) for clip in _noted(entry)[1]}
+    newest: dict[tuple[object, ...], Any] = {}
+    held: dict[Any, tuple[object, ...]] = {}
+    for _number, clips in sorted((_noted(each) for each in entries), key=lambda noted: noted[0]):
+        for *state, path in clips:
+            newest[tuple(state)] = path
+            held[path] = tuple(state)
+    for clip in project.social_clip_candidates:
+        exported = _as_exported(clip)
+        path = newest[exported] if exported in own else clip.exported_path
+        clip.exported_path = path if held.get(path, exported) == exported else None
+
+
+def _noted(entry: HistoryEntry) -> tuple[int, list[list[object]]]:
+    number, clips = (entry.params or {}).get(EXPORTED_PARAM) or (0, [])
+    return number, clips
 
 
 def operation_of_unrecorded_state(

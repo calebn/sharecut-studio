@@ -699,6 +699,63 @@ def _chip(path: Path, jobs=None) -> tuple[str, dict]:
 def _with_track(data: dict) -> None:
     data["timeline"]["tracks"] = [{"id": "t", "media": {"path": "raw/t.wav"}}]
     data["timeline"]["duration_sec"] = 3125.5
+    data["transcripts"]["per_track"] = [{"track_id": "t", "words": []}]
+
+
+def test_a_first_run_that_was_quit_opens_prepare(tmp_path):
+    project = _make(tmp_path, "quit")
+
+    def quit_early(data):
+        _with_track(data)
+        data["transcripts"]["per_track"] = []
+        data["render"]["last_completed_step"] = "ingest_tracks"
+
+    _edit_project(project, quit_early)
+    assert _chip(project) == ("prepare", {"text": "Not started", "state": "not-yet"})
+
+    def ran_without_transcribing(data):
+        data["render"]["last_completed_step"] = "clean_audio"
+
+    def music_only(data):
+        data["render"]["last_completed_step"] = None
+        data["timeline"]["tracks"][0]["role"] = "music"
+
+    for ready in (ran_without_transcribing, music_only):
+        _edit_project(project, ready)
+        assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
+
+
+def test_an_episode_edited_without_a_transcript_opens_edit(tmp_path):
+    project = _make(tmp_path, "by-hand")
+    steps = [
+        ("initial", None),
+        ("after import media batch b", "import_media_batch"),
+        ("after set track meta t", "set_track_meta"),
+        ("before pipeline run", None),
+        ("after ingest_tracks", None),
+        ("after add comment", None),
+        ("after ripple delete", "ripple_delete"),
+    ]
+
+    def at_step(cursor):
+        def edit(data):
+            _with_track(data)
+            data["transcripts"]["per_track"] = []
+            data["history"] = {
+                "cursor": cursor,
+                "entries": [
+                    {"id": str(n), "label": label, "operation": op, "snapshot_file": f"{n}.json"}
+                    for n, (label, op) in enumerate(steps)
+                ],
+            }
+
+        return edit
+
+    _edit_project(project, at_step(6))
+    assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
+    # The cut undone, only the import and a comment are left.
+    _edit_project(project, at_step(5))
+    assert _chip(project)[0] == "prepare"
 
 
 def test_chip_follows_the_landing_rule(tmp_path):

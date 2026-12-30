@@ -231,6 +231,56 @@ def test_queued_run_uses_the_new_whisper_variant(
     assert not queue.waiting(imported_project)
 
 
+@pytest.mark.parametrize("ending", ["installed", "failed", "cancelled", "offline", "alignment_off"])
+def test_first_run_waits_for_word_timing_a_live_download_still_owes(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    from podcast_mcp.engines import asr_options
+
+    jobs = JobManager()
+    queue = SetupRunQueue(jobs, tmp_path / "setup-runs.json")
+    download = Job.bootstrap("get-ready", ["whisper", "word-aligner"], whisper_model="small.en")
+    download.status = "running"
+    aligner = threading.Event()
+    monkeypatch.setattr(jobs, "get_bootstrap_job", lambda: download)
+    monkeypatch.setattr(asr_options, "word_aligner_installed", lambda _model: aligner.is_set())
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _entry: True)
+    calls = _failing_start(jobs, monkeypatch, None)
+    if ending == "alignment_off":
+        config_store().put(
+            imported_project, config={"transcribe": {"forced_alignment": {"enabled": False}}}
+        )
+    assert queue.enqueue(imported_project)
+
+    queue._dispatch(threading.Event())
+    if ending != "alignment_off":
+        assert calls == []
+        assert queue.waiting(imported_project)
+    if ending == "installed":
+        aligner.set()
+    elif ending == "failed":
+        download.failed_components.append("word-aligner")
+    elif ending == "cancelled":
+        download.cancel_requested = True
+    elif ending == "offline":
+        download.status = "error"
+    queue._dispatch(threading.Event())
+    assert calls == [imported_project]
+
+
+def test_an_import_waits_for_a_download_of_word_timing_alone(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines import asr_options
+
+    jobs = JobManager()
+    download = Job.bootstrap("precise", ["word-aligner"], whisper_model="small.en")
+    monkeypatch.setattr(jobs, "get_bootstrap_job", lambda: download)
+    monkeypatch.setattr(asr_options, "word_aligner_installed", lambda _model: False)
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _entry: True)
+    assert SetupRunQueue(jobs, tmp_path / "setup-runs.json").enqueue(imported_project)
+
+
 def test_studio_starts_the_waiting_episode_after_the_person_opens_another(
     imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

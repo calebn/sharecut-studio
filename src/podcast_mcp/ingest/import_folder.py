@@ -10,14 +10,13 @@ from unicodedata import normalize
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete
 from podcast_mcp.engines.video_identity import is_video_media_path
-from podcast_mcp.engines.video_ingest_plan import short_name, video_person
+from podcast_mcp.engines.video_ingest_plan import AUDIO_MEDIA_EXTENSIONS, short_name, video_person
 from podcast_mcp.engines.video_sound import sound_of_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.text import name_key
 from podcast_mcp.util.workspace_paths import resolve_within
 
-AUDIO_EXTENSIONS = frozenset({".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg"})
 DEFAULT_MAX_FILES = 32
 DEFAULT_MAX_TOTAL_DURATION_SEC = 12 * 3600
 MANY_FILES_WARN = 8
@@ -37,6 +36,7 @@ _NOISE_TOKENS = frozenset(
         "flac",
         "aac",
         "ogg",
+        "opus",
         "zoom",
         "riverside",
         "zencastr",
@@ -305,7 +305,7 @@ def _list_candidates(audio_dir: Path, root: Path) -> list[Path]:
     for entry in sorted(entries, key=_by_name):
         if entry.name.startswith("."):
             continue
-        if entry.suffix.lower() not in AUDIO_EXTENSIONS and not is_video_media_path(entry):
+        if entry.suffix.lower() not in AUDIO_MEDIA_EXTENSIONS and not is_video_media_path(entry):
             continue
         if entry.is_file() or _escapes(entry, root):
             out.append(entry)

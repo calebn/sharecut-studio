@@ -15,6 +15,7 @@ import {
 import {
   hasHardBlocker,
   MIC_OFF_NO_GUEST_REASON,
+  nobodyRecordedReason,
   refusedAtCountdownCopy,
   startPromptFor,
   uncoveredPendingIds,
@@ -268,8 +269,12 @@ export async function recordOrSkipPreRoll({
   if (opening || store.startPromptOpen) {
     return;
   }
-  if (snapshot && uncoveredPendingIds(snapshot, without).length > 0) {
-    if (!hasHardBlocker(snapshot)) {
+  if (snapshot && !hasHardBlocker(snapshot)) {
+    const nobody = nobodyRecordedReason(snapshot, store.micMissing);
+    if (nobody) {
+      throw new Error(nobody);
+    }
+    if (uncoveredPendingIds(snapshot, without).length > 0) {
       if (!someoneAccepted(snapshot)) {
         throw new Error(MIC_OFF_NO_GUEST_REASON);
       }

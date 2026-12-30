@@ -51,6 +51,7 @@ from podcast_mcp import settings
 from podcast_mcp.export.render_record import read_export_render_in
 from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, workspace_artifacts_dir
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.project.io import (
     EPISODE_PROJECT_FILENAME,
     RETIRED_PROJECT_FILENAME,
@@ -113,6 +114,7 @@ class _Summary:
     name: str | None
     duration_sec: float | None
     tracks: int
+    unstarted: bool
     failed: bool
     pending: int
     history: ProjectHistory
@@ -253,6 +255,7 @@ def _change_entry(
 def _stage_chip(
     *,
     tracks: int,
+    unstarted: bool,
     running: bool,
     percent: int | None,
     failed: bool,
@@ -265,7 +268,8 @@ def _stage_chip(
     ``gui/web/src/state/stageRoutes.ts`` (which opens a project from anywhere else and also
     honors the last stage the person used). A running job or a failed run lands on Prepare,
     nothing to edit is Prepare, undecided suggestions are Review, a current export is Deliver,
-    otherwise Edit. Deliver and failed are deliberate: the chip names where the work stands.
+    voices that were never transcribed (a first run that was quit) are Prepare, otherwise Edit.
+    Deliver and failed are deliberate: the chip names where the work stands.
     """
     if running:
         text = "Processing" if percent is None else f"Processing {percent}%"
@@ -280,6 +284,8 @@ def _stage_chip(
         year = "" if delivered_on.year == datetime.now().year else f" {delivered_on.year}"
         label = f"Delivered {delivered_on.day} {delivered_on:%b}{year}"
         return "deliver", {"text": label, "state": "done"}
+    if unstarted:
+        return "prepare", {"text": "Not started", "state": "not-yet"}
     return "edit", {"text": "Edited", "state": "done"}
 
 
@@ -300,6 +306,29 @@ def _count_media_tracks(tracks: object) -> int:
     if not isinstance(tracks, list):
         return 0
     return sum(1 for t in tracks if isinstance(t, dict) and t.get("media"))
+
+
+def _unstarted(data: dict[str, Any], history: ProjectHistory) -> bool:
+    """No voice has a transcript, no run got past that step (one may leave it out on purpose), and
+    nobody edited the episode without one."""
+    from podcast_mcp.pipeline.runner import ORDERED_STEP_NAMES, TRANSCRIBE_STEP
+
+    before = ORDERED_STEP_NAMES[: ORDERED_STEP_NAMES.index(TRANSCRIBE_STEP)]
+    if (data.get("render") or {}).get("last_completed_step") not in (None, *before):
+        return False
+    voices = {
+        track.get("id")
+        for track in (data.get("timeline") or {}).get("tracks") or []
+        if isinstance(track, dict)
+        and track.get("media")
+        and track.get("role", TrackRole.DIALOGUE) == TrackRole.DIALOGUE
+    }
+    transcripts = (data.get("transcripts") or {}).get("per_track") or []
+    transcribed = {t.get("track_id") for t in transcripts if isinstance(t, dict)}
+    if not voices or not voices.isdisjoint(transcribed):
+        return False
+    here = history.entries[: history.cursor + 1]
+    return not any(entry.edits_past_set_up for entry in here)
 
 
 def _delivered_on(history: ProjectHistory, project_file: Path) -> datetime | None:
@@ -342,13 +371,15 @@ def _summarize(project_file: Path) -> _Summary:
     last = steps[-1] if isinstance(steps, list) and steps else None
     duration = timeline.get("duration_sec")
     name = meta.get("name") if isinstance(meta, dict) else None
+    history = ProjectHistory.model_validate(data.get("history") or {})
     return _Summary(
         name=name.strip() if isinstance(name, str) and name.strip() else None,
         duration_sec=_finite(duration),
         tracks=_count_media_tracks(timeline.get("tracks")),
+        unstarted=_unstarted(data, history),
         failed=isinstance(last, dict) and last.get("status") in ("error", "failed"),
         pending=_count_pending((data.get("editorial") or {}).get("edit_decisions")),
-        history=ProjectHistory.model_validate(data.get("history") or {}),
+        history=history,
     )
 
 
@@ -482,6 +513,7 @@ def _card(
         else:
             stage, chip = _stage_chip(
                 tracks=summary.tracks,
+                unstarted=summary.unstarted,
                 running=running,
                 percent=percent,
                 failed=summary.failed,

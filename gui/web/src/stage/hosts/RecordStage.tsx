@@ -259,6 +259,9 @@ function RecordStageBody({
       captureHealth,
       keeperError: cap.keeperError,
       micLost: cap.micLost,
+      startNeedsMic: room.blockers.some(
+        ({ key }) => key === "nobody_recording",
+      ),
       sinkError: room.sinkError,
       uploadError: room.upload.error,
       recoverable: room.upload.recoverable && state === "stopped",

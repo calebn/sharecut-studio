@@ -22,6 +22,8 @@ export type RoomAlertSource = {
   captureHealth: CaptureHealth;
   keeperError: string | null;
   micLost: boolean;
+  /** The host only: Start waits for this mic, so losing it between takes is worth an alert too. */
+  startNeedsMic?: boolean;
   sinkError: string | null;
   uploadError: string | null;
   recoverable: boolean;
@@ -74,7 +76,8 @@ export function roomAlerts(
 ): RoomAlertInput[] {
   const { state } = source;
   const onAir = state === "recording" || state === "paused";
-  const micLostShown = onAir && source.micLost;
+  const micLostShown =
+    source.micLost && (onAir || source.startNeedsMic === true);
   const { noAudio } = captureAttention(
     state,
     source.keeperError ? "failed" : source.captureHealth,
@@ -83,6 +86,12 @@ export function roomAlerts(
   const alerts: RoomAlertInput[] = [];
   if (micLostShown) {
     alerts.push({ kind: "mic-lost", onAction: actions.retryMic });
+  } else if (
+    onAir &&
+    source.captureHealth === "failed" &&
+    !source.keeperError
+  ) {
+    alerts.push({ kind: "mic-missing", onAction: actions.retryMic });
   }
   if (noAudio) {
     alerts.push({

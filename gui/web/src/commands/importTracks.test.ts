@@ -27,7 +27,7 @@ beforeEach(() => {
     this: HTMLInputElement,
   ) {
     Object.defineProperty(this, "files", { value: chosen, configurable: true });
-    this.onchange?.(new Event("change"));
+    this.dispatchEvent(new Event("change"));
   });
   vi.mocked(api.uploadMediaFile).mockImplementation(async (_p, file) => ({
     complete: true,

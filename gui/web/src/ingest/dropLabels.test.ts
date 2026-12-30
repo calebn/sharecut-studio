@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   fileCountFromDataTransfer,
   isAudioIngestFile,
+  isOtherAudioFile,
   isVideoFile,
   laneDropLabel,
   newTracksDropLabel,
@@ -49,8 +50,23 @@ describe("dropLabels", () => {
     expect(trackHasMedia({ mediaPath: null, clipCount: 1 })).toBe(true);
   });
 
-  it("accepts audio MIME or allowlisted extensions", () => {
-    expect(isAudioIngestFile({ name: "x.bin", type: "audio/wav" })).toBe(true);
+  it("goes by the ending the host goes by, not by the type", () => {
+    expect(isAudioIngestFile({ name: "x.bin", type: "audio/wav" })).toBe(false);
+    expect(isAudioIngestFile({ name: "PTT.opus", type: "" })).toBe(true);
+    expect(isAudioIngestFile({ name: "memo.AAC", type: "" })).toBe(true);
+    for (const other of [
+      { name: "memo.amr", type: "" },
+      { name: "voice.wma", type: "audio/x-ms-wma" },
+      { name: "x.bin", type: "audio/x-new" },
+      { name: "note.webm", type: "audio/webm" },
+    ]) {
+      expect(isAudioIngestFile(other)).toBe(false);
+      expect(isOtherAudioFile(other)).toBe(true);
+    }
+    expect(isOtherAudioFile({ name: "take.wav", type: "audio/wav" })).toBe(
+      false,
+    );
+    expect(isOtherAudioFile({ name: "notes.txt", type: "" })).toBe(false);
     expect(isAudioIngestFile({ name: "take.wav", type: "" })).toBe(true);
     expect(
       isAudioIngestFile({

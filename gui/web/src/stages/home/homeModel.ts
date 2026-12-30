@@ -1,5 +1,6 @@
 import type { RecentProject } from "../../api";
 import { isVideoFile } from "../../ingest/dropLabels";
+import { refusalLine } from "../../ingest/refusals";
 import {
   formatBytes,
   inSheetOrder,
@@ -11,7 +12,6 @@ import type { ProjectCardData } from "../../system/ProjectCard";
 import { STATUS_TEXT } from "../../system/statusText";
 import { plural } from "../../utils/format";
 import { dayMonth, relativeTime } from "../../utils/relativeTime";
-import { toastCopy } from "../../utils/toastCatalog";
 import type { SetupData } from "./HomeView";
 
 export function formatDuration(seconds: number): string {
@@ -53,9 +53,31 @@ function chipState(state: string): ProjectCardData["chip"]["state"] {
     : "not-yet";
 }
 
-/** One recent entry as the card Home draws; the card's id is the project file's path. */
-export function cardOf(project: RecentProject, now: Date): ProjectCardData {
+/** The folder of *path*, with as many of those above it as tell it from the folders of *others*. */
+function folderAmong(path: string, others: readonly string[]): string {
+  const tail = (of: string, depth: number) =>
+    of.split(/[\\/]/).slice(0, -1).slice(-depth).join("/");
+  let depth = 1;
+  while (
+    tail(path, depth) !== tail(path, depth + 1) &&
+    others.some((other) => tail(other, depth) === tail(path, depth))
+  ) {
+    depth += 1;
+  }
+  return tail(path, depth);
+}
+
+/**
+ * One recent entry as the card Home draws; the card's id is the project file's path. *folder* is
+ * for an entry that shares its name with another.
+ */
+export function cardOf(
+  project: RecentProject,
+  now: Date,
+  folder = "",
+): ProjectCardData {
   const meta = [
+    folder,
     project.duration_sec == null ? "" : formatDuration(project.duration_sec),
     formatEdited(project.edited_at, now),
   ]
@@ -76,7 +98,16 @@ export function cardsOf(
   projects: readonly RecentProject[],
   now: Date,
 ): ProjectCardData[] {
-  return projects.map((project) => cardOf(project, now));
+  return projects.map((project) => {
+    const namesakes = projects
+      .filter((other) => other !== project && other.name === project.name)
+      .map((other) => other.path);
+    return cardOf(
+      project,
+      now,
+      namesakes.length > 0 ? folderAmong(project.path, namesakes) : "",
+    );
+  });
 }
 
 // The names Windows keeps for devices; the server refuses them for a typed name
@@ -114,7 +145,7 @@ export function notAudioLine(files: readonly File[], video: boolean): string {
   const [first] = files.filter(isVideoFile);
   return video && first
     ? `${first.name} is a video. To start a show from it, press Record for a new episode, then add it in Video, Cameras.`
-    : toastCopy("ingest.notAudio", files.length, files[0]?.name);
+    : refusalLine(files, false);
 }
 
 /** What a stopped Import left on disk: the episode stays listed, so say what is in it and where. */

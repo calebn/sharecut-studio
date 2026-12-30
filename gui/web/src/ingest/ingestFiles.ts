@@ -18,7 +18,12 @@ import type { ImportNotes } from "../utils/openIntent";
 import { formatIngestDuration } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
 import { openStudioFor } from "../video/programShotActions";
-import { isAudioIngestFile, isVideoFile, trackHasMedia } from "./dropLabels";
+import {
+  AUDIO_INGEST_EXTENSIONS,
+  isAudioIngestFile,
+  isVideoFile,
+  trackHasMedia,
+} from "./dropLabels";
 import {
   isAbortError,
   type MediaBatchProgress,
@@ -27,6 +32,7 @@ import {
   type StagedUploadEntry,
   stageFilesForBatch,
 } from "./mediaBatch";
+import { refusalLine } from "./refusals";
 
 /** Imports under way: busy ends when the last one settles, not the first. */
 let imports = 0;
@@ -230,22 +236,6 @@ function announceImportResult(
   });
 }
 
-/** Why *refused* files stay out. A camera file has a place of its own where the host does video. */
-function refusalLine(
-  refused: readonly File[],
-  videos: readonly File[],
-): string {
-  const others = refused.filter((file) => !videos.includes(file));
-  return [
-    videos.length > 0 &&
-      toastCopy("ingest.isVideo", videos.length, videos[0]?.name),
-    others.length > 0 &&
-      toastCopy("ingest.notAudio", others.length, others[0]?.name),
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
 const openCameras = () =>
   openStudioFor({ tab: "cameras", shotId: null, cameraId: null });
 
@@ -272,8 +262,9 @@ export function sayImportNotes({
   cameras,
   fileNotes,
 }: ImportNotes): void {
-  const key = cameras ? "ingest.isVideo" : "ingest.notAudio";
-  const videos = names.length > 0 && toastCopy(key, names.length, names[0]);
+  const key = cameras ? "ingest.isVideo" : "ingest.videoOff";
+  const videos =
+    names[0] !== undefined && toastCopy(key, names.length, names[0]);
   useDawStore
     .getState()
     .announceStatus([fileNotes, videos].filter(Boolean).join(" "), {
@@ -294,18 +285,17 @@ export async function ingestFiles(
     return;
   }
 
-  const refused = files.filter((file) => !isAudioIngestFile(file));
   const list = files.filter(isAudioIngestFile);
   // Only an open show whose host does video has a program session.
-  const videos = s.programSession ? refused.filter(isVideoFile) : [];
-  const refusal = refusalLine(refused, videos);
-  const skipped = refused.length > 0 ? ` — ${refusal}` : "";
+  const cameras = s.programSession !== null;
+  const refusal = refusalLine(files, cameras);
+  const skipped = refusal ? ` — ${refusal}` : "";
   let said = skipped;
   if (list.length === 0) {
     s.announceStatus(refusal, {
       tone: "error",
       action:
-        videos.length > 0
+        cameras && files.some(isVideoFile)
           ? { label: "Open Cameras", run: openCameras }
           : undefined,
     });
@@ -495,29 +485,15 @@ export function pickAudioFiles(multiple = true): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "audio/*,.wav,.mp3,.m4a,.flac,.aiff,.aif,.ogg";
+    input.accept = ["audio/*", ...AUDIO_INGEST_EXTENSIONS].join(",");
     input.multiple = multiple;
     input.style.display = "none";
-    let settled = false;
-    const finish = (files: File[]) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.removeEventListener("focus", onWindowFocus);
+    const finish = () => {
       input.remove();
-      resolve(files);
+      resolve(Array.from(input.files ?? []));
     };
-    const onWindowFocus = () => {
-      window.setTimeout(() => {
-        finish(input.files ? Array.from(input.files) : []);
-      }, 300);
-    };
-    input.onchange = () => {
-      finish(input.files ? Array.from(input.files) : []);
-    };
-    input.addEventListener("cancel", () => finish([]));
-    window.addEventListener("focus", onWindowFocus);
+    input.addEventListener("change", finish);
+    input.addEventListener("cancel", finish);
     document.body.appendChild(input);
     input.click();
   });

@@ -15,6 +15,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
   it("orders the kinds from mic lost to the generic room error", () => {
     expect([...ROOM_ALERT_PRIORITY]).toEqual([
       "mic-lost",
+      "mic-missing",
       "no-audio",
       "storage-failed",
       "saving-failed",

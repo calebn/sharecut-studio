@@ -593,7 +593,7 @@ describe("EditWorkspace Transcribe", () => {
     await userEvent.setup().click(transcribeButton()!);
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toBe(
-      "ShareCut is still getting ready. Get the transcription model, then this episode transcribes by itself.",
+      "ShareCut is still getting ready. This episode transcribes by itself once its downloads are in.",
     );
     expect(toast?.message).not.toContain("Could not start");
     expect(toast?.action?.label).toBe("Get ready");

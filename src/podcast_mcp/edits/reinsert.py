@@ -189,12 +189,16 @@ def capture_anchors(
     *,
     collapse: bool = True,
 ) -> list[AnchorBefore]:
-    """What touches ``[start, end]``: the cut dropped, clamped or left it at the seam."""
+    """What touches ``[start, end]``: the cut dropped, clamped or left it at the seam.
+
+    ``project`` is read after the cut, with its comments moved.
+    """
     comments, chapters, sessions, clips, program = held
     out = captured_sessions(project, sessions, start, end)
     now = project.social.clip_candidates
     out += captured_items("social_clip", clips, now, start, end)
     out += captured_program(project, program, start, end)
+    comments_now = {c.id: c for c in project.review.comments}
     for index, comment in enumerate(comments):
         s, e = comment.timeline_start, comment.timeline_end
         if (e if e is not None else s) < start - _ANCHOR_EPS or s > end + _ANCHOR_EPS:
@@ -202,6 +206,13 @@ def capture_anchors(
         moved = remap_interval_for_cut(s, e, start, end)
         # Nothing but the record knows the place of a comment that sat on no audio.
         unanchored = moved is None and not comment.source_anchors
+        post_start = 0.0 if moved is None else moved.start - start
+        post_end = None if moved is None or moved.end is None else moved.end - start
+        after = comments_now.get(comment.id)
+        if moved is not None and comment.source_anchors and after is not None:
+            # It follows its audio, so an end can be earlier or later than the cut alone puts it.
+            post_start = after.timeline_start - start
+            post_end = None if after.timeline_end is None else after.timeline_end - start
         out.append(
             AnchorBefore(
                 kind="comment",
@@ -209,8 +220,8 @@ def capture_anchors(
                 index=index,
                 start=s - start,
                 end=None if e is None else e - start,
-                post_start=0.0 if moved is None else moved.start - start,
-                post_end=None if moved is None or moved.end is None else moved.end - start,
+                post_start=post_start,
+                post_end=post_end,
                 comment=_rebased(comment, start) if unanchored else None,
             )
         )
@@ -495,6 +506,36 @@ def _restore_fades(
             clip.join_in_mode = edge.join_in_mode or ClipJoinMode.FADE
 
 
+def _chapters_left_at(
+    chapters: Sequence[ChapterMarker], anchors: Sequence[AnchorBefore], at: float
+) -> list[tuple[AnchorBefore, int]]:
+    """The chapters that sit where the cut left them, by index.
+
+    One with another title or image at that very time is the same chapter, changed since: a
+    chapter has no id to tell.
+    """
+    waiting = [a for a in anchors if a.kind == "chapter" and a.post_start is not None]
+    found: dict[int, AnchorBefore] = {}
+    for same_text in (True, False):
+        unmatched = []
+        for anchor in waiting:
+            chapter = anchor.chapter
+            assert chapter is not None and anchor.post_start is not None
+            for n, ch in enumerate(chapters):
+                alike = (ch.title, ch.image_url) == (chapter.title, chapter.image_url)
+                if (
+                    n not in found
+                    and (alike or not same_text)
+                    and abs(ch.time - (at + anchor.post_start)) <= _ANCHOR_EPS
+                ):
+                    found[n] = anchor
+                    break
+            else:
+                unmatched.append(anchor)
+        waiting = unmatched
+    return sorted(((anchor, n) for n, anchor in found.items()), key=lambda pair: pair[0].index)
+
+
 def _restore_anchors(
     project: EpisodeProject, inverse: ReinsertClips, at: float, track_ids: Collection[str]
 ) -> None:
@@ -507,55 +548,35 @@ def _restore_anchors(
     review, editorial = project.review, project.editorial
     moved_comments: list[tuple[AnchorBefore, int, bool, bool]] = []
     cut_whole: list[tuple[AnchorBefore, int]] = []
-    moved_chapters: list[tuple[AnchorBefore, int]] = []
-    claimed: set[int] = set()
     comment_index = {c.id: i for i, c in enumerate(review.comments)}
     moved_sessions = sessions_left_at(project, inverse.anchors, at)
     clips = project.social.clip_candidates
     moved_clips = items_left_at("social_clip", clips, inverse.anchors, at)
     picture = program_left_at(project, inverse.anchors, at)
     for anchor in inverse.anchors:
-        if anchor.post_start is None or anchor.kind not in ("comment", "chapter"):
+        if anchor.post_start is None or anchor.kind != "comment":
             continue
-        if anchor.kind == "comment":
-            i = comment_index.get(anchor.id or "")
-            if i is None:
-                continue
-            comment = review.comments[i]
-            if (
-                comment.source_anchors
-                and remap_interval_for_cut(anchor.start, anchor.end, 0.0, inverse.duration_sec)
-                is None
-            ):
-                cut_whole.append((anchor, i))
-                continue
-            # Each end is judged alone: a later cut may have moved the other one.
-            start_here = abs(comment.timeline_start - (at + anchor.post_start)) <= _ANCHOR_EPS
-            end_here = (
-                comment.timeline_end is None
-                if anchor.post_end is None
-                else comment.timeline_end is not None
-                and abs(comment.timeline_end - (at + anchor.post_end)) <= _ANCHOR_EPS
-            )
-            if start_here or end_here:
-                moved_comments.append((anchor, i, start_here, end_here))
+        i = comment_index.get(anchor.id or "")
+        if i is None:
             continue
-        chapter = anchor.chapter
-        assert chapter is not None
-        i = next(
-            (
-                n
-                for n, ch in enumerate(editorial.chapters)
-                if n not in claimed
-                and ch.title == chapter.title
-                and ch.image_url == chapter.image_url
-                and abs(ch.time - (at + anchor.post_start)) <= _ANCHOR_EPS
-            ),
-            None,
+        comment = review.comments[i]
+        if (
+            comment.source_anchors
+            and remap_interval_for_cut(anchor.start, anchor.end, 0.0, inverse.duration_sec) is None
+        ):
+            cut_whole.append((anchor, i))
+            continue
+        # Each end is judged alone: a later cut may have moved the other one.
+        start_here = abs(comment.timeline_start - (at + anchor.post_start)) <= _ANCHOR_EPS
+        end_here = (
+            comment.timeline_end is None
+            if anchor.post_end is None
+            else comment.timeline_end is not None
+            and abs(comment.timeline_end - (at + anchor.post_end)) <= _ANCHOR_EPS
         )
-        if i is not None:
-            claimed.add(i)
-            moved_chapters.append((anchor, i))
+        if start_here or end_here:
+            moved_comments.append((anchor, i, start_here, end_here))
+    moved_chapters = _chapters_left_at(editorial.chapters, inverse.anchors, at)
     before_times = [ch.time for ch in editorial.chapters]
     shift_review_anchors_for_insert(
         project,

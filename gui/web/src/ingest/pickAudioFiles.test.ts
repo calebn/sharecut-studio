@@ -32,26 +32,22 @@ describe("pickAudioFiles", () => {
     return { promise, input };
   }
 
-  it("keeps files already on the input when window focuses before change", async () => {
+  it("keeps files that arrive long after the window has focus again", async () => {
     vi.useFakeTimers();
     const { promise, input } = startPicker();
-    const file = new File(["wav"], "take.wav", { type: "audio/wav" });
-    Object.defineProperty(input, "files", {
-      configurable: true,
-      get: () => [file] as unknown as FileList,
-    });
     window.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(300);
-    const picked = await promise;
-    expect(picked).toHaveLength(1);
-    expect(picked[0]?.name).toBe("take.wav");
+    await vi.advanceTimersByTimeAsync(5_000);
+    const file = new File(["wav"], "take.wav", { type: "audio/wav" });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+    await expect(promise).resolves.toEqual([file]);
   });
 
-  it("resolves empty on focus when the picker was cancelled", async () => {
-    vi.useFakeTimers();
-    const { promise } = startPicker();
-    window.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(300);
+  it("resolves empty when the picker was cancelled", async () => {
+    const { promise, input } = startPicker();
+    expect(input.accept).toContain(".opus");
+    input.dispatchEvent(new Event("cancel"));
     await expect(promise).resolves.toEqual([]);
+    expect(input.isConnected).toBe(false);
   });
 });

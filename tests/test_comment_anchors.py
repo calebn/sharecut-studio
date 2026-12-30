@@ -1282,3 +1282,79 @@ def test_restore_keeps_a_comment_with_a_gap_at_its_place(tmp_path: Path) -> None
     apply_reinsert(p, record, record.inverse, defaults=defaults)
 
     assert _places(p) == before == [(17.0, 20.0, [])]
+
+
+def _talk_and_music(
+    tmp_path: Path, start: float, end: float, *, talk_at: float = 0.0
+) -> EpisodeProject:
+    """12 s of speech from ``talk_at``, music at 11 to 19 and a comment on ``start`` to ``end``."""
+    p = _project(tmp_path)
+    for clip in p.timeline.clips:
+        clip.timeline_start = talk_at
+    p.timeline.tracks.append(
+        Track(id="music", label="Music", role=TrackRole.MUSIC, media=MediaAsset(path="raw/m.wav"))
+    )
+    p.timeline.clips.append(
+        Clip(id="outro", track_id="music", source_start=0.0, source_end=8.0, timeline_start=11.0)
+    )
+    p.timeline.duration_sec = 19.0
+    add_comment(
+        p,
+        body="outro",
+        author="h",
+        timeline_start=start,
+        timeline_end=end,
+        context=CommentContext(comment_id="c"),
+    )
+    return p
+
+
+def _restore_last_cut(p: EpisodeProject) -> None:
+    record = p.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(p, record, record.inverse, defaults=load_defaults())
+
+
+def test_a_range_past_the_last_speech_keeps_its_end(tmp_path: Path) -> None:
+    p = _talk_and_music(tmp_path, 10.0, 16.0)
+    before = _places(p)
+    assert before[-1] == (10.0, 16.0, [])
+
+    ripple_cut(p, 1.0, 3.0)
+    assert _places(p)[-1] == (8.0, 14.0, [])
+    _restore_last_cut(p)
+    assert _places(p) == before
+
+    # Its own last words cut, the range ends at the ones still there.
+    ripple_cut(p, 11.0, 12.0)
+    assert _places(p)[-1] == (10.0, 11.0, [])
+
+
+@pytest.mark.parametrize("cut", [(11.0, 12.0), (11.5, 14.0), (10.0, 12.0)])
+def test_restore_gives_back_the_end_past_the_last_speech(
+    tmp_path: Path, cut: tuple[float, float]
+) -> None:
+    p = _talk_and_music(tmp_path, 10.0, 16.0)
+    before = _places(p)
+    ripple_cut(p, *cut)
+    assert _places(p) != before
+    _restore_last_cut(p)
+    assert _places(p) == before
+
+
+def test_restore_gives_back_the_start_before_the_first_speech(tmp_path: Path) -> None:
+    p = _talk_and_music(tmp_path, 3.0, 8.0, talk_at=5.0)
+    before = _places(p)
+    ripple_cut(p, 5.0, 5.5)
+    assert _places(p) == [(5.0, 7.5, [])]
+    _restore_last_cut(p)
+    assert _places(p) == before == [(3.0, 8.0, [])]
+
+
+def test_restore_keeps_an_end_someone_set_after_the_cut(tmp_path: Path) -> None:
+    p = _talk_and_music(tmp_path, 9.0, 16.0)
+    ripple_cut(p, 11.0, 12.0)
+    assert _places(p) == [(9.0, 11.0, [])]
+    update_comment(p, "c", timeline_end=10.0)
+    _restore_last_cut(p)
+    assert _places(p) == [(9.0, 10.0, [])]

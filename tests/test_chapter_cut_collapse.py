@@ -322,6 +322,18 @@ def test_a_chapter_inside_the_cut_is_still_dropped_and_restored(tmp_path, monkey
     assert _rows(load_project(ws.path)) == _approx([(5.0, "A"), (20.0, "X"), (35.0, "B")])
 
 
+@pytest.mark.parametrize("change", [{"title": "two, fixed"}, {"image_url": "https://x.test/a.png"}])
+def test_a_chapter_changed_since_the_cut_goes_home_on_restore(tmp_path, monkeypatch, change):
+    ws = _ws(tmp_path, monkeypatch, _marks((2.0, "one"), (16.0, "two"), (26.0, "three")))
+    _cut(ws, 16.0, 19.0)
+    with ws.transaction() as project:
+        chapter = project.editorial.chapters[1]
+        project.editorial.chapters[1] = chapter.model_copy(update=change)
+        ws.save()
+    _revert(ws, [ws.project.editorial.edit_log[-1].id])
+    assert [ch.time for ch in ws.project.editorial.chapters] == pytest.approx([2.0, 16.0, 26.0])
+
+
 def test_a_dropped_chapter_whose_audio_a_later_cut_took_returns_with_that_cut(
     tmp_path, monkeypatch
 ):

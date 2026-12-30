@@ -7,6 +7,7 @@ import type { StatusRowState } from "./StatusRow";
  */
 export const ROOM_ALERT_PRIORITY = [
   "mic-lost",
+  "mic-missing",
   "no-audio",
   "storage-failed",
   "saving-failed",
@@ -129,6 +130,11 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
   "mic-lost": {
     state: "failed",
     title: "Your mic stopped.",
+    action: "Reconnect mic",
+  },
+  "mic-missing": {
+    state: "failed",
+    title: "Your mic isn't being recorded.",
     action: "Reconnect mic",
   },
   "no-audio": {

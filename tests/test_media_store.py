@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -16,9 +17,11 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.ffmpeg import LATE_MPEG_AUDIO_MESSAGE, FFmpegEngine, LateMpegAudioError
 from podcast_mcp.engines.media_names import is_reserved_raw_path
+from podcast_mcp.engines.video_ingest_plan import AUDIO_MEDIA_EXTENSIONS
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.media.import_staging import stage_complete_upload
 from podcast_mcp.services.media.media_store import (
     _finalize_upload,
     claim_raw_path,
@@ -28,6 +31,27 @@ from podcast_mcp.services.media.media_store import (
     write_upload_chunk,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+
+
+def test_the_browser_takes_the_same_audio_files_as_the_server() -> None:
+    labels = Path(__file__).parents[1] / "gui/web/src/ingest/dropLabels.ts"
+    listed = labels.read_text(encoding="utf-8").split("AUDIO_INGEST_EXTENSIONS = [")[1]
+    assert set(re.findall(r'"(\.\w+)"', listed.split("]")[0])) == AUDIO_MEDIA_EXTENSIONS
+
+
+@pytest.mark.parametrize(("name", "codec"), [("PTT.opus", "libopus"), ("memo.aac", "aac")])
+def test_a_phone_voice_note_is_staged_at_its_own_length(
+    tmp_path: Path, name: str, codec: str
+) -> None:
+    source = tmp_path / name
+    # Loud, then silent: a raw .aac declares no length, and one guessed from its bitrate is wrong.
+    sound = "aevalsrc='0.8*(random(0)*2-1)*lt(t,2)':d=12:s=48000"
+    args = ["-v", "error", "-f", "lavfi", "-i", sound, "-c:a", codec, str(source)]
+    subprocess.run([FFmpegEngine().ffmpeg, *args], check=True)
+    staged = stage_complete_upload(
+        tmp_path, batch_id="deadbeef0001", filename=name, data=source.read_bytes()
+    )
+    assert staged["duration_sec"] == pytest.approx(12, abs=0.1)
 
 
 def test_safe_audio_filename_rejects_exe():
