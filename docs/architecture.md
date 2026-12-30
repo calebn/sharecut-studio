@@ -133,8 +133,9 @@ Episode workspaces live outside this repo; the CLI accepts `--project path/to/ep
 Transcript context owns vocabulary limits and the immutable prompt/revision
 snapshot returned by `TranscriptContext.transcription_vocabulary()`.
 `AsrOptions.language` resolves `transcribe.language` for both the pipeline and
-`TranscriptService`. `TranscriptPrecorrectService` converts context writer lock
-timeouts to `TranscriptContextBusyError`; adapters handle the service error.
+`TranscriptService`. A change to the settings the app keeps is one History step under the project
+lock (`services/media/context_write.py`); the app reads `transcript_context.yaml` and never
+writes it.
 
 ASR caches are derived files, separate from the canonical transcript words in `objects/`.
 `TranscriptionEngine` retains two input variants per exact job/audio family.

@@ -1,19 +1,20 @@
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
-import podcast_mcp.project.transcript_context as tc_module
 from podcast_mcp.edits.glossary_learn import LEARNED_LIST_LIMIT, learned_id
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     TranscriptContext,
+    context_to_dict,
     load_transcript_context,
+    store_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_transcript_ops import guest_save_vocabulary
@@ -23,7 +24,6 @@ from podcast_mcp.services.media import (
     GlossaryLearnService,
     GlossaryNotLearnableError,
     SpeakerService,
-    TranscriptContextBusyError,
     TranscriptPrecorrectService,
 )
 
@@ -47,15 +47,13 @@ def ws(minimal_project: Path) -> ProjectWorkspace:
     return ProjectWorkspace.open(minimal_project)
 
 
-def _yaml(ws: ProjectWorkspace) -> dict[str, Any]:
-    path = ws.project.workspace_path() / CONTEXT_FILE
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+def _read(ws: ProjectWorkspace) -> dict[str, Any]:
+    """Every setting the episode reads now."""
+    return dict(context_to_dict(load_transcript_context(ws.project)))
 
 
 def _ids(ws: ProjectWorkspace) -> list[str]:
-    return [
-        row.id for row in load_transcript_context(ws.project.workspace_path()).learned_replacements
-    ]
+    return [row.id for row in load_transcript_context(ws.project).learned_replacements]
 
 
 def test_add_and_remove_round_trip_leaves_other_keys_alone(ws: ProjectWorkspace) -> None:
@@ -66,7 +64,8 @@ def test_add_and_remove_round_trip_leaves_other_keys_alone(ws: ProjectWorkspace)
         },
         terms=["Alpha"],
     )
-    before = _yaml(ws)
+    before = _read(ws)
+    before.pop("learned_replacements", None)
     service = GlossaryLearnService(ws)
 
     added = service.add("wazoo", "Wazzu")
@@ -74,14 +73,14 @@ def test_add_and_remove_round_trip_leaves_other_keys_alone(ws: ProjectWorkspace)
     entry = added["entry"]
     assert entry["id"] == learned_id("wazoo", "Wazzu")
     assert entry["scope"] == "episode"
-    after_add = _yaml(ws)
+    after_add = _read(ws)
     assert {k: v for k, v in after_add.items() if k != "learned_replacements"} == before
     assert [r["id"] for r in after_add["learned_replacements"]] == [entry["id"]]
 
     removed = service.remove(entry["id"])
     assert removed["removed"] is True and removed["entry"] == entry
-    assert {k: v for k, v in _yaml(ws).items() if k != "learned_replacements"} == before
-    assert _yaml(ws)["learned_replacements"] == []
+    assert {k: v for k, v in _read(ws).items() if k != "learned_replacements"} == before
+    assert load_transcript_context(ws.project).learned_replacements == []
 
 
 def test_add_never_changes_the_vocabulary_revision(ws: ProjectWorkspace) -> None:
@@ -108,11 +107,11 @@ def test_add_after_the_token_is_preserved_is_already_and_writes_nothing(
     service = GlossaryLearnService(ws)
     first = service.add("wazoo", "Wazzu")
     TranscriptPrecorrectService(ws).update_context(values={"preserve_tokens": ["wazoo"]})
-    before = _yaml(ws)
+    before = _read(ws)
     again = service.add("wazoo", "Wazzu")
     assert (again["added"], again["already"]) == (False, True)
     assert again["entry"] == first["entry"]
-    assert _yaml(ws) == before
+    assert _read(ws) == before
     with pytest.raises(GlossaryNotLearnableError):
         service.add("wazoo", "Wazu")
 
@@ -161,7 +160,10 @@ def test_cap_of_200(ws: ProjectWorkspace) -> None:
         LearnedReplacement(f"id{i:03d}", f"zzword{i}", f"Zzword{i}x", "word", "2026-01-01")
         for i in range(LEARNED_LIST_LIMIT)
     ]
-    tc_module.write_learned_replacements(ws.project.workspace_path(), rows)
+    ctx = load_transcript_context(ws.project)
+    ctx.learned_replacements = rows
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before", "after", lambda project: store_context(project, ctx))
     service = GlossaryLearnService(ws)
     with pytest.raises(GlossaryFullError) as full:
         service.add("wazoo", "Wazzu")
@@ -177,30 +179,6 @@ def test_remove_is_idempotent_and_exact(ws: ProjectWorkspace) -> None:
     assert service.remove("nosuchid") == {"removed": False, "entry": None}
     assert service.remove(entry["id"])["removed"] is True
     assert service.remove(entry["id"]) == {"removed": False, "entry": None}
-
-
-def test_held_lock_raises_busy(ws: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tc_module, "CONTEXT_LOCK_TIMEOUT_SEC", 0.05)
-    started = threading.Event()
-    release = threading.Event()
-
-    def hold() -> None:
-        with tc_module.context_lock(ws.project.workspace_path()):
-            started.set()
-            release.wait(timeout=5)
-
-    thread = threading.Thread(target=hold)
-    thread.start()
-    try:
-        assert started.wait(timeout=5)
-        service = GlossaryLearnService(ws)
-        with pytest.raises(TranscriptContextBusyError):
-            service.add("wazoo", "Wazzu")
-        with pytest.raises(TranscriptContextBusyError):
-            service.remove("anything")
-    finally:
-        release.set()
-        thread.join(timeout=5)
 
 
 def test_suggest_reports_entry_reason_and_occurrences(ws: ProjectWorkspace) -> None:
@@ -243,7 +221,7 @@ def test_learned_rows_survive_every_context_writer(ws: ProjectWorkspace) -> None
     precorrect.update_context(values={"show_title": "Show"}, terms=["Beta"])
     assert _ids(ws) == ids
 
-    ctx = load_transcript_context(ws.project.workspace_path(), defaults=ws.effective_config())
+    ctx = load_transcript_context(ws.project, defaults=ws.effective_config())
     ctx.show_title = "Other"
     precorrect.set_context(ctx)
     assert _ids(ws) == ids
@@ -258,7 +236,7 @@ def test_learned_rows_survive_every_context_writer(ws: ProjectWorkspace) -> None
     revision = precorrect.get_vocabulary()["revision"]
     guest_save_vocabulary(ws, "guest", terms=["Delta"], guest_names=[], base_revision=revision)
     assert _ids(ws) == ids
-    assert _yaml(ws)["terms"] == ["Delta"]
+    assert load_transcript_context(ws.project).terms == ["Delta"]
 
 
 def test_learned_rule_still_applies_after_a_vocabulary_save(ws: ProjectWorkspace) -> None:

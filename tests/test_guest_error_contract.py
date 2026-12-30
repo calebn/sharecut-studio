@@ -36,7 +36,6 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.services.app import WorkspaceQuiescingError
 from podcast_mcp.services.document_sync import DocumentConflictError
-from podcast_mcp.services.media import TranscriptContextBusyError
 from podcast_mcp.services.remote_mcp.protocol import _tool_failure
 from podcast_mcp.services.session_sync import AuthzDecision
 from podcast_mcp.services.share_auth import flows as share_auth_flows
@@ -263,7 +262,6 @@ def test_room_tone_measuring_is_projected_for_guests_and_preserved_for_host(
 @pytest.mark.parametrize("secret", SECRETS, ids=["with-path", "no-path"])
 def test_app_wide_handlers_protect_guests_and_preserve_host_diagnostics(secret: str) -> None:
     cases = [
-        (TranscriptContextBusyError(secret), 503, PROJECT_BUSY_CODE),
         (WorkspaceQuiescingError(secret), 503, PROJECT_BUSY_CODE),
         (ProjectUnreadableError(secret), 500, "project_unreadable"),
         (WorkspaceAuthorityError(secret, code="project_unreadable"), 500, "project_unreadable"),
@@ -273,7 +271,6 @@ def test_app_wide_handlers_protect_guests_and_preserve_host_diagnostics(secret: 
     ]
     for exc, expected_status, expected_code in cases:
         app = FastAPI()
-        app.add_exception_handler(TranscriptContextBusyError, project_busy_exception_handler)
         app.add_exception_handler(WorkspaceQuiescingError, project_busy_exception_handler)
         app.add_exception_handler(ProjectUnreadableError, project_unreadable_exception_handler)
         app.add_exception_handler(WorkspaceAuthorityError, project_unreadable_exception_handler)
