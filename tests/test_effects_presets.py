@@ -12,12 +12,17 @@ import yaml
 from podcast_mcp.config.defaults import load_defaults, repo_root
 from podcast_mcp.effects.presets import (
     _BUILTIN_PRESETS,
+    add_effect,
     apply_preset_to_chain,
     get_preset,
     list_presets,
+    list_track_effects,
+    remove_effect,
     resolve_presets,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.engines.ffmpeg.render_filters import track_filter_af
+from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def test_list_and_apply_preset() -> None:
@@ -262,3 +267,47 @@ def test_gui_effect_params_fixture_matches_builtin_presets() -> None:
     """gui/web effectParams.test.ts formats every builtin preset from this fixture."""
     fixture = repo_root() / "gui/web/src/utils/builtinEffectPresets.fixture.json"
     assert json.loads(fixture.read_text(encoding="utf-8")) == _BUILTIN_PRESETS
+
+
+def test_removing_an_effect_that_is_not_there_changes_nothing(tmp_path) -> None:
+    project = EpisodeProject.create("t", str(tmp_path))
+    before = project.model_dump(mode="json")
+    assert remove_effect(project, "host", "agate") == 0
+    assert project.model_dump(mode="json") == before
+
+
+def test_a_saved_value_that_stops_the_mix_names_its_track(tmp_path) -> None:
+    project = EpisodeProject.create("t", str(tmp_path))
+    chain = ProcessingChain(
+        track_id="guest",
+        effects=[ProcessingEffect(effect="acompressor", params={"makeup_db": 40})],
+    )
+    project.processing_chains = [chain]
+    [row] = list_track_effects(project, "guest")
+    assert row["supported"]
+    assert row["warning"] == (
+        "The mix can't be made with this effect: invalid acompressor parameter 'makeup_db': "
+        "must be between 0 and 36. Turn it off or remove it."
+    )
+    with pytest.raises(CodedValueError, match="on track guest: turn it off or remove it"):
+        track_filter_af(chain)
+    chain.effects[0].bypass = True
+    assert track_filter_af(chain) == "anull"
+
+
+def test_a_noise_model_that_is_not_there_is_refused(tmp_path) -> None:
+    project = EpisodeProject.create("t", str(tmp_path))
+    gone = tmp_path / "voice.rnnn"
+    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+        add_effect(project, "host", "arnndn", {"model": str(gone)})
+    voice = {"effects": {"mine": [{"effect": "arnndn", "params": {"model": str(gone)}}]}}
+    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+        apply_preset_to_chain(project, "host", "mine", defaults={**load_defaults(), **voice})
+    with pytest.raises(CodedValueError, match="there is no file at"):
+        add_effect(project, "host", "arnndn", {"model": "m" * 5000})
+    assert list_track_effects(project, "host") == []
+    gone.write_text("model")
+    chain = add_effect(project, "host", "arnndn", {"model": str(gone)})
+    gone.unlink()
+    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+        track_filter_af(chain)

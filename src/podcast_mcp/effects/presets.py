@@ -25,6 +25,7 @@ from podcast_mcp.engines.dynamics_calibration import (
     calibrated_highpass_hz,
 )
 from podcast_mcp.engines.effect_filters import (
+    check_noise_model,
     effect_param_bounds,
     is_supported_effect,
     supported_effect_names,
@@ -207,15 +208,16 @@ def apply_specs_to_chain(
     specs: PresetSpec,
 ) -> ProcessingChain:
     _require_supported_specs(specs)
+    effects = [_checked_effect(spec["effect"], spec.get("params")) for spec in specs]
     chain = _chain_for_track(project, track_id)
-    for spec in specs:
-        chain.effects.append(
-            ProcessingEffect(
-                effect=spec["effect"],
-                params=validate_effect_params(spec["effect"], spec.get("params")),
-            )
-        )
+    chain.effects.extend(effects)
     return chain
+
+
+def _checked_effect(effect: str, params: Mapping[str, Any] | None) -> ProcessingEffect:
+    checked = validate_effect_params(effect, params)
+    check_noise_model(effect, checked)
+    return ProcessingEffect(effect=effect, params=checked)
 
 
 def add_effect(
@@ -225,10 +227,9 @@ def add_effect(
     params: dict[str, Any] | None = None,
 ) -> ProcessingChain:
     _require_supported_effect(effect)
+    added = _checked_effect(effect, params)
     chain = _chain_for_track(project, track_id)
-    chain.effects.append(
-        ProcessingEffect(effect=effect, params=validate_effect_params(effect, params))
-    )
+    chain.effects.append(added)
     return chain
 
 
@@ -237,7 +238,9 @@ def remove_effect(
     track_id: str,
     effect: str | None = None,
 ) -> int:
-    chain = _chain_for_track(project, track_id)
+    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
+    if chain is None:
+        return 0
     before = len(chain.effects)
     if effect is None:
         chain.effects.clear()
@@ -300,20 +303,29 @@ def list_track_effects(project: EpisodeProject, track_id: str) -> list[dict[str,
     if not chain:
         return []
     supported = set(supported_effect_names())
-    return [
-        {
-            "effect": e.effect,
-            "params": e.params,
-            "bypass": e.bypass,
-            "supported": e.effect in supported,
-            **(
-                {"warning": unsupported_effect_warning(e.effect)}
-                if e.effect not in supported
-                else {}
-            ),
-        }
-        for e in chain.effects
-    ]
+    rows = []
+    for e in chain.effects:
+        known = e.effect in supported
+        warning = _unusable_effect_warning(e) if known else unsupported_effect_warning(e.effect)
+        rows.append(
+            {
+                "effect": e.effect,
+                "params": e.params,
+                "bypass": e.bypass,
+                "supported": known,
+                **({"warning": warning} if warning else {}),
+            }
+        )
+    return rows
+
+
+def _unusable_effect_warning(effect: ProcessingEffect) -> str | None:
+    """Why the mix can't be made with this effect's saved values, or None when it can."""
+    try:
+        check_noise_model(effect.effect, validate_effect_params(effect.effect, effect.params))
+    except CodedValueError as exc:
+        return f"The mix can't be made with this effect: {exc}. Turn it off or remove it."
+    return None
 
 
 def unsupported_effect_warning(effect: str) -> str:

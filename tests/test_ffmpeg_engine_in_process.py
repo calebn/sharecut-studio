@@ -29,6 +29,9 @@ from podcast_mcp.util.host_platform import IOS
 pytest_plugins = ("ffmpeg_in_process_guard",)
 
 
+any_noise_model = desktop.any_noise_model
+
+
 @pytest.fixture
 def sample_wav():
     pytest.fail("Use a local fake path for shared tests or classify real media as desktop-only")
