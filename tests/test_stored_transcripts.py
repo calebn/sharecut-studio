@@ -642,10 +642,18 @@ def test_track_list_edits_keep_other_tracks_pack_memo_while_word_attr_and_global
     assert pack_transcript(t1) is p1_first
     assert pack_calls == 0
 
+    # Replacing t0's word list back to the exact base words reuses _packed_base with 0 full packs;
+    # changing the word list repacks t0 while leaving t1 cached.
     set_words(t0, list(t0.words[:-1]))
     assert pack_transcript(t1) is p1_first
     assert pack_calls == 0
     assert pack_transcript(t0).data == p0_first.data
+    assert pack_calls == 0
+
+    t0.words.append(TranscriptWord(text="extra2", start=5.5, end=5.8))
+    assert pack_transcript(t1) is p1_first
+    assert pack_calls == 0
+    assert pack_transcript(t0).data != p0_first.data
     assert pack_calls == 1
 
     # cut_copy + adopt_cut_copy preserves untouched t1's memo across a cut on t0.
@@ -690,3 +698,120 @@ def test_track_list_edits_keep_other_tracks_pack_memo_while_word_attr_and_global
     pc1_after = stored_mod.pack_combined(c1)
     bump_combined_revision()
     assert stored_mod.pack_combined(c1) is not pc1_after
+
+
+def test_incremental_pack_transcript_parity_and_invalidation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.models import stored_transcripts as stored_mod
+    from podcast_mcp.models.stored_transcripts import remember_packed
+    from podcast_mcp.models.words_revision import set_words
+
+    words = [TranscriptWord(text=f"w{i}", start=i * 0.5, end=i * 0.5 + 0.3) for i in range(12)]
+    tr = Transcript(track_id="host", words=words)
+    full_pack_words = 0
+    real_pack_words = stored_mod.pack_words
+
+    def spy_pack_words(w: Any, a: Any) -> Any:
+        nonlocal full_pack_words
+        full_pack_words += 1
+        return real_pack_words(w, a)
+
+    monkeypatch.setattr(stored_mod, "pack_words", spy_pack_words)
+
+    base_packed = pack_transcript(tr)
+    assert full_pack_words == 1
+
+    # Out-of-order archive cuts (5..6 then 1..2) + set_words reuse base without calling pack_words.
+    tr.archived_words.extend(
+        [
+            ArchivedTranscriptWord(ordinal=5, word=words[5]),
+            ArchivedTranscriptWord(ordinal=6, word=words[6]),
+            ArchivedTranscriptWord(ordinal=1, word=words[1]),
+            ArchivedTranscriptWord(ordinal=2, word=words[2]),
+        ]
+    )
+    set_words(tr, [words[i] for i in (0, 3, 4, 7, 8, 9, 10, 11)])
+    cut_packed = pack_transcript(tr)
+    assert full_pack_words == 1
+    assert cut_packed == real_pack_words(tr.words, tr.archived_words)
+    assert cut_packed.data == base_packed.data
+    assert cut_packed.ref == base_packed.ref
+    assert cut_packed.archived == (ArchivedRun(5, 5, 2), ArchivedRun(1, 1, 2))
+
+    # Restore moves (back to original order) also reuse base with 0 pack_words calls.
+    tr.archived_words = [ArchivedTranscriptWord(ordinal=2, word=words[2])]
+    set_words(tr, [words[i] for i in range(12) if i != 2])
+    restored = pack_transcript(tr)
+    assert full_pack_words == 1
+    assert restored == real_pack_words(tr.words, tr.archived_words)
+
+    # model_copy() isolates _packed_base and preserves == and model_dump().
+    fresh = Transcript(
+        track_id="host",
+        words=[w.model_copy() for w in tr.words],
+        archived_words=[
+            ArchivedTranscriptWord(ordinal=a.ordinal, word=a.word.model_copy())
+            for a in tr.archived_words
+        ],
+    )
+    assert fresh._packed_base is None
+    assert tr == fresh
+    assert tr.model_dump() == fresh.model_dump()
+    copied = tr.model_copy()
+    set_words(copied, [copied.words[0].model_copy(update={"text": "edited"}), *copied.words[1:]])
+    copied_packed = pack_transcript(copied)
+    assert full_pack_words == 2
+    assert copied_packed.data != base_packed.data
+    assert pack_transcript(tr) == restored
+    assert full_pack_words == 2
+
+    # In-place word attribute edit invalidates _packed_base and repacks.
+    tr.words[0].suppressed = True
+    assert pack_transcript(tr) == real_pack_words(tr.words, tr.archived_words)
+    assert full_pack_words == 3
+
+    # Word reorder / insert / delete / replacement invalidates _packed_base cleanly.
+    set_words(tr, list(reversed(tr.words)))
+    assert pack_transcript(tr) == real_pack_words(tr.words, tr.archived_words)
+    assert full_pack_words == 4
+
+    # remember_packed populates _packed_base for contiguous transcripts, ignores gapped ones.
+    gapped_tr = Transcript(
+        track_id="g",
+        words=[words[0], words[2]],
+        archived_words=[ArchivedTranscriptWord(ordinal=7, word=words[1])],
+    )
+    gapped_packed = real_pack_words(gapped_tr.words, gapped_tr.archived_words)
+    remember_packed(gapped_tr, gapped_packed)
+    assert gapped_tr._packed_base is None
+    assert pack_transcript(gapped_tr) == gapped_packed
+
+
+def test_active_words_with_ordinals_matches_naive_set_probe() -> None:
+    def naive(tr: Transcript) -> list[tuple[int, TranscriptWord]]:
+        archived = {entry.ordinal for entry in tr.archived_words}
+        ordinal = 0
+        out: list[tuple[int, TranscriptWord]] = []
+        for word in tr.words:
+            while ordinal in archived:
+                ordinal += 1
+            out.append((ordinal, word))
+            ordinal += 1
+        return out
+
+    words = [TranscriptWord(text=f"w{i}", start=i, end=i + 0.5) for i in range(10)]
+    cases = [
+        [],
+        [0, 1, 2],
+        [1, 3, 4, 9],
+        [7, 2, 2, 0, 15],
+        list(range(10)),
+    ]
+    for ords in cases:
+        tr = Transcript(
+            track_id="host",
+            words=list(words),
+            archived_words=[ArchivedTranscriptWord(ordinal=o, word=words[0]) for o in ords],
+        )
+        assert tr.active_words_with_ordinals() == naive(tr)

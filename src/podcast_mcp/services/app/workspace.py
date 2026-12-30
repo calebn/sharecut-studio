@@ -532,6 +532,15 @@ class ProjectWorkspace:
         current project, so do not keep sub-object references from before the call.
         """
         with self.transaction():
+            sig_before = self._loaded_file_signature
+            failure_outcome: RollbackOutcome | None = None
+
+            def track_failure(outcome: RollbackOutcome) -> None:
+                nonlocal failure_outcome
+                failure_outcome = outcome
+                if on_failure is not None:
+                    on_failure(outcome)
+
             try:
                 result = run_mutation(
                     self._store,
@@ -543,14 +552,28 @@ class ProjectWorkspace:
                     defaults=self.effective_config(),
                     operation=operation,
                     params=params,
-                    on_failure=on_failure,
+                    on_failure=track_failure,
                 )
             except BaseException:
-                # A failed save may have changed the in-memory project or the file.
-                self._record_loaded_stamp(None)
+                # Preserve the stamp when rollback verified the commit did not land and
+                # restored memory cleanly, while still checking the file did not move.
+                self._restore_stamp_if_clean(sig_before, failure_outcome)
                 raise
             self._refresh_project_stamp()
             return result
+
+    def _restore_stamp_if_clean(
+        self, sig_before: FileRevision | None, failure_outcome: RollbackOutcome | None
+    ) -> None:
+        if failure_outcome is RollbackOutcome.RESTORED and sig_before is not None:
+            try:
+                stamp = file_stamp(project_file_path(self.project.workspace_path()))
+            except FileNotFoundError:
+                stamp = None
+            if stamp is not None and stamp.revision == sig_before:
+                self._record_loaded_stamp(stamp)
+                return
+        self._record_loaded_stamp(None)
 
     def record_snapshot(self, label: str, *, force: bool = False) -> str:
         """Record ``label`` as a history entry and commit it; a failure rolls the entry back."""

@@ -54,7 +54,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import numpy as np
 
@@ -65,7 +65,7 @@ from podcast_mcp.engines.pcm_cache import FrameLevels
 from podcast_mcp.engines.session_timeline import word_source_span
 from podcast_mcp.models import Transcript, TranscriptWord
 from podcast_mcp.util.dsp import frame_band_db, is_valley, valley_basins
-from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals
 from podcast_mcp.util.timebase import SourceSec
 
 # The bottom of a dip this deep on both sides ends a voice even when it misses the
@@ -320,12 +320,13 @@ class _SpeechWordIndex:
         return cls(entries, HalfOpenIntervalIndex.build((s, e) for _, s, e in entries))
 
 
-def overlapping_speech_words(
-    transcript: Transcript,
+_BATCH_OVERLAP_QUERY_THRESHOLD = 8
+
+
+def _overlapping_from_index(
+    index: _SpeechWordIndex,
     sources_by_part: Sequence[Sequence[tuple[float, float]]],
 ) -> list[tuple[TranscriptWord, SourceSec, SourceSec]]:
-    """Active speech words overlapping any span in ``sources_by_part``, in transcript order."""
-    index = _SpeechWordIndex.from_transcript(transcript)
     if not index.entries:
         return []
     ordinals: set[int] = set()
@@ -335,6 +336,55 @@ def overlapping_speech_words(
     if not ordinals:
         return []
     return [index.entries[i] for i in sorted(ordinals)]
+
+
+def _overlapping_direct_scan(
+    words: Sequence[TranscriptWord],
+    queries: list[tuple[float, float]],
+) -> list[tuple[TranscriptWord, SourceSec, SourceSec]]:
+    merged = merge_intervals(queries, gap=0.0)
+    min_lo = merged[0][0]
+    max_hi = merged[-1][1]
+    single = len(merged) == 1
+    out: list[tuple[TranscriptWord, SourceSec, SourceSec]] = []
+    for w in words:
+        if w.suppressed or w.ignored or w.suspect_hallucination:
+            continue
+        ws = w.start
+        if ws >= max_hi:
+            continue
+        we = w.end
+        if we > ws and we <= min_lo:
+            continue
+        s, e = word_source_span(ws, we)
+        if e <= s:
+            continue
+        if single:
+            if s < max_hi and e > min_lo:
+                out.append((w, s, e))
+        elif any(s < hi and e > lo for lo, hi in merged):
+            out.append((w, s, e))
+    return out
+
+
+def overlapping_speech_words(
+    transcript: Transcript,
+    sources_by_part: Sequence[Sequence[tuple[float, float]]],
+) -> list[tuple[TranscriptWord, SourceSec, SourceSec]]:
+    """Active speech words overlapping any span in ``sources_by_part``, in transcript order."""
+    hit, cached = transcript.peek_memoized_words("word_onset.speech_word_index")
+    if hit:
+        return _overlapping_from_index(cast(_SpeechWordIndex, cached), sources_by_part)
+    queries = [
+        (float(lo), float(hi)) for sources in sources_by_part for lo, hi in sources if hi > lo
+    ]
+    if not queries:
+        return []
+    if len(sources_by_part) > _BATCH_OVERLAP_QUERY_THRESHOLD:
+        return _overlapping_from_index(
+            _SpeechWordIndex.from_transcript(transcript), sources_by_part
+        )
+    return _overlapping_direct_scan(transcript.words, queries)
 
 
 def next_kept_word(transcript: Transcript | None, end: float) -> TranscriptWord | None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Iterable
 from typing import Any, SupportsIndex, TypeVar, cast
 
-from pydantic import BaseModel, Field, field_validator, model_serializer
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_serializer
 
 from podcast_mcp.models.project_format import serialize_transcript_word
 from podcast_mcp.models.word_text_source import (
@@ -190,6 +190,24 @@ class _MemoizedRevisionList(list[_ItemT]):
             }
         return copied
 
+    def current_revision(self) -> Hashable:
+        """Current ``(list_revision, attr_revision)`` stamp for this list."""
+        return self._current_revision()
+
+    def peek_memoized(self, key: str, *, inputs: Hashable = None) -> tuple[bool, object]:
+        """Return ``(True, value)`` when ``key`` is cached at the current revision and ``inputs``."""
+        revision = self._current_revision()
+        hit = self._memo.get(key)
+        if hit is not None and hit[0] == revision and hit[1] == inputs:
+            return True, hit[2]
+        return False, None
+
+    def put_memoized(
+        self, key: str, value: object, *, revision: Hashable, inputs: Hashable = None
+    ) -> None:
+        """Store ``value`` under ``key`` stamped with a ``revision`` read before computation."""
+        self._memo[key] = (revision, inputs, value)
+
     def memoized(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()``, reused until the tracked revision changes in this process.
 
@@ -263,17 +281,53 @@ class Transcript(BaseModel):
     alignment_score_method: str | None = None
     # True once a user/agent correction, suppression or verify changed the words.
     user_edited: bool = False
+    _packed_base: Any = PrivateAttr(default=None)
+    _refine_texts_base: Any = PrivateAttr(default=None)
+
+    def __eq__(self, other: Any) -> bool:
+        if not isinstance(other, Transcript):
+            return NotImplemented
+        if type(self) is not type(other) or (self.__pydantic_extra__ or {}) != (
+            other.__pydantic_extra__ or {}
+        ):
+            return False
+        if self.__dict__ == other.__dict__:
+            return True
+        fields = type(self).model_fields.keys()
+        if self.__dict__.keys() <= fields and other.__dict__.keys() <= fields:
+            return False
+        return all(self.__dict__.get(k) == other.__dict__.get(k) for k in fields)
 
     def active_words_with_ordinals(self) -> list[tuple[int, TranscriptWord]]:
         """Place active words around archive slots without changing their list order."""
-        archived = {entry.ordinal for entry in self.archived_words}
+        if not self.archived_words:
+            return list(enumerate(self.words))
+        archived_ords = sorted({entry.ordinal for entry in self.archived_words})
+        k = len(archived_ords)
+        a_idx = 0
+        while a_idx < k and archived_ords[a_idx] < 0:
+            a_idx += 1
         ordinal = 0
+        pos = 0
+        words = self.words
+        n = len(words)
         result: list[tuple[int, TranscriptWord]] = []
-        for word in self.words:
-            while ordinal in archived:
+        while pos < n:
+            if a_idx >= k:
+                result.extend(enumerate(words[pos:], ordinal))
+                break
+            next_arch = archived_ords[a_idx]
+            if next_arch == ordinal:
                 ordinal += 1
-            result.append((ordinal, word))
-            ordinal += 1
+                a_idx += 1
+                while a_idx < k and archived_ords[a_idx] == ordinal:
+                    ordinal += 1
+                    a_idx += 1
+                continue
+            gap = min(n - pos, next_arch - ordinal)
+            result.extend(enumerate(words[pos : pos + gap], ordinal))
+            pos += gap
+            ordinal += gap
         return result
 
     @field_validator("words", mode="after")
@@ -293,6 +347,13 @@ class Transcript(BaseModel):
         # Always a fresh list: two transcripts never share one list or memo.
         super().__setattr__(name, TranscriptWords(value))
         bump_words_list_revision()
+
+    def peek_memoized_words(self, key: str, *, inputs: Hashable = None) -> tuple[bool, object]:
+        """Return ``(True, cached)`` if ``key`` is currently valid on ``self.words``."""
+        words = self.words
+        if isinstance(words, TranscriptWords):
+            return words.peek_memoized(key, inputs=inputs)
+        return False, None
 
     def memoize_words(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()`` cached on ``self.words`` until any transcript words change (#729).

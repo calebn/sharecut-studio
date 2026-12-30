@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, cast
 
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
 from podcast_mcp.edits.review_gate import ReviewGate, ReviewRequiredError
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.off_record import heard_transcripts
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models.packed_words_base import (
+    ArchiveSignature,
+    PackedWordBase,
+    archive_signature,
+    contiguous_slots,
+    same_archive_signature,
+    slots_match_by_identity,
+)
+from podcast_mcp.models.transcript import TranscriptWords
+from podcast_mcp.models.words_revision import word_attr_revision
 from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.hashing import short_digest
 
@@ -27,6 +38,89 @@ class TranscriptRefineRequiredError(ReviewRequiredError):
     code = "transcript_refine_required"
 
 
+_REFINE_MEMO_KEY = "transcript_refine.track_entry_json"
+
+
+@dataclass(frozen=True, slots=True)
+class _RefineTrackBase:
+    """Cached JSON entry for one transcript across archive-only moves."""
+
+    word_attr_rev: int
+    slots: tuple[TranscriptWord, ...] | None
+    track_id: str
+    source_id: str | None
+    entry_json: str
+
+
+def _track_refine_entry_json(tr: Transcript) -> str:
+    words = tr.words
+    archive = tr.archived_words
+    sig = archive_signature(archive)
+    if isinstance(words, TranscriptWords):
+        hit, cached = words.peek_memoized(_REFINE_MEMO_KEY)
+        if hit:
+            c_sig, c_tid, c_sid, c_json = cast(
+                tuple[ArchiveSignature, str, str | None, str], cached
+            )
+            if (
+                c_tid == tr.track_id
+                and c_sid == tr.source_id
+                and same_archive_signature(c_sig, sig)
+            ):
+                return c_json
+    list_rev = words.current_revision() if isinstance(words, TranscriptWords) else None
+    attr_rev = word_attr_revision()
+    base = tr._refine_texts_base
+    if (
+        isinstance(base, _RefineTrackBase)
+        and base.word_attr_rev == attr_rev
+        and base.track_id == tr.track_id
+        and base.source_id == tr.source_id
+        and base.slots is not None
+        and slots_match_by_identity(base.slots, words, archive)
+    ):
+        if isinstance(words, TranscriptWords) and list_rev is not None:
+            words.put_memoized(
+                _REFINE_MEMO_KEY,
+                (sig, tr.track_id, tr.source_id, base.entry_json),
+                revision=list_rev,
+            )
+        return base.entry_json
+    slots: tuple[TranscriptWord, ...] | None
+    if not archive:
+        slots = tuple(words)
+        texts = [w.text for w in words]
+    else:
+        packed_base = tr._packed_base
+        if (
+            isinstance(packed_base, PackedWordBase)
+            and packed_base.word_attr_rev == attr_rev
+            and slots_match_by_identity(packed_base.slots, words, archive)
+        ):
+            slots = packed_base.slots
+            texts = [w.text for w in slots]
+        else:
+            slots = contiguous_slots(words, archive)
+            if slots is not None:
+                texts = [w.text for w in slots]
+            else:
+                ordered = [
+                    *tr.active_words_with_ordinals(),
+                    *((a.ordinal, a.word) for a in archive),
+                ]
+                ordered.sort(key=lambda item: item[0])
+                texts = [w.text for _, w in ordered]
+    entry_json = json.dumps(
+        (tr.track_id, tr.source_id, texts), ensure_ascii=False, separators=(",", ":")
+    )
+    tr._refine_texts_base = _RefineTrackBase(attr_rev, slots, tr.track_id, tr.source_id, entry_json)
+    if isinstance(words, TranscriptWords) and list_rev is not None:
+        words.put_memoized(
+            _REFINE_MEMO_KEY, (sig, tr.track_id, tr.source_id, entry_json), revision=list_rev
+        )
+    return entry_json
+
+
 def reviewed_transcript_fingerprint(project: EpisodeProject) -> str:
     """Digest of the transcript text a refine pass reviews.
 
@@ -34,16 +128,11 @@ def reviewed_transcript_fingerprint(project: EpisodeProject) -> str:
     not, so the host's own approved cuts and a render's reconcile never stale a refine
     decision. A change to word text (a correction, a re-transcription) does.
     """
-    tracks = []
-    for tr in sorted(project.transcripts, key=lambda t: (t.track_id, t.source_id or "")):
-        words = [
-            *tr.active_words_with_ordinals(),
-            *((a.ordinal, a.word) for a in tr.archived_words),
-        ]
-        words.sort(key=lambda item: item[0])
-        tracks.append((tr.track_id, tr.source_id, [w.text for _, w in words]))
-    raw = json.dumps(tracks, ensure_ascii=False, separators=(",", ":"))
-    return short_digest(raw)
+    entries = [
+        _track_refine_entry_json(tr)
+        for tr in sorted(project.transcripts, key=lambda t: (t.track_id, t.source_id or ""))
+    ]
+    return short_digest(f"[{','.join(entries)}]")
 
 
 def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> dict[str, Any]:

@@ -41,6 +41,10 @@ from typing import Any, NamedTuple, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from podcast_mcp.models.packed_words_base import (
+    pack_transcript_cached,
+    remember_packed_entry,
+)
 from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.models.transcript import (
     ArchivedTranscriptWord,
@@ -49,7 +53,6 @@ from podcast_mcp.models.transcript import (
     CombinedUtterances,
     Transcript,
     TranscriptWord,
-    TranscriptWords,
 )
 from podcast_mcp.models.word_text_source import TextSource
 
@@ -652,21 +655,12 @@ def pack_words(
     )
 
 
-def _archive_signature(
-    archive: Sequence[ArchivedTranscriptWord],
-) -> tuple[tuple[int, TranscriptWord], ...]:
-    return tuple((entry.ordinal, entry.word) for entry in archive)
-
-
 def remember_packed(transcript: Transcript, packed: PackedWords) -> None:
     """Hand ``pack_transcript`` the packed form ``transcript`` was just decoded from.
 
     An edited word or a changed archive packs afresh.
     """
-    words = transcript.words
-    if isinstance(words, TranscriptWords):
-        signature = _archive_signature(transcript.archived_words)
-        words.memoized(_MEMO_KEY, lambda: (signature, packed))
+    remember_packed_entry(transcript, packed, _MEMO_KEY)
 
 
 def pack_transcript(transcript: Transcript) -> PackedWords:
@@ -674,22 +668,15 @@ def pack_transcript(transcript: Transcript) -> PackedWords:
 
     The bytes and ref are memoized on the words list (valid while the process-wide words
     revision is unchanged) together with the archive's ``(ordinal, word)`` objects, so a
-    cut that only moves words between the lists is recognised as a different archive.
+    cut that only moves words between the lists reuses the base blob incrementally.
     """
-    words = transcript.words
-    archive = transcript.archived_words
-    if not isinstance(words, TranscriptWords):
-        return pack_words(words, archive)
-    signature = _archive_signature(archive)
-    cached_signature, packed = words.memoized(
-        _MEMO_KEY, lambda: (signature, pack_words(words, archive))
+    return pack_transcript_cached(
+        transcript,
+        memo_key=_MEMO_KEY,
+        pack_fn=pack_words,
+        make_run=ArchivedRun,
+        make_packed=PackedWords,
     )
-    if len(cached_signature) == len(signature) and all(
-        old[0] == new[0] and old[1] is new[1]
-        for old, new in zip(cached_signature, signature, strict=True)
-    ):
-        return packed
-    return pack_words(words, archive)
 
 
 def _check_archive(runs: Sequence[ArchivedRun], count: int) -> list[bool]:

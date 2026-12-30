@@ -287,3 +287,47 @@ def test_words_follow_clips_and_come_back_skip_untouched_words_with_exact_parity
     assert "cut_me" in [w.text for w in p.transcripts[0].words]
     assert "zero_len" in [w.text for w in p.transcripts[0].words]
     assert heard_calls < 10
+
+
+def test_apply_source_transcript_removes_preserves_words_on_grazed_cut_with_existing_archive() -> (
+    None
+):
+    from podcast_mcp.engines.transcript_sync import apply_source_transcript_removes
+    from podcast_mcp.models import ArchivedTranscriptWord
+
+    p = _project_with_clip_and_words()
+    # Clip still plays almost all of word "b" (only 5.95..6.0 cut -> 95% heard > _GRAZED=0.9).
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=5.95, timeline_start=0.0),
+        Clip(id="c2", track_id="host", source_start=6.0, source_end=20.0, timeline_start=5.95),
+    ]
+    w_a = TranscriptWord(text="a", start=0.0, end=1.0)
+    w_b = TranscriptWord(text="b", start=5.0, end=6.0)
+    w_c = TranscriptWord(text="c", start=8.0, end=9.0)
+    w_arch = TranscriptWord(text="arch", start=2.0, end=3.0)
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[w_a, w_b, w_c],
+            archived_words=[ArchivedTranscriptWord(ordinal=1, word=w_arch)],
+        )
+    ]
+    words_obj = p.transcripts[0].words
+    words_obj.memoized("keep", lambda: "alive")
+
+    # Grazed cut touches w_b but >= 90% still plays -> words object & memo preserved!
+    apply_source_transcript_removes(p, {"host": [(5.95, 6.0)]})
+    assert p.transcripts[0].words is words_obj
+    assert p.transcripts[0].words.peek_memoized("keep") == (True, "alive")
+    assert len(p.transcripts[0].archived_words) == 1
+
+    # Now actually remove w_c (which is at ordinal 3 after archived ordinal 1).
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=5.95, timeline_start=0.0),
+    ]
+    apply_source_transcript_removes(p, {"host": [(7.5, 9.5)]})
+    assert [w.text for w in p.transcripts[0].words] == ["a", "b"]
+    assert [(e.ordinal, e.word.text) for e in p.transcripts[0].archived_words] == [
+        (1, "arch"),
+        (3, "c"),
+    ]

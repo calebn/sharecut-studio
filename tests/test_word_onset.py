@@ -594,3 +594,37 @@ def test_a_release_guard_is_the_voiced_frames_end_where_the_word_end_is_the_rele
     assert exact.release == pytest.approx(1.3, abs=1e-9)
     assert exact.release_guard == pytest.approx(1.319, abs=0.0015)
     assert settled_voice_edges(cache, 0.2, 0.5, 1.8, 1.0, 1.4).release_guard == pytest.approx(1.4)
+
+
+def test_overlapping_speech_words_cold_vs_warm_and_batch_parity() -> None:
+    from podcast_mcp.edits.word_onset import _SpeechWordIndex, overlapping_speech_words
+
+    words = [
+        TranscriptWord(text="late_unsorted", start=12.0, end=12.4),
+        TranscriptWord(text="a", start=1.0, end=1.4),
+        TranscriptWord(text="zero", start=1.5, end=1.5),
+        TranscriptWord(text="bleed", start=2.0, end=2.4, suppressed=True),
+        TranscriptWord(text="ignored", start=2.5, end=2.8, ignored=True),
+        TranscriptWord(text="halluc", start=3.0, end=3.4, suspect_hallucination=True),
+        TranscriptWord(text="b", start=4.0, end=4.4),
+        TranscriptWord(text="c", start=6.0, end=6.5),
+    ]
+    queries_list = [
+        [],
+        [[(0.0, 0.5)]],
+        [[(1.5, 1.5)]],
+        [[(1.2, 3.5)]],
+        [[(1.0, 1.4)], [(4.2, 6.2)], [(11.5, 12.1)]],
+        [[(i * 1.0, i * 1.0 + 0.3)] for i in range(12)],  # > 8 batch threshold
+    ]
+    for queries in queries_list:
+        cold_tr = Transcript(track_id="host", words=[w.model_copy() for w in words])
+        warm_tr = Transcript(track_id="host", words=[w.model_copy() for w in words])
+        _SpeechWordIndex.from_transcript(warm_tr)
+        cold_res = overlapping_speech_words(cold_tr, queries)
+        warm_res = overlapping_speech_words(warm_tr, queries)
+        assert [(w.text, s, e) for w, s, e in cold_res] == [(w.text, s, e) for w, s, e in warm_res]
+        if len(queries) <= 8:
+            assert not cold_tr.peek_memoized_words("word_onset.speech_word_index")[0]
+        else:
+            assert cold_tr.peek_memoized_words("word_onset.speech_word_index")[0]

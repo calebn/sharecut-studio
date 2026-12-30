@@ -256,6 +256,39 @@ def _heard_share(word: TranscriptWord, heard: list[tuple[float, float]]) -> floa
     return total / (end - start)
 
 
+def _ordinals_for_indices(
+    archived_words: Sequence[ArchivedTranscriptWord], indices: Sequence[int]
+) -> list[int]:
+    """Map sorted active-word indices to source ordinals without materializing all active words."""
+    if not archived_words:
+        return list(indices)
+    archived_ords = sorted({entry.ordinal for entry in archived_words})
+    k = len(archived_ords)
+    a_idx = 0
+    while a_idx < k and archived_ords[a_idx] < 0:
+        a_idx += 1
+    ordinal = 0
+    pos = 0
+    out: list[int] = []
+    for target_idx in indices:
+        while pos <= target_idx:
+            if a_idx < k and archived_ords[a_idx] <= ordinal + (target_idx - pos):
+                gap = archived_ords[a_idx] - ordinal
+                pos += gap
+                ordinal += gap + 1
+                a_idx += 1
+                while a_idx < k and archived_ords[a_idx] == ordinal:
+                    ordinal += 1
+                    a_idx += 1
+            else:
+                ordinal += target_idx - pos
+                pos = target_idx + 1
+                out.append(ordinal)
+                ordinal += 1
+                break
+    return out
+
+
 def apply_source_transcript_removes(
     project: EpisodeProject,
     removes_by_track: dict[str, list[tuple[float, float]]]
@@ -280,31 +313,27 @@ def apply_source_transcript_removes(
         sorted_removes = sorted(ranges, key=lambda r: r[0])
         min_rs = sorted_removes[0][0] + SPAN_EPS_S
         max_re = max(re for _, re in sorted_removes) - SPAN_EPS_S
-        if not any(
-            w.end > min_rs
+        words = tr.words
+        candidate_indices = [
+            i
+            for i, w in enumerate(words)
+            if w.end > min_rs
             and w.start < max_re
             and overlaps_remove_range(w.start, w.end, sorted_removes)
-            for w in tr.words
-        ):
+        ]
+        if not candidate_indices:
             continue
         bystander = edited_track_ids is not None and track_id not in edited_track_ids
         needed = 0.5 + SPAN_EPS_S if bystander else _GRAZED
         heard = _heard_spans(project, tr)
-        kept = []
-        ordinal_words = (
-            enumerate(tr.words) if not tr.archived_words else tr.active_words_with_ordinals()
-        )
-        for ordinal, word in ordinal_words:
-            if (
-                word.end > min_rs
-                and word.start < max_re
-                and overlaps_remove_range(word.start, word.end, sorted_removes)
-                and _heard_share(word, heard) < needed
-            ):
-                tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
-            else:
-                kept.append(word)
-        set_words(tr, kept)
+        remove_indices = [i for i in candidate_indices if _heard_share(words[i], heard) < needed]
+        if not remove_indices:
+            continue
+        ordinals = _ordinals_for_indices(tr.archived_words, remove_indices)
+        for idx, ordinal in zip(remove_indices, ordinals, strict=True):
+            tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=words[idx]))
+        remove_set = set(remove_indices)
+        set_words(tr, [w for i, w in enumerate(words) if i not in remove_set])
 
 
 def timeline_removes_to_source_ranges(

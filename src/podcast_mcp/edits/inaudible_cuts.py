@@ -605,11 +605,23 @@ def optimize_timeline_cut_range(
         )
     cfg = config or InaudibleCutConfig.from_defaults(defaults=defaults)
     enabled = _effective_cut_optimization_enabled(cfg, force_enabled)
-    tr = (
-        project.transcript_for_source(track_id, played.source_id)
-        if played.source_id is not None
-        else project.transcript_for_track(track_id)
-    )
+    word_index: CutWordIndex | None = None
+    if enabled:
+        tr = (
+            project.transcript_for_source(track_id, played.source_id)
+            if played.source_id is not None
+            else project.transcript_for_track(track_id)
+        )
+        if tr is not None:
+            window_pad = (
+                max(0.0, cfg.max_shift_ms / 1000.0)
+                + max(0.0, cfg.min_word_margin_ms / 1000.0)
+                + max(0.0, cfg.trailing_energy_extend_ms / 1000.0)
+                + max(2.5, cfg.absorb_trailing_silence_max_sec + 0.5)
+            )
+            word_index = CutWordIndex.for_window(
+                tr, track_id, played.start - window_pad, played.end + window_pad
+            )
     optimized = optimize_source_cut_range(
         project,
         track_id,
@@ -618,7 +630,7 @@ def optimize_timeline_cut_range(
         config=cfg,
         force_enabled=enabled,
         source_id=played.source_id,
-        word_index=CutWordIndex.from_transcript(tr, track_id) if tr is not None else None,
+        word_index=word_index,
         defaults=defaults,
     )
 

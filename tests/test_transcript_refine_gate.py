@@ -738,3 +738,79 @@ def test_reopen_accepts_user_stamps(minimal_project, status: str) -> None:
     )
 
     assert (reopened["status"], reopened["clear"]) == ("pending", False)
+
+
+@pytest.mark.refine_gate
+def test_reviewed_transcript_fingerprint_memo_parity_and_invalidation(
+    minimal_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.models import ArchivedTranscriptWord, Transcript, TranscriptWord
+    from podcast_mcp.models.words_revision import set_words
+
+    def naive_fingerprint(project) -> str:
+        import json
+
+        from podcast_mcp.util.hashing import short_digest
+
+        tracks = []
+        for tr in sorted(project.transcripts, key=lambda t: (t.track_id, t.source_id or "")):
+            ordered = [
+                *tr.active_words_with_ordinals(),
+                *((a.ordinal, a.word) for a in tr.archived_words),
+            ]
+            ordered.sort(key=lambda item: item[0])
+            tracks.append((tr.track_id, tr.source_id, [w.text for _, w in ordered]))
+        return short_digest(json.dumps(tracks, ensure_ascii=False, separators=(",", ":")))
+
+    proj = load_project(minimal_project)
+    words = [TranscriptWord(text=f"w{i}", start=i * 0.5, end=i * 0.5 + 0.3) for i in range(8)]
+    proj.transcripts = [Transcript(track_id="host", words=words)]
+
+    active_calls = 0
+    orig_active = Transcript.active_words_with_ordinals
+
+    def spy_active(self: Transcript):
+        nonlocal active_calls
+        active_calls += 1
+        return orig_active(self)
+
+    monkeypatch.setattr(Transcript, "active_words_with_ordinals", spy_active)
+
+    first = reviewed_transcript_fingerprint(proj)
+    assert first == naive_fingerprint(proj)
+    assert active_calls == 1  # only naive_fingerprint called it
+
+    # Second call uses O(1) words memo.
+    assert reviewed_transcript_fingerprint(proj) == first
+    assert active_calls == 1
+
+    # Archiving + set_words keeps digest invariant and avoids active_words_with_ordinals.
+    tr = proj.transcripts[0]
+    tr.archived_words.extend(
+        [
+            ArchivedTranscriptWord(ordinal=5, word=words[5]),
+            ArchivedTranscriptWord(ordinal=1, word=words[1]),
+        ]
+    )
+    set_words(tr, [w for i, w in enumerate(words) if i not in (1, 5)])
+    assert reviewed_transcript_fingerprint(proj) == first
+    assert active_calls == 1
+
+    # Word text mutation invalidates cleanly.
+    tr.words[0].text = "edited"
+    assert reviewed_transcript_fingerprint(proj) != first
+    assert reviewed_transcript_fingerprint(proj) == naive_fingerprint(proj)
+
+    # Word reorder invalidates cleanly.
+    set_words(tr, list(reversed(tr.words)))
+    assert reviewed_transcript_fingerprint(proj) == naive_fingerprint(proj)
+
+    # Adding a track invalidates cleanly.
+    proj.transcripts.append(
+        Transcript(track_id="guest", words=[TranscriptWord(text="yo", start=0.0, end=0.5)])
+    )
+    assert reviewed_transcript_fingerprint(proj) == naive_fingerprint(proj)
+
+    # Non-contiguous gapped ordinals match naive digest byte-for-byte.
+    proj.transcripts[0].archived_words.append(ArchivedTranscriptWord(ordinal=99, word=words[2]))
+    assert reviewed_transcript_fingerprint(proj) == naive_fingerprint(proj)
