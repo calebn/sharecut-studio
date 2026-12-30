@@ -311,7 +311,9 @@ def transcript_cleanup_batch_cmd(
         "--corrections-json",
         help=(
             'JSON {"words": [{"word_index": i, "text": "..."}], '
-            '"phrases": [{"start_word_index": i, "end_word_index": j, "text": "..."}]}'
+            '"phrases": [{"start_word_index": i, "end_word_index": j, "text": "..."}]}. '
+            "An entry may also have source_id (required on a track recorded as several takes) "
+            "and expected_text (refuses the batch if the words there read differently)."
         ),
     ),
 ) -> None:
@@ -325,7 +327,7 @@ def transcript_cleanup_batch_cmd(
     result = submit_host_command_result(
         project,
         "ApplyTranscriptCleanup",
-        {"track_id": track, "words": payload.get("words"), "phrases": payload.get("phrases")},
+        {**payload, "track_id": track},
         client_id=cli_actor(),
     )
     typer.echo(f"Applied {result['applied']} correction(s).")

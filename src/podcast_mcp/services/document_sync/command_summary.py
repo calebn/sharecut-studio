@@ -12,6 +12,7 @@ from podcast_mcp.util.text import count_noun, plain_name
 
 MAX_TEXT = 160
 MAX_NAME = 40
+MAX_FIXES = 3
 SPAN_KEYS: tuple[tuple[str, str], ...] = (
     ("start", "end"),
     ("start_sec", "end_sec"),
@@ -116,6 +117,25 @@ def describe_split_at_time(payload: Mapping[str, Any]) -> Summary:
 
 def describe_apply_word_list(_payload: Mapping[str, Any]) -> Summary:
     return Summary("Apply the word list to the transcript", None, ())
+
+
+def describe_word_fixes(payload: Mapping[str, Any]) -> Summary:
+    """The first few words that change, each with what it was where that is known."""
+    rows = [
+        row for key in ("corrections", "words", "phrases") for row in payload.get(key) or [] if row
+    ]
+    line = f"Fix the transcript of track {_name(payload.get('track_id'))}"
+    text = line
+    for shown, row in enumerate(rows[:MAX_FIXES], 1):
+        was, now = row.get("expected_text"), row.get("text")
+        fix = _quoted(now) if was in (None, now) else f"{_quoted(was)} to {_quoted(now)}"
+        line += f"{': ' if shown == 1 else ', '}{fix}"
+        more = len(rows) - shown
+        full = f"{line} and {more} more" if more else line
+        if shown > 1 and len(full) > MAX_TEXT:
+            break
+        text = full
+    return Summary(_clip(text), None, _track_ids(payload))
 
 
 def describe_set_effect_bypass(payload: Mapping[str, Any]) -> Summary:

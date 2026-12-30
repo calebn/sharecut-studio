@@ -68,7 +68,10 @@ and `homophone` rules compare normalised text, so a hand-written one whose
 (`...` too). Write such a rule as `phrase`; the learned word list refuses
 them. `phrase` rules match across edge punctuation (`new york,` hits
 `new york`; interior punctuation must still match), and
-`preserve_tokens` compare case- and punctuation-insensitively. A hit whose text
+`preserve_tokens` compare case- and punctuation-insensitively. A rule also matches when the
+last word has an `'s` or `’s` more, and keeps it: `jonn` -> `John` turns `Jonn's` into `John's`.
+In `it's`, `that's` and the like the `'s` is short for `is`, so a rule for `it` leaves those alone.
+A rule whose `match` ends with `'s` itself matches only that. A hit whose text
 already equals the replacement is not proposed, so a second run reports zero.
 
 A fix of several words matches only words said as one phrase: not across the end of a
@@ -125,7 +128,8 @@ again when you fix it again.
   share the old phrase's span, as in cleanup), alignment scores and hallucination flags, and
   leaves `user_edited` alone. A suppressed bleed copy of a changed word on another mic gets the
   same spelling, so the pair stays matched (`bleed_copies`); it is not counted in `changed`.
-  Words in removed (cut) audio keep their old spelling; if you restore a cut, apply again. A change is one History entry
+  Words in removed (cut) audio change with them, so a restored cut has the new spelling. They are
+  not in `changed`, and change only where some word that still plays does. A change is one History entry
   (`apply_word_list`); with nothing to change nothing is recorded. Undo restores the words and
   keeps the rows; removing a row never reverts applied words. It changes word text, so a
   finished transcript refine goes stale and needs a new pass (Undo clears that again). It

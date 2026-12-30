@@ -1047,6 +1047,10 @@ export interface PendingEditBaseline {
 }
 
 export interface PhraseCorrectionItem {
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  /** Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
   start_word_index: number;
   end_word_index: number;
   text: string;
@@ -1918,6 +1922,10 @@ export interface WatchedStretch {
 }
 
 export interface WordCorrectionItem {
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  /** Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
   word_index: number;
   text: string;
 }

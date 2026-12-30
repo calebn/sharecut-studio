@@ -78,18 +78,36 @@ _SOURCE_ID_DESCRIPTION = (
 )
 
 
-class WordCorrectionItem(BaseModel):
+class _CorrectionItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description=_SOURCE_ID_DESCRIPTION,
+        exclude_if=lambda value: value is None,
+    )
+    expected_text: str | None = Field(
+        default=None,
+        description=EXPECTED_TEXT_DESCRIPTION,
+        exclude_if=lambda value: value is None,
+    )
+
+
+class WordCorrectionItem(_CorrectionItem):
     word_index: int
     text: str
 
 
-class PhraseCorrectionItem(BaseModel):
+class PhraseCorrectionItem(_CorrectionItem):
     start_word_index: int
     end_word_index: int
     text: str
 
 
 class ApplyTranscriptCleanupPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     track_id: str
     words: list[WordCorrectionItem] | None = None
     phrases: list[PhraseCorrectionItem] | None = None
@@ -100,6 +118,8 @@ class PrecorrectTranscriptPayload(BaseModel):
 
 
 class VerifyTranscriptPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     track_id: str
     corrections: list[WordCorrectionItem]
 

@@ -9,6 +9,7 @@ import pytest
 import podcast_mcp.project.history.session as history_session
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
+from podcast_mcp.models.transcript import ArchivedTranscriptWord
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, TranscriptService
@@ -139,6 +140,22 @@ def test_apply_rewrites_the_bleed_copy_counts_it_apart_and_undo_restores_it(path
 
     HistoryService(ProjectWorkspace.open(path)).undo(expected_head_id=reply["history_head_id"])
     assert _texts(path) == before
+
+
+def test_apply_fixes_the_words_of_a_cut_too_without_counting_them(path: Path) -> None:
+    project = load_project(path)
+    cut = _words("My", "wazoo", "pie", "torch", "wazoo's", start=2.5)
+    project.transcripts[0].words[4:4] = [cut[2].model_copy()]
+    project.transcripts[0].archived_words = [
+        ArchivedTranscriptWord(ordinal=n, word=word) for n, word in enumerate(cut, 6)
+    ]
+    project.transcripts[0].archived_words[1].word.text_source = "person"
+    save_project(project)
+    _learn(path, ("wazoo", "Wazzu"), ("pie torch", "PyTorch"))
+
+    assert _apply(path)["changed"] == 4
+    entries = load_project(path).transcripts[0].archived_words
+    assert [entry.word.text for entry in entries] == ["My", "wazoo", "PyTorch", "Wazzu's"]
 
 
 def test_apply_keeps_timing_scores_and_flags_and_does_not_mark_the_transcript_edited(

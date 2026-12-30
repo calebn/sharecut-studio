@@ -162,5 +162,8 @@ def test_a_corrected_phrase_stays_silent(muted: EpisodeProject) -> None:
     correct_phrase(muted, "guest", 3, 4, "a longer phrase")
     assert _silent(muted) == [pytest.approx((3.2, 3.8)), pytest.approx((4.2, 4.8))]
 
+    silent = _silent(muted)
     correct_phrase(muted, "guest", 2, 3, "partly muted")
-    assert _silent(muted)[0][0] > 3.2
+    assert _silent(muted) == silent
+    correct_phrase(muted, "guest", 2, 3, "all of it")
+    assert _silent(muted)[0][0] < 3.0

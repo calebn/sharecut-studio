@@ -50,6 +50,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.words_revision import bump_words_revision
+from podcast_mcp.project.history.held_words import with_words_quoted
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
@@ -237,6 +238,13 @@ def test_word_indices_and_the_stored_words_are_unchanged(ws):
 def test_a_cut_names_the_words_as_they_read(ws):
     for expected in (None, "alpha omega"):
         assert EditService(ws).words_to_cut("guest", 0, 2, None, expected) == "alpha omega"
+
+
+def test_a_waiting_fix_does_not_quote_a_hidden_word(ws):
+    corrections = [{"word_index": n, "text": "x"} for n in (0, 1)]
+    fixes = {"track_id": "guest", "corrections": corrections}
+    rows = with_words_quoted(ws.project, "VerifyTranscript", fixes)["corrections"]
+    assert [row.get("expected_text") for row in rows] == ["alpha", None]
 
 
 def test_words_of_a_staged_take_stay_readable_up_to_its_on_record_length(ws):

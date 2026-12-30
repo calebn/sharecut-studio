@@ -28,6 +28,7 @@ from podcast_mcp.project.history.moves import with_moves
 from podcast_mcp.project.history.setup_steps import setup_operation
 from podcast_mcp.project.history.unstepped_facts import (
     bring_back_exported_clips,
+    carry_exported_clips,
     exported_clips,
     keeping_unstepped_facts,
     note_exported_clips,
@@ -429,6 +430,8 @@ class HistoryManager:
         )
 
         if history.cursor < len(history.entries) - 1:
+            if history.cursor >= 0:
+                carry_exported_clips(history.entries, history.entries[history.cursor])
             history.entries = history.entries[: history.cursor + 1]
 
         history.entries.append(entry)

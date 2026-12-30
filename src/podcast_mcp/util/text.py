@@ -33,6 +33,40 @@ def straight_apostrophes(text: str) -> str:
     return text.translate(_APOSTROPHES)
 
 
+# After these an 's is short for "is", "has" or "us", so "it's" is not a form of "it".
+_NOT_OWNERS = frozenset(
+    {
+        "it",
+        "he",
+        "she",
+        "that",
+        "this",
+        "there",
+        "here",
+        "let",
+        "what",
+        "who",
+        "where",
+        "when",
+        "why",
+        "how",
+    }
+)
+
+
+def possessive_end(word: str) -> str:
+    """The ``'s`` that *word* ends with, as it is written there, or nothing."""
+    owner, end = word[:-2], word[-2:]
+    owns = owner and owner.lower() not in _NOT_OWNERS
+    return end if owns and straight_apostrophes(end).lower() == "'s" else ""
+
+
+def with_possessive_end(text: str, end: str) -> str:
+    """*text* with the ``'s`` of the word it replaces, unless it has one itself."""
+    has_one = possessive_end(text) or straight_apostrophes(text).endswith("'")
+    return text if has_one else text + end
+
+
 @functools.lru_cache(maxsize=8192)
 def lexicon_form(text: str) -> str:
     """Comparison form for matching ASR words against a word lexicon.

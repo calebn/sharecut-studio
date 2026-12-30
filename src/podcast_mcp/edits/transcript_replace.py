@@ -3,24 +3,28 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import partial
+from itertools import groupby
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from podcast_mcp.edits.glossary_match import edge_outside_match
 from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.transcript_correct import (
-    build_phrase_replacement,
-    correct_transcript_word,
+    CutWordFix,
+    rewrite_cut_words,
+    rewritten_words,
     text_source_for_writer,
 )
 from podcast_mcp.engines.off_record import heard_transcripts, is_off_record
+from podcast_mcp.engines.transcript_sync import all_words
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.text import straight_apostrophes
+from podcast_mcp.util.text import possessive_end, straight_apostrophes, with_possessive_end
 from podcast_mcp.util.word_spacing import is_unspaced, letters_only, spaced
 
 
@@ -103,6 +107,9 @@ class TranscriptReplacementPlan:
     matches: tuple[TranscriptReplacement, ...]
     skipped_words: int
     token: str
+    cut_matches: tuple[TranscriptReplacement, ...] = ()
+    """The same in words that a cut took out, by their place in ``all_words``. Nobody sees them
+    in the preview, but Restore brings them back."""
 
     def preview(self) -> TranscriptReplacementPreview:
         return TranscriptReplacementPreview(
@@ -116,12 +123,20 @@ class TranscriptReplacementPlan:
 def _found_at(
     words: Sequence[TranscriptWord], at: int, asked: Sequence[str], match_case: bool
 ) -> int:
-    """How many words from *at* on say *asked*, a word for each; 0 when they don't."""
+    """How many words from *at* on say *asked*, a word for each; 0 when they don't.
+
+    The last may have an ``'s`` more ("Jonn's" for "Jonn").
+    """
     said = words[at : at + len(asked)]
     if len(said) < len(asked) or any(word.suppressed or word.ignored for word in said):
         return 0
     keys = (_match_key(_token_parts(word.text)[1], match_case) for word in said)
-    return len(asked) if all(map(str.__eq__, keys, asked)) else 0
+    if not all(map(str.__eq__, asked[:-1], keys)):
+        return 0
+    last = _match_key(_token_parts(said[-1].text)[1], match_case)
+    if last != asked[-1] and not possessive_end(asked[-1]):
+        last = last.removesuffix(possessive_end(last))
+    return len(asked) if last == asked[-1] else 0
 
 
 def _found_unspaced_at(
@@ -142,15 +157,54 @@ def _found_unspaced_at(
     return 0
 
 
+def _new_texts(
+    selected: Sequence[TranscriptWord],
+    asked: Sequence[tuple[str, str, str]],
+    new_tokens: Sequence[str],
+) -> tuple[str, ...]:
+    """*new_tokens* with the marks, and the ``'s``, of the words they replace.
+
+    A mark that the search has itself, as "Dr." and "50%" do, is replaced with the word. A new
+    word with marks of its own takes no others.
+    """
+    parts = [_token_parts(word.text) for word in selected]
+    leads, trails = [part[0] for part in parts], [part[2] for part in parts]
+    alike = len(asked) == len(parts)
+    for n in range(len(parts)) if alike else (0,):
+        leads[n] = edge_outside_match(leads[n], asked[n][0], lead=True)
+    for n in range(len(parts)) if alike else (-1,):
+        trails[n] = edge_outside_match(trails[n], asked[n][2], lead=False)
+    texts = list(new_tokens)
+    if len(texts) != len(parts):
+        inner = [""] * (len(texts) - 1)
+        leads, trails = [leads[0], *inner], [*inner, trails[-1]]
+    if not possessive_end(asked[-1][1]):
+        texts[-1] = with_possessive_end(texts[-1], possessive_end(parts[-1][1]))
+    own = map(_token_parts, texts)
+    return tuple(
+        ("" if has[0] else lead) + text + ("" if has[2] else trail)
+        for has, lead, text, trail in zip(own, leads, texts, trails, strict=True)
+    )
+
+
+def _cut_runs(transcript: Transcript) -> list[tuple[int, list[TranscriptWord]]]:
+    """The words that cuts took out, side by side, each run with its place in ``all_words``."""
+    if not transcript.archived_words:
+        return []
+    placed = enumerate(all_words(transcript))
+    runs = [list(run) for cut, run in groupby(placed, key=lambda row: row[1][1]) if cut]
+    return [(run[0][0], [word for _place, (word, _cut) in run]) for run in runs]
+
+
 def plan_transcript_replacement(
     project: EpisodeProject, search: str, replacement: str, *, match_case: bool = False
 ) -> TranscriptReplacementPlan:
-    query = tuple(_token_parts(token)[1] for token in search.split())
+    query = tuple(map(_token_parts, search.split()))
     new_tokens = tuple(replacement.split())
-    asked = tuple(_match_key(token, match_case) for token in query)
+    asked = tuple(_match_key(core, match_case) for _lead, core, _trail in query)
     letters = letters_only("".join(asked))
     unspaced = is_unspaced(letters)
-    if not letters or not (unspaced or all(query)):
+    if not letters or not (unspaced or all(asked)):
         raise CodedValueError("Enter a word or phrase to find.", code="empty_text")
     if not new_tokens or not all(any(char.isalnum() for char in token) for token in new_tokens):
         raise CodedValueError(
@@ -162,7 +216,24 @@ def plan_transcript_replacement(
         if unspaced
         else partial(_found_at, asked=asked)
     )
+
+    def found(
+        transcript: Transcript, words: Sequence[TranscriptWord], first: int = 0
+    ) -> Iterator[TranscriptReplacement]:
+        index = 0
+        while index < len(words):
+            length = find(words, index, match_case=match_case)
+            if not length:
+                index += 1
+                continue
+            selected = tuple(words[index : index + length])
+            tokens = _new_texts(selected, query, new_tokens)
+            if tokens != tuple(word.text for word in selected):
+                yield TranscriptReplacement(transcript, first + index, selected, tokens)
+            index += length
+
     matches: list[TranscriptReplacement] = []
+    cut_matches: list[TranscriptReplacement] = []
     skipped = 0
     keys = [transcript.key for transcript in project.transcripts]
     if len(set(keys)) != len(keys):
@@ -171,37 +242,13 @@ def plan_transcript_replacement(
             code="transcript_source_ambiguous",
         )
     for transcript in heard_transcripts(project):
-        words = transcript.words
         skipped += sum(
-            bool(word.suppressed or word.ignored) and not is_off_record(word) for word in words
+            bool(word.suppressed or word.ignored) and not is_off_record(word)
+            for word in transcript.words
         )
-        index = 0
-        while index < len(words):
-            length = find(words, index, match_case=match_case)
-            if not length:
-                index += 1
-                continue
-            selected = tuple(words[index : index + length])
-            parts = tuple(_token_parts(word.text) for word in selected)
-            if len(selected) == len(new_tokens):
-                tokens = tuple(
-                    ("" if _token_parts(token)[0] else part[0])
-                    + token
-                    + ("" if _token_parts(token)[2] else part[2])
-                    for part, token in zip(parts, new_tokens, strict=True)
-                )
-            else:
-                tokens = (
-                    ("" if _token_parts(new_tokens[0])[0] else parts[0][0]) + new_tokens[0],
-                    *new_tokens[1:],
-                )
-                tokens = (
-                    *tokens[:-1],
-                    tokens[-1] + ("" if _token_parts(new_tokens[-1])[2] else parts[-1][2]),
-                )
-            if tokens != tuple(word.text for word in selected):
-                matches.append(TranscriptReplacement(transcript, index, selected, tokens))
-            index += length
+        matches += found(transcript, transcript.words)
+        for first, words in _cut_runs(transcript):
+            cut_matches += found(transcript, words, first)
     fingerprint = {
         "search": search,
         "replacement": replacement,
@@ -212,7 +259,7 @@ def plan_transcript_replacement(
         ],
     }
     token = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
-    return TranscriptReplacementPlan(tuple(matches), skipped, token)
+    return TranscriptReplacementPlan(tuple(matches), skipped, token, tuple(cut_matches))
 
 
 def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplacementPlan) -> int:
@@ -222,32 +269,28 @@ def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplac
 
 def _replace_matches(project: EpisodeProject, plan: TranscriptReplacementPlan) -> int:
     source = text_source_for_writer()
-    grouped: dict[tuple[str, str | None], list[TranscriptReplacement]] = {}
-    for match in plan.matches:
-        grouped.setdefault(match.transcript.key, []).append(match)
-    stored = {transcript.key: transcript for transcript in project.transcripts}
-    for key, matches in grouped.items():
-        transcript = stored[key]
+    for transcript in project.transcripts:
+        # First, as the matches are the places of the words that no cut took.
+        cut = [
+            CutWordFix(match.start, match.start + len(match.words) - 1, match.tokens)
+            for match in plan.cut_matches
+            if match.transcript.key == transcript.key
+        ]
+        if cut:
+            rewrite_cut_words(transcript, cut, source=source)
+            transcript.user_edited = True
+        matches = [match for match in plan.matches if match.transcript.key == transcript.key]
+        if not matches:
+            continue
+        words: list[TranscriptWord] = []
+        cursor = 0
         for match in matches:
-            if len(match.words) == len(match.tokens):
-                for offset, text in enumerate(match.tokens):
-                    correct_transcript_word(transcript, match.start + offset, text, source=source)
-        rebuilt = [match for match in matches if len(match.words) != len(match.tokens)]
-        if rebuilt:
-            words: list[TranscriptWord] = []
-            cursor = 0
-            for match in rebuilt:
-                words.extend(transcript.words[cursor : match.start])
-                words.extend(
-                    build_phrase_replacement(
-                        match.words,
-                        " ".join(match.tokens),
-                        source=source,
-                        preserve_audibility_lock=True,
-                    )
-                )
-                cursor = match.start + len(match.words)
-            words.extend(transcript.words[cursor:])
-            set_words(transcript, words)
+            end = match.start + len(match.words)
+            words += transcript.words[cursor : match.start]
+            words += rewritten_words(
+                transcript.words[match.start : end], match.tokens, source=source
+            )
+            cursor = end
+        set_words(transcript, [*words, *transcript.words[cursor:]])
         transcript.user_edited = True
     return len(plan.matches)

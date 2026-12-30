@@ -270,6 +270,11 @@ async def test_a_plan_names_the_entry_that_cannot_be_cut(
         ("apply_transcript_cleanup_tool", {}, "words, phrases or both"),
         ("apply_transcript_cleanup_tool", {"words": [{"word_index": 1}]}, "words.0.text"),
         ("verify_transcript_tool", [{"word_index": 1, "txt": "x"}], "corrections.0.text"),
+        (
+            "verify_transcript_tool",
+            [{"word_index": 1, "text": "x", "source": "take2"}],
+            "corrections.0.source",
+        ),
     ],
 )
 async def test_corrections_in_the_wrong_shape_say_what_is_wrong(

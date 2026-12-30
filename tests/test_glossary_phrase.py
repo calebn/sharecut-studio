@@ -123,3 +123,47 @@ def test_a_rule_that_adds_to_a_name_adds_it_once(
     once = _fixed(_said(said), match, replace, kind)
     assert once == fixed
     assert _fixed(_said(once), match, replace, kind) == once
+
+
+@pytest.mark.parametrize(
+    ("said", "match", "replace", "kind", "fixed"),
+    [
+        (
+            "Ask Jonn\u2019s, Jonn's. The Jonns.",
+            "jonn",
+            "John",
+            "word",
+            "Ask John\u2019s, John's. The Jonns.",
+        ),
+        ("My Jonn Smyth's dog.", "jonn smyth", "John Smith", "phrase", "My John Smith's dog."),
+        ("A data dog's owner.", "data dog", "Datadog", "homophone", "A Datadog's owner."),
+        (
+            "See Caleb's and Caleb Newton's.",
+            "caleb",
+            "Caleb Newton",
+            "word",
+            "See Caleb Newton's and Caleb Newton's.",
+        ),
+        ("See Caleb Newton's.", "newton", "Caleb Newton", "word", "See Caleb Newton's."),
+        ("The Share cut\u2019s in.", "share cuts", "ShareCuts", "homophone", "The ShareCuts in."),
+        (
+            "Ask everyone\u2019s dog.",
+            "everyones",
+            "everybody's",
+            "homophone",
+            "Ask everybody's dog.",
+        ),
+        ("At Wendys. Wendy's too.", "wendy's", "Wendys", "word", "At Wendys. Wendys too."),
+    ],
+)
+def test_an_s_that_shows_an_owner_stays(
+    said: str, match: str, replace: str, kind: str, fixed: str
+) -> None:
+    assert _fixed(_said(said), match, replace, kind) == fixed
+    assert _fixed(_said(fixed), match, replace, kind) == fixed
+
+
+@pytest.mark.parametrize("kept", ["jonn", "jonn's"])
+def test_a_name_that_is_to_stay_does_so_with_an_s(kept: str) -> None:
+    rule = ReplacementRule("jonn", "John", "word")
+    assert find_glossary_word_matches(_said("Jonn's dog"), rule, {kept}) == []

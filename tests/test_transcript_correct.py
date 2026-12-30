@@ -331,17 +331,17 @@ def test_apply_corrections_keep_evidence_carries_phrase_evidence() -> None:
         p,
         "host",
         source="person",
-        phrases=[{"start_word_index": 0, "end_word_index": 1, "text": "x y"}],
+        phrases=[{"start_word_index": 0, "end_word_index": 1, "text": "x y z"}],
         keep_evidence=True,
     )
     words = p.transcripts[0].words
-    assert [w.text for w in words[:2]] == ["x", "y"]
-    for w in words[:2]:
+    assert [w.text for w in words[:3]] == ["x", "y", "z"]
+    for w in words[:3]:
         assert w.alignment_score == 0.004
         assert w.suspect_hallucination is True
-    assert words[2].text == "c"
-    assert words[2].alignment_score is None
-    assert words[2].suspect_hallucination is False
+    assert words[3].text == "c"
+    assert words[3].alignment_score is None
+    assert words[3].suspect_hallucination is False
 
     apply_transcript_corrections(
         p,
@@ -647,3 +647,93 @@ def test_a_phrase_cannot_become_a_word_nobody_can_see() -> None:
 @pytest.mark.parametrize("typed", ["caf\u00e9", "cafe\u0301"])
 def test_replace_finds_an_accent_however_it_is_typed(said: str, typed: str) -> None:
     assert plan_transcript_replacement(_said(said), typed, "bar").preview().count == 1
+
+
+def _timed(*words: tuple[str, float, float], **flags: dict[str, object]) -> EpisodeProject:
+    p = EpisodeProject.create("timed", "/tmp")
+    said = [TranscriptWord(text=t, start=a, end=b, **flags.get(t, {})) for t, a, b in words]
+    p.transcripts = [Transcript(track_id="host", words=said)]
+    return p
+
+
+_MET = (
+    ("I", 0.0, 0.1),
+    ("met", 0.1, 0.5),
+    ("damn", 0.5, 0.9),
+    ("congratulatons", 0.9, 2.0),
+    ("a", 2.0, 2.1),
+    ("day.", 2.1, 2.4),
+)
+
+
+def _times(p: EpisodeProject) -> dict[str, tuple[float, float]]:
+    return {w.text: (w.start, w.end) for w in p.transcripts[0].words}
+
+
+@pytest.mark.parametrize(
+    ("typed", "new"),
+    [
+        ("I met damn congratulations a day.", {"congratulations": (0.9, 2.0)}),
+        ("I met damn good news a day.", {"good": (0.9, 1.45), "news": (1.45, 2.0)}),
+        ("I met damn congratulatons once a day.", {"congratulatons": (0.9, 1.45)}),
+        ("I met damn a day.", {}),
+        ("I met damn congratulatons a day", {"day": (2.1, 2.4)}),
+    ],
+)
+def test_a_fixed_phrase_leaves_the_words_that_stay_as_they_are(typed, new) -> None:
+    was = {
+        "damn": {"ignored": True, "speaker_match_track": "guest"},
+        "met": {"suppressed": True, "audibility_locked": True, "audibility_status": "bleed"},
+    }
+    p = _timed(*_MET, **was)
+    before = {
+        w.text: w.model_dump(exclude={"text_source", "confidence"}) for w in p.transcripts[0].words
+    }
+    correct_phrase(p, "host", 0, 5, typed)
+    after = {
+        w.text: w.model_dump(exclude={"text_source", "confidence"}) for w in p.transcripts[0].words
+    }
+    assert [w.text for w in p.transcripts[0].words] == typed.split()
+    assert {text: _times(p)[text] for text in new} == {
+        text: pytest.approx(span) for text, span in new.items()
+    }
+    stayed = (before.keys() & after.keys()) - new.keys()
+    assert {"met", "damn", "a"} <= stayed
+    assert {text: after[text] for text in stayed} == {text: before[text] for text in stayed}
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("I met congratulations a day.", ["congratulations"]),
+        ("I met damned good news a day.", ["damned", "good", "news"]),
+        ("I met congratulatons a day.", ["damn"]),
+    ],
+)
+def test_a_muted_word_is_not_heard_again_when_the_phrase_around_it_is_fixed(typed, said) -> None:
+    p = _timed(*_MET, damn={"ignored": True})
+    correct_phrase(p, "host", 0, 5, typed)
+    muted = [w for w in p.transcripts[0].words if w.ignored]
+    assert [w.text for w in muted] == said
+    assert muted[0].start == 0.5
+    assert muted[-1].end >= 0.9
+
+
+def test_a_hidden_word_stays_hidden_when_it_becomes_another_number_of_words() -> None:
+    bleed = {"suppressed": True, "audibility_status": "bleed", "dominant_track": "guest"}
+    p = _timed(*_MET, damn=bleed, congratulatons=bleed)
+    correct_phrase(p, "host", 2, 3, "well good news")
+    new = p.transcripts[0].words[2:5]
+    assert [(w.text, w.suppressed, w.audibility_status, w.dominant_track) for w in new] == [
+        (text, True, "bleed", "guest") for text in ("well", "good", "news")
+    ]
+
+
+def test_a_word_added_between_two_shares_the_time_of_one_that_is_heard() -> None:
+    p = _timed(("so", 0.0, 0.4), ("damn", 0.4, 1.4), damn={"ignored": True})
+    correct_phrase(p, "host", 0, 1, "so then damn")
+    assert [(w.text, w.start, w.end, w.ignored) for w in p.transcripts[0].words] == [
+        ("so", 0.0, 0.2, False),
+        ("then", 0.2, 0.4, False),
+        ("damn", 0.4, 1.4, True),
+    ]

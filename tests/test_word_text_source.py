@@ -239,20 +239,20 @@ def test_a_person_confirming_the_same_text_records_the_person() -> None:
 def test_a_phrase_gives_every_new_word_the_writers_source() -> None:
     words = [_word("a"), _word("b", 0.5, text_source="agent"), _word("c", 1.0)]
     for source in ("person", "agent"):
-        built = build_phrase_replacement(words, "x y z w", source=source)
+        built = build_phrase_replacement(words, ["x", "y", "z", "w"], source=source)
         assert [w.text_source for w in built] == [source] * 4
-    auto = build_phrase_replacement([words[0], words[2]], "x y z", source="auto")
+    auto = build_phrase_replacement([words[0], words[2]], ["x", "y", "z"], source="auto")
     assert [w.text_source for w in auto] == ["auto"] * 3
 
 
 def test_a_phrase_over_mixed_words_follows_the_precedence_with_override() -> None:
     mixed = [_word("a", text_source="unknown"), _word("b", 0.5, text_source="agent")]
-    built = build_phrase_replacement(mixed, "x y", source="auto", override_deliberate=True)
+    built = build_phrase_replacement(mixed, ["x", "y"], source="auto", override_deliberate=True)
     assert {w.text_source for w in built} == {"agent"}
     mixed.append(_word("c", 1.0, text_source="person"))
-    built = build_phrase_replacement(mixed, "x", source="auto", override_deliberate=True)
+    built = build_phrase_replacement(mixed, ["x"], source="auto", override_deliberate=True)
     assert [w.text_source for w in built] == ["person"]
-    plain = build_phrase_replacement([_word("a"), _word("b", 0.5)], "x y", source="auto")
+    plain = build_phrase_replacement([_word("a"), _word("b", 0.5)], ["x", "y"], source="auto")
     assert {w.text_source for w in plain} == {"auto"}
 
 

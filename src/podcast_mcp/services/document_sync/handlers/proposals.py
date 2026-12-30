@@ -12,7 +12,7 @@ from podcast_mcp.project.history.held_times import (
     with_times_now,
     without_place,
 )
-from podcast_mcp.project.history.held_words import with_phrases_placed
+from podcast_mcp.project.history.held_words import with_phrases_placed, with_words_quoted
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.payloads import validate_payload
@@ -47,7 +47,8 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     require_possible(ws.project, command_type, payload)
     # A phrase can be said more than once: the host sees which one is meant.
     placed = with_phrases_placed(ws.project, command_type, payload)
-    held = _with_saved_vocabulary(ws, command_type, placed)
+    quoted = with_words_quoted(ws.project, command_type, placed)
+    held = _with_saved_vocabulary(ws, command_type, quoted)
     spec = COMMANDS[command_type]
     summary = spec.describe(held)
 
@@ -57,11 +58,13 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     elsewhere = asked(without_place(command_type, held))
 
     def asks_the_same(proposal: CommandProposal) -> bool:
-        if asked(without_place(command_type, proposal.payload)) != elsewhere:
+        # One held by an earlier version doesn't quote the words yet.
+        then = with_words_quoted(ws.project, command_type, proposal.payload)
+        if asked(without_place(command_type, then)) != elsewhere:
             return False
         # The same seconds name another part of the show after an edit, and so do word indexes.
         try:
-            now = with_times_now(past, proposal, proposal.payload)
+            now = with_times_now(past, proposal, then)
         except CodedValueError:
             return False
         return asked(now) == asked(held)

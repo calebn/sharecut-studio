@@ -18,6 +18,7 @@ from podcast_mcp.edits.strip_silence import (
     DEFAULT_STRIP_MIN_DURATION_SEC,
     DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
 )
+from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_search import TranscriptMatch
 from podcast_mcp.engines.mastering import MasterTarget
 from podcast_mcp.engines.play_audit import (
@@ -1479,6 +1480,25 @@ def test_edit_verify_transcript(minimal_project, sample_wav) -> None:
         n = TranscriptService(ws).verify_transcript("host", corrections)
     verify.assert_called_once()
     assert n == 1
+
+
+def test_a_batch_correction_is_refused_whole_when_a_word_changed(
+    minimal_project, sample_wav
+) -> None:
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    words = [w.text for w in ws.project.transcripts[0].words]
+    fixes = [
+        {"word_index": 0, "text": "Hi", "expected_text": words[0]},
+        {"word_index": 1, "text": "Podcast", "expected_text": "other"},
+    ]
+    before = ws.project.model_dump(mode="json")
+    for fix in (
+        lambda: TranscriptService(ws).verify_transcript("host", fixes),
+        lambda: TranscriptService(ws).apply_transcript_cleanup("host", words=fixes),
+    ):
+        with pytest.raises(TranscriptTextChangedError):
+            fix()
+    assert ws.project.model_dump(mode="json") == before
 
 
 def test_edit_apply_transcript_cleanup(minimal_project, sample_wav) -> None:

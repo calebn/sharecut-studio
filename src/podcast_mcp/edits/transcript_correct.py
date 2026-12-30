@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
-from typing import Any, TypeVar
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
+from typing import Any, NamedTuple, TypeVar
 
 from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.lane_words import lane_transcript
 from podcast_mcp.engines.off_record import heard_transcripts
+from podcast_mcp.engines.transcript_sync import all_words, set_all_words
 from podcast_mcp.models import CombinedTranscript, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.models.word_text_source import TextSource, WrittenSource, next_text_source
@@ -93,6 +95,26 @@ def require_word_text(
     )
 
 
+def correction_places(items: Iterable[Mapping[str, Any]]) -> list[tuple[int, int, str | None]]:
+    """The first and last word of each batch correction, and the recording it names."""
+    return [
+        (
+            int(item["word_index"] if "word_index" in item else item["start_word_index"]),
+            int(item["word_index"] if "word_index" in item else item["end_word_index"]),
+            item.get("source_id"),
+        )
+        for item in items
+    ]
+
+
+def require_corrections_text(
+    project: EpisodeProject, track_id: str, items: Sequence[Mapping[str, Any]]
+) -> None:
+    """:func:`require_word_text` for each batch correction."""
+    for item, (first, last, source_id) in zip(items, correction_places(items), strict=True):
+        require_word_text(project, track_id, first, last, item.get("expected_text"), source_id)
+
+
 def require_utterance_text(
     combined: CombinedTranscript, utterance_index: int, expected_text: str | None
 ) -> None:
@@ -136,11 +158,11 @@ def _require_word_range(tr: Transcript, start_word_index: int, end_word_index: i
 
 
 def require_words(
-    project: EpisodeProject, track_id: str, spans: Iterable[tuple[int, int]], source_id: str | None
+    project: EpisodeProject, track_id: str, places: Iterable[tuple[int, int, str | None]]
 ) -> None:
     """Raise what an edit of these words would: no transcript, or an index that isn't there."""
-    tr = _require_transcript(project, track_id, source_id)
-    for first, last in spans:
+    for first, last, source_id in places:
+        tr = _require_transcript(project, track_id, source_id)
         if first == last:
             _require_word_index(tr, first)
         else:
@@ -176,31 +198,25 @@ def fix_transcript_word(
     They share the word's time and all else that is known of it. Kept as one, nothing that goes
     word by word would find them.
     """
-    correct_transcript_word(
-        tr,
-        word_index,
-        new_text,
+    tokens = said_tokens(new_text)
+    if len(tokens) < 2:
+        correct_transcript_word(
+            tr,
+            word_index,
+            new_text,
+            source=source,
+            keep_evidence=keep_evidence,
+            override_deliberate=override_deliberate,
+        )
+        return
+    _require_word_index(tr, word_index)
+    parts = rewritten_words(
+        [tr.words[word_index]],
+        tokens,
         source=source,
         keep_evidence=keep_evidence,
         override_deliberate=override_deliberate,
     )
-    tokens = said_tokens(new_text)
-    if len(tokens) < 2:
-        return
-    word = tr.words[word_index]
-    parts = [
-        word.model_copy(
-            update={
-                "text": token,
-                "start": start,
-                "end": end,
-                "snapped_from": None if n else word.snapped_from,
-            }
-        )
-        for n, (token, (start, end)) in enumerate(
-            zip(tokens, _word_times([word], len(tokens)), strict=True)
-        )
-    ]
     set_words(tr, [*tr.words[:word_index], *parts, *tr.words[word_index + 1 :]])
 
 
@@ -277,40 +293,151 @@ def correct_transcript_phrase(
     *,
     source: WrittenSource,
     keep_evidence: bool = False,
-    carry_suppression: bool = False,
     override_deliberate: bool = False,
 ) -> None:
     _require_word_range(tr, start_word_index, end_word_index)
     if new_text.strip() and not has_meaningful_text(new_text):
         raise CodedValueError("correction text must not be empty", code="empty_text")
 
-    old_words = tr.words[start_word_index : end_word_index + 1]
-    replacement = build_phrase_replacement(
-        old_words,
-        new_text,
+    replacement = rewritten_words(
+        tr.words[start_word_index : end_word_index + 1],
+        said_tokens(new_text),
         source=source,
         keep_evidence=keep_evidence,
-        preserve_audibility_lock=keep_evidence,
-        carry_suppression=carry_suppression,
         override_deliberate=override_deliberate,
     )
     set_words(tr, tr.words[:start_word_index] + replacement + tr.words[end_word_index + 1 :])
 
 
-def build_phrase_replacement(
+def rewritten_words(
     old_words: Sequence[TranscriptWord],
-    new_text: str,
+    tokens: Sequence[str],
     *,
     source: WrittenSource,
     keep_evidence: bool = False,
-    preserve_audibility_lock: bool = False,
-    carry_suppression: bool = False,
     override_deliberate: bool = False,
 ) -> list[TranscriptWord]:
-    tokens = said_tokens(new_text)
-    if not tokens:
-        return []
+    """*old_words* made to say *tokens*, a word each.
 
+    Words that stay at either end keep their time, and so does everything between them where it
+    has as many words as before. Only the rest is timed anew, in the time it had. A word that was
+    added has none, so it shares the time of the word beside it: a pause may be shortened later.
+    """
+    rewrite = partial(
+        TranscriptWord.rewritten,
+        source=source,
+        keep_evidence=keep_evidence,
+        override_deliberate=override_deliberate,
+    )
+    head, tail = _same_ends(old_words, tokens)
+    if head + tail == len(old_words) < len(tokens):
+        beside = [n for n in (head - 1, head) if 0 <= n < len(old_words)]
+        if max(beside, key=lambda n: _room_for_more(old_words[n])) < head:
+            head -= 1
+        else:
+            tail -= 1
+    old, new = old_words[head : len(old_words) - tail], tokens[head : len(tokens) - tail]
+    if len(old) == len(new):
+        middle = list(map(rewrite, old, new))
+    elif len(old) == 1 and new:
+        middle = [
+            rewrite(old[0], text).model_copy(
+                update={
+                    "start": start,
+                    "end": end,
+                    "snapped_from": None if n else old[0].snapped_from,
+                }
+            )
+            for n, (text, (start, end)) in enumerate(
+                zip(new, _word_times(old, len(new)), strict=True)
+            )
+        ]
+    elif new:
+        middle = build_phrase_replacement(
+            old,
+            new,
+            source=source,
+            keep_evidence=keep_evidence,
+            override_deliberate=override_deliberate,
+        )
+    else:
+        next_text_source(
+            [word.text_source for word in old],
+            source=source,
+            same_text=False,
+            override_deliberate=override_deliberate,
+        )
+        # The mute is on the word: without it, what a person silenced would play again.
+        middle = [word for word in old if word.ignored]
+    last = len(old_words) - tail
+    return [
+        *(rewrite(word, word.text) for word in old_words[:head]),
+        *middle,
+        *(rewrite(word, word.text) for word in old_words[last:]),
+    ]
+
+
+def _same_ends(old_words: Sequence[TranscriptWord], tokens: Sequence[str]) -> tuple[int, int]:
+    """How many words are the same from the start, and how many of the others from the end."""
+    most = min(len(old_words), len(tokens))
+    head = 0
+    while head < most and old_words[head].text == tokens[head]:
+        head += 1
+    tail = 0
+    while tail < most - head and old_words[-1 - tail].text == tokens[-1 - tail]:
+        tail += 1
+    return head, tail
+
+
+def _room_for_more(word: TranscriptWord) -> tuple[bool, float]:
+    """Sorts words by how well a new one can share their time, and with it what mutes them."""
+    return not (word.ignored or word.suppressed), word.end - word.start
+
+
+class CutWordFix(NamedTuple):
+    """What the words at these places of ``all_words`` say, all of which a cut took out."""
+
+    first: int
+    last: int
+    tokens: Sequence[str]
+    override_deliberate: bool = False
+
+
+def rewrite_cut_words(
+    tr: Transcript,
+    fixes: Iterable[CutWordFix],
+    *,
+    source: WrittenSource,
+    keep_evidence: bool = False,
+) -> None:
+    """Fix words that a cut took out, as Restore brings them back."""
+    entries = all_words(tr)
+    # From the end, as one that becomes more or fewer words moves the ones after it.
+    for fix in sorted(fixes, key=lambda fix: fix.first, reverse=True):
+        words = rewritten_words(
+            [word for word, _cut in entries[fix.first : fix.last + 1]],
+            fix.tokens,
+            source=source,
+            keep_evidence=keep_evidence,
+            override_deliberate=fix.override_deliberate,
+        )
+        entries[fix.first : fix.last + 1] = [(word, True) for word in words]
+    set_all_words(tr, entries)
+
+
+def build_phrase_replacement(
+    old_words: Sequence[TranscriptWord],
+    tokens: Sequence[str],
+    *,
+    source: WrittenSource,
+    keep_evidence: bool = False,
+    override_deliberate: bool = False,
+) -> list[TranscriptWord]:
+    """New words for several old ones, where nothing says which stands for which.
+
+    All of them are muted if one of the old words was, so nothing that was silenced plays. They
+    stay out of the text only if all of the old words were.
+    """
     score: float | None = None
     flag = False
     if keep_evidence:
@@ -318,36 +445,34 @@ def build_phrase_replacement(
         score = min(scores) if scores else None
         flag = any(w.suspect_hallucination for w in old_words)
 
-    locked = preserve_audibility_lock and any(word.audibility_locked for word in old_words)
+    hidden = all(word.suppressed for word in old_words)
     dominant = next((w.dominant_track for w in old_words if w.dominant_track is not None), None)
     timed, snaps = _carried_timing(old_words)
     text_source: TextSource = next_text_source(
         [w.text_source for w in old_words],
         source=source,
-        same_text=len(old_words) == 1 and new_text == old_words[0].text,
+        same_text=False,
         override_deliberate=override_deliberate,
     )
-    replacement: list[TranscriptWord] = []
-    for tok, (s, e) in zip(tokens, _word_times(old_words, len(tokens)), strict=True):
-        replacement.append(
-            TranscriptWord(
-                text=tok,
-                start=s,
-                end=e,
-                confidence=1.0,
-                alignment_score=score,
-                suspect_hallucination=flag,
-                audibility_locked=locked,
-                ignored=all(word.ignored for word in old_words),
-                timing_edited=timed,
-                snapped_from=snaps.get(s),
-                suppressed=carry_suppression,
-                text_source=text_source,
-                audibility_status="bleed" if carry_suppression else None,
-                dominant_track=dominant if carry_suppression else None,
-            )
+    return [
+        TranscriptWord(
+            text=text,
+            start=start,
+            end=end,
+            confidence=1.0,
+            alignment_score=score,
+            suspect_hallucination=flag,
+            audibility_locked=any(word.audibility_locked for word in old_words),
+            ignored=any(word.ignored for word in old_words),
+            timing_edited=timed,
+            snapped_from=snaps.get(start),
+            suppressed=hidden,
+            text_source=text_source,
+            audibility_status=old_words[0].audibility_status if hidden else None,
+            dominant_track=dominant if hidden else None,
         )
-    return replacement
+        for text, (start, end) in zip(tokens, _word_times(old_words, len(tokens)), strict=True)
+    ]
 
 
 def _word_times(old_words: Sequence[TranscriptWord], count: int) -> list[tuple[float, float]]:
@@ -533,7 +658,7 @@ def verify_words(
     track_id: str,
     corrections: list[dict[str, Any]],
 ) -> int:
-    """Batch correct: each entry {word_index, text}."""
+    """Batch correct: each entry {word_index, text}, as ``apply_transcript_corrections`` has them."""
     return apply_transcript_corrections(
         project, track_id, words=corrections, source=text_source_for_writer()
     )
@@ -547,27 +672,39 @@ def apply_transcript_corrections(
     words: list[dict[str, Any]] | None = None,
     phrases: list[dict[str, Any]] | None = None,
     keep_evidence: bool = False,
-    source_id: str | None = None,
 ) -> int:
     """Apply word and phrase fixes on one track in a single mutation.
 
-    ``source_id`` names the take whose indices these are (see ``lane_transcript``).
-
     Indices refer to the transcript **at batch start**. A phrase wins over a word inside it,
     and the last of two fixes of one word counts. Each entry: words ``{word_index, text}``; phrases
-    ``{start_word_index, end_word_index, text}``.
+    ``{start_word_index, end_word_index, text}``. An entry's ``source_id`` names the take whose
+    words it counts (see ``lane_transcript``).
 
     ``keep_evidence`` (automated precorrect passes) keeps each word's ``alignment_score``
-    and ``suspect_hallucination`` when its text changes; a phrase's new words get the
-    lowest old score and the flag if any old word had it. Person/agent corrections leave
-    it False and drop the stale evidence.
+    and ``suspect_hallucination`` when its text changes; where a phrase gets another number
+    of words, they get the lowest old score and the flag if any old word had it. Person/agent
+    corrections leave it False and drop the stale evidence.
     """
-    return apply_corrections_to_transcript(
-        _require_transcript(project, track_id, source_id),
-        source=source,
-        words=words,
-        phrases=phrases,
-        keep_evidence=keep_evidence,
+    words, phrases = words or [], phrases or []
+    named = {item.get("source_id") for item in (*words, *phrases)} or {None}
+    transcripts = {id(tr): tr for s in named for tr in [_require_transcript(project, track_id, s)]}
+
+    def of(transcript: Transcript, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            item
+            for item in items
+            if lane_transcript(project, track_id, item.get("source_id")) is transcript
+        ]
+
+    return sum(
+        apply_corrections_to_transcript(
+            tr,
+            source=source,
+            words=of(tr, words),
+            phrases=of(tr, phrases),
+            keep_evidence=keep_evidence,
+        )
+        for tr in transcripts.values()
     )
 
 
@@ -599,7 +736,6 @@ def apply_corrections_to_transcript(
             str(item["text"]),
             source=source,
             keep_evidence=keep_evidence,
-            carry_suppression=bool(item.get("bleed")),
             override_deliberate=bool(item.get("override_deliberate")),
         )
     return len(words or []) + len(phrases or [])

@@ -36,6 +36,8 @@ import { type ScriptModel, type ScriptWordRef } from "./scriptModel";
 
 export const FIX_ACROSS_TRACKS =
   "Fix text works on one speaker at a time. Select words from one speaker.";
+export const FIX_NOT_IN_A_ROW =
+  "Fix text works on words that were said one after another. Select fewer words.";
 export const FIX_CUT_TEXT = "Text that was cut out cannot be fixed.";
 export const FIX_MOVED = "That text changed. Close this and try again.";
 const FIX_SENDING = "This fix is still being saved.";
@@ -143,7 +145,7 @@ const addressable = (
  * Fix text on the Script (Enter, F2 or a double-tap on words). It is the
  * host's and an Editor guest's. A phrase is one correction on
  * one track, so a span across tracks is refused before the field opens, and so
- * is one that holds cut-out words. Commit sends the words the field opened with
+ * is one that holds cut-out words or words of two places in the recording. Commit sends the words the field opened with
  * as the expected text; a refusal keeps the field open with the reason under
  * it. When Tab fixes the text, the jump to the next unsure word is announced
  * together with the fix and focus follows the jump.
@@ -293,6 +295,12 @@ export function useScriptFixText(
       refs.some((ref) => lane(ref) !== lane(first))
     ) {
       announce(FIX_ACROSS_TRACKS);
+      return;
+    }
+    // A part that was moved here, or a hidden word between two of these: the
+    // server takes a run of words, and would find other text in it.
+    if (refs.some((ref, at) => ref.wordIndex !== first.wordIndex + at)) {
+      announce(FIX_NOT_IN_A_ROW);
       return;
     }
     const { project: named } = useDawStore.getState();

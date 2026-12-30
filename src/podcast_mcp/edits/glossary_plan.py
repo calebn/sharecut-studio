@@ -15,9 +15,16 @@ from podcast_mcp.edits.glossary_match import (
     normalised_preserve,
     reads_as_replaced,
 )
-from podcast_mcp.edits.transcript_correct import apply_corrections_to_transcript
+from podcast_mcp.edits.transcript_correct import (
+    CutWordFix,
+    apply_corrections_to_transcript,
+    rewrite_cut_words,
+    said_tokens,
+)
 from podcast_mcp.engines.off_record import heard_transcripts
+from podcast_mcp.engines.transcript_sync import all_words
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWords
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 
 
@@ -90,6 +97,9 @@ class TranscriptFixes:
     phrases: list[dict[str, Any]] = field(default_factory=list)
     bleed_words: list[dict[str, Any]] = field(default_factory=list)
     bleed_phrases: list[dict[str, Any]] = field(default_factory=list)
+    cut_fixes: list[dict[str, Any]] = field(default_factory=list)
+    """Those in words that a cut took out, by their place in ``all_words``: Restore brings the
+    words back. They are not counted, as the Script doesn't show them."""
     hits: list[tuple[GlossaryHit, ReplacementRule]] = field(default_factory=list, repr=False)
 
     @property
@@ -198,7 +208,30 @@ def plan_transcript(
                         **learned_mark,
                     }
                 )
+    if fixes.count and tr.archived_words:
+        fixes.cut_fixes = _cut_word_fixes(tr, rules, preserve, ctx, only_learned=only_learned)
     return fixes, held, held_unknown
+
+
+def _cut_word_fixes(
+    tr: Transcript,
+    rules: list[ReplacementRule],
+    preserve: set[str],
+    ctx: TranscriptContext,
+    *,
+    only_learned: bool,
+) -> list[dict[str, Any]]:
+    entries = all_words(tr)
+    words = TranscriptWords(word for word, _cut in entries)
+    whole = tr.model_copy(update={"words": words, "archived_words": []})
+    found, _held, _unknown = plan_transcript(
+        whole, rules, preserve, ctx, build_token_index(words), only_learned=only_learned
+    )
+    return [
+        item
+        for item in (*found.word_fixes, *found.phrases)
+        if all(entries[at][1] for at in range(_bounds(item)[0], _bounds(item)[1] + 1))
+    ]
 
 
 def learned_ids(ctx: TranscriptContext) -> tuple[str, ...]:
@@ -265,7 +298,7 @@ def _plan_bleed_twins(
                 text = corrected_text(other.words, at, end, rule)
                 taken.update(range(at, end + 1))
                 if text == " ".join(w.text for w in old) or reads_as_replaced(
-                    indexes[id(other)].tokens, at, end, rule
+                    indexes[id(other)], at, end, rule
                 ):
                     continue
                 if any(w.text_is_deliberate for w in old):
@@ -316,30 +349,23 @@ def plan_glossary_fixes(
     return plan
 
 
-def _bleed_corrections(fixes: TranscriptFixes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    words = list(fixes.bleed_words)
-    phrases: list[dict[str, Any]] = []
-    for item in fixes.bleed_phrases:
-        first, last = _bounds(item)
-        tokens = str(item["text"]).split()
-        if len(tokens) == last - first + 1:
-            words.extend({"word_index": first + k, "text": t} for k, t in enumerate(tokens))
-        else:
-            phrases.append(item)
-    return words, phrases
-
-
 def _hand_rule_override(item: dict[str, Any]) -> dict[str, Any]:
     return item if item.get("learned") else {**item, "override_deliberate": True}
 
 
 def apply_glossary_plan(plan: GlossaryPlan) -> None:
     for fixes in plan.transcripts:
-        twin_words, twin_phrases = _bleed_corrections(fixes)
+        # First, as the other fixes go by the places of the words that no cut took.
+        if fixes.cut_fixes:
+            cut = [
+                CutWordFix(*_bounds(item), said_tokens(item["text"]), not item.get("learned"))
+                for item in fixes.cut_fixes
+            ]
+            rewrite_cut_words(fixes.transcript, cut, source="auto", keep_evidence=True)
         apply_corrections_to_transcript(
             fixes.transcript,
             source="auto",
-            words=[*map(_hand_rule_override, fixes.word_fixes), *twin_words],
-            phrases=[*map(_hand_rule_override, fixes.phrases), *twin_phrases],
+            words=[*map(_hand_rule_override, fixes.word_fixes), *fixes.bleed_words],
+            phrases=[*map(_hand_rule_override, fixes.phrases), *fixes.bleed_phrases],
             keep_evidence=True,
         )

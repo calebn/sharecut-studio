@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -19,6 +19,7 @@ from podcast_mcp.edits.transcript_correct import (
     correct_phrase,
     correct_word,
     list_low_confidence,
+    require_corrections_text,
     require_word_text,
     run_user_transcript_edit,
     set_word_automatic,
@@ -128,6 +129,15 @@ def _user_transcript_edit(
         return run_user_transcript_edit(p, track_id, fn, source_id)
 
     return run
+
+
+def _user_transcript_batch(
+    track_id: str, items: Iterable[Mapping[str, Any]], fn: Callable[[EpisodeProject], T]
+) -> Callable[[EpisodeProject], T]:
+    """:func:`_user_transcript_edit` of every transcript that *items* name."""
+    for source_id in {item.get("source_id") for item in items} or {None}:
+        fn = _user_transcript_edit(track_id, fn, source_id)
+    return fn
 
 
 PREVIEW_TURNS = 6
@@ -606,7 +616,7 @@ class TranscriptService(WorkspaceService):
                         "That match is no longer in the preview. Preview again before replacing.",
                         code="replacement_match_out_of_range",
                     )
-                plan = replace(plan, matches=(plan.matches[only],))
+                plan = replace(plan, matches=(plan.matches[only],), cut_matches=())
             if not plan.matches:
                 return 0
             return self.ws.mutate(
@@ -755,19 +765,16 @@ class TranscriptService(WorkspaceService):
         """Whether a word is unsure at :meth:`unsure_threshold`, for mapping many words."""
         return unsure_predicate(self.unsure_threshold())
 
-    def verify_transcript(
-        self,
-        track_id: str,
-        corrections: list[dict[str, Any]],
-    ) -> int:
-        def mutate(p: EpisodeProject) -> int:
-            return verify_words(p, track_id, corrections)
-
-        return self.ws.mutate(
-            "before verify transcript",
-            "after verify transcript",
-            _user_transcript_edit(track_id, mutate),
-        )
+    def verify_transcript(self, track_id: str, corrections: list[dict[str, Any]]) -> int:
+        with self.ws.transaction() as project:
+            require_corrections_text(project, track_id, corrections)
+            return self.ws.mutate(
+                "before verify transcript",
+                "after verify transcript",
+                _user_transcript_batch(
+                    track_id, corrections, lambda p: verify_words(p, track_id, corrections)
+                ),
+            )
 
     def apply_transcript_cleanup(
         self,
@@ -783,8 +790,11 @@ class TranscriptService(WorkspaceService):
                 p, track_id, source=text_source_for_writer(), words=words, phrases=phrases
             )
 
-        return self.ws.mutate(
-            "before transcript cleanup",
-            "after transcript cleanup",
-            _user_transcript_edit(track_id, mutate),
-        )
+        items = [*(words or []), *(phrases or [])]
+        with self.ws.transaction() as project:
+            require_corrections_text(project, track_id, items)
+            return self.ws.mutate(
+                "before transcript cleanup",
+                "after transcript cleanup",
+                _user_transcript_batch(track_id, items, mutate),
+            )
