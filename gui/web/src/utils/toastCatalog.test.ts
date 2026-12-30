@@ -224,10 +224,10 @@ describe("toastCatalog", () => {
       toastCopy("ingest.importedTrack", true, "Guest", null, " — skipped"),
     ).toBe("Replaced Guest — skipped");
     expect(toastCopy("ingest.notAudio", 1, "notes.txt")).toBe(
-      "notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "notes.txt is not an audio file. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
-    expect(toastCopy("ingest.notAudio", 2)).toBe(
-      "2 of those files are not audio. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+    expect(toastCopy("ingest.notAudio", 2, "a.txt")).toBe(
+      "2 of those files are not audio. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
     expect(toastCopy("feedback.undoFailed", "Server offline")).toBe(
       "Undo failed: Server offline",

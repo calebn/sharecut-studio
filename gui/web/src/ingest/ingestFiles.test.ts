@@ -94,7 +94,7 @@ describe("ingestFiles", () => {
     expect(refreshMock).not.toHaveBeenCalled();
     const s = useDawStore.getState();
     expect(s.statusAnnouncement).toBe(
-      "notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "notes.txt is not an audio file. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
     expect(s.ingestBusy).toBe(false);
   });
@@ -141,7 +141,7 @@ describe("ingestFiles", () => {
     expect(batchCommitMock).not.toHaveBeenCalled();
     expect(cancelBatchMock).toHaveBeenCalledOnce();
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Import failed: unsupported audio format — notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "Import failed: unsupported audio format — notes.txt is not an audio file. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
   });
 
@@ -166,16 +166,25 @@ describe("ingestFiles", () => {
     const notes = new File(["c"], "notes.txt", { type: "text/plain" });
     await ingestFiles([ava, ben, notes], { kind: "new" });
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "2 of those files are videos. Add them in Video, Cameras, and their sound comes with them. notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "2 of those files are videos. Add them in Video, Cameras, and their sound comes with them. notes.txt is not an audio file. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
 
-    // Without cameras on this computer a video is a file like any other.
+    // Without cameras on this computer only its sound file is of use.
     store.setProgramSession(null);
     await ingestFiles([ava], { kind: "new" });
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "Ava.mp4 is a video, and ShareCut needs the sound file. For a Zoom recording, that's the M4A in the same folder.",
     );
     expect(useDawStore.getState().feedbackToast?.action).toBeNull();
+  });
+
+  it("refuses a sound file the host can't take before it uploads anything", async () => {
+    const memo = new File(["a"], "memo.amr", { type: "audio/amr" });
+    await ingestFiles([memo], { kind: "new" });
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "memo.amr is a kind of audio file that ShareCut can't open. Save it as WAV, MP3 or M4A, then import that.",
+    );
   });
 
   it("says how many of several non-audio files were refused", async () => {
@@ -185,7 +194,7 @@ describe("ingestFiles", () => {
     await ingestFiles([a, b], { kind: "new" });
 
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "2 of those files are not audio. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      "2 of those files are not audio. WAV, MP3, M4A, AAC, FLAC, AIFF, OGG and Opus work.",
     );
     expect(batchCommitMock).not.toHaveBeenCalled();
   });

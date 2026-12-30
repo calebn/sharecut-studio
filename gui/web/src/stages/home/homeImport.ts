@@ -1,6 +1,11 @@
 import { createEpisodeProject, enqueueSetupRun } from "../../api";
-import { isAudioIngestFile, isVideoFile } from "../../ingest/dropLabels";
+import {
+  isAudioIngestFile,
+  isOtherAudioFile,
+  isVideoFile,
+} from "../../ingest/dropLabels";
 import { ingestIntoNewProject } from "../../ingest/ingestFiles";
+import { refusalLine } from "../../ingest/refusals";
 import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
 import { type ImportNotes, writeOpenIntent } from "../../utils/openIntent";
@@ -24,15 +29,19 @@ export type HomeFileImportCallbacks = {
   navigate: (projectPath: string) => true;
 };
 
-/** The files an episode starts with, and the videos among the rest. */
+/** The files an episode starts with, and what to say of the videos and other sound files among the rest. */
 export function homeFiles(
   files: readonly File[],
   cameras: boolean,
 ): { audio: File[]; notes?: ImportNotes } {
   const names = files.filter(isVideoFile).map((file) => file.name);
+  const fileNotes = refusalLine(files.filter(isOtherAudioFile), cameras);
   return {
     audio: files.filter(isAudioIngestFile),
-    notes: names.length > 0 ? { names, cameras } : undefined,
+    notes:
+      names.length > 0 || fileNotes
+        ? { names, cameras, ...(fileNotes && { fileNotes }) }
+        : undefined,
   };
 }
 
@@ -117,7 +126,9 @@ export async function runHomeFileImport(
             names: [],
             cameras: false,
             ...notes,
-            fileNotes: ingested.fileNotes,
+            fileNotes: [ingested.fileNotes, notes?.fileNotes]
+              .filter(Boolean)
+              .join(" "),
           }
         : notes,
     });

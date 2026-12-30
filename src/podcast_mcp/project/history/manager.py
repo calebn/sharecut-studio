@@ -27,7 +27,10 @@ from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.project.history.moves import with_moves
 from podcast_mcp.project.history.setup_steps import setup_operation
 from podcast_mcp.project.history.unstepped_facts import (
+    bring_back_exported_clips,
+    exported_clips,
     keeping_unstepped_facts,
+    note_exported_clips,
     only_kept_facts,
     operation_of_unrecorded_state,
 )
@@ -265,6 +268,25 @@ class HistoryManager:
             return False
         return snapshots_equal(snapshot_from_project(restored), snap)
 
+    def _move_to(
+        self,
+        project: EpisodeProject,
+        history: ProjectHistory,
+        index: int,
+        *,
+        left_from: int | None = None,
+    ) -> None:
+        """Put step ``index`` in ``project`` and the cursor on it. The steps from ``left_from``
+        (else the cursor) up to the cursor keep the files of their exported clips."""
+        entries = history.entries
+        clips = exported_clips(project)
+        start = history.cursor if left_from is None else left_from
+        self._restore(project, entries[index])
+        note_exported_clips(entries, entries[max(0, start) : history.cursor + 1], clips)
+        bring_back_exported_clips(project, entries, entries[index])
+        history.cursor = index
+        project.history = history
+
     def _restore(self, project: EpisodeProject, entry: HistoryEntry) -> None:
         """Apply ``entry``'s snapshot. A blob that vanished since the read gets one fresh read.
 
@@ -426,11 +448,8 @@ class HistoryManager:
         taken_back = history.entries[origin]
         if guest is not None and taken_back.author != guest:
             raise CodedValueError("Nothing of yours to undo", code="nothing_of_yours_to_undo")
-        entry = history.entries[origin - 1]
-        self._restore(project, entry)
+        self._move_to(project, history, origin - 1, left_from=origin)
         taken_back.undone_by = guest or current_history_author()
-        history.cursor = origin - 1
-        project.history = history
         self._save_index(project)
         return self.status(project)
 
@@ -444,10 +463,7 @@ class HistoryManager:
             raise CodedValueError("Nothing to redo", code="nothing_to_redo")
         if guest is not None and history.step_owners(navigation).redo != guest:
             raise CodedValueError("Nothing of yours to redo", code="nothing_of_yours_to_redo")
-        entry = history.entries[navigation.redo_index]
-        self._restore(project, entry)
-        history.cursor = navigation.redo_index
-        project.history = history
+        self._move_to(project, history, navigation.redo_index)
         self._save_index(project)
         return self.status(project)
 
@@ -456,9 +472,7 @@ class HistoryManager:
         if index < 0 or index >= len(history.entries):
             raise ValueError(f"History index out of range: {index}")
         # Restore first: a refused jump leaves the cursor where it was (#6580).
-        self._restore(project, history.entries[index])
-        history.cursor = index
-        project.history = history
+        self._move_to(project, history, index)
         self._save_index(project)
         return self.status(project)
 

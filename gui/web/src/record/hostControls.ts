@@ -1,6 +1,6 @@
 import { TAKE_REASON } from "./deviceSheet";
-import { someoneAccepted } from "./hostRecording";
-import { MIC_OFF_NO_GUEST_REASON } from "./startPrompt";
+import { hostRecordsMic } from "./hostRecording";
+import { nobodyRecordedReason } from "./startPrompt";
 import {
   LOCAL_KEEPER_PENDING_COPY,
   type RecordRoomState,
@@ -30,8 +30,8 @@ export type LocalStartReadiness = {
   /** Why the storage preflight failed, if it did. */
   storageError: string | null;
   capturingRoomTone: boolean;
-  /** The host's own mic is off: this device has no storage or room tone to wait for. Absent counts as on. */
-  hostMicOff?: boolean;
+  /** The host is recorded but no mic is open here. */
+  micMissing: boolean;
 };
 
 /**
@@ -48,15 +48,12 @@ export function startBlockerItems(
         ? [{ key: "no_recorder", text: "Joining the room." }]
         : [],
   );
-  if (local.hostMicOff) {
-    if (items.length === 0 && !someoneAccepted(snapshot)) {
-      items.push({
-        key: "nobody_recording",
-        text: MIC_OFF_NO_GUEST_REASON,
-      });
-    }
-    return items;
+  const nobody = nobodyRecordedReason(snapshot, local.micMissing);
+  if (items.length === 0 && nobody) {
+    items.push({ key: "nobody_recording", text: nobody });
   }
+  // With their own mic off, this device has no storage or room tone to wait for.
+  if (!hostRecordsMic(snapshot)) return items;
   if (local.storageError) {
     items.push({ key: "storage", text: local.storageError });
   } else if (!local.storageReady) {

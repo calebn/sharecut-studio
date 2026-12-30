@@ -49,7 +49,7 @@ describe("useLandingStage", () => {
     renderHook(() => useLandingStage());
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message:
-        "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+        "Ava.mp4 is a video, and ShareCut needs the sound file. For a Zoom recording, that's the M4A in the same folder.",
       action: null,
     });
   });

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from itertools import pairwise
 
 from podcast_mcp.engines.frozen_lookup import frozen_cached
@@ -61,6 +61,15 @@ def _lane_spans_near(
     """The lane's clips that play in or touch ``[start, end]``, in lane order."""
     spans, index = _comment_lane(tl, track_id)
     return [spans[n] for n in sorted(index.overlapping_ordinals(start, end + _EPS))]
+
+
+def lanes_silent(tl: SessionTimeline, track_ids: Collection[str], start: float, end: float) -> bool:
+    """Whether no clip of these lanes plays between ``start`` and ``end``."""
+    return not any(
+        span.timeline_start < end and span.timeline_end > start
+        for track_id in track_ids
+        for span in _lane_spans_near(tl, track_id, start, end)
+    )
 
 
 def _collect_point_anchors(

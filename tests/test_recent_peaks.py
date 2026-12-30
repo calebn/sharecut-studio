@@ -352,7 +352,7 @@ def test_a_peaks_fault_leaves_the_rest_of_the_card(tmp_path, monkeypatch):
     recent.record_recent(project)
     card = recent.recent_project_cards()[0]
     assert card["peaks"] == []
-    assert card["chip"]["text"] == "Edited"
+    assert card["chip"]["text"] == "Not started"
     assert card["duration_sec"] == float(SECONDS)
 
 

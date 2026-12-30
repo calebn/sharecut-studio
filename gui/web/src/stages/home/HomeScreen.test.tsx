@@ -3129,7 +3129,7 @@ describe("HomeScreen", () => {
       ).toBeVisible();
       expect(create).not.toHaveBeenCalled();
       expect(notAudioLine(files, false)).toBe(
-        "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+        "Ava.mp4 is a video, and ShareCut needs the sound file. For a Zoom recording, that's the M4A in the same folder.",
       );
     });
 
@@ -3148,8 +3148,9 @@ describe("HomeScreen", () => {
       const drop = new Event("drop", { bubbles: true, cancelable: true });
       const rosa = new File(["x"], "Rosa.wav", { type: "audio/wav" });
       const ava = new File(["x"], "Ava.mp4", { type: "video/mp4" });
+      const memo = new File(["x"], "memo.amr");
       Object.assign(drop, {
-        dataTransfer: { files: [ava, rosa], types: ["Files"] },
+        dataTransfer: { files: [ava, rosa, memo], types: ["Files"] },
       });
       act(() => {
         document.body.dispatchEvent(drop);
@@ -3158,6 +3159,8 @@ describe("HomeScreen", () => {
         expect(takeImportNotes(EP)).toEqual({
           names: ["Ava.mp4"],
           cameras: true,
+          fileNotes:
+            "memo.amr is a kind of audio file that ShareCut can't open. Save it as WAV, MP3 or M4A, then import that.",
         }),
       );
       expect(ingestInto.mock.calls[0]?.[1]).toEqual([rosa]);

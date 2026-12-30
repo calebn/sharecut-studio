@@ -1,8 +1,28 @@
+import {
+  guestAccepted,
+  hostRecordsMic,
+  someoneAccepted,
+} from "./hostRecording";
 import { tookPartInAnyTake } from "./takePart";
 import type { RecordSnapshot } from "./types";
 
 export const MIC_OFF_NO_GUEST_REASON =
   "Your mic is off. Start is available when a guest has accepted.";
+export const MIC_MISSING_NO_GUEST_REASON =
+  "Your mic isn't ready. Start is available when it is, or when a guest has accepted.";
+
+/** Why a take started now would record nobody, or null when it would record someone. */
+export function nobodyRecordedReason(
+  snapshot: RecordSnapshot,
+  micMissing: boolean,
+): string | null {
+  if (!hostRecordsMic(snapshot)) {
+    return someoneAccepted(snapshot) ? null : MIC_OFF_NO_GUEST_REASON;
+  }
+  return micMissing && !guestAccepted(snapshot)
+    ? MIC_MISSING_NO_GUEST_REASON
+    : null;
+}
 
 export type StartPrompt = {
   ids: string[];

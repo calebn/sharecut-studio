@@ -61,6 +61,32 @@ _NOT_EXPORTED = re.compile(
 """Labels of the steps that change nothing in the episode's files: a comment, or a social clip,
 which has files of its own."""
 
+_SET_UP_OPERATIONS = frozenset(
+    {
+        "add_track",
+        "import_media_batch",
+        "import_video_camera",
+        "land_video_segment",
+        "record_discard_take",
+        "record_land",
+        "record_land_media_repair",
+        "record_land_rollback",
+        "rename_project",
+        "rename_session",
+        "set_track_media",
+        "set_track_meta",
+    }
+)
+_SET_UP_LABELS = frozenset(
+    {
+        "after ingest consolidate",
+        "after ingest_tracks",
+        "after pipeline run",
+        MERGED_HISTORY_LABEL,
+    }
+)
+"""Steps that bring the recordings in or name them, and what a run saves before it transcribes."""
+
 TOGETHER_OPERATIONS = frozenset({"land_video_segment"})
 """Operations whose consecutive entries with the same params and author move as one step."""
 
@@ -72,7 +98,10 @@ UNDONE_PARAM = "undone_moves"
 """The steps that were undone when this one took their place, each with what it moved."""
 LEFT_OUT_PARAM = "left_out_files"
 """The camera files a history move left out of the step because they were gone."""
-KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM})
+EXPORTED_PARAM = "exported_clips"
+"""The files that the step's social clips had when a history move left it, numbered in the order
+of the moves (``project/history/unstepped_facts.py``)."""
+KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM, EXPORTED_PARAM})
 
 
 def baseline_entry_id(
@@ -103,6 +132,15 @@ class HistoryEntry(BaseModel):
         if self.operation is not None:
             return self.operation not in _UNEDITED_OPERATIONS
         return _NOT_EXPORTED.fullmatch(self.label) is None
+
+    @property
+    def edits_past_set_up(self) -> bool:
+        """Whether someone worked on the episode here, after its recordings came in."""
+        if self.operation is None:
+            set_up = not self.label.startswith("after ") or self.label in _SET_UP_LABELS
+        else:
+            set_up = self.operation in _SET_UP_OPERATIONS
+        return not set_up and self.edits_the_episode
 
     @property
     def asked(self) -> dict[str, Any] | None:

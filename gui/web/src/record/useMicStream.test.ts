@@ -1196,7 +1196,7 @@ describe("bounded re-acquire after the track ends", () => {
     expect(result.current.lost).toBe(false);
   });
 
-  it("reads pending while the re-acquire is in flight", async () => {
+  it("reads pending from the end of the track until the re-acquire settles", async () => {
     const first = microphone();
     const hold = deferred<MediaStream>();
     const gum = vi
@@ -1205,6 +1205,8 @@ describe("bounded re-acquire after the track ends", () => {
       .mockReturnValueOnce(hold.promise);
     const { result } = await mount(gum);
     act(() => first.end());
+    expect(result.current.stream).toBeNull();
+    expect(result.current.pending).toBe(true);
     await advance(500);
     expect(result.current.pending).toBe(true);
     expect(result.current.lost).toBe(false);

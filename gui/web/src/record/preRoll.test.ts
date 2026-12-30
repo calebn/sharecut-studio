@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, recordParticipant } from "../test/fixtures";
 import { ApiError } from "../utils/apiError";
 import { useRecordHostStore } from "./hostStore";
 import {
@@ -491,6 +491,23 @@ describe("recordOrSkipPreRoll", () => {
         "Your mic is off. Start is available when a guest has accepted.",
       );
       expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+    });
+
+    it("does not start a take from a command while the only mic is missing", async () => {
+      const alone = ben({
+        participants: [
+          recordParticipant({ participant_id: "p_host", role: "host" }),
+        ],
+        start_blockers: [],
+      });
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(alone);
+      useRecordHostStore.getState().setMicMissing(true);
+      await expect(recordOrSkipPreRoll()).rejects.toThrow(
+        "Your mic isn't ready. Start is available when it is, or when a guest has accepted.",
+      );
+      expect(postHost).not.toHaveBeenCalled();
+      useRecordHostStore.getState().setMicMissing(false);
     });
 
     it("reopens the prompt with the current names when the server refuses a Start", async () => {

@@ -575,6 +575,23 @@ describe("roomAlerts", () => {
     expect(alerts).toEqual([{ kind: "mic-lost", onAction: retryMic }]);
   });
 
+  it("reports a take whose mic never opened, and a lost mic Start waits for", () => {
+    const retryMic = vi.fn();
+    const missing = { ...quiet, captureHealth: "failed" as const };
+    expect(roomAlerts(missing, { retryMic })).toEqual([
+      { kind: "mic-missing", onAction: retryMic },
+    ]);
+    expect(
+      roomAlerts({ ...missing, keeperError: "disk" }).map((a) => a.kind),
+    ).toEqual(["storage-failed"]);
+    expect(roomAlerts({ ...missing, captureHealth: "pending" })).toEqual([]);
+    const lobby = { ...quiet, state: "lobby" as const, micLost: true };
+    expect(roomAlerts(lobby)).toEqual([]);
+    expect(
+      roomAlerts({ ...lobby, startNeedsMic: true }).map((a) => a.kind),
+    ).toEqual(["mic-lost"]);
+  });
+
   it("reports no audio only while recording", () => {
     expect(
       roomAlerts({ ...quiet, captureHealth: "silent" }).map((a) => a.kind),

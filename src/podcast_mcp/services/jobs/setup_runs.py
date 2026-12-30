@@ -24,6 +24,7 @@ from podcast_mcp.services.pipeline import (
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
     merge_pipeline_config,
+    run_lacks_word_aligner,
     skip_steps_from_enabled,
 )
 from podcast_mcp.util import host_platform
@@ -116,16 +117,32 @@ class SetupRunQueue:
             logger.warning("Could not read queued setup runs")
             return False
 
-    def _downloading_whisper_model(self) -> str | None:
+    def _live_download(self, component: str) -> Job | None:
         download = self.jobs.get_bootstrap_job()
         if (
             download is not None
             and download.status in LIVE_JOB_STATUSES
             and not download.cancel_requested
-            and "whisper" in download.components
+            and component in download.components
         ):
-            return download.whisper_model
+            return download
         return None
+
+    def _downloading_whisper_model(self) -> str | None:
+        download = self._live_download("whisper")
+        return None if download is None else download.whisper_model
+
+    def _word_timing_on_its_way(self, run: SetupRun) -> bool:
+        """A live download still owes the word aligner this run would use.
+
+        A first run that starts without it keeps Whisper's rough word times for good.
+        """
+        download = self._live_download("word-aligner")
+        return (
+            download is not None
+            and "word-aligner" not in download.failed_components
+            and run_lacks_word_aligner(run.config, skip_steps=run.skip_steps)
+        )
 
     def _model_epoch(self) -> tuple[str | None, str | None]:
         download = self.jobs.get_bootstrap_job()
@@ -189,7 +206,7 @@ class SetupRunQueue:
                 ensure_word_aligner_override_supported_for_run(
                     run.config, skip_steps=run.skip_steps
                 )
-            elif _models_ready(run):
+            elif _models_ready(run) and not self._word_timing_on_its_way(run):
                 return False
             self._replace([*(entry for entry in entries if entry.path != path), intent])
         return True
@@ -302,7 +319,7 @@ class SetupRunQueue:
             return None
         run = self._resolve_model(entry, self._downloading_whisper_model())
         try:
-            if not _models_ready(run):
+            if not _models_ready(run) or self._word_timing_on_its_way(run):
                 return None
         except OnnxOverrideUnsupportedError:
             # The pipeline job reports the refusal before it opens a model.

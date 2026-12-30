@@ -44,7 +44,7 @@ def _export(path: Path) -> Job:
 def test_home_says_delivered_until_the_next_edit(minimal_project: Path, sample_wav: Path) -> None:
     ws = _episode(minimal_project, sample_wav)
     recent.record_recent(ws.path)
-    assert recent.recent_project_cards(None)[0]["chip"]["text"] == "Edited"
+    assert recent.recent_project_cards(None)[0]["chip"]["text"] == "Not started"
     assert _export(minimal_project).status == "ok"
     card = recent.recent_project_cards(None)[0]
     assert card["stage"] == "deliver"

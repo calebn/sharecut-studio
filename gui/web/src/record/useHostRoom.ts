@@ -141,6 +141,7 @@ export function useHostRoom(
   const setSnapshot = useRecordHostStore((s) => s.setSnapshot);
   const captureHealth = useRecordHostStore((s) => s.captureHealth);
   const micLive = useRecordHostStore((s) => s.micLive);
+  const micMissing = useRecordHostStore((s) => s.micMissing);
   const connected = useRecordHostStore((s) => s.connected);
   const dropped = useRecordHostStore((s) => s.dropped);
   const transportError = useRecordHostStore((s) => s.transportError);
@@ -291,7 +292,7 @@ export function useHostRoom(
         storageReady: sink !== null,
         storageError: sinkError,
         capturingRoomTone: roomTone.status === "capturing",
-        hostMicOff: !micOn,
+        micMissing,
       })
     : [];
   const startBlocked =

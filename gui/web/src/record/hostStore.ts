@@ -80,6 +80,9 @@ type RecordHostState = {
   /** The host mic is open: set by `useHostKeeperCapture` from the same `micLive` it opens the stream with. */
   micLive: boolean;
   setMicLive: (live: boolean) => void;
+  /** The host is recorded, but their mic is blocked, missing, lost or still asking: a take would hold nothing of theirs. */
+  micMissing: boolean;
+  setMicMissing: (missing: boolean) => void;
   /** Each remote guest's level, 0 to 1, from the host monitor. */
   peerLevels: Record<string, number>;
   setPeerLevels: (levels: Record<string, number>) => void;
@@ -209,6 +212,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   captureHealth: null,
   micLive: false,
   setMicLive: (micLive) => set({ micLive }),
+  micMissing: false,
+  setMicMissing: (micMissing) => set({ micMissing }),
   peerLevels: {},
   setPeerLevels: (peerLevels) => set({ peerLevels }),
   peerStaleLinks: [],

@@ -442,8 +442,10 @@ flowchart TD
    Reconnect opens a new segment at the current room clock; if a selected device was
    unplugged, recovery can use the default available input. In the Join sheet,
    microphone loss disables Join and record until recovery.
-   If the host microphone is denied or missing during REC, the Record stage
-   shows it with an actionable Retry, and shows local capture as failed, or
+   Start waits for the host's microphone while nobody else would be recorded. If
+   it is denied or missing during REC, the alert "Your mic isn't being recorded."
+   with **Reconnect mic** appears, and the Record stage
+   shows the reason with an actionable Retry, and shows local capture as failed, or
    waiting while a retry is acquiring the microphone. A successful Retry restores the live capture
    state without discarding existing segments of the full-quality recording.
    On rejoin, a transient storage error on this device halts capture and says
@@ -457,7 +459,8 @@ flowchart TD
    If the host's connection to the record room drops mid-take, the control
    reads "REC (reconnecting)" without the dot until the socket returns (not
    while the page is still making its first connection).
-   After Stop, microphone loss no longer stays on the host stage. A take where
+   After Stop, microphone loss no longer stays on the host stage, unless Start
+   waits for that microphone. A take where
    the host never captured a full-quality recording warns "No full-quality
    recording was captured", even if the mic never became available. If a host record command (Start, Pause, Resume, Stop,
    Land) fails, the failure shows in the Record stage when it is up, is announced and kept for the stage elsewhere; the stage shows it

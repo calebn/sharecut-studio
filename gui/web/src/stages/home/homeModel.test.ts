@@ -7,6 +7,7 @@ import { dayMonth } from "../../utils/relativeTime";
 import {
   bundleToGet,
   cardOf,
+  cardsOf,
   downloadTotals,
   episodeNameFromFiles,
   formatDuration,
@@ -113,6 +114,39 @@ describe("cardOf", () => {
   it("turns an unknown chip state into Not yet", () => {
     const card = cardOf(recent({ chip: { text: "x", state: "weird" } }), NOW);
     expect(card.chip.state).toBe("not-yet");
+  });
+  it("says the folder of episodes that share a name, and of no other", () => {
+    const at = (path: string, name: string) => recent({ path, name });
+    const cards = cardsOf(
+      [
+        at("/shows/My show/episode.sharecut", "My show"),
+        at("C:\\shows\\My show 2\\episode.sharecut", "My show"),
+        at("/shows/Rosa/episode.sharecut", "Rosa"),
+      ],
+      NOW,
+    );
+    expect(cards.map((card) => card.meta)).toEqual([
+      "My show · 52:10 · edited 2 h ago",
+      "My show 2 · 52:10 · edited 2 h ago",
+      "52:10 · edited 2 h ago",
+    ]);
+  });
+  it("adds the folders above when the folder is the same too", () => {
+    const places = (...folders: string[]) =>
+      cardsOf(
+        folders.map((folder) =>
+          recent({ path: `${folder}/episode.sharecut`, name: "Ep 1" }),
+        ),
+        NOW,
+      ).map((card) => card.meta.split(" · ")[0]);
+    expect(
+      places("/shows/Rosa/Ep 1", "/shows/Ben/Ep 1", "/shows/Ep 2"),
+    ).toEqual(["Rosa/Ep 1", "Ben/Ep 1", "Ep 2"]);
+    expect(places("/Users/rosa/ShareCut/Ep 1", "D:\\ShareCut\\Ep 1")).toEqual([
+      "rosa/ShareCut/Ep 1",
+      "D:/ShareCut/Ep 1",
+    ]);
+    expect(places("/Ep 1", "/shows/Ep 1")).toEqual(["/Ep 1", "shows/Ep 1"]);
   });
 });
 

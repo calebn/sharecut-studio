@@ -32,6 +32,7 @@ from podcast_mcp.engines.media_names import (
 )
 from podcast_mcp.engines.opposite_sides import side_to_keep
 from podcast_mcp.engines.track_media import is_regenerated_path
+from podcast_mcp.engines.video_ingest_plan import AUDIO_MEDIA_EXTENSIONS
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models.episode import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.media.import_staging import (
@@ -62,8 +63,6 @@ from podcast_mcp.util.write_failure import (
 )
 
 log = logging.getLogger(__name__)
-
-ALLOWED_AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a", ".flac", ".aiff", ".aif", ".ogg"})
 
 #: What ``atomic_write`` and a folder import call a file until it is whole.
 _LEFTOVER_RE = re.compile(r"\..*\.[0-9a-f]{16}\.tmp|\.consolidate-[0-9a-f]{8}\.wav", re.DOTALL)
@@ -101,10 +100,10 @@ def safe_audio_filename(name: str) -> str:
     shown = "".join(char for char in Path(name).name if not is_hidden_char(char))
     base = Path(shown.strip().rstrip("._ \u3000\u200c\u200d"))
     suffix = base.suffix.lower()
-    if suffix not in ALLOWED_AUDIO_EXTENSIONS:
+    if suffix not in AUDIO_MEDIA_EXTENSIONS:
         raise CodedValueError(
             f"unsupported audio type {suffix!r}; "
-            f"allowed: {', '.join(sorted(ALLOWED_AUDIO_EXTENSIONS))}",
+            f"allowed: {', '.join(sorted(AUDIO_MEDIA_EXTENSIONS))}",
             code="unsupported_audio_type",
         )
     stem = sanitize_export_stem(
@@ -252,7 +251,7 @@ def _is_leftover(path: Path) -> bool:
     # A copy takes on its source's old mtime before it is done, so ctime counts too.
     if time.time() - max(found.st_mtime, found.st_ctime) < _LEFTOVER_AGE_SEC:
         return False
-    claimed = found.st_size == 0 and path.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS
+    claimed = found.st_size == 0 and path.suffix.lower() in AUDIO_MEDIA_EXTENSIONS
     return claimed or _LEFTOVER_RE.fullmatch(path.name) is not None
 
 

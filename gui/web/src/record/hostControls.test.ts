@@ -14,6 +14,7 @@ const ready = {
   storageReady: true,
   storageError: null,
   capturingRoomTone: false,
+  micMissing: false,
 };
 
 describe("startBlockerItems", () => {
@@ -40,6 +41,7 @@ describe("startBlockerItems", () => {
         storageReady: false,
         storageError: "Storage is blocked.",
         capturingRoomTone: true,
+        micMissing: false,
       }).map((item) => item.text),
     ).toEqual([
       "Storage is blocked.",
@@ -63,7 +65,7 @@ describe("a guest who has not joined", () => {
 });
 
 describe("startBlockerItems with the host mic off", () => {
-  const off = { ...ready, storageReady: false, hostMicOff: true };
+  const off = { ...ready, storageReady: false };
   const host = recordParticipant({
     participant_id: "p_host",
     role: "host",
@@ -110,6 +112,37 @@ describe("startBlockerItems with the host mic off", () => {
     expect(startBlockerItems(snap, off).map((item) => item.key)).toEqual([
       "nobody_recording",
     ]);
+  });
+});
+
+describe("startBlockerItems with no working mic", () => {
+  const host = recordParticipant({ participant_id: "p_host", role: "host" });
+  const noMic = { ...ready, micMissing: true };
+
+  it("waits for the mic while nobody else would be recorded", () => {
+    const alone = recordSnapshot({ start_blockers: [], participants: [host] });
+    expect(startBlockerItems(alone, noMic)).toEqual([
+      {
+        key: "nobody_recording",
+        text: "Your mic isn't ready. Start is available when it is, or when a guest has accepted.",
+      },
+    ]);
+    expect(startBlockerItems(alone, ready)).toEqual([]);
+  });
+
+  it("starts with an accepted guest, or with the host's mic off for a guest", () => {
+    const guest = recordParticipant();
+    expect(
+      startBlockerItems(recordSnapshot({ participants: [host, guest] }), noMic),
+    ).toEqual([]);
+    expect(
+      startBlockerItems(
+        recordSnapshot({
+          participants: [{ ...host, consented: false }, guest],
+        }),
+        noMic,
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -283,6 +283,8 @@ export function useMicStream(
           reacquireBudgetRef.current -= 1;
           streamRef.current = null;
           setStream(null);
+          // The wait counts as asking, so that nobody is told the mic failed meanwhile.
+          setPending(true);
           logMicEvent({ event: "reacquire-start" });
           reacquireTimer = setTimeout(() => {
             if (
