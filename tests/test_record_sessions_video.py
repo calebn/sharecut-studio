@@ -304,7 +304,7 @@ def test_only_a_limit_that_clears_may_still_arrive_while_the_room_can_take_it(
         refused={"p1"} if refused else set(),
         removed={"p1"} if removed else set(),
     )["p1"]
-    retryable = reason.value in {"host_away", "store_unreachable", "pending_full"}
+    retryable = reason.value in {"host_away", "store_unreachable"}
     [line] = video["refused"]
     no_route = removed and reason is VideoRefusal.HOST_AWAY
     assert line["may_arrive"] is (retryable and not (ended or refused or no_route))
