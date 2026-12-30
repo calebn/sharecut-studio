@@ -25,6 +25,14 @@ function startOfDay(date: Date): number {
   ).getTime();
 }
 
+/** *date* as "3 Oct", with the year when it isn't *now*'s. */
+function dayMonthYear(date: Date, now: Date): string {
+  const year = date.getFullYear();
+  return year === now.getFullYear()
+    ? dayMonth(date)
+    : `${dayMonth(date)} ${year}`;
+}
+
 export function relativeTime(iso: string | null, now: Date): string {
   const at = iso ? new Date(iso) : null;
   if (!at || Number.isNaN(at.getTime())) return "";
@@ -36,5 +44,5 @@ export function relativeTime(iso: string | null, now: Date): string {
   if (days === 1) return "yesterday";
   if (days < 7) return `${days} days ago`;
   if (days < 14) return "last week";
-  return dayMonth(at);
+  return dayMonthYear(at, now);
 }

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from tests.test_held_av_exports import _review
 
 from actors import HOST_AGENT, HOST_PERSON
+from expired_links import let_expire
 from guest_job_helpers import create_guest_job_app
 from podcast_mcp.engines.speaker_id import MockSpeakerBackend, _speaker_model_missing
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
@@ -126,11 +127,12 @@ def world(minimal_project, tmp_workspace, monkeypatch):
         )["token"]
         for role in ("viewer", "commenter", "editor")
     }
-    tokens["expired"] = ShareService(ws).create(
-        review_version_id=version,
-        capabilities=capabilities_for_role("editor"),
-        expires_at="2020-01-01T00:00:00Z",
-    )["token"]
+    tokens["expired"] = let_expire(
+        ws.project,
+        ShareService(ws).create(
+            review_version_id=version, capabilities=capabilities_for_role("editor")
+        ),
+    )
     app = create_guest_job_app(monkeypatch)
     world = SimpleNamespace(
         client=TestClient(app),

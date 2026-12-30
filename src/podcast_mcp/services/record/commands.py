@@ -250,7 +250,7 @@ class CommentPayload(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     take_index: int = 0
     recording_ms: int = 0
-    pressed_wall_ms: int | None = None
+    pressed_ago_ms: int | None = None
     body: str = Field(min_length=1, max_length=COMMENT_BODY_MAX)
     visibility: Literal["everyone", "hosts"] | None = None
 
@@ -272,7 +272,7 @@ class CommentPayload(BaseModel):
             raise ValueError(f"body exceeds {COMMENT_BODY_MAX} characters")
         return cleaned
 
-    @field_validator("pressed_wall_ms", "take_index", "recording_ms", mode="before")
+    @field_validator("pressed_ago_ms", "take_index", "recording_ms", mode="before")
     @classmethod
     def _nonneg(cls, value: Any) -> Any:
         if value is None:

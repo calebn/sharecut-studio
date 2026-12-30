@@ -127,7 +127,7 @@ MODULE_BY_NAME = {
     "record_ice_servers_for_share": "record_share",
     "IceProviderFetcher": "ice_config",
     "IceServerDict": "ice_config",
-    "IceServersBundle": "ice_config",
+    "RecordIceServersBundle": "record_share",
     "resolve_ice_servers": "ice_config",
     "sanitize_ice_scope": "ice_config",
     "validate_ice_url": "ice_config",

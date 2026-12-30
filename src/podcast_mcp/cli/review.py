@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from contextvars import ContextVar
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -324,6 +325,7 @@ def _print_share_create_outcome(outcome: CliShareCreateOutcome) -> None:
         typer.echo(json.dumps(outcome.row, indent=2))
         echo_live_keys_note({})
         typer.echo(f"\nShare URL: {outcome.row['url']}", err=True)
+        _echo_expiry(outcome.row)
         return
     if outcome.kind == "record_room":
         room = outcome.room
@@ -346,15 +348,24 @@ def _print_share_create_outcome(outcome: CliShareCreateOutcome) -> None:
             "(intended silent monitor; not recorded — keep private)",
             err=True,
         )
+        _echo_expiry(room["guest"])
         return
     typer.echo(json.dumps(outcome.payload, indent=2))
     _print_review_share_notes(outcome.payload)
+
+
+def _echo_expiry(row: Mapping[str, Any]) -> None:
+    """Say when the link ends in local time; the JSON above has it in UTC."""
+    if row.get("expires_at"):
+        ends = datetime.fromisoformat(str(row["expires_at"])).astimezone()
+        typer.echo(f"Stops working: {ends:%Y-%m-%d %H:%M} (UTC{ends:%z})", err=True)
 
 
 def _print_review_share_notes(row: Mapping[str, Any]) -> None:
     for warning in row.get("warnings") or []:
         typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
     typer.echo(f"\nShare URL: {row.get('link_hidden') or row['url']}", err=True)
+    _echo_expiry(row)
     if row.get("follow_latest"):
         typer.echo(
             "Follows the latest published version (--pin or --version freezes a link).",
@@ -419,7 +430,11 @@ def review_share_cmd(
     expires_at: str | None = typer.Option(
         None,
         "--expires-at",
-        help="ISO 8601 date the minted link(s) stop working; without it they never expire",
+        help=(
+            "When the minted link(s) stop working: a date (through the end of that day) or an "
+            "ISO 8601 time, in this computer's time zone unless it names one; without it they "
+            "never expire"
+        ),
     ),
     role: str | None = typer.Option(
         None,

@@ -1,11 +1,11 @@
 from podcast_mcp.models import load_project
-from podcast_mcp.services.record import service as service_mod
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import PauseEntry, RecordSnapshot, TakeState
 from podcast_mcp.services.record.upload import RecordUploadService
 
 
-def test_snapshot_origin_and_one_wall_sample(minimal_project, monkeypatch):
+def test_snapshot_origin_and_one_clock_sample(minimal_project, monkeypatch):
     project = load_project(minimal_project)
     svc = RecordSessionService(project, session_id="preview-session")
     snap = RecordSnapshot(
@@ -39,11 +39,11 @@ def test_snapshot_origin_and_one_wall_sample(minimal_project, monkeypatch):
     monkeypatch.setattr(svc, "_model", lambda: snap)
     samples = []
 
-    def wall():
+    def now(_hub_key):
         samples.append(True)
         return 16_000_000_000
 
-    monkeypatch.setattr(service_mod.time, "time_ns", wall)
+    monkeypatch.setattr(room_clock, "now_ns", now)
     out = svc.snapshot()
     assert samples == [True]
     assert out["server_time_ns"] == 16_000_000_000

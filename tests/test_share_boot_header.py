@@ -8,12 +8,12 @@ page it was.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from expired_links import let_expire
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -231,10 +231,7 @@ def test_dead_and_wrong_kind_links_name_nothing_and_answer_alike(
     live = service.create(review_version_id=ver["id"])["token"]
     room = service.create_record_room()["guest"]["token"]
     service.revoke(revoked)
-    expired = service.create(
-        review_version_id=ver["id"],
-        expires_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat(),
-    )["token"]
+    expired = let_expire(ws.project, service.create(review_version_id=ver["id"]))
     calls = _never_writes_a_header(monkeypatch)
     client = TestClient(create_app(static_dir=_dist(tmp_path)))
     answers = [

@@ -351,6 +351,8 @@ def create_record_room_tool(
 
     ``target`` is where the session lands: ``end`` (the default), ``start`` (the front of the episode), or an ``insert``/``replace`` JSON object
     that stages the session as a suggestion.
+
+    ``expires_at`` ends the links: a date (through that day) or an ISO 8601 time, in the host computer's time zone unless it names one. A time that has passed is refused. The result has the moment in UTC.
     """
     from podcast_mcp.services.collaboration import ShareService
 

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from expired_links import let_expire
 from podcast_mcp.engines.heard_audio import heard_spans
 from podcast_mcp.export.held_audio import record_held_audio
 from podcast_mcp.gui.routes import pipeline, review_editor, review_share
@@ -62,11 +63,12 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch, skip_run_pref
         )["token"]
         for role in ("viewer", "commenter", "editor")
     }
-    tokens["expired"] = ShareService(ws).create(
-        review_version_id=version,
-        capabilities=capabilities_for_role("editor"),
-        expires_at="2020-01-01T00:00:00Z",
-    )["token"]
+    tokens["expired"] = let_expire(
+        ws.project,
+        ShareService(ws).create(
+            review_version_id=version, capabilities=capabilities_for_role("editor")
+        ),
+    )
     monkeypatch.setattr(
         "podcast_mcp.services.pipeline.PipelineService.run",
         lambda self, **_kwargs: SimpleNamespace(last_step=None, steps=[], job_result=dict),

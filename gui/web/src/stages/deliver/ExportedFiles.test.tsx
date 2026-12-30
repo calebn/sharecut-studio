@@ -37,6 +37,28 @@ const files: ExportedFile[] = [
 ];
 
 describe("ExportedFiles", () => {
+  it("tells DAW sessions of one name apart by when they were exported here", () => {
+    const at = new Date();
+    at.setHours(0, 5, 0, 0);
+    render(
+      <ExportedFiles
+        files={[at, new Date(2024, 11, 31, 19, 5)].map((time, index) => ({
+          id: `daw-${index}/session-rpp.zip`,
+          name: "session-rpp.zip",
+          kind: "daw",
+          label: "Editable DAW session",
+          bytes: 128,
+          current: true,
+          exported_at: time.toISOString(),
+        }))}
+        access="reveal"
+      />,
+    );
+    const [today, old] = screen.getAllByRole("listitem");
+    expect(today).toHaveTextContent("Exported 12:05 AM");
+    expect(old).toHaveTextContent("Exported Dec 31, 2024, 7:05 PM");
+  });
+
   it("disables a download row without an address and says why", () => {
     const { href: _href, ...stale } = files[1]!;
     render(<ExportedFiles files={[stale]} access="download" />);

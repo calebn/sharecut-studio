@@ -502,7 +502,7 @@ class RecordIceServersResponse(BaseModel):
     """Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``."""
 
     ice_servers: list[IceServerResponse]
-    expires_at_ms: int | None = None
+    expires_in_ms: int | None = None
     has_turn: bool = False
     #: How the room's live media travels: browser to browser, or the host's media server.
     live_media: Literal["mesh", "sfu"] = "mesh"
@@ -523,7 +523,7 @@ class RecordBootstrapLiveResponse(BaseModel):
     expires_at: str | None
     video_enabled: bool = False
     ice_servers: list[IceServerResponse] = Field(default_factory=list)
-    ice_expires_at_ms: int | None = None
+    ice_expires_in_ms: int | None = None
 
 
 class RecordBootstrapRecoveryResponse(BaseModel):

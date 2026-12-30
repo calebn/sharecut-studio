@@ -3,6 +3,7 @@ import { latinKeyOf } from "../keymap/physicalKeys";
 import { hasCommandModifier, isTypingTarget } from "../keymap/typing";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
+  commentPayload,
   type LiveCommentVisibility,
   liveTakeOpen,
   loadCommentQueue,
@@ -46,10 +47,11 @@ export function useRecordLiveComments(opts: {
       if (comment === null) {
         return false;
       }
-      flushedRef.current.add(comment.id);
+      // Written while offline, it still has to go out once the page is back.
+      if (connected) flushedRef.current.add(comment.id);
       return true;
     },
-    [me, snapshot, token, sendComment],
+    [me, snapshot, token, connected, sendComment],
   );
 
   const postMarker = useCallback(() => {
@@ -97,7 +99,7 @@ export function useRecordLiveComments(opts: {
       if (flushedRef.current.has(queued.id)) {
         continue;
       }
-      const sent = sendComment("Comment", queued);
+      const sent = sendComment("Comment", commentPayload(queued));
       if (sent !== false) {
         flushedRef.current.add(queued.id);
       }

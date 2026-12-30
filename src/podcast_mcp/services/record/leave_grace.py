@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable, Container, Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from podcast_mcp.services.app import WorkspaceQuiescingError
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.commands import RecordAuthzError, RecordCommand
 from podcast_mcp.services.record.reducer import RecordStateError, RoomFullError
 from podcast_mcp.services.record.state import (
@@ -165,7 +165,7 @@ class LeaveGrace:
             and recording_at_stake(snap, person)
         )
         pending = PendingLeave(
-            reconnecting_since_wall_ms=time.time_ns() // 1_000_000 if recorded else None
+            reconnecting_since_wall_ms=room_clock.now_ms(self._hub_key) if recorded else None
         )
         with leaves.lock:
             previous = leaves.held.pop(key, None)

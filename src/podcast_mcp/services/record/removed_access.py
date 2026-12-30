@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import time
-
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
@@ -48,7 +47,7 @@ def removed_send(
         ):
             return None
         snap = room._model()
-    limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
+    limits = removed_send_limits(snap, participant_id, now_wall_ms=room_clock.now_ms(room._hub_key))
     if not limits:
         return None
     uploader = RecordUploadService(room.project)

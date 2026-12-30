@@ -72,7 +72,7 @@ stateDiagram-v2
 ### Clocks
 
 - `SHARE_COOLDOWN_DAYS = 365` (`services/collaboration/share_registry.py`): how long a slug stays reserved after its link ends. It never limits how long a live link works
-- Expiry: optional ISO `expires_at` on the share row, set when the link is made (CLI `--expires-at`; for record rooms also MCP `create_record_room_tool` and `POST /api/shares/record`). Unset means the link never expires
+- Expiry: optional ISO `expires_at` on the share row, set when the link is made (CLI `--expires-at`; for record rooms also MCP `create_record_room_tool` and `POST /api/shares/record`). It is resolved once, then (`share_expiry.resolve_expires_at`, also used for sharing approvals): a time with a zone is that moment, a time without one is the host computer's local time, a date alone lasts through that day there, and a moment that has passed is refused (`expires_at_passed`). It is stored in UTC with a `Z`. Unset means the link never expires
 - `last_used_at`: display only ("last opened ..."), never part of usability. A link idle for years still opens
 - Touch throttle: `LAST_USED_TOUCH_MIN_INTERVAL = 1h` (avoids write storms on poll)
 

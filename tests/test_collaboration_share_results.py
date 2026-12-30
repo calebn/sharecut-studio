@@ -247,7 +247,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "room",
             "build",
             "ice_servers",
-            "ice_expires_at_ms",
+            "ice_expires_in_ms",
             "expires_at",
             "video_enabled",
         }

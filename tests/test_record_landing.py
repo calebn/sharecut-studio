@@ -1402,7 +1402,7 @@ def test_land_on_stale_workspace_keeps_earlier_land(
                 "id": "live-host-marker",
                 "take_index": 0,
                 "recording_ms": 0,
-                "pressed_wall_ms": 500,
+                "pressed_ago_ms": 100,
                 "body": "Marker",
             },
         ),

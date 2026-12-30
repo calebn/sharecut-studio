@@ -48,6 +48,7 @@ from podcast_mcp.services.collaboration.share_delivery import (
     assess_share_delivery,
     relay_capacity_report,
 )
+from podcast_mcp.services.collaboration.share_expiry import kept_expires_at
 from podcast_mcp.services.collaboration.share_present import present_share
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD, share_is_usable
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
@@ -179,7 +180,7 @@ def _find_or_prepare_record_share(
                         role=role,
                         session_id=active_sid,
                         public_base_url=origin,
-                        expires_at=source.get("expires_at"),
+                        expires_at=kept_expires_at(source),
                         with_video=has_capability(
                             list(source.get("capabilities") or []), CAP_VIDEO
                         ),

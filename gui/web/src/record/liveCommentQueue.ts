@@ -11,6 +11,7 @@ export type LiveComment = {
   id: string;
   take_index: number;
   recording_ms: number;
+  /** In the queue, by this device's clock; in the room's snapshot, by the room's. */
   pressed_wall_ms: number;
   author: string;
   body: string;
@@ -126,6 +127,15 @@ export function retainUnackedComments(
   return remaining;
 }
 
+/**
+ * What the host is sent for a note: how long ago it was pressed instead of when, since this
+ * device's clock can be wrong. Worked out again for each send.
+ */
+export function commentPayload(comment: LiveComment): Record<string, unknown> {
+  const { pressed_wall_ms, ...rest } = comment;
+  return { ...rest, pressed_ago_ms: Math.max(0, Date.now() - pressed_wall_ms) };
+}
+
 export function postLiveComment(
   send: (
     commandType: string,
@@ -143,7 +153,7 @@ export function postLiveComment(
 ): LiveComment | null {
   const comment = buildLiveComment(opts);
   const queued = enqueueComment(token, comment);
-  const sent = send("Comment", comment);
+  const sent = send("Comment", commentPayload(comment));
   return queued || sent !== false ? comment : null;
 }
 

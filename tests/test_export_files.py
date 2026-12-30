@@ -403,6 +403,7 @@ def test_the_host_lists_and_downloads_with_no_host_path(ws, folder, client) -> N
         "bytes",
         "current",
         "format",
+        "exported_at",
         "ticket",
     }
     assert str(ws.path.parent) not in res.text

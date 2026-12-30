@@ -670,5 +670,12 @@ it("shows the person's own day for an evening export", () => {
 });
 
 it("shows a date set without a time as that day", () => {
-  expect(formatDate("2026-12-28T00:00:00Z")).toBe("Dec 28, 2026");
+  expect(formatDate("2026-12-28")).toBe("Dec 28, 2026");
+});
+
+it("shows midnight UTC with its time, since it can be an afternoon in America", () => {
+  const at = new Date("2026-12-28T00:00:00Z");
+  const shown = formatDate("2026-12-28T00:00:00Z");
+  expect(shown).toContain(`${at.getDate()}, 2026`);
+  expect(shown).toMatch(/\d{1,2}:00\s[AP]M\s\S+$/);
 });

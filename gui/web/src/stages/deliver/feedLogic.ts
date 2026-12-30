@@ -707,10 +707,26 @@ const UTC_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-/** The reader's own day; a date set without a time is stored as midnight UTC and is that day everywhere. */
+const DATE_TIME = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
+/**
+ * The reader's own day; a date set without a time is that day everywhere. Midnight UTC can be a
+ * real time (5 PM in Denver) or a date from before dates were kept as such, so it is shown whole.
+ */
 export function formatDate(iso: string): string {
-  const dayOnly = iso.endsWith("T00:00:00Z");
-  return (dayOnly ? UTC_DATE : DATE).format(new Date(iso));
+  const format = /^\d{4}-\d{2}-\d{2}$/.test(iso)
+    ? UTC_DATE
+    : iso.endsWith("T00:00:00Z")
+      ? DATE_TIME
+      : DATE;
+  return format.format(new Date(iso));
 }
 
 const AUDIO_LABEL: Record<string, string> = {

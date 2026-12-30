@@ -23,7 +23,10 @@ export type RecordLiveBootstrap = {
   build: { capture: boolean; monitor: boolean; upload: boolean };
   expires_at: string | null;
   ice_servers?: RTCIceServer[];
-  ice_expires_at_ms?: number | null;
+  /** Time left on the relay credentials when the host answered. */
+  ice_expires_in_ms?: number | null;
+  /** When they expire by this device's clock, set as the answer arrived. */
+  iceExpiresAtMs?: number;
   video_enabled?: boolean;
 };
 
@@ -69,6 +72,18 @@ export type BootOutcome =
   | { bootstrap: RecordBootstrap; failure: null }
   | { bootstrap: null; failure: BootFailure };
 
+function withIceDeadline(bootstrap: RecordBootstrap): RecordBootstrap {
+  if (
+    isRecordRecoveryBootstrap(bootstrap) ||
+    bootstrap.ice_expires_in_ms == null
+  )
+    return bootstrap;
+  return {
+    ...bootstrap,
+    iceExpiresAtMs: Date.now() + bootstrap.ice_expires_in_ms,
+  };
+}
+
 /** Rejects only on abort. Every other failure comes back as a `BootFailure`. */
 export async function loadRecordBootstrap(
   token: string,
@@ -88,7 +103,10 @@ export async function loadRecordBootstrap(
     return { bootstrap: null, failure: failureOf(error) };
   }
   try {
-    return { bootstrap: (await res.json()) as RecordBootstrap, failure: null };
+    return {
+      bootstrap: withIceDeadline((await res.json()) as RecordBootstrap),
+      failure: null,
+    };
   } catch (error) {
     if (isAbortError(error)) {
       throw error;

@@ -41,7 +41,7 @@ from podcast_mcp.gui.routes.record_video_upload import wake_video_landing
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
-    IceServersBundle,
+    RecordIceServersBundle,
     ShareService,
     record_ice_servers_for_host,
     share_public_origin,
@@ -110,7 +110,7 @@ def get_host_record_ice_servers(
     request: Request,
     response: Response,
     path: str = Query(..., description="Path to episode.sharecut"),
-) -> IceServersBundle:
+) -> RecordIceServersBundle:
     ws = ProjectWorkspace.open(resolve_project(path, request))
     response.headers["Cache-Control"] = "no-store"
     try:

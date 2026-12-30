@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
+from expired_links import let_expire
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -406,12 +407,8 @@ def test_create_share_sidecar_serializes(minimal_project, sample_wav, tmp_worksp
 def test_lookup_demotes_hard_expired(minimal_project, sample_wav, tmp_workspace, monkeypatch):
     ws = _seed_premix(minimal_project, sample_wav)
     ver = ReviewService(ws).publish(label="Exp")
-    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    row = create_share(
-        ws.project,
-        review_version_id=ver["id"],
-        expires_at=past,
-    )
+    row = create_share(ws.project, review_version_id=ver["id"])
+    let_expire(ws.project, row)
     with pytest.raises(KeyError):
         lookup_share(row["token"])
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
@@ -1062,14 +1059,15 @@ def test_registry_and_sidecar_agree_on_whether_a_share_is_usable(
 ):
     ws = _seed_premix(minimal_project, sample_wav)
     ver = ReviewService(ws).publish(label="Agree")
-    expires_at = {
-        "future_expires_at": _iso(datetime.now(UTC) + timedelta(days=30)),
-        "past_expires_at": _iso(datetime.now(UTC) - timedelta(seconds=1)),
-    }.get(state)
+    expires_at = (
+        _iso(datetime.now(UTC) + timedelta(days=30)) if state == "future_expires_at" else None
+    )
     share = ShareService(ws).create(review_version_id=ver["id"], expires_at=expires_at)
     token = share["token"]
     if state == "never_used_for_400_days":
         _idle_for(ws, token, 400)
+    if state == "past_expires_at":
+        let_expire(ws.project, share)
     if state == "revoked":
         revoke_share(ws.project, token)
 

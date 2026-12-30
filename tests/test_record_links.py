@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from typer.testing import CliRunner
 
+from expired_links import let_expire
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.review import create_record_room_tool, revoke_record_room_tool
@@ -478,11 +479,8 @@ def test_replace_closed_record_invite_requires_closed_usable_record_source(
     with pytest.raises(KeyError, match="not found"):
         ShareService(ws).replace_closed_record_invite(room["guest"]["token"])
 
-    expired = ShareService(ws).create_record_token(
-        role="guest",
-        session_id=room["session_id"],
-        expires_at="2000-01-01T00:00:00Z",
-    )
+    expired = ShareService(ws).create_record_token(role="guest", session_id=room["session_id"])
+    let_expire(ws.project, expired)
     with pytest.raises(KeyError, match="not found"):
         ShareService(ws).replace_closed_record_invite(expired["token"])
 

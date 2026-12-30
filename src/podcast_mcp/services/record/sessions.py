@@ -254,7 +254,11 @@ def _persisted_participants(
             if pid in (take.get("consented_participants") or ())
         )
         consented_wall = person.get("consented_wall_ms")
-        removed_wall = person.get("removed_wall_ms")
+        removed_at = {
+            key: int(person[key])
+            for key in ("removed_wall_ms", "removed_clock_ms")
+            if person.get(key) is not None
+        }
         out.append(
             {
                 "participant_id": pid,
@@ -262,7 +266,7 @@ def _persisted_participants(
                 "role": str(person["role"]),
                 "track_id": _track_of(project, session_id, pid, choices.get(pid)),
                 "removed": bool(person.get("removed", False)),
-                **({} if removed_wall is None else {"removed_wall_ms": int(removed_wall)}),
+                **removed_at,
                 "consented": person.get("consented"),
                 "consented_wall_ms": None if consented_wall is None else int(consented_wall),
                 "consented_takes": consented_takes,
@@ -399,6 +403,7 @@ def _snapshot_from_summary(
                 named_wall_ms=raw.get("named_wall_ms"),
                 removed=bool(raw.get("removed", False)),
                 removed_wall_ms=raw.get("removed_wall_ms"),
+                removed_clock_ms=raw.get("removed_clock_ms"),
             )
         )
     snap = RecordSnapshot(
@@ -699,7 +704,7 @@ def list_record_sessions(
     summaries = _load_summaries(project.workspace_path())
     numbers = {row.session_id: row for row in project.editorial.record_sessions}
     uploader = RecordUploadService(project)
-    keyed, now_ms = inbox_keys_present(), int(time.time() * 1000)
+    keyed, now_ms = inbox_keys_present(), time.time_ns() // 1_000_000
     out: list[tuple[tuple[str, int], dict[str, Any]]] = []
     for sid in rows.keys() | landed_ids:
         snap, choices = _snapshot(project, sid)

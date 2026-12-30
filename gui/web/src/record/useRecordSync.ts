@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { applyServerClock } from "../presence/clock";
 import {
   clearRecordParticipant,
   loadRecordParticipant,
@@ -315,7 +314,6 @@ export function useRecordSync(
         onLive: () => setConnected(true),
         onQuiet: () => setConnected(false),
       },
-      onReceive: (msg) => applyServerClock(msg.snapshot?.server_time_ns),
       onMalformed: () =>
         setFailure((current) =>
           keepTerminalRecordFailure(current, { code: "malformed" }),

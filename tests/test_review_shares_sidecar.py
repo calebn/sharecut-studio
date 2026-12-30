@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from expired_links import let_expire
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.collaboration import review_shares
 from podcast_mcp.services.collaboration.review_shares import (
@@ -22,6 +23,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SHARE_KIND_RECORD,
 )
+from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
 from podcast_mcp.util.workspace_admission import WorkspaceBusyError
 
@@ -78,19 +80,17 @@ def test_usable_share_tokens_skips_revoked_and_expired(tmp_workspace: Path) -> N
     project.ensure_dirs()
     save_project(project)
 
-    def mint(**kwargs: Any) -> str:
-        row = create_share(
+    def mint() -> ShareRegistryRow:
+        return create_share(
             project,
             review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
             kind=SHARE_KIND_RECORD,
             record=RecordShareTarget(role="guest", session_id="s1"),
-            **kwargs,
         )
-        return str(row["token"])
 
-    live = mint()
-    revoked = mint()
-    mint(expires_at="2020-01-01T00:00:00Z")
+    live = mint()["token"]
+    revoked = mint()["token"]
+    let_expire(project, mint())
     assert revoke_share(project, revoked)
 
     assert usable_share_tokens(project) == frozenset({live})

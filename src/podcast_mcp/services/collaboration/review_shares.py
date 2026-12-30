@@ -31,6 +31,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     normalize_capabilities,
     record_capabilities_for_role,
 )
+from podcast_mcp.services.collaboration.share_expiry import resolve_expires_at
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SHARE_KIND_REVIEW,
@@ -39,7 +40,6 @@ from podcast_mcp.services.collaboration.share_registry import (
     ShareRegistryProtocol,
     claim_with_mint_retry,
     get_share_registry,
-    parse_iso,
     share_is_usable,
 )
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
@@ -70,14 +70,6 @@ def shares_path_for_workspace(workspace: Path) -> Path:
 def _active_share_id(token: str) -> str | None:
     row = get_share_registry().get_active(token)
     return str(row["id"]) if row is not None and row.get("id") else None
-
-
-def validate_expires_at(expires_at: str | None) -> None:
-    if expires_at is not None and parse_iso(expires_at) is None:
-        raise CodedValueError(
-            f"expires_at must be ISO 8601, got {expires_at!r}. Pass an ISO 8601 time such as 2026-12-31T00:00:00Z.",
-            code="expires_at_invalid",
-        )
 
 
 @dataclass(frozen=True)
@@ -178,7 +170,7 @@ def create_review_share(
     from podcast_mcp.services.share_auth import normalize_general_access
 
     profile_norm = normalize_mcp_profile(mcp_profile)
-    validate_expires_at(expires_at)
+    expires_at = resolve_expires_at(expires_at)
     ga = normalize_general_access(general_access)
     get_version(project, review_version_id)
     caps_out = normalize_capabilities(capabilities)
@@ -228,7 +220,7 @@ def create_listen_share(
     from podcast_mcp.services.share_auth import normalize_general_access
 
     assert SHARE_TOKEN_IS_GLOBALLY_UNIQUE
-    validate_expires_at(expires_at)
+    expires_at = resolve_expires_at(expires_at)
     ga = normalize_general_access(general_access)
     get_version(project, review_version_id)
     caps_out = normalize_capabilities(capabilities)
@@ -286,7 +278,7 @@ def create_share(
             require_sign_in=require_sign_in,
             follow_latest=follow_latest,
         )
-    validate_expires_at(expires_at)
+    expires_at = resolve_expires_at(expires_at)
     ga = normalize_general_access(general_access)
     record_role, pid, caps_out = _validate_record_share_args(
         review_version_id=review_version_id,

@@ -28,7 +28,6 @@ from podcast_mcp.services.collaboration.review_shares import (
     register_share_globally,
     revoke_prior_record_rooms,
     revoke_share,
-    validate_expires_at,
 )
 from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
@@ -38,6 +37,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     record_capabilities_for_role,
     share_id_of,
 )
+from podcast_mcp.services.collaboration.share_expiry import kept_expires_at, resolve_expires_at
 from podcast_mcp.services.collaboration.share_present import (
     _DEFAULT_SHARE_ORIGIN,
     online_sharing_warnings,
@@ -367,7 +367,7 @@ class ShareRecordMint(ShareRoomRevocation):
                 role=role,
                 session_id=session_id,
                 public_base_url=public_base_url,
-                expires_at=source.get("expires_at"),
+                expires_at=kept_expires_at(source),
                 with_video=with_video,
             )
         record_delegated_sharing_activity(
@@ -423,6 +423,8 @@ class ShareRecordMint(ShareRoomRevocation):
         decision = require_delegated_sharing_allowed(self.ws.path, "create_record_room")
         if with_video and not video_enabled():
             raise CodedPermissionError("Video recording is disabled.", code="video_disabled")
+        # Once for both links, and before anything lands.
+        expires_at = resolve_expires_at(expires_at)
 
         with self._record_room_guard():
             self.sweep_pending()
@@ -432,7 +434,6 @@ class ShareRecordMint(ShareRoomRevocation):
             if land_first and left.takes:
                 # Bad arguments fail before anything lands.
                 parse_session_target(target)
-                validate_expires_at(expires_at)
                 if why := refuse_land_first(left, after_land=False):
                     raise RecordLandingError(why)
                 if left.landable:

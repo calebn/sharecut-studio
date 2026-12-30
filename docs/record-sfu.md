@@ -532,7 +532,7 @@ tried again on the next change. Producers only receive.
 
 The room picks its transport when it opens (`record/monitor/liveTransport.ts`). A guest
 reads `room.live_media` from the bootstrap; the host reads `live_media` from
-`GET /api/record/ice-servers` (the answer `{ice_servers, expires_at_ms, has_turn}` that
+`GET /api/record/ice-servers` (the answer `{ice_servers, expires_in_ms, has_turn}` that
 `docs/recording-session.md` describes, plus `live_media`), which also answers guests on
 `/api/rec/{token}/ice-servers`.
 With `sfu` the monitor opens `RecordSfu` and sends `Live` commands; otherwise, and when the

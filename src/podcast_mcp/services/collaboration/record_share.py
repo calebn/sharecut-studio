@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from typing import Any, Final, Literal
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import live_media_settings
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.ice_config import (
+    IceServerDict,
     IceServersBundle,
     resolve_ice_servers,
 )
@@ -117,16 +121,25 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
     return drop_absolute_path_strings(payload)
 
 
-class RecordIceServersBundle(IceServersBundle):
+class RecordIceServersBundle(TypedDict):
     """A room's ICE servers and how its live media travels (#6557)."""
 
+    ice_servers: list[IceServerDict]
+    expires_in_ms: int | None
+    has_turn: bool
     live_media: Literal["mesh", "sfu"]
+
+
+def _expires_in_ms(bundle: IceServersBundle) -> int | None:
+    """What a page is told: time left, since its device's clock can be wrong."""
+    at = bundle["expires_at_ms"]
+    return None if at is None else max(0, at - time.time_ns() // 1_000_000)
 
 
 def _with_live_media(bundle: IceServersBundle) -> RecordIceServersBundle:
     return {
         "ice_servers": bundle["ice_servers"],
-        "expires_at_ms": bundle["expires_at_ms"],
+        "expires_in_ms": _expires_in_ms(bundle),
         "has_turn": bundle["has_turn"],
         "live_media": live_media_mode(),
     }
@@ -231,6 +244,6 @@ def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
         "video_enabled": video_enabled(),
         # Attached after path-stripping: base64 HMAC-SHA1 TURN credentials can start with "/".
         "ice_servers": ice_bundle["ice_servers"],
-        "ice_expires_at_ms": ice_bundle["expires_at_ms"],
+        "ice_expires_in_ms": _expires_in_ms(ice_bundle),
     }
     return payload

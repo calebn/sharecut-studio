@@ -90,6 +90,37 @@ describe("useRecordLiveComments", () => {
     );
   });
 
+  it("says how long ago a note was pressed each time it is sent, never the device's time", () => {
+    vi.useFakeTimers({ now: 5_000_000 });
+    try {
+      const send = vi.fn(
+        (_type: string, _payload: Record<string, unknown>) => false,
+      );
+      const { result, rerender } = renderHook(
+        ({ connected }: { connected: boolean }) =>
+          useRecordLiveComments({
+            token: "tok-ago",
+            snapshot: recording,
+            me,
+            connected,
+            send,
+          }),
+        { initialProps: { connected: false } },
+      );
+      act(() => {
+        result.current.postNote("Laugh here");
+      });
+      vi.setSystemTime(5_020_000);
+      rerender({ connected: true });
+      const payloads = send.mock.calls.map(([, payload]) => payload);
+      expect(payloads.map((row) => row.pressed_ago_ms)).toEqual([0, 20_000]);
+      expect(payloads[1]!.id).toBe(payloads[0]!.id);
+      expect(payloads.some((row) => "pressed_wall_ms" in row)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refuses a note when neither storage nor transport accepts it", () => {
     const send = vi.fn(() => false);
     const { result } = renderHook(() =>

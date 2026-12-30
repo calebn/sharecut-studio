@@ -18,6 +18,7 @@ from podcast_mcp.services.record.inbox.view import InboxView, ItemReason, ItemSt
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
     RecordSnapshot,
+    removed_clock_ms,
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload_marks import InboxSegment
@@ -33,13 +34,18 @@ _REFUSABLE_MS = REMOVED_SEND_MS + STAGING_TTL_NS // 1_000_000
 def refusable_people(
     snap: RecordSnapshot | None, tombstoned: set[int], now_ms: int
 ) -> frozenset[str]:
-    """The removed people whose agreed take could still arrive through temporary storage."""
+    """The removed people whose agreed take could still arrive through temporary storage.
+
+    ``now_ms`` is the computer's time: saved sessions have no clock of their own.
+    """
     if snap is None:
         return frozenset()
     found: set[str] = set()
     for person in snap.participants:
         at = person.removed_wall_ms
-        if not person.removed or at is None or now_ms >= at + _REFUSABLE_MS:
+        if not person.removed or at is None:
+            continue
+        if now_ms >= (removed_clock_ms(person) or at) + _REFUSABLE_MS:
             continue
         pid = person.participant_id
         agreed = {t.take_index for t in snap.takes if pid in t.consented_participant_ids}

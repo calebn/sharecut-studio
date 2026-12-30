@@ -555,7 +555,8 @@ def test_host_and_guest_ice_endpoints_and_bootstrap_delivery(
     assert host_res.headers["cache-control"] == "no-store"
     host_body = host_res.json()
     assert host_body["has_turn"] is True
-    assert isinstance(host_body["expires_at_ms"], int)
+    assert isinstance(host_body["expires_in_ms"], int)
+    assert 0 < host_body["expires_in_ms"] <= MAX_TURN_TTL_SECONDS * 1000
     assert len(host_body["ice_servers"]) == 2
     assert host_body["ice_servers"][1]["credential"] == _expected_hmac_credential(
         secret, host_body["ice_servers"][1]["username"]
@@ -570,7 +571,7 @@ def test_host_and_guest_ice_endpoints_and_bootstrap_delivery(
     )
     assert relayed.status_code == 403
 
-    # Guest & producer bootstrap carry ice_servers and ice_expires_at_ms with Cache-Control: no-store.
+    # Guest & producer bootstrap carry ice_servers and ice_expires_in_ms with Cache-Control: no-store.
     for tok in (guest_token, producer_token):
         boot = client.get(f"/api/rec/{tok}/bootstrap")
         assert boot.status_code == 200
@@ -578,7 +579,8 @@ def test_host_and_guest_ice_endpoints_and_bootstrap_delivery(
         boot_body = boot.json()
         assert boot_body["mode"] == "record"
         assert len(boot_body["ice_servers"]) == 2
-        assert isinstance(boot_body["ice_expires_at_ms"], int)
+        assert isinstance(boot_body["ice_expires_in_ms"], int)
+        assert 0 < boot_body["ice_expires_in_ms"] <= MAX_TURN_TTL_SECONDS * 1000
         assert boot_body["ice_servers"][1]["credential"] == _expected_hmac_credential(
             secret, boot_body["ice_servers"][1]["username"]
         )
@@ -589,7 +591,8 @@ def test_host_and_guest_ice_endpoints_and_bootstrap_delivery(
         assert ref.headers["cache-control"] == "no-store"
         ref_body = ref.json()
         assert ref_body["has_turn"] is True
-        assert isinstance(ref_body["expires_at_ms"], int)
+        assert isinstance(ref_body["expires_in_ms"], int)
+        assert 0 < ref_body["expires_in_ms"] <= MAX_TURN_TTL_SECONDS * 1000
         assert ref_body["ice_servers"][1]["credential"] == _expected_hmac_credential(
             secret, ref_body["ice_servers"][1]["username"]
         )
@@ -716,7 +719,7 @@ def test_recovery_only_link_omits_ice_on_bootstrap_and_refuses_ice_endpoint(
     boot_body = boot.json()
     assert boot_body["mode"] == "record_recovery"
     assert "ice_servers" not in boot_body
-    assert "ice_expires_at_ms" not in boot_body
+    assert "ice_expires_in_ms" not in boot_body
 
     ice_res = client.get(f"/api/rec/{rec_token}/ice-servers")
     assert ice_res.status_code == 403

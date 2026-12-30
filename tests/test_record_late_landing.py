@@ -535,7 +535,7 @@ def test_a_comment_of_a_new_take_lands_after_the_edits_too(room):
     service = RecordSessionService(ws.project, session_id=session_id)
     service.submit(_cmd("Start"), now_wall_ms=20_000)
     service.submit(
-        _cmd("Comment", payload=_comment_payload("one", body="here", pressed=21_000)),
+        _cmd("Comment", payload=_comment_payload("one", body="here", ago=1_000)),
         now_wall_ms=22_000,
         capabilities=["join", "monitor", "comment"],
     )
@@ -619,7 +619,7 @@ def test_a_comment_of_a_take_that_began_while_a_file_was_copied_waits_for_it(roo
         monkeypatch.setattr(RecordLandingService, "_copy_pending", copy)
         service.submit(_cmd("Start"), now_wall_ms=20_000)
         service.submit(
-            _cmd("Comment", payload=_comment_payload("one", body="here", pressed=21_000)),
+            _cmd("Comment", payload=_comment_payload("one", body="here", ago=1_000)),
             now_wall_ms=22_000,
             capabilities=["join", "monitor", "comment"],
         )

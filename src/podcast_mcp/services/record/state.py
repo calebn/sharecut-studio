@@ -203,7 +203,18 @@ class ParticipantState(BaseModel):
     connected_wall_ms: int | None = None
     removed: bool = False
     removed_wall_ms: int | None = None
+    #: The computer's own time then, where the room's clock is apart from it (``room_clock.py``).
+    removed_clock_ms: int | None = None
     named_wall_ms: int | None = None
+
+
+class RoomClock(BaseModel):
+    """What a room counts on from: a wall time, and the time since that start of the computer."""
+
+    model_config = ConfigDict(extra="ignore")
+    wall_ns: int
+    elapsed_ns: int
+    boot: str | None = None
 
 
 class RecordSnapshot(BaseModel):
@@ -231,6 +242,7 @@ class RecordSnapshot(BaseModel):
     pre_roll: PreRollRound | None = None
     pre_roll_enabled: bool = True
     video_enabled: bool = False
+    clock: RoomClock | None = None
 
 
 def recorded_cap() -> int:
@@ -339,6 +351,25 @@ def paused_ms_at(take: TakeState, *, wall_ms: int) -> int:
         pause_end = entry.resume_wall_ms if entry.resume_wall_ms is not None else clamped
         paused += max(0, min(pause_end, clamped) - entry.pause_wall_ms)
     return paused
+
+
+def removed_clock_ms(person: ParticipantState) -> int | None:
+    """When they were removed, to compare with the time of a file, an upload or the relay."""
+    if person.removed_wall_ms is None or person.removed_clock_ms is None:
+        return person.removed_wall_ms
+    return person.removed_clock_ms
+
+
+def newest_wall_ms(snap: RecordSnapshot) -> int:
+    """The latest time that the host's beats, the people and the takes were stamped with."""
+    stamps = [snap.host_last_beat_wall_ms, snap.host_offline_since_wall_ms]
+    for who in snap.participants:
+        stamps += [who.joined_wall_ms, who.connected_wall_ms, who.consented_wall_ms]
+        stamps += [who.removed_wall_ms, who.named_wall_ms]
+    for take in snap.takes:
+        stamps += [take.session_start_wall_ms, take.stopped_wall_ms]
+        stamps += [at for p in take.pauses for at in (p.pause_wall_ms, p.resume_wall_ms)]
+    return max((at for at in stamps if at is not None), default=0)
 
 
 def recording_ms_at(take: TakeState, *, wall_ms: int) -> int:

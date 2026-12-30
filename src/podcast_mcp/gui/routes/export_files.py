@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import asdict
-from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -34,6 +33,7 @@ from podcast_mcp.services.document import (
     plan_archive,
 )
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, guest_message_for_code
+from podcast_mcp.util.datetime_utils import file_time_iso
 from podcast_mcp.util.workspace_admission import operation, project_ref, retain_operation
 from podcast_mcp.util.zip_stream import stored_zip_chunks
 
@@ -120,14 +120,7 @@ def list_exported_files(
         for entry, served in listed
         if entry.kind == "audio" and not entry.id.startswith(f"{CLIPS_DIRNAME}/")
     ]
-    last_exported_at = (
-        datetime.fromtimestamp(max(audio_mtimes) / 1_000_000_000, UTC)
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
-        if audio_mtimes
-        else None
-    )
+    last_exported_at = file_time_iso(max(audio_mtimes)) if audio_mtimes else None
     return {"files": files, "archive": archive, "last_exported_at": last_exported_at}
 
 
