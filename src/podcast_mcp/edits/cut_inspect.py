@@ -13,10 +13,12 @@ from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_speech import assess_cut_speech
 from podcast_mcp.edits.filler_pacing import pause_trim_is_imperceptible
+from podcast_mcp.edits.placement_spans import played_span, whole_span
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval, cut_label
 from podcast_mcp.edits.tighten_reasons import is_part_of_pause_reason, is_pause_reason
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete
+from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditDecision, EditDecisionType, EpisodeProject
@@ -193,3 +195,34 @@ def require_source_remove(
     )
     if isinstance(assessment, CutScopeHold):
         raise ScopeChangedAtApproval([assessment], {}, {edit.id: cut_label(project, edit)})
+
+
+def coalesced_timeline_span(
+    project: EpisodeProject,
+    survivor: EditDecision,
+    *,
+    requested: bool,
+    timeline: SessionTimeline,
+    skip_counts: dict[str, int] | None,
+) -> RangeInterval | None:
+    """Resolve the merged ``source_timeline_span`` for a coalesced decision, or record hold."""
+    tid = _pending_ops.require_track_id(survivor)
+    plays = lane_player(project)
+    has_lane_clips = any(plays(clip, tid) for clip in project.clips)
+    selected_source_ids = project.equivalent_source_ids(tid, survivor.source_id)
+    s_lo, s_hi = SourceSec(survivor.start), SourceSec(survivor.end)
+    if None in selected_source_ids and not has_lane_clips:
+        merged_spans = timeline.map_source_span(tid, s_lo, s_hi)
+    elif has_lane_clips:
+        merged_spans = timeline.map_placements_source_span(tid, selected_source_ids, s_lo, s_hi)
+    else:
+        merged_spans = []
+    whole = survivor.start, survivor.end
+    find = played_span if requested else whole_span
+    merged_span = find(project, tid, survivor.source_id, whole, merged_spans, timeline=timeline)
+    if merged_span is None:
+        if skip_counts is None:
+            raise ScopeChangedAtApproval([CutScopeHold(survivor.id, (), "source_geometry")], {})
+        skip_counts["source_geometry"] = skip_counts.get("source_geometry", 0) + 1
+        return None
+    return RangeInterval(start=float(merged_span[0]), end=float(merged_span[1]))

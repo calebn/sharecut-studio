@@ -1403,3 +1403,40 @@ def test_coalesce_assess_offer_and_analyze_candidates_parity_under_frozen_state(
         max_workers=2,
     )
     assert serial == parallel
+
+
+def test_coalesce_padded_cuts_keeps_pad_assessment_outside_outer_frozen_state(
+    tmp_path, monkeypatch
+):
+    from pause_policy_public_helpers import configure, defaults
+    from pause_policy_public_helpers import project as make_public_project
+    from podcast_mcp.edits.transcript_cuts import add_remove_decision
+
+    cfg = defaults()
+    cfg["tighten"].update({"filler_words": ["um", "uh"], "max_pause_sec": 100})
+    configure(monkeypatch, cfg)
+    proj = make_public_project(tmp_path)
+    proj.transcripts[0].words.insert(1, TranscriptWord(text="um", start=1.0, end=1.4))
+    proj.transcripts[0].words.insert(2, TranscriptWord(text="uh", start=1.42, end=1.8))
+    first = add_remove_decision(
+        proj,
+        "host",
+        1.0,
+        1.4,
+        defaults=cfg,
+        use_inaudible_opt=False,
+        review_required=False,
+    )
+    second = add_remove_decision(
+        proj,
+        "host",
+        1.42,
+        1.8,
+        defaults=cfg,
+        use_inaudible_opt=False,
+        review_required=False,
+    )
+    assert first.review_required is False
+    assert second.review_required is False
+    assert len(proj.edit_decisions) == 1
+    assert "pad_source_binding" not in (proj.edit_decisions[0].reason or "")
