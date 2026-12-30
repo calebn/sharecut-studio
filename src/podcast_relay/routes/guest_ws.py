@@ -133,7 +133,6 @@ async def bridge_guest_ws(
         return
 
     meter = session.meter
-    # The recording room's socket hands out the lease a take is sent with.
     past_caps = record and can_record(caps)
     if meter is not None and can_record(caps) and not record:
         await _reject(4403, "share is for recording only")
