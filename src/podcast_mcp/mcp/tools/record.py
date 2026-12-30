@@ -105,7 +105,7 @@ def record_land_tool(project_path: str) -> str:
 
 
 def record_discard_take_tool(project_path: str, take_index: int) -> str:
-    """Delete a terminal take (refused while its full-quality recordings are still saving to the project). Camera video already saved on the host computer is kept until record_video_delete_tool removes it. At either agent review setting an assistant is refused (`actor_not_permitted`)."""
+    """Delete a terminal take (refused while its full-quality recordings are still saving to the project). Camera video already saved on the host computer is kept until the host deletes it. At either agent review setting an assistant is refused (`actor_not_permitted`)."""
     ctrl = _ctrl_refusing_agent(
         project_path,
         Effect.TAKE,

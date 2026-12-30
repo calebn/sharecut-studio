@@ -328,7 +328,7 @@ describe("video the project does not use", () => {
     });
     expect(sessionVideoLines(held)).toEqual([
       "2:00 of camera video is saved on this computer but isn't on the timeline.",
-      "1:00 of camera video doesn't match what they sent, so it wasn't added. The file is still on this computer.",
+      "A damaged copy of 1:00 of camera video is still on this computer. It doesn't match what they sent, so it isn't used.",
     ]);
     expect(unusedVideoGroups(held)[0]).toMatchObject({
       sizeBytes: 200,
@@ -344,7 +344,7 @@ describe("video the project does not use", () => {
       unused: [one("damaged", 0), one("unreadable", 1)],
     });
     expect(sessionVideoLines(held, { own: true })).toEqual([
-      "1:00 of camera video doesn't match what was recorded, so it wasn't added. The file is still on this computer.",
+      "A damaged copy of 1:00 of camera video is still on this computer. It doesn't match what was recorded, so it isn't used.",
       "1:00 of camera video can't be read as video, so it wasn't added. The file is still on this computer.",
     ]);
     expect(unusedVideoGroups(held, { own: true })[0]?.line).toBe(
