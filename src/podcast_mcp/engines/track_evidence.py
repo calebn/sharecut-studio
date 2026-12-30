@@ -27,8 +27,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field
-from enum import Enum
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -44,12 +43,64 @@ from podcast_mcp.engines.audio_eval import (
     plan_audio,
     single_layout,
 )
-from podcast_mcp.engines.decode_memo import RACY_SECONDS
+from podcast_mcp.engines.decode_memo import RACY_SECONDS as RACY_SECONDS
 from podcast_mcp.engines.decoded_source import decoded_sources, spill, spill_allowed
 from podcast_mcp.engines.evidence_key import EvidenceKey
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.level_profile import PROFILE_SAMPLE_RATE, LevelProfile, track_profile
+from podcast_mcp.engines.level_profile import LevelProfile, track_profile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
+from podcast_mcp.engines.retained_evidence import (
+    _RATES as _RATES,
+)
+from podcast_mcp.engines.retained_evidence import (
+    DEFAULT_IDLE_S as DEFAULT_IDLE_S,
+)
+from podcast_mcp.engines.retained_evidence import (
+    DEFAULT_KEEP_MB as DEFAULT_KEEP_MB,
+)
+from podcast_mcp.engines.retained_evidence import (
+    IDLE_ENV as IDLE_ENV,
+)
+from podcast_mcp.engines.retained_evidence import (
+    JUMP_SAMPLE_RATE as JUMP_SAMPLE_RATE,
+)
+from podcast_mcp.engines.retained_evidence import (
+    KEEP_ENV as KEEP_ENV,
+)
+from podcast_mcp.engines.retained_evidence import (
+    MAX_DECLINED as MAX_DECLINED,
+)
+from podcast_mcp.engines.retained_evidence import (
+    MAX_ENTRIES as MAX_ENTRIES,
+)
+from podcast_mcp.engines.retained_evidence import (
+    MAX_IDLE_S as MAX_IDLE_S,
+)
+from podcast_mcp.engines.retained_evidence import (
+    VERIFY_ENV as VERIFY_ENV,
+)
+from podcast_mcp.engines.retained_evidence import (
+    WAVEFORM_SAMPLE_RATE as WAVEFORM_SAMPLE_RATE,
+)
+from podcast_mcp.engines.retained_evidence import (
+    BaseRetainedEvidence,
+    RetainedDeps,
+    sources_unchanged,
+)
+from podcast_mcp.engines.retained_evidence import (
+    Declined as Declined,
+)
+from podcast_mcp.engines.retained_evidence import (
+    Evidence as Evidence,
+)
+from podcast_mcp.engines.retained_evidence import _Entry as _Entry
+from podcast_mcp.engines.retained_evidence import _superseded as _superseded
+from podcast_mcp.engines.retained_evidence import (
+    idle_seconds as idle_seconds,
+)
+from podcast_mcp.engines.retained_evidence import (
+    keep_bytes as keep_bytes,
+)
 from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.engines.windowed_rms import WindowedTrackRmsCache, resampled_window
 from podcast_mcp.models import EpisodeProject
@@ -66,61 +117,15 @@ _LOG = logging.getLogger(__name__)
 
 EVIDENCE_CACHE_BYTES = 1 << 30
 MAX_EVALUATORS = 4
-VERIFY_ENV = "PODCAST_EVIDENCE_VERIFY"
-KEEP_ENV = "PODCAST_EVIDENCE_KEEP_MB"
-DEFAULT_KEEP_MB = 3072
-IDLE_ENV = "PODCAST_EVIDENCE_KEEP_IDLE_S"
-DEFAULT_IDLE_S = 2700.0
-MAX_IDLE_S = 86400.0
-MAX_DECLINED = 256
-MAX_ENTRIES = 32
 RENDER_PREFIX = "sharecut-evidence-render-"
 _STORE_KEY = "track_evidence_store"
-JUMP_SAMPLE_RATE = 8000
-WAVEFORM_SAMPLE_RATE = PROFILE_SAMPLE_RATE
-_RATES = (JUMP_SAMPLE_RATE, WAVEFORM_SAMPLE_RATE)
 # 8 kHz samples a window holds beyond the seconds asked: the readers round each end to a sample.
 _WINDOW_SLACK = 4
 _store_creation = threading.Lock()
 
 
-class Declined(Enum):
-    """Why a track's evidence comes from the render.
-
-    ``empty``, ``envelope`` and ``bleed_restore`` are what ``timeline_render`` reports.
-    """
-
-    EMPTY = "empty"
-    ENVELOPE = "envelope"
-    BLEED_RESTORE = "bleed_restore"
-    MIXED_LAYOUT = "mixed_layout"
-    MIXED_RATE = "mixed_rate"
-    EVALUATOR = "evaluator"
-    UNREADABLE = "unreadable"
-
-
-Evidence = dict[int, np.ndarray]
-
-
-@dataclass
-class _Entry:
-    samples: Evidence
-    _profiles: dict[int, LevelProfile] = field(default_factory=dict)
-    _profiles_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
-
-    @property
-    def nbytes(self) -> int:
-        return sum(array.nbytes for array in self.samples.values())
-
-    def has(self, rates: Collection[int]) -> bool:
-        return all(rate in self.samples for rate in rates)
-
-    def cache(self, rate: int) -> TrackRmsCache:
-        with self._profiles_lock:
-            if rate not in self._profiles:
-                self._profiles[rate] = track_profile(self.samples[rate], rate)
-            profile = self._profiles[rate]
-        return TrackRmsCache(self.samples[rate], rate, recording_profile=profile)
+def _make_entry(samples: Evidence) -> _Entry:
+    return _Entry(samples, _profile_fn=lambda arr, rate: track_profile(arr, rate))
 
 
 @dataclass(frozen=True)
@@ -474,7 +479,7 @@ class _Store:
                 else:
                     for array in built.values():
                         array.flags.writeable = False
-                    entry = _Entry(built)
+                    entry = _make_entry(built)
                 self._put(key, entry)
                 return entry
             finally:
@@ -512,27 +517,6 @@ def _store() -> _Store:
         return shared_while_batching(_STORE_KEY, _Store)
 
 
-def keep_bytes() -> int:
-    """The disk cap on retained evidence now in force; read live. ``0`` (or less) keeps nothing.
-
-    A value that is not finite is the default, as an unparsable one is.
-    """
-    megabytes = settings.number(KEEP_ENV, DEFAULT_KEEP_MB)
-    if not math.isfinite(megabytes):
-        megabytes = DEFAULT_KEEP_MB
-    return max(0, int(megabytes * (1 << 20)))
-
-
-def idle_seconds() -> float:
-    """The idle time before retained evidence is released; read live. ``0`` or less never releases.
-
-    A value that is not finite is the default; one above ``MAX_IDLE_S`` is ``MAX_IDLE_S``, since
-    a longer wait would overflow the timer.
-    """
-    seconds = settings.number(IDLE_ENV, DEFAULT_IDLE_S)
-    return min(seconds, MAX_IDLE_S) if math.isfinite(seconds) else DEFAULT_IDLE_S
-
-
 def _now_ns() -> int:
     return time.time_ns()
 
@@ -546,11 +530,6 @@ def _build_id() -> tuple[object, ...] | None:
         return ffmpeg_build_id()
     except Exception:
         return None
-
-
-def _superseded(old: EvidenceKey, new: EvidenceKey) -> bool:
-    """Whether ``old`` is the same tree and curve as ``new`` over other revisions of the sources."""
-    return old.nodes == new.nodes and old.curve == new.curve and old.revisions != new.revisions
 
 
 def _produce(
@@ -592,7 +571,7 @@ def _recorded(
     started = _now_ns()
     built = build()
     if found is not None:
-        _verify(_Entry(found), built)
+        _verify(_make_entry(found), built)
     try:
         if (
             not isinstance(built, Declined)
@@ -626,194 +605,31 @@ def _record_name(
         return None
 
 
-class RetainedEvidence:
-    """Whole-track evidence kept between batches as read-only maps of unlinked temp files.
+def _retained_deps() -> RetainedDeps:
+    return RetainedDeps(
+        is_windows=lambda: host_platform.current().is_nt,
+        now_ns=lambda: _now_ns(),
+        monotonic=lambda: _monotonic(),
+        build_id=lambda: _build_id(),
+        stamps=lambda tree: _stamps(tree),
+        spill_allowed=lambda size: spill_allowed(size),
+        spill=lambda array: spill(array),
+        verify=lambda stored, rebuilt: _verify(stored, rebuilt),
+        make_entry=_make_entry,
+        max_entries=lambda: MAX_ENTRIES,
+    )
 
-    A batch store asks this one on a miss. An entry is kept only when every source still has the
-    stamp the key names after the build and none is recent enough to share it with a rewrite.
-    The disk cap, the entry bound and the idle release are the settings above; a failed spill
-    or an unsuitable temp directory hands the caller the RAM arrays and keeps nothing.
-    """
+
+class RetainedEvidence(BaseRetainedEvidence):
+    """Whole-track evidence kept between batches as read-only maps of unlinked temp files."""
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[EvidenceKey, _Entry] = OrderedDict()
-        self._declined: OrderedDict[EvidenceKey, Declined] = OrderedDict()
-        self._bytes = 0
-        self._lock = threading.Lock()
-        self._building: dict[EvidenceKey, threading.Lock] = {}
-        self._timer: threading.Timer | None = None
-        self._active = 0.0
-        self._ffmpeg: tuple[object, ...] | None = None
-
-    def get_or_build(
-        self,
-        key: EvidenceKey,
-        tree: Audio,
-        build: Callable[[], Evidence | Declined],
-        rates: tuple[int, ...] = _RATES,
-    ) -> Evidence | Declined | _Entry:
-        """The kept evidence of ``key`` at ``rates``, else ``build()`` of those, kept when that is exact and fits."""
-        cap = keep_bytes()
-        if cap == 0 or host_platform.current().is_nt:
-            self.clear()
-            return build()
-        with self._lock:
-            known = self._find(key, rates)
-            builder = (
-                None if known is not None else self._building.setdefault(key, threading.Lock())
-            )
-        if known is not None:
-            return self._hit(known, build)
-        assert builder is not None
-        with builder:
-            try:
-                with self._lock:
-                    known = self._find(key, rates)
-                if known is not None:
-                    return self._hit(known, build)
-                return self._keep(key, tree, build, cap)
-            finally:
-                with self._lock:
-                    if self._building.get(key) is builder:
-                        del self._building[key]
-
-    def _hit(
-        self, known: _Entry | Declined, build: Callable[[], Evidence | Declined]
-    ) -> _Entry | Declined:
-        if isinstance(known, _Entry) and settings.flag(VERIFY_ENV):
-            _verify(known, build())
-        return known
-
-    def _keep(
-        self, key: EvidenceKey, tree: Audio, build: Callable[[], Evidence | Declined], cap: int
-    ) -> Evidence | Declined | _Entry:
-        build_id = _build_id()
-        with self._lock:
-            if build_id is not None and self._ffmpeg not in (None, build_id):
-                self._drop_all()
-            self._ffmpeg = build_id or self._ffmpeg
-        started = _now_ns()
-        built = build()
-        if build_id is None or _build_id() != build_id or not self._unchanged(key, tree, started):
-            return built
-        if isinstance(built, Declined):
-            with self._lock:
-                self._declined[key] = built
-                while len(self._declined) > MAX_DECLINED:
-                    self._declined.popitem(last=False)
-            return built
-        size = sum(array.nbytes for array in built.values())
-        if size > cap or not spill_allowed(size):
-            return built
-        try:
-            entry = _Entry({rate: spill(array) for rate, array in built.items()})
-        except Exception as exc:
-            _LOG.info("evidence not retained: the spill failed (%s)", exc)
-            return built
-        with self._lock:
-            for old in [k for k in self._entries if _superseded(k, key)]:
-                self._bytes -= self._entries.pop(old).nbytes
-            for old in [k for k in self._declined if _superseded(k, key)]:
-                del self._declined[old]
-            if (replaced := self._entries.pop(key, None)) is not None:
-                self._bytes -= replaced.nbytes
-            self._entries[key] = entry
-            self._bytes += entry.nbytes
-            while len(self._entries) > 1 and (
-                self._bytes > cap or len(self._entries) > MAX_ENTRIES
-            ):
-                _, oldest = self._entries.popitem(last=False)
-                self._bytes -= oldest.nbytes
-            self._touch()
-        return entry
+        super().__init__(_retained_deps())
 
     @staticmethod
     def _unchanged(key: EvidenceKey, tree: Audio, started: int) -> bool:
-        """Whether the sources still have the key's stamps and, at ``started``, were not racy.
-
-        ``started`` is the clock before the build read them: a rewrite after a read that shares
-        its stamp is only ruled out by a source that was already old then.
-        """
-        try:
-            stamps = _stamps(tree)
-        except OSError:
-            return False
-        return stamps == key.revisions and all(
-            started - max(stamp.mtime_ns, stamp.ctime_ns) >= RACY_SECONDS * 1e9 for stamp in stamps
-        )
-
-    def _find(self, key: EvidenceKey, rates: Collection[int]) -> _Entry | Declined | None:
-        entry = self._entries.get(key)
-        found: _Entry | Declined | None
-        if entry is not None and entry.has(rates):
-            self._entries.move_to_end(key)
-            found = entry
-        else:
-            found = self._declined.get(key)
-        if found is not None:
-            self._touch()
-        return found
-
-    def _touch(self) -> None:
-        """Note activity and arm the idle timer if none is pending; the lock is held."""
-        self._active = _monotonic()
-        idle = idle_seconds()
-        if self._timer is None and (self._entries or self._declined) and idle > 0:
-            self._arm(idle)
-
-    def _arm(self, delay: float) -> None:
-        timer = threading.Timer(delay, self._fire)
-        timer.daemon = True
-        self._timer = timer
-        try:
-            timer.start()
-        except RuntimeError:
-            self._timer = None
-
-    def _fire(self) -> None:
-        """The timer's callback; a timer that ``clear`` or a newer arm replaced does nothing."""
-        with self._lock:
-            if self._timer is threading.current_thread():
-                self._release_locked()
-
-    def _release_if_idle(self) -> None:
-        with self._lock:
-            self._release_locked()
-
-    def _release_locked(self) -> None:
-        """Drop everything if idle long enough and nothing is building, else look again.
-
-        The lock is held.
-        """
-        self._timer = None
-        idle = idle_seconds()
-        if not (self._entries or self._declined) or idle <= 0:
-            return
-        remaining = idle - (_monotonic() - self._active)
-        if self._building or remaining > 0:
-            self._arm(max(remaining, 0.0) or idle)
-            return
-        self._drop_all()
-
-    def _drop_all(self) -> None:
-        self._entries.clear()
-        self._declined.clear()
-        self._bytes = 0
-
-    def clear(self) -> None:
-        with self._lock:
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
-            self._drop_all()
-
-    def held_bytes(self) -> int:
-        with self._lock:
-            return self._bytes
-
-    def __len__(self) -> int:
-        with self._lock:
-            return len(self._entries)
+        """Whether the sources still have the key's stamps and, at ``started``, were not racy."""
+        return sources_unchanged(key, tree, started, _stamps)
 
 
 _RETAINED = RetainedEvidence()
