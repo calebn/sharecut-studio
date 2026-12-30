@@ -207,6 +207,7 @@ def guest_edit_boundaries(boundaries: Any, *, cut_words: bool = False) -> list[d
             for word in (words if cut_words and isinstance(words, list) else [])
             if isinstance(word, dict)
             and word.get("suppressed", False) is False
+            and word.get("ignored", False) is False
             and all(key in word for key in _GUEST_CUTAWAY_WORD_FIELDS)
         ]
         out.append({**boundary, "cutaway_word_ids": visible})

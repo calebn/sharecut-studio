@@ -199,6 +199,29 @@ def _sent_strings(frame: Mapping[str, Any]) -> Iterator[str]:
             yield from _leaves(op["recordings"])
 
 
+def _without_row_paths(message: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of a read or frame with the path-like word blanked in row ``text`` alone.
+
+    docs/gui-viewer.md keeps it there: "A file path inside a spoken sentence stays".
+    """
+    out = json.loads(json.dumps(message))
+    snapshot = out.get("snapshot", out)
+    view = snapshot.get("project") or snapshot.get("patch") or {}
+    texts = [(row, "text") for row in view.get("transcript", {}).get("utterances", [])]
+    for op in snapshot.get("delta", {}).get("operations", []):
+        if op.get("section") != "utterances":
+            continue
+        inserted = [row for splice in op.get("splices", []) for row in splice["insert"]]
+        texts += [(row["text"], "literal") for row in inserted]
+        texts += [(u["text"], "insert") for u in op.get("updates", []) if "text" in u]
+        texts += [(row, "text") for row in op.get("value", [])]
+    for holder, key in texts:
+        for path in HIDDEN[PATH_LIKE]:
+            if holder.get(key):
+                holder[key] = holder[key].replace(path, "(path)")
+    return out
+
+
 def _commands(world: AlignedShareWorld) -> Iterator[str]:
     """One name per command applied; a history move's name starts with ``back:``."""
     _ripple(world, 10)
@@ -265,13 +288,11 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
 
     with _sockets(world, links) as sockets:
         steps = _commands(world)
-        cut_over = False
         while True:
             before = {link: _state(world, link, "full") for link in links}
             if (name := next(steps, None)) is None:
                 break
             after = {link: _state(world, link, "full") for link in links}
-            cut_over = cut_over or name == "cut over hidden words"
             for link, socket in sockets.items():
                 frame = _until(socket, "Applied")[-1]
                 snapshot = frame["snapshot"]
@@ -289,15 +310,13 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
                         never = [HIDDEN[i][0] for i in NEVER_READ]
                         assert fact[0] not in never, (link, name, fact)
                         returned[link] += 1
+                sent_text = json.dumps(_without_row_paths(frame))
+                read_text = {r: json.dumps(_without_row_paths(after[r])) for r in ROLES}
                 for index, (secret, _) in HIDDEN.items():
-                    # From the ripple over these words on, a link's own read holds the
-                    # path-like text in its row, and an editor's holds the struck word in
-                    # its cut-away words.
-                    read_in_row = index == PATH_LIKE or (link == "editor" and index == STRUCK)
-                    if cut_over and read_in_row and secret in json.dumps(after[link]):
-                        continue
                     if link != "editor" or index in NEVER_READ:
-                        assert secret not in text, (link, secret)
+                        assert secret not in sent_text, (link, secret)
+                        if link in ROLES:
+                            assert secret not in read_text[link], (link, name, secret)
                 if "delta" not in snapshot:
                     continue
                 applied[link] += 1
@@ -371,7 +390,8 @@ def _run(world: AlignedShareWorld) -> dict[str, list[str]]:
     with _sockets(world, ROLES) as sockets:
         for _ in _commands(world):
             for role, socket in sockets.items():
-                out[role].append(_comparable(_until(socket, "Applied")[-1]["snapshot"]))
+                frame = _until(socket, "Applied")[-1]
+                out[role].append(_comparable(_without_row_paths(frame)["snapshot"]))
     for role in ("commenter", "editor"):
         res = world.guest(
             role,
@@ -379,28 +399,17 @@ def _run(world: AlignedShareWorld) -> dict[str, list[str]]:
             {"track_id": "reference", "start": 35.97, "end": 36.56},
         )
         assert res.status_code == 200, res.text
-        out[role].append(_comparable(res.json()["snapshot"]))
+        out[role].append(_comparable(_without_row_paths(res.json())["snapshot"]))
     return out
 
 
-# Commands before the ripple over the hidden words: from there on a row holds the
-# path-like text, and an editor's cut-away words the struck one.
-BEFORE_CUT_AWAY = 5
-
-
 @pytest.mark.parametrize(
-    ("differing", "roles", "compared"),
-    [
-        (tuple(HIDDEN), ("viewer", "commenter"), BEFORE_CUT_AWAY),
-        ((UNCLE, MOODY, STRUCK, SUPPRESSED), ("viewer", "commenter"), None),
-        (NEVER_READ, ROLES, BEFORE_CUT_AWAY),
-        ((SUPPRESSED,), ROLES, None),
-    ],
+    ("differing", "roles"),
+    [(tuple(HIDDEN), ("viewer", "commenter")), (NEVER_READ, ROLES)],
 )
 def test_words_a_view_may_not_read_change_nothing_it_is_sent(
     differing: tuple[int, ...],
     roles: tuple[str, ...],
-    compared: int | None,
     tmp_path: Path,
     tmp_workspace: Path,
 ) -> None:
@@ -408,7 +417,7 @@ def test_words_a_view_may_not_read_change_nothing_it_is_sent(
     other = _run(_world(tmp_path / "two", variant=1, differing=differing))
 
     for role in roles:
-        assert one[role][:compared] == other[role][:compared], role
+        assert one[role] == other[role], role
     assert any('"delta"' in frame for frame in one[roles[0]])
 
 
