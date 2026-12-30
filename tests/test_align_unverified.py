@@ -11,7 +11,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
-from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models import Clip, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
 SEED = 21
@@ -126,7 +126,7 @@ def test_a_lane_the_run_moves_off_a_confirmed_place_is_named_as_moved(tmp_path: 
     assert "nothing was moved" not in summary
 
 
-def test_two_separate_pairs_keep_the_references_pair(tmp_path: Path) -> None:
+def _two_pairs() -> dict[str, np.ndarray]:
     rng = np.random.default_rng(5)
     audio = {}
     for names, seed in ((("ann", "bob"), SEED), (("cat", "dan"), SEED + 100)):
@@ -134,14 +134,63 @@ def test_two_separate_pairs_keep_the_references_pair(tmp_path: Path) -> None:
         for mic, other in (names, names[::-1]):
             noise = 1e-4 * rng.standard_normal(dry[mic].size)
             audio[mic] = dry[mic] + 0.1 * dry[other] + noise
+    return audio
 
-    (summary,) = _summaries(tmp_path, audio)
+
+def test_two_separate_pairs_keep_the_references_pair(tmp_path: Path) -> None:
+    (summary,) = _summaries(tmp_path, _two_pairs())
 
     assert "(ref=ann)" in summary
     assert "cat, dan: compared with each other but not with ann, bob (" in summary
     assert "ann, bob: timing not checked" not in summary
     assert "no clear reading" not in summary
     assert "changed the timing" not in summary
+
+
+def _dan_later(project: EpisodeProject) -> None:
+    lanes = [t.id for t in project.tracks]
+    project.clips = [
+        Clip(
+            id=f"clip_{t}",
+            track_id=t,
+            source_start=0.0,
+            source_end=project.track_by_id(t).media.duration_sec,
+            timeline_start=0.3 if t == "dan" else 0.0,
+        )
+        for t in lanes
+    ]
+
+
+def test_a_pair_already_apart_is_told_to_get_in_time_before_moving_together(
+    tmp_path: Path,
+) -> None:
+    (summary,) = _summaries(tmp_path, _two_pairs(), prepare=_dan_later)
+
+    assert "changed the timing" not in summary
+    assert (
+        "(listen where those voices answer each other: get cat, dan in time with each other "
+        "if they are not, then move their clips together)" in summary
+    )
+
+
+def test_a_lane_that_cannot_move_earlier_says_to_move_the_others_later(tmp_path: Path) -> None:
+    for summary in _summaries(tmp_path, _two_pairs(), runs=2):
+        assert summary.endswith(
+            "cat, dan: a clip at 0:00 cannot move earlier (to make one earlier, move every "
+            "other lane's clips later instead)"
+        )
+
+
+def test_lanes_clear_of_the_start_get_no_advice_about_it(tmp_path: Path) -> None:
+    def later(project: EpisodeProject) -> None:
+        _dan_later(project)
+        for clip in project.clips:
+            clip.timeline_start += 1.0
+
+    (summary,) = _summaries(tmp_path, _two_pairs(), prepare=later)
+
+    assert "move their clips together" in summary
+    assert "0:00" not in summary
 
 
 def _words_session() -> tuple[dict[str, np.ndarray], tuple[Transcript, ...]]:
