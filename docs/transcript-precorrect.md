@@ -98,9 +98,9 @@ podcast transcript glossary apply --project episode.sharecut [--plan-token <toke
 
 Host MCP twins: `suggest_glossary_entry_tool`, `add_glossary_entry_tool`,
 `remove_glossary_entry_tool`, `list_glossary_entries_tool`, and (full profile only)
-`apply_glossary_entries_tool`. An agent's add and remove are held for the host at either agent review
-setting (`pending_host_approval`, no entry id until the host approves; list the entries
-afterwards). Host HTTP:
+`apply_glossary_entries_tool`. An agent's add and remove are held for the host while agent review is
+`required` (`pending_host_approval`, no entry id until the host approves; list the entries
+afterwards); at `off` each applies at once as one History step. Host HTTP:
 `POST /api/transcript/glossary/suggest`, `POST /api/transcript/glossary`,
 `DELETE /api/transcript/glossary/{entry_id}?path=`, `GET /api/transcript/glossary?path=`.
 None is available to guests, relayed callers or remote MCP.

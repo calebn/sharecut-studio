@@ -14,13 +14,13 @@ Hub: [podcast-transcript-workflow](../podcast-transcript-workflow/SKILL.md). **L
 
 Learned rows (`apply` and the learned part of precorrect) skip a word a person or agent wrote, or one an older project saved with confidence 1.0 (`held_back`, and `held_back_unknown` for the older ones); hand rules in `show_glossary.yaml` still apply and leave the word marked as it was.
 
-Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing an agent calls `add_glossary_entry_tool` (after `suggest` and the person's yes) instead of hand-editing; `podcast transcript glossary add` is its CLI form, which from your terminal waits for the host at either agent review setting; keep hand edits for show-wide lists. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
+Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing an agent calls `add_glossary_entry_tool` (after `suggest` and the person's yes) instead of hand-editing; `podcast transcript glossary add` is its CLI form, which from your terminal waits for the host while agent review is `required` and applies at once at `off`; keep hand edits for show-wide lists. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
 
 ## When to run
 
 After pass 1 `reconcile_transcript` (stems from `render_dialogue_stems` exist). Before **podcast-transcript-refine** agent gate.
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool`; while agent review is `required` `context set` waits for the host from your terminal, and is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
+Host CLI (an agent uses `set_transcript_vocabulary_tool`; while agent review is `required` `context set` waits for the host from your terminal; at either setting it is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --term "..." --guest-name "..."
