@@ -1,0 +1,122 @@
+import type { CommandDef } from "./types";
+
+export const RECORD_SESSION_COMMANDS: Record<string, CommandDef> = {
+  "record.createRoom": {
+    id: "record.createRoom",
+    category: "ui",
+    label: "Create record room",
+    keywords: ["invite", "guest", "remote", "interview"],
+    when: "hostProjectLoaded",
+    notes: "Mint guest + producer links in place; copyLink false skips copying",
+  },
+  "record.copyGuestLink": {
+    id: "record.copyGuestLink",
+    category: "ui",
+    label: "Copy guest link",
+    keywords: ["invite", "share"],
+    when: "recordRoomOpen",
+    notes: "Copy the open record room's guest link",
+  },
+  "record.start": {
+    id: "record.start",
+    category: "ui",
+    label: "Start recording",
+    keywords: ["capture", "mic", "microphone"],
+    when: "recordRoomOpen",
+  },
+  "record.roomTone": {
+    id: "record.roomTone",
+    category: "ui",
+    label: "Capture room tone",
+    keywords: ["quiet", "noise", "silence"],
+    when: "recordRoomOpen",
+    notes:
+      "Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices.",
+  },
+  "record.setPreRoll": {
+    id: "record.setPreRoll",
+    category: "ui",
+    label: "Quiet please countdown",
+    keywords: ["countdown", "pre-roll", "preroll", "quiet", "three", "seconds"],
+    when: "recordRoomOpen",
+    notes:
+      "Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice",
+  },
+  "record.setGuestsSeeNotes": {
+    id: "record.setGuestsSeeNotes",
+    category: "ui",
+    label: "Guests see comments",
+    keywords: ["comments", "notes", "guests", "visibility", "everyone"],
+    when: "recordRoomOpen",
+    notes:
+      "Turn whether guests see other people's live comments on or off (args { enabled? }; no args toggles)",
+  },
+  "record.setTarget": {
+    id: "record.setTarget",
+    category: "ui",
+    label: "Set session target",
+    keywords: ["start", "end", "where", "land", "place"],
+    when: "recordRoomOpen",
+    paletteRunnable: false,
+    notes: "Args: { target } — start, end, insert, or replace",
+  },
+  "record.pause": {
+    id: "record.pause",
+    category: "ui",
+    label: "Pause recording",
+    when: "recordRoomOpen",
+  },
+  "record.resume": {
+    id: "record.resume",
+    category: "ui",
+    label: "Resume recording",
+    when: "recordRoomOpen",
+  },
+  "record.stop": {
+    id: "record.stop",
+    category: "ui",
+    label: "Stop recording",
+    when: "recordRoomOpen",
+  },
+  "record.land": {
+    id: "record.land",
+    category: "ui",
+    label: "Land recording on timeline",
+    when: "recordRoomOpen",
+  },
+  "record.marker": {
+    id: "record.marker",
+    category: "ui",
+    label: "Record marker",
+    keywords: ["bookmark", "flag"],
+    when: "recordStageActive",
+    notes: "C on the Record stage: posts body Marker",
+  },
+  "room.mute": {
+    id: "room.mute",
+    category: "ui",
+    label: "Mute your mic in the room",
+    keywords: ["mic", "silence"],
+    when: "roomKeysActive",
+    announcesRefusal: true,
+  },
+  "room.take": {
+    id: "room.take",
+    category: "ui",
+    label: "Record",
+    when: "roomTakeIdle",
+    announcesRefusal: true,
+  },
+  "room.stop": {
+    id: "room.stop",
+    category: "ui",
+    label: "Stop take",
+    when: "roomTakeLive",
+  },
+  "room.pause": {
+    id: "room.pause",
+    category: "ui",
+    label: "Pause or resume take",
+    when: "roomTakeLive",
+  },
+};
