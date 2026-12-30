@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from context_helpers import write_learned
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import precorrect_reuse, reuse_common, transcript_precorrect
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -35,7 +36,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.pipeline import steps
-from podcast_mcp.project.transcript_context import LearnedReplacement, write_learned_replacements
+from podcast_mcp.project.transcript_context import LearnedReplacement
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
 
@@ -877,11 +878,11 @@ def test_learned_add_and_remove_change_the_input_key(tmp_path: Path) -> None:
     empty = _input_digest(project, defaults)
     row = LearnedReplacement("a1b2c3d4e5f6", "wazoo", "Wazzu", "word", "2026-01-01")
 
-    write_learned_replacements(workspace, [row])
+    write_learned(workspace, [row])
     added = _input_digest(project, defaults)
     assert added != empty
 
-    write_learned_replacements(workspace, [])
+    write_learned(workspace, [])
     assert _input_digest(project, defaults) == empty
 
 
@@ -892,7 +893,7 @@ def test_learned_add_and_remove_invalidate_an_armed_reuse(
     calls = _run_spy(monkeypatch)
     row = LearnedReplacement("a1b2c3d4e5f6", "wazoo", "Wazzu", "word", "2026-01-01")
 
-    write_learned_replacements(project.workspace_path(), [row])
+    write_learned(project.workspace_path(), [row])
     assert not steps.precorrect_transcript(project, defaults).startswith(
         precorrect_reuse.REUSE_PREFIX
     )
@@ -901,7 +902,7 @@ def test_learned_add_and_remove_invalidate_an_armed_reuse(
     assert len(calls) == 1
 
     calls.clear()
-    write_learned_replacements(project.workspace_path(), [])
+    write_learned(project.workspace_path(), [])
     assert not steps.precorrect_transcript(project, defaults).startswith(
         precorrect_reuse.REUSE_PREFIX
     )

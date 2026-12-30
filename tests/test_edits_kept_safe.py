@@ -26,8 +26,8 @@ from podcast_mcp.project import newer_history, object_sweep, store
 from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.damaged_file import restore_damaged_file
 from podcast_mcp.project.history import manager
+from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync.handlers import context_writes
 from podcast_mcp.services.session_sync import SyncStore, drop_cached_stores_under
 
 _SEQ = itertools.count(1)
@@ -617,7 +617,7 @@ _VOCABULARY = (
 
 
 @pytest.mark.parametrize(("kind", "payload"), [_GLOSSARY, _VOCABULARY])
-def test_a_word_list_suggestion_that_got_in_before_a_crash_can_be_approved(
+def test_a_word_list_approval_cut_short_by_a_crash_can_be_approved_again(
     client: TestClient,
     episode: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -631,17 +631,16 @@ def test_a_word_list_suggestion_that_got_in_before_a_crash_can_be_approved(
     class Killed(BaseException):
         pass
 
-    def killed(_project: Any) -> None:
+    def killed(*_args: Any) -> None:
         raise Killed
 
     with monkeypatch.context() as patch:
-        patch.setattr(context_writes, "settle_without_step", killed)
-        patch.setattr(context_writes, "write_bytes_atomic", lambda *_a: None)
-        patch.setattr(Path, "unlink", lambda *_a, **_k: None)
+        patch.setattr(ProjectStore, "commit", killed)
         with suppress(Killed):
             _post(client, episode, "ApproveEdits", {"ids": ids})
-    words = episode.parent / "transcript_context.yaml"
-    assert "Wazzu" in words.read_text(encoding="utf-8")
+    # One write holds both the change and the answered suggestion, so neither got in.
+    assert load_project(episode).setup.context == {}
+    assert [e.id for e in load_project(episode).edit_decisions if e.command_proposal] == ids
 
     result = _post(client, episode, "ApproveEdits", {"ids": ids}).json()
     assert result["command"]["payload"]["result"]["approved_ids"] == ids, json.dumps(result)

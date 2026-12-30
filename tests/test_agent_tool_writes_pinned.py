@@ -268,9 +268,10 @@ def test_the_tools_the_placeholder_sweep_cannot_reach_are_pinned_and_in_the_deci
 
 
 @pytest.mark.parametrize("review", ["required", "off"])
-def test_the_glossary_writers_are_held_at_either_setting(review: str) -> None:
+def test_the_glossary_writers_are_held_only_while_review_is_required(review: str) -> None:
+    expected = Verdict.HOLD if review == "required" else Verdict.ALLOW
     for command in ("AddGlossaryEntry", "RemoveGlossaryEntry"):
-        assert verdict("host_agent", command, agent_review=review) is Verdict.HOLD
+        assert verdict("host_agent", command, agent_review=review) is expected
 
 
 def test_the_decision_names_the_derived_and_proposal_groups_and_why() -> None:
@@ -289,16 +290,25 @@ async def _glossary_call(
 
 
 @pytest.mark.asyncio
-async def test_an_agent_glossary_add_and_remove_wait_at_off(minimal_project: Path) -> None:
-    root = minimal_project.parent
+async def test_an_agent_glossary_add_and_remove_apply_at_off_as_history_steps(
+    minimal_project: Path,
+) -> None:
     project = load_project(minimal_project)
     project.meta.agent_review = "off"
     with write_grant(WriteGrantKind.DISPATCHER):
         ProjectStore(minimal_project).commit(project)
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            body = await _glossary_call(
+            added = await _glossary_call(
                 client, minimal_project, "add_glossary_entry_tool", heard="wazoo", corrected="Wazzu"
             )
-            assert body["status"] == "pending_host_approval"
-            assert not (root / "transcript_context.yaml").exists()
+            removed = await _glossary_call(
+                client,
+                minimal_project,
+                "remove_glossary_entry_tool",
+                entry_id=added["entry"]["id"],
+            )
+    assert (added["added"], removed["removed"]) == (True, True)
+    history = load_project(minimal_project).history
+    operations = [e.operation for e in history.entries if e.author == "agent:claude-code"]
+    assert operations[-2:] == ["add_glossary_entry", "remove_glossary_entry"]
