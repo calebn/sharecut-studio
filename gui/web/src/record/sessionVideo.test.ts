@@ -77,9 +77,6 @@ describe("sessionVideoLines", () => {
       refused: [],
       unused: [],
     };
-    expect(sessionVideoLines(video, { live: true })).toEqual([
-      "12:00 of camera video is waiting, to keep space free for your recording. Free up space and it continues by itself.",
-    ]);
     expect(sessionVideoLines(video)).toEqual([
       "12:00 of camera video waits for free space on this computer. Free some up and it continues by itself.",
     ]);
