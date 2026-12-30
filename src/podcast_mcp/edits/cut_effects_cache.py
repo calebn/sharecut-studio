@@ -9,7 +9,7 @@ from typing import Any
 
 from podcast_mcp.edits.cut_placement import DuplicateSourceOccurrence
 from podcast_mcp.engines.audio import Audio, PlacedSource, placed_sources
-from podcast_mcp.engines.clips_ops import clips_for_track, shell_copy_clip
+from podcast_mcp.engines.clips_ops import clips_for_track_readonly, shell_copy_clip
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.track_grid import track_grid
 from podcast_mcp.engines.track_placement import shell_micro_fade_ms
@@ -124,16 +124,19 @@ def placed_before_and_after(
     before: EpisodeProject,
     candidate: EpisodeProject,
     track: Track,
-    old_clips: list[Clip],
-    new_clips: list[Clip],
+    old_clips: Sequence[Clip],
+    new_clips: Sequence[Clip],
     curve: str,
     defaults: dict[str, Any],
     *,
     place_fn: Callable[..., Any],
+    has_raw_old: bool | None = None,
 ) -> tuple[list[PlacedSource], list[PlacedSource], tuple[Audio, str] | None]:
     """Return ``(old_placed, new_placed, before_plain)`` using a batch-scoped cache when active."""
-    raw_old = clips_for_track(before, track.id)
-    can_reuse_before = bool(raw_old) and before.track_by_id(track.id) == track
+    raw_old_present = (
+        has_raw_old if has_raw_old is not None else bool(clips_for_track_readonly(before, track.id))
+    )
+    can_reuse_before = raw_old_present and before.track_by_id(track.id) == track
     before_plain: tuple[Audio, str] | None = None
     graphs: list[list[PlacedSource]] = []
     lock, cache = scoped("cut_effects_placed_cache", _new_placed_cache)
@@ -141,7 +144,8 @@ def placed_before_and_after(
         if not clips:
             graphs.append([])
             continue
-        micro_fade = shell_micro_fade_ms(clips, defaults)
+        clip_list = clips if isinstance(clips, list) else list(clips)
+        micro_fade = shell_micro_fade_ms(clip_list, defaults)
         cache_key = (track.id, curve, micro_fade)
         ws_dir = project.meta.workspace_dir
         sources = project.sources
@@ -168,9 +172,9 @@ def placed_before_and_after(
             tree = place_fn(
                 project,
                 track,
-                clips,
+                clip_list,
                 # Both placement graphs use the same grid rule without a track effect chain.
-                grid=track_grid(project, track, clips),
+                grid=track_grid(project, track, clip_list),
                 micro_fade_ms=micro_fade,
                 include_bodies=False,
                 ignored_lookup=ignored,

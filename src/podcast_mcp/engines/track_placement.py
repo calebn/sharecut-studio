@@ -317,15 +317,14 @@ def _spans_and_borrow(
                 seek.sample_time(source_origin + source_frames(end - start, scale), grid_rate),
             )
             spans.append((start / grid_rate, end / grid_rate, bounds))
-    timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
-    blends, borrow = _crossfade_borrows(project, sorted_clips, timeline_spans, grid, mutes)
+    blends, borrow = _crossfade_borrows(project, sorted_clips, spans, grid, mutes)
     return spans, cells, blends, borrow, clip_paths
 
 
 def _crossfade_borrows(
     project: EpisodeProject,
     clips: list[Clip],
-    spans: list[tuple[float, float] | None],
+    spans: Sequence[tuple[float, float, Any]],
     grid: TrackGrid | None,
     mutes: MuteIndex,
 ) -> tuple[list[float], list[float]]:
@@ -333,20 +332,19 @@ def _crossfade_borrows(
     borrow = [0.0] * len(clips)
     for index in range(1, len(clips)):
         left, right = clips[index - 1], clips[index]
-        blends[index] = crossfade_borrow_sec(project, left, right, mutes)
+        blend = crossfade_borrow_sec(project, left, right, mutes)
+        blends[index] = blend
+        if blend <= 0:
+            continue
         left_span, right_span = spans[index - 1], spans[index]
         if (
-            blends[index] > 0
-            and left_span is not None
-            and right_span is not None
+            left_span[2] is not None
+            and right_span[2] is not None
             and left_span[1] >= left.timeline_end - 1e-4
             and right_span[0] <= right.timeline_start + 1e-4
         ):
-            borrow[index] = min(
-                blends[index], left_span[1] - left_span[0], right_span[1] - right_span[0]
-            )
-            if grid:
-                borrow[index] = grid.frame(borrow[index]) / grid.rate
+            val = min(blend, left_span[1] - left_span[0], right_span[1] - right_span[0])
+            borrow[index] = grid.frame(val) / grid.rate if grid else val
     return blends, borrow
 
 
@@ -354,13 +352,13 @@ def _stem_borrows(
     project: EpisodeProject, clips: list[Clip], grid: TrackGrid | None, mutes: MuteIndex
 ) -> list[float]:
     """Borrow lengths on the full timeline, without seeking any clip's recording."""
-    spans: list[tuple[float, float] | None] = []
+    spans: list[tuple[float, float, bool | None]] = []
     for clip in clips:
         if grid is None:
-            spans.append((clip.timeline_start, clip.timeline_end))
+            spans.append((clip.timeline_start, clip.timeline_end, True))
         else:
             start, end = grid.frame(clip.timeline_start), grid.frame(clip.timeline_end)
-            spans.append((start / grid.rate, end / grid.rate) if end > start else None)
+            spans.append((start / grid.rate, end / grid.rate, True if end > start else None))
     _, borrow = _crossfade_borrows(project, clips, spans, grid, mutes)
     return borrow
 
@@ -406,6 +404,8 @@ class _PlacementEnv:
     source_paths: dict[Any, Any]
     clip_paths: list[Path | None]
     fill_paths: dict[str | None, Path]
+    gate_fills: dict[tuple[str | None, Path], Path | None]
+    ignored_present: dict[tuple[str, str | None], bool]
     stem_borrow: list[float] | None = None
 
 
@@ -447,8 +447,16 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
         placed_start = timeline_start - env.clock_origin
         placed_end = timeline_end - env.clock_origin
-    fill = _cached_gate_fill(env.project, env.track, src, env.source_paths)
-    ignored = env.ignored_lookup.for_clip(clip)
+    fill_key = (clip.source_id, src)
+    if fill_key not in env.gate_fills:
+        env.gate_fills[fill_key] = _cached_gate_fill(env.project, env.track, src, env.source_paths)
+    fill = env.gate_fills[fill_key]
+    ignored_key = (clip.track_id, clip.source_id)
+    has_ignored = env.ignored_present.get(ignored_key)
+    if has_ignored is None:
+        has_ignored = bool(env.ignored_lookup.raw_for_source(clip.track_id, clip.source_id))
+        env.ignored_present[ignored_key] = has_ignored
+    ignored = env.ignored_lookup.for_clip(clip) if has_ignored else ()
     fade_in_sec, fade_out_sec = env.fades[index]
     if timeline_start > clip.timeline_start + 1e-4:
         fade_in_sec = 0.0
@@ -565,6 +573,8 @@ def placed_track_audio(
         source_paths=source_paths,
         clip_paths=clip_paths,
         fill_paths={},
+        gate_fills={},
+        ignored_present={},
     )
     prepared = [_prepare_placed_clip(env, index, clip) for index, clip in enumerate(sorted_clips)]
     if holes:

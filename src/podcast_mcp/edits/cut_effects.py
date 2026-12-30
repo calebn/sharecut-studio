@@ -31,7 +31,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     Track,
 )
-from podcast_mcp.util.batch_scope import scoped, scoped_by_file
+from podcast_mcp.util.batch_scope import frozen_state, scoped, scoped_by_file
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 
@@ -55,7 +55,11 @@ from podcast_mcp.edits.cut_placement import (
 )
 from podcast_mcp.edits.edit_log import seam_source_by_track
 from podcast_mcp.engines import ffmpeg
-from podcast_mcp.engines.clips_ops import clip_split_origin, clips_for_track
+from podcast_mcp.engines.clips_ops import (
+    clip_split_origin,
+    clips_for_track,
+    clips_for_track_readonly,
+)
 from podcast_mcp.engines.split_lanes import without_given
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.engines.track_placement import placed_track_audio
@@ -115,10 +119,12 @@ def _placed_before_and_after(
     before: EpisodeProject,
     candidate: EpisodeProject,
     track: Track,
-    old_clips: list[Clip],
-    new_clips: list[Clip],
+    old_clips: Sequence[Clip],
+    new_clips: Sequence[Clip],
     curve: str,
     defaults: dict[str, Any],
+    *,
+    has_raw_old: bool | None = None,
 ) -> tuple[list[PlacedSource], list[PlacedSource], tuple[Audio, str] | None]:
     return _cached_placed_before_and_after(
         before,
@@ -129,6 +135,7 @@ def _placed_before_and_after(
         curve,
         defaults,
         place_fn=placed_track_audio,
+        has_raw_old=has_raw_old,
     )
 
 
@@ -142,23 +149,10 @@ class _EffectEmissionContext:
     before_plain: tuple[Audio, str] | None
 
 
-def _track_clip_pair(
-    before: EpisodeProject, candidate: EpisodeProject, track_id: str
-) -> tuple[list[Clip], list[Clip]]:
-    clip_sets: list[list[Clip]] = []
-    for project in (before, candidate):
-        clips = clips_for_track(project, track_id)
-        lane = project.track_by_id(track_id)
-        if (
-            not clips
-            and lane
-            and not lane.timeline_empty
-            and lane.media
-            and lane.media.duration_sec
-        ):
-            clips = [full_span_clip(track_id, lane.media.duration_sec)]
-        clip_sets.append(clips)
-    return clip_sets[0], clip_sets[1]
+def _effective_track_clips(lane: Track | None, track_id: str, clips: list[Clip]) -> list[Clip]:
+    if not clips and lane and not lane.timeline_empty and lane.media and lane.media.duration_sec:
+        return [full_span_clip(track_id, lane.media.duration_sec)]
+    return clips
 
 
 def _make_cut_audio_effect(
@@ -256,6 +250,24 @@ def _collect_track_effects(
     surviving_by_occurrence: dict[int, list[tuple[float, float]]] = {}
     for leaf, binding in zip(new, bindings, strict=True):
         before_leaf = old[binding] if binding is not None else None
+        if binding is not None:
+            surviving_by_occurrence.setdefault(binding, []).append(
+                (leaf.source.src_start, leaf.source.src_end)
+            )
+            if (
+                before_leaf is not None
+                and not leaf.source.mute_spans
+                and leaf.source == before_leaf.source
+                and leaf.ramps == before_leaf.ramps
+                and (
+                    not leaf.ramps
+                    or (
+                        leaf.timeline_start == before_leaf.timeline_start
+                        and leaf.rate == before_leaf.rate
+                    )
+                )
+            ):
+                continue
         previous = _leaf_effect_envelopes(before_leaf) if before_leaf is not None else []
         for start, end, join, retained, envelope in _leaf_effect_envelopes(leaf):
             if not any(
@@ -277,15 +289,12 @@ def _collect_track_effects(
                         before_leaf=before_leaf,
                     )
                 )
-        if binding is not None:
-            surviving_by_occurrence.setdefault(binding, []).append(
-                (leaf.source.src_start, leaf.source.src_end)
-            )
     for index, leaf in enumerate(old):
-        for start, end in subtract_intervals(
-            [(leaf.source.src_start, leaf.source.src_end)],
-            surviving_by_occurrence.get(index, []),
-        ):
+        surviving = surviving_by_occurrence.get(index)
+        src_start, src_end = leaf.source.src_start, leaf.source.src_end
+        if surviving == [(src_start, src_end)] and src_end > src_start:
+            continue
+        for start, end in subtract_intervals([(src_start, src_end)], surviving or ()):
             effects.append(
                 _make_cut_audio_effect(ctx, leaf, start, end, CutJoin.SPLICE, before_leaf=leaf)
             )
@@ -304,25 +313,35 @@ def completed_audio_effects(
 
     effects: list[CutAudioEffect] = []
     curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
-    for track in candidate.tracks:
-        if track == before.track_by_id(track.id) and clips_for_track(
-            before, track.id
-        ) == clips_for_track(candidate, track.id):
-            continue
-        old_clips, new_clips = _track_clip_pair(before, candidate, track.id)
-        if old_clips == new_clips:
-            continue
-        old, new, before_plain = _placed_before_and_after(
-            before, candidate, track, old_clips, new_clips, curve, defaults
-        )
-        bindings = _before_occurrences(old, new, introduced_clips)
-        ctx = _EffectEmissionContext(
-            track_id=track.id,
-            contributors=contributors,
-            contributors_by_clip=contributors_by_clip,
-            before_plain=before_plain,
-        )
-        effects.extend(_collect_track_effects(ctx, old, new, bindings))
+    with frozen_state():
+        for track in candidate.tracks:
+            before_track = before.track_by_id(track.id)
+            raw_old = clips_for_track_readonly(before, track.id)
+            raw_new = clips_for_track_readonly(candidate, track.id)
+            if track == before_track and raw_old == raw_new:
+                continue
+            old_clips = _effective_track_clips(before_track, track.id, raw_old)
+            new_clips = _effective_track_clips(track, track.id, raw_new)
+            if old_clips == new_clips:
+                continue
+            old, new, before_plain = _placed_before_and_after(
+                before,
+                candidate,
+                track,
+                old_clips,
+                new_clips,
+                curve,
+                defaults,
+                has_raw_old=bool(raw_old),
+            )
+            bindings = _before_occurrences(old, new, introduced_clips)
+            ctx = _EffectEmissionContext(
+                track_id=track.id,
+                contributors=contributors,
+                contributors_by_clip=contributors_by_clip,
+                before_plain=before_plain,
+            )
+            effects.extend(_collect_track_effects(ctx, old, new, bindings))
     return tuple(effects)
 
 

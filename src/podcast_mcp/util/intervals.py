@@ -22,12 +22,7 @@ class HalfOpenIntervalIndex:
     ends_nondecreasing: bool = False
 
     @classmethod
-    def build(cls, spans: Iterable[tuple[float, float]]) -> HalfOpenIntervalIndex:
-        ordered = sorted(
-            (float(start), ordinal, float(end))
-            for ordinal, (start, end) in enumerate(spans)
-            if end > start
-        )
+    def _from_ordered(cls, ordered: list[tuple[float, int, float]]) -> HalfOpenIntervalIndex:
         if not ordered:
             return cls((), (), (), (), True)
         maximum = float("-inf")
@@ -47,6 +42,50 @@ class HalfOpenIntervalIndex:
                 maximum = end
             max_ends.append(maximum)
             ordinals.append(ordinal)
+        return cls(tuple(starts), tuple(ends), tuple(max_ends), tuple(ordinals), ends_nondecreasing)
+
+    @classmethod
+    def build(cls, spans: Iterable[tuple[float, float]]) -> HalfOpenIntervalIndex:
+        it = enumerate(spans)
+        starts: list[float] = []
+        ends: list[float] = []
+        max_ends: list[float] = []
+        ordinals: list[int] = []
+        maximum = float("-inf")
+        ends_nondecreasing = True
+        prev_start = float("-inf")
+        prev_end = float("-inf")
+        append_s = starts.append
+        append_e = ends.append
+        append_m = max_ends.append
+        append_o = ordinals.append
+        for ordinal, (start, end) in it:
+            s = float(start)
+            e = float(end)
+            if not (e > s):
+                continue
+            if s < prev_start:
+                ordered = list(zip(starts, ordinals, ends, strict=True))
+                ordered.append((s, ordinal, e))
+                for rem_ord, (rem_start, rem_end) in it:
+                    rs = float(rem_start)
+                    re = float(rem_end)
+                    if re > rs:
+                        ordered.append((rs, rem_ord, re))
+                ordered.sort()
+                return cls._from_ordered(ordered)
+            prev_start = s
+            append_s(s)
+            append_e(e)
+            if e < prev_end:
+                ends_nondecreasing = False
+            prev_end = e
+            if e > maximum:
+                maximum = e
+            append_m(maximum)
+            append_o(ordinal)
+        if not starts:
+            return cls((), (), (), (), True)
         return cls(tuple(starts), tuple(ends), tuple(max_ends), tuple(ordinals), ends_nondecreasing)
 
     def overlaps(self, start: float, end: float) -> bool:
