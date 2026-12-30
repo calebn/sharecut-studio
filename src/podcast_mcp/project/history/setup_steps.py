@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import EpisodeProject, HistoryEntry
 from podcast_mcp.models.history import (
     RUN_REVIEW_OPERATION,
@@ -35,7 +37,7 @@ def setup_operation(
         project, head, state.model_copy(update={"setup": saved.setup})
     ):
         return operation
-    if _runs_own(saved.setup, state.setup):
+    if _runs_own(project, saved.setup, state.setup):
         return RUN_REVIEW_OPERATION
     if (
         operation is not None
@@ -47,12 +49,15 @@ def setup_operation(
     return SETUP_OPERATION
 
 
-def _runs_own(before: dict[str, Any], after: dict[str, Any]) -> bool:
-    """Whether every changed sign-off was, and is, one a run wrote."""
+def _runs_own(project: EpisodeProject, before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether every changed sign-off was, and is, one a run wrote.
+
+    A side that holds no record stands for the one an older build left beside the project.
+    """
     old, new = before.get("sign_offs") or {}, after.get("sign_offs") or {}
     return all(
         record is None or record.get("source") in _RUN_SOURCES
-        for gate in set(old) | set(new)
-        if old.get(gate) != new.get(gate)
-        for record in (old.get(gate), new.get(gate))
+        for gate in (REFINE_GATE, ALIGN_GATE)
+        if old.get(gate.name) != new.get(gate.name)
+        for record in (side.get(gate.name) or gate.older_record(project) for side in (old, new))
     )

@@ -124,6 +124,13 @@ class ReviewGate:
         record[self.fingerprint_key] = record.pop("fingerprint")
         return record
 
+    def older_record(self, project: EpisodeProject) -> dict[str, Any] | None:
+        """The sign-off an older build left beside the project; None when missing or unreadable."""
+        try:
+            return load_json_object(self.path(project))
+        except ValueError:
+            return None
+
     def mode(self, defaults: Defaults) -> ReviewMode:
         *parents, leaf = self.mode_key.split(".")
         cfg: Any = defaults

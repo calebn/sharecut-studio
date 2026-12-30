@@ -239,15 +239,63 @@ def test_a_runs_own_reset_is_passed_over_by_undo_and_keeps_redo(gate: str, episo
     assert not after.history.can_redo()
 
 
-def test_a_run_that_resets_a_persons_check_is_a_step_of_its_own(episode: Path) -> None:
-    _host_marks_done(episode, "refine")
+def _old_file_done(path: Path, gate: str, source: str = "user") -> None:
+    """A done that an older build left beside the project, which holds no record."""
+    project = load_project(path)
+    project.ensure_dirs()
+    record = GATES[gate].mark_done(project, source=source)
+    GATES[gate].path(project).write_text(json.dumps(record), encoding="utf-8")
 
-    _run(episode, REFINE_GATE.mark_pending, "precorrect_transcript")
+
+def _unattended_waiver(gate: str) -> Any:
+    return lambda p: GATES[gate].mark_waived(p, reason="unattended pipeline", source="unattended")
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+@pytest.mark.parametrize("person_done", [_host_marks_done, _old_file_done])
+@pytest.mark.parametrize("write", ["pending", "unattended"])
+def test_a_run_that_resets_a_persons_check_is_a_step_of_its_own(
+    gate: str, person_done: Any, write: str, episode: Path
+) -> None:
+    _cut(episode)
+    person_done(episode, gate)
+
+    _run(episode, GATES[gate].mark_pending if write == "pending" else _unattended_waiver(gate))
 
     assert _head(episode).operation == "episode_setup"
     assert not _head(episode).edits_the_episode
     _undo(episode)
-    assert _status(episode, "refine") == "done"
+    assert _status(episode, gate) == "done"
+    assert load_project(episode).clips[0].source_end == 9.0
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_a_reset_after_undo_still_records_over_an_older_files_done(
+    gate: str, episode: Path
+) -> None:
+    _old_file_done(episode, gate)
+    _cut(episode)
+    _undo(episode)
+
+    _run(episode, GATES[gate].mark_pending)
+
+    assert _head(episode).operation == "episode_setup"
+    _undo(episode)
+    assert _status(episode, gate) == "done"
+
+
+@pytest.mark.parametrize(("gate", "source"), [("refine", "precorrect"), ("align", "align")])
+def test_a_reset_of_a_runs_own_older_file_is_passed_over_by_undo(
+    gate: str, source: str, episode: Path
+) -> None:
+    _cut(episode)
+    _old_file_done(episode, gate, source)
+
+    _run(episode, GATES[gate].mark_pending)
+
+    assert _head(episode).operation == RUN_STATE
+    _undo(episode)
+    assert load_project(episode).clips[0].source_end == 10.0
 
 
 @pytest.mark.parametrize("gate", ["refine", "align"])
