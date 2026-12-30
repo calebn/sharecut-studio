@@ -211,24 +211,25 @@ def test_a_later_operation_observes_project_changes_and_rejects_old_inputs(
         assert error.value.code == "bleed_restore_inputs_changed"
 
 
-def test_a_project_change_between_seals_is_refused_by_immediate_validation(
+def test_a_project_change_between_seals_is_refused(
     mixed_workspace: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = mixed_workspace
-    validate = SourceProxyInputs.validate
-    validated = []
+    seal = SourceProxyInputs._seal
+    sealed = []
 
-    def mutate_after_first_validation(self, project, engine, *, defaults):
-        validated.append(self.context_track_id)
-        validate(self, project, engine, defaults=defaults)
-        if len(validated) == 1:
-            project.tracks[0].label += " changed between seals"
+    def change_after_the_first(*args, **kwargs):
+        inputs = seal(*args, **kwargs)
+        sealed.append(inputs.context_track_id)
+        if len(sealed) == 1:
+            ws.project.tracks[0].label += " changed between seals"
+        return inputs
 
-    monkeypatch.setattr(SourceProxyInputs, "validate", mutate_after_first_validation)
+    monkeypatch.setattr(SourceProxyInputs, "_seal", change_after_the_first)
     with pytest.raises(CodedValueError) as error:
         capture_manifest_inputs(ws.project, FFmpegEngine(), ws.effective_config())
     assert error.value.code == "bleed_restore_inputs_changed"
-    assert validated == ["host", "guest"]
+    assert sealed[:2] == ["host", "guest"]
 
 
 def test_scalar_occurrence_uses_the_single_snapshot_batch_path(

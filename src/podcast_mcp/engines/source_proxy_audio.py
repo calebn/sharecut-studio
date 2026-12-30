@@ -64,6 +64,56 @@ def _audible_state(project_json: str) -> dict[str, Any]:
     return state
 
 
+class MediaDigests:
+    """The SHA-256 of each file, read once while its stamp stays as it is.
+
+    Windows can report the creation time as the change time, so a file is read each time there.
+    """
+
+    def __init__(self) -> None:
+        self._reuse = current_host_platform().is_posix
+        self._known: dict[tuple[Path, FileStamp], str] = {}
+
+    def __call__(self, path: Path) -> str:
+        if not self._reuse:
+            return sha256_file(path)
+        key = path, file_stamp(path)
+        if key not in self._known:
+            digest = sha256_file(path)
+            if file_stamp(path) != key[1]:
+                raise _inputs_changed()
+            self._known[key] = digest
+        return self._known[key]
+
+
+class _ProjectReads:
+    """One look at the project for many inputs: a long episode takes a second each time.
+
+    Whoever shares it holds ``project_state_lock``, so *project* stays as it was read.
+    """
+
+    def __init__(self, project: EpisodeProject) -> None:
+        self._project = project
+        self._now: dict[str, Any] | None = None
+        self._audible: dict[str, bool] = {}
+        self._snapshots: dict[str, EpisodeProject] = {}
+
+    def sounds_like(self, project_json: str) -> bool:
+        if project_json not in self._audible:
+            if self._now is None:
+                self._now = _audible_state(self._project.model_dump_json())
+            self._audible[project_json] = self._now == _audible_state(project_json)
+        return self._audible[project_json]
+
+    def snapshot(self, project_json: str) -> EpisodeProject:
+        """What the inputs were taken from. It is shared: read it only."""
+        if project_json not in self._snapshots:
+            self._snapshots[project_json] = EpisodeProject.model_validate_json(
+                project_json, by_name=True
+            )
+        return self._snapshots[project_json]
+
+
 @dataclass(frozen=True)
 class _Dependencies:
     project_json: str
@@ -80,6 +130,8 @@ class _Dependencies:
         bindings: tuple[tuple[Path, Path], ...],
         *,
         defaults: EffectiveConfig,
+        project_json: str,
+        digests: MediaDigests,
     ) -> _Dependencies:
         _ = defaults
         track = project.track_by_id(context_track_id)
@@ -93,12 +145,12 @@ class _Dependencies:
         media = []
         for path in sorted(set(paths)):
             try:
-                revision, digest = file_revision(path), sha256_file(path)
+                revision, digest = file_revision(path), digests(path)
             except FileNotFoundError:
                 revision, digest = None, None
             media.append((path, revision, digest))
         return cls(
-            project.model_dump_json(),
+            project_json,
             tuple(media),
             gate_context,
             bindings,
@@ -110,11 +162,12 @@ class _Dependencies:
         *,
         defaults: EffectiveConfig,
         read_digest: Callable[[Path], str] | None = None,
+        reads: _ProjectReads | None = None,
     ) -> None:
         _ = defaults
         digest_file = read_digest or sha256_file
         with project_state_lock(project):
-            if _audible_state(project.model_dump_json()) != _audible_state(self.project_json):
+            if not (reads or _ProjectReads(project)).sounds_like(self.project_json):
                 raise _inputs_changed()
             if any(logical.resolve() != sealed for logical, sealed in self.bindings):
                 raise _inputs_changed()
@@ -490,7 +543,6 @@ class SourceProxyInputs:
     @classmethod
     def _seal(
         cls,
-        project: EpisodeProject,
         snapshot: EpisodeProject,
         engine: FFmpegEngine,
         *,
@@ -498,7 +550,10 @@ class SourceProxyInputs:
         clip_id: str | None = None,
         source_id: str | None = None,
         defaults: EffectiveConfig,
+        project_json: str,
+        digests: MediaDigests,
     ) -> SourceProxyInputs:
+        """Not checked against a project that changed meanwhile: whoever calls this does it."""
         tracks = _resolve_seal_tracks(snapshot, track_id=track_id, clip_id=clip_id)
         media = _collect_proxy_media(snapshot, tracks, source_id=source_id)
         chain_info = _collect_chain_and_binaries(snapshot, tracks.context.id, engine)
@@ -508,10 +563,12 @@ class SourceProxyInputs:
             tracks.context.id,
             media.bindings + chain_info.bindings,
             defaults=defaults,
+            project_json=project_json,
+            digests=digests,
         )
         payload = _build_sealed_payload(tracks, media, chain_info, dependencies, engine)
         clip = tracks.clip
-        captured = cls(
+        return cls(
             "occurrence" if clip is not None else "recording" if source_id else "legacy",
             clip_id,
             tracks.context.id,
@@ -529,8 +586,6 @@ class SourceProxyInputs:
             dependencies,
             _canonical(payload),
         )
-        captured.validate(project, engine, defaults=defaults)
-        return captured
 
     def validate(
         self,
@@ -539,9 +594,10 @@ class SourceProxyInputs:
         *,
         defaults: EffectiveConfig,
         read_digest: Callable[[Path], str] | None = None,
+        reads: _ProjectReads | None = None,
         _snapshot: EpisodeProject | None = None,
     ) -> None:
-        self.dependencies.validate(project, defaults=defaults, read_digest=read_digest)
+        self.dependencies.validate(project, defaults=defaults, read_digest=read_digest, reads=reads)
         if (
             engine.ffmpeg,
             engine.ffprobe,
@@ -549,9 +605,7 @@ class SourceProxyInputs:
             raise _inputs_changed()
         snapshot = _snapshot
         if snapshot is None:
-            snapshot = EpisodeProject.model_validate_json(
-                self.dependencies.project_json, by_name=True
-            )
+            snapshot = (reads or _ProjectReads(project)).snapshot(self.dependencies.project_json)
         context = snapshot.track_by_id(self.context_track_id)
         if context is None:
             raise _inputs_changed()
@@ -578,6 +632,9 @@ class CapturedSourceProxyInputs:
     occurrences: dict[str, SourceProxyInputs]
     recordings: dict[tuple[str, str], SourceProxyInputs]
 
+    def all(self) -> list[SourceProxyInputs]:
+        return [*self.legacy.values(), *self.occurrences.values(), *self.recordings.values()]
+
 
 def capture_source_proxy_inputs(
     project: EpisodeProject,
@@ -585,28 +642,35 @@ def capture_source_proxy_inputs(
     engine: FFmpegEngine,
     *,
     defaults: EffectiveConfig,
+    digests: MediaDigests | None = None,
 ) -> CapturedSourceProxyInputs:
     if not (selection.legacy or selection.occurrences or selection.recordings):
         return CapturedSourceProxyInputs(legacy={}, occurrences={}, recordings={})
     snapshot = snapshot_project(project)
-    return CapturedSourceProxyInputs(
-        legacy={
-            tid: SourceProxyInputs._seal(project, snapshot, engine, track_id=tid, defaults=defaults)
-            for tid in selection.legacy
-        },
-        occurrences={
-            clip_id: SourceProxyInputs._seal(
-                project, snapshot, engine, clip_id=clip_id, defaults=defaults
-            )
-            for clip_id in selection.occurrences
-        },
-        recordings={
-            key: SourceProxyInputs._seal(
-                project, snapshot, engine, track_id=key[0], source_id=key[1], defaults=defaults
-            )
-            for key in selection.recordings
-        },
+    project_json = snapshot.model_dump_json()
+    read = digests or MediaDigests()
+
+    def seal(
+        *, track_id: str | None = None, clip_id: str | None = None, source_id: str | None = None
+    ) -> SourceProxyInputs:
+        return SourceProxyInputs._seal(
+            snapshot,
+            engine,
+            track_id=track_id,
+            clip_id=clip_id,
+            source_id=source_id,
+            defaults=defaults,
+            project_json=project_json,
+            digests=read,
+        )
+
+    captured = CapturedSourceProxyInputs(
+        legacy={tid: seal(track_id=tid) for tid in selection.legacy},
+        occurrences={clip_id: seal(clip_id=clip_id) for clip_id in selection.occurrences},
+        recordings={key: seal(track_id=key[0], source_id=key[1]) for key in selection.recordings},
     )
+    validate_source_proxy_inputs(project, captured.all(), engine, defaults=defaults, digests=read)
+    return captured
 
 
 def validate_source_proxy_inputs(
@@ -615,26 +679,16 @@ def validate_source_proxy_inputs(
     engine: FFmpegEngine,
     *,
     defaults: EffectiveConfig,
+    digests: MediaDigests | None = None,
 ) -> None:
-    """Revalidate one manifest with a fresh read per unchanged dependency."""
-    reuse_digests = current_host_platform().is_posix
-    digests: dict[tuple[Path, FileStamp], str] = {}
-
-    def read_digest(path: Path) -> str:
-        # Windows stat may report creation time in st_ctime_ns.
-        if not reuse_digests:
-            return sha256_file(path)
-        stamp = file_stamp(path)
-        key = path, stamp
-        if key not in digests:
-            digest = sha256_file(path)
-            if file_stamp(path) != stamp:
-                raise _inputs_changed()
-            digests[key] = digest
-        return digests[key]
-
-    for inputs in captures:
-        inputs.validate(project, engine, defaults=defaults, read_digest=read_digest)
+    """Revalidate one manifest. *digests* is what the same request has read already."""
+    read_digest = digests or MediaDigests()
+    with project_state_lock(project):
+        reads = _ProjectReads(project)
+        for inputs in captures:
+            inputs.validate(
+                project, engine, defaults=defaults, read_digest=read_digest, reads=reads
+            )
 
 
 def render_source_proxy_inputs(

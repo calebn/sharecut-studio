@@ -15,6 +15,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import proxy_render_hash
 from podcast_mcp.engines.proxy_artifact_hash import recording_bindings, track_artifact_hash
 from podcast_mcp.engines.source_proxy_audio import (
+    MediaDigests,
     SourceProxyInputs,
     SourceProxySelection,
     capture_source_proxy_inputs,
@@ -186,6 +187,7 @@ def capture_manifest_inputs(
     engine: FFmpegEngine,
     defaults: EffectiveConfig,
     track_id: str | None = None,
+    digests: MediaDigests | None = None,
 ) -> ManifestInputs:
     """Seal the inputs of a full manifest, or of one legacy track when ``track_id`` is set."""
     if track_id is not None:
@@ -203,6 +205,7 @@ def capture_manifest_inputs(
         ),
         engine,
         defaults=defaults,
+        digests=digests,
     )
     return ManifestInputs(
         legacy=captured.legacy,
@@ -480,6 +483,7 @@ def _capture_manifest_snapshot(
     engine: FFmpegEngine,
     defaults: EffectiveConfig,
     track_id: str | None,
+    digests: MediaDigests | None = None,
 ) -> tuple[EpisodeProject, ProxyProjectBasis, ManifestInputs]:
     with ws.transaction() as current:
         snapshot = current.model_copy(deep=True)
@@ -490,7 +494,9 @@ def _capture_manifest_snapshot(
             _safe_id(tid)
             if snapshot.track_by_id(tid) is None:
                 raise CodedKeyError("Track is not available", code="track_not_found")
-        sealed = capture_manifest_inputs(snapshot, engine, defaults, track_id)
+    # Outside the lock, for an edit would wait while all audio is read: the commit checks the
+    # inputs against the project as it is then.
+    sealed = capture_manifest_inputs(snapshot, engine, defaults, track_id, digests)
     return snapshot, basis, sealed
 
 
@@ -589,6 +595,7 @@ def _commit_manifest_generation(
     defaults: EffectiveConfig,
     track_id: str | None,
     manifest: _PreparedManifest,
+    digests: MediaDigests,
 ) -> tuple[ProxyManifestGeneration | TrackProxy, bool]:
     with ws.transaction() as current:
         with unscoped(), frozen_state(fresh=True):
@@ -597,7 +604,9 @@ def _commit_manifest_generation(
             exclude=_HEAD_FIELD
         ):
             raise CodedValueError("Proxy inputs changed; retry", code="proxy_inputs_changed")
-        validate_source_proxy_inputs(current, manifest.all_inputs, engine, defaults=defaults)
+        validate_source_proxy_inputs(
+            current, manifest.all_inputs, engine, defaults=defaults, digests=digests
+        )
         for item in manifest.prepared:
             item.publish(current)
         before = current.model_dump(mode="json")
@@ -638,7 +647,10 @@ def _ensure(ws: ProjectWorkspace, track_id: str | None) -> ProxyManifestGenerati
         defaults = ws.effective_config()
         prepared: list[_PreparedArtifact] = []
         try:
-            snapshot, basis, sealed = _capture_manifest_snapshot(ws, engine, defaults, track_id)
+            digests = MediaDigests()
+            snapshot, basis, sealed = _capture_manifest_snapshot(
+                ws, engine, defaults, track_id, digests
+            )
             all_inputs = sealed.all()
             source_counts = Counter(inputs.source for inputs in all_inputs)
             encodes: dict[Path, dict[str, _EncodedChunks]] = {
@@ -667,6 +679,7 @@ def _ensure(ws: ProjectWorkspace, track_id: str | None) -> ProxyManifestGenerati
                         tracks=tracks,
                         new_generation=new_generation,
                     ),
+                    digests,
                 )
                 if committed:
                     with contextlib.suppress(Exception):

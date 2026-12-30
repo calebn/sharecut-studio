@@ -465,18 +465,14 @@ def test_seal_rejects_missing_clip_source_and_track_media(capture_project) -> No
     defaults = load_defaults()
 
     with pytest.raises(CodedValueError) as missing_clip:
-        proxy.SourceProxyInputs._seal(
-            project, project, engine, clip_id="missing", defaults=defaults
-        )
+        proxy.SourceProxyInputs.capture_occurrence(project, "missing", engine, defaults=defaults)
     assert missing_clip.value.code == "clip_not_found"
 
     with pytest.raises(CodedValueError) as missing_source:
-        proxy.SourceProxyInputs._seal(
+        proxy.capture_source_proxy_inputs(
             project,
-            project,
+            proxy.SourceProxySelection(recordings=(("origin", "no-such-source"),)),
             engine,
-            track_id="origin",
-            source_id="no-such-source",
             defaults=defaults,
         )
     assert missing_source.value.code == "clip_source_missing"
@@ -484,7 +480,30 @@ def test_seal_rejects_missing_clip_source_and_track_media(capture_project) -> No
     project.tracks[0].media = None
     project.clips = []
     with pytest.raises(CodedValueError) as no_media:
-        proxy.SourceProxyInputs._seal(
-            project, project, engine, track_id="origin", defaults=defaults
+        proxy.capture_source_proxy_inputs(
+            project, proxy.SourceProxySelection(legacy=("origin",)), engine, defaults=defaults
         )
     assert no_media.value.code == "track_has_no_media"
+
+
+def test_a_project_is_read_once_however_many_inputs_it_has(capture_project, monkeypatch) -> None:
+    project, engine = capture_project
+    reads: list[str] = []
+    real = proxy._audible_state
+
+    def counted(project_json: str):
+        reads.append(project_json)
+        return real(project_json)
+
+    monkeypatch.setattr(proxy, "_audible_state", counted)
+    captured = proxy.capture_source_proxy_inputs(
+        project,
+        proxy.SourceProxySelection(
+            legacy=("origin",), occurrences=tuple(clip.id for clip in project.clips)
+        ),
+        engine,
+        defaults=load_defaults(),
+    )
+    assert len(captured.all()) == 2
+    # What was captured, and what the project is now.
+    assert len(reads) == 2
