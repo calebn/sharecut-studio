@@ -146,7 +146,7 @@ describe("RoomTile states in words", () => {
 
   it("rings the face in the person colour and dims the ring when away", () => {
     const css = readFileSync(
-      join(SRC_ROOT, "styles/partials/system-record.css"),
+      join(SRC_ROOT, "styles/partials/system-record-tile.css"),
       "utf8",
     );
     const face = css.match(/\.sys-room-face\s*\{[^}]*\}/)?.[0] ?? "";

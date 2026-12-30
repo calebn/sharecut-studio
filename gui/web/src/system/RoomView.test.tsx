@@ -339,7 +339,7 @@ describe("RoomView", () => {
     unmount();
     expect(renderRoom().container.querySelector("[data-page]")).toBeNull();
     const css = readFileSync(
-      join(SRC_ROOT, "styles/partials/system-record.css"),
+      join(SRC_ROOT, "styles/partials/system-record-room.css"),
       "utf8",
     );
     expect(css).toMatch(

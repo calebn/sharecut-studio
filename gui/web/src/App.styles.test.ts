@@ -344,10 +344,12 @@ describe("App styles", () => {
 
   describe("the host phone peek's unread badge (#4660)", () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(
-      join(here, "styles/partials/system-record.css"),
-      "utf8",
-    );
+    const css = [
+      "styles/partials/system-record.css",
+      "styles/partials/system-record-room.css",
+    ]
+      .map((path) => readFileSync(join(here, path), "utf8"))
+      .join("\n");
     const body = (selector: string) =>
       css.match(new RegExp(`${selector}\\s*\\{([^}]*)}`))?.[1] ?? "";
 
