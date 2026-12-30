@@ -1,5 +1,11 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { act } from "react";
@@ -47,6 +53,74 @@ describe("RecordDock", () => {
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Stop take" }));
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  describe("focus when the take changes under the focused button", () => {
+    const dock = (
+      face: "live" | "paused" | "saving",
+      onStart: () => void = vi.fn(),
+    ) => (
+      <RecordDock
+        seat="host"
+        record={{
+          face: face === "live" ? "live" : "paused",
+          onStart,
+          onStop: vi.fn(),
+        }}
+        dock={
+          face === "saving"
+            ? { kind: "status", text: "Saving · 0 of 2" }
+            : undefined
+        }
+      />
+    );
+    const button = (name: string) => screen.getByRole("button", { name });
+
+    // `pressOnce` drops the repeats, here as on the page.
+    it("goes from Pause to Resume, where the same held Enter does nothing", async () => {
+      const onStart = vi.fn();
+      const { rerender } = render(dock("live"));
+      button("Pause take").focus();
+      rerender(dock("paused", onStart));
+      expect(button("Resume recording")).toHaveFocus();
+      expect(
+        fireEvent.keyDown(button("Resume recording"), {
+          key: "Enter",
+          repeat: true,
+        }),
+      ).toBe(false);
+      expect(onStart).not.toHaveBeenCalled();
+      await userEvent.keyboard("{Enter}");
+      expect(onStart).toHaveBeenCalledOnce();
+    });
+
+    it("goes to More once saving replaces the take's buttons", () => {
+      const { rerender } = render(dock("paused"));
+      button("Stop take").focus();
+      rerender(dock("saving"));
+      expect(button("More")).toHaveFocus();
+    });
+
+    it("goes to Leave room for a guest", () => {
+      const { rerender } = render(<RecordDock seat="guest" />);
+      button("Mute").focus();
+      rerender(
+        <RecordDock seat="guest" dock={{ kind: "status", text: "Saving" }} />,
+      );
+      expect(button("Leave room")).toHaveFocus();
+    });
+
+    it("leaves a pointer's press alone, so no ring appears", () => {
+      const { rerender } = render(dock("live"));
+      const pause = button("Pause take");
+      const matches = pause.matches.bind(pause);
+      vi.spyOn(pause, "matches").mockImplementation(
+        (selector) => selector !== ":focus-visible" && matches(selector),
+      );
+      pause.focus();
+      rerender(dock("paused"));
+      expect(document.body).toHaveFocus();
+    });
   });
 
   it("host: Stop on a paused take is disabled while a command is in flight", () => {

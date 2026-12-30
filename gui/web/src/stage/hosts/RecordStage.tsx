@@ -15,6 +15,7 @@ import {
   HOST_PARTICIPANT_ID,
   type HostRoom,
   hostMicStatus,
+  hostRecordsMic,
   hostRoomPhase,
   liveTakeOpen,
   MIC_PROMPT_SLOW_MS,
@@ -38,6 +39,7 @@ import {
   useRecordHostStore,
   useRoomToneAnnouncement,
   useSheetMic,
+  useTakeAnnouncement,
 } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
@@ -133,6 +135,12 @@ function RecordStageBody({
   const { snapshot, state, host, capture: cap } = room;
   const lookingInAnnouncement = useLookingInAnnouncer(snapshot);
   const rosterAnnouncement = useHostRosterAnnouncer(snapshot);
+  const takeAnnouncement = useTakeAnnouncement(
+    snapshot,
+    "host",
+    cap.recordingLocally && !cap.keeperError && !room.noAudioNeedsAttention,
+    hostRecordsMic(snapshot),
+  );
   const lookup = room.snapshot ? "found" : room.roomLookup;
   const autoRoomChecked = useRef(false);
   useEffect(() => {
@@ -455,9 +463,7 @@ function RecordStageBody({
   const goneGuests = useGoneGuestNotices(people, phase);
   const { notices, srNotes } = buildRecordStageNotes({
     snapshot,
-    recordingLocally: cap.recordingLocally,
-    keeperError: cap.keeperError,
-    noAudioNeedsAttention: room.noAudioNeedsAttention,
+    takeAnnouncement,
     hearing: cap.hearing,
     lookingInAnnouncement,
     rosterAnnouncement,

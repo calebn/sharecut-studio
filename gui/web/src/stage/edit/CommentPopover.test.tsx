@@ -120,9 +120,22 @@ describe("the comment popover on the desktop and the tablet", () => {
     await inspect();
     const popover = screen.getByRole("dialog", { name: "Comment" });
     expect(within(popover).getByText("Resolved by Mira")).toBeVisible();
-    await userEvent.click(
-      within(popover).getByRole("button", { name: "Reopen" }),
-    );
+    patchComment.mockImplementation(async () => {
+      const { project } = useDawStore.getState();
+      useDawStore.setState({
+        project: { ...project!, comments: [sampleComment()] },
+      });
+      return null;
+    });
+    within(popover).getByRole("button", { name: "Reopen" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(
+      within(popover).queryByRole("button", { name: "Reopen" }),
+    ).toBeNull();
+    expect(
+      within(popover).getByRole("button", { name: /Needs a tighter open/ }),
+    ).toHaveFocus();
+    expect(useDawStore.getState().statusAnnouncement).toBe("Comment reopened");
     expect(patchComment).toHaveBeenCalledWith(
       "/tmp/p.json",
       "c1",

@@ -1,4 +1,3 @@
-import type { KeyboardEvent } from "react";
 import { SegmentedControl, ToggleButton } from "../ui";
 import { LOUDNESS, type LoudnessId, lufsText } from "../utils/loudness";
 
@@ -10,15 +9,6 @@ type Props = {
   describedBy?: string;
   /** Why no loudness can be picked yet; every option is disabled with it. */
   disabledReason?: string;
-};
-
-const MOVES: Record<string, -1 | 1 | "first" | "last"> = {
-  ArrowDown: 1,
-  ArrowRight: 1,
-  ArrowUp: -1,
-  ArrowLeft: -1,
-  Home: "first",
-  End: "last",
 };
 
 /**
@@ -38,30 +28,11 @@ export function LoudnessControl({
       : []),
     ...LOUDNESS,
   ];
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const move = MOVES[event.key];
-    if (move === undefined || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-    const radios = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'),
-    ];
-    const at = radios.indexOf(event.target as HTMLElement);
-    if (at < 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const to =
-      move === "first"
-        ? 0
-        : move === "last"
-          ? radios.length - 1
-          : (at + move + radios.length) % radios.length;
-    radios[to]?.focus();
-  };
   return (
-    <div className="sys-loudness-box" role="presentation" onKeyDown={onKeyDown}>
+    <div className="sys-loudness-box">
       <SegmentedControl
         role="radiogroup"
+        arrows="focus"
         label="Loudness"
         className="sys-loudness"
         describedBy={describedBy}
@@ -73,7 +44,6 @@ export function LoudnessControl({
             role="radio"
             aria-checked={value === option.id}
             pressed={value === option.id}
-            tabIndex={value === option.id ? 0 : -1}
             disabledReason={disabledReason}
             onClick={() => onChange(option.id)}
           >

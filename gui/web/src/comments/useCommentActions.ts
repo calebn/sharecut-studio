@@ -129,10 +129,11 @@ export function useCommentActions(opts: {
         });
         attempts.delete(signature);
         const token = shareTokenFromKey(projectPath);
+        const { announceStatus } = useDawStore.getState();
         if (token && isKept(sent)) {
-          useDawStore
-            .getState()
-            .announceStatus(keptLine("Reply", hostCauseNow(token)));
+          announceStatus(keptLine("Reply", hostCauseNow(token)));
+        } else {
+          announceStatus("Reply posted", { toast: false });
         }
       }, onError);
     },

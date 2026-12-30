@@ -386,7 +386,11 @@ describe("PhoneVideoControls", () => {
     );
 
     // Switching monitor size to "Off" unmounts preview DOM and stops manifest calls.
-    await user.click(screen.getByRole("radio", { name: "Off" }));
+    screen.getByRole("radio", { name: "Mini" }).focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("radio", { name: "Off" })).toHaveFocus();
+    expect(preview).toBeInTheDocument();
+    await user.keyboard("{Enter}");
     expect(
       screen.queryByRole("region", { name: "Phone video preview" }),
     ).not.toBeInTheDocument();

@@ -342,6 +342,7 @@ export {
   type SfuVideoWants,
   useSfuVideoWants,
 } from "./useSfuVideoWants";
+export { useTakeAnnouncement } from "./useTakeAnnouncement";
 export {
   type UseVideoKeeperCaptureOptions,
   type UseVideoKeeperCaptureResult,

@@ -9,6 +9,7 @@ import {
 import { tip } from "../ui/tip";
 import { RecordButton, type RecordButtonProps } from "./RecordButton";
 import { SystemIcon } from "./SystemIcon";
+import { useFocusRescue } from "./useFocusRescue";
 import { usePressHint } from "./usePressHint";
 import { DockLabel, VerbButton } from "./VerbButton";
 import { hintOf, verbOf } from "./verbDisplay";
@@ -150,6 +151,18 @@ export function RecordDock({
         (record?.busy ? BUSY_REASON : undefined))
       : undefined;
   const reasonNote = useDisabledReasonNote(recordReason, "sys-dock-reason");
+  const dockRef = useRef<HTMLDivElement>(null);
+  useFocusRescue(dockRef, (target) => {
+    // A pointer's focus shows no ring, so its press leaves none behind either.
+    if (!target.matches(":focus-visible")) return () => null;
+    const transport = target.closest(
+      '.sys-record, [data-slot="pause"], [data-slot="stop"]',
+    );
+    return () =>
+      (transport &&
+        dockRef.current?.querySelector<HTMLElement>(".sys-record-btn")) ||
+      dockRef.current?.querySelector<HTMLElement>(".sys-dock-far button");
+  });
   const word = (text: string) =>
     labelled ? <DockLabel>{text}</DockLabel> : null;
   const mute = (
@@ -276,6 +289,7 @@ export function RecordDock({
 
   return (
     <div
+      ref={dockRef}
       className="sys-dock"
       data-seat={seat}
       data-labelled={labelled ? "" : undefined}

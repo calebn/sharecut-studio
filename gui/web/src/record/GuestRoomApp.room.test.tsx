@@ -756,6 +756,69 @@ describe("GuestRoomApp in the room", () => {
     expect(download).toHaveBeenCalledOnce();
   });
 
+  describe("spoken lines of the take", () => {
+    const DEVICE = "Recording in full quality on this device.";
+    const TAKE =
+      /^Recording (started|paused|resumed|stopped|in full quality.*)$/;
+    /** What the room's polite region holds of the take as the room goes through a whole one. */
+    function throughATake(over: Overrides) {
+      const step = (
+        state: "lobby" | "recording" | "paused" | "stopped",
+        recordingLocally = false,
+      ) => {
+        fakeRoom({
+          ...over,
+          snapshot: { state },
+          keeper: { recordingLocally },
+        });
+        view.rerender(<GuestRoomApp token="t" />);
+        return screen
+          .queryAllByText(TAKE, { selector: '[aria-live="polite"] > p' })
+          .map((line) => line.textContent);
+      };
+      fakeRoom({ ...over, snapshot: { state: "lobby" } });
+      const view = render(<GuestRoomApp token="t" />);
+      const here = !over.producer && over.me === undefined;
+      return [
+        step("lobby"),
+        step("recording", here),
+        step("paused"),
+        step("recording", here),
+        step("stopped"),
+      ];
+    }
+
+    it("tells a guest of the pause, the resume and the stop, beside no second line", () => {
+      expect(throughATake({})).toEqual([
+        [],
+        [DEVICE],
+        ["Recording paused"],
+        ["Recording resumed"],
+        ["Recording stopped"],
+      ]);
+    });
+
+    it("tells a producer of the start too", () => {
+      const heard = throughATake({
+        producer: true,
+        me: { ...me, role: "producer" },
+      });
+      expect(heard).toEqual([
+        [],
+        ["Recording started"],
+        ["Recording paused"],
+        ["Recording resumed"],
+        ["Recording stopped"],
+      ]);
+    });
+
+    it("tells nothing to a guest who didn't agree to be recorded", () => {
+      expect(throughATake({ me: { ...me, consented: false } }).flat()).toEqual(
+        [],
+      );
+    });
+  });
+
   it("shows the recovery result in the room, and still announces it", () => {
     const notice =
       "Recovered 1 partial segment. Download your full-quality recording to keep a copy.";

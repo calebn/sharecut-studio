@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { type DisabledReasonProps, gateProps } from "./disabledReason";
 import type { TipSpec } from "./tip";
 
-type Props = Omit<
+export type ToggleButtonProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "aria-pressed" | "disabled" | "title"
 > &
@@ -25,7 +25,7 @@ export function ToggleButton({
   tip: tipProp,
   children,
   ...rest
-}: Props) {
+}: ToggleButtonProps) {
   const checkable = rest.role === "menuitemradio" || rest.role === "radio";
   const stateProps = checkable
     ? { "aria-checked": pressed }

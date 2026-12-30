@@ -1,12 +1,16 @@
+import { useRef } from "react";
 import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
 import { useCommentPicture } from "../../panels/useCommentPicture";
 import { canReply, canSetAction, commentRole } from "../../shareMode";
+import { useDawStore } from "../../state/dawStore";
 import { useItemDrafts } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
+import { useFocusRescue } from "../../system/useFocusRescue";
 import { InlineError } from "../../ui";
 import { isGuestAudience } from "../../utils/can";
+import { toastCopy } from "../../utils/toastCatalog";
 import { commentCardOf } from "../hosts/commentCardData";
 
 /**
@@ -29,13 +33,20 @@ export function CommentThread({ commentId }: { commentId: string }) {
   const replyBody = drafts.textOf(commentId);
   const { busy, error, resolve, typing, reply, toggleAction } =
     useCommentActions({ role });
+  const threadRef = useRef<HTMLDivElement>(null);
+  // Reopen goes with the press: the comment itself, as a field would open a phone's keyboard.
+  useFocusRescue(
+    threadRef,
+    () => () =>
+      threadRef.current?.querySelector<HTMLElement>(".sys-comment-main"),
+  );
   const comment = project?.comments?.find((c) => c.id === commentId);
   if (!project || !comment)
     return <p className="ui-field-hint">Comment not found</p>;
   const mayReply = canReply(projectPath, guestMode, shareCapabilities);
   const mayToggle = canSetAction(projectPath, shareCapabilities);
   return (
-    <div className="comment-thread">
+    <div ref={threadRef} className="comment-thread">
       <CommentCard
         comment={commentCardOf(
           comment,
@@ -47,7 +58,14 @@ export function CommentThread({ commentId }: { commentId: string }) {
         onSelectTime={(sec) => void seekTransport(sec, null)}
         onResolve={
           !isGuestAudience(role) && comment.resolved
-            ? () => void resolve(comment, false)
+            ? () =>
+                void resolve(comment, false).then((ok) => {
+                  if (ok) {
+                    useDawStore
+                      .getState()
+                      .announceStatus(toastCopy("edit.commentReopened"));
+                  }
+                })
             : undefined
         }
         onToggleAction={

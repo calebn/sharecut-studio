@@ -171,9 +171,10 @@ describe("buildRecordStageNotes", () => {
     const setFocused = vi.fn();
     const { notices, srNotes } = buildRecordStageNotes({
       snapshot: null,
-      recordingLocally: true,
-      keeperError: null,
-      noAudioNeedsAttention: false,
+      takeAnnouncement: {
+        line: { text: "Recording paused", seq: 3 },
+        deviceLine: true,
+      },
       hearing: true,
       lookingInAnnouncement: { seq: 1, text: "Guest looking in" },
       rosterAnnouncement: { seq: 2, text: "Bo left" },
@@ -206,6 +207,7 @@ describe("buildRecordStageNotes", () => {
 
     expect(srNotes).toEqual([
       { key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY },
+      { key: "take-3", text: "Recording paused" },
       { key: HEARING_COPY, text: HEARING_COPY },
       { key: "looking-in-1", text: "Guest looking in" },
     ]);
