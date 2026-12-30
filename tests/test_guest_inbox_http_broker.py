@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from tests.guest_inbox_fake_broker import FakeBroker
+from tests.guest_inbox_fixtures import FixedEntitlement, decision
 from tests.guest_inbox_http_server import Canned, HostServer, credentials, serving
 from tests.test_https_exchange import raw_server
 
@@ -38,6 +39,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     TakeRef,
     WorkspaceRef,
     key_id,
+    parse_header,
 )
 from podcast_mcp.services.record.inbox import http_broker
 from podcast_mcp.services.record.inbox.http_broker import HttpHostBroker
@@ -294,6 +296,54 @@ def test_the_fake_server_answers_each_row_with_a_setup(row: dict[str, Any]) -> N
         assert raw.hex() == response["bodyHex"]
     else:
         assert json.loads(raw) == response["body"]
+
+
+EFFECTS = [row for row in ROWS if "effect" in row]
+
+
+def test_every_accepted_revocation_row_says_what_it_does() -> None:
+    silent = [
+        row["name"]
+        for row in ROWS
+        if row["op"] in ("revoke", "retire_key")
+        and row["given"] is not None
+        and row["response"]["status"] == 200
+        and "effect" not in row
+    ]
+    assert silent == []
+
+
+@pytest.mark.parametrize("row", EFFECTS, ids=[row["name"] for row in EFFECTS])
+def test_a_row_has_its_effect(row: dict[str, Any]) -> None:
+    broker = _set_up(row["given"])
+    request = row["request"]
+    with serving(broker) as server:
+        status, _ = exchange(
+            request["method"],
+            server.origin + request["path"],
+            request["headers"],
+            json.dumps(request["body"]).encode(),
+            timeout=5,
+            limit=1 << 20,
+        )
+        listed = server.client().list_attempts()
+    assert status == row["response"]["status"]
+    assert listed.next_cursor is None
+    assert [_state(item.state) for item in listed.attempts] == row["effect"]["states"]
+    header = parse_header(bytes.fromhex(FIXTURE["values"]["header"]))
+    answer = inbox.request_intent(
+        FixedEntitlement(decision()),
+        _golden()[0],
+        broker.capabilities[CAP_ID],
+        header,
+        broker.now_ns,
+    )
+    fresh = (
+        {"kind": "refused", "reason": answer.reason, "revocation": answer.kind}
+        if isinstance(answer, capability.Refused)
+        else {"kind": "grant"}
+    )
+    assert fresh == row["effect"]["next"]
 
 
 REF = _ref(next(row for row in ROWS if row["op"] == "report")["input"]["ref"])
@@ -630,11 +680,21 @@ def test_a_refused_batch_records_nothing() -> None:
     before = broker.capabilities[CAP_ID]
     facts = [
         capability.Revocation("consent", broker.now_ns, 1),
-        capability.Revocation("link", broker.now_ns + 1_000_000, 2),
+        capability.Revocation("link", broker.now_ns, 2, frozenset({TakeRef(b"\x00" * 16)})),
     ]
     with serving(broker) as server, pytest.raises(BrokerUnavailable):
         server.client().revoke(CAP_ID, facts)
     assert broker.capabilities[CAP_ID] == before
+
+
+def test_the_recovery_key_named_before_any_link_bars_nothing() -> None:
+    broker = FakeBroker()
+    broker.now_ns = FIXTURE["clockMs"] * 1_000_000
+    cap, token_hash = _golden()
+    with serving(broker) as server:
+        server.client().retire_key(cap.recovery_key_id)
+        server.client().register(cap, token_hash, broker.now_ns)
+    assert broker.capabilities[CAP_ID].revocations == ()
 
 
 def test_registering_again_keeps_what_the_link_holds() -> None:

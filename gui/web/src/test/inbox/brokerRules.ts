@@ -441,7 +441,10 @@ function entitlementRefusal(decision: Entitlement): Refusal | null {
       decision.reason === "over_quota" ? "over_quota" : "no_entitlement",
     );
   }
-  return decision.capacity_bytes < 0 ? refused("capacity") : null;
+  const capacity = decision.capacity_bytes;
+  return Number.isInteger(capacity) && capacity >= 0
+    ? null
+    : refused("capacity");
 }
 
 function scopeRefusal(

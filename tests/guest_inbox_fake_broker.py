@@ -158,9 +158,8 @@ class FakeBroker:
             raise NotEntitled("no plan")
         mine = replace(cap, workspace_ref=self.workspace)
         known = self.registrations.get(cap.capability_id)
-        keys = (cap.inbox_key_id, cap.recovery_key_id)
-        if (known is not None and known != (mine, token_hash)) or any(
-            (self.workspace, key) in self.retired_keys for key in keys
+        if (known is not None and known != (mine, token_hash)) or (
+            (self.workspace, cap.inbox_key_id) in self.retired_keys
         ):
             raise CapabilityConflict("conflict")
         existing = None if known is None else self.capabilities[cap.capability_id]
@@ -189,25 +188,27 @@ class FakeBroker:
         cap = self._registered(capability_id)
         for fact in revocations:
             takes = fact.take_refs
-            if (
-                fact.kind not in get_args(HostRevocationKind)
-                or (takes is not None and not (takes and takes <= cap.take_refs))
-                or (fact.kind != "removed" and fact.at_ns > self.now_ns)
+            if fact.kind not in get_args(HostRevocationKind) or (
+                takes is not None and not (takes and takes <= cap.take_refs)
             ):
                 raise ValueError("bad revocation")
         for fact in revocations:
             self.apply_revocation(capability_id, fact)
 
     def retire_key(self, key: KeyId) -> None:
+        links = {
+            capability_id: cap
+            for capability_id, (cap, _) in self.registrations.items()
+            if cap.workspace_ref == self.workspace
+        }
+        if any(cap.recovery_key_id == key for cap in links.values()):
+            raise ValueError("a recovery key is never retired")
         if (self.workspace, key) in self.retired_keys:
             return
         self.retired_keys.add((self.workspace, key))
         fact = capability.Revocation("key_retired", self.now_ns, 0)
-        for capability_id, (cap, _) in self.registrations.items():
-            if cap.workspace_ref == self.workspace and key in (
-                cap.inbox_key_id,
-                cap.recovery_key_id,
-            ):
+        for capability_id, cap in links.items():
+            if cap.inbox_key_id == key:
                 self.apply_revocation(capability_id, fact)
 
     def complete(self, ref: AttemptRef) -> InboxStateView | inbox.Rejected:

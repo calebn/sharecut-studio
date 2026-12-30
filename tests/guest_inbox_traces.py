@@ -130,7 +130,7 @@ class _Trace:
         self.steps.append({**step, "expect": expect})
 
     def intent(
-        self, header: int = 0, day: float = 0, reason: str = "ok", capacity: int = 10**12
+        self, header: int = 0, day: float = 0, reason: str = "ok", capacity: Any = 10**12
     ) -> None:
         at_ms = NOW_MS + int(day * DAY_MS)
         now = at_ms * NS_PER_MS
@@ -524,6 +524,16 @@ def _traces() -> list[_Trace]:
     t.intent()
     t.complete()
 
+    for kind in ("link", "consent", "tombstone", "removed"):
+        t = trace(f"a {kind} dated later, mid upload and after completion", h, other)
+        t.intent()
+        t.intent(header=1)
+        upload(t)
+        t.complete()
+        t.revoke(kind, day=1)
+        t.status()
+        t.status(header=1)
+
     t = trace("revocation for another take")
     t.intent()
     spec = t.revoke("tombstone", take_refs=[fx.OTHER_TAKE_REF.hex()])
@@ -552,6 +562,8 @@ def _traces() -> list[_Trace]:
     t.intent(reason="over_quota")
     t.intent(reason="unavailable")
     t.intent(capacity=10)
+    t.intent(capacity=None)
+    t.intent(capacity=10**9 + 0.5)
     t.intent()
 
     t = trace("over budget", h, cap=fx.make_capability(max_bytes=10))

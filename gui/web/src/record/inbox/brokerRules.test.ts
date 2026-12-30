@@ -145,6 +145,39 @@ function run(trace: Trace): void {
   }
 }
 
+describe("a capacity that is not a whole number", () => {
+  const trace = traces[0] as Trace;
+  const raw = fromHex(trace.headers[0] as string);
+  // NaN and undefined have no JSON form, so no shared trace can carry them.
+  it.each([Number.NaN, undefined, Number.POSITIVE_INFINITY])(
+    "refuses %s at intent and at presign",
+    (capacity) => {
+      const entitlement = { reason: "ok", capacity_bytes: capacity as number };
+      const header = parseHeader(raw);
+      const hash = toHex(headerHash(raw));
+      const now = trace.registered_at_ms;
+      const refusal = { kind: "refused", reason: "capacity" };
+      const cap = newCapabilityState(trace.not_after_ms);
+      expect(
+        decideIntent(entitlement, trace.capability, cap, header, hash, now),
+      ).toMatchObject(refusal);
+      expect(
+        decidePresign(
+          entitlement,
+          trace.capability,
+          { ...cap, reservations: new Map([[hash, 1]]) },
+          startEnvelope(header, now),
+          { kind: "manifest" },
+          200,
+          "22".repeat(32),
+          hash,
+          now,
+        ),
+      ).toMatchObject(refusal);
+    },
+  );
+});
+
 describe("the fake broker follows the engine", () => {
   it.each(traces)("$name", (trace) => {
     run(trace);

@@ -199,7 +199,7 @@ States: `Uploading`, `Staged`, `PickedUp`, `NeedsReview`, `Saved` (terminal), `C
 
 Rules that matter:
 
-- Link revoke stops new uploads; a removal does from its `at_ns`. A part whose URL was signed before then can still land, but the upload cannot complete. Both leave what was completed before then staged; [pickup](#a-removed-participant) then decides what of a removed participant's it takes. Completed means `complete` succeeded; stored parts without it do not count. Consent withdrawal and take discard refuse everything in scope at any time.
+- Link revoke stops new uploads; a removal does from its `at_ns`. A part whose object-store URL was issued before then can still land, but the upload cannot complete. Both leave what was completed before then staged; [pickup](#a-removed-participant) then decides what of a removed participant's it takes. Completed means `complete` succeeded; stored parts without it do not count. Consent withdrawal and take discard refuse everything in scope at any time.
 - `may_release_local_copy` is true only for `Saved` with a `saved_mac` that verifies for this envelope and file digest. A bucket receipt never releases the guest's copy. The existing direct route keeps its own gate (`canReclaimKeeperSegment`).
 - `may_delete_remote` is true only at `Saved` or `Closed`. `PickedUp` keeps the remote copy until the host's durable landing, so a crash between fetch and landing resumes from the broker. Retention never passes 14 days after completion, because the guest was promised 14 days.
 
@@ -310,7 +310,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 - `status` and `withdraw` keep working after the link has expired or been revoked, for as long as an envelope or its tombstone exists. A link lives 168 hours and staged audio 14 days, so without this a guest could neither withdraw nor learn of Saved.
 - Errors and logs never contain the fragment, `link_secret`, `cap_token`, `ck` or an upload URL.
 
-The host side is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `fetch` and `report`. It has no delete call, so the broker deletes, and only at `Saved` or `Closed`. A broker must keep these promises to Studio:
+The host side of an upload is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `fetch` and `report`; a link's own calls are the [capability routes](#capability-routes). `HostBroker` has no delete call, so the broker deletes, and only at `Saved` or `Closed`. A broker must keep these promises to Studio:
 
 - A listed state is the state after `settle`. Listed lengths and digests are computed by the broker or verified by the store at PUT, never a guest's claim.
 - The listing includes `Uploading` attempts and unsaved `Closed` tombstones. A tombstone keeps the 2452-byte header as long as guest `status` answers; without it, a crash followed by expiry loses the Saved proof for good.
@@ -397,11 +397,13 @@ Each request carries the HTTP headers that the host's credential provider return
 
 - `register`: `tokenHash` is 32 bytes, `suiteId` 2, `inboxPk` and `recoveryPk` 1216 bytes each, `takeRefs` 1 to 512 distinct 16-byte values, `maxSegmentsPerTake` 1 to 1000 and `maxBytes` 1 to 60,000,000,000. A value out of range is 400, never clamped, so Studio's record and the broker's agree. The broker derives the key ids.
 - The stored expiry is at most 168 hours from now and never moves earlier. `register` and `renew` reply with the stored value.
-- The same id with the same scope (every field but `notAfterMs`, `takeRefs` as a set) renews, and keeps revocations, reservations, closed attempts and the Turnstile pass. Another scope, a retired key, or an id another workspace holds is 409 `conflict`, with one body for all three.
+- The same id with the same scope (every field but `notAfterMs`, `takeRefs` as a set) renews, and keeps revocations, reservations, closed attempts and the Turnstile pass. Another scope, a retired inbox key, or an id another workspace holds is 409 `conflict`, with one body for all three.
 - `register` needs write access, checked before the id is looked up, else 403 `not_entitled`. A lookup that fails is 503. `renew`, `revoke` and `retire-key` never need it.
 - `renew` and `revoke` of an unknown id, or of another workspace's, are 404.
-- `revoke` takes the kinds `link`, `removed`, `consent` and `tombstone`. Any other kind, `guest_withdrew` and `key_retired` among them, is 400. `takeRefs` is null or a non-empty subset of the capability's. `atMs` after now is accepted only for `removed`. A batch with one bad fact is refused whole. A revocation is identified by its whole value, and the facts and their effect on live attempts apply together. `HttpHostBroker` does not split a batch, so its caller sends one over the body limit as smaller batches.
-- `retire-key`: `keyId` is 8 bytes. It records a `key_retired` revocation on each of the workspace's links that uses it as inbox or recovery key and closes their live attempts. An unknown key is ok, and a later `register` with it is `conflict`. **It deletes staged audio**, so Studio must pick up what it can and ask the host before it calls this.
+- `revoke` takes the kinds `link`, `removed`, `consent` and `tombstone`. Any other kind, `guest_withdrew` and `key_retired` among them, is 400. `takeRefs` is null or a non-empty subset of the capability's. `atMs` may be after the broker's now, because a host's clock can run ahead. A fact is stored as sent and acts on receipt; only `removed` waits for its `atMs`. For `link` and `removed`, `atMs` also decides which completed uploads are spared. A batch with one bad fact is refused whole. A revocation is identified by its whole value, and the facts and their effect on live attempts apply together. `HttpHostBroker` does not split a batch, so its caller sends one over the body limit as smaller batches.
+- `retire-key`: `keyId` is an inbox key id of 8 bytes. It records a `key_retired` revocation on each of the workspace's links with that inbox key and closes their live attempts. An unknown key is ok, and a later `register` with it as inbox key is `conflict`. A recovery key id of any of the workspace's links is 400: every link carries the same one for as long as the recovery code lasts, so retiring it would delete all staged audio and leave no usable link. **It deletes staged audio**, so Studio must pick up what it can and ask the host before it calls this.
+- A 404 to `revoke` is not final while a `register` of that id may be unanswered: the `register` can land afterwards and the link is then live without the revocation. Send `revoke` once `register` is answered, and until then keep it queued on a 404.
+- A queue of these calls must not retry forever. A 400, 409 or 413 does not change by repeating the same call, and neither does a 404 once `register` is answered, so the queue stops there, keeps the fact and tells the host. `HttpHostBroker` raises `BrokerUnavailable` for 400, 404 and 413, as for an outage, so the queue also has to bound its retries.
 
 ### Errors
 | Status | Body | When |
@@ -611,7 +613,8 @@ Limits:
 | Staged envelope | 14 days after completion (`STAGING_DAYS`); fetching does not extend it |
 | Incomplete envelope | abandoned 3 days after the last new part, or after the start when none arrived |
 | Capability | at most 168 hours after registration or the latest renewal |
-| Presigned part URL | 900 seconds |
+| Upload URL | 900 seconds |
+| Capability route request body | 64 KiB, else 413 |
 | Removed participant | 24 hours after the removal to complete an upload |
 | Capability, closed attempts and tombstones at the broker | until 90 days after the later of the link's expiry and the end of its last envelope |
 
