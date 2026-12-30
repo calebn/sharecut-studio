@@ -127,7 +127,9 @@ async def _proxied_page(
     rows = attach_share_claims(
         [{"token": "tok", "capabilities": ["view"]}], host_id="h1", secret="secret"
     )
-    await app.state.relay.update_shares("h1", rows, expected_session=session)
+    await app.state.relay.update_shares(
+        app.state.relay.route_key(session), rows, expected_session=session
+    )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://share.example.com"
@@ -362,8 +364,8 @@ def test_tunnel_hello_admits_object_store_origin_under_enforced_csp_per_host(
                 ws_two.send_json({"type": "register", "shares": claims_two})
                 assert ws_two.receive_json()["ok"] is True
 
-                session_one = app.state.relay.tunnels["host-one"]
-                session_two = app.state.relay.tunnels["host-two"]
+                session_one = app.state.relay.tunnel_for_token("tok-store")
+                session_two = app.state.relay.tunnel_for_token("tok-plain")
                 assert session_one.object_store_origins == ("https://review-media.s3.example.test",)
                 assert session_two.object_store_origins == ()
 

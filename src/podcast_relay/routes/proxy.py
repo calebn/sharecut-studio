@@ -247,11 +247,12 @@ async def proxy_to_host(
             _release_gates()
             return rate_limited_response(d)
         gates.append((lim.token_concurrent, token))
-        d = lim.host_concurrent.try_enter(session.host_id)
+        host_key = state.route_key(session)
+        d = lim.host_concurrent.try_enter(host_key)
         if not d.allowed:
             _release_gates()
             return rate_limited_response(d)
-        gates.append((lim.host_concurrent, session.host_id))
+        gates.append((lim.host_concurrent, host_key))
 
     limit = relay_max_body_bytes()
     if is_record_upload_path(path_suffix):
