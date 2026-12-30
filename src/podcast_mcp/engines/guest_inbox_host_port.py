@@ -42,7 +42,8 @@ class ObjectGone(BrokerError):
 
 
 class CapabilityConflict(BrokerError):
-    """The capability id is taken with another scope or by another workspace, or a key is retired."""
+    """The capability id is taken with another scope or by another workspace, or its inbox key is
+    retired."""
 
     code = "inbox_capability_conflict"
 
@@ -157,9 +158,11 @@ class HostCapabilities(Protocol):
         ...
 
     def revoke(self, capability_id: CapabilityId, revocations: Sequence[Revocation]) -> None:
-        """Records facts of a ``HostRevocationKind``; nothing removes one."""
+        """Records facts of a ``HostRevocationKind``; nothing removes one. Every kind acts on
+        receipt whatever its ``at_ns``, except ``removed``, which waits for it."""
         ...
 
     def retire_key(self, key: KeyId) -> None:
-        """Closes every live upload sealed to ``key``, which deletes its staged audio."""
+        """Closes every live upload whose inbox key is ``key``, which deletes its staged audio.
+        The broker refuses a recovery key."""
         ...

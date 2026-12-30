@@ -68,6 +68,7 @@ class _Golden:
         ).hex()
         half = len(self.public_keys) // 2
         self.inbox_key_id = wire.key_id(self.public_keys[:half]).hex()
+        self.recovery_key_id = wire.key_id(self.public_keys[half:]).hex()
         second_take = wire.take_ref_for(self.link_secret, SESSION, 1)
         self.take_refs = sorted([self.take_ref.hex(), second_take.hex()])
 
@@ -1054,6 +1055,16 @@ def _host_rows(golden: _Golden) -> list[Row]:
     return h.rows
 
 
+def _staged() -> Row:
+    return {"kind": "staged", "completedMs": CLOCK_MS, "expiresMs": CLOCK_MS + STAGING_MS}
+
+
+def _effect(nxt: Row, *states: Row) -> Row:
+    """What the broker shows after the call: the host's listed states, and what a fresh
+    ``intent`` for ``$header`` would be answered."""
+    return {"states": list(states), "next": nxt}
+
+
 def _capability_rows(golden: _Golden) -> list[Row]:
     rows_: list[Row] = []
     cap = golden.capability_id.hex()
@@ -1073,6 +1084,7 @@ def _capability_rows(golden: _Golden) -> list[Row]:
         *,
         given: str | None,
         server_only: bool = False,
+        effect: Row | None = None,
     ) -> None:
         path = "retire-key" if op == "retire_key" else f"{input_['capabilityId']}/{op}"
         row: Row = {
@@ -1092,6 +1104,8 @@ def _capability_rows(golden: _Golden) -> list[Row]:
         }
         if server_only:
             row["serverOnly"] = True
+        if effect is not None:
+            row["effect"] = effect
         rows_.append(row)
 
     def register(
@@ -1112,10 +1126,16 @@ def _capability_rows(golden: _Golden) -> list[Row]:
         add(name, "revoke", {"capabilityId": cap, **body}, body, response, result, **kw)
 
     def retire(
-        name: str, key: str, response: Row, result: object, *, given: str | None = None
+        name: str,
+        key: str,
+        response: Row,
+        result: object,
+        *,
+        given: str | None = None,
+        effect: Row | None = None,
     ) -> None:
         body = {"keyId": key}
-        add(name, "retire_key", body, body, response, result, given=given)
+        add(name, "retire_key", body, body, response, result, given=given, effect=effect)
 
     def stored(until: int) -> tuple[Row, Row]:
         return _response(200, {**ok, "notAfterMs": until}), {"notAfterMs": until}
@@ -1182,17 +1202,59 @@ def _capability_rows(golden: _Golden) -> list[Row]:
 
     recorded = _response(200, ok)
     unreadable = _response(200, {"kind": "done"})
-    for kind in ("link", "removed", "consent", "tombstone"):
-        revoke(kind, [fact(kind)], recorded, done, given="staged")
-    revoke("replay", [fact("link")], recorded, done, given="revoked")
+    closed = {
+        "link": _closed("refused", "link_revoked"),
+        "removed": _closed("refused", "participant_removed"),
+        "consent": _closed("refused", "consent_withdrawn"),
+        "tombstone": _closed("refused", "take_discarded"),
+    }
+    for kind, state in closed.items():
+        effect = _effect(_next("revoked", kind), state)
+        revoke(kind, [fact(kind)], recorded, done, given="staged", effect=effect)
     revoke(
-        "one take, and a later removal",
-        [fact("tombstone", takes_=golden.take_refs[:1]), fact("removed", CLOCK_MS + HOUR_MS)],
+        "replay",
+        [fact("link")],
         recorded,
         done,
-        given="registered",
+        given="revoked",
+        effect=_effect(_next("revoked", "link"), closed["link"]),
     )
-    revoke("future link", [fact("link", CLOCK_MS + 1)], bad, unavailable, given="registered")
+    revoke(
+        "one take, and a later removal",
+        [fact("tombstone", takes_=[golden.take_ref.hex()]), fact("removed", CLOCK_MS + HOUR_MS)],
+        recorded,
+        done,
+        given="staged",
+        effect=_effect(_next("revoked", "tombstone"), closed["tombstone"]),
+    )
+    # A host's clock may run ahead. Only a removal waits for its ``atMs``.
+    ahead = CLOCK_MS + HOUR_MS
+    for kind in ("link", "consent", "tombstone"):
+        effect = _effect(_next("revoked", kind), closed[kind])
+        revoke(
+            f"future {kind} closes an upload",
+            [fact(kind, ahead)],
+            recorded,
+            done,
+            given="landed",
+            effect=effect,
+        )
+    revoke(
+        "future link spares what is complete",
+        [fact("link", ahead)],
+        recorded,
+        done,
+        given="staged",
+        effect=_effect(_next("revoked", "link"), _staged()),
+    )
+    revoke(
+        "future removal waits",
+        [fact("removed", ahead)],
+        recorded,
+        done,
+        given="landed",
+        effect=_effect(_next(), {"kind": "uploading"}),
+    )
     for name, kind in (
         ("a guest's withdrawal", "guest_withdrew"),
         ("a retired key", "key_retired"),
@@ -1218,9 +1280,39 @@ def _capability_rows(golden: _Golden) -> list[Row]:
     revoke("unknown id", [fact("link")], not_found, unavailable, given="empty")
     revoke("unreadable", [fact("link")], unreadable, unavailable, given=None)
 
-    retire("closes a staged upload", golden.inbox_key_id, recorded, done, given="staged")
-    retire("unknown key", "00" * 8, recorded, done, given="registered")
-    retire("replay", golden.inbox_key_id, recorded, done, given="key_retired")
+    retired = _next("revoked", "key_retired")
+    retire(
+        "closes a staged upload",
+        golden.inbox_key_id,
+        recorded,
+        done,
+        given="staged",
+        effect=_effect(retired, _closed("key_retired")),
+    )
+    retire(
+        "unknown key",
+        "00" * 8,
+        recorded,
+        done,
+        given="staged",
+        effect=_effect(_next(), _staged()),
+    )
+    retire(
+        "replay",
+        golden.inbox_key_id,
+        recorded,
+        done,
+        given="key_retired",
+        effect=_effect(retired),
+    )
+    retire(
+        "the recovery key",
+        golden.recovery_key_id,
+        bad,
+        unavailable,
+        given="staged",
+        effect=_effect(_next(), _staged()),
+    )
     retire("unreadable", golden.inbox_key_id, unreadable, unavailable)
     return rows_
 
