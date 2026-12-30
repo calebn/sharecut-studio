@@ -8,6 +8,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import boundary_snap, filler_pacing, pending_ops
 from podcast_mcp.edits.cut_inspect import (
     _scoped_session_timeline,
+    coalesced_timeline_span,
     inspect_source_remove,
     record_suggested_cut_speech,
     require_requested_source_span,
@@ -37,7 +38,6 @@ from podcast_mcp.edits.placement_spans import (
     placement_span_mapper,
     played_span,
     span_around_cuts,
-    whole_span,
 )
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import REQUEST_ID, ScopeChangedAtApproval
@@ -51,7 +51,6 @@ from podcast_mcp.edits.transcript_cut_groups import (
     _same_merge_identity,
 )
 from podcast_mcp.edits.transcript_search import derive_combined_transcript, phrase_matches
-from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     CombinedTranscript,
@@ -64,7 +63,6 @@ from podcast_mcp.models import (
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import unknown_track
 
 __all__ = [
@@ -555,72 +553,63 @@ def coalesce_edits(
         air = air or SessionAir(project, timeline=st)
         return air
 
-    with frozen_state(), _scoped_session_timeline(st):
+    with _scoped_session_timeline(st):
         for rows in _merge_groups(
             owned,
             merge_gap_sec=merge_gap_sec,
             allow_primary_witness_completion=requested,
         ):
-            if skip_counts is None:
-                for row in rows:
-                    if (
-                        row.type is EditDecisionType.REMOVE
-                        and not row.applied
-                        and row.timebase == "source"
-                    ):
-                        require_source_remove(project, row)
-            group = [row.model_copy(deep=True) for row in rows]
-            survivor = boundary_snap.fold_coalesced_group(group)
-            merged_count += len(group) - 1
-            if len(group) > 1:
-                survivor.boundary_intent = CutIntent.PROGRAMMATIC
-                survivor.replace_gap_sec = _merged_pad_sec(project, group, defaults)
-                if any(row.source_timeline_span is not None for row in group):
-                    assert st is not None
-                    tid = pending_ops.require_track_id(survivor)
-                    plays = lane_player(project)
-                    has_lane_clips = any(plays(clip, tid) for clip in project.clips)
-                    selected_source_ids = project.equivalent_source_ids(tid, survivor.source_id)
-                    s_lo, s_hi = SourceSec(survivor.start), SourceSec(survivor.end)
-                    if None in selected_source_ids and not has_lane_clips:
-                        merged_spans = st.map_source_span(tid, s_lo, s_hi)
-                    elif has_lane_clips:
-                        merged_spans = st.map_placements_source_span(
-                            tid, selected_source_ids, s_lo, s_hi
-                        )
-                    else:
-                        merged_spans = []
-                    whole = survivor.start, survivor.end
-                    find = played_span if requested else whole_span
-                    merged_span = find(
-                        project, tid, survivor.source_id, whole, merged_spans, timeline=st
-                    )
-                    if merged_span is None:
-                        if skip_counts is None:
-                            raise ScopeChangedAtApproval(
-                                [CutScopeHold(survivor.id, (), "source_geometry")], {}
-                            )
-                        skip_counts["source_geometry"] = skip_counts.get("source_geometry", 0) + 1
-                        continue
-                    survivor.source_timeline_span = RangeInterval(
-                        start=float(merged_span[0]), end=float(merged_span[1])
-                    )
-            if (
-                survivor.type == EditDecisionType.REMOVE
-                and not survivor.applied
-                and survivor.timebase == "source"
-            ):
+            skip_row = False
+            with frozen_state():
                 if skip_counts is None:
-                    if len(group) > 1:
-                        require_source_remove(project, survivor)
-                elif len(group) > 1 or verified_ids is None or survivor.id not in verified_ids:
-                    assessment = inspect_source_remove(
-                        project, survivor, pause_air=pause_air, timeline=st
-                    )
-                    if isinstance(assessment, CutScopeHold):
-                        skip_counts[assessment.reason] = skip_counts.get(assessment.reason, 0) + 1
-                        continue
+                    for row in rows:
+                        if (
+                            row.type is EditDecisionType.REMOVE
+                            and not row.applied
+                            and row.timebase == "source"
+                        ):
+                            require_source_remove(project, row)
+                group = [row.model_copy(deep=True) for row in rows]
+                survivor = boundary_snap.fold_coalesced_group(group)
+                merged_count += len(group) - 1
+                if len(group) > 1:
+                    survivor.boundary_intent = CutIntent.PROGRAMMATIC
+                    survivor.replace_gap_sec = _merged_pad_sec(project, group, defaults)
+                    if any(row.source_timeline_span is not None for row in group):
+                        assert st is not None
+                        span = coalesced_timeline_span(
+                            project,
+                            survivor,
+                            requested=requested,
+                            timeline=st,
+                            skip_counts=skip_counts,
+                        )
+                        if span is None:
+                            skip_row = True
+                        else:
+                            survivor.source_timeline_span = span
+                if (
+                    not skip_row
+                    and survivor.type == EditDecisionType.REMOVE
+                    and not survivor.applied
+                    and survivor.timebase == "source"
+                ):
+                    if skip_counts is None:
+                        if len(group) > 1:
+                            require_source_remove(project, survivor)
+                    elif len(group) > 1 or verified_ids is None or survivor.id not in verified_ids:
+                        assessment = inspect_source_remove(
+                            project, survivor, pause_air=pause_air, timeline=st
+                        )
+                        if isinstance(assessment, CutScopeHold):
+                            skip_counts[assessment.reason] = (
+                                skip_counts.get(assessment.reason, 0) + 1
+                            )
+                            skip_row = True
+            if skip_row:
+                continue
             if len(group) > 1:
+                # Run outside frozen_state() so _apply_source_remove can close its own proof.
                 assess_source_offer(project, survivor, defaults=defaults, session_timeline=st)
             result.append(survivor)
     project.edit_decisions = result
