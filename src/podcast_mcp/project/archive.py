@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
+from podcast_mcp.models.episode_setup import without_align_sign_off
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.io import open_project, take_held_over
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
@@ -51,6 +52,7 @@ def _without_history(project_file: Path, scratch: Path) -> ZipMember:
     """The project file as it opens without its ``history/`` folder."""
     data = json.loads(project_file.read_bytes())
     take_held_over(data, project_file)
+    without_align_sign_off(data)
     data["history"] = ProjectHistory().model_dump(mode="json")
     copy = scratch / EPISODE_PROJECT_FILENAME
     write_json_atomic(copy, data, compact=True, ensure_ascii=False)

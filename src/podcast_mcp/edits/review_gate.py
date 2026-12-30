@@ -21,6 +21,7 @@ from typing import Any, Literal, NewType
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.pipeline_unattended import is_unattended
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.episode_setup import ReviewGateName
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.workspace_paths import workspace_relpath
@@ -88,7 +89,7 @@ def _no_unattended_check(
 class ReviewGate:
     """One review gate. ``mode_key`` is the dotted ``defaults`` path holding ``mode``."""
 
-    name: str
+    name: ReviewGateName
     filename: str
     mode_key: str
     fingerprint_key: str
@@ -113,7 +114,16 @@ class ReviewGate:
         return project.artifacts_dir() / self.filename
 
     def load(self, project: EpisodeProject) -> dict[str, Any] | None:
-        return load_json_object(self.path(project))
+        """The record, from the project. A project that holds none reads the sidecar that
+        older versions wrote, which nothing writes now."""
+        sign_off = project.setup.sign_offs.get(self.name)
+        if sign_off is None:
+            # Not a format migration: a migration step edits one dict and cannot read this
+            # file, and older History entries hold no sign-off at all.
+            return load_json_object(self.path(project))
+        record = sign_off.model_dump(mode="json")
+        record[self.fingerprint_key] = record.pop("fingerprint")
+        return record
 
     def mode(self, defaults: Defaults) -> ReviewMode:
         *parents, leaf = self.mode_key.split(".")

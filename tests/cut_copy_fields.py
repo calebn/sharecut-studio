@@ -149,6 +149,8 @@ SHARED_FIELDS: dict[str, str] = {
     ),
     "TimingStep": ("at delta_sec quiet"),
     "SavedSnapshot": ("author created_at deleted_at entry_id id name snapshot_file"),
+    "EpisodeSetup": ("sign_offs"),
+    "SignOff": ("accepted_drift accepted_plan_digest fingerprint notes source status updated_at"),
     "SegmentRef": ("content_sha256 segment_id version"),
     "SessionSuggestion": (
         "anchor at_sec end_anchor from_sec id kind room_tone selected_take session_id session_number "

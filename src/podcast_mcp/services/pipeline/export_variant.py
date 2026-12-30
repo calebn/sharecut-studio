@@ -312,6 +312,7 @@ def _project_state_without_comment_changes(project: EpisodeProject) -> Mapping[s
             mode="json",
             exclude={
                 "history": True,
+                "setup": True,  # a sign-off during an export changes nothing it holds
                 "review": {"comments"},
                 "document_sync": {"guest_post_receipts", "last_command"},
             },
