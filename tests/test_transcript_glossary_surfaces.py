@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from filelock import Timeout
 from typer.testing import CliRunner
 
 from actors import NAMED_AGENT
@@ -19,7 +20,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentConflictError, HeldForHost
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command
-from podcast_mcp.services.media import GlossaryLearnService, TranscriptContextBusyError
+from podcast_mcp.services.media import GlossaryLearnService
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.mcp_profiles import host_profile_tools, remote_profile_tools
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
@@ -209,7 +210,7 @@ def test_http_maps_a_lock_timeout_to_503_project_busy(
     project: Path, client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def busy(*_args: object, **_kwargs: object) -> None:
-        raise TranscriptContextBusyError("busy")
+        raise Timeout("/secret/episode.sharecut.lock")
 
     monkeypatch.setattr(GlossaryLearnService, "add", busy)
     monkeypatch.setattr(GlossaryLearnService, "remove", busy)

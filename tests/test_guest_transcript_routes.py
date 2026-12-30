@@ -41,6 +41,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 from podcast_mcp.services.document import ExportBusyError, TranscriptEmptyError, TranscriptService
 from podcast_mcp.services.document.transcript import TranscriptExport
 from podcast_mcp.services.media import (
+    GlossaryLearnService,
     TranscriptChangedSinceReviewError,
     TranscriptPrecorrectService,
     TranscriptRefineService,
@@ -312,7 +313,7 @@ def test_the_vocabulary_saves_and_a_stale_save_is_the_owners_409(world, caplog) 
     assert _guest(world, "transcript_vocabulary_put").status_code == 200
 
 
-def test_a_busy_context_lock_is_the_fixed_503(world, monkeypatch) -> None:
+def test_a_busy_lock_is_the_fixed_503(world, monkeypatch) -> None:
     def busy(self, **_kwargs):
         raise Timeout(str(world.ws.path))
 
@@ -743,3 +744,21 @@ def test_the_tunnel_admits_the_twins_and_not_the_owner_routes() -> None:
     for name, (_method, url) in OWNER.items():
         assert not is_allowed_local_gui_path(url, "tok")
         assert is_allowed_local_gui_path(TWINS[name].path.format(token="tok"), "tok")
+
+
+def test_no_guest_read_carries_a_kept_setting_outside_the_vocabulary(world) -> None:
+    hidden = ("Planted Show Title", "plantedheard", "Plantedfix")
+    TranscriptPrecorrectService(world.ws).update_context(values={"show_title": hidden[0]})
+    GlossaryLearnService(world.ws).add(hidden[1], hidden[2])
+    token = world.tokens["editor"]
+    paths = [
+        path.replace("{token}", token)
+        for path, methods in world.app.openapi()["paths"].items()
+        if path.startswith("/api/review/{token}") and "get" in methods and path.count("{") == 1
+    ]
+
+    read = {path: world.client.get(path) for path in paths if not path.endswith("/events")}
+
+    ok = [path for path, res in read.items() if res.status_code == 200]
+    assert len(ok) > 5
+    assert [(p, h) for p in ok for h in hidden if h in read[p].text] == []

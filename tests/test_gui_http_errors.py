@@ -17,7 +17,6 @@ from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace, WorkspaceQuiescingError
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
 from podcast_mcp.util.coded_error import (
     GENERIC_GUEST_MESSAGE,
     AccessDeniedError,
@@ -32,7 +31,6 @@ from podcast_mcp.util.coded_error import (
 from podcast_mcp.util.project_state import (
     LOCK_BUSY_MESSAGE,
     PROJECT_BUSY_MESSAGE,
-    TRANSCRIPT_CONTEXT_BUSY_MESSAGE,
     ProjectBusyError,
 )
 
@@ -90,23 +88,6 @@ def test_busy_media_upload_route(minimal_project, monkeypatch, client):
         headers={"Content-Type": "application/octet-stream"},
     )
     _assert_busy(res, LOCK_BUSY_MESSAGE)
-
-
-def test_busy_transcript_context_route(minimal_project, monkeypatch, client):
-    monkeypatch.setattr(
-        "podcast_mcp.gui.routes.transcript.TranscriptPrecorrectService.set_vocabulary",
-        _raise(TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE)),
-    )
-    res = client.put(
-        "/api/transcript/vocabulary",
-        json={
-            "path": str(minimal_project),
-            "terms": ["Kaczynski"],
-            "guest_names": [],
-            "base_revision": None,
-        },
-    )
-    _assert_busy(res, TRANSCRIPT_CONTEXT_BUSY_MESSAGE)
 
 
 _COMMAND = {
