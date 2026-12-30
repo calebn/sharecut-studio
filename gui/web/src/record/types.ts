@@ -301,6 +301,15 @@ export function hostKeeperResetKey(snapshot: RecordSnapshot | null): number {
   return (open?.seq ?? 0) + 1;
 }
 
+/** Takes the host threw away: nothing is owed for them. An absent flag (an older server) is false. */
+export function discardedTakes(snapshot: RecordSnapshot | null): Set<number> {
+  return new Set(
+    (snapshot?.takes ?? [])
+      .filter((take) => take.discarded === true)
+      .map((take) => take.take_index),
+  );
+}
+
 export function shouldApplyRecordSnapshot(
   incoming: RecordSnapshot,
   current: RecordSnapshot | null,

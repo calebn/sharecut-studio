@@ -23,7 +23,7 @@ import {
   type SegmentSave,
 } from "../saveStatus";
 import { UPLOAD_STALLED_COPY } from "../types";
-import { isSegmentRefusal } from "./http";
+import { isDiscardedRefusal, isSegmentRefusal } from "./http";
 import {
   afterFailure,
   createHostProbe,
@@ -139,6 +139,8 @@ export type UploadArgs = {
   sink: ByteSink | null;
   captureExpected?: boolean;
   retryNonce?: number;
+  /** Takes the host threw away: none of their files is sent. */
+  discardedTakes?: ReadonlySet<number>;
 };
 
 type RestartInputs = Pick<
@@ -205,6 +207,8 @@ class UploadPoller {
     let cleanupInFlight = false;
     let nextCleanupAt = 0;
     let refreshAfterCleanup = false;
+    /** Takes refused as discarded before the room's word of it reached this page. */
+    const refusedTakes = new Set<number>();
     const abort = new AbortController();
     const { retryNonce } = readCommitted();
     this.observe({ kind: "active", retried: retryNonce !== this.retryNonce });
@@ -301,6 +305,14 @@ class UploadPoller {
           );
           // Local completion is required even when the host reports an ACK.
           // A pending WAV must still surface recovery instead of looking landed.
+          if (
+            (refusedTakes.has(take) || current.discardedTakes?.has(take)) &&
+            (settled || take !== takeIndex)
+          ) {
+            // The file stays here, but there is nothing left to save or wait on.
+            tally(take).segments += 1;
+            continue;
+          }
           const recovery = await inspectKeeperRecovery(sink, wavPath, {
             inspectPending: settled,
           });
@@ -379,6 +391,7 @@ class UploadPoller {
             continue;
           }
           entry.segments += 1;
+          const landedBefore = entry.landed;
           entry.landed = false;
           const ackedBefore = acked;
           const totalBefore = total;
@@ -432,10 +445,18 @@ class UploadPoller {
             },
           });
           const result = await upload.catch((error: unknown) => {
+            if (isDiscardedRefusal(error)) {
+              refusedTakes.add(take);
+              return null;
+            }
             if (!isSegmentRefusal(error)) throw error;
             firstRefusal ??= error;
             return null;
           });
+          if (!result && refusedTakes.has(take)) {
+            entry.landed = landedBefore;
+            continue;
+          }
           if (!result) {
             entry.acked = false;
             continue;

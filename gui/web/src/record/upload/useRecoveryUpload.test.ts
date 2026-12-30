@@ -124,6 +124,44 @@ describe("useRecoveryUpload local files", () => {
   });
 });
 
+describe("a discarded take", () => {
+  it("is not sent again, and holds back no other take", async () => {
+    const sink = new MemorySink();
+    const { wavPath } = await seedKeeper(sink);
+    await seedKeeper(sink, { takeIndex: 1 });
+    const memory = memoryUploadTransport();
+    const puts: number[] = [];
+    const transport: RecordUploadTransport = {
+      status: async () => {
+        const { segments } = await memory.status();
+        return {
+          segments: segments.map((s) => ({
+            ...s,
+            participant_id: PARTICIPANT,
+          })),
+        };
+      },
+      put: async (args) => {
+        puts.push(args.takeIndex);
+        if (args.takeIndex === 0) {
+          throw new ApiError("discarded", "take_discarded", 400);
+        }
+        return memory.put(args);
+      },
+    };
+    const takes = [{ take_index: 1, recording_ms: 5_000, stopped_wall_ms: 1 }];
+    const boot = { ...bootstrap, takes };
+    const options = { sinkFactory: async () => sink, transport };
+    const { result } = renderHook(() =>
+      useRecoveryUpload(boot, "tok", options),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("saved"));
+    expect(puts.filter((take) => take === 0)).toEqual([0]);
+    expect(result.current.localSegments).toContainEqual(keeper);
+    expect(sink.files.has(wavPath)).toBe(true);
+  });
+});
+
 describe("Pause", () => {
   it.each([
     ["a 503 whose body the abort cut off", new ApiError("gone", null, 503)],

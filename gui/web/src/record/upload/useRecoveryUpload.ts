@@ -81,6 +81,7 @@ export function useRecoveryUpload(
   const maxTakeRef = useRef<number>(
     bootstrap.takes.reduce((max, take) => Math.max(max, take.take_index), -1),
   );
+  const discardedTakes = useRef(new Set<number>());
   const abortRef = useRef<AbortController | null>(null);
   const pausedRef = useRef(false);
 
@@ -224,6 +225,7 @@ export function useRecoveryUpload(
       abortSignal: abort.signal,
       reclaimTracker: reclaimTracker.current,
       maxTakeRef,
+      discardedTakes: discardedTakes.current,
       pausedRef,
       isCancelled: () => cancelled,
       report,

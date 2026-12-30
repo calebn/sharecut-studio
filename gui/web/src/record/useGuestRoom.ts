@@ -22,7 +22,11 @@ import {
   type RecordBootstrap,
   type RecordLiveBootstrap,
 } from "./recordBootstrap";
-import { OPFS_UNAVAILABLE_COPY, UPLOAD_SINK_ERROR_COPY } from "./types";
+import {
+  discardedTakes,
+  OPFS_UNAVAILABLE_COPY,
+  UPLOAD_SINK_ERROR_COPY,
+} from "./types";
 import { guestRecordUploadTransport } from "./upload/http";
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import {
@@ -443,6 +447,7 @@ export function useGuestRoom(
     transport: uploadTransport,
     sink,
     retryNonce: uploadRetryNonce,
+    discardedTakes: discardedTakes(snapshot),
     captureExpected: consented === true,
   });
   const takeClipping = useTakeClipping({

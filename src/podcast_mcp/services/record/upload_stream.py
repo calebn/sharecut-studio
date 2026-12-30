@@ -240,6 +240,7 @@ def ingest_part_from_file(
         operation(project_ref(uploader._project)),
         uploader.ingest_lock(norm.sid, norm.upload_kind, norm.pid),
     ):
+        uploader.refuse_discarded(norm.sid, norm.take)
         uploader.refuse_changed_part(norm.key, norm.seq, size and spec.digest, norm.upload_kind)
         if norm.declared_parts is not None:
             store.set_expected_parts(

@@ -108,8 +108,8 @@ export function isTransientUploadFailure(error: unknown): boolean {
 }
 
 /**
- * True when the host refused this file alone, such as one from a discarded take,
- * so the other files are still worth sending.
+ * True when the host refused this file alone, so the other files are still worth
+ * sending.
  */
 export function isSegmentRefusal(error: unknown): boolean {
   return (
@@ -117,6 +117,11 @@ export function isSegmentRefusal(error: unknown): boolean {
     !isRemovedRefusal(error) &&
     !(error instanceof ApiError && error.code === "invalid_lease")
   );
+}
+
+/** The host threw this take away: nothing is owed for it, so this is no failure. */
+export function isDiscardedRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "take_discarded";
 }
 
 /** The host removed this guest and accepts no more recordings from them. */

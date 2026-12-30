@@ -1286,6 +1286,71 @@ describe("useRecordUpload", () => {
     );
   }
 
+  it.each([
+    ["says so", new Set([0]), []],
+    ["only refuses it", undefined, [0]],
+  ] as const)(
+    "sends nothing more of a discarded take once the room %s",
+    async (_how, discardedTakes, refusedPuts) => {
+      const sink = new MemorySink();
+      const ids = { sessionId: "room1", participantId: "p_a" };
+      for (const takeIndex of [0, 1]) {
+        const path = keeperWavPath({ ...ids, takeIndex, segmentIndex: 0 });
+        await sink.write(path, wavWithPcm(8));
+        await sink.write(
+          keeperMetaPath(path),
+          keeperMetaBytes({ ...ids, takeIndex, segmentIndex: 0 }),
+        );
+      }
+      const memory = memoryUploadTransport();
+      const puts: number[] = [];
+      const status = vi.fn(async () => {
+        const { segments } = await memory.status();
+        return {
+          segments: segments.map((s) => ({ ...s, participant_id: "p_a" })),
+        };
+      });
+      const transport: RecordUploadTransport = {
+        status,
+        put: async (args) => {
+          puts.push(args.takeIndex);
+          if (args.takeIndex === 0) {
+            throw new ApiError("discarded", "take_discarded", 400);
+          }
+          return memory.put(args);
+        },
+      };
+      const { result, unmount } = renderHook(() =>
+        useRecordUpload({
+          ...ids,
+          enabled: true,
+          roomState: "stopped",
+          captureSettled: true,
+          takeIndex: 1,
+          transport,
+          sink,
+          discardedTakes,
+        }),
+      );
+      await waitFor(() => expect(result.current.fileAck).toBe(true));
+      await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(2), {
+        timeout: 6_000,
+      });
+      expect(puts).toEqual([...refusedPuts, 1]);
+      expect(result.current).toMatchObject({
+        error: null,
+        landed: true,
+        notRecorded: null,
+      });
+      expect(result.current.outage?.audio).toBeUndefined();
+      // The person's own copy stays: only a landed file is cleared.
+      const kept = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+      expect(sink.files.has(kept)).toBe(true);
+      unmount();
+    },
+    15_000,
+  );
+
   it("still sends the other takes when the host refuses one file", async () => {
     const memory = memoryUploadTransport();
     const sent: number[] = [];

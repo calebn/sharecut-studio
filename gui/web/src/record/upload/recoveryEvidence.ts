@@ -36,11 +36,16 @@ export async function hasRoomTone(
 }
 
 /** What a scan says is on this device. */
-export function computeLocalFlags(segments: readonly ScannedKeeperSegment[]) {
-  const complete = segments.filter(
+export function computeLocalFlags(
+  segments: readonly ScannedKeeperSegment[],
+  discardedTakes: ReadonlySet<number>,
+) {
+  const finished = segments.filter(
     (seg) =>
       seg.state === "complete" && seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
   );
+  const complete = finished.filter((seg) => !discardedTakes.has(seg.takeIndex));
+  const discarded = finished.filter((seg) => discardedTakes.has(seg.takeIndex));
   const recoverable = segments.filter(
     (seg) => seg.state === "recoverable" && seg.plan !== undefined,
   );
@@ -48,7 +53,7 @@ export function computeLocalFlags(segments: readonly ScannedKeeperSegment[]) {
   const reclaimed = segments.filter((seg) => seg.state === "reclaimed");
   const pruned = segments.filter((seg) => seg.state === "pruned");
   const hasLocalCopy =
-    complete.length > 0 ||
+    finished.length > 0 ||
     recoverable.length > 0 ||
     unrecoverable.some((seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER);
   const named = ({ takeIndex, segmentIndex }: ScannedKeeperSegment) => ({
@@ -56,15 +61,16 @@ export function computeLocalFlags(segments: readonly ScannedKeeperSegment[]) {
     segmentIndex,
   });
   const localSegments: LocalSegment[] = [
-    ...complete,
+    ...finished,
     ...recoverable,
     ...unrecoverable,
   ].map(named);
   const localSegmentCount = localSegments.length;
   /* Audio no route can send: still here once all the rest is saved. */
-  const stranded: LocalSegment[] = unrecoverable
-    .filter((seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER)
-    .map(named);
+  const stranded: LocalSegment[] = [
+    ...discarded,
+    ...unrecoverable.filter((seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER),
+  ].map(named);
   return {
     localSegments,
     stranded,

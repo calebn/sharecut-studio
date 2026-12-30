@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { first } from "../../test/at";
 import { recordSnapshot } from "../../test/fixtures";
+import { roomWord } from "../../test/roomWord";
 import type { RecordSnapshot } from "../types";
 import { KeeperSession } from "./session";
 import {
@@ -25,12 +26,16 @@ const graphOpen = vi.hoisted(() =>
   vi.fn(
     async (
       _stream: MediaStream,
-      onPcm: (pcm: Float32Array, sampleRate: number) => void,
+      onPcm: (
+        pcm: Float32Array,
+        sampleRate: number,
+        capturedAt: number,
+      ) => void,
     ) => {
       graphActivity.mockImplementation(() =>
-        onPcm(new Float32Array(128), 48_000),
+        onPcm(new Float32Array(128), 48_000, Date.now()),
       );
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000);
+      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
       return { stop: () => undefined, resume: tapResume };
     },
   ),
@@ -667,6 +672,175 @@ describe("useKeeperCapture", () => {
     }
   });
 
+  it("records the next take at once, while the last file of the one before is saved", async () => {
+    const sink = new MemorySink();
+    vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
+    const path = (takeIndex: number) =>
+      keeperWavPath({
+        sessionId: snap.session_id,
+        takeIndex,
+        participantId: "p_g",
+        segmentIndex: 0,
+      });
+    const read = sink.readBlob.bind(sink);
+    let finish: (() => void) | undefined;
+    sink.readBlob = async (wavPath) => {
+      if (wavPath === path(0)) {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return read(wavPath);
+    };
+    const report = vi.fn();
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({
+          ...args,
+          snapshot,
+          enabled: true,
+          stream,
+          reportSegments: report,
+        }),
+      { initialProps: { snapshot: snap } },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    await recordAudio(sink, path(0));
+    rerender({ snapshot: { ...snap, state: "stopped" } });
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(result.current.finalizing).toBe(true);
+
+    rerender({ snapshot: { ...snap, take_index: 1 } });
+    await recordAudio(sink, path(1));
+    act(() => graphEmit.fn(new Float32Array(480).fill(1)));
+    expect(result.current.clipping?.takeIndex).toBe(1);
+
+    await act(async () => finish?.());
+    await waitFor(() =>
+      expect(
+        new TextDecoder().decode(sink.files.get(keeperMetaPath(path(0)))),
+      ).toMatch(/"complete": ?true/),
+    );
+    expect(result.current.recordingLocally).toBe(true);
+    expect(result.current.error).toBeNull();
+    // The first take's last file changes nothing of the second's clipping or of its count.
+    expect(result.current.clipping?.takeIndex).toBe(1);
+    expect(report.mock.calls).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    rerender({ snapshot: { ...snap, take_index: 1, state: "stopped" } });
+    await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+    expect(result.current.finalizing).toBe(false);
+  });
+
+  it("keeps the screen on through a take and its pauses", async () => {
+    const release = vi.fn(async () => undefined);
+    const request = vi.fn(async () => ({ release }));
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    });
+    try {
+      const stream = { getTracks: () => [] } as unknown as MediaStream;
+      const { result, rerender } = renderHook(
+        ({ snapshot }: { snapshot: RecordSnapshot }) =>
+          useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+        { initialProps: { snapshot: recordSnapshot({ state: "lobby" }) } },
+      );
+      await act(async () => undefined);
+      expect(request).not.toHaveBeenCalled();
+      rerender({ snapshot: snap });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+      expect(request).toHaveBeenCalledTimes(1);
+      rerender({ snapshot: { ...snap, state: "paused" } });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+      expect(release).not.toHaveBeenCalled();
+      rerender({ snapshot: { ...snap, state: "stopped" } });
+      await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    } finally {
+      Reflect.deleteProperty(navigator, "wakeLock");
+    }
+  });
+
+  it("guards the page until the files of two quick takes are both saved", async () => {
+    const sink = new MemorySink();
+    vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
+    const path = (takeIndex: number) =>
+      keeperWavPath({
+        sessionId: snap.session_id,
+        takeIndex,
+        participantId: "p_g",
+        segmentIndex: 0,
+      });
+    const read = sink.readBlob.bind(sink);
+    const finish = new Map<string, () => void>();
+    sink.readBlob = async (wavPath) => {
+      await new Promise<void>((resolve) => finish.set(wavPath, resolve));
+      return read(wavPath);
+    };
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: snap } },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    await recordAudio(sink, path(0));
+    rerender({ snapshot: { ...snap, state: "stopped" } });
+    await waitFor(() => expect(finish.has(path(0))).toBe(true));
+    rerender({ snapshot: { ...snap, take_index: 1 } });
+    await recordAudio(sink, path(1));
+    rerender({ snapshot: { ...snap, take_index: 1, state: "stopped" } });
+    await act(async () => finish.get(path(0))?.());
+    await waitFor(() => expect(finish.has(path(1))).toBe(true));
+    expect(result.current.finalizing).toBe(true);
+    await act(async () => finish.get(path(1))?.());
+    await waitFor(() => expect(result.current.finalizing).toBe(false));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("shows the error of an earlier file and records on, until Retry clears it", async () => {
+    const sink = new MemorySink();
+    vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
+    const path = (takeIndex: number) =>
+      keeperWavPath({
+        sessionId: snap.session_id,
+        takeIndex,
+        participantId: "p_g",
+        segmentIndex: 0,
+      });
+    const read = sink.readBlob.bind(sink);
+    let fail: (() => void) | undefined;
+    sink.readBlob = async (wavPath) => {
+      if (wavPath === path(0)) {
+        await new Promise<void>((_, reject) => {
+          fail = () => reject(new Error("disk lost"));
+        });
+      }
+      return read(wavPath);
+    };
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: snap } },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    await recordAudio(sink, path(0));
+    rerender({ snapshot: { ...snap, state: "stopped" } });
+    await waitFor(() => expect(fail).toBeDefined());
+    rerender({ snapshot: { ...snap, take_index: 1 } });
+    await recordAudio(sink, path(1));
+    await act(async () => fail?.());
+    await waitFor(() => expect(result.current.error).toBe("disk lost"));
+    expect(result.current.recordingLocally).toBe(true);
+    act(() => result.current.retry());
+    expect(result.current.error).toBeNull();
+    expect(result.current.recordingLocally).toBe(true);
+  });
+
   it("uses the current recording clock when retrying a failed session", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(0);
@@ -1023,7 +1197,7 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await new Promise<void>((resolve) => {
         attach = resolve;
       });
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000);
+      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
       return { stop: () => undefined, resume: tapResume };
     });
     const { result } = await setup();
@@ -1141,7 +1315,7 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await new Promise<void>((resolve) => {
         attach = resolve;
       });
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000);
+      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
       return { stop: () => undefined, resume: tapResume };
     });
     hook.rerender({ onActivity: () => undefined }); // new onActivity reopens the tap
@@ -1494,35 +1668,6 @@ describe("useKeeperCapture segment reports", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it("forwards pauseCutoffMs only when paused with positive recording_ms", async () => {
-    const applySpy = vi.spyOn(KeeperSession.prototype, "apply");
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
-    const { result, rerender } = renderHook(
-      ({ snapshot }: { snapshot: RecordSnapshot }) =>
-        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
-      { initialProps: { snapshot: { ...snap, recording_ms: 1_200 } } },
-    );
-    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
-    expect(applySpy).toHaveBeenCalled();
-    expect(
-      applySpy.mock.calls.every(([gate]) => gate.pauseCutoffMs === undefined),
-    ).toBe(true);
-
-    applySpy.mockClear();
-    rerender({
-      snapshot: { ...snap, state: "paused", recording_ms: 25_049 },
-    });
-    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
-    expect(applySpy.mock.calls[0]?.[0].pauseCutoffMs).toBe(25_049);
-
-    applySpy.mockClear();
-    rerender({
-      snapshot: { ...snap, state: "stopped", recording_ms: 0 },
-    });
-    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
-    expect(applySpy.mock.calls[0]?.[0].pauseCutoffMs).toBeUndefined();
-  });
-
   it("uses guest-safe error advice for a guest keeper failure and host advice for host", async () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
     vi.mocked(createOpfsSink)
@@ -1562,7 +1707,7 @@ describe("useKeeperCapture segment reports", () => {
     const sink = new MemorySink();
     vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
     let attach!: () => void;
-    let emitPcm!: (pcm: Float32Array, rate: number) => void;
+    let emitPcm!: (pcm: Float32Array, rate: number, at: number) => void;
     graphOpen.mockImplementationOnce(async (_stream, onPcm) => {
       emitPcm = onPcm;
       await new Promise<void>((resolve) => {
@@ -1575,7 +1720,7 @@ describe("useKeeperCapture segment reports", () => {
       const { result, rerender } = renderHook(
         ({ snapshot }: { snapshot: RecordSnapshot }) =>
           useKeeperCapture({ ...args, enabled: true, snapshot, stream }),
-        { initialProps: { snapshot: snap } },
+        { initialProps: { snapshot: roomWord(snap.session_id, 0) } },
       );
       await waitFor(() => expect(result.current.recordingLocally).toBe(true));
 
@@ -1583,10 +1728,13 @@ describe("useKeeperCapture segment reports", () => {
       await act(async () => {
         attach();
       });
-      act(() => emitPcm(new Float32Array(480).fill(0.1), 48_000));
+      act(() => emitPcm(new Float32Array(480).fill(0.1), 48_000, now));
       now = 8_300;
       rerender({
-        snapshot: { ...snap, state: "stopped", recording_ms: 8_300 },
+        snapshot: {
+          ...roomWord(snap.session_id, now, { stopMs: now }),
+          state: "stopped",
+        },
       });
       await waitFor(() => expect(result.current.recordingLocally).toBe(false));
       const [, meta] = [...sink.files.entries()].find(([path]) =>

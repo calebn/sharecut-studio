@@ -6,30 +6,9 @@ export type KeeperGate = {
   roomState: RecordRoomState;
   takeIndex: number;
   recordingMs: number;
-  /** Authoritative active recording clock at `pause_wall_ms` when closing on a pause. */
-  pauseCutoffMs?: number;
   muted: boolean;
   streamAvailable: boolean;
 };
-
-export type PauseCutoff = {
-  takeIndex: number;
-  cutoffMs: number;
-};
-
-export function pauseCutoffSamples(
-  open: OpenSegment,
-  samplesWritten: number,
-  sampleRate: number,
-  pauseCutoff?: PauseCutoff,
-): number {
-  if (!pauseCutoff || open.takeIndex !== pauseCutoff.takeIndex) {
-    return samplesWritten;
-  }
-  const maxDurationMs = Math.max(0, pauseCutoff.cutoffMs - open.joinOffsetMs);
-  const maxSamples = Math.round((maxDurationMs * sampleRate) / 1000);
-  return Math.min(samplesWritten, maxSamples);
-}
 
 export type OpenSegment = {
   takeIndex: number;
@@ -53,17 +32,6 @@ export type SegmentPlan = {
 
 export function emptyKeeperCursor(): KeeperCursor {
   return { takeIndex: -1, nextSegmentIndex: 0, open: null };
-}
-
-/** Move an unstarted segment's join offset forward to when samples actually begin. */
-export function reanchorJoinOffset(
-  open: OpenSegment,
-  recordingMs: number,
-): OpenSegment {
-  const actual = Math.max(open.joinOffsetMs, Math.round(recordingMs));
-  return actual === open.joinOffsetMs
-    ? open
-    : { ...open, joinOffsetMs: actual };
 }
 
 export function planKeeperSegment(

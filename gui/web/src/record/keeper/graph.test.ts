@@ -75,7 +75,9 @@ beforeEach(() => {
 });
 const emit = (node: FakeWorklet | undefined, data: Float32Array) => {
   if (!node) throw new Error("No worklet node");
-  (node.port.onmessage as (e: { data: Float32Array }) => void)({ data });
+  (node.port.onmessage as (e: { data: unknown }) => void)({
+    data: { pcm: data, capturedAt: 1_234 },
+  });
 };
 
 describe("subscribeMicPcm", () => {
@@ -96,8 +98,8 @@ describe("subscribeMicPcm", () => {
     const data = new Float32Array(4);
     const node = nodes[0];
     if (!node) throw new Error("No worklet node");
-    (node.port.onmessage as (e: { data: Float32Array }) => void)({ data });
-    expect(onPcm).toHaveBeenCalledWith(data, 48000);
+    emit(node, data);
+    expect(onPcm).toHaveBeenCalledWith(data, 48000, 1_234);
     tap.stop();
     expect(node.port.onmessage).toBeNull();
     expect(closeSpy).toHaveBeenCalled();
@@ -127,8 +129,8 @@ describe("subscribeMicPcm", () => {
       await subscribeMicPcm(stream, b, "room-tone");
       const data = new Float32Array(4);
       emit(nodes[0], data);
-      expect(a).toHaveBeenCalledWith(data, 48000);
-      expect(b).toHaveBeenCalledWith(data, 48000);
+      expect(a).toHaveBeenCalledWith(data, 48000, 1_234);
+      expect(b).toHaveBeenCalledWith(data, 48000, 1_234);
     });
     it("keeps feeding the later subscriber when an earlier one throws", async () => {
       install(0);
@@ -143,7 +145,7 @@ describe("subscribeMicPcm", () => {
       await subscribeMicPcm(stream, later, "keeper");
       const data = new Float32Array(4);
       emit(nodes[0], data);
-      expect(later).toHaveBeenCalledWith(data, 48000);
+      expect(later).toHaveBeenCalledWith(data, 48000, 1_234);
     });
     it("keeps the second flowing and closes nothing after the first stops", async () => {
       install(0);
@@ -204,7 +206,7 @@ describe("subscribeMicPcm", () => {
     expect(await later.resume()).toBe("running");
     const data = new Float32Array(2);
     emit(nodes[1], data);
-    expect(tone).toHaveBeenCalledWith(data, 48000);
+    expect(tone).toHaveBeenCalledWith(data, 48000, 1_234);
     expect(keeper).not.toHaveBeenCalled();
   });
   it("drops a context that resume() finds closed even without a statechange", async () => {
@@ -302,7 +304,7 @@ describe("subscribeMicPcm", () => {
     await expect(tone).rejects.toMatchObject({ name: "AbortError" });
     const data = new Float32Array(3);
     emit(nodes[0], data);
-    expect(keeper).toHaveBeenCalledWith(data, 48000);
+    expect(keeper).toHaveBeenCalledWith(data, 48000, 1_234);
     expect(closeSpy).not.toHaveBeenCalled();
     expect(contexts).toBe(1);
   });

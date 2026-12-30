@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import DISK_RESERVE_BYTES, free_disk_bytes
 from podcast_mcp.services.record.sessions import load_session_recovery_state
@@ -15,7 +14,7 @@ from podcast_mcp.services.record.state import (
     find_participant,
 )
 from podcast_mcp.services.record.take_wall import take_sec
-from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadService
+from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import segment_agreed
 from podcast_mcp.services.record.video_segment_store import (
@@ -63,17 +62,12 @@ def _ledger(ws: ProjectWorkspace) -> VideoSegmentStore:
     )
 
 
-def _refuse_discarded(project: EpisodeProject, session_id: str, take_index: int) -> None:
-    if take_index in RecordUploadService(project).tombstoned_takes(session_id):
-        raise RecordUploadError("the take was discarded", code="take_discarded")
-
-
 def open_host_video(
     ws: ProjectWorkspace, session_id: str, take_index: int, *, start_sec: float, rung_id: str
 ) -> int:
     """Start a segment of the host's camera and give its number."""
     snap = _session(ws, session_id)
-    _refuse_discarded(ws.project, session_id, take_index)
+    RecordUploadService(ws.project).refuse_discarded(session_id, take_index)
     host = find_participant(snap, HOST_PARTICIPANT_ID)
     take = next((item for item in snap.takes if item.take_index == take_index), None)
     if (
@@ -110,7 +104,7 @@ def grow_host_video(
             )
         except VideoUploadGoneError:
             project = ProjectWorkspace.open(project_file).project
-            _refuse_discarded(project, session_id, take_index)
+            RecordUploadService(project).refuse_discarded(session_id, take_index)
             raise
 
 
