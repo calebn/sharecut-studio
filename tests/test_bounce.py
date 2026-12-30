@@ -7,10 +7,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from podcast_mcp.engines.ffmpeg import AudioProbe
-from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, save_project
+from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
+from podcast_mcp.export.audio import specs_from_extensions
+from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.bounce import BounceRequest, BounceService, _slug
+from podcast_mcp.services.media.bounce import BounceRequest, BounceService, _at_episode_rate, _slug
 
 
 def _seed_bounce_project(
@@ -280,7 +281,7 @@ def test_bounce_rejects_probe_range_when_end_not_after_start(minimal_project, sa
     eng = _ffmpeg_mock(mix_duration=1.0)
 
     with patch("podcast_mcp.services.media.bounce.ffmpeg", return_value=eng):
-        with pytest.raises(ValueError, match="end_s must be greater"):
+        with pytest.raises(ValueError, match="starts at 1 s, and the show ends at 1 s"):
             BounceService(ws).bounce(BounceRequest(start_s=1.0, formats=["wav"]))
 
 
@@ -330,3 +331,46 @@ def test_slug_falls_back_when_parts_empty():
 
     assert _slug([]) == "bounce"
     assert _slug(["", "!!!"]) == "bounce"
+
+
+@pytest.mark.parametrize("asked", [{"start_s": -3.0, "end_s": 2.0}, {"start_s": float("nan")}])
+def test_bounce_refuses_a_range_before_the_show(minimal_project, sample_wav, asked):
+    ws = _seed_bounce_project(minimal_project, sample_wav)
+    with pytest.raises(ValueError, match="before the show does"):
+        BounceService(ws).bounce(BounceRequest(**asked))
+
+
+def test_tracks_bounced_one_at_a_time_share_a_sample_rate(minimal_project, tmp_path):
+    ws = ProjectWorkspace.open(minimal_project)
+    raw = ws.project.workspace_path() / "raw"
+    raw.mkdir(exist_ok=True)
+    ws.project.name = "Q&A: one"
+    ws.project.tracks, ws.project.timeline.clips = [], []
+    for name, rate in (("host", 44100), ("guest", 48000)):
+        FFmpegEngine().silence(raw / f"{name}.wav", 1.0, sample_rate=rate, channels=1)
+        media = MediaAsset(path=f"raw/{name}.wav", sample_rate=rate)
+        track = Track(id=name, label=name, role=TrackRole.DIALOGUE, media=media)
+        clip = Clip(id=name, track_id=name, source_start=0, source_end=1, timeline_start=0)
+        ws.project.tracks.append(track)
+        ws.project.timeline.clips.append(clip)
+    save_project(ws.project, minimal_project)
+    for name in ("host", "guest"):
+        request = BounceRequest(track_ids=[name], formats=["wav", "mp3"])
+        paths = BounceService(ProjectWorkspace.open(minimal_project)).bounce(request)
+        assert [FFmpegEngine().probe(path).sample_rate for path in paths] == [48000, 48000]
+        assert FFmpegEngine().probe(paths[0]).require_duration_sec() == pytest.approx(1.0, abs=0.01)
+
+
+def test_an_opus_bounce_keeps_its_own_rate():
+    specs = specs_from_extensions(["opus", "flac"])
+    tracks = [
+        Track(id=n, label=n, role=TrackRole.DIALOGUE, media=MediaAsset(path=n, sample_rate=r))
+        for n, r in (("host", 32000), ("guest", 44100))
+    ]
+    project = EpisodeProject.create("t", "/tmp/t")
+    project.tracks = tracks
+    with patch(
+        "podcast_mcp.services.media.bounce.tracks_with_audio", return_value={"host", "guest"}
+    ):
+        opus, flac = _at_episode_rate(project, tracks[:1], specs)
+    assert (opus, flac.sample_rate) == (specs[0], 44100)

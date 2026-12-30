@@ -56,7 +56,7 @@ def headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
     return min(0.0, round(ceiling_db - true_peak_db, 2))
 
 
-def _shared_rate(rates: list[int]) -> int:
+def shared_rate(rates: list[int]) -> int:
     """The rate inputs at ``rates`` play at together."""
     if len(set(rates)) == 1 and rates[0] <= MAX_RECORDED_RATE:
         return rates[0]
@@ -237,7 +237,7 @@ class MixMixin:
         """
         formats = [self._audio_format(path) for path in paths]
         known = [found for found in formats if found is not None]
-        rate = _shared_rate([rate for rate, _ in known])
+        rate = shared_rate([rate for rate, _ in known])
         if len(set(known)) <= 1 and (not known or known[0][0] == rate):
             return [""] * len(paths)
         stereo = max(channels for _, channels in known) > 1
@@ -290,7 +290,7 @@ class MixMixin:
     def _mix_sample_rate(self: FFmpegSelf, track_wavs: list[tuple[Path, float]]) -> int:
         """Sample rate of the mix graph (the one its inputs share, else 48 kHz)."""
         formats = [self._audio_format(path) for path, _ in track_wavs]
-        return _shared_rate([found[0] for found in formats if found is not None])
+        return shared_rate([found[0] for found in formats if found is not None])
 
     def _sum_tracks(
         self: FFmpegSelf,

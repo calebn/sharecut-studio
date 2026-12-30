@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
@@ -13,11 +14,12 @@ from pathlib import Path
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.edits.range_target import resolve_range, selected_ranges
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.ffmpeg.mix import logged_headroom_trim_db
+from podcast_mcp.engines.ffmpeg.mix import logged_headroom_trim_db, shared_rate
 from podcast_mcp.engines.play_audit import mix_gains
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.export.audio import specs_from_extensions, write_audio_formats
+from podcast_mcp.export.audio import ExportFormatSpec, specs_from_extensions, write_audio_formats
 from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
+from podcast_mcp.feed.audio_tags import audio_tags
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.pipeline.helpers import ffmpeg
@@ -143,6 +145,31 @@ def _mix_bounce(
     eng.mix_tracks(mix_inputs, mixed, trim_db=trim, safety_ceiling_db=safety)
 
 
+def _at_episode_rate(
+    project: EpisodeProject, tracks: list[Track], specs: list[ExportFormatSpec]
+) -> list[ExportFormatSpec]:
+    """*specs* at the sample rate of the episode, so tracks bounced one at a time have the same.
+
+    A bounce of some tracks is mixed at the rate of their own recordings.
+    """
+    in_episode = {t.id for t in (*_bounceable_tracks(project, None), *tracks)}
+    played = {c.source_id for c in project.clips if c.track_id in in_episode and c.source_id}
+    rates = {t.id: t.media.sample_rate for t in project.tracks if t.id in in_episode and t.media}
+    rates |= {s.id: s.sample_rate for s in project.sources if s.id in played}
+    known = [rate for rate in rates.values() if rate]
+    if len(set(known)) < 2:
+        return specs
+    rate = shared_rate(known)
+    return [
+        replace(
+            spec, codec=spec.codec or ("pcm_s16le" if spec.ext == "wav" else None), sample_rate=rate
+        )
+        if spec.sample_rate is None and spec.ext != "opus"  # it plays at 48 kHz always
+        else spec
+        for spec in specs
+    ]
+
+
 def _fill_to(eng: FFmpegEngine, mixed: Path, end_sec: float, scratch: Path) -> None:
     """Silence after the last clip up to ``end_sec``, so a range is as long as it was asked."""
     if eng.probe(mixed).require_duration_sec() < end_sec - 1e-3:
@@ -176,6 +203,11 @@ class BounceService:
         """Raise ``ValueError`` when the request cannot bounce; return tracks."""
         req = req or BounceRequest()
         project = self.ws.project
+        if any(at is not None and not 0 <= at < math.inf for at in (req.start_s, req.end_s)):
+            raise CodedValueError(
+                "The range can't start or end before the show does. Use seconds from 0 up.",
+                code="bounce_range_invalid",
+            )
         if req.start_s is not None and req.end_s is not None and req.end_s <= req.start_s:
             raise CodedValueError("end_s must be greater than start_s", code="bounce_range_invalid")
 
@@ -229,6 +261,7 @@ class BounceService:
             ]
         )
         defaults = self.ws.effective_config()
+        tags = audio_tags(project)
         eng = ffmpeg()
         stem_label, stem_dir = _claim_stem(out_dir, stem_label)
         mixed = out_dir / f".{stem_label}.mix.wav"
@@ -292,7 +325,8 @@ class BounceService:
                     if needs_trim:
                         if end <= start:
                             raise CodedValueError(
-                                "end_s must be greater than start_s", code="bounce_range_invalid"
+                                f"The range starts at {start:g} s, and the show ends at {end:g} s.",
+                                code="bounce_range_invalid",
                             )
                         prog.set_phase("trim", "Trimming bounce range…")
                         trimmed = out_dir / f".{stem_label}.trim.wav"
@@ -306,8 +340,8 @@ class BounceService:
                     eng,
                     source,
                     out_dir / stem_label,
-                    specs_from_extensions(req.formats),
-                    metadata={"title": f"{project.name} bounce", "album": project.name},
+                    _at_episode_rate(project, tracks, specs_from_extensions(req.formats)),
+                    metadata={**tags, "title": f"{tags['title']} bounce"},
                     cancel_check=cancel_check,
                 )
                 prog.advance(len(formats), message="Bounce complete")
