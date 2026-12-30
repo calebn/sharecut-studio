@@ -5,12 +5,12 @@ from typing import Any, Literal
 from mcp.server import MCPServer
 from mcp.types import AudioContent, TextContent
 
-from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
+    NL_RANGE_REASON,
     AnalysisService,
     EditService,
     ReviewTriageService,

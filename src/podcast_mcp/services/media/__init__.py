@@ -201,7 +201,11 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
     from podcast_mcp.services.media.shared_waveform import shared_tile_bytes, shared_waveform_status
     from podcast_mcp.services.media.shown_frame import draw_shown_frame
-    from podcast_mcp.services.media.speaker import SpeakerService, coerce_enrollment
+    from podcast_mcp.services.media.speaker import (
+        CROSSTALK_MODES,
+        SpeakerService,
+        coerce_enrollment,
+    )
     from podcast_mcp.services.media.speaker_plans import (
         PLAN_COMMAND,
         SPLIT_COMMAND,
@@ -433,6 +437,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ABORT_MPU_DAYS",
     "CAMERA_FILE_TYPES",
+    "CROSSTALK_MODES",
     "DISK_RESERVE_BYTES",
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "HELD_TRANSFER_NOTE",

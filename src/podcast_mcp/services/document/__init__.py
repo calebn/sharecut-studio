@@ -51,7 +51,11 @@ if TYPE_CHECKING:
         BleedPairDiagnosisWire,
         ResidualBleedWindowWire,
     )
-    from podcast_mcp.services.document.bleed_inspection import ClipBleedInspection
+    from podcast_mcp.services.document.bleed_inspection import (
+        BleedRestoreChangedError,
+        BleedRestoreTarget,
+        ClipBleedInspection,
+    )
     from podcast_mcp.services.document.boundary import (
         BoundaryAudition,
         BoundaryContext,
@@ -102,7 +106,23 @@ if TYPE_CHECKING:
         DeliverStatusView,
         SetDeliverSkipResult,
     )
-    from podcast_mcp.services.document.edit import EditService, with_audio_check
+    from podcast_mcp.services.document.edit import (
+        AskedEdits,
+        CutSpeechConfirmation,
+        EditService,
+        HeldEdit,
+        with_audio_check,
+    )
+    from podcast_mcp.services.document.edit_decisions import (
+        STALE_REASON,
+        UNSURE_WORD_REASON,
+        cut_label,
+        normalize_tighten_intensity,
+    )
+    from podcast_mcp.services.document.edit_gates import (
+        RangeChangedError,
+        TranscriptRefineRequiredError,
+    )
     from podcast_mcp.services.document.edit_wire_results import (
         AppliedEditsWithRestore,
         EditImpactReport,
@@ -373,6 +393,7 @@ if TYPE_CHECKING:
         SplitAtTimeResult,
         SplitClipResult,
     )
+    from podcast_mcp.services.document.staged_cuts import NL_RANGE_REASON
     from podcast_mcp.services.document.strip_silence_results import StripSilenceResult
     from podcast_mcp.services.document.suppress_results import (
         SuppressBleedApplied,
@@ -445,6 +466,7 @@ __all__ = [
     "MAX_TRIAGE_AUDIO_CLIPS",
     "MEASURING_RETRY_AFTER_SEC",
     "MIN_BOOST_DB",
+    "NL_RANGE_REASON",
     "PENDING_PREVIEW_PAD_DEFAULT_SEC",
     "PENDING_PREVIEW_PAD_MAX_SEC",
     "PENDING_PREVIEW_PAD_MIN_SEC",
@@ -454,6 +476,8 @@ __all__ = [
     "RETAKE_CLASSES",
     "SESSION_HEAR_PUBLIC_EXCLUDE",
     "SHOW_KEY",
+    "STALE_REASON",
+    "UNSURE_WORD_REASON",
     "AcceptHeldWire",
     "AcceptInsertedWire",
     "AcceptReplacedWire",
@@ -466,6 +490,7 @@ __all__ = [
     "AppliedFadeRecommendations",
     "AppliedFadeUpdates",
     "ArchivePlan",
+    "AskedEdits",
     "AudioClipSummary",
     "AudioDiagnosticsReport",
     "AuditionContextReport",
@@ -473,6 +498,8 @@ __all__ = [
     "BleedDiagnoseReport",
     "BleedDiagnoseService",
     "BleedPairDiagnosisWire",
+    "BleedRestoreChangedError",
+    "BleedRestoreTarget",
     "BoundaryAudition",
     "BoundaryContext",
     "BoundaryEdit",
@@ -493,6 +520,7 @@ __all__ = [
     "CommentReplyResult",
     "CommentService",
     "CrossfadeJoinsResult",
+    "CutSpeechConfirmation",
     "DebleedCommand",
     "DebleedTracksResult",
     "DeletedChapter",
@@ -527,6 +555,7 @@ __all__ = [
     "FillRoomToneUnchanged",
     "GateOverreach",
     "GroundedCopyService",
+    "HeldEdit",
     "HistoryDiffResult",
     "HistoryListResult",
     "HistoryMoveRerenderedResult",
@@ -577,6 +606,7 @@ __all__ = [
     "ProposeSplitResult",
     "ProsodyOverlayReport",
     "PublishedFeedService",
+    "RangeChangedError",
     "ReconcileTranscriptPreview",
     "ReconcileTranscriptResult",
     "ReconciliationStatus",
@@ -631,6 +661,7 @@ __all__ = [
     "TrackTopologyService",
     "TranscriptEmptyError",
     "TranscriptPart",
+    "TranscriptRefineRequiredError",
     "TranscriptReplacementMatch",
     "TranscriptReplacementPreview",
     "TranscriptSearchResult",
@@ -669,6 +700,7 @@ __all__ = [
     "conflict_policy",
     "cross_process_bridge",
     "cross_process_lease",
+    "cut_label",
     "damaged_fix",
     "debleed_for_project",
     "debleed_switch",
@@ -703,6 +735,7 @@ __all__ = [
     "load_grounded_copy_proposal_file",
     "make_entry",
     "map_pending_edits_to_timeline",
+    "normalize_tighten_intensity",
     "os_write_code",
     "parse_deliver_skip_output",
     "parse_entry_spec",

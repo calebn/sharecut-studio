@@ -6,7 +6,6 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
 
-from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
 from podcast_mcp.gui.response_schemas_media import (
     GlossaryAddResponse,
     GlossaryListResponse,
@@ -37,7 +36,11 @@ from podcast_mcp.gui.schemas import (
     TranscriptWordTimingContextRequest,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document import (
+    TranscriptService,
+    TranscriptTimingChangedError,
+    WordTimingTarget,
+)
 from podcast_mcp.services.media import (
     GlossaryConflictError,
     GlossaryFullError,

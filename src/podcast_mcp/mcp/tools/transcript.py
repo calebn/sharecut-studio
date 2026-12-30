@@ -5,7 +5,6 @@ from typing import Literal
 
 from mcp.server import MCPServer
 
-from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.export.held_exports import transcript_request
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
@@ -445,6 +444,8 @@ def set_word_timing_tool(
     are checked against the recording; a word that overlaps its neighbours comes back
     in ``context.warnings``. Submits ``SetTranscriptWordTiming``; one undo.
     """
+    from podcast_mcp.services.document import WordTimingTarget
+
     target = WordTimingTarget(
         track_id=track_id,
         source_id=source_id,

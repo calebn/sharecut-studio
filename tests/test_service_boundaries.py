@@ -47,25 +47,8 @@ _DOMAIN_PACKAGES = (
     "podcast_mcp.segments",
 )
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
-_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 27
+_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 10
 _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
-    "podcast_mcp.cli.edit": {
-        "podcast_mcp.edits.bleed_restore_targets",
-        "podcast_mcp.edits.cut_speech",
-        "podcast_mcp.edits.decisions",
-        "podcast_mcp.edits.edit_reasons",
-        "podcast_mcp.edits.source_removals",
-        "podcast_mcp.edits.tighten_intensity",
-    },
-    "podcast_mcp.cli.pipeline": {
-        "podcast_mcp.pipeline.meta",
-    },
-    "podcast_mcp.cli.speaker": {
-        "podcast_mcp.edits.speaker_split",
-    },
-    "podcast_mcp.cli.transcript_cmd": {
-        "podcast_mcp.edits.transcript_timing",
-    },
     "podcast_mcp.gui.assembler": {
         "podcast_mcp.edits.comments",
         "podcast_mcp.edits.range_target",
@@ -79,26 +62,6 @@ _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
         "podcast_mcp.edits.timeline_span",
         "podcast_mcp.engines.session_timeline",
         "podcast_mcp.engines.utterance_runs",
-    },
-    "podcast_mcp.gui.routes.document": {
-        "podcast_mcp.edits.bleed_restore_targets",
-        "podcast_mcp.edits.range_target",
-        "podcast_mcp.edits.transcript_refine_status",
-    },
-    "podcast_mcp.gui.routes.pipeline": {
-        "podcast_mcp.pipeline",
-    },
-    "podcast_mcp.gui.routes.transcript": {
-        "podcast_mcp.edits.transcript_timing",
-    },
-    "podcast_mcp.mcp.tools.edits": {
-        "podcast_mcp.edits.edit_reasons",
-    },
-    "podcast_mcp.mcp.tools.pipeline": {
-        "podcast_mcp.edits.envelopes",
-    },
-    "podcast_mcp.mcp.tools.transcript": {
-        "podcast_mcp.edits.transcript_timing",
     },
 }
 _ADAPTER_ADAPTER_DELETE = {
@@ -220,7 +183,12 @@ def test_architecture_edges_are_allowed_and_allowlists_match_the_tree_exactly() 
             "podcast_mcp.mcp.tools.new",
             {"domain:podcast_mcp.engines.ffmpeg"},
         ),
-        ("from podcast_mcp.pipeline.meta import X", "podcast_mcp.cli.pipeline", set()),
+        ("from podcast_mcp.edits.comments import X", "podcast_mcp.gui.assembler", set()),
+        (
+            "from podcast_mcp.pipeline.meta import X",
+            "podcast_mcp.cli.pipeline",
+            {"domain:podcast_mcp.pipeline.meta"},
+        ),
         ("from podcast_mcp import edits", "podcast_mcp.cli.review", {"domain:podcast_mcp.edits"}),
         ("from . import edits", "podcast_mcp.cli.review", set()),
         (
@@ -576,3 +544,65 @@ def test_relay_reference_guard_fails_on_a_synthetic_edge(source: str) -> None:
 
 def test_relay_reference_guard_allows_the_neutral_package() -> None:
     assert not _relay_references("from podcast_mcp.util.relay_protocol.protocol import msg")
+
+
+def test_facade_domain_reexports_preserve_identity() -> None:
+    from podcast_mcp.edits.bleed_restore_targets import (
+        BleedRestoreChangedError,
+        BleedRestoreTarget,
+    )
+    from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
+    from podcast_mcp.edits.decisions import UNSURE_WORD_REASON, AskedEdits, HeldEdit
+    from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
+    from podcast_mcp.edits.range_target import RangeChangedError
+    from podcast_mcp.edits.source_removals import STALE_REASON, cut_label
+    from podcast_mcp.edits.speaker_split import CROSSTALK_MODES
+    from podcast_mcp.edits.tighten_intensity import normalize_tighten_intensity
+    from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
+    from podcast_mcp.edits.transcript_timing import (
+        TranscriptTimingChangedError,
+        WordTimingTarget,
+    )
+    from podcast_mcp.pipeline import STEP_NAMES
+    from podcast_mcp.pipeline.meta import PARAM_FIELDS, set_by_path
+    from podcast_mcp.services import document, media, pipeline
+
+    assert document.BleedRestoreChangedError is BleedRestoreChangedError
+    assert document.BleedRestoreTarget is BleedRestoreTarget
+    assert document.CutSpeechConfirmation is CutSpeechConfirmation
+    assert document.AskedEdits is AskedEdits
+    assert document.HeldEdit is HeldEdit
+    assert document.UNSURE_WORD_REASON == UNSURE_WORD_REASON
+    assert document.NL_RANGE_REASON == NL_RANGE_REASON
+    assert document.RangeChangedError is RangeChangedError
+    assert document.STALE_REASON == STALE_REASON
+    assert document.cut_label is cut_label
+    assert document.normalize_tighten_intensity is normalize_tighten_intensity
+    assert document.TranscriptRefineRequiredError is TranscriptRefineRequiredError
+    assert document.TranscriptTimingChangedError is TranscriptTimingChangedError
+    assert document.WordTimingTarget is WordTimingTarget
+    assert pipeline.STEP_NAMES is STEP_NAMES
+    assert pipeline.PARAM_FIELDS is PARAM_FIELDS
+    assert pipeline.set_by_path is set_by_path
+    assert media.CROSSTALK_MODES is CROSSTALK_MODES
+
+
+def test_importing_document_gates_loads_no_heavy_edit_stack() -> None:
+    script = (
+        "import sys;"
+        "import podcast_mcp.services.document as doc;"
+        "assert not any(m.startswith('podcast_mcp.edits') for m in sys.modules);"
+        "from podcast_mcp.services.document import RangeChangedError, TranscriptRefineRequiredError;"
+        "assert doc.RangeChangedError is RangeChangedError;"
+        "assert doc.TranscriptRefineRequiredError is TranscriptRefineRequiredError;"
+        "forbidden = {"
+        "'podcast_mcp.services.document.edit',"
+        "'podcast_mcp.edits.cut_application',"
+        "'podcast_mcp.edits.cut_source_remove',"
+        "'podcast_mcp.edits.tighten',"
+        "'podcast_mcp.edits.transcript_cuts',"
+        "};"
+        "loaded = sorted(forbidden.intersection(sys.modules));"
+        "assert not loaded, loaded"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=_ROOT)
