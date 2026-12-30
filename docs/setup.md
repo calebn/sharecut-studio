@@ -1433,7 +1433,8 @@ LAN-only alternative (prefer the relay when possible):
 ```bash
 export PODCAST_REVIEW_CORS_ORIGINS=https://your-origin.example
 # Binding off-loopback enables PODCAST_SESSION_AUTHZ=strict (a non-strict value stops
-# the launch) and generates PODCAST_SESSION_TOKEN if unset; open the printed URL.
+# the launch) and generates PODCAST_SESSION_TOKEN if unset.
+# "Viewer:" is the address for this computer, "On your network:" the one for other devices.
 podcast gui --host 0.0.0.0 --port 8765 --project episode.sharecut
 podcast review publish-version --project episode.sharecut --label "Guest v1"
 podcast review share --project episode.sharecut \

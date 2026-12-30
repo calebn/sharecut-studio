@@ -15,6 +15,7 @@ from typing import Protocol
 from podcast_mcp import settings
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
+from podcast_mcp.util.bind_address import local_address
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
 
@@ -78,13 +79,14 @@ def viewer_url(
     session_token: str | None = None,
     tls: bool = False,
 ) -> str:
+    """The URL for a viewer bound to ``host``; a wildcard bind gets the loopback address."""
     from urllib.parse import urlencode
 
     q = {"project": str(project_path.resolve())}
     if session_token:
         q["session_token"] = session_token
     scheme = "https" if tls else "http"
-    return f"{scheme}://{_format_url_host(host)}:{port}/?{urlencode(q)}"
+    return f"{scheme}://{_format_url_host(local_address(host))}:{port}/?{urlencode(q)}"
 
 
 def _is_https_viewer_up(
@@ -152,9 +154,11 @@ def is_viewer_up(
 def _port_in_use(host: str, port: int) -> bool:
     import socket
 
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.3)
-        return sock.connect_ex((host, port)) == 0
+    try:
+        with socket.create_connection((host, port), timeout=0.3):
+            return True
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -270,10 +274,11 @@ class _ViewerProcess(Protocol):
 
 
 def _health_up(ctx: _ViewerLaunchContext) -> bool:
+    host = local_address(ctx.host)
     if not ctx.tls:
-        return is_viewer_up(ctx.host, ctx.port)
+        return is_viewer_up(host, ctx.port)
     cafile = None if ctx.tls_cert is None else ctx.tls_cert.certfile
-    return is_viewer_up(ctx.host, ctx.port, tls=True, cafile=cafile)
+    return is_viewer_up(host, ctx.port, tls=True, cafile=cafile)
 
 
 def _await_viewer_ready(
@@ -375,7 +380,7 @@ def ensure_viewer(
             ),
         )
 
-    if _port_in_use(host, port):
+    if _port_in_use(local_address(host), port):
         return _launch_failure(
             host,
             port,
