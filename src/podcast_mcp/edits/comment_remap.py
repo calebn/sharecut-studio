@@ -6,7 +6,10 @@ aligned with what guests hear after material is removed or opened.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from operator import itemgetter
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
@@ -29,6 +32,7 @@ from podcast_mcp.edits.timeline_moves import (
 )
 from podcast_mcp.models import ChapterMarker, EditMode, EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.util.chapter_clock import chapter_second
 
 _EPS = 1e-9
 
@@ -147,19 +151,247 @@ def remap_review_anchors_for_cuts(
         sync_comment_anchors(project)
 
 
+@dataclass(slots=True)
+class _CutIndex:
+    cuts_desc: list[tuple[float, float]]
+    disjoint: bool
+    starts_asc: list[float]
+    ends_asc: list[float]
+    prefix_deltas: list[float]
+
+
+def _build_cut_index(cuts: Sequence[tuple[float, float]]) -> _CutIndex | None:
+    cuts_desc = sorted(
+        ((float(start), float(end)) for start, end in cuts if end > start),
+        key=itemgetter(0),
+        reverse=True,
+    )
+    if not cuts_desc:
+        return None
+    cuts_asc = cuts_desc[::-1]
+    disjoint = cuts_asc[0][0] >= 0.0 and all(
+        cuts_asc[i][1] <= cuts_asc[i + 1][0] for i in range(len(cuts_asc) - 1)
+    )
+    if not disjoint:
+        return _CutIndex(cuts_desc, False, [], [], [])
+    starts_asc = [start for start, _ in cuts_asc]
+    ends_asc = [end for _, end in cuts_asc]
+    prefix_deltas = [0.0]
+    for start, end in cuts_asc:
+        prefix_deltas.append(prefix_deltas[-1] + (end - start))
+    return _CutIndex(cuts_desc, True, starts_asc, ends_asc, prefix_deltas)
+
+
+def _remap_point(time: float, cut_start: float, cut_end: float) -> float | None:
+    if time <= cut_start + _EPS:
+        return time
+    if time >= cut_end - _EPS:
+        return max(time - (cut_end - cut_start), 0.0)
+    return None
+
+
+def _comment_bounds(
+    tl_start: float,
+    tl_end: float | None,
+    spans: Sequence[tuple[float, float]],
+    m_secs: Sequence[float],
+) -> tuple[float, float]:
+    lo = tl_start
+    hi = tl_start
+    if tl_end is not None:
+        if tl_end < lo:
+            lo = tl_end
+        if tl_end > hi:
+            hi = tl_end
+    for start, end in spans:
+        if start < lo:
+            lo = start
+        if end > hi:
+            hi = end
+    for sec in m_secs:
+        if sec < lo:
+            lo = sec
+        if sec > hi:
+            hi = sec
+    return lo, hi
+
+
+def _apply_cut_to_comment_state(
+    tl_start: float,
+    tl_end: float | None,
+    spans: list[tuple[float, float]],
+    m_secs: list[float],
+    m_has_anchors: list[bool],
+    m_removed: list[bool],
+    audio_removed: bool,
+    cut_start: float,
+    cut_end: float,
+) -> tuple[float, float | None, list[tuple[float, float]], bool]:
+    for idx, sec in enumerate(m_secs):
+        moved = _remap_point(sec, cut_start, cut_end)
+        if moved is None:
+            if m_has_anchors[idx] or m_removed[idx]:
+                m_secs[idx] = max(0.0, cut_start)
+                m_removed[idx] = True
+        else:
+            m_secs[idx] = moved
+    remapped = remap_interval_for_cut(tl_start, tl_end, cut_start, cut_end)
+    if remapped is None:
+        return max(0.0, cut_start), None, [], True
+    if spans:
+        spans = [
+            (span.start, span.end)
+            for s, e in spans
+            if (span := remap_interval_for_cut(s, e, cut_start, cut_end)) is not None
+            and span.end is not None
+        ]
+    return remapped.start, remapped.end, spans, audio_removed
+
+
+def _remap_single_comment(comment: TimelineComment, index: _CutIndex) -> TimelineComment:
+    tl_start = comment.timeline_start
+    tl_end = comment.timeline_end
+    spans = [(span.start, span.end) for span in comment.timeline_spans]
+    mentions = comment.time_mentions
+    m_secs = [mention.timeline_sec for mention in mentions]
+    m_has_anchors = [bool(mention.source_anchors) for mention in mentions]
+    m_removed = [mention.audio_removed for mention in mentions]
+    audio_removed = comment.audio_removed
+
+    min_t, max_t = _comment_bounds(tl_start, tl_end, spans, m_secs)
+    if index.disjoint and min_t >= 0.0:
+        lo = bisect_right(index.ends_asc, min_t - _EPS)
+        hi = bisect_left(index.starts_asc, max_t + _EPS)
+        for cut_idx in range(hi - 1, lo - 1, -1):
+            tl_start, tl_end, spans, audio_removed = _apply_cut_to_comment_state(
+                tl_start,
+                tl_end,
+                spans,
+                m_secs,
+                m_has_anchors,
+                m_removed,
+                audio_removed,
+                index.starts_asc[cut_idx],
+                index.ends_asc[cut_idx],
+            )
+        if lo > 0:
+            shift = index.prefix_deltas[lo]
+            tl_start = max(tl_start - shift, 0.0)
+            if tl_end is not None:
+                tl_end = tl_end - shift
+            if spans:
+                spans = [(max(s - shift, 0.0), e - shift) for s, e in spans]
+            for idx, sec in enumerate(m_secs):
+                m_secs[idx] = max(sec - shift, 0.0)
+    else:
+        for cut_start, cut_end in index.cuts_desc:
+            if min_t >= 0.0 and cut_start >= 0.0 and cut_start >= max_t + _EPS:
+                continue
+            tl_start, tl_end, spans, audio_removed = _apply_cut_to_comment_state(
+                tl_start,
+                tl_end,
+                spans,
+                m_secs,
+                m_has_anchors,
+                m_removed,
+                audio_removed,
+                cut_start,
+                cut_end,
+            )
+            min_t, max_t = _comment_bounds(tl_start, tl_end, spans, m_secs)
+
+    spans_changed = len(spans) != len(comment.timeline_spans) or any(
+        s != old.start or e != old.end
+        for (s, e), old in zip(spans, comment.timeline_spans, strict=True)
+    )
+    mentions_changed = any(
+        m_secs[i] != m.timeline_sec or m_removed[i] != m.audio_removed
+        for i, m in enumerate(mentions)
+    )
+    if (
+        tl_start == comment.timeline_start
+        and tl_end == comment.timeline_end
+        and audio_removed == comment.audio_removed
+        and not spans_changed
+        and not mentions_changed
+    ):
+        return comment
+
+    update: dict[str, object] = {
+        "timeline_start": tl_start,
+        "timeline_end": tl_end,
+        "audio_removed": audio_removed,
+    }
+    if spans_changed:
+        update["timeline_spans"] = [RangeInterval(start=s, end=e) for s, e in spans]
+    if mentions_changed:
+        update["time_mentions"] = [
+            m
+            if m_secs[i] == m.timeline_sec and m_removed[i] == m.audio_removed
+            else m.model_copy(update={"timeline_sec": m_secs[i], "audio_removed": m_removed[i]})
+            for i, m in enumerate(mentions)
+        ]
+    return comment.model_copy(update=update)
+
+
+def _has_shared_second(fates: Sequence[float | None]) -> bool:
+    seen: set[int] = set()
+    for at in fates:
+        if at is None:
+            continue
+        sec = chapter_second(at)
+        if sec in seen:
+            return True
+        seen.add(sec)
+    return False
+
+
+def _remap_chapters_for_cuts(
+    chapters: list[ChapterMarker],
+    index: _CutIndex,
+    *,
+    collapse: bool,
+) -> list[ChapterMarker]:
+    if not chapters:
+        return chapters
+    active = [(idx, ch.time) for idx, ch in enumerate(chapters)]
+    for cut_start, cut_end in index.cuts_desc:
+        if not active:
+            break
+        min_t = min(t for _, t in active)
+        max_t = max(t for _, t in active)
+        if min_t >= 0.0 and cut_start >= 0.0 and cut_start >= max_t + _EPS:
+            continue
+        if cut_start >= 0.0 and min_t >= 0.0 and cut_end <= min_t - _EPS:
+            delta = cut_end - cut_start
+            active = [(idx, max(t - delta, 0.0)) for idx, t in active]
+            continue
+        fates = [_remap_point(t, cut_start, cut_end) for _, t in active]
+        if collapse and len(active) >= 2 and _has_shared_second(fates):
+            markers = [ChapterMarker.model_construct(time=t, title="") for _, t in active]
+            for drop_idx in collapse_shared_seconds(markers, fates):
+                fates[drop_idx] = None
+        active = [(idx, at) for (idx, _), at in zip(active, fates, strict=True) if at is not None]
+    return [
+        chapters[idx] if at == chapters[idx].time else chapters[idx].model_copy(update={"time": at})
+        for idx, at in active
+    ]
+
+
 def _cut_anchors(
     project: EpisodeProject,
     cuts: list[tuple[float, float]],
     collapse: bool = True,
     track_ids: Collection[str] | None = (),
 ) -> None:
-    comments = list(project.review.comments)
-    chapters = list(project.editorial.chapters)
-    for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
-        comments = remap_comments_for_cut(comments, cut_start, cut_end)
-        chapters = remap_chapters_for_cut(chapters, cut_start, cut_end, collapse=collapse)
-    project.review.comments = comments
-    project.editorial.chapters = chapters
+    index = _build_cut_index(cuts)
+    if index is not None:
+        project.review.comments = [
+            _remap_single_comment(comment, index) for comment in project.review.comments
+        ]
+        project.editorial.chapters = _remap_chapters_for_cuts(
+            project.editorial.chapters, index, collapse=collapse
+        )
     follow_cuts(project, cuts, track_ids)
 
 
