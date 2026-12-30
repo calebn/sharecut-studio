@@ -517,6 +517,10 @@ def _parse_project(path: Path, text: str) -> EpisodeProject:
         raise _unreadable_project("not a JSON object")
     require_v2_document(data)
     hydrate_document(data, path.parent)
+    # hydrate_document already produced a Pydantic-validated TranscriptsSection; skip re-validating it.
+    hydrated_transcripts: TranscriptsSection | None = None
+    if isinstance(data.get("transcripts"), TranscriptsSection) and "transcript_data" not in data:
+        hydrated_transcripts = data.pop("transcripts")
     try:
         project = EpisodeProject.model_validate(data)
     except ValidationError as exc:
@@ -526,6 +530,9 @@ def _parse_project(path: Path, text: str) -> EpisodeProject:
         raise _unreadable_project(
             f"unexpected contents at {where}" if where else "unexpected contents"
         ) from None
+    if hydrated_transcripts is not None:
+        project.__dict__["transcript_data"] = hydrated_transcripts
+        project.model_fields_set.add("transcript_data")
     # Workspace is always the directory that contains episode.sharecut.
     # Do not trust committed absolute paths (machine-specific / portable clones).
     project.meta.workspace_dir = str(path.parent.resolve())

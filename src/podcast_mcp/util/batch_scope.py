@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Hashable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar, Token
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, Protocol, TypeVar, cast
 
 from podcast_mcp.util.fingerprint import file_stamp
 
@@ -195,6 +195,27 @@ def scoped_by_file_if_held(kind: str, path: Path, extra: Hashable) -> Any | None
 _frozen: ContextVar[_ScopeStore | None] = ContextVar("frozen_state", default=None)
 
 
+class _Closeable(Protocol):
+    def close(self) -> None: ...
+
+
+_CloseableT = TypeVar("_CloseableT", bound=_Closeable)
+# Thread-local open readers inside frozen_state()/carried(): NEVER registered in _extra_vars
+# so worker threads never share open file handles across threads.
+_frozen_readers: ContextVar[dict[Hashable, _Closeable] | None] = ContextVar(
+    "frozen_readers", default=None
+)
+
+
+def _close_readers(readers: dict[Hashable, _Closeable]) -> None:
+    try:
+        for reader in list(readers.values()):
+            with suppress(BaseException):
+                reader.close()
+    finally:
+        readers.clear()
+
+
 @contextmanager
 def frozen_state(*, fresh: bool = False) -> Iterator[None]:
     """Reads of project state inside this block may be shared; the caller promises not to mutate it.
@@ -205,14 +226,23 @@ def frozen_state(*, fresh: bool = False) -> Iterator[None]:
     next mutation is never read through a stale entry. A nested block shares the outer one
     unless it marks a separate observation with ``fresh=True``.
     """
-    if not fresh and _frozen.get() is not None:
+    need_block = fresh or _frozen.get() is None
+    need_readers = fresh or _frozen_readers.get() is None
+    if not need_block and not need_readers:
         yield
         return
-    token = _frozen.set(_ScopeStore())
+    block_token = _frozen.set(_ScopeStore()) if need_block else None
+    readers: dict[Hashable, _Closeable] | None = {} if need_readers else None
+    readers_token = _frozen_readers.set(readers) if readers is not None else None
     try:
         yield
     finally:
-        _frozen.reset(token)
+        if readers is not None:
+            _close_readers(readers)
+        if readers_token is not None:
+            _frozen_readers.reset(readers_token)
+        if block_token is not None:
+            _frozen.reset(block_token)
 
 
 def frozen(key: Hashable, make: Callable[[], T], *, keep: object = None) -> T:
@@ -225,6 +255,18 @@ def frozen(key: Hashable, make: Callable[[], T], *, keep: object = None) -> T:
     if block is None:
         return make()
     return cast(T, block.get_or_make(key, lambda: (keep, make()))[1])
+
+
+def frozen_reader(key: Hashable, make: Callable[[], _CloseableT]) -> _CloseableT | None:
+    """Thread-local closeable reader for ``key`` inside :func:`frozen_state`, else ``None``."""
+    readers = _frozen_readers.get()
+    if readers is None:
+        return None
+    reader = readers.get(key)
+    if reader is None:
+        reader = make()
+        readers[key] = reader
+    return cast(_CloseableT, reader)
 
 
 def carry_context_var(var: ContextVar[Any]) -> None:
@@ -243,15 +285,21 @@ def carried(state: BatchState) -> Iterator[None]:
     """
     scope, block, extras = state
     tokens: list[tuple[ContextVar[Any], Token[Any]]] = []
+    readers: dict[Hashable, _Closeable] | None = None
     try:
         if scope is not None:
             tokens.append((_scope, _scope.set(scope)))
         if block is not None:
             tokens.append((_frozen, _frozen.set(block)))
+            if _frozen_readers.get() is None:
+                readers = {}
+                tokens.append((_frozen_readers, _frozen_readers.set(readers)))
         for var, val in extras:
             tokens.append((var, var.set(val)))
         yield
     finally:
+        if readers is not None:
+            _close_readers(readers)
         for var, token in reversed(tokens):
             var.reset(token)
 

@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, overload
 
 import numpy as np
 
-from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.align import MonoWindowReader, load_mono_window
 from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mute_regions import (
@@ -22,7 +23,7 @@ from podcast_mcp.engines.sample_grid import Piece, lay_out, stretch
 from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
-from podcast_mcp.util.batch_scope import frozen, scoped, scoped_get
+from podcast_mcp.util.batch_scope import frozen, frozen_reader, scoped, scoped_get
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -365,6 +366,85 @@ class SampleRun(NamedTuple):
     scale: float = 1.0
 
 
+class _SampleRunTable(Sequence[SampleRun]):
+    """Indexed ``SampleRun`` tuple supporting O(log R) window lookup when ``dest`` is monotonic."""
+
+    __slots__ = ("dests", "monotonic_dest", "prefix_max_ends", "runs")
+
+    def __init__(self, runs: Sequence[SampleRun]) -> None:
+        run_tuple = tuple(runs)
+        dests = tuple(run.dest for run in run_tuple)
+        monotonic = all(dests[i] <= dests[i + 1] for i in range(len(dests) - 1))
+        prefix_max_ends: list[int] = []
+        if run_tuple:
+            max_end = run_tuple[0].dest + run_tuple[0].length
+            for run in run_tuple:
+                end = run.dest + run.length
+                if end > max_end:
+                    max_end = end
+                prefix_max_ends.append(max_end)
+        self.runs = run_tuple
+        self.dests = dests
+        self.prefix_max_ends = tuple(prefix_max_ends)
+        self.monotonic_dest = monotonic
+
+    def __len__(self) -> int:
+        return len(self.runs)
+
+    @overload
+    def __getitem__(self, index: int) -> SampleRun: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[SampleRun, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> SampleRun | tuple[SampleRun, ...]:
+        return self.runs[index]
+
+    def overlapping(self, first: int, end: int) -> tuple[SampleRun, ...]:
+        """Return the sub-slice of runs that may intersect timeline samples ``[first, end)``."""
+        if not self.runs or end <= first:
+            return ()
+        if not self.monotonic_dest:
+            return self.runs
+        lo = bisect_right(self.prefix_max_ends, first)
+        hi = bisect_left(self.dests, end)
+        return self.runs[lo:hi] if lo < hi else ()
+
+
+def _read_run_into(run: SampleRun, first: int, out: np.ndarray, sample_rate: int) -> None:
+    k0, k1 = max(run.dest, first), min(run.dest + run.length, first + out.size)
+    if k1 <= k0:
+        return
+    if run.media is None:
+        raise FileNotFoundError("a lane plays a recording that cannot be named")
+    media = run.media
+    reader = frozen_reader(("lane_window.reader", media), lambda: MonoWindowReader(media))
+    start_sec = (run.first + (k0 - run.dest) / run.scale) / sample_rate
+    duration_sec = (k1 - k0) / run.scale / sample_rate
+    chunk = (
+        load_mono_window(
+            media,
+            start_sec=start_sec,
+            duration_sec=duration_sec,
+            sample_rate=sample_rate,
+            antialias=True,
+        )
+        if reader is None
+        else load_mono_window(
+            media,
+            start_sec=start_sec,
+            duration_sec=duration_sec,
+            sample_rate=sample_rate,
+            antialias=True,
+            reader=reader,
+        )
+    )
+    if run.scale != 1:
+        chunk = stretch(chunk, k1 - k0)
+    at = k0 - first
+    out[at : at + chunk.size] += chunk[: out.size - at]
+
+
 def read_samples(runs: Sequence[SampleRun], first: int, size: int, sample_rate: int) -> np.ndarray:
     """The ``size`` mono samples from timeline sample ``first`` that ``runs`` play, summed.
 
@@ -372,23 +452,13 @@ def read_samples(runs: Sequence[SampleRun], first: int, size: int, sample_rate: 
     be named or read.
     """
     out = np.zeros(max(0, size), dtype=np.float32)
-    for run in runs:
-        k0, k1 = max(run.dest, first), min(run.dest + run.length, first + out.size)
-        if k1 <= k0:
-            continue
-        if run.media is None:
-            raise FileNotFoundError("a lane plays a recording that cannot be named")
-        chunk = load_mono_window(
-            run.media,
-            start_sec=(run.first + (k0 - run.dest) / run.scale) / sample_rate,
-            duration_sec=(k1 - k0) / run.scale / sample_rate,
-            sample_rate=sample_rate,
-            antialias=True,
-        )
-        if run.scale != 1:
-            chunk = stretch(chunk, k1 - k0)
-        at = k0 - first
-        out[at : at + chunk.size] += chunk[: out.size - at]
+    if out.size == 0 or not runs:
+        return out
+    candidates = (
+        runs.overlapping(first, first + out.size) if isinstance(runs, _SampleRunTable) else runs
+    )
+    for run in candidates:
+        _read_run_into(run, first, out, sample_rate)
     return out
 
 
@@ -415,6 +485,15 @@ def _sample_runs(
     ]
 
 
+def _build_sample_run_table(
+    project: EpisodeProject, track: Track, open_end: float | None, sample_rate: int
+) -> _SampleRunTable:
+    placements = [placement for _, placement in lane_clip_placements(project, track)]
+    # Only an un-clipped lane has a placement with no end, and it is that lane's only one.
+    actual_open_end = open_end if placements and math.isinf(placements[-1].tl_end) else None
+    return _SampleRunTable(_sample_runs(placements, actual_open_end, sample_rate))
+
+
 def lane_window(
     project: EpisodeProject, track: Track, lo: float, hi: float, sample_rate: int
 ) -> np.ndarray:
@@ -424,12 +503,13 @@ def lane_window(
     laid where they play; where the lane plays nothing the window is silence. Raises when a
     recording under the window cannot be named or read.
     """
-    placements = [placement for _, placement in lane_clip_placements(project, track)]
-    # Only an un-clipped lane has a placement with no end, and it is that lane's only one.
-    open_end = hi if placements and math.isinf(placements[-1].tl_end) else None
+    track_clips = _track_sorted_clips(project, track.id)
+    open_end = (
+        hi if not track_clips and not track.timeline_empty and track.media is not None else None
+    )
     runs = frozen(
         ("lane_sample_runs", id(project), track.id, sample_rate, open_end),
-        lambda: _sample_runs(placements, open_end, sample_rate),
+        lambda: _build_sample_run_table(project, track, open_end, sample_rate),
         keep=project,
     )
     return read_samples(runs, round(lo * sample_rate), round((hi - lo) * sample_rate), sample_rate)

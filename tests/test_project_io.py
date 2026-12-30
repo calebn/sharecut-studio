@@ -783,3 +783,40 @@ def test_a_project_file_being_replaced_on_windows_is_read_a_moment_later(
     with using(WINDOWS, real_syscalls=False):
         read()
     assert refusals == []
+
+
+def test_parse_project_skips_transcripts_revalidation_with_exact_parity(tmp_path: Path) -> None:
+    from podcast_mcp.models.episode import ProjectUnreadableError, _parse_project
+    from podcast_mcp.models.transcript import TranscriptsSection
+
+    rich = _rich_serialization_project(tmp_path)
+    out = tmp_path / "episode.sharecut"
+    save_project(rich, out)
+    text = out.read_text(encoding="utf-8")
+
+    parsed = _parse_project(out, text)
+    raw = json.loads(text)
+    from podcast_mcp.project.transcript_objects import hydrate_document
+
+    hydrate_document(raw, out.parent)
+    hydrated_ts = raw["transcripts"]
+    assert isinstance(hydrated_ts, TranscriptsSection)
+    baseline = EpisodeProject.model_validate(raw)
+    baseline.meta.workspace_dir = str(out.parent.resolve())
+
+    assert parsed == baseline
+    assert parsed.model_fields_set == baseline.model_fields_set
+    assert parsed.model_dump(by_alias=True) == baseline.model_dump(by_alias=True)
+    assert "transcript_data" in parsed.model_fields_set
+
+    # Absent transcripts keeps transcript_data unset in model_fields_set.
+    no_ts_raw = json.loads(text)
+    no_ts_raw.pop("transcripts", None)
+    parsed_no_ts = _parse_project(out, json.dumps(no_ts_raw))
+    assert "transcript_data" not in parsed_no_ts.model_fields_set
+
+    # Corrupt transcripts still fails cleanly with ProjectUnreadableError.
+    bad_ts_raw = json.loads(text)
+    bad_ts_raw["transcripts"] = {"per_track": "not-a-list"}
+    with pytest.raises(ProjectUnreadableError):
+        _parse_project(out, json.dumps(bad_ts_raw))
