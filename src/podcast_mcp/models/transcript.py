@@ -13,12 +13,14 @@ from podcast_mcp.models.word_text_source import (
     next_text_source,
 )
 from podcast_mcp.models.words_revision import (
+    bump_combined_list_revision,
     bump_combined_revision,
+    bump_words_list_revision,
     bump_words_revision,
     bumps_combined_revision,
     bumps_words_revision,
-    combined_revision,
-    words_revision,
+    combined_attr_revision,
+    word_attr_revision,
 )
 
 _T = TypeVar("_T")
@@ -150,7 +152,7 @@ TranscriptKey = tuple[str, str | None]
 class _MemoizedRevisionList(list[_ItemT]):
     """A ``list`` carrying a revision-stamped memo; copies start empty and do not bump."""
 
-    __slots__ = ("_memo",)
+    __slots__ = ("_list_revision", "_memo")
 
     def __init_subclass__(
         cls,
@@ -165,14 +167,28 @@ class _MemoizedRevisionList(list[_ItemT]):
 
     def __init__(self, items: Iterable[_ItemT] = ()) -> None:
         super().__init__(items)
-        self._memo: dict[str, tuple[int, Hashable, object]] = {}
+        self._list_revision: int = 0
+        self._memo: dict[str, tuple[Hashable, Hashable, object]] = {}
 
     def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
         # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
         return (type(self), (list(self),))
 
-    def _current_revision(self) -> int:
+    def _current_revision(self) -> Hashable:
         raise NotImplementedError
+
+    def copy_preserving_memo(self) -> _MemoizedRevisionList[_ItemT]:
+        """Shallow list copy over the same items, carrying forward currently valid memo entries."""
+        copied = type(self)(self)
+        if self._memo:
+            current = self._current_revision()
+            target_rev = copied._current_revision()
+            copied._memo = {
+                k: (target_rev, inputs, value)
+                for k, (rev, inputs, value) in self._memo.items()
+                if rev == current
+            }
+        return copied
 
     def memoized(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()``, reused until the tracked revision changes in this process.
@@ -215,8 +231,8 @@ class TranscriptWords(_MemoizedRevisionList[TranscriptWord], wrap_mutator=bumps_
 
     __slots__ = ()
 
-    def _current_revision(self) -> int:
-        return words_revision()
+    def _current_revision(self) -> tuple[int, int]:
+        return (self._list_revision, word_attr_revision())
 
 
 class Transcript(BaseModel):
@@ -276,7 +292,7 @@ class Transcript(BaseModel):
             return
         # Always a fresh list: two transcripts never share one list or memo.
         super().__setattr__(name, TranscriptWords(value))
-        bump_words_revision()
+        bump_words_list_revision()
 
     def memoize_words(self, key: str, compute: Callable[[], _T], *, inputs: Hashable = None) -> _T:
         """``compute()`` cached on ``self.words`` until any transcript words change (#729).
@@ -326,8 +342,8 @@ class CombinedUtterances(
 
     __slots__ = ()
 
-    def _current_revision(self) -> int:
-        return combined_revision()
+    def _current_revision(self) -> tuple[int, int]:
+        return (self._list_revision, combined_attr_revision())
 
 
 class CombinedTranscript(BaseModel):
@@ -353,7 +369,7 @@ class CombinedTranscript(BaseModel):
             return
         # Always a fresh list: two combined transcripts never share one list or memo.
         super().__setattr__(name, CombinedUtterances(value))
-        bump_combined_revision()
+        bump_combined_list_revision()
 
 
 class TranscriptsSection(BaseModel):

@@ -214,3 +214,36 @@ def test_removal_cells_keeps_the_bounds_the_ripple_gave_at_the_tolerance_edges(m
         slow = _removal_cells(project, "peer", 0.0, 60.0, None, removal_span=cut, defaults=defaults)
         monkeypatch.undo()
         assert fast == slow, (cut, [(c.timeline_start, c.timeline_end) for c in clips])
+
+
+def test_shell_copy_clip_handles_mutable_updates_empty_update_and_subclass_fallback() -> None:
+    clip = full_clip()
+    # Empty update preserves exact fields_set and deep-copy isolation.
+    _same_as_deep(shell_copy_clip(clip, {}), clip.model_copy(deep=True, update={}))
+
+    # Passing a mutable value in update keeps it uncopied and marks it set, like model_copy.
+    replacement_mutes = [clip.mute_regions[0].model_copy()]
+    updated = shell_copy_clip(clip, {"mute_regions": replacement_mutes})
+    assert updated.mute_regions is replacement_mutes
+    assert "mute_regions" in updated.model_fields_set
+    assert updated.bleed_restore is not clip.bleed_restore
+    assert updated.timing is not clip.timing
+    assert updated.segment_ref is not clip.segment_ref
+    _same_as_deep(updated, clip.model_copy(deep=True, update={"mute_regions": replacement_mutes}))
+
+    # Mutating model_fields_set on the copy never mutates the original's fields_set.
+    bare = _bare()
+    bare_copy = shell_copy_clip(bare)
+    bare_copy.gain_db = 1.5
+    assert "gain_db" in bare_copy.model_fields_set
+    assert "gain_db" not in bare.model_fields_set
+
+    # Subclass falls back to model_copy cleanly while keeping isolation.
+    class _SubClip(Clip):
+        pass
+
+    sub = _SubClip(**clip.model_dump())
+    sub_copy = shell_copy_clip(sub, {"timeline_start": 42.0})
+    assert type(sub_copy) is _SubClip
+    assert sub_copy.timeline_start == 42.0
+    assert shared_objects(sub, sub_copy) == []

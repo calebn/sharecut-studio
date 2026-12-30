@@ -61,6 +61,7 @@ _COMBINED_MEMO_KEY = "stored_transcripts.pack_combined"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
 _TEXT_SOURCES: frozenset[str] = frozenset(get_args(TextSource))
 _isfinite = math.isfinite
+_copysign = math.copysign
 _SENTINEL = object()
 _WORDS_ADAPTER: TypeAdapter[list[TranscriptWord]] = TypeAdapter(list[TranscriptWord])
 _UTTERANCES_ADAPTER: TypeAdapter[list[CombinedUtterance]] = TypeAdapter(list[CombinedUtterance])
@@ -273,17 +274,93 @@ def check_columns_cover(fields: Iterable[str], columns: Iterable[Column] = COLUM
 check_columns_cover(TranscriptWord.model_fields)
 
 
-def _ident(value: Any) -> Any:
-    """Bit-exact identity: ``0.0`` and ``-0.0`` differ, and a tuple compares by element."""
-    if isinstance(value, float):
-        return ("f", value.hex())
-    if isinstance(value, tuple):
-        return tuple(_ident(item) for item in value)
-    return value
+def _same_bit_value(a: Any, b: Any) -> bool:
+    """Bit-exact equality: ``0.0`` and ``-0.0`` differ, ``0`` and ``0.0`` differ, tuples by element."""
+    if a is b:
+        return True
+    if a is None or b is None:
+        return False
+    ta, tb = type(a), type(b)
+    if ta is float or tb is float:
+        if ta is not tb or a != b:
+            return False
+        return a != 0.0 or (_copysign(1.0, a) < 0.0) is (_copysign(1.0, b) < 0.0)
+    if ta is tuple or tb is tuple:
+        return (
+            ta is tb
+            and len(a) == len(b)
+            and all(_same_bit_value(x, y) for x, y in zip(a, b, strict=True))
+        )
+    return bool(a == b)
 
 
 def _dump(value: Any) -> Any:
-    return list(value) if isinstance(value, tuple) else value
+    return list(value) if type(value) is tuple else value
+
+
+def _coerce_dense_values(values: list[Any], coerce: Coerce) -> list[Any]:
+    if coerce is _text:
+        return [v if type(v) is str and v.isascii() else _text(v) for v in values]
+    if coerce is _time:
+        return [v if type(v) is float and _isfinite(v) else _time(v) for v in values]
+    if coerce is _optional_float:
+        return [
+            None if v is None else (v if type(v) is float and _isfinite(v) else _optional_float(v))
+            for v in values
+        ]
+    if coerce is _optional_text:
+        return [
+            None if v is None else (v if type(v) is str and v.isascii() else _text(v))
+            for v in values
+        ]
+    return [coerce(v) for v in values]
+
+
+def _encode_runs_column(
+    rows: Sequence[Mapping[str, Any]], column: Column
+) -> list[list[Any]] | None:
+    if not rows:
+        return None
+    name, default, coerce = column.name, column.default, column.coerce
+    encoded: list[list[Any]] = []
+    last_val: Any = _SENTINEL
+    for row in rows:
+        raw = row.get(name, default)
+        if encoded and (
+            raw is last_val
+            or (type(raw) is float and type(last_val) is float and raw == last_val and raw != 0.0)
+            or (type(raw) is str and type(last_val) is str and raw == last_val)
+        ):
+            encoded[-1][1] += 1
+            continue
+        value = coerce(raw)
+        if encoded and _same_bit_value(value, last_val):
+            encoded[-1][1] += 1
+        else:
+            encoded.append([_dump(value), 1])
+            last_val = value
+    if not column.required and len(encoded) == 1 and _same_bit_value(last_val, default):
+        return None
+    return encoded
+
+
+def _encode_sparse_column(rows: Sequence[Mapping[str, Any]], column: Column) -> list[list[Any]]:
+    name, default, coerce = column.name, column.default, column.coerce
+    fast_is = (default is None and coerce in (_optional_float, _optional_text, _pair)) or (
+        type(default) is bool and coerce is _flag
+    )
+    fast_str = coerce is _text_source and type(default) is str and default in _TEXT_SOURCES
+    pairs: list[list[Any]] = []
+    for slot, row in enumerate(rows):
+        raw = row.get(name, default)
+        if (fast_is and raw is default) or (
+            fast_str and (raw is default or (type(raw) is str and raw == default))
+        ):
+            continue
+        value = coerce(raw)
+        if not _same_bit_value(value, default):
+            pairs.append([slot, _dump(value)])
+    return pairs
 
 
 def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -> bytes:
@@ -293,39 +370,27 @@ def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -
     through ``float()`` so ``1`` and ``1.0`` give the same bytes. A non-finite time raises; a
     non-finite optional score becomes null.
     """
-    count = len(rows)
-    document: dict[str, Any] = {"format": table.format, "count": count}
+    document: dict[str, Any] = {"format": table.format, "count": len(rows)}
     for column in table.of_kind(Kind.DENSE):
-        values = [column.coerce(row.get(column.name, column.default)) for row in rows]
-        if column.required or any(_ident(v) != _ident(column.default) for v in values):
+        default = column.default
+        values = _coerce_dense_values(
+            [row.get(column.name, default) for row in rows], column.coerce
+        )
+        if column.required or (
+            any(v is not None for v in values)
+            if default is None
+            else any(not _same_bit_value(v, default) for v in values)
+        ):
             document[column.name] = values
-    runs: dict[str, Any] = {}
-    for column in table.of_kind(Kind.RUNS):
-        encoded: list[list[Any]] = []
-        previous: Any = None
-        for row in rows:
-            value = column.coerce(row.get(column.name, column.default))
-            if encoded and _ident(value) == previous:
-                encoded[-1][1] += 1
-            else:
-                encoded.append([_dump(value), 1])
-                previous = _ident(value)
-        all_default = len(encoded) == 1 and _ident(encoded[0][0]) == _ident(column.default)
-        if count and (column.required or not all_default):
-            runs[column.name] = encoded
-    if runs:
+    if runs := {
+        c.name: enc for c in table.of_kind(Kind.RUNS) if (enc := _encode_runs_column(rows, c))
+    }:
         document["runs"] = runs
-    sparse: dict[str, Any] = {}
-    for column in table.of_kind(Kind.SPARSE):
-        pairs = [
-            [slot, _dump(value)]
-            for slot, row in enumerate(rows)
-            if _ident(value := column.coerce(row.get(column.name, column.default)))
-            != _ident(column.default)
-        ]
-        if pairs:
-            sparse[column.name] = pairs
-    if sparse:
+    if sparse := {
+        c.name: pairs
+        for c in table.of_kind(Kind.SPARSE)
+        if (pairs := _encode_sparse_column(rows, c))
+    }:
         document["sparse"] = sparse
     return json.dumps(document, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode(
         "ascii"
@@ -355,21 +420,7 @@ def accepted_rows(
 def _decode_dense_column(values: Any, size: int, name: str, coerce: Coerce) -> list[Any]:
     if not isinstance(values, list) or len(values) != size:
         raise _bad(f"column {name} does not match the word count")
-    if coerce is _text:
-        return [v if type(v) is str and v.isascii() else _text(v) for v in values]
-    if coerce is _time:
-        return [v if type(v) is float and _isfinite(v) else _time(v) for v in values]
-    if coerce is _optional_float:
-        return [
-            None if v is None else (v if type(v) is float and _isfinite(v) else _optional_float(v))
-            for v in values
-        ]
-    if coerce is _optional_text:
-        return [
-            None if v is None else (v if type(v) is str and v.isascii() else _text(v))
-            for v in values
-        ]
-    return [coerce(v) for v in values]
+    return _coerce_dense_values(values, coerce)
 
 
 def _expand_runs_column(raw: Any, count: int, name: str, coerce: Coerce) -> list[Any]:
@@ -562,6 +613,10 @@ def pack_rows(
     migrates a document), so the migration needs no live model. The blob holds every word
     in original order; the runs name which of its slots are cut.
     """
+    if not archived:
+        data = encode_rows(rows)
+        ref = ObjectRef(sha256=hashlib.sha256(data).hexdigest(), count=len(rows))
+        return PackedWords(data, ref, ())
     ordinals = _active_ordinals(len(rows), {ordinal for ordinal, _ in archived})
     items: list[tuple[int, int, int, Mapping[str, Any]]] = [
         (ordinal, 0, index, row)

@@ -12,6 +12,7 @@ from typing import Any
 
 from podcast_mcp.models import EpisodeProject, load_project, project_file_path
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.models.project_format import history_json_dict
 from podcast_mcp.project.store import (
     ProjectStore,
     clone_history_shallow,
@@ -107,7 +108,7 @@ def take_history_checkpoint(
     history_before = clone_history_shallow(project.history)
     index_path = history_index_path(project)
     if unreadable_index:
-        restore_history_index(index_path, history_before.model_dump(mode="json"))
+        restore_history_index(index_path, history_json_dict(history_before))
     return HistoryCheckpoint(
         index_path=index_path,
         index_before=history_index_to_restore(
@@ -232,8 +233,8 @@ def _roll_back_locked(project: EpisodeProject, checkpoint: HistoryCheckpoint) ->
     own_ids = [entry.id for entry in project.history.entries if entry.id not in before_ids]
     own_indexes = [
         *checkpoint.own_indexes,
-        *(history.model_dump(mode="json") for history in checkpoint.own_histories),
-        project.history.model_dump(mode="json"),
+        *(history_json_dict(history) for history in checkpoint.own_histories),
+        history_json_dict(project.history),
     ]
     if rollback_own_history(checkpoint.index_path, checkpoint.index_before, own_indexes, own_ids):
         project.history = checkpoint.history_before

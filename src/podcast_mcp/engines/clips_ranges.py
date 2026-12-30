@@ -62,6 +62,35 @@ class RangeEdgeFade:
 
 
 _ATOMS = (str, int, float, bool, type(None), Enum)
+_CLIP_SLOTS = ("__dict__", "__pydantic_fields_set__", "__pydantic_extra__", "__pydantic_private__")
+_CLIP_FAST_NON_ATOMS = frozenset({"mute_regions", "bleed_restore", "timing", "segment_ref"})
+_CLIP_FAST_FIELDS = frozenset(
+    {
+        "id",
+        "track_id",
+        "source_start",
+        "source_end",
+        "timeline_start",
+        "source_id",
+        "fade_in_ms",
+        "fade_out_ms",
+        "fade_in_curve",
+        "fade_out_curve",
+        "gain_db",
+        "join_in_mode",
+        "auto_reduction",
+    }
+    | _CLIP_FAST_NON_ATOMS
+)
+_CLIP_FAST_COUNT = len(_CLIP_FAST_FIELDS)
+_CLIP_FAST_LAYOUT = (
+    Clip.__slots__ == _CLIP_SLOTS
+    and not Clip.__private_attributes__
+    and Clip.model_config.get("extra") != "allow"
+    and set(Clip.model_fields) == _CLIP_FAST_FIELDS
+)
+_OBJECT_NEW = object.__new__
+_OBJECT_SETATTR = object.__setattr__
 
 
 def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip:
@@ -73,6 +102,43 @@ def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip
     optional automatic fields are dumped. ``update`` keys are written as ``model_copy`` writes
     them, uncopied and marked set.
     """
+    if (
+        type(clip) is Clip
+        and _CLIP_FAST_LAYOUT
+        and clip.__pydantic_extra__ is None
+        and clip.__pydantic_private__ is None
+    ):
+        src = clip.__dict__
+        if len(src) == _CLIP_FAST_COUNT:
+            values = src.copy()
+            if update:
+                values.update(update)
+                fields_set = clip.__pydantic_fields_set__ | update.keys()
+            else:
+                fields_set = clip.__pydantic_fields_set__.copy()
+            if update is None or "mute_regions" not in update:
+                mutes = values["mute_regions"]
+                values["mute_regions"] = (
+                    [] if type(mutes) is list and not mutes else copy.deepcopy(mutes)
+                )
+            if update is None or "bleed_restore" not in update:
+                bleed_restore = values["bleed_restore"]
+                if bleed_restore is not None:
+                    values["bleed_restore"] = copy.deepcopy(bleed_restore)
+            if update is None or "timing" not in update:
+                timing = values["timing"]
+                if timing is not None:
+                    values["timing"] = copy.deepcopy(timing)
+            if update is None or "segment_ref" not in update:
+                segment_ref = values["segment_ref"]
+                if segment_ref is not None:
+                    values["segment_ref"] = copy.deepcopy(segment_ref)
+            shell: Clip = _OBJECT_NEW(Clip)
+            _OBJECT_SETATTR(shell, "__dict__", values)
+            _OBJECT_SETATTR(shell, "__pydantic_fields_set__", fields_set)
+            _OBJECT_SETATTR(shell, "__pydantic_extra__", None)
+            _OBJECT_SETATTR(shell, "__pydantic_private__", None)
+            return shell
     shell = clip.model_copy(update=update)
     values = shell.__dict__
     for name, value in values.items():

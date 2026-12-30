@@ -48,25 +48,31 @@ class _RevisionCounter:
     def current(self) -> int:
         return self._value
 
-    def bump(self) -> None:
-        self._value = next(self._counter)
+    def bump(self) -> int:
+        value = next(self._counter)
+        self._value = value
+        return value
 
 
 _words = _RevisionCounter()
+_word_attrs = _RevisionCounter()
 _combined = _RevisionCounter()
+_combined_attrs = _RevisionCounter()
 
 
 def _bumps_revision(counter: _RevisionCounter, method: Callable[..., Any]) -> Any:
-    """Wrap a ``list`` method so it bumps ``counter`` after it runs.
+    """Wrap a ``list`` method so it bumps ``counter`` and the list's own revision after it runs.
 
     Typed ``Any`` on purpose: assigning the wrapper as a class attribute keeps ``list``'s own
     signatures for callers (``+=`` still returns the subclass: ``list.__iadd__`` returns self).
     """
 
     @functools.wraps(method)
-    def wrapper(self: list[Any], /, *args: Any, **kwargs: Any) -> Any:
+    def wrapper(self: Any, /, *args: Any, **kwargs: Any) -> Any:
         result = method(self, *args, **kwargs)
-        counter.bump()
+        rev = counter.bump()
+        if hasattr(self, "_list_revision"):
+            self._list_revision = rev
         return result
 
     return wrapper
@@ -77,13 +83,24 @@ def words_revision() -> int:
     return _words.current()
 
 
+def word_attr_revision() -> int:
+    """Revision moved by in-place ``TranscriptWord`` attribute writes and manual global bumps."""
+    return _word_attrs.current()
+
+
 def bump_words_revision() -> None:
-    """Advance the words revision. Call after the change, never before it (a reader stamps first)."""
+    """Advance both words and word-attribute revisions. Call after the change, never before."""
+    _words.bump()
+    _word_attrs.bump()
+
+
+def bump_words_list_revision() -> None:
+    """Advance only the process-wide words revision (for list-level replaces on one transcript)."""
     _words.bump()
 
 
 def bumps_words_revision(method: Callable[..., Any]) -> Any:
-    """Wrap a ``list`` method so it bumps the words revision after it runs."""
+    """Wrap a ``list`` method so it bumps the words revision and the list's own revision."""
     return _bumps_revision(_words, method)
 
 
@@ -92,13 +109,24 @@ def combined_revision() -> int:
     return _combined.current()
 
 
+def combined_attr_revision() -> int:
+    """Revision moved by in-place ``CombinedUtterance`` attribute writes and manual global bumps."""
+    return _combined_attrs.current()
+
+
 def bump_combined_revision() -> None:
-    """Advance the combined revision. Call after the change, never before it."""
+    """Advance both combined and utterance-attribute revisions. Call after the change."""
+    _combined.bump()
+    _combined_attrs.bump()
+
+
+def bump_combined_list_revision() -> None:
+    """Advance only the process-wide combined revision (for list-level replaces on one combined)."""
     _combined.bump()
 
 
 def bumps_combined_revision(method: Callable[..., Any]) -> Any:
-    """Wrap a ``list`` method so it bumps the combined revision after it runs."""
+    """Wrap a ``list`` method so it bumps the combined revision and the list's own revision."""
     return _bumps_revision(_combined, method)
 
 
