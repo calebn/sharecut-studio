@@ -52,6 +52,7 @@ STAMPED = {
     "podcast_mcp/export/presets.py",
     "podcast_mcp/export/render_record.py",
     "podcast_mcp/project/store.py",
+    "podcast_mcp/segments/store.py",
     "podcast_mcp/services/app/recent_peaks.py",
     "podcast_mcp/services/app/recent_projects.py",
     "podcast_mcp/services/collaboration/frozen_view.py",
