@@ -8,7 +8,10 @@ import contextlib
 import html
 import json
 import re
+import socket
 import sqlite3
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +32,7 @@ from websockets.sync.client import connect as ws_connect
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_relay.app import create_relay_app
 from podcast_relay.caps import ByteBucket, RelayMeter, Tier, load_caps_config
+from podcast_relay.limits import get_relay_limiters
 from podcast_relay.routes.tunnel import _ingest_http_response
 from podcast_relay.state import TunnelSession
 from podcast_relay.usage import UsageLedger, current_period
@@ -558,6 +562,11 @@ async def test_a_legacy_host_gets_one_share_and_a_small_allowance(
         with pytest.raises(RuntimeError, match="relay byte cap reached"):
             await http.post("/r/a/x", content=b"z" * 60)
         assert (await http.get("/r/a/x")).status_code == 503
+
+    lim = get_relay_limiters()
+    gates = (lim.token_concurrent, lim.host_concurrent, lim.audio_concurrent)
+    assert [gate._counts for gate in gates] == [{}, {}, {}]
+    assert session.pending == {}
 
 
 @pytest.mark.asyncio
@@ -1728,24 +1737,58 @@ def _answer(ws, *frames: bytes, status: int = 200, headers: dict[str, str] | Non
 
 @pytest.mark.parametrize(
     ("status", "headers"),
-    [(206, {"content-range": "bytes 0-2999/3000", "content-length": "3000"}), (200, {})],
+    [
+        (206, {"content-range": "bytes 0-2999/3000", "content-length": "3000"}),
+        (200, {"content-length": "3000"}),
+        (200, {}),
+    ],
+    ids=["partial", "with-length", "no-length"],
 )
-def test_a_response_ended_by_the_monthly_cap_is_an_incomplete_transfer(
+def test_a_response_ended_by_the_monthly_cap_is_incomplete_and_logs_one_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int, headers: dict[str, str]
 ) -> None:
-    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_LEGACY_MONTHLY_BYTES="1500")
-    with (
-        live_relay(monkeypatch, host_token=LEGACY_SECRET, app=app) as base,
-        ws_connect(f"{base}/tunnel") as host,
-        ThreadPoolExecutor(1) as guest,
-    ):
-        _hello(host, host_id="h1", host_token=LEGACY_SECRET)
-        _register(host, "h1", LEGACY_SECRET, "tok")
-        reply = guest.submit(httpx.get, f"http{base[2:]}/r/tok/audio", timeout=10)
-        _answer(host, *[b"x" * 1000] * 3, status=status, headers=headers)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    enable_enrollment(
+        monkeypatch,
+        tmp_path,
+        PODCAST_RELAY_HOST_TOKENS=LEGACY_SECRET,
+        PODCAST_RELAY_LEGACY_MONTHLY_BYTES="1500",
+        PODCAST_RELAY_HOST="127.0.0.1",
+        PODCAST_RELAY_PORT=str(port),
+    )
 
-        with pytest.raises(httpx.RemoteProtocolError):
-            reply.result(timeout=10)
+    def healthy() -> bool:
+        with contextlib.suppress(httpx.TransportError):
+            return httpx.get(f"http://127.0.0.1:{port}/healthz").status_code == 200
+        return False
+
+    token = "fake-share-token"
+    log_path = tmp_path / "relay.log"
+    with log_path.open("w") as log_file:
+        relay = subprocess.Popen(
+            [sys.executable, "-m", "podcast_relay.app"], stdout=log_file, stderr=subprocess.STDOUT
+        )
+    try:
+        assert wait_for(healthy, timeout=30), log_path.read_text()
+        with ws_connect(f"ws://127.0.0.1:{port}/tunnel") as host, ThreadPoolExecutor(1) as guest:
+            _hello(host, host_id="h1", host_token=LEGACY_SECRET)
+            _register(host, "h1", LEGACY_SECRET, token)
+            reply = guest.submit(httpx.get, f"http://127.0.0.1:{port}/r/{token}/audio", timeout=10)
+            _answer(host, *[b"x" * 1000] * 3, status=status, headers=headers)
+
+            with pytest.raises(httpx.RemoteProtocolError):
+                reply.result(timeout=10)
+    finally:
+        relay.terminate()
+        relay.wait(timeout=10)
+    log_text = log_path.read_text()
+    assert token not in log_text
+    assert "Traceback" not in log_text and "Exception in ASGI" not in log_text, log_text
+    assert [line for line in log_text.splitlines() if line.startswith(("WARNING", "ERROR"))] == [
+        "WARNING:  relay byte cap reached; response ended early"
+    ], log_text
 
 
 def test_an_enrolled_host_and_a_host_token_host_with_one_host_id_route_separately(

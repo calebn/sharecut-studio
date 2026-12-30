@@ -135,3 +135,18 @@ class LinkTokenFilter(logging.Filter):
                 for index, arg in enumerate(record.args)
             )
         return True
+
+
+CAP_REACHED = "relay byte cap reached"
+
+
+class CapAbortFilter(logging.Filter):
+    """Rewrite uvicorn's traceback for a response the byte cap aborted into one warning line."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        if isinstance(error, RuntimeError) and str(error) == CAP_REACHED:
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+            record.msg, record.args = f"{CAP_REACHED}; response ended early", ()
+            record.exc_info = record.exc_text = None
+        return True

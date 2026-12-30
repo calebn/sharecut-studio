@@ -157,9 +157,12 @@ def relay_log_config() -> dict[str, Any]:
     config = copy.deepcopy(LOGGING_CONFIG)
     # A request line names the link it asked for, and the token in it is the link's credential.
     # The filter sits on the handlers to cover every uvicorn logger that writes through them.
-    config["filters"] = {"link_tokens": {"()": "podcast_relay.log_redaction.LinkTokenFilter"}}
+    config["filters"] = {
+        "link_tokens": {"()": "podcast_relay.log_redaction.LinkTokenFilter"},
+        "cap_abort": {"()": "podcast_relay.log_redaction.CapAbortFilter"},
+    }
     for handler in config["handlers"].values():
-        handler["filters"] = ["link_tokens"]
+        handler["filters"] = ["link_tokens", "cap_abort"]
     for name in _APP_LOGGERS:
         config["loggers"][name] = {"handlers": ["default"], "level": "INFO", "propagate": False}
     return config

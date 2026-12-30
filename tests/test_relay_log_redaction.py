@@ -21,7 +21,7 @@ from websockets.sync.client import connect as ws_connect
 
 from podcast_mcp.util.redact import _SHARE_PATH_ROOTS
 from podcast_relay.app import create_relay_app
-from podcast_relay.log_redaction import LinkTokenFilter, redact_path
+from podcast_relay.log_redaction import CapAbortFilter, LinkTokenFilter, redact_path
 
 TOKEN = "fake-link-token"
 
@@ -120,6 +120,15 @@ def test_the_filter_redacts_a_target_without_a_slash(
     record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, msg, args, None)
     LinkTokenFilter().filter(record)
     assert record.args == (*args[:index], "/<redacted>", *args[index + 1 :])
+
+
+@pytest.mark.parametrize("error", [RuntimeError("boom"), ValueError("relay byte cap reached")])
+def test_other_exceptions_keep_their_traceback(error: Exception) -> None:
+    exc_info = (type(error), error, None)
+    record = logging.LogRecord("uvicorn.error", logging.ERROR, __file__, 1, "x", (), exc_info)
+
+    assert CapAbortFilter().filter(record)
+    assert (record.levelname, record.msg, record.exc_info) == ("ERROR", "x", exc_info)
 
 
 def test_every_token_route_of_the_host_logs_its_shape() -> None:
