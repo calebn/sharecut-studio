@@ -162,3 +162,92 @@ def test_pushed_updates_and_pinned_links_keep_comment_visibility(
     for view in (share_views.share_project_view, share_views.share_daw_project_view):
         assert PRIVATE not in str(view(pinned)["comments"])
     assert OPEN in str(share_views.share_project_view(pinned)["comments"])
+
+
+def _room_with_unpinned_notes(minimal_project, sample_wav, *, toggles=()):
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, _guest = _consent_room(ws, room)
+    svc.submit(_cmd("Start"), now_wall_ms=0)
+    for cid, body, visibility, pressed in (
+        ("private", PRIVATE, None, 1_000),
+        ("marker", "Marker", None, 1_500),
+        ("open", OPEN, "everyone", 2_000),
+    ):
+        payload = _comment_payload(cid, body=body, pressed=pressed)
+        payload["visibility"] = visibility
+        svc.submit(_cmd("Comment", payload=payload), now_wall_ms=3_000)
+    svc.submit(_cmd("Stop"), now_wall_ms=4_000)
+    for enabled in toggles:
+        svc.submit(_cmd("SetGuestsSeeNotes", payload={"enabled": enabled}), now_wall_ms=5_000)
+    return ws
+
+
+def _landed_visibility(ws) -> dict[str, str | None]:
+    RecordLandingService(ws).land(align=lambda _p: None)
+    return {c.body: c.visibility for c in ws.project.comments}
+
+
+def test_note_without_visibility_lands_as_the_room_showed_it(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _room_with_unpinned_notes(minimal_project, sample_wav)
+    assert _landed_visibility(ws) == {PRIVATE: "hosts", "Marker": None, OPEN: None}
+    token = _link(ws)
+    assert PRIVATE not in _guest_reads(token)
+    assert OPEN in _guest_reads(token)
+    assert "Marker" in _guest_reads(token)
+
+
+@pytest.mark.parametrize(("toggles", "expected"), [((True,), None), ((True, False), "hosts")])
+def test_note_without_visibility_follows_the_last_room_setting(
+    minimal_project, sample_wav, tmp_workspace, toggles, expected
+):
+    ws = _room_with_unpinned_notes(minimal_project, sample_wav, toggles=toggles)
+    assert _landed_visibility(ws)[PRIVATE] == expected
+
+
+@pytest.mark.parametrize(("toggles", "hidden"), [((), True), ((True,), False)])
+def test_note_landed_without_visibility_reads_as_the_room_showed_it(
+    minimal_project, sample_wav, tmp_workspace, toggles, hidden
+):
+    ws = _room_with_unpinned_notes(minimal_project, sample_wav, toggles=toggles)
+    _landed_visibility(ws)
+    saved = load_project(ws.path)
+    for comment in saved.comments:
+        comment.visibility = None
+    save_project(saved, ws.path)
+    token = _link(ws)
+
+    for _ in range(2):
+        seen = _guest_reads(token)
+        assert (PRIVATE not in seen) is hidden
+        assert OPEN in seen
+        assert "Marker" in seen
+        ShareService(ws).create_record_room()
+
+
+@pytest.mark.parametrize("saved_without", [False, True])
+def test_note_held_for_an_insert_lands_as_the_room_showed_it(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, saved_without
+):
+    room = _Room(minimal_project, sample_wav, target={"kind": "insert", "at_sec": 0.0})
+    room.cmd("Start", 0)
+    payload = _comment_payload("private", body=PRIVATE, pressed=1_000)
+    room.svc.submit(_cmd("Comment", payload=payload), now_wall_ms=1_500)
+    room.cmd("Stop", 2_000)
+    room.ack(0, 0, 2.0)
+    room.land()
+    (suggestion,) = room.ws.project.editorial.session_suggestions
+
+    monkeypatch.setattr(project_store, "_guard_mode", "warn")
+    SessionSuggestionService(room.ws).accept(suggestion.id)
+    assert [c.visibility for c in room.ws.project.comments] == ["hosts"]
+
+    if saved_without:
+        saved = load_project(room.ws.path)
+        saved.comments[0].visibility = None
+        save_project(saved, room.ws.path)
+        ShareService(room.ws).create_record_room()
+    assert PRIVATE not in _guest_reads(_link(room.ws))

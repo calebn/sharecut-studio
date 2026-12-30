@@ -365,9 +365,11 @@ entries via `add_comment` under
 `ProjectWorkspace.mutate()`. A comment marked for hosts keeps
 `visibility: "hosts"` on the project comment, also when it waits on a staged
 session: no share link (page, pushed update or guest MCP tool) reads it or acts
-on it, and the host reads it like any other. A new room keeps the store rows of
-landed hosts comments, so a project comment saved without the field is still
-hidden while its row is there. Spec:
+on it, and the host reads it like any other. A typed note with no visibility of
+its own lands the way the room showed it: for hosts when **Guests see comments**
+was off at landing. Markers and `"everyone"` comments stay visible to links. A
+project comment saved without the field is also hidden while the session store
+still shows it was for hosts, and a new room keeps that. Spec:
 [recording-session.md § Live comments](recording-session.md#live-comments).
 
 Range Comment carries exact selected `timeline_spans` and `track_ids` into the

@@ -372,7 +372,7 @@ def test_workspace_rotation_rejects_open_stores_and_fresh_open_uses_current_gene
     with pytest.raises(FileNotFoundError):
         participants.mint(session_id="room", share_id="share")
     with pytest.raises(FileNotFoundError):
-        comments.clear_all()
+        comments.clear_all(())
     with pytest.raises(FileNotFoundError):
         uploads.tombstone_take("room", 1)
 

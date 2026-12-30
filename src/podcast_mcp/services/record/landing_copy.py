@@ -60,6 +60,7 @@ from podcast_mcp.services.record.landing_spans import (
     detect_partial_conflict,
 )
 from podcast_mcp.services.record.landing_staging import LandingStaging
+from podcast_mcp.services.record.live_comments import as_hosts_only_if_unpinned
 from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
@@ -434,6 +435,8 @@ class LandingCopy(LandingMarks, LandingStaging):
                 if int(row["take_index"]) in inputs.offsets
             ]
         )
+        if not inputs.snap.guests_see_notes:
+            pending_comments = [as_hosts_only_if_unpinned(row) for row in pending_comments]
         if scope.staged:
             pending_comments = self._unstaged_comments(pending_comments, copied)
             if scope.closed and pending_comments:

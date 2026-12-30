@@ -8,7 +8,7 @@ from typing import Any
 _MARKER_BODY = "Marker"
 
 
-def _is_marker_comment(row: dict[str, Any]) -> bool:
+def is_marker_comment(row: dict[str, Any]) -> bool:
     return row.get("body") == _MARKER_BODY
 
 
@@ -45,7 +45,7 @@ def _filter_live_comments_for_guest(obj: Any, participant_id: str) -> Any:
                 for row in comments
                 if isinstance(row, dict)
                 and (
-                    _is_marker_comment(row)
+                    is_marker_comment(row)
                     or str(row.get("author") or "") == participant_id
                     or row.get("visibility") == "everyone"
                     or (row.get("visibility") is None and sees_notes)
