@@ -79,6 +79,10 @@ def _parts(folder: Path) -> list[MultipartPart]:
     return found
 
 
+#: The piece a range is read in.
+_PIECE = 1024**2
+
+
 class PeerVideoStore:
     def __init__(self, workspace: Path) -> None:
         self._workspace = workspace
@@ -191,7 +195,14 @@ class PeerVideoStore:
         return None
 
     def get_range(
-        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+        self,
+        object_key: str,
+        start: int,
+        end: int,
+        *,
+        if_match: str,
+        into: memoryview,
+        on_read: Callable[[int], None] | None = None,
     ) -> ObjectRange:
         want = end - start + 1
         if start < 0 or want <= 0 or want > len(into):
@@ -210,7 +221,15 @@ class PeerVideoStore:
                 if got < want and position < part.size:
                     with (folder / f"{part.part_number:05d}.part").open("rb") as handle:
                         handle.seek(position)
-                        got += handle.readinto(into[got:want])
+                        # A part's share of the range, in pieces so that it can be paced.
+                        stop = min(want, got + part.size - position)
+                        while got < stop:
+                            read = handle.readinto(into[got : min(stop, got + _PIECE)])
+                            if not read:
+                                break
+                            got += read
+                            if on_read is not None:
+                                on_read(read)
                 part_start += part.size
         except OSError as exc:
             raise RangeReadError(type(exc).__name__) from exc

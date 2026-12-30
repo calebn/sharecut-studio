@@ -200,7 +200,13 @@ export function sessionVideoLines(
     lines.push(...unusedVideoGroups(video, { own }).map((group) => group.line));
   }
   for (const { reason, sec } of video.held) {
-    lines.push(HOLD_COPY[reason](`${length(sec)} of camera video`, own));
+    const time = `${length(sec)} of camera video`;
+    // In an open room the free space that is short is the one kept for the recording.
+    lines.push(
+      live && reason === "disk_full"
+        ? `${time} is waiting, to keep space free for your recording. Free up space and it continues by itself.`
+        : HOLD_COPY[reason](time, own),
+    );
   }
   if (video.not_agreed_sec > 0) {
     lines.push(

@@ -23,6 +23,8 @@ PartChecksumMode = Literal["sha256", "md5"]
 SHA256_UNSUPPORTED_CODES = frozenset(
     {"NotImplemented", "InvalidRequest", "InvalidArgument", "XAmzContentSHA256Mismatch"}
 )
+#: The piece a slowed-down range is read in.
+PACED_CHUNK = 64 * 1024
 RANGE_REJECTED_STATUSES = frozenset({403, 416})
 
 
@@ -133,7 +135,14 @@ class StoredObjects(Protocol):
     def head_object(self, object_key: str) -> ObjectHead | None: ...
 
     def get_range(
-        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+        self,
+        object_key: str,
+        start: int,
+        end: int,
+        *,
+        if_match: str,
+        into: memoryview,
+        on_read: Callable[[int], None] | None = None,
     ) -> ObjectRange: ...
 
     def delete_object(self, object_key: str) -> None: ...
@@ -329,8 +338,17 @@ class ObjectStoreClient:
         )
 
     def get_range(
-        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+        self,
+        object_key: str,
+        start: int,
+        end: int,
+        *,
+        if_match: str,
+        into: memoryview,
+        on_read: Callable[[int], None] | None = None,
     ) -> ObjectRange:
+        """Fill *into* with the range. *on_read* is called after each piece read, which is
+        then small, so that the caller can slow the read down."""
         want = end - start + 1
         if start < 0 or want <= 0 or want > len(into):
             raise ValueError("range does not fit the buffer")
@@ -356,11 +374,13 @@ class ObjectStoreClient:
         body = resp["Body"]
         got = 0
         try:
-            for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+            for chunk in body.iter_chunks(chunk_size=PACED_CHUNK if on_read else 1024 * 1024):
                 if got + len(chunk) > want:
                     raise RangeReadError("the store sent more than the range asked for")
                 into[got : got + len(chunk)] = chunk
                 got += len(chunk)
+                if on_read is not None:
+                    on_read(len(chunk))
         except RangeReadError:
             raise
         except Exception as exc:

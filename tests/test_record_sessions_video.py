@@ -142,6 +142,21 @@ def test_video_that_waits_is_summed_by_reason_what_the_host_can_fix_first() -> N
     assert (video["arriving_sec"], video["saved_sec"]) == (7.0, 8.0)
 
 
+@pytest.mark.parametrize(
+    ("ended", "reason", "bucket"),
+    [
+        (False, None, "saved_sec"),
+        (False, _R.PROJECT_BUSY, "saved_sec"),
+        (True, None, "arriving_sec"),
+    ],
+)
+def test_video_on_this_computer_is_saved_while_the_room_is_open(
+    ended: bool, reason: VideoSegmentReason | None, bucket: str
+) -> None:
+    video = summarize_video(_totals((_S.STAGED, reason, 5.0)), ended=ended)["p1"]
+    assert video[bucket] == 5.0
+
+
 def test_the_list_shows_a_guests_video_and_a_removed_guests_apart(
     minimal_project: Path,
     sample_wav: Path,

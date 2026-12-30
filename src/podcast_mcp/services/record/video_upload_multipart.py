@@ -199,9 +199,15 @@ def matching_uploaded_parts(
     )
 
 
-def _sha256_file(path: Path) -> str:
+def _sha256_file(path: Path, on_read: Callable[[int], None] | None = None) -> str:
     with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest().lower()
+        if on_read is None:
+            return hashlib.file_digest(handle, "sha256").hexdigest().lower()
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: handle.read(1024**2), b""):
+            digest.update(chunk)
+            on_read(len(chunk))
+        return digest.hexdigest().lower()
 
 
 def _fsync_dir(directory: Path) -> None:
@@ -378,11 +384,14 @@ def _require_same_bytes(final_path: Path, expected_sha256: str) -> None:
         raise VideoSegmentConflictError("a staged video segment with other bytes already exists")
 
 
-def _read_back(final_path: Path, expected_sha256: str) -> FileStamp | None:
+def _read_back(
+    final_path: Path, expected_sha256: str, on_read: Callable[[int], None] | None
+) -> FileStamp | None:
     """Sync the file, then hash it from disk. Its stamp from before that read, if it matched."""
     sync_to_disk(final_path)
     stamp = file_stamp(final_path)
-    return stamp if hmac.compare_digest(_sha256_file(final_path), expected_sha256) else None
+    matches = hmac.compare_digest(_sha256_file(final_path, on_read), expected_sha256)
+    return stamp if matches else None
 
 
 def _delete_object(client: StoredObjects, object_key: str) -> None:
@@ -401,6 +410,9 @@ def stage_video_segment(
     on_staged: Callable[[StagedVideoSegment], None],
     cancel: Callable[[], bool] | None = None,
     reserve_bytes: int = DISK_RESERVE_BYTES,
+    range_bytes: int | None = None,
+    window: int | None = None,
+    on_hash: Callable[[int], None] | None = None,
 ) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(
         target, object_key, require_sha=True
@@ -410,7 +422,7 @@ def stage_video_segment(
     # ``on_staged`` must raise when the ledger did not take the row: the file and the object
     # are then kept, and a retry stages the file again without a second download.
     if final_path.is_file() and final_path.stat().st_size > 0:
-        stamp = _read_back(final_path, sha_lower)
+        stamp = _read_back(final_path, sha_lower, on_hash)
         if stamp is None:
             raise VideoSegmentConflictError(
                 "a staged video segment with other bytes already exists"
@@ -431,7 +443,7 @@ def stage_video_segment(
 
     def ack(result: DownloadResult) -> None:
         installed = install_staged(result.path, final_path, result.sha256)
-        stamp = _read_back(final_path, result.sha256)
+        stamp = _read_back(final_path, result.sha256, on_hash)
         if stamp is None:
             # Not held yet, and the store still has it: drop this copy and fetch it again.
             if installed:
@@ -451,6 +463,9 @@ def stage_video_segment(
             cancel=cancel,
             resume=True,
             reserve_bytes=reserve_bytes,
+            range_bytes=range_bytes,
+            window=window,
+            on_hash=on_hash,
         )
     except DownloadBusy:
         raise

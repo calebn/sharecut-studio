@@ -993,62 +993,38 @@ class Forbidden:
         raise AssertionError(f"bucket call {name}")
 
 
-def test_a_live_take_means_no_bucket_call_and_take_open_rows(world: World) -> None:
-    landed_world(world)
-    key = world.row(0, 0, world.mp4(2.0))
-    world.start_take()
-    world.client = Forbidden()
-    worker = world.worker()
-    assert world.drain(worker) == 0
-    row = world.get(key)
-    assert (row.state, row.reason) == (_S.UPLOADED, "take_open")
-
-
-def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
+def test_a_take_that_starts_during_a_download_leaves_it_running_and_lands_it_after_stop(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from podcast_mcp.services.record import video_landing_cycle as cycle_mod
 
     landed_world(world)
     key = world.row(0, 0, world.mp4(2.0))
-    live = {"after": 1, "calls": 0}
-    real = cycle_mod.take_live
-
-    def flipping(project: Any) -> bool:
-        live["calls"] += 1
-        return live["calls"] > live["after"] or real(project)
-
-    monkeypatch.setattr(cycle_mod, "take_live", flipping)
-    monkeypatch.setattr(cycle_mod, "LIVE_CHECK_S", 0.0)
-    attempts: list[int] = []
     real_range = cycle_mod.CancellableObjects.get_range
+    attempts: list[int] = []
 
-    def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+    def starting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not attempts:
+            world.wall += 60_000
+            world.start_take()
         attempts.append(1)
         return real_range(self, *args, **kwargs)
 
-    monkeypatch.setattr(cycle_mod.CancellableObjects, "get_range", counted)
+    monkeypatch.setattr(cycle_mod.CancellableObjects, "get_range", starting)
+    monkeypatch.setattr(cycle_mod, "LIVE_CHECK_S", 0.0)
     worker = world.worker()
     world.drain(worker)
-    assert attempts
+    assert len(attempts) == 1
     row = world.get(key)
-    assert row.state is _S.UPLOADED
-    staging = video_staging_path(
-        Path(world.project().workspace_dir),
-        session_id=world.sid,
-        participant_id=world.guest,
-        take_index=0,
-        segment_index=0,
-        sha256=row.sha256,
-    )
-    assert not staging.exists() and staging.with_name(staging.name + ".partial").is_file()
-    live["after"] = 10**9
-    attempts.clear()
+    # The row's own take is over, but it was made less than the margin ago: not yet.
+    assert (row.state, row.reason) == (_S.UPLOADED, "take_open")
     world.clock.advance(3600)
     world.drain(worker)
-    assert attempts
+    row = world.get(key)
+    assert (row.state, len(attempts)) == (_S.STAGED, 1)
+    world.stop_take()
+    world.drain(worker)
     assert world.get(key).state is _S.LANDED
-    assert list(staging.parent.iterdir()) == []
 
 
 def test_a_decline_as_the_take_starts_is_refused_and_purged(world: World) -> None:
