@@ -99,7 +99,7 @@ UI_PATHS = (
 # A workflow, contract or config file is also named by its basename in tests that read it.
 DISTINCT_NAME_DIRS = (".github/workflows/", "contracts/", "config/")
 MIN_BASENAME_LENGTH = 8
-# Pytest files every ordinary pull request runs: broad repo guards and a thin end-to-end
+# Pytest files every `changed`-scope pull request runs: broad repo guards and a thin end-to-end
 # slice. `tests/test_ci_plan.py` caps their recorded seconds.
 SMOKE_TESTS = (
     "tests/test_ci_plan.py",
