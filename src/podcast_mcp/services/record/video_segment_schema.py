@@ -68,12 +68,16 @@ def migrate(conn: sqlite3.Connection) -> None:
     add_missing_columns(conn, "record_video_segments", _ADDED_COLUMNS, backfills=_BACKFILLS)
     for statement in _INDEXES:
         conn.execute(statement)
-    # A refusal whose reason is gone cannot be told; the guest's page notes it anew if refused.
+    _drop_unknown_refusals(conn)
+
+
+def _drop_unknown_refusals(conn: sqlite3.Connection) -> None:
+    """A refusal whose reason is gone cannot be told; the guest's page notes it anew if refused."""
     reasons = tuple(reason.value for reason in VideoRefusal)
-    conn.execute(
-        f"DELETE FROM record_video_refusals WHERE reason NOT IN ({', '.join('?' * len(reasons))})",
-        reasons,
-    )
+    unknown = f"FROM record_video_refusals WHERE reason NOT IN ({', '.join('?' * len(reasons))})"
+    # Looked for first: a delete takes the write lock even when it finds nothing.
+    if conn.execute(f"SELECT 1 {unknown} LIMIT 1", reasons).fetchone() is not None:
+        conn.execute(f"DELETE {unknown}", reasons)
 
 
 __all__ = ["SCHEMA", "migrate"]
