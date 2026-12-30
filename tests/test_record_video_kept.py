@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -232,3 +233,63 @@ def test_past_the_time_budget_the_rest_wait_for_the_next_check(
     assert kept(world) == {0}
     assert kept(world) == {0, 1}
     assert len(hashed) == 2
+
+
+def held(world: World, given: list[Any] | None = None) -> set[int]:
+    ws = ProjectWorkspace.open(world.path)
+    found = video_kept.held_segments(ws, rows(world) if given is None else given)
+    return {key.segment_index for key in found}
+
+
+@pytest.mark.parametrize(
+    ("state", "is_held"),
+    [
+        (VideoSegmentState.STAGED, True),
+        (VideoSegmentState.LANDED, True),
+        (VideoSegmentState.LAND_FAILED, True),
+        (VideoSegmentState.OPEN, False),
+        (VideoSegmentState.UPLOADED, False),
+        (VideoSegmentState.FAILED, False),
+        (VideoSegmentState.DISCARDED, False),
+    ],
+)
+def test_only_a_saved_row_is_held_on_this_computer(
+    world: World, state: VideoSegmentState, is_held: bool
+) -> None:
+    land(world)
+    assert held(world, [replace(row, state=state) for row in rows(world)]) == (
+        {0} if is_held else set()
+    )
+
+
+def test_held_is_answered_during_a_take_without_hashing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    land(world)
+    world.start_take()
+    hashed = count_hashes(monkeypatch)
+    assert held(world) == {0}
+    assert hashed == []
+
+
+@pytest.mark.parametrize("change", ["missing", "rewritten", "shorter", "touched"])
+def test_a_file_that_changed_since_it_was_checked_is_not_held(world: World, change: str) -> None:
+    land(world, segments=2)
+    path = file_of(world, 0)
+    before = path.stat()
+    if change == "missing":
+        path.unlink()
+    elif change == "touched":
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1))
+    else:
+        data = path.read_bytes()
+        path.write_bytes(data[:-1] if change == "shorter" else bytes(len(data)))
+        if change == "shorter":
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert held(world) == {1}
+
+
+@pytest.mark.parametrize("column", ["relpath", "file_stamp"])
+def test_a_row_without_its_file_or_its_check_is_not_held(world: World, column: str) -> None:
+    land(world)
+    assert held(world, [replace(row, **{column: None}) for row in rows(world)]) == set()

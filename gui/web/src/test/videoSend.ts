@@ -66,6 +66,7 @@ export function statusRow(
     file_sha256: sha,
     byte_length: source.segment.bytes,
     kept: state === "landed",
+    on_host: ["staged", "landed", "land_failed"].includes(state),
   };
 }
 
