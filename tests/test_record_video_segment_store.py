@@ -867,6 +867,46 @@ def test_the_length_limit_is_per_person_and_per_take(store: VideoSegmentStore) -
         assert _reserve(store, other, duration=900.0, take_span=clock).created is True
 
 
+def _fill_the_room(store: VideoSegmentStore, take_span: caps.TakeSpan) -> None:
+    """Ten people, the most a room records, each with all one person may add to an hour."""
+    for person in range(10):
+        for index in range(5):
+            _reserve(
+                store, _key(index, pid=f"p_guest{person}"), duration=900.0, take_span=take_span
+            )
+
+
+@pytest.mark.parametrize(("live", "limit"), [(False, "session"), (True, "live_take")])
+def test_everyone_together_adds_to_at_most_what_a_full_room_could(
+    store: VideoSegmentStore, live: bool, limit: str
+) -> None:
+    clock = _clock(3600.0, live=live)
+    _fill_the_room(store, clock)
+    with pytest.raises(caps.VideoQuotaExceededError) as caught:
+        _reserve(store, _key(pid="p_guestmore"), duration=0.5, take_span=clock)
+    assert (caught.value.code, caught.value.limit) == ("video_quota_exceeded", limit)
+    assert store.get(_key(pid="p_guestmore")) is None
+    held = _key(4, pid="p_guest9")
+    assert _reserve(store, held, duration=900.0, take_span=clock).created is False
+    for other in (_key(pid="p_guestmore", take=1), _key(pid="p_guestmore", session="rec_other")):
+        assert _reserve(store, other, duration=900.0, take_span=clock).created is True
+
+
+def test_the_hosts_own_video_takes_none_of_the_rooms_length(store: VideoSegmentStore) -> None:
+    clock = _clock(3600.0)
+    for index in range(6):
+        _reserve(store, _key(index, pid="p_host"), duration=900.0, take_span=None)
+    _fill_the_room(store, clock)
+
+
+def test_an_open_segment_cannot_grow_past_the_rooms_length(store: VideoSegmentStore) -> None:
+    clock = _clock(3600.0)
+    _fill_the_room(store, _clock(3600.0))
+    _reserve(store, _key(pid="p_guestlate"), duration=1.0, take_span=_clock(7200.0))
+    with pytest.raises(caps.VideoQuotaExceededError):
+        _reserve(store, _key(pid="p_guestlate"), duration=1.0, take_span=clock)
+
+
 def test_an_open_segment_is_charged_only_its_own_length_again(store: VideoSegmentStore) -> None:
     clock = _clock(0.0)
     _reserve(store, _key(0), duration=600.0, take_span=clock)
