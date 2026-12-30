@@ -628,3 +628,58 @@ def test_words_inputs_invalidates_on_timeline_clip_track_source_and_transcript_c
     base6 = words_inputs(ws)
     ws.project.transcripts[0].words[0].ignored = True
     assert words_inputs(ws) != base6
+
+
+def test_existing_sync_service_skips_reload_after_ws_mutate_but_reloads_on_external_writes(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    ws = ProjectWorkspace.open(minimal_project)
+    svc = DocumentSyncService(ws)
+    loads = 0
+    real_load = ws._store.load
+
+    def counted_load() -> Any:
+        nonlocal loads
+        loads += 1
+        return real_load()
+
+    monkeypatch.setattr(ws._store, "load", counted_load)
+
+    snap0 = svc.document_snapshot(projection="shell")
+    assert loads == 0
+    assert snap0["project"]["meta"]["name"] == "test_episode"
+
+    # Mutate through the SAME ws -> updated snapshot without calling load_project().
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("rename", "Rename", lambda p: setattr(p.meta, "name", "mutated_in_ws"))
+    snap1 = svc.document_snapshot(projection="shell")
+    assert loads == 0
+    assert snap1["project"]["meta"]["name"] == "mutated_in_ws"
+    assert snap1["state_token"] != snap0["state_token"]
+
+    # Another ProjectWorkspace mutating disk still triggers reload.
+    other = ProjectWorkspace.open(minimal_project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        other.mutate("ext", "External", lambda p: setattr(p.meta, "name", "other_ws_edit"))
+    snap2 = svc.document_snapshot(projection="shell")
+    assert loads == 1
+    assert snap2["project"]["meta"]["name"] == "other_ws_edit"
+
+    # Same-size / restored-mtime raw write (ctime_ns change only) still triggers reload.
+    stat = minimal_project.stat()
+    raw = minimal_project.read_bytes()
+    changed = raw.replace(b"other_ws_edit", b"raw_disk_edit")
+    assert changed != raw and len(changed) == len(raw)
+    with minimal_project.open("r+b") as handle:
+        handle.write(changed)
+    os.utime(minimal_project, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    snap3 = svc.document_snapshot(projection="shell")
+    assert loads == 2
+    assert snap3["project"]["meta"]["name"] == "raw_disk_edit"
+
+    # Explicitly clearing the certificate when ws did not move still triggers reload.
+    svc._certificate = (0, 0, 0, 0, 0)
+    svc.document_snapshot(projection="shell")
+    assert loads == 3

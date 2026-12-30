@@ -2088,3 +2088,21 @@ def test_dialogue_segment_lane_preserves_legacy_and_missing_source_errors(worksp
     with pytest.raises(CodedValueError) as missing_source:
         pv.ensure_proxy_manifest(ws)
     assert missing_source.value.code == "clip_source_missing"
+
+
+def test_proxy_render_hashes_matches_project_basis(workspace, gentle_wav):
+    ws = workspace
+    project = ws.project
+    defaults = load_defaults()
+    assert (
+        pv.proxy_render_hashes(project, defaults)
+        == pv.project_basis(project, defaults).render_hashes
+    )
+
+    # Add restored and segment-lane clips and verify exact hash parity.
+    _add_segment_lane(ws, wav_source=gentle_wav.read_bytes())
+    project.timeline.clips[0].auto_reduction = False
+    assert (
+        pv.proxy_render_hashes(project, defaults)
+        == pv.project_basis(project, defaults).render_hashes
+    )

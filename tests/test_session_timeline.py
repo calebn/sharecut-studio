@@ -1135,3 +1135,111 @@ def test_a_view_build_runs_inside_a_batch_scope(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         assembler.dump_project_projection(tmp_path, projection="shell")
     assert seen == [True]
+
+
+def test_source_span_cursor_matches_full_mapper_across_edge_cases(tmp_path):
+    p = EpisodeProject.create("cursor-parity", str(tmp_path))
+    p.timeline.tracks = [
+        Track(id="host", label="Host", role=TrackRole.DIALOGUE),
+        Track(id="overlap", label="Overlap", role=TrackRole.DIALOGUE),
+        Track(id="empty", label="Empty", role=TrackRole.DIALOGUE),
+        Track(id="unplaced", label="Unplaced", role=TrackRole.DIALOGUE),
+    ]
+    p.sources = [
+        SourceRecording(id="s1", path="raw/s1.wav", duration_sec=60.0),
+        SourceRecording(id="s2", path="raw/s2.wav", duration_sec=60.0),
+    ]
+    p.timeline.clips = [
+        Clip(
+            id="c1",
+            track_id="host",
+            source_id="s1",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="s1",
+            source_start=10.0,
+            source_end=20.0,
+            timeline_start=12.0,
+        ),
+        Clip(
+            id="c3",
+            track_id="host",
+            source_id="s1",
+            source_start=25.0,
+            source_end=35.0,
+            timeline_start=22.0,
+        ),
+        Clip(
+            id="c4",
+            track_id="host",
+            source_id="s2",
+            source_start=5.0,
+            source_end=15.0,
+            timeline_start=32.0,
+        ),
+        Clip(
+            id="o1",
+            track_id="overlap",
+            source_id="s1",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="o2",
+            track_id="overlap",
+            source_id="s1",
+            source_start=5.0,
+            source_end=15.0,
+            timeline_start=20.0,
+        ),
+    ]
+    p.timeline.tracks[2].timeline_empty = True
+    st = SessionTimeline(p)
+
+    queries = [
+        (SourceSec(0.0), SourceSec(0.5)),
+        (SourceSec(0.5), SourceSec(0.5)),  # degenerate zero-width
+        (SourceSec(5.0), SourceSec(5.0 + 5e-10)),  # sub-_EPS span
+        (SourceSec(9.9999999995), SourceSec(10.0)),  # boundary touch
+        (SourceSec(9.5), SourceSec(10.5)),  # crosses adjacent clips
+        (SourceSec(10.0), SourceSec(11.0)),  # exact start of second touching clip
+        (SourceSec(19.999), SourceSec(20.0)),  # exact end of second clip
+        (SourceSec(21.0), SourceSec(23.0)),  # gap between c2 and c3
+        (SourceSec(25.0), SourceSec(26.0)),  # start of c3 after gap
+        (SourceSec(34.5), SourceSec(35.0)),  # exact end of last clip
+        (SourceSec(40.0), SourceSec(41.0)),  # past end
+        (SourceSec(12.0), SourceSec(13.0)),  # reversed jump backwards
+        (SourceSec(2.0), SourceSec(3.0)),  # reversed jump to c1
+    ]
+
+    for track_id, source_ids in (
+        ("host", ["s1"]),
+        ("host", ["s2"]),
+        ("overlap", ["s1"]),
+        ("empty", None),
+        ("unplaced", None),
+    ):
+        idx = st._snapshot_index(track_id, source_ids)
+        mapper = st.source_span_mapper(track_id, source_ids=source_ids)
+        expected = [st._map_source_span(idx, s, e) for s, e in queries]
+        actual = [mapper(s, e) for s, e in queries]
+        assert actual == expected
+
+    # map_word_spans includes zero-width words at clip end (#621)
+    words = [(0.0, 0.0), (10.0, 10.0), (20.0, 20.0), (25.0, 26.0), (35.0, 35.0), (5.0, 4.0)]
+    idx_s1 = st._snapshot_index("host", ["s1"])
+    assert st.map_placements_word_spans("host", ["s1"], words) == [
+        st._map_source_span(idx_s1, SourceSec(s), SourceSec(e if e > s else s + 0.001))
+        or (
+            st._map_source_span(idx_s1, SourceSec(s - 0.001), SourceSec(s))
+            if e <= s and st._source_point(idx_s1, s) is not None
+            else []
+        )
+        for s, e in words
+    ]

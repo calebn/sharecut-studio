@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import weakref
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice
@@ -284,6 +285,10 @@ class TrackWordSummary:
     locked_intervals: HalfOpenIntervalIndex | None
     struck_texts: tuple[tuple[RowTextKey, str], ...]
     boundary_by_start: Mapping[float, tuple[int, ...]]
+    word_starts: tuple[float, ...] = ()
+    word_ends: tuple[float, ...] = ()
+    is_monotonic: bool = False
+    has_zero_width: bool = False
 
 
 EMPTY_WORD_SUMMARY = TrackWordSummary(
@@ -328,19 +333,36 @@ def build_track_word_summary(words: Sequence[Any]) -> TrackWordSummary:
     ignored: list[int] = []
     locked: list[int] = []
     boundary_by_start: dict[float, list[int]] = {}
+    prev_start = float("-inf")
+    prev_end = float("-inf")
+    is_monotonic = True
+    has_zero_width = False
+    word_ends: list[float] = []
     for i, w in enumerate(words):
+        ws = w.start if type(w.start) is float else float(w.start)
+        we = w.end if type(w.end) is float else float(w.end)
+        if is_monotonic:
+            if not (prev_start <= ws <= we and prev_end <= we):
+                is_monotonic = False
+            else:
+                if we == ws:
+                    has_zero_width = True
+                prev_start = ws
+                prev_end = we
+                word_ends.append(we)
         if bool(getattr(w, "suppressed", False)):
             suppressed.append(i)
-        elif w.end <= w.start:
-            boundary_by_start.setdefault(float(w.start), []).append(i)
+        elif we <= ws:
+            boundary_by_start.setdefault(ws, []).append(i)
         if bool(getattr(w, "ignored", False)):
             ignored.append(i)
         if bool(getattr(w, "audibility_locked", False)):
             locked.append(i)
     ignored_tuple = tuple(ignored)
     locked_tuple = tuple(locked)
+    raw_intervals = HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words)
     return TrackWordSummary(
-        raw_intervals=HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words),
+        raw_intervals=raw_intervals,
         suppressed_indices=tuple(suppressed),
         ignored_indices=ignored_tuple,
         ignored_intervals=(
@@ -360,6 +382,12 @@ def build_track_word_summary(words: Sequence[Any]) -> TrackWordSummary:
         ),
         struck_texts=tuple(struck_run_texts(words).items()) if ignored_tuple else (),
         boundary_by_start={k: tuple(v) for k, v in boundary_by_start.items()},
+        word_starts=raw_intervals.starts if is_monotonic else (),
+        word_ends=(
+            (tuple(word_ends) if has_zero_width else raw_intervals.ends) if is_monotonic else ()
+        ),
+        is_monotonic=is_monotonic,
+        has_zero_width=is_monotonic and has_zero_width,
     )
 
 
@@ -411,10 +439,20 @@ def row_base_ordinals(
     intervals: HalfOpenIntervalIndex,
     span_start: float,
     span_end: float,
+    *,
+    summary: TrackWordSummary | None = None,
 ) -> list[int]:
     """Sorted word ordinals overlapping ``[span_start, span_end)``."""
-    if not words:
+    if not words or span_end <= span_start:
         return []
+    if summary is not None and summary.is_monotonic:
+        lo = bisect_right(summary.word_ends, span_start)
+        if summary.has_zero_width:
+            starts = summary.word_starts
+            while lo > 0 and starts[lo - 1] >= span_start:
+                lo -= 1
+        stop = bisect_left(summary.word_starts, span_end)
+        return list(range(lo, stop)) if lo < stop else []
     found = [
         word_index
         for word_index in intervals.overlapping_ordinals(span_start, span_end)

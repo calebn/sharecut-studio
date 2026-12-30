@@ -604,5 +604,63 @@ def test_an_unknown_format_or_a_malformed_word_is_refused(raw):
     assert upgrade_timeline_snapshot(raw) is None
 
 
+def test_word_recordings_parity_mixed_slots_all_off_record_and_non_contiguous():
+    project = EpisodeProject.create("wr-parity", "/tmp/wr-parity")
+    project.tracks = [
+        Track(id="a", label="A", role=TrackRole.DIALOGUE),
+        Track(id="b", label="B", role=TrackRole.DIALOGUE),
+        Track(id="c", label="C", role=TrackRole.DIALOGUE),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="a",
+            words=[
+                TranscriptWord(text="w0", start=0.1, end=0.3),
+                TranscriptWord(text="", start=0.4, end=0.5, suppressed=True),  # off-record
+                TranscriptWord(text="w2", start=0.6, end=0.8),
+                TranscriptWord(text="w3", start=0.9, end=1.1),
+            ],
+        ),
+        Transcript(
+            track_id="b",
+            words=[
+                TranscriptWord(text="", start=1.2, end=1.3, suppressed=True),  # all off-record
+            ],
+        ),
+        Transcript(
+            track_id="c",
+            words=[
+                TranscriptWord(text="c0", start=2.0, end=2.3),
+            ],
+        ),
+    ]
+    recs = LaneRecordings(project)
+    rec_a = recs.for_source("a", None)
+    rec_b = recs.for_source("b", None)
+    rec_c = recs.for_source("c", None)
+    # Distinct LaneRecording sharing same key with rec_a
+    rec_a_dup = tw.LaneRecording(
+        rec_a.track_id, rec_a.transcript, rec_a.placements, rec_a.clip_sources
+    )
+    rows = [
+        {"track_id": "a"},
+        {"track_id": "b"},
+        {"track_id": "c"},
+        {"track_id": "a"},
+        {"track_id": "a"},
+    ]
+    row_recs = [rec_a, rec_b, rec_c, rec_a_dup, rec_a]
+    row_ords = [[0, 1, 2, 3], [0], [0], [], [2, 3]]
+    sent = tw.word_recordings(rows, row_recs, row_ords, SessionTimeline(project))
+    assert [r["track_id"] for r in sent["recordings"]] == ["a", "c"]
+    assert sent["runs"] == [
+        [[0, 0, 1], [0, 2, 2]],
+        [],
+        [[1, 0, 1]],
+        [],
+        [[0, 2, 2]],
+    ]
+
+
 if __name__ == "__main__" and "--write" in sys.argv:
     CASES.write_text(_encoded(generated()), encoding="utf-8")

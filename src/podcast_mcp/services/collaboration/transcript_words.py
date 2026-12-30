@@ -200,22 +200,53 @@ def word_recordings(
     facts: list[dict[int, Fact]] = []
     runs: list[list[Run]] = []
     held: dict[tuple[str, str | None], list[Fact | None]] = {}
+    rec_cache: dict[int, tuple[LaneRecording, list[Fact | None], int, dict[int, Fact] | None]] = {}
     for row, recording, ordinals in zip(rows, row_recordings, row_ordinals, strict=True):
-        known = held.get(recording.words_key)
-        if known is None:
-            known = _transcript_facts(recording.transcript, is_unsure)
-            held[recording.words_key] = known
-        on_record = [(index, fact) for index in ordinals if (fact := known[index]) is not None]
-        if not on_record:
+        if not ordinals:
             runs.append([])
             continue
-        slot = slots.get(recording.key)
-        if slot is None:
-            slot = slots[recording.key] = len(used)
-            used.append((str(row["track_id"]), recording))
-            facts.append({})
-        facts[slot].update(on_record)
-        runs.append(word_runs([(slot, index) for index, _ in on_record]))
+        rec_id = id(recording)
+        cached = rec_cache.get(rec_id)
+        if cached is not None and cached[0] is recording:
+            _, known, slot, slot_facts = cached
+        else:
+            words_key = recording.words_key
+            found_known = held.get(words_key)
+            if found_known is None:
+                known = _transcript_facts(recording.transcript, is_unsure)
+                held[words_key] = known
+            else:
+                known = found_known
+            slot = slots.get(recording.key, -1)
+            slot_facts = facts[slot] if slot >= 0 else None
+            rec_cache[rec_id] = (recording, known, slot, slot_facts)
+        row_runs: list[Run] = []
+        cur_start = -1
+        cur_count = 0
+        for index in ordinals:
+            fact = known[index]
+            if fact is None:
+                continue
+            if slot_facts is None:
+                rec_key = recording.key
+                slot = slots.get(rec_key, -1)
+                if slot < 0:
+                    slot = slots[rec_key] = len(used)
+                    used.append((str(row["track_id"]), recording))
+                    facts.append({})
+                slot_facts = facts[slot]
+                rec_cache[rec_id] = (recording, known, slot, slot_facts)
+            slot_facts[index] = fact
+            if cur_count and cur_start + cur_count == index:
+                cur_count += 1
+            else:
+                if cur_count:
+                    row_runs.append([slot, cur_start, cur_count])
+                cur_start = index
+                cur_count = 1
+        if cur_count:
+            row_runs.append([slot, cur_start, cur_count])
+        runs.append(row_runs)
     recordings: list[Recording] = []
     for (track_id, recording), named in zip(used, facts, strict=True):
         played, main = recording.clock_spans(timeline)

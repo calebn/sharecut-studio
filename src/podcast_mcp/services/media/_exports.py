@@ -60,6 +60,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "ensure_proxy_manifest": "proxy_variants",
     "project_basis": "proxy_variants",
     "proxy_manifest_payload": "proxy_variants",
+    "proxy_render_hashes": "proxy_variants",
     "guest_chunk_path": "guest_proxy",
     "guest_manifest": "guest_proxy",
     "prepare_guest_manifest": "guest_proxy",

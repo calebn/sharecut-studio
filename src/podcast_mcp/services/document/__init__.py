@@ -231,6 +231,12 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document.kit_offer import report_kit_offer
     from podcast_mcp.services.document.lane_recordings import LaneRecording, LaneRecordings
+    from podcast_mcp.services.document.mapper_rows import (
+        attach_row_heard_text,
+        attach_row_word_flags,
+        attach_word_splits,
+        word_split,
+    )
     from podcast_mcp.services.document.media_import import (
         plan_media_import_batch,
         refuse_reserved_name,
@@ -645,6 +651,9 @@ __all__ = [
     "WordTimingTarget",
     "WordsIgnoredResult",
     "apply_deliver_skip",
+    "attach_row_heard_text",
+    "attach_row_word_flags",
+    "attach_word_splits",
     "authored_inputs",
     "await_room_tone_pools",
     "bleed_topology_for_project",
@@ -738,6 +747,7 @@ __all__ = [
     "warm_in_background",
     "warm_level_profile",
     "with_audio_check",
+    "word_split",
     "write_feed_for_project",
 ]
 

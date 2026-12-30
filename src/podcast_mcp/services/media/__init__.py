@@ -166,6 +166,7 @@ if TYPE_CHECKING:
         ensure_proxy_manifest,
         project_basis,
         proxy_manifest_payload,
+        proxy_render_hashes,
     )
     from podcast_mcp.services.media.range_audio import render_range_audio
     from podcast_mcp.services.media.restore_on_demand import (
@@ -701,6 +702,7 @@ __all__ = [
     "project_preview_sources",
     "proposed_starts",
     "proxy_manifest_payload",
+    "proxy_render_hashes",
     "publish_staged_items",
     "read_overlay_file",
     "read_panel",

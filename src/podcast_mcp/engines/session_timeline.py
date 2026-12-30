@@ -17,7 +17,7 @@ import math
 from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import lru_cache
 from pathlib import Path
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
@@ -36,6 +36,7 @@ from podcast_mcp.engines.session_timeline_clips import (
     ZERO_LENGTH_WORD_PAD_SEC,
     AnchoredTimelineSpan,
     SourcePlacement,
+    SourceSpanCursor,
     _clip_path,
     audible_source_duration,
     clip_media_key,
@@ -483,14 +484,14 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         self, track_id: str, spans: Sequence[tuple[SourceSec, SourceSec]]
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map a snapshot batch against one fresh clip index."""
-        idx = self._index(track_id)
-        return [self._map_source_span(idx, start, end) for start, end in spans]
+        cursor = SourceSpanCursor(self._index(track_id), self._map_source_span)
+        return [cursor(start, end) for start, end in spans]
 
     def source_span_mapper(
         self, track_id: str, *, source_ids: Collection[str | None] | None = None
     ) -> SourceSpanMapper:
         """Map spans against a snapshot of one track or its selected placements."""
-        return partial(self._map_source_span, self._snapshot_index(track_id, source_ids))
+        return SourceSpanCursor(self._snapshot_index(track_id, source_ids), self._map_source_span)
 
     def _snapshot_index(
         self, track_id: str, source_ids: Collection[str | None] | None
@@ -567,11 +568,10 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map a recording's word batch against one selected-placement index."""
         index = self._selected_index(track_id, source_id)
-        return (
-            [[] for _ in spans]
-            if index is None
-            else [self._map_source_span(index, s, e) for s, e in spans]
-        )
+        if index is None:
+            return [[] for _ in spans]
+        cursor = SourceSpanCursor(index, self._map_source_span)
+        return [cursor(s, e) for s, e in spans]
 
     @frozen_cached
     def _selected_index(self, track_id: str, source_id: str | None) -> _TrackIndex | None:
@@ -691,14 +691,14 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
     def _map_word_spans(
         cls, idx: _TrackIndex | None, words: Sequence[tuple[float, float]]
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
+        cursor = SourceSpanCursor(idx, cls._map_source_span)
         out: list[list[tuple[TimelineSec, TimelineSec]]] = []
         for start, end in words:
             src_start, src_end = word_source_span(start, end)
-            mapped = cls._map_source_span(idx, src_start, src_end)
+            mapped = cursor(src_start, src_end)
             if not mapped and end <= start and cls._source_point(idx, float(src_start)) is not None:
-                mapped = cls._map_source_span(
-                    idx, SourceSec(float(src_start) - ZERO_LENGTH_WORD_PAD_SEC), src_start
-                )
+                pad_lo = SourceSec(float(src_start) - ZERO_LENGTH_WORD_PAD_SEC)
+                mapped = cursor(pad_lo, src_start)
             out.append(mapped)
         return out
 

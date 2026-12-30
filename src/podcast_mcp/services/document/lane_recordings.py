@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -223,15 +224,33 @@ class LaneRecordings:
         self, recording: LaneRecording, words: Sequence[TranscriptWord], indices: Sequence[int]
     ) -> list[int]:
         """The *indices* of *words* the timeline does not play (:meth:`hears`, one row at once)."""
+        if not indices:
+            return []
         found = self._spans_of(recording)
         if found is None:
             return []
         starts, ends = found
+        n = len(starts)
+        if n:
+            min_start = math.inf
+            max_end = -math.inf
+            for index in indices:
+                w = words[index]
+                ws = w.start if type(w.start) is float else float(w.start)
+                we = w.end if type(w.end) is float else float(w.end)
+                if ws < min_start:
+                    min_start = ws
+                pe = we if we > ws else ws + ZERO_LENGTH_WORD_PAD_SEC
+                if pe > max_end:
+                    max_end = pe
+            at = bisect_right(ends, min_start)
+            if at < n and starts[at] <= min_start and max_end <= ends[at]:
+                return []
         out: list[int] = []
         for index in indices:
             low, high = words[index].start, words[index].end
             at = bisect_right(ends, low)
-            inside_one_span = at < len(starts) and starts[at] <= low < high <= ends[at]
+            inside_one_span = at < n and starts[at] <= low < high <= ends[at]
             if not inside_one_span and not self.hears_in_spans(starts, ends, low, high):
                 out.append(index)
         return out
