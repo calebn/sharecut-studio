@@ -61,7 +61,6 @@ import type { DawState } from "./state/types";
 import { pickDaw, useDaw } from "./state/useDaw";
 import { stageLabel } from "./system/verbs";
 import { FollowEngine, TransportEngine } from "./TransportEngine";
-import { registerWordListUndoWatch } from "./transcript/wordListOffer";
 import { usePressedControl } from "./ui";
 import { homeUrl, projectNameFromPath } from "./utils/projectUrl";
 
@@ -251,7 +250,6 @@ export function DawApp({
     if (!commandsRegistered) {
       registerDawCommands();
       registerCutToast();
-      registerWordListUndoWatch();
       registerAfterCutNav();
       commandsRegistered = true;
     }

@@ -10,6 +10,7 @@ import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
 import { useWordListApplying } from "../../commands/wordListApplying";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
+import { useDawStore } from "../../state/dawStore";
 import { onWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
 import type {
@@ -77,6 +78,9 @@ export function useWordList(
   const removing = useRef(new Set<string>());
   const request = useRef<() => void>(() => undefined);
   const applying = useWordListApplying();
+  // Undo, Redo and Go back change the list without telling this hook.
+  const head = useDawStore((s) => s.project?.history.head_id);
+  const seenHead = useRef(head);
   const wasApplying = useRef(false);
   const scope = useRef({ projectPath, projectEpoch });
 
@@ -223,8 +227,9 @@ export function useWordList(
     void removeWordFromList(scope.current, row, {
       returnFocus: () => restoredFocus(row.id, shownIds.has(row.id)),
     }).then((outcome) => {
-      if (outcome !== "failed") return;
+      // The server answered: a later list is the truth, Undo's included.
       removing.current.delete(row.id);
+      if (outcome !== "failed") return;
       setHeld((prev) =>
         prev.rows.some((one) => one.id === row.id)
           ? prev
@@ -236,6 +241,12 @@ export function useWordList(
   const apply = useCallback(() => {
     void execute("transcript.applyWordList", {});
   }, []);
+
+  useEffect(() => {
+    if (seenHead.current === head) return;
+    seenHead.current = head;
+    request.current();
+  }, [head]);
 
   useEffect(() => {
     if (wasApplying.current && !applying) request.current();

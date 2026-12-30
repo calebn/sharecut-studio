@@ -6,7 +6,7 @@ import {
   type HistoryEntryView,
   type ProjectView,
 } from "../types/project";
-import { entriesBetween, entryPlace, entryUndone } from "./entryUndone";
+import { entryPlace, entryUndone } from "./entryUndone";
 
 const id = (v: string) => v as HistoryEntryId;
 
@@ -141,37 +141,6 @@ describe("entryPlace", () => {
   });
 });
 
-describe("entriesBetween", () => {
-  const listed = ["e1", "e2", "e3", "e4"].map((name, index) => ({
-    id: id(name),
-    index,
-    label: name,
-    current: false,
-  }));
-  const view = {
-    ...minimalProject().history,
-    head_id: id("e4"),
-    entries: listed,
-  };
-
-  it("holds the entries after the first id up to and including the last", () => {
-    expect([...entriesBetween(view, id("e1"), id("e3"))].sort()).toEqual([
-      "e2",
-      "e3",
-    ]);
-  });
-
-  it("starts from the beginning when the first id is the root", () => {
-    expect(entriesBetween(view, HISTORY_ROOT_ID, id("e2")).size).toBe(2);
-  });
-
-  it("is empty when an id is not in the history or the range is backwards", () => {
-    expect(entriesBetween(view, id("nope"), id("e3")).size).toBe(0);
-    expect(entriesBetween(view, id("e3"), id("e1")).size).toBe(0);
-    expect(entriesBetween(null, id("e1"), id("e3")).size).toBe(0);
-  });
-});
-
 function uncachedEntryPlace(
   history: ProjectView["history"] | null | undefined,
   entryId: HistoryEntryId,
@@ -240,11 +209,6 @@ describe("entryUndone parity & scale", () => {
         uncachedEntryPlace(atRoot, target),
       );
     }
-
-    const between = entriesBetween(h, id("entry-100"), id("entry-499"));
-    expect(between.size).toBe(399);
-    expect(between.has("entry-100")).toBe(false);
-    expect(between.has("entry-499")).toBe(true);
   });
 
   it("invalidates cached entry positions if an entries array grows in place", () => {
