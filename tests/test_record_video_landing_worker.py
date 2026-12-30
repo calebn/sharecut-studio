@@ -2084,14 +2084,14 @@ def test_an_unreadable_check_after_the_probe_does_not_count_video_as_saved(
 
     _declined_take(world)
     key = world.row(0, 0, world.mp4(2.0), start=2.0, duration=2.0)
-    real = cycle.decide
+    real = cycle.may_land
     calls: list[int] = []
 
     def flaky(project: Any, row: Any) -> Verdict:
         calls.append(1)
         return Verdict(VerdictKind.WAIT) if len(calls) == 2 else real(project, row)
 
-    monkeypatch.setattr(cycle, "decide", flaky)
+    monkeypatch.setattr(cycle, "may_land", flaky)
     worker = world.worker(probe=_measured(world, 2.3))
     world.drain(worker)
     world.clock.advance(3600)

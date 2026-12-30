@@ -29,7 +29,7 @@ from podcast_mcp.services.record.video_landing_authority import (
     OVERRUN_TOLERANCE_SEC,
     Verdict,
     VerdictKind,
-    decide,
+    may_land,
 )
 from podcast_mcp.services.record.video_landing_lead import (
     Lead,
@@ -251,7 +251,7 @@ def _land_locked(
         return False
     ws = ProjectWorkspace.open(cycle.path)
     project = ws.project
-    verdict = decide(project, current)
+    verdict = may_land(project, current)
     if verdict.kind is not VerdictKind.GO:
         cycle.apply_verdict(current, verdict)
         return verdict.kind is not VerdictKind.WAIT and verdict.kind is not VerdictKind.LIVE
