@@ -281,7 +281,13 @@ def _check_source_remove(
     pads: list[cut_effects.PadEffect] = []
     with verdict_cache.recording() as marks, ExitStack() as proof:
         proof.enter_context(frozen_state())
-        caches = shared_source_audio_caches(project) if cached is None and not opts.manual else {}
+        caches = (
+            shared_source_audio_caches(project)
+            if cached is None
+            and not opts.manual
+            and (is_pause_reason(edit.reason) or writes_pad(edit))
+            else {}
+        )
         observation = (
             cached.observation
             if cached is not None

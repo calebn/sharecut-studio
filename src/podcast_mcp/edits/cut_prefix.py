@@ -10,7 +10,7 @@ from podcast_mcp.edits.audio_check_override import is_human_intent
 from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.cut_mutes import _apply_mute_edit
 from podcast_mcp.edits.cut_placement import CutScopeHold
-from podcast_mcp.edits.cut_proof import RebuiltTimelineRms
+from podcast_mcp.edits.cut_proof import CarriedTimelineRms
 from podcast_mcp.edits.cut_quality import recommend_cut_fade_ms
 from podcast_mcp.edits.cut_source_remove import _apply_source_remove, archive_removal
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
@@ -111,7 +111,7 @@ def _apply_auto_removes(
     """
     batch = _source_extents(removes)
     held: set[str] = set()
-    timeline = RebuiltTimelineRms(project)
+    timeline = CarriedTimelineRms(project, one_cut=len(removes) == 1)
     for edit in sorted(removes, key=lambda e: e.start, reverse=True):
         previous = project
         applied = _apply_source_remove(
@@ -146,6 +146,8 @@ def _apply_auto_removes(
             held.add(edit.id)
             batch.pop(edit.id)
             project = previous
+            continue
+        timeline.applied(report.timeline_start)
     return project, held
 
 

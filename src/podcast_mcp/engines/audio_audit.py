@@ -40,7 +40,7 @@ from podcast_mcp.engines.audio_audit_cleanup import (
     recommend_boundary_fades,
 )
 from podcast_mcp.engines.health_diagnostics import mains_hum_stream
-from podcast_mcp.engines.level_profile import file_level_profile
+from podcast_mcp.engines.level_profile import file_level_profile, recorded_file_profile
 from podcast_mcp.engines.main_play import source_span_timeline_bounds
 from podcast_mcp.engines.pcm_cache import (
     RMS_SAMPLE_RATE,
@@ -54,6 +54,7 @@ from podcast_mcp.engines.sparse_voice_offsets import (
 )
 from podcast_mcp.engines.timemap import lane_to_source
 from podcast_mcp.engines.ungated_audio import mono_chunks, raw_tracks_on_timeline
+from podcast_mcp.engines.windowed_raw_rms import windowed_raw_track_cache, windowed_wav_cache
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.dsp import (
@@ -209,6 +210,53 @@ def build_reconciliation_caches(
     )
 
 
+def _stem_rms_cache(
+    tid: str,
+    proc: Path,
+    *,
+    window: TimelineWindow | None,
+    unprocessed: bool,
+    reuse_published: bool,
+    record_dir: Path | None,
+) -> TrackRmsCache:
+    if (
+        window is not None
+        and unprocessed
+        and tid in window.profiles
+        and (
+            wcache := windowed_wav_cache(
+                proc, window.start_sec, window.end_sec, window.profiles[tid]
+            )
+        )
+        is not None
+    ):
+        return wcache
+    return TrackRmsCache.from_timeline_stem(
+        proc, reuse_published=reuse_published, record_dir=record_dir
+    )
+
+
+def _track_raw_paths(
+    project: EpisodeProject, timeline: SessionTimeline, tid: str
+) -> tuple[Sequence[TimelineClipSpan], list[Path]] | None:
+    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
+
+    track = project.track_by_id(tid)
+    if track is None:
+        return None
+    try:
+        spans = timeline.lane_clip_spans(tid)
+        paths = (
+            [resolve_clip_audio_path(project, track, span.clip) for span in spans]
+            if spans
+            else [track_audio_path(project, tid).resolve()]
+        )
+    except (OSError, ValueError) as exc:
+        raise_if_released(exc)
+        return None
+    return spans, paths
+
+
 def build_track_rms_caches(
     project: EpisodeProject,
     *,
@@ -232,7 +280,6 @@ def build_track_rms_caches(
     ``share_recording_reads`` reads the raw tracks' recordings with :func:`recording_samples`.
     """
     from podcast_mcp.engines import track_evidence
-    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 
     identity = None
     if track_ids is None and window is None:
@@ -260,6 +307,7 @@ def build_track_rms_caches(
         if unprocessed
         else {}
     )
+    record_dir = project.artifacts_dir() / "level_profiles"
     for tid in wanted:
         track = project.track_by_id(tid)
         if tid in windowed:
@@ -277,30 +325,33 @@ def build_track_rms_caches(
                     "reconcile evidence for track %s keeps its effects chain: %s", tid, exc
                 )
         if (proc := _fresh_stem_path(project, tid, defaults=defaults)) is not None:
-            caches[tid] = TrackRmsCache.from_timeline_stem(
+            caches[tid] = _stem_rms_cache(
+                tid,
                 proc,
+                window=window,
+                unprocessed=unprocessed,
                 reuse_published=identity is not None and not private_copy and tid not in chained,
-                record_dir=project.artifacts_dir() / "level_profiles"
-                if unprocessed and tid not in chained
-                else None,
+                record_dir=record_dir if unprocessed and tid not in chained else None,
             )
             continue
-
-        if track is None:
+        if (raw := _track_raw_paths(project, timeline, tid)) is None:
             continue
-        try:
-            spans = timeline.lane_clip_spans(tid)
-            paths = (
-                [resolve_clip_audio_path(project, track, span.clip) for span in spans]
-                if spans
-                else [track_audio_path(project, tid).resolve()]
-            )
-        except (OSError, ValueError) as exc:
-            raise_if_released(exc)
+        spans, paths = raw
+        if (
+            window is not None
+            and unprocessed
+            and tid in window.profiles
+            and (wcache := windowed_raw_track_cache(spans, paths, window, window.profiles[tid]))
+            is not None
+        ):
+            caches[tid] = wcache
             continue
         raw_tracks[tid] = spans, paths
 
     if share_recording_reads:
+        if unprocessed:
+            for path in {p for _, paths in raw_tracks.values() for p in paths}:
+                recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir, hold=True)
         sources.update(recording_samples(p for _, paths in raw_tracks.values() for p in paths))
     for tid, samples in raw_tracks_on_timeline(raw_tracks, sources=sources):
         caches[tid] = TrackRmsCache(samples=samples)
