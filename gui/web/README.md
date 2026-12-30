@@ -14,7 +14,7 @@ npm run test:e2e:storybook  # build and smoke-check Storybook (default port 6010
 STORYBOOK_E2E_PORT=6011 npm run test:e2e:storybook  # use a different loopback port
 npm run test:layout         # component browser tests (real Chromium)
 npm run typecheck   # tsc -b (strict; includes e2e/, e2e-compat/, and e2e-storybook/)
-npm test            # vitest run (unit + component a11y)
+npm test            # all of Vitest (unit + component a11y); CI narrows it on PRs
 npm run test:watch  # vitest watch mode
 npm run test:e2e    # Playwright smoke (needs built dist + `podcast gui` / uv; isolated port and post-server fixture cleanup)
 npm run lint        # oxlint (JS/TS + jsx-a11y + hygiene) + Stylelint (tokens, rem, no viewport-size @media; !important/@layer consent-gated)

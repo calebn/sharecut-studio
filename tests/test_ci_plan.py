@@ -84,6 +84,7 @@ GUI_PATTERNS = [
     "scripts/export_guest_inbox_fixtures.py",
     "docs/daw-shortcuts.md",
     "ux/pages/shortcuts.md",
+    "config/branches.json",
     "config/distribution.dev.json",
     ".github/workflows/test.yml",
     ".github/actions/**",
