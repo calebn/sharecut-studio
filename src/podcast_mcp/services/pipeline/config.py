@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
 from podcast_mcp.edits.filler_pacing import filler_pad_mode
 from podcast_mcp.edits.speech_energy_guard import validate_speech_energy_on_conflict
 from podcast_mcp.engines.asr_options import AsrOptions
@@ -36,7 +36,7 @@ from podcast_mcp.services.pipeline.config_results import (
     PipelineTuning,
 )
 from podcast_mcp.services.pipeline.loudness_limits import require_possible_loudness
-from podcast_mcp.services.pipeline.project_settings import project_defaults
+from podcast_mcp.services.pipeline.project_settings import with_saved_settings
 from podcast_mcp.services.pipeline.staged_limits import (
     refuse_agent_staged,
     validate_review_settings,
@@ -88,6 +88,10 @@ def merge_pipeline_config(
     validate_review_settings(merged)
     require_possible_loudness(merged)
     return merged
+
+
+def project_defaults(project_path: Path | str) -> EffectiveConfig:
+    return with_saved_settings(project_path, load_defaults())
 
 
 def merge_project_config(

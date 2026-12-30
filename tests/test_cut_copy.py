@@ -117,6 +117,7 @@ NESTED: dict[str, dict[str, str]] = {
         "ingest_alignment": "list",
         "analysis_reads_first_audio_stream": "scalar",
         "agent_review": "scalar",
+        "room_tone_extract_bed": "scalar",
     },
     "timeline": {
         "duration_sec": "scalar",

@@ -324,11 +324,8 @@ def test_pipeline_refusals(
     )
     from podcast_mcp.gui.routes import pipeline, pipeline_jobs
 
-    class FakeStore:
-        put = staticmethod(_raiser(ValueError("bad value")))
-
     with monkeypatch.context() as m:
-        m.setattr(pipeline, "config_store", lambda: FakeStore)
+        m.setattr(pipeline, "update_working_pipeline_config", _raiser(ValueError("bad value")))
         _check(client.put("/api/pipeline/config", json={"path": p}), 400, "invalid_request")
     _check(client.post("/api/pipeline/cancel", json={"job_id": "nope"}), 404, "job_not_found")
     _check(client.get("/api/pipeline/events", params={"job_id": "nope"}), 404, "job_not_found")

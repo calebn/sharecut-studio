@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         merge_pipeline_config,
         merge_project_config,
         pipeline_step_states,
+        project_defaults,
         prosody_params_for,
         run_defaults_for,
         skip_steps_from_enabled,
@@ -108,10 +109,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.pipeline.part_request import validate_part_request
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
-    from podcast_mcp.services.pipeline.project_settings import (
-        project_defaults,
-        shipped_room_tone_switch,
-    )
+    from podcast_mcp.services.pipeline.project_settings import shipped_room_tone_switch
     from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
     from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
     from podcast_mcp.services.pipeline.run_result import (
@@ -384,7 +382,7 @@ _MODULE_BY_NAME = {
     "ensure_word_aligner_override_supported_for_run": "config",
     "merge_pipeline_config": "config",
     "merge_project_config": "config",
-    "project_defaults": "project_settings",
+    "project_defaults": "config",
     "shipped_room_tone_switch": "project_settings",
     "parse_config_assignments": "settings_text",
     "set_by_path": "settings_text",
