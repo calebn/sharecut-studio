@@ -255,7 +255,7 @@ The coupling, spread and likeness are still read against the full 200 ms reach.
 Re-reading them at the measured lead was tried and rejected: it moves own sound's
 margin inside the peer's words, and a 100 ms breath 4 dB over the copy was cut whole.
 
-Synthetic generality episodes (`tests/test_bleed_gate_generality.py`), share of each
+Synthetic generality episodes (`tests/test_bleed_gate_generality.py`, since deleted), share of each
 own sound changed, main → read-ahead per opening:
 
 | Own sound beside the copy | main | per opening |

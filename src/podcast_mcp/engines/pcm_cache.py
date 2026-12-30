@@ -373,7 +373,7 @@ class TrackRmsCacheSet:
     def copy_path(self, source_track_id: str, bleed_track_id: str) -> CopyPath:
         """The source's copy lag and likeness on the bleed mic, measured once per pair.
 
-        The lag comes from the bleed gate's envelope estimator (``envelope_lag.copy_lag``)
+        The lag comes from the envelope estimator (``envelope_lag.copy_lag``)
         over every frame near the source's speech. The likeness is read where the
         source, at that lag, talks in its louder half and out-levels this open mic:
         there the mic carries the copy, whoever its transcript says is talking.

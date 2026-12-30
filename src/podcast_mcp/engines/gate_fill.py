@@ -50,9 +50,8 @@ its exact zero, and a gate can dip to that residue while open. Samples within
 or block of nothing but residue is skipped.
 
 Both read periodograms (frames of about 20 ms, or one shorter frame per hold) of every
-channel, since the fill is written to each channel at the level it measures: a mono
-downmix of identical channels reads 3 dB over either. They keep those within
-``NOISE_SPREAD_DB`` of the median (a word, a breath or a peer's bleed that a hold or a pause
+channel, since the fill is written to each channel at the level it measures. They keep
+those within ``NOISE_SPREAD_DB`` of the median (a word, a breath or a peer's bleed that a hold or a pause
 still carries sits over it; a steady floor sits within it) and average them per frequency
 bin. The fill must sit ``MIN_BELOW_SPEECH_DB`` under the track's own speech level, as room
 tone must; otherwise it is not a floor and the holes stay silent. Estimators measured
