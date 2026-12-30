@@ -121,24 +121,36 @@ def rebuild_combined_if_inputs_moved(
 
 def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[float, float]]:
     """The parts of the transcript's recording that its clips play, on whichever lane they are."""
-    recorded = [clip for clip in project.clips if not is_pad(clip)]
-    clips = [clip for clip in recorded if clip.track_id == transcript.track_id]
-    away_with_src = [clip for clip in recorded if clip.source_id is not None]
-    return _heard_spans_for(project, transcript, clips, away_with_src)
+    by_track, by_source = _partition_recorded_clips(project)
+    return _heard_spans_for(project, transcript, by_track.get(transcript.track_id, ()), by_source)
 
 
-def _heard_spans_for(
-    project: EpisodeProject,
-    transcript: Transcript,
-    clips: Sequence[Clip],
-    away_with_src: Sequence[Clip],
+def _own_played_spans(
+    project: EpisodeProject, transcript: Transcript, clips: Sequence[Clip]
 ) -> list[tuple[float, float]]:
+    if not clips:
+        return []
+    source_ids = {clip.source_id for clip in clips}
+    track_id = transcript.track_id
+    if len(source_ids) == 1:
+        (only_sid,) = source_ids
+        if project.transcript_for_source(track_id, only_sid) is not transcript:
+            return []
+        played: list[tuple[float, float]] = []
+        for clip in clips:
+            if clip.timing is None:
+                played.append((clip.source_start, clip.source_end))
+            else:
+                played.extend((start, end) for start, end, _ in clip.virtual_pieces())
+        return played
     own = {
         source_id
-        for source_id in {clip.source_id for clip in clips}  # a lookup can read the disk
-        if project.transcript_for_source(transcript.track_id, source_id) is transcript
+        for source_id in source_ids  # a lookup can read the disk
+        if project.transcript_for_source(track_id, source_id) is transcript
     }
-    played: list[tuple[float, float]] = []
+    if not own:
+        return []
+    played = []
     for clip in clips:
         if clip.source_id not in own:
             continue
@@ -146,7 +158,23 @@ def _heard_spans_for(
             played.append((clip.source_start, clip.source_end))
         else:
             played.extend((start, end) for start, end, _ in clip.virtual_pieces())
-    away = _heard_on_other_lanes(project, transcript, away_with_src)
+    return played
+
+
+def _heard_spans_for(
+    project: EpisodeProject,
+    transcript: Transcript,
+    clips: Sequence[Clip],
+    away_with_src: Iterable[Clip] | Mapping[str, Sequence[Clip]],
+    *,
+    away_spans: Sequence[tuple[float, float]] | None = None,
+) -> list[tuple[float, float]]:
+    played = _own_played_spans(project, transcript, clips)
+    away = (
+        away_spans
+        if away_spans is not None
+        else _heard_on_other_lanes(project, transcript, away_with_src)
+    )
     return merge_intervals([*played, *away], gap=1e-9)
 
 
@@ -169,52 +197,57 @@ def _before_played_by_track(
     transcripts: Sequence[Transcript],
     by_track: Mapping[str, list[Clip]],
 ) -> dict[TranscriptKey, list[tuple[float, float]]]:
-    by_key: dict[TranscriptKey, list[tuple[float, float]]] = {}
-    for tr in transcripts:
-        clips = by_track.get(tr.track_id, ())
-        own = {
-            source_id
-            for source_id in {clip.source_id for clip in clips}
-            if project.transcript_for_source(tr.track_id, source_id) is tr
-        }
-        played: list[tuple[float, float]] = []
-        for clip in clips:
-            if clip.source_id not in own:
-                continue
-            if clip.timing is None:
-                played.append((clip.source_start, clip.source_end))
-            else:
-                played.extend((start, end) for start, end, _ in clip.virtual_pieces())
-        by_key[tr.key] = played
-    return by_key
+    return {
+        tr.key: _own_played_spans(project, tr, by_track.get(tr.track_id, ())) for tr in transcripts
+    }
 
 
 def _partition_recorded_clips(
     project: EpisodeProject,
-) -> tuple[dict[str, list[Clip]], list[Clip]]:
+) -> tuple[dict[str, list[Clip]], dict[str, list[Clip]]]:
     by_track: dict[str, list[Clip]] = {}
-    away_with_src: list[Clip] = []
+    by_source: dict[str, list[Clip]] = {}
     for clip in project.clips:
         if is_pad(clip):
             continue
         by_track.setdefault(clip.track_id, []).append(clip)
         if clip.source_id is not None:
-            away_with_src.append(clip)
-    return by_track, away_with_src
+            by_source.setdefault(clip.source_id, []).append(clip)
+    return by_track, by_source
 
 
 def _heard_on_other_lanes(
-    project: EpisodeProject, transcript: Transcript, clips: Iterable[Clip]
+    project: EpisodeProject,
+    transcript: Transcript,
+    clips: Iterable[Clip] | Mapping[str, Sequence[Clip]],
 ) -> Iterator[tuple[float, float]]:
     """What clips that were dragged to another lane play of the transcript's recording."""
     lane = transcript.track_id
-    away = [clip for clip in clips if clip.track_id != lane and clip.source_id is not None]
-    if not away:
-        return
-    names = project.equivalent_source_ids(lane, transcript.source_id)
-    away_sources = {(clip.track_id, clip.source_id) for clip in away if clip.source_id in names}
-    if not away_sources:
-        return
+    if isinstance(clips, Mapping):
+        if not clips:
+            return
+        names = project.equivalent_source_ids(lane, transcript.source_id)
+        away: list[Clip] | None = None
+        for sid in names:
+            if sid is None:
+                continue
+            for clip in clips.get(sid, ()):
+                if clip.track_id != lane:
+                    if away is None:
+                        away = [clip]
+                    else:
+                        away.append(clip)
+        if away is None:
+            return
+        away_sources = {(clip.track_id, clip.source_id) for clip in away}
+    else:
+        away = [clip for clip in clips if clip.track_id != lane and clip.source_id is not None]
+        if not away:
+            return
+        names = project.equivalent_source_ids(lane, transcript.source_id)
+        away_sources = {(clip.track_id, clip.source_id) for clip in away if clip.source_id in names}
+        if not away_sources:
+            return
     split = split_for_track(project, lane)
     owned = owned_spans(split) if split is not None else {}
     others = merge_intervals(
@@ -607,7 +640,13 @@ def _sync_clips_to_transcripts(
             _restore_transcript_words(tr, b_heard, b_heard)
             continue
         b_heard = merge_intervals([*before_played.get(tr.key, ()), *b_away], gap=1e-9)
-        a_heard = _heard_spans_for(project, tr, after_by_track.get(tr.track_id, ()), after_away)
+        a_heard = _heard_spans_for(
+            project,
+            tr,
+            after_by_track.get(tr.track_id, ()),
+            after_away,
+            away_spans=after_away_spans,
+        )
         if archive:
             _archive_lost_words(tr, b_heard, a_heard)
         _restore_transcript_words(tr, b_heard, a_heard)

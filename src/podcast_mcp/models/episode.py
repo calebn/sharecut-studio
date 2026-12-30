@@ -60,7 +60,7 @@ from podcast_mcp.models.transcript import (
 from podcast_mcp.project.object_store import ObjectStore, ObjectUnavailableError
 from podcast_mcp.project.transcript_objects import hydrate_document
 from podcast_mcp.util.atomic_file import read_text_shared
-from podcast_mcp.util.batch_scope import frozen, scoped
+from podcast_mcp.util.batch_scope import _frozen, frozen, scoped
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
@@ -384,9 +384,23 @@ class EpisodeProject(BaseModel):
         return self.workspace_path() / "export"
 
     def track_by_id(self, track_id: str) -> Track | None:
+        if _frozen.get() is not None:
+            by_id = frozen(
+                ("track_by_id_map", id(self)),
+                lambda: {t.id: t for t in self.timeline.tracks},
+                keep=self,
+            )
+            return by_id.get(track_id)
         return next((t for t in self.timeline.tracks if t.id == track_id), None)
 
     def source_by_id(self, source_id: str) -> SourceRecording | None:
+        if _frozen.get() is not None:
+            by_id = frozen(
+                ("source_by_id_map", id(self)),
+                lambda: {s.id: s for s in self.sources},
+                keep=self,
+            )
+            return by_id.get(source_id)
         return next((s for s in self.sources if s.id == source_id), None)
 
     def equivalent_source_ids(self, track_id: str, source_id: str | None) -> frozenset[str | None]:
