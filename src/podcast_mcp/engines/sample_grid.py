@@ -93,18 +93,33 @@ def lay_out(pieces: Sequence[Piece], rate: int) -> list[PieceCells]:
     """The sample cells of ``pieces`` (in timeline order) at ``rate``."""
     cells: list[PieceCells] = []
     stops: dict[int, int] = {}
+    append_cell = cells.append
+    stops_get = stops.get
+    isfinite = math.isfinite
+    eps = _CLOCK_EPS_SEC
+    snap = _SNAP_SAMPLES
     for piece in pieces:
+        tl_start = piece.timeline_start
+        tl_end = piece.timeline_end
+        scale = piece.scale
         first = round(piece.source_start * rate)
-        count = max(0, round(piece.source_end * rate) - first)
-        if piece.scale != 1:
-            count = round(count * piece.scale)
-        dest = round(piece.timeline_start * rate)
-        joined = _stop_meeting(stops, piece.timeline_start)
-        if joined is not None and abs(joined - dest) <= _SNAP_SAMPLES:
+        count = round(piece.source_end * rate) - first
+        if count < 0:
+            count = 0
+        if scale != 1:
+            count = round(count * scale)
+        dest = round(tl_start * rate)
+        tick = round(tl_start / eps)
+        joined = stops_get(tick)
+        if joined is None:
+            joined = stops_get(tick - 1)
+            if joined is None:
+                joined = stops_get(tick + 1)
+        if joined is not None and abs(joined - dest) <= snap:
             dest = joined
-        cells.append(PieceCells(dest, first, count, piece.scale))
-        if math.isfinite(piece.timeline_end):
-            stops[_tick(piece.timeline_end)] = dest + count
+        append_cell(PieceCells(dest, first, count, scale))
+        if isfinite(tl_end):
+            stops[round(tl_end / eps)] = dest + count
     return cells
 
 
@@ -114,8 +129,14 @@ def _tick(seconds: float) -> int:
 
 def _stop_meeting(stops: dict[int, int], timeline_start: float) -> int | None:
     """The timeline sample where the latest piece ending at ``timeline_start`` stops."""
-    tick = _tick(timeline_start)
-    return next((stops[t] for t in (tick, tick - 1, tick + 1) if t in stops), None)
+    tick = round(timeline_start / _CLOCK_EPS_SEC)
+    joined = stops.get(tick)
+    if joined is not None:
+        return joined
+    joined = stops.get(tick - 1)
+    if joined is not None:
+        return joined
+    return stops.get(tick + 1)
 
 
 def stretch(samples: np.ndarray, count: int) -> np.ndarray:

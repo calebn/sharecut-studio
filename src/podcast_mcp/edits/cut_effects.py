@@ -39,6 +39,15 @@ if TYPE_CHECKING:
     from podcast_mcp.edits.audio_cache import TrackAudioCache
     from podcast_mcp.edits.timeline_ops import PauseEdgeFade, RoomTonePad
 
+from podcast_mcp.edits.cut_effects_cache import (
+    build_by_origin as _build_by_origin,
+)
+from podcast_mcp.edits.cut_effects_cache import (
+    check_duplicate_replays as _check_duplicate_replays,
+)
+from podcast_mcp.edits.cut_effects_cache import (
+    placed_before_and_after as _cached_placed_before_and_after,
+)
 from podcast_mcp.edits.cut_placement import (
     SOURCE_GEOMETRY_TOLERANCE_SEC,
     CutScopeHold,
@@ -46,12 +55,10 @@ from podcast_mcp.edits.cut_placement import (
 )
 from podcast_mcp.edits.edit_log import seam_source_by_track
 from podcast_mcp.engines import ffmpeg
-from podcast_mcp.engines.audio import placed_sources
 from podcast_mcp.engines.clips_ops import clip_split_origin, clips_for_track
 from podcast_mcp.engines.split_lanes import without_given
-from podcast_mcp.engines.track_grid import track_grid
 from podcast_mcp.engines.track_media import full_span_clip
-from podcast_mcp.engines.track_placement import placed_track_audio, shell_micro_fade_ms
+from podcast_mcp.engines.track_placement import placed_track_audio
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.tracks import recording_audio_path
 
@@ -113,26 +120,16 @@ def _placed_before_and_after(
     curve: str,
     defaults: dict[str, Any],
 ) -> tuple[list[PlacedSource], list[PlacedSource], tuple[Audio, str] | None]:
-    raw_old = clips_for_track(before, track.id)
-    can_reuse_before = bool(raw_old) and before.track_by_id(track.id) == track
-    before_plain: tuple[Audio, str] | None = None
-    graphs: list[list[PlacedSource]] = []
-    for project, clips in ((before, old_clips), (candidate, new_clips)):
-        if clips:
-            tree = placed_track_audio(
-                project,
-                track,
-                clips,
-                # Both placement graphs use the same grid rule without a track effect chain.
-                grid=track_grid(project, track, clips),
-                micro_fade_ms=shell_micro_fade_ms(clips, defaults),
-            ).audio
-            if project is before and can_reuse_before:
-                before_plain = (tree, curve)
-            graphs.append(placed_sources(tree, crossfade_curve=curve))
-        else:
-            graphs.append([])
-    return graphs[0], graphs[1], before_plain
+    return _cached_placed_before_and_after(
+        before,
+        candidate,
+        track,
+        old_clips,
+        new_clips,
+        curve,
+        defaults,
+        place_fn=placed_track_audio,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,42 +395,66 @@ def _before_occurrences(
     before_ids = {leaf.source.clip_id for leaf in old}
     bindings: list[int | None] = [None] * len(new)
     same_old_recording = _same_recording_leaves(old)
-    origins_by_recording: dict[tuple[str | None, bool, Path], dict[str | None, list[int]]] = {}
+    origins_by_recording: dict[
+        tuple[str | None, bool, Path], dict[str | None, int | list[int]]
+    ] = {}
     parents_by_clip: dict[str | None, list[tuple[PlacedSource, PlacedSource]]] = {}
-    for position in sorted(range(len(new)), key=lambda i: new[i].source.is_fill):
+    non_fills: list[int] = []
+    fills: list[int] = []
+    for i, leaf in enumerate(new):
+        (fills if leaf.source.is_fill else non_fills).append(i)
+    order: Sequence[int] = non_fills + fills if fills else range(len(new))
+    has_fills = bool(fills)
+    for position in order:
         leaf = new[position]
         source = leaf.source
-        if source.clip_id in introduced_clips:
+        cid = source.clip_id
+        if cid in introduced_clips:
             continue
         qualified = same_old_recording(source)
-        origin = clip_split_origin(source.clip_id, before_ids)
+        origin = cid if cid in before_ids else clip_split_origin(cid, before_ids)
         known_origin = origin in before_ids
         start_limit = source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
         end_limit = source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
-
-        def contains(index: int, start: float = start_limit, end: float = end_limit) -> bool:
-            return old[index].source.src_start <= start and old[index].source.src_end >= end
 
         matches: list[int] = []
         if known_origin:
             recording_key = (source.source_id, source.is_fill, source.path)
             by_origin = origins_by_recording.get(recording_key)
             if by_origin is None:
-                by_origin = {}
-                for index in qualified:
-                    by_origin.setdefault(old[index].source.clip_id, []).append(index)
+                by_origin = _build_by_origin(old, qualified)
                 origins_by_recording[recording_key] = by_origin
-            matches = [index for index in by_origin.get(origin, []) if contains(index)]
+            origin_entry = by_origin.get(origin)
+            if isinstance(origin_entry, int):
+                old_src = old[origin_entry].source
+                if old_src.src_start <= start_limit and old_src.src_end >= end_limit:
+                    if not source.is_fill:
+                        bindings[position] = origin_entry
+                        if has_fills:
+                            parents_by_clip.setdefault(cid, []).append((leaf, old[origin_entry]))
+                        continue
+                    matches = [origin_entry]
+            elif origin_entry is not None:
+                matches = [
+                    index
+                    for index in origin_entry
+                    if old[index].source.src_start <= start_limit
+                    and old[index].source.src_end >= end_limit
+                ]
 
         if not matches:
-            containing = [i for i in qualified if contains(i)]
+            containing = [
+                i
+                for i in qualified
+                if old[i].source.src_start <= start_limit and old[i].source.src_end >= end_limit
+            ]
             if not containing and not source.is_fill:
                 # A trim that extends a clip's edge keeps all of the clip's old audio inside the new
                 # leaf; that old leaf is the one this leaf continues, not a removal.
                 containing = [
                     i
                     for i in qualified
-                    if old[i].source.clip_id == source.clip_id
+                    if old[i].source.clip_id == cid
                     and source.src_start <= old[i].source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
                     and source.src_end >= old[i].source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
                 ]
@@ -443,7 +464,7 @@ def _before_occurrences(
                 else containing
             )
         if source.is_fill:
-            parents = parents_by_clip.get(source.clip_id, [])
+            parents = parents_by_clip.get(cid, [])
             matches = [
                 i
                 for i in matches
@@ -467,16 +488,9 @@ def _before_occurrences(
             raise DuplicateSourceOccurrence("ambiguous BEFORE source occurrence")
         if matches:
             bindings[position] = matches[0]
-            if not source.is_fill:
-                parents_by_clip.setdefault(source.clip_id, []).append((leaf, old[matches[0]]))
-    earlier_by_binding: dict[int, list[PlacedSource]] = {}
-    for i, binding in enumerate(bindings):
-        if binding is None:
-            continue
-        earlier = earlier_by_binding.setdefault(binding, [])
-        if any(_replays_source(new[i], other) for other in earlier):
-            raise DuplicateSourceOccurrence("duplicated BEFORE source occurrence")
-        earlier.append(new[i])
+            if not source.is_fill and has_fills:
+                parents_by_clip.setdefault(cid, []).append((leaf, old[matches[0]]))
+    _check_duplicate_replays(new, bindings, replays_fn=_replays_source)
     return bindings
 
 
