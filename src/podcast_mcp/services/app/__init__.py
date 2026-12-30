@@ -103,6 +103,7 @@ if TYPE_CHECKING:
         new_token,
         read_studio_host,
         studio_host_path,
+        studio_tls_context,
         withdraw_studio_host,
     )
     from podcast_mcp.services.app.workspace import (
@@ -239,6 +240,7 @@ __all__ = [
     "start_handoff_run",
     "stopped",
     "studio_host_path",
+    "studio_tls_context",
     "viewer_url",
     "withdraw_studio_host",
     "workspace_of_served",
@@ -335,6 +337,7 @@ _MODULE_BY_NAME = {
     "new_token": "studio_host",
     "read_studio_host": "studio_host",
     "studio_host_path": "studio_host",
+    "studio_tls_context": "studio_host",
     "withdraw_studio_host": "studio_host",
     "MERGED_HISTORY_LABEL": "workspace",
     "ProjectWorkspace": "workspace",

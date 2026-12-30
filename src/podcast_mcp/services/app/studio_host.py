@@ -27,12 +27,13 @@ import os
 import re
 import secrets
 import socket
+import ssl
 import stat
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 from urllib.parse import quote
 
 from podcast_mcp import settings
@@ -177,6 +178,24 @@ class StudioNotReachable(StudioUnresponsive):
         self.host = host
 
 
+class StudioUnverified(StudioUnresponsive):
+    """A Studio is announced over HTTPS and what listens there did not prove it is that Studio.
+
+    Nothing was sent, the token included, and the caller must not write the project directly.
+    """
+
+    def __init__(self, host: StudioHost, announcement: Path) -> None:
+        Exception.__init__(
+            self,
+            f"Studio (pid {host.pid}) is announced as serving this project over HTTPS, but the "
+            f"server at {host.host} port {host.port} could not be verified with the certificate "
+            "the announcement names. Nothing was run. Restart Studio, or set "
+            f"{DIRECT_ENV_VAR}=1 to write directly (this may overwrite what Studio is holding). "
+            f"If no Studio is running, delete {announcement}.",
+        )
+        self.host = host
+
+
 class HandoffLost(Exception):
     """A command attempt has no confirmed outcome, or its stream ended before completion.
 
@@ -282,7 +301,23 @@ def _plain(text: str) -> str:
     return _CONTROL_CHARS.sub("", text)
 
 
+def studio_tls_context(host: StudioHost) -> ssl.SSLContext:
+    """Verify against the certificate Studio announced and no other, the system's included."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # requires the chain and the host name
+    if not host.tls_certfile:
+        raise ssl.SSLError("the Studio announcement names no certificate")
+    try:
+        context.load_verify_locations(cafile=host.tls_certfile)
+    except OSError as exc:
+        raise ssl.SSLError("the announced Studio certificate cannot be read") from exc
+    return context
+
+
 def _connection(host: StudioHost, timeout: float) -> http.client.HTTPConnection:
+    if host.tls:
+        return http.client.HTTPSConnection(
+            host.host, host.port, timeout=timeout, context=studio_tls_context(host)
+        )
     return http.client.HTTPConnection(host.host, host.port, timeout=timeout)
 
 
@@ -306,10 +341,10 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
-class _DeadlineSocket(socket.socket):
-    def __init__(self, family: socket.AddressFamily, *, deadline: float) -> None:
-        super().__init__(family, socket.SOCK_STREAM)
-        self.deadline = deadline
+class _DeadlineIO(socket.socket):
+    """Every blocking call gets what is left of one deadline, not a fresh timeout."""
+
+    deadline: float
 
     def connect(self, address: Any) -> None:
         self.settimeout(_remaining(self.deadline))
@@ -330,16 +365,49 @@ class _DeadlineSocket(socket.socket):
     def recv_into(self, buffer: Any, nbytes: int = 0, flags: int = 0) -> int:
         self.settimeout(_remaining(self.deadline))
         try:
-            return super().recv_into(buffer, nbytes, flags)
+            # An SSL socket reads 0 as "0 bytes", where a plain one reads the whole buffer.
+            return super().recv_into(buffer, nbytes or memoryview(buffer).nbytes, flags)
         except OSError:
             _remaining(self.deadline)
             raise
 
 
+class _DeadlineSocket(_DeadlineIO):
+    def __init__(self, family: socket.AddressFamily, *, deadline: float) -> None:
+        super().__init__(family, socket.SOCK_STREAM)
+        self.deadline = deadline
+
+
+class _DeadlineSSLSocket(ssl.SSLSocket, _DeadlineIO):
+    pass
+
+
+def _handshake(
+    sock: socket.socket, context: ssl.SSLContext, server_hostname: str, deadline: float
+) -> _DeadlineSSLSocket:
+    context.sslsocket_class = _DeadlineSSLSocket
+    tls = cast(
+        _DeadlineSSLSocket,
+        context.wrap_socket(sock, server_hostname=server_hostname, do_handshake_on_connect=False),
+    )
+    try:
+        tls.deadline = deadline
+        tls.settimeout(_remaining(deadline))
+        tls.do_handshake()
+    except OSError:
+        tls.close()
+        _remaining(deadline)
+        raise
+    return tls
+
+
 class _PingConnection(http.client.HTTPConnection):
-    def __init__(self, host: str, port: int, *, deadline: float) -> None:
+    def __init__(
+        self, host: str, port: int, *, deadline: float, context: ssl.SSLContext | None = None
+    ) -> None:
         super().__init__(host, port, timeout=_remaining(deadline))
         self.deadline = deadline
+        self.context = context
         self._create_connection = self._dial
 
     def _dial(
@@ -347,7 +415,7 @@ class _PingConnection(http.client.HTTPConnection):
         address: tuple[str, int],
         _timeout: float,
         _source_address: tuple[str, int] | None,
-    ) -> _DeadlineSocket:
+    ) -> socket.socket:
         host, port = address
         last_error: OSError | None = None
         timed_out: OSError | None = None
@@ -356,7 +424,7 @@ class _PingConnection(http.client.HTTPConnection):
             try:
                 sock = _DeadlineSocket(family, deadline=self.deadline)
                 sock.connect((ip, port))
-                return sock
+                break
             except OSError as exc:
                 if sock is not None:
                     sock.close()
@@ -364,8 +432,19 @@ class _PingConnection(http.client.HTTPConnection):
                 last_error = exc
                 if _is_timeout(exc):
                     timed_out = exc
-        assert last_error is not None
-        raise timed_out or last_error
+        else:
+            assert last_error is not None
+            raise timed_out or last_error
+        assert sock is not None
+        # Outside the loop: a failed handshake is an answer, not a reason to try another address.
+        if self.context is None:
+            return sock
+        return _handshake(sock, self.context, host, self.deadline)
+
+
+def _ping_connection(host: StudioHost, deadline: float) -> _PingConnection:
+    context = studio_tls_context(host) if host.tls else None
+    return _PingConnection(host.host, host.port, deadline=deadline, context=context)
 
 
 def _headers(host: StudioHost) -> Mapping[str, str]:
@@ -374,7 +453,7 @@ def _headers(host: StudioHost) -> Mapping[str, str]:
 
 def _ping(host: StudioHost, resolved: str) -> tuple[int, Any]:
     deadline = time.monotonic() + PING_TIMEOUT_SEC
-    conn = _PingConnection(host.host, host.port, deadline=deadline)
+    conn = _ping_connection(host, deadline)
     response: http.client.HTTPResponse | None = None
     try:
         conn.request(
@@ -436,7 +515,8 @@ def _check_unpingable(host: StudioHost, project_path: Path | str) -> None:
 def locate_studio(project_path: Path | str) -> StudioHost | None:
     """Find the Studio serving ``project_path``, or return None when it is absent.
 
-    Raises ``StudioUnresponsive`` when both discovery attempts time out,
+    Raises ``StudioUnverified`` when an HTTPS Studio cannot be verified with its announced
+    certificate, ``StudioUnresponsive`` when both discovery attempts time out,
     ``StudioBadReply`` when Studio answers with an invalid or unsupported reply, and
     ``StudioNotReachable`` when Studio listens on an address no client may ping.
     """
@@ -465,6 +545,8 @@ def locate_studio(project_path: Path | str) -> StudioHost | None:
                 status, body = _ping(host, resolved)
             except (OSError, http.client.HTTPException, ValueError):
                 raise StudioUnresponsive(host) from None
+    except ssl.SSLError as exc:
+        raise StudioUnverified(host, studio_host_path(project_path)) from exc
     except (OSError, http.client.HTTPException, ValueError):
         log.debug("studio announced at %s:%s did not answer", host.host, host.port)
         return None
@@ -618,7 +700,7 @@ def _cancel(host: StudioHost, run_id: str | None) -> None:
     if run_id is None:
         return
     try:
-        conn = _PingConnection(host.host, host.port, deadline=time.monotonic() + PING_TIMEOUT_SEC)
+        conn = _ping_connection(host, time.monotonic() + PING_TIMEOUT_SEC)
         response: http.client.HTTPResponse | None = None
         try:
             conn.request(

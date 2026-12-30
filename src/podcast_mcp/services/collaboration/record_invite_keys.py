@@ -18,7 +18,6 @@ import ipaddress
 import json
 import re
 import secrets
-import ssl
 import threading
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
@@ -32,6 +31,7 @@ from podcast_mcp.services.app import (
     ProjectWorkspace,
     StudioHost,
     read_studio_host,
+    studio_tls_context,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import pid_is_alive
@@ -299,11 +299,8 @@ def request_studio_host_invite_keys(
     conn: http.client.HTTPConnection | None = None
     try:
         if host.tls:
-            context = ssl.create_default_context()
-            if host.tls_certfile:
-                context.load_verify_locations(cafile=host.tls_certfile)
             conn = http.client.HTTPSConnection(
-                host.host, host.port, timeout=http_timeout, context=context
+                host.host, host.port, timeout=http_timeout, context=studio_tls_context(host)
             )
         else:
             conn = http.client.HTTPConnection(host.host, host.port, timeout=http_timeout)
@@ -319,7 +316,7 @@ def request_studio_host_invite_keys(
             str(data.get("host_fingerprint") or ""),
             str(data.get("link_secret") or ""),
         )
-    except (OSError, http.client.HTTPException, ssl.SSLError, ValueError, CodedValueError):
+    except (OSError, http.client.HTTPException, ValueError, CodedValueError):
         return None
     finally:
         if conn is not None:

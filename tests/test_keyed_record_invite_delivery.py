@@ -835,9 +835,15 @@ def test_invite_key_request_sends_no_token_to_a_certificate_studio_did_not_annou
         announce_studio_host(
             two_track_project,
             StudioHost(
-                "gone", os.getpid(), "127.0.0.1", impostor.port, "tok", "0", tls=True,
+                "gone",
+                os.getpid(),
+                "127.0.0.1",
+                impostor.port,
+                "tok",
+                "0",
+                tls=True,
                 tls_certfile="" if named == "no certificate" else str(studios.certfile),
-            ),  # fmt: skip
+            ),
         )
         keys = request_studio_host_invite_keys(two_track_project, "room", timeout_sec=1.0)
 

@@ -86,7 +86,11 @@ class StudioRun:
 
 
 def _start_studio(
-    project: Path, monkeypatch: pytest.MonkeyPatch, bind_host: str = "127.0.0.1", *, tls: bool = False
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bind_host: str = "127.0.0.1",
+    *,
+    tls: bool = False,
 ) -> tuple[StudioRun, Callable[[], None]]:
     run_app = create_app(served_project=project, bind_host=bind_host)
     try:
@@ -333,9 +337,15 @@ def test_nothing_is_sent_or_written_when_https_cannot_prove_it_is_studio(
         announce_studio_host(
             minimal_project,
             StudioHost(
-                "gone", os.getpid(), "127.0.0.1", impostor.port, "tok", "0",
-                tls=True, tls_certfile=certfile,
-            ),  # fmt: skip
+                "gone",
+                os.getpid(),
+                "127.0.0.1",
+                impostor.port,
+                "tok",
+                "0",
+                tls=True,
+                tls_certfile=certfile,
+            ),
         )
         result = comment_add(minimal_project, "behind its back")
 

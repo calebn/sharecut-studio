@@ -14,6 +14,9 @@ dependencies = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0",
     "mcp>=2.2,<3",
+    # Imported directly by the stdio handoff to verify an HTTPS Studio's certificate; mcp
+    # already installs it (deptry DEP003).
+    "httpx2>=2.10.0",
     "faster-whisper>=1.1.0; sys_platform != 'ios'",
     "av>=11,<19; sys_platform != 'ios'",
     # Imported directly by the opt-in forced aligner (#714); faster-whisper already
