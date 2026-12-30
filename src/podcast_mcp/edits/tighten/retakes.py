@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,10 +21,11 @@ from podcast_mcp.edits.tighten.lexicon import (
 )
 from podcast_mcp.edits.tighten.repeats import _bounded_repeat_start
 from podcast_mcp.edits.tighten.retakes_guards import (
-    _has_modality_flip,
+    _count_non_shared_after_prefix,
     _has_opening_anchor,
     _is_excluded_or_interjection_unit,
     _retake_similarity,
+    _shared_prefix_len,
     _take1_units_aligned,
     _verify_multi_sentence_alignment,
 )
@@ -32,6 +35,7 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _NEGATIVE_ANSWER_WORDS,
     _NON_CONTENT_WORDS,
     _RESTART_MARKER_RE,
+    _STOPWORDS,
     _TRAILING_STUMBLE_STOPWORDS,
     _contains_explicit_retake_phrase,
     _contains_repair_cue,
@@ -71,6 +75,9 @@ class _Unit:
     start: float
     end: float
     ends_question: bool = False
+    ends_clean_sentence: bool = False
+    ends_clause: bool = False
+    ends_restart_marker: bool = False
     token_set: frozenset[str] = frozenset()
     content_set: frozenset[str] = frozenset()
 
@@ -86,6 +93,7 @@ class _RetakeMatch:
 def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
     tokens = tuple(lexicon_form(words[i].text) for i in indices)
     token_set = frozenset(tokens)
+    last_raw = words[indices[-1]].text
     return _Unit(
         word_indices=tuple(indices),
         tokens=tokens,
@@ -94,7 +102,10 @@ def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
         end_i=indices[-1],
         start=words[indices[0]].start,
         end=words[indices[-1]].end,
-        ends_question=_ends_question(words[indices[-1]].text),
+        ends_question=_ends_question(last_raw),
+        ends_clean_sentence=_ends_clean_sentence(last_raw),
+        ends_clause=_ends_clause(last_raw),
+        ends_restart_marker=_ends_restart_marker(last_raw),
         token_set=token_set,
         content_set=token_set - _NON_CONTENT_WORDS,
     )
@@ -141,17 +152,30 @@ def _cue_vocab(
     return ordered_phrases, frozenset(single_words)
 
 
+def _index_cue_phrases(
+    cue_phrases: tuple[tuple[str, ...], ...],
+) -> dict[str, tuple[tuple[str, ...], ...]]:
+    grouped: dict[str, list[tuple[str, ...]]] = {}
+    for phrase in cue_phrases:
+        grouped.setdefault(phrase[0], []).append(phrase)
+    return {first: tuple(items) for first, items in grouped.items()}
+
+
 def _consume_cue_tokens(
     tokens: tuple[str, ...],
     raw_texts: tuple[str, ...],
     cue_phrases: tuple[tuple[str, ...], ...],
     cue_words: frozenset[str],
+    *,
+    phrases_by_first: dict[str, tuple[tuple[str, ...], ...]] | None = None,
 ) -> int:
     pos = 0
     n = len(tokens)
     while pos < n:
+        tok = tokens[pos]
         matched_phrase = False
-        for phrase in cue_phrases:
+        candidates = phrases_by_first.get(tok, ()) if phrases_by_first is not None else cue_phrases
+        for phrase in candidates:
             plen = len(phrase)
             if pos + plen <= n and tokens[pos : pos + plen] == phrase:
                 pos += plen
@@ -159,7 +183,7 @@ def _consume_cue_tokens(
                 break
         if matched_phrase:
             continue
-        if tokens[pos] in cue_words or _RESTART_MARKER_RE.search(normalize_text(raw_texts[pos])):
+        if tok in cue_words or _RESTART_MARKER_RE.search(normalize_text(raw_texts[pos])):
             pos += 1
             continue
         break
@@ -173,12 +197,16 @@ def _is_cue_tokens(
     end_sec: float,
     cue_phrases: tuple[tuple[str, ...], ...],
     cue_words: frozenset[str],
+    *,
+    phrases_by_first: dict[str, tuple[tuple[str, ...], ...]] | None = None,
 ) -> bool:
     if not tokens:
         return True
     if len(tokens) > _MAX_INTERVENING_WORDS or end_sec - start_sec > _MAX_INTERVENING_SPAN_SEC:
         return False
-    consumed = _consume_cue_tokens(tokens, raw_texts, cue_phrases, cue_words)
+    consumed = _consume_cue_tokens(
+        tokens, raw_texts, cue_phrases, cue_words, phrases_by_first=phrases_by_first
+    )
     if consumed == len(tokens):
         return True
     return (
@@ -201,7 +229,7 @@ def _valid_take_units(
     for unit in take_units:
         if _is_excluded_or_interjection_unit(unit.word_indices, unit.tokens, excluded_word_indexes):
             return False
-        if multi and len(unit.tokens) < 3 and _ends_clean_sentence(unit.raw_texts[-1]):
+        if multi and len(unit.tokens) < 3 and unit.ends_clean_sentence:
             return False
     return True
 
@@ -219,15 +247,14 @@ def _group_logical_sentences(take_units: Sequence[_Unit]) -> list[tuple[tuple[st
     pending: list[str] = []
     for unit in take_units:
         pending.extend(unit.tokens)
-        last_raw = unit.raw_texts[-1]
-        if _ends_clean_sentence(last_raw):
+        if unit.ends_clean_sentence:
             grouped.append((tuple(pending), True))
             pending = []
-        elif _ends_restart_marker(last_raw):
+        elif unit.ends_restart_marker:
             grouped.append((tuple(pending), False))
             pending = []
     if pending:
-        grouped.append((tuple(pending), _ends_clause(take_units[-1].raw_texts[-1])))
+        grouped.append((tuple(pending), take_units[-1].ends_clause))
     return grouped
 
 
@@ -276,13 +303,40 @@ def _bounded_retake_start(words: list[TranscriptWord], start_i: int) -> float:
     return 0.0
 
 
+@dataclass(frozen=True, slots=True)
+class _ExistingSpanIndex:
+    spans: tuple[tuple[float, float], ...]
+    starts: tuple[float, ...]
+    end_reach: tuple[float, ...]
+
+    @classmethod
+    def build(cls, existing_spans: Sequence[tuple[float, float]]) -> _ExistingSpanIndex:
+        ordered = tuple(sorted(existing_spans))
+        return cls(
+            spans=ordered,
+            starts=tuple(s for s, _ in ordered),
+            end_reach=tuple(itertools.accumulate((e for _, e in ordered), max)),
+        )
+
+
 def _overlaps_existing(
-    start: float, end: float, existing_spans: Sequence[tuple[float, float]]
+    start: float,
+    end: float,
+    existing_spans: Sequence[tuple[float, float]] | _ExistingSpanIndex,
 ) -> bool:
     span = end - start
     if span <= 0:
         return False
-    for ex_start, ex_end in existing_spans:
+    if isinstance(existing_spans, _ExistingSpanIndex):
+        spans = existing_spans.spans
+        if not spans:
+            return False
+        first = bisect_left(existing_spans.end_reach, min(start, end - 1e-6))
+        stop = bisect_right(existing_spans.starts, max(end, start + 1e-6))
+        candidates: Sequence[tuple[float, float]] = spans[first:stop]
+    else:
+        candidates = existing_spans
+    for ex_start, ex_end in candidates:
         if ex_start <= start + 1e-6 and ex_end >= end - 1e-6:
             return True
         overlap = min(end, ex_end) - max(start, ex_start)
@@ -298,10 +352,85 @@ class _RetakeContext:
     cue_phrases: tuple[tuple[str, ...], ...]
     cue_words: frozenset[str]
     excluded_word_indexes: frozenset[int]
-    existing_spans: Sequence[tuple[float, float]]
+    existing_spans: Sequence[tuple[float, float]] | _ExistingSpanIndex
     project: EpisodeProject | None
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None
     timeline: SessionTimeline | None = None
+    cue_phrases_by_first: dict[str, tuple[tuple[str, ...], ...]] | None = None
+
+
+def _has_unit_modality_flip(
+    take1_units: Sequence[_Unit],
+    take2_units: Sequence[_Unit],
+    *,
+    take1_clean_end: bool,
+    has_explicit_retake_phrase: bool,
+) -> bool:
+    if has_explicit_retake_phrase:
+        return False
+    t1_last_q = take1_units[-1].ends_question
+    t2_last = take2_units[-1]
+    if take1_clean_end and t1_last_q and not t2_last.ends_question:
+        return True
+    if take1_clean_end and t2_last.ends_clean_sentence and (t1_last_q != t2_last.ends_question):
+        return True
+    return any(
+        u1.ends_clean_sentence and u2.ends_clean_sentence and (u1.ends_question != u2.ends_question)
+        for u1, u2 in zip(take1_units, take2_units, strict=False)
+    )
+
+
+def _passes_similarity_prefilter(
+    tokens_a: tuple[str, ...],
+    tokens_b: tuple[str, ...],
+    *,
+    has_repair_cue: bool,
+) -> bool:
+    """Lossless O(|A| + |B|) multiset/prefix upper-bound check matching ``_retake_similarity``."""
+    la, lb = len(tokens_a), len(tokens_b)
+    if la < 3 or lb < 3 or (lb < la and lb / la < 0.70 and (2.0 * lb) / (la + lb) < 0.72):
+        return False
+    set_a, set_b = set(tokens_a), set(tokens_b)
+    shared_set = set_a & set_b
+    if len(set_a) < 2 or len(set_b) < 2 or not any(t not in _NON_CONTENT_WORDS for t in shared_set):
+        return False
+    counts_a, counts_b = Counter(tokens_a), Counter(tokens_b)
+    shared_tokens = sum(min(counts_a[t], cnt) for t, cnt in counts_b.items() if t in counts_a)
+    shared_content = sum(
+        min(counts_a[t], cnt)
+        for t, cnt in counts_b.items()
+        if t in counts_a and t not in _NON_CONTENT_WORDS
+    )
+    prefix_len = _shared_prefix_len(tokens_a, tokens_b)
+    prefix_content = sum(1 for t in tokens_a[:prefix_len] if t not in _NON_CONTENT_WORDS)
+    cue_short = has_repair_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
+    content_a = [t for t in tokens_a if t not in _NON_CONTENT_WORDS]
+    if not cue_short and (
+        shared_content < 2
+        or len(set(content_a)) < 2
+        or sum(1 for t in set_b if t not in _NON_CONTENT_WORDS) < 2
+    ):
+        return False
+    max_cov = shared_tokens / la
+    max_ratio = (2.0 * shared_tokens) / (la + lb)
+    can_prefix = (
+        prefix_len >= 3
+        and (prefix_content >= 2 or prefix_len >= 4 or cue_short)
+        and max_cov >= 0.70
+    )
+    can_refined = (
+        (max_ratio >= 0.72 or max_cov >= 0.75)
+        and shared_content / max(1, len(content_a)) >= 0.65
+        and shared_content >= 3
+        and _has_opening_anchor(tokens_a, tokens_b, content_a)
+    )
+    if not (can_prefix or can_refined):
+        return False
+    if cue_short or prefix_len > 4:
+        return True
+    non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
+    non_shared = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
+    return not (non_shared >= 2 or (non_shared >= 1 and shared_content < 2))
 
 
 def _score_take2_window(
@@ -316,9 +445,9 @@ def _score_take2_window(
 ) -> tuple[float, float, int] | None:
     k = len(take1_units)
     m = len(take2_units)
-    if _has_modality_flip(
-        [(u.raw_texts[-1], u.ends_question) for u in take1_units],
-        [(u.raw_texts[-1], u.ends_question) for u in take2_units],
+    if _has_unit_modality_flip(
+        take1_units,
+        take2_units,
         take1_clean_end=take1_clean_sentence,
         has_explicit_retake_phrase=has_explicit_retake_phrase,
     ):
@@ -332,6 +461,8 @@ def _score_take2_window(
         ):
             return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
+    if not _passes_similarity_prefilter(tokens_a, tokens_b, has_repair_cue=has_repair_cue):
+        return None
     if k >= 2 and not _take1_units_aligned(
         tuple(len(unit.tokens) for unit in take1_units), tokens_a, tokens_b
     ):
@@ -377,7 +508,6 @@ def _eval_take2_candidate(
     ctx: _RetakeContext,
 ) -> tuple[tuple[float, float, int], _RetakeMatch] | None:
     take1_units = units[i : i + k]
-    tokens_a = tuple(tok for unit in take1_units for tok in unit.tokens)
     intervening = units[i + k : j]
     head_j = units[j]
     next_kept_i = head_j.word_indices[strip_len]
@@ -401,12 +531,22 @@ def _eval_take2_candidate(
             words[last_cue_i].end,
             ctx.cue_phrases,
             active_cue_words,
+            phrases_by_first=ctx.cue_phrases_by_first,
         ):
             return None
         end_i = last_cue_i
     else:
         end_i = take1_units[-1].end_i
 
+    take1_clean_sentence = take1_units[-1].ends_clean_sentence
+    take1_clause_end = take1_units[-1].ends_clause
+    has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
+    take1_content_set = frozenset().union(*(unit.content_set for unit in take1_units))
+    if not has_repair_cue and len(take1_content_set) < 2:
+        return None
+    tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
+    if not _valid_take_units((tail_j,), ctx.excluded_word_indexes):
+        return None
     if _overlaps_existing(
         words[take1_units[0].start_i].start, words[end_i].end, ctx.existing_spans
     ):
@@ -421,16 +561,8 @@ def _eval_take2_candidate(
     ):
         return None
 
-    take1_clean_sentence = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
-    take1_clause_end = _ends_clause(take1_units[-1].raw_texts[-1])
-    has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
-    take1_content_set = frozenset().union(*(unit.content_set for unit in take1_units))
-    if not has_repair_cue and len(take1_content_set) < 2:
-        return None
+    tokens_a = tuple(tok for unit in take1_units for tok in unit.tokens)
     has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
-    tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
-    if not _valid_take_units((tail_j,), ctx.excluded_word_indexes):
-        return None
     best_score: tuple[float, float, int] | None = None
     best_match: _RetakeMatch | None = None
     take2_token_set: set[str] = set()
@@ -441,6 +573,13 @@ def _eval_take2_candidate(
         take2_token_set.update(added.token_set)
         take2_content_set.update(added.content_set)
         if m >= 2:
+            if m == 2:
+                t1_first_content = [t for t in take1_units[0].tokens if t not in _NON_CONTENT_WORDS]
+                if not (
+                    _unit_shares_tokens(tail_j, take1_units[0].tokens)
+                    and _has_opening_anchor(take1_units[0].tokens, tail_j.tokens, t1_first_content)
+                ):
+                    break
             if take2_units[-1].start - take2_units[-2].end > ctx.max_gap_sec:
                 break
             if not _valid_take_units(take2_units, ctx.excluded_word_indexes):
@@ -500,14 +639,14 @@ def _find_best_retake_match(
         return None
 
     active_cue_words = _active_cue_words(take1_units[-1], ctx.cue_words)
+    inter_word_count = 0
     for j in range(i + k, len(units)):
         head_j = units[j]
         if head_j.start - take1_units[-1].end > ctx.max_gap_sec:
             break
-        intervening = units[i + k : j]
-        inter_tokens = tuple(tok for unit in intervening for tok in unit.tokens)
-        inter_raw = tuple(raw for unit in intervening for raw in unit.raw_texts)
-        if len(inter_tokens) > _MAX_INTERVENING_WORDS:
+        if j > i + k:
+            inter_word_count += len(units[j - 1].tokens)
+        if inter_word_count > _MAX_INTERVENING_WORDS:
             break
 
         max_m = min(_MAX_SENTENCES_PER_TAKE, len(units) - j)
@@ -516,7 +655,11 @@ def _find_best_retake_match(
             for u_idx in range(j, j + max_m)
         ):
             prefix_len = _consume_cue_tokens(
-                head_j.tokens, head_j.raw_texts, ctx.cue_phrases, active_cue_words
+                head_j.tokens,
+                head_j.raw_texts,
+                ctx.cue_phrases,
+                active_cue_words,
+                phrases_by_first=ctx.cue_phrases_by_first,
             )
             strip_options = [0]
             if prefix_len > 0 and len(head_j.tokens) - prefix_len >= 3:
@@ -534,15 +677,20 @@ def _find_best_retake_match(
                     best_match = match
             if best_match is not None:
                 return best_match
-        if intervening and not _is_cue_tokens(
-            inter_tokens,
-            inter_raw,
-            intervening[0].start,
-            intervening[-1].end,
-            ctx.cue_phrases,
-            active_cue_words,
-        ):
-            break
+        if j > i + k:
+            intervening = units[i + k : j]
+            inter_tokens = tuple(tok for unit in intervening for tok in unit.tokens)
+            inter_raw = tuple(raw for unit in intervening for raw in unit.raw_texts)
+            if not _is_cue_tokens(
+                inter_tokens,
+                inter_raw,
+                intervening[0].start,
+                intervening[-1].end,
+                ctx.cue_phrases,
+                active_cue_words,
+                phrases_by_first=ctx.cue_phrases_by_first,
+            ):
+                break
     return None
 
 
@@ -586,10 +734,14 @@ def _collect_retake_candidates(
         cue_phrases=cue_phrases,
         cue_words=cue_words,
         excluded_word_indexes=excluded_word_indexes,
-        existing_spans=[*existing_spans, *((c.start, c.end) for c in existing_candidates)],
+        existing_spans=_ExistingSpanIndex.build(
+            [*existing_spans, *((c.start, c.end) for c in existing_candidates)]
+        ),
         project=project,
         peer_indexes=peer_indexes,
-        timeline=timeline,
+        timeline=timeline
+        or (SessionTimeline(project, frozen=True) if project is not None else None),
+        cue_phrases_by_first=_index_cue_phrases(cue_phrases),
     )
     candidates: list[_CutCandidate] = []
     i = 0
