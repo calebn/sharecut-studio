@@ -96,7 +96,6 @@ describe("playPendingPreview while room tone is measured (#4874)", () => {
     const outcome = playPendingPreview(PATH, "cut", "suggested");
     const settled = vi.fn();
     void outcome.then(settled);
-    // It keeps asking for three minutes, not less.
     await vi.advanceTimersByTimeAsync(175_000);
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(6_000);
