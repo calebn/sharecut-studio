@@ -234,8 +234,8 @@ def _prepare_launch_context(
     from podcast_mcp.gui.static_assets import missing_bundle_message, static_bundle_ready
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
-    tls_cert = ensure_local_tls_cert(host) if tls else None
     session_token = ensure_non_loopback_session_auth(host)
+    tls_cert = ensure_local_tls_cert(host) if tls else None
     if session_token is not None:
         import logging
 
@@ -345,13 +345,16 @@ def ensure_viewer(
     if isinstance(validated, GuiLaunchResult):
         return validated
 
-    ctx = _prepare_launch_context(
-        validated,
-        host=host,
-        port=port,
-        open_browser=open_browser,
-        tls=tls,
-    )
+    try:
+        ctx = _prepare_launch_context(
+            validated,
+            host=host,
+            port=port,
+            open_browser=open_browser,
+            tls=tls,
+        )
+    except CodedValueError as exc:
+        return _launch_failure(host, port, str(validated), str(exc), tls=tls)
 
     if _health_up(ctx):
         opened = bool(webbrowser.open(ctx.url)) if open_browser else False

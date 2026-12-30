@@ -171,8 +171,12 @@ def _run_foreground_viewer(
         )
         raise typer.Exit(1)
 
+    try:
+        session_token = ensure_non_loopback_session_auth(host)
+    except CodedValueError as exc:
+        typer.echo(f"Error: {exc} (code {exc.code})", err=True)
+        raise typer.Exit(1) from exc
     tls_cert = ensure_local_tls_cert(host) if tls else None
-    session_token = ensure_non_loopback_session_auth(host)
     if session_token is not None:
         typer.echo(
             f"Warning: binding to {host} enables PODCAST_SESSION_AUTHZ=strict. "
