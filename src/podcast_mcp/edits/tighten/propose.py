@@ -278,6 +278,162 @@ def _voices(project: EpisodeProject) -> list[Transcript]:
     return [t for t in heard_transcripts(project) if t.track_id not in wordless]
 
 
+@dataclass(frozen=True)
+class _TightenWorkspace:
+    timeline: SessionTimeline
+    peer_indexes: Any
+    track_ids: set[str]
+    configured_workers: int
+
+
+@dataclass(frozen=True)
+class _TightenGatherResult:
+    candidates: list[_CutCandidate]
+    skip_counts: dict[str, int]
+    audio_caches: dict[str, TrackAudioCache]
+    has_acoustic_gaps: bool
+
+
+def _gather_tighten_candidates(
+    project: EpisodeProject,
+    cfg: dict[str, Any],
+    ws: _TightenWorkspace,
+) -> _TightenGatherResult:
+    acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
+    # The iterator only reads transcript words. Each gather owns its iterator
+    # after this first peek, including the first gap it found.
+    scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in _voices(project)]
+    has_acoustic_gaps = any(gaps is not None for _, gaps in scans)
+    audio_cache_workers = ws.configured_workers or None
+    # Acoustic gathering and candidate analysis may need the dialogue peers.
+    # Decode their raw audio once on the caller's thread, when first needed.
+    audio_caches = (
+        build_track_audio_caches(project, ws.track_ids, max_workers=audio_cache_workers)
+        if has_acoustic_gaps
+        else {}
+    )
+    copy_lags = (
+        PeerCopyLags(project)
+        if any(gaps is not None and t.track_id in audio_caches for t, gaps in scans)
+        else None
+    )
+    # Serial unless the user sets N >= 2 or enrolled speaker profiles are loaded: on the
+    # 4-CPU synthetic benchmark threads lost at 150 to 2400 words because the analysis is
+    # GIL-bound Python (#2364), but the speaker-embedding model releases the GIL.
+    max_workers = ws.configured_workers or 1
+
+    def _gather(
+        scan: tuple[Transcript, AcousticGapPairs | None],
+    ) -> tuple[list[_CutCandidate], dict[str, int]]:
+        transcript, gaps = scan
+        # Per-track skip counts: each worker fills its own dict, merged below.
+        counts: dict[str, int] = {}
+        found = _collect_candidates(
+            transcript,
+            cfg,
+            project=project,
+            skip_counts=counts,
+            peer_indexes=ws.peer_indexes,
+            timeline=ws.timeline,
+        )
+        if gaps is not None:
+            found = _add_acoustic_candidates(
+                found,
+                transcript,
+                cfg,
+                gaps=gaps,
+                project=project,
+                audio_cache=audio_caches.get(transcript.track_id),
+                audio_caches=audio_caches,
+                copy_lags=copy_lags,
+                skip_counts=counts,
+            )
+        return found, counts
+
+    # Gather candidates per transcript (serial unless N >= 2; the acoustic gap scan is
+    # per-gap DSP), keeping transcript order -- the same order
+    # analyze_fillers_and_pauses visits them in -- so one analysis pass
+    # covers all tracks instead of one track at a time.
+    skip_counts: dict[str, int] = {}
+    candidates: list[_CutCandidate] = []
+    for found, counts in run_parallel(scans, _gather, max_workers=max_workers):
+        candidates.extend(found)
+        for key, n in counts.items():
+            skip_counts[key] = skip_counts.get(key, 0) + n
+    return _TightenGatherResult(
+        candidates=candidates,
+        skip_counts=skip_counts,
+        audio_caches=audio_caches,
+        has_acoustic_gaps=has_acoustic_gaps,
+    )
+
+
+def _analyze_and_apply_cuts(
+    project: EpisodeProject,
+    cfg: dict[str, Any],
+    defaults: dict[str, Any],
+    ws: _TightenWorkspace,
+    gather: _TightenGatherResult,
+    *,
+    retained: list[EditDecision] | None,
+    cleanup: ExitStack,
+) -> tuple[list[EditDecision], list[EditDecision]]:
+    audio_caches = (
+        gather.audio_caches
+        if gather.has_acoustic_gaps
+        else build_track_audio_caches(
+            project, ws.track_ids, max_workers=ws.configured_workers or None
+        )
+    )
+    speaker_context = _speaker_cut_context(project)
+    # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
+    # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
+    # 1-2 core machine they buy nothing.
+    analysis_workers = ws.configured_workers or _speaker_workers(speaker_context)
+    word_indexes = _word_indexes(project, gather.candidates)
+    session_air = SessionAir(
+        project, audio_caches=audio_caches, word_indexes=word_indexes, timeline=ws.timeline
+    )
+    cleanup.callback(session_air.release)
+    candidates = pause_stretches(project, gather.candidates, cfg, session_air, ws.peer_indexes)
+    # Built here on the caller's thread (a pool worker would wait on the project lock
+    # that ``mutate`` holds, #1471) and shared with the apply below, whose
+    # cut-speech assessment would otherwise re-read each window from disk (#2364).
+    timeline_caches = shared_timeline_rms_caches(project, defaults=cfg)
+    results = analyze_candidates(
+        project,
+        candidates,
+        cfg,
+        audio_caches=audio_caches,
+        speaker_context=speaker_context,
+        peer_indexes=ws.peer_indexes,
+        word_indexes=word_indexes,
+        timeline_caches=timeline_caches,
+        session_air=session_air,
+        max_workers=analysis_workers,
+    )
+    resolved = _resolve_analyzed_cuts(
+        candidates,
+        results,
+        existing=retained if retained is not None else list(project.edit_decisions),
+        muted=muted_source_spans(project),
+        skip_counts=gather.skip_counts,
+        project=project,
+        timeline=ws.timeline,
+    )
+    return _apply_and_coalesce_cuts(
+        project,
+        resolved,
+        retained=retained,
+        defaults=defaults,
+        cfg=cfg,
+        timeline_caches=timeline_caches,
+        audio_caches=audio_caches,
+        skip_counts=gather.skip_counts,
+        session_air=session_air,
+    )
+
+
 def propose_tighten_edits(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -305,133 +461,31 @@ def propose_tighten_edits(
     # and the working-copy apply/coalesce (only working.edit_decisions mutates; #2364).
     with batch_scope(), ExitStack() as cleanup:
         pin_ignored_word_regions(project)
-        timeline = SessionTimeline(project, frozen=True)
-        acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
-        # The iterator only reads transcript words. Each gather owns its iterator
-        # after this first peek, including the first gap it found.
-        scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in _voices(project)]
-        has_acoustic_gaps = any(gaps is not None for _, gaps in scans)
-        track_ids = {*dialogue_track_ids(project), *(t.track_id for t in project.transcripts)}
-        configured_workers = cfg.get("performance", {}).get("max_workers") or 0
-        audio_cache_workers = configured_workers or None
-        # Acoustic gathering and candidate analysis may need the dialogue peers.
-        # Decode their raw audio once on the caller's thread, when first needed.
-        audio_caches = (
-            build_track_audio_caches(project, track_ids, max_workers=audio_cache_workers)
-            if has_acoustic_gaps
-            else {}
+        ws = _TightenWorkspace(
+            timeline=SessionTimeline(project, frozen=True),
+            peer_indexes=peer_speech_indexes(project),
+            track_ids={*dialogue_track_ids(project), *(t.track_id for t in project.transcripts)},
+            configured_workers=cfg.get("performance", {}).get("max_workers") or 0,
         )
-        copy_lags = (
-            PeerCopyLags(project)
-            if any(gaps is not None and t.track_id in audio_caches for t, gaps in scans)
-            else None
-        )
-        peer_indexes = peer_speech_indexes(project)
-        # Serial unless the user sets N >= 2 or enrolled speaker profiles are loaded: on the
-        # 4-CPU synthetic benchmark threads lost at 150 to 2400 words because the analysis is
-        # GIL-bound Python (#2364), but the speaker-embedding model releases the GIL.
-        max_workers = configured_workers or 1
-
-        def _gather(
-            scan: tuple[Transcript, AcousticGapPairs | None],
-        ) -> tuple[list[_CutCandidate], dict[str, int]]:
-            transcript, gaps = scan
-            # Per-track skip counts: each worker fills its own dict, merged below.
-            counts: dict[str, int] = {}
-            found = _collect_candidates(
-                transcript,
-                cfg,
-                project=project,
-                skip_counts=counts,
-                peer_indexes=peer_indexes,
-                timeline=timeline,
-            )
-            if gaps is not None:
-                found = _add_acoustic_candidates(
-                    found,
-                    transcript,
-                    cfg,
-                    gaps=gaps,
-                    project=project,
-                    audio_cache=audio_caches.get(transcript.track_id),
-                    audio_caches=audio_caches,
-                    copy_lags=copy_lags,
-                    skip_counts=counts,
-                )
-            return found, counts
-
-        # Gather candidates per transcript (serial unless N >= 2; the acoustic gap scan is
-        # per-gap DSP), keeping transcript order -- the same order
-        # analyze_fillers_and_pauses visits them in -- so one analysis pass
-        # covers all tracks instead of one track at a time.
-        skip_counts: dict[str, int] = {}
-        candidates: list[_CutCandidate] = []
-        for found, counts in run_parallel(scans, _gather, max_workers=max_workers):
-            candidates.extend(found)
-            for key, n in counts.items():
-                skip_counts[key] = skip_counts.get(key, 0) + n
-
-        if not candidates:
+        gather = _gather_tighten_candidates(project, cfg, ws)
+        if not gather.candidates:
             # Commit the same replacement policy after gathering succeeds.
             # Keeping all rows uses the copied list the ordinary path would publish.
             project.edit_decisions = (
                 retained if retained is not None else deepcopy(project.edit_decisions)
             )
-            return TightenProposal(decisions=[], skip_counts=dict(skip_counts))
-
-        if not has_acoustic_gaps:
-            audio_caches = build_track_audio_caches(
-                project, track_ids, max_workers=audio_cache_workers
-            )
-        speaker_context = _speaker_cut_context(project)
-        # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
-        # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
-        # 1-2 core machine they buy nothing.
-        analysis_workers = configured_workers or _speaker_workers(speaker_context)
-        word_indexes = _word_indexes(project, candidates)
-        session_air = SessionAir(
-            project, audio_caches=audio_caches, word_indexes=word_indexes, timeline=timeline
-        )
-        cleanup.callback(session_air.release)
-        candidates = pause_stretches(project, candidates, cfg, session_air, peer_indexes)
-        # Built here on the caller's thread (a pool worker would wait on the project lock
-        # that ``mutate`` holds, #1471) and shared with the apply below, whose
-        # cut-speech assessment would otherwise re-read each window from disk (#2364).
-        timeline_caches = shared_timeline_rms_caches(project, defaults=cfg)
-        results = analyze_candidates(
+            return TightenProposal(decisions=[], skip_counts=dict(gather.skip_counts))
+        edit_decisions, this_run = _analyze_and_apply_cuts(
             project,
-            candidates,
             cfg,
-            audio_caches=audio_caches,
-            speaker_context=speaker_context,
-            peer_indexes=peer_indexes,
-            word_indexes=word_indexes,
-            timeline_caches=timeline_caches,
-            session_air=session_air,
-            max_workers=analysis_workers,
-        )
-        resolved = _resolve_analyzed_cuts(
-            candidates,
-            results,
-            existing=retained if retained is not None else list(project.edit_decisions),
-            muted=muted_source_spans(project),
-            skip_counts=skip_counts,
-            project=project,
-            timeline=timeline,
-        )
-        edit_decisions, this_run = _apply_and_coalesce_cuts(
-            project,
-            resolved,
+            defaults,
+            ws,
+            gather,
             retained=retained,
-            defaults=defaults,
-            cfg=cfg,
-            timeline_caches=timeline_caches,
-            audio_caches=audio_caches,
-            skip_counts=skip_counts,
-            session_air=session_air,
+            cleanup=cleanup,
         )
     project.edit_decisions = edit_decisions
-    return TightenProposal(decisions=this_run, skip_counts=dict(skip_counts))
+    return TightenProposal(decisions=this_run, skip_counts=dict(gather.skip_counts))
 
 
 def _flag_possible_words(
