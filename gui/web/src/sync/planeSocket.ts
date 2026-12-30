@@ -34,6 +34,7 @@ const DROP_AFTER_TICKS = 30;
 export const SILENT_CLOSE_CODE = 4000;
 
 export type PlaneLiveness<M extends PlaneFrame> = {
+  /** Silence is judged only once a beat came, so a server that sends none is never misread. */
   isBeat: (msg: M) => boolean;
   onLive: () => void;
   onQuiet: () => void;

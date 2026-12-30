@@ -374,6 +374,8 @@ def stage_video_segment(
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
     seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
     final_path = root / seg_rel
+    # ``on_staged`` must raise when the ledger did not take the row: the file and the object
+    # are then kept, and a retry stages the file again without a second download.
     if final_path.is_file() and final_path.stat().st_size > 0:
         stamp = _read_back(final_path, sha_lower)
         if stamp is None:

@@ -83,8 +83,7 @@ class LandingBase:
         room file lock orders processes (ACK auto-land vs. CLI or MCP ``record land``), so
         each land re-reads the previous land's commit and landed marks (#503).
         Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC``, then raises ``LandBusyError`` to retry.
-        Network or synced filesystems may not honour the OS advisory file locks
-        (recording-session.md § Timeline landing).
+        Network or synced filesystems may not honour the OS advisory file locks.
         """
         project = self.workspace.project
         with (
