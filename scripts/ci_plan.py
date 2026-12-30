@@ -15,8 +15,8 @@ browser suites), `pytest` (`full`, `web`, `docs`, `web-docs`, `changed`, `quick`
 `skip-native-*` proofs from `ci_native` (digit `1` skips a native family; `0` runs it).
 An ordinary pull request never gets `pytest=full`, so it does not enforce the coverage
 floor: its `changed` scope runs `SMOKE_TESTS` (plus `SRC_CATALOG_TESTS` when `src/`
-changes) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run (`workflow_dispatch`) runs the full suite and
-the floor.
+changes) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run
+(`workflow_dispatch`) runs the full suite and the floor.
 `REQUIRED_CHECKS` is the one list of required status contexts: `required-checks` renders
 it into docs/testing.md and docs/contributing.md, the merge gate reads it, and
 `tests/test_ci_plan.py` diffs it against `make ci-body` and the workflows.
@@ -142,8 +142,7 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_smoke.py",
     "tests/e2e/test_fixture_social.py",
 )
-# Also run whenever the diff touches src/: they read the mounted app and the whole source
-# tree, so no reach rule or budget may drop them.
+# Run on every src/ change, outside the budget: any source file can add a route or a store.
 SRC_CATALOG_TESTS = (
     "tests/test_gui_route_inventory.py",
     "tests/test_persistent_store_catalog.py",
@@ -996,13 +995,12 @@ def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
 def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     """The pytest files the `changed` scope runs, sorted.
 
-    `SMOKE_TESTS` and every changed test file always run, as do `SRC_CATALOG_TESTS` when the
-    diff touches `src/`. The files the diff reaches
-    (naming a changed path, its dotted module or a script that imports a changed script,
-    reading a changed docs or gui/web path, or walking the src tree) share
-    `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change cannot crowd out a
-    narrow one. The promotion run keeps the full suite, so it still runs a test that was
-    missed or did not fit, before the release.
+    `SMOKE_TESTS`, every changed test file and, for a `src/` change, `SRC_CATALOG_TESTS`
+    always run. The files the diff reaches (naming a changed path, its dotted module or a
+    script that imports a changed script, reading a changed docs or gui/web path, or walking
+    the src tree) share `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change
+    cannot crowd out a narrow one. The promotion run keeps the full suite, so it still runs a
+    test that was missed or did not fit, before the release.
     """
     edited = {
         path
