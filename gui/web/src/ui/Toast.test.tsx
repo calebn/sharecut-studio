@@ -272,7 +272,7 @@ describe("Toast", () => {
   });
 
   it("caps the card and keeps a visible Dismiss inside the large-text container query", () => {
-    const base = partial("ui.css");
+    const base = partial("ui-toast.css");
     const css = partial("toast-progress.css");
     expect(rule(css, ".ui-toast-region")).toMatch(
       /container:\s*ui-toast-region\s*\/\s*inline-size;/,

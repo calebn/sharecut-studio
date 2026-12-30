@@ -38,9 +38,9 @@ describe("Deliver layout and empty-state spacing styles", () => {
   });
 
   it("separates inline empty-state hint text from action children with flex gap", () => {
-    const ui = read("ui.css");
+    const uiField = read("ui-field.css");
     const action = ruleBody(
-      ui,
+      uiField,
       ".ui-empty-state:is(.ui-empty-state--action, :has(button, a))",
     );
     expect(action).toMatch(/display:\s*flex/);
