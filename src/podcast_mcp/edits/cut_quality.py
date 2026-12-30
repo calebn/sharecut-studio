@@ -107,6 +107,21 @@ def measure_join_jump_db(
 JumpCache = dict[tuple[str, float], "float | None"]
 
 
+@dataclass(frozen=True)
+class CutRiskOptions:
+    """Optional scoring context and memo caches for :func:`assess_cut_risk`."""
+
+    filler_confidence: float | None = None
+    boundary_confidence: float | None = None
+    cache: JumpCache | None = None
+    audio_cache: TrackAudioCache | None = None
+    word_index: CutWordIndex | None = None
+    score_joins: bool = True
+
+
+_DEFAULT_CUT_RISK_OPTIONS = CutRiskOptions()
+
+
 def _measure_join_jump_cached(
     project: EpisodeProject,
     track_id: str,
@@ -393,43 +408,38 @@ def assess_cut_risk(
     start: float,
     end: float,
     *,
-    filler_confidence: float | None = None,
-    boundary_confidence: float | None = None,
     defaults: EffectiveConfig,
-    cache: JumpCache | None = None,
-    audio_cache: TrackAudioCache | None = None,
-    word_index: CutWordIndex | None = None,
-    score_joins: bool = True,
+    options: CutRiskOptions = _DEFAULT_CUT_RISK_OPTIONS,
 ) -> CutRisk:
     """Score a cut from boundary and ASR confidence, word margins and, for a splice,
-    the level jump at each edge. ``score_joins=False`` drops the jump terms for a cut
-    whose edges meet a pad instead of each other (#978)."""
+    the level jump at each edge. ``options.score_joins=False`` drops the jump terms
+    for a cut whose edges meet a pad instead of each other (#978)."""
     tighten = _tighten_cfg(defaults)
     max_score = float(tighten.get("max_cut_risk_score", 0.65))
     reasons: list[str] = []
     score = 0.0
 
-    if boundary_confidence is not None and boundary_confidence < 0.35:
+    if options.boundary_confidence is not None and options.boundary_confidence < 0.35:
         score += 0.35
-        reasons.append(f"low boundary confidence ({boundary_confidence:.2f})")
+        reasons.append(f"low boundary confidence ({options.boundary_confidence:.2f})")
 
     margin_violation = word_margin_violation_sec(
-        project, track_id, start, end, word_index=word_index, defaults=defaults
+        project, track_id, start, end, word_index=options.word_index, defaults=defaults
     )
     if margin_violation > 0:
         score += min(0.35, margin_violation * 20.0)
         reasons.append(f"within word margin ({margin_violation * 1000:.0f}ms)")
 
     min_filler_conf = float(tighten.get("min_filler_confidence", 0.15))
-    if filler_confidence is not None and filler_confidence < min_filler_conf:
+    if options.filler_confidence is not None and options.filler_confidence < min_filler_conf:
         score += 0.25
-        reasons.append(f"low filler ASR confidence ({filler_confidence:.2f})")
+        reasons.append(f"low filler ASR confidence ({options.filler_confidence:.2f})")
 
-    if score_joins:
+    if options.score_joins:
         h = _heuristics(defaults)
         for label, edge in (("start", start), ("end", end)):
             jump = _measure_join_jump_cached(
-                project, track_id, edge, cache, audio_cache=audio_cache
+                project, track_id, edge, options.cache, audio_cache=options.audio_cache
             )
             if jump is not None and jump >= float(h["boundary_jump_db"]):
                 score += 0.2
@@ -478,11 +488,13 @@ def optimize_and_assess(
         track_id,
         opt.start,
         opt.end,
-        filler_confidence=filler_confidence,
-        boundary_confidence=opt.confidence,
         defaults=defaults,
-        cache=cache,
-        audio_cache=audio_cache,
-        word_index=word_index,
+        options=CutRiskOptions(
+            filler_confidence=filler_confidence,
+            boundary_confidence=opt.confidence,
+            cache=cache,
+            audio_cache=audio_cache,
+            word_index=word_index,
+        ),
     )
     return opt, risk

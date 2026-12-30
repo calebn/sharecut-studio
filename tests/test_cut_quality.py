@@ -8,6 +8,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_quality
 from podcast_mcp.edits.cut_quality import (
+    CutRiskOptions,
     _measure_join_jump_cached,
     assess_cut_risk,
     long_fade_reach_sec,
@@ -63,9 +64,8 @@ def test_assess_cut_risk_low_filler_asr_confidence():
             "host",
             1.0,
             1.2,
-            filler_confidence=0.05,
-            boundary_confidence=0.9,
             defaults={"tighten": {"max_cut_risk_score": 0.65, "min_filler_confidence": 0.15}},
+            options=CutRiskOptions(filler_confidence=0.05, boundary_confidence=0.9),
         )
     assert any("filler ASR" in r for r in risk.reasons)
 
@@ -87,8 +87,8 @@ def test_assess_cut_risk_reports_margin_violation():
             "host",
             1.0,
             1.2,
-            boundary_confidence=0.9,
             defaults={"tighten": {"max_cut_risk_score": 0.65}},
+            options=CutRiskOptions(boundary_confidence=0.9),
         )
     assert any("margin" in r for r in risk.reasons)
 
@@ -104,11 +104,11 @@ def test_assess_cut_risk_only_end_join_harsh():
             "host",
             1.0,
             1.2,
-            boundary_confidence=0.2,
             defaults={
                 "tighten": {"max_cut_risk_score": 0.65},
                 "analysis": {"heuristics": {"boundary_jump_db": 12.0}},
             },
+            options=CutRiskOptions(boundary_confidence=0.2),
         )
     assert any("end" in r for r in risk.reasons)
     assert risk.score > 0.5
@@ -150,11 +150,11 @@ def test_assess_cut_risk_only_start_join_harsh():
             "host",
             1.0,
             1.2,
-            boundary_confidence=0.9,
             defaults={
                 "tighten": {"max_cut_risk_score": 0.65},
                 "analysis": {"heuristics": {"boundary_jump_db": 12.0}},
             },
+            options=CutRiskOptions(boundary_confidence=0.9),
         )
     assert any("start" in r for r in risk.reasons)
 
@@ -252,8 +252,8 @@ def test_assess_cut_risk_short_cut_window():
         "host",
         1.0,
         1.01,
-        boundary_confidence=0.9,
         defaults={"tighten": {"max_cut_risk_score": 0.65}},
+        options=CutRiskOptions(boundary_confidence=0.9),
     )
     assert any("short" in r for r in risk.reasons)
 
@@ -269,11 +269,11 @@ def test_assess_cut_risk_flags_harsh_join():
             "host",
             1.0,
             1.2,
-            boundary_confidence=0.2,
             defaults={
                 "tighten": {"max_cut_risk_score": 0.65},
                 "analysis": {"heuristics": {"boundary_jump_db": 12.0}},
             },
+            options=CutRiskOptions(boundary_confidence=0.2),
         )
     assert risk.too_risky
     assert any("harsh" in r for r in risk.reasons)
@@ -576,9 +576,8 @@ def test_assess_cut_risk_safe_when_confident():
             "host",
             1.0,
             1.2,
-            filler_confidence=0.9,
-            boundary_confidence=0.9,
             defaults={"tighten": {"max_cut_risk_score": 0.65}},
+            options=CutRiskOptions(filler_confidence=0.9, boundary_confidence=0.9),
         )
     assert not risk.too_risky
 
