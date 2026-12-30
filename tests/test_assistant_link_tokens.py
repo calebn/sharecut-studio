@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer
 from fastapi.testclient import TestClient
 from tests.test_cli_agent_policy import GATED_ARGS, LEAVES, _waiting_argv
 from tests.test_deliver_listen_pin import _record_current_export, _seed_dialogue
@@ -84,6 +85,10 @@ def _argv(op: str, project: Path) -> list[str]:
 def test_no_terminal_command_prints_a_persons_token(
     links: Links, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # CliRunner builds the whole command tree on every call, which over this many commands
+    # outlasts the test timeout on a loaded runner. Build it once, as one CLI process does.
+    command = typer.main.get_command(app)
+    monkeypatch.setattr("typer.testing._get_command", lambda _app: command)
     ops = {op for op in LEAVES if op in READS or op.startswith(("review.", "record."))}
     listen = ["review", "share", "--listen", "--project", str(links.project)]
     runs = [_argv(op, links.project) for op in sorted(ops - _NOT_RUN)]
