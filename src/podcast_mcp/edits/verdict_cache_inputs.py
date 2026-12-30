@@ -93,13 +93,14 @@ def _span_source_windows(
     """Source intervals covered by ``indexes`` inside timeline ``[lo, hi]`` (padded for _EPS)."""
     if hi <= lo:
         return []
+    q_lo, q_hi = lo - 2e-6, hi + 2e-6
     windows: list[tuple[float, float]] = []
     for idx in indexes:
         if idx is None:
             continue
-        for span in idx.candidates_timeline(lo - 1e-6, hi + 1e-6):
-            tl_a = max(lo, span.timeline_start)
-            tl_b = min(hi, span.timeline_end)
+        for span in idx.candidates_timeline(q_lo, q_hi):
+            tl_a = max(q_lo, span.timeline_start)
+            tl_b = min(q_hi, span.timeline_end)
             if tl_b > tl_a:
                 a = span.source_at(tl_a)
                 b = span.source_at(tl_b)
@@ -128,7 +129,7 @@ def _group_windows(
         equiv_sids[tid, sid] = timeline.equivalent_source_ids(tid, sid)
     idx = timeline._placements_index(tid, equiv_sids[tid, sid])
     if idx is None:
-        return [(lo, hi)] if hi > lo else []
+        return [(lo - 2e-6, hi + 2e-6)] if hi > lo else []
     return _span_source_windows([idx], lo, hi)
 
 

@@ -375,3 +375,73 @@ def test_batch_cuts_read_randomized_parity_against_brute_force(tmp_path: Path) -
             if cid != edit.id and _chosen_on_timeline(proj, ext.track_id, (ext,), lo, hi, tl)
         )
         assert got == expected
+
+
+def test_batch_cuts_read_preserves_ulp_clip_end_and_merge_eps_seam_bridge(tmp_path: Path) -> None:
+    from podcast_mcp.edits.cut_speech import LaneSourceExtent, _chosen_on_timeline
+    from podcast_mcp.edits.verdict_cache_inputs import chosen_by_track_in_window
+    from podcast_mcp.models import SourceRecording
+
+    defaults = load_defaults()
+    raw = tmp_path / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    (raw / "host.wav").write_bytes(b"\0\0" * 100)
+    proj = EpisodeProject.create("ulp-edge", str(tmp_path))
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=40.0),
+        )
+    ]
+    proj.sources = [SourceRecording(id="s_host", path="raw/host.wav", duration_sec=40.0)]
+    # Case 1: 1-ULP clip-end overshoot in _map_source_span: (0.1 + (4.1 - 0.3)) + (8.01 - 4.1) > 7.81
+    proj.clips = [
+        Clip(
+            id="c1",
+            track_id="host",
+            source_id="s_host",
+            source_start=0.3,
+            source_end=8.01,
+            timeline_start=0.1,
+        )
+    ]
+    e1 = _cut("e1", 4.1, 8.01)
+    e2 = _cut("e2", 14.0, 14.5)
+    reach = verdict_cache.check_reach_sec(proj, e2, (e2.start, e2.end), defaults)
+    span2 = (7.81 + reach, 7.81 + reach + 0.5)
+    batch = _source_extents([e1, e2])
+    assert verdict_cache.batch_cuts_read(proj, e2, span2, defaults, batch) == frozenset({"e1"})
+    payload_batch = chosen_by_track_in_window(
+        proj, ["host"], [batch["e1"]], 7.81, 7.81 + reach + 1.0, _chosen_on_timeline
+    )
+    assert payload_batch == {
+        "host": _chosen_on_timeline(proj, "host", [batch["e1"]], 7.81, 7.81 + reach + 1.0)
+    }
+
+    # Case 2: <= _MERGE_EPS (1e-6) gap bridged by _map_source_span inside [5.0000002, 5.0000006)
+    proj.clips = [
+        Clip(
+            id="g_left",
+            track_id="host",
+            source_id="s_host",
+            source_start=4.0,
+            source_end=5.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="g_right",
+            track_id="host",
+            source_id="s_host",
+            source_start=5.0000008,
+            source_end=6.0000008,
+            timeline_start=5.0000008,
+        ),
+    ]
+    seam_ext = LaneSourceExtent("host", 4.0, 6.0)
+    seam_lo, seam_hi = 5.0000002, 5.0000006
+    got_bridge = chosen_by_track_in_window(
+        proj, ["host"], [seam_ext], seam_lo, seam_hi, _chosen_on_timeline
+    )
+    assert got_bridge == {"host": _chosen_on_timeline(proj, "host", [seam_ext], seam_lo, seam_hi)}

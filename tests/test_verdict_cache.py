@@ -1293,3 +1293,33 @@ def test_chosen_by_track_in_window_matches_brute_force_and_preview_words_invalid
     project.transcripts[0].words = [TranscriptWord(text="only", start=5.1, end=5.2)]
     w4 = verdict_cache.suggested_preview_words(project, edit, (5.0, 5.4), defaults)
     assert w4 is not None and [w.text for w in w4] == ["only"]
+
+
+def test_chosen_by_track_in_window_preserves_merge_eps_seam_bridge(tmp_path: Path) -> None:
+    from podcast_mcp.edits.cut_speech import LaneSourceExtent, _chosen_on_timeline
+    from podcast_mcp.edits.verdict_cache_inputs import chosen_by_track_in_window
+
+    project = _project(tmp_path)
+    project.clips = [
+        Clip(
+            id="s1",
+            track_id="host",
+            source_id="s_host",
+            source_start=4.0,
+            source_end=5.0,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="s2",
+            track_id="host",
+            source_id="s_host",
+            source_start=5.0000008,
+            source_end=10.0000008,
+            timeline_start=5.0000008,
+        ),
+    ]
+    ext = LaneSourceExtent("host", 4.0, 6.0)
+    lo, hi = 5.0000002, 5.0000006
+    assert chosen_by_track_in_window(project, ["host"], [ext], lo, hi, _chosen_on_timeline) == {
+        "host": _chosen_on_timeline(project, "host", [ext], lo, hi)
+    }
