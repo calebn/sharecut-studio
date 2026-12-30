@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -39,6 +40,7 @@ class _Filtered(NamedTuple):
 class _FilteredViews:
     def __init__(self, projects: int = 2) -> None:
         self._projects = projects
+        self._lock = Lock()
         self._data: OrderedDict[str, dict[GuestView, _Filtered]] = OrderedDict()
 
     def get(
@@ -49,29 +51,57 @@ class _FilteredViews:
         hidden: frozenset[str],
         private: frozenset[str],
     ) -> Sections | None:
-        held = self._data.get(path, {}).get(view)
-        if held is None or (held.hidden, held.private) != (hidden, private):
-            return None
-        if held.source.keys() != source.keys():
-            return None
-        if any(held.source[key] is not value for key, value in source.items()):
-            return None
-        return held.seen
+        with self._lock:
+            held = self._data.get(path, {}).get(view)
+            if held is None or (held.hidden, held.private) != (hidden, private):
+                return None
+            if held.source.keys() != source.keys():
+                return None
+            if any(held.source[key] is not value for key, value in source.items()):
+                return None
+            return held.seen
 
     def keep(self, path: str, view: GuestView, filtered: _Filtered) -> None:
-        views = self._data.pop(path, {})
-        views[view] = filtered
-        self._data[path] = views
-        while len(self._data) > self._projects:
-            self._data.popitem(last=False)
+        with self._lock:
+            views = self._data.pop(path, {})
+            views[view] = filtered
+            self._data[path] = views
+            while len(self._data) > self._projects:
+                self._data.popitem(last=False)
 
     def clear(self) -> None:
-        with _BUILDING:
+        with self._lock:
             self._data.clear()
 
 
-_BUILDING = Lock()
+@dataclass
+class _LockSlot:
+    lock: Lock = field(default_factory=Lock)
+    waiters: int = 0
+
+
+_LOCKS_GUARD = Lock()
+_PROJECT_LOCKS: dict[str, _LockSlot] = {}
 filtered_views = _FilteredViews()
+
+
+@contextmanager
+def _project_lock(path: str) -> Iterator[None]:
+    """Serialize guest-delta builds per project path without blocking other projects."""
+    with _LOCKS_GUARD:
+        slot = _PROJECT_LOCKS.get(path)
+        if slot is None:
+            slot = _LockSlot()
+            _PROJECT_LOCKS[path] = slot
+        slot.waiters += 1
+    try:
+        with slot.lock:
+            yield
+    finally:
+        with _LOCKS_GUARD:
+            slot.waiters -= 1
+            if slot.waiters == 0 and _PROJECT_LOCKS.get(path) is slot:
+                del _PROJECT_LOCKS[path]
 
 
 def _filtered(
@@ -142,7 +172,7 @@ class GuestDeltas:
 
         It never carries a word's facts: a page gains no word this way.
         """
-        with _BUILDING:
+        with _project_lock(self.path):
             built = self._built.get(view)
             if built is None:
                 try:
