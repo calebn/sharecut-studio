@@ -164,6 +164,8 @@ def test_upload_and_presign_proxy(minimal_project, monkeypatch):
     urls = presigned_proxy_urls(ws.project, track_id, object_store=cfg)
     assert urls is not None
     assert len(urls) == ws.project.track_by_id(track_id).proxy.chunk_count
+    expired = "2000-01-01T00:00:00Z"
+    assert presigned_proxy_urls(ws.project, track_id, expires_at=expired, object_store=cfg) is None
     fake.upload_fileobj.reset_mock()
     upload_track_proxy_to_object_store(ws, track_id, object_store=cfg)
     assert not fake.upload_fileobj.called

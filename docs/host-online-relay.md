@@ -631,7 +631,8 @@ code in `X-Sharecut-Error-Code`. This table says which capability each group nee
 
 Publishing a review version writes `mix.wav` and `mix.mp3` (about 128 kbps), and `GET /api/review/{token}/audio`
 serves the MP3 by default. With an S3-compatible object store configured on the **host**, a link that keeps its
-published mix uploads it to a private bucket, and `/audio` answers **302** to a short-lived presigned URL, so the
+published mix uploads it to a private bucket, and `/audio` answers **302** to a short-lived presigned URL (at most 24 h,
+never past the share's expiry), so the
 guest fetches the bytes from storage and not through the tunnel.
 Without one, or if the upload fails, the host streams the local file. Revoking deletes the object when no other active
 share references that version. A direct loopback review page streams from the Studio's own route so its media policy

@@ -19,6 +19,7 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.media.review_media import (
     media_type_for_path,
     presign_ttl_seconds,
+    presigned_review_audio_url,
     review_guest_audio_path,
     upload_review_version_to_object_store,
 )
@@ -71,10 +72,10 @@ def test_presign_ttl_clamped():
     assert presign_ttl_seconds(None) == 24 * 3600
     far = (datetime.now(UTC) + timedelta(days=10)).isoformat()
     assert presign_ttl_seconds(far) == 24 * 3600
-    near = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
-    assert presign_ttl_seconds(near) == 3600
+    near = (datetime.now(UTC) + timedelta(seconds=60)).isoformat()
+    assert 0 < presign_ttl_seconds(near) <= 60
     mid = (datetime.now(UTC) + timedelta(hours=6)).isoformat()
-    assert 3600 <= presign_ttl_seconds(mid) <= 24 * 3600
+    assert 6 * 3600 - 60 <= presign_ttl_seconds(mid) <= 6 * 3600
 
 
 def test_media_type_for_path():
@@ -462,7 +463,7 @@ def test_presign_ttl_invalid_and_naive():
     naive = (datetime.now(UTC) + timedelta(hours=2)).replace(tzinfo=None).isoformat()
     assert 3600 <= presign_ttl_seconds(naive) <= 24 * 3600
     past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    assert presign_ttl_seconds(past) == 3600
+    assert presign_ttl_seconds(past) == 0
 
 
 def test_upload_returns_none_without_object_store(minimal_project, sample_wav, monkeypatch):
@@ -587,3 +588,17 @@ def test_uploading_and_clearing_the_object_store_key_write_no_history_step(
     assert delete_object_store_object_if_unused(ws, ver["id"], object_store=fake) is True
     assert get_version(load_project(minimal_project), ver["id"]).object_store_key is None
     assert _history_state(ws) == before
+
+
+def test_an_expired_share_gets_no_signed_media_url(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed_premix(minimal_project, sample_wav)
+    version_id = ReviewService(ws).publish(label="v1")["id"]
+    store = _FakeObjectStore()
+    upload_review_version_to_object_store(ws, version_id, object_store=store)
+    ws.reload()
+    past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+
+    assert (
+        presigned_review_audio_url(ws.project, version_id, expires_at=past, object_store=store)
+        is None
+    )

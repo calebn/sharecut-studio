@@ -246,6 +246,8 @@ def presigned_proxy_urls(
     if client is None or not keys:
         return None
     ttl = presign_ttl_seconds(expires_at)
+    if not ttl:
+        return None
     return [client.presigned_get_url(key, expires_in=ttl) for key in keys]
 
 
