@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 import copy
-import json
 import logging
-import math
 import re
-import tempfile
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
 from stat import S_ISREG
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -18,43 +14,57 @@ import numpy as np
 from filelock import FileLock, Timeout
 
 from podcast_mcp.config.defaults import EffectiveConfig, whisper_cache_dir
-from podcast_mcp.engines.asr_input import asr_input, info_duration
+from podcast_mcp.engines import transcribe_decode as _decode
+from podcast_mcp.engines import transcribe_flags as _flags
+from podcast_mcp.engines import transcribe_jobs as _jobs
 from podcast_mcp.engines.asr_loops import LoopReport, guard_transcript
 from podcast_mcp.engines.asr_options import AsrOptions, normalize_language
-from podcast_mcp.engines.asr_segments import (
-    extract_segment_words,
-    record_low_posterior_evidence,
-    resolve_transcript_languages,
-)
-from podcast_mcp.engines.asr_silence import (
-    SpeechLevels,
-    below_evidence_floor,
-    evidence_applies,
-    refresh_silence_flags,
-    silence_filter_fingerprint,
-)
-from podcast_mcp.engines.asr_timing import (
-    ANOMALOUS_WORD_DURATION_REASON,
-    DEFAULT_MAX_WORD_DURATION_SEC,
-    word_duration_is_anomalous,
-)
+from podcast_mcp.engines.asr_silence import SpeechLevels, evidence_applies
+from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.models.whisper import (
     DEFAULT_WHISPER_MODEL,
-    WhisperWeightsMissingError,
     english_only_refusal,
     english_only_whisper,
     resolve_whisper_model_path,
     validate_whisper_model,
 )
 from podcast_mcp.engines.mono_downmix import holds_microphones
+from podcast_mcp.engines.transcribe_decode import DECODE_SEED as DECODE_SEED
+from podcast_mcp.engines.transcribe_decode import (
+    TRANSCRIBE_CANCELLED as TRANSCRIBE_CANCELLED,
+)
+from podcast_mcp.engines.transcribe_flags import (
+    ALIGNMENT_SUCCESS_STATUSES as ALIGNMENT_SUCCESS_STATUSES,
+)
+from podcast_mcp.engines.transcribe_flags import (
+    PUNCTUATION_RATE_OUTLIER_REASON as PUNCTUATION_RATE_OUTLIER_REASON,
+)
+from podcast_mcp.engines.transcribe_flags import (
+    collect_anomalous_asr_duration_flags as collect_anomalous_asr_duration_flags,
+)
+from podcast_mcp.engines.transcribe_flags import (
+    collect_punctuation_outlier_flags as collect_punctuation_outlier_flags,
+)
+from podcast_mcp.engines.transcribe_flags import flag_anomalous_asr_durations
+from podcast_mcp.engines.transcribe_flags import (
+    forced_alignment_succeeded as forced_alignment_succeeded,
+)
+from podcast_mcp.engines.transcribe_flags import (
+    track_punctuation_rate as track_punctuation_rate,
+)
+from podcast_mcp.engines.transcribe_jobs import TranscribeJob as TranscribeJob
+from podcast_mcp.engines.transcribe_jobs import (
+    cache_id_part,
+    dialogue_transcribe_jobs,
+    track_transcribe_job,
+)
 from podcast_mcp.engines.transcribe_pool import run_jobs_concurrently, transcribe_worker_count
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.engines.whisper_device import CPU_PLACEMENT, WhisperPlacement, choose_placement
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
-    TrackRole,
     Transcript,
     TranscriptKey,
     TranscriptWord,
@@ -63,144 +73,20 @@ from podcast_mcp.util import host_platform, native_whisper
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
-from podcast_mcp.util.hashing import sha256_file, short_digest
-from podcast_mcp.util.model_missing import ModelMissing
-from podcast_mcp.util.progress import (
-    CancelledProgress,
-    ProgressReporter,
-    raise_if_cancel_requested,
-    resolve_progress_task,
-)
-from podcast_mcp.util.project_state import asr_cache_lock_path, current_cancel_check
-from podcast_mcp.util.workspace_paths import resolve_cache_file, resolve_under_workspace
+from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.progress import ProgressReporter
+from podcast_mcp.util.project_state import asr_cache_lock_path
+from podcast_mcp.util.workspace_paths import resolve_cache_file
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.word_align import WordAligner, WordAlignResult
 
 log = logging.getLogger(__name__)
 
-TRANSCRIBE_CANCELLED = "Transcription cancelled"
 ASR_CACHE_VARIANTS = 2
 ASR_CACHE_LOCK_TIMEOUT_SEC = 10.0
 
 _T = TypeVar("_T")
-# A bare "out of memory" is left out: the host raises it too, and the CPU needs more host memory.
-_GPU_ERROR = re.compile(r"cuda|cublas|cudnn|\bgpu\b", re.IGNORECASE)
-# Seed for the fallback-temperature sampler, so decoding the same audio twice gives the same words (#2530).
-DECODE_SEED = 1
-# The probe's loop ratio is faster-whisper's own compression_ratio_threshold.
-_PROBE_MAX_NEW_TOKENS = 64
-_PROBE_LOOP_RATIO = 2.4
-_PROBE_REPETITION_PENALTY = 1.3
-
-# ``forced_alignment_jobs`` statuses where the aligner's times replaced Whisper's
-# (set in ``_align_words``); ``keep_whisper`` records ``failed`` / ``skipped``.
-ALIGNMENT_SUCCESS_STATUSES = frozenset({"aligned", "cached"})
-
-
-def _is_gpu_failure(exc: BaseException) -> bool:
-    """True when ``exc``, or an exception it was raised from, reads as a GPU error."""
-    seen: set[int] = set()
-    cur: BaseException | None = exc
-    while cur is not None and id(cur) not in seen:
-        if isinstance(cur, ModelMissing | CancelledProgress):
-            return False
-        if _GPU_ERROR.search(str(cur)):
-            return True
-        seen.add(id(cur))
-        cur = cur.__cause__ or (None if cur.__suppress_context__ else cur.__context__)
-    return False
-
-
-def forced_alignment_succeeded(entry: Mapping[str, Any]) -> bool:
-    """True when a ``forced_alignment_jobs`` entry re-timed at least one word."""
-    return entry.get("status") in ALIGNMENT_SUCCESS_STATUSES and entry.get("aligned_words", 0) > 0
-
-
-def cache_id_part(raw: str) -> str:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", raw):
-        return raw
-    return short_digest(raw)
-
-
-@dataclass(frozen=True)
-class TranscribeJob:
-    track_id: str
-    source_id: str | None
-    audio: Path
-
-    @property
-    def key(self) -> TranscriptKey:
-        return (self.track_id, self.source_id)
-
-    @property
-    def cache_id(self) -> str:
-        if self.source_id is None:
-            return self.track_id
-        return f"{self.track_id}__{self.source_id}"
-
-    @property
-    def progress_task_id(self) -> str:
-        """Distinct per job: tracks transcribed side by side must not share a progress row."""
-        return f"transcribe_audio:{self.cache_id}"
-
-    @property
-    def align_progress_task_id(self) -> str:
-        return f"forced_alignment:{self.cache_id}"
-
-    @property
-    def label(self) -> str:
-        if self.source_id is None:
-            return f"Track {self.track_id}"
-        return f"Track {self.track_id} source {self.source_id}"
-
-
-def dialogue_transcribe_jobs(project: EpisodeProject) -> list[TranscribeJob]:
-    """Primary track media first, then extra whole-file clip sources, deduplicated.
-
-    A synthesised room-tone source is noise, not speech: it is never transcribed. A clip dragged
-    here from another dialogue track is read with that track, not twice.
-    """
-    from podcast_mcp.engines.room_tone_synth import SYNTH_ID_PREFIX
-
-    dialogue = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
-    primary_jobs: list[TranscribeJob] = []
-    extra_jobs: list[TranscribeJob] = []
-    recorded = {resolve_under_workspace(project, t.media.path) for t in dialogue if t.media}
-    for track in dialogue:
-        media = track.media
-        if media is None:
-            continue
-        primary = resolve_under_workspace(project, media.path)
-        primary_jobs.append(TranscribeJob(track.id, None, primary))
-        for clip in project.clips:
-            source_id = clip.source_id
-            if clip.track_id != track.id or not source_id or source_id.startswith(SYNTH_ID_PREFIX):
-                continue
-            src = project.source_by_id(source_id)
-            if src is None:
-                continue
-            path = resolve_under_workspace(project, src.path)
-            if path not in recorded and path.is_file():
-                extra_jobs.append(TranscribeJob(track.id, source_id, path))
-    seen: set[TranscriptKey] = set()
-    jobs: list[TranscribeJob] = []
-    for job in [*primary_jobs, *extra_jobs]:
-        if job.key not in seen:
-            seen.add(job.key)
-            jobs.append(job)
-    return jobs
-
-
-def track_transcribe_job(project: EpisodeProject, track_id: str) -> TranscribeJob:
-    """The primary-media job for one track (any role)."""
-    track = project.track_by_id(track_id)
-    if not track or not track.media:
-        raise CodedValueError(
-            f"track {track_id} not found or has no media. Pick a track that has media.",
-            code="track_not_found",
-        )
-    return TranscribeJob(track_id, None, resolve_under_workspace(project, track.media.path))
 
 
 def _canonical_transcript_names(project: EpisodeProject) -> set[str]:
@@ -271,47 +157,8 @@ def _prune_asr_cache(project: EpisodeProject, cache: Path) -> None:
         log.warning("could not scan transcript cache family %s: %s", cache.name, exc)
 
 
-def _read_json_cache(path: Path, what: str, parse: Callable[[Any], _T]) -> _T | None:
-    """``parse`` of a JSON cache file, or None (miss) when absent or unreadable."""
-    if not path.is_file():
-        return None
-    try:
-        return parse(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-        # json.JSONDecodeError and pydantic.ValidationError are ValueErrors.
-        log.warning("ignoring unreadable %s %s: %s", what, path.name, exc)
-        return None
-
-
 def _read_cache(path: Path) -> Transcript | None:
-    return _read_json_cache(path, "transcript cache", Transcript.model_validate)
-
-
-def _parse_align_cache(data: Any) -> tuple[list[tuple[float, float] | None], list[float | None]]:
-    spans = [None if s is None else (float(s[0]), float(s[1])) for s in data["spans"]]
-    scores = [None if s is None else float(s) for s in data["scores"]]
-    return spans, scores
-
-
-def _read_align_cache(
-    path: Path, count: int
-) -> tuple[list[tuple[float, float] | None], list[float | None]] | None:
-    """Cached aligned spans + scores, or None (miss) when absent, unreadable or not matching ``count``."""
-    parsed = _read_json_cache(path, "word-alignment cache", _parse_align_cache)
-    if parsed is None:
-        return None
-    spans, scores = parsed
-    valid = (
-        len(spans) == count
-        and len(scores) == count
-        and all(s is not None or sc is None for s, sc in zip(spans, scores, strict=True))
-        and all(s is None or 0 <= s[0] < s[1] for s in spans)
-        and all(sc is None or 0.0 <= sc <= 1.0 for sc in scores)
-    )
-    if not valid:
-        log.warning("ignoring mismatched word-alignment cache %s", path.name)
-        return None
-    return spans, scores
+    return _decode.read_json_cache(path, "transcript cache", Transcript.model_validate)
 
 
 def _write_align_cache(
@@ -326,21 +173,7 @@ def _write_align_cache(
         with _cache_publication_lock(project, asr_cache):
             if not asr_cache.is_file():
                 return
-            write_text_atomic(
-                path,
-                json.dumps(
-                    {
-                        "aligner": aligner.cache_identity(),
-                        "spans": [None if s is None else list(s) for s in result.spans],
-                        "scores": list(result.scores)
-                        if result.scores
-                        else [None] * len(result.spans),
-                        "stats": result.stats.as_dict(),
-                        "runtime_sec": round(result.runtime_sec, 3),
-                    },
-                    indent=2,
-                ),
-            )
+            write_text_atomic(path, _decode.build_align_cache_payload(aligner, result))
             # One live sidecar per ASR cache: older words / aligner identities are stale.
             protected = _canonical_transcript_names(project)
             for stale in path.parent.glob(f"{asr_cache.stem}.word_align_*.json"):
@@ -380,131 +213,6 @@ def cached_audio_keys(project: EpisodeProject, cache_id: str) -> set[str]:
     return keys
 
 
-def flag_anomalous_asr_durations(
-    words: list[TranscriptWord],
-    *,
-    max_word_sec: float = DEFAULT_MAX_WORD_DURATION_SEC,
-    track_id: str | None = None,
-    mutate: bool = True,
-) -> list[dict[str, Any]]:
-    """Mark stretched ASR tokens as deferred without changing start/end.
-
-    Whisper sometimes emits one token spanning many seconds of real speech.
-    Clamping ``end`` would invent false boundaries; instead keep timestamps
-    and surface the span for refine / audition. A word the span trim marked
-    ``overlong`` (#979) is that case under the duration cap, so it is flagged too.
-    """
-    flags: list[dict[str, Any]] = []
-    for i, w in enumerate(words):
-        dur = w.end - w.start
-        if not (w.overlong or word_duration_is_anomalous(dur, max_word_sec)):
-            continue
-        # Only fill None; a rescan does not upgrade an existing status.
-        if mutate and w.audibility_status is None:
-            w.audibility_status = "deferred"
-        entry: dict[str, Any] = {
-            "word_index": i,
-            "text": w.text,
-            "start": w.start,
-            "end": w.end,
-            "duration_sec": round(dur, 3),
-            "reason": ANOMALOUS_WORD_DURATION_REASON,
-        }
-        if track_id is not None:
-            entry["track_id"] = track_id
-        flags.append(entry)
-    return flags
-
-
-def collect_anomalous_asr_duration_flags(
-    project: EpisodeProject,
-    *,
-    max_word_sec: float = DEFAULT_MAX_WORD_DURATION_SEC,
-    mutate: bool = True,
-) -> list[dict[str, Any]]:
-    """Scan project transcripts for stretched words (flag-only; no time rewrite)."""
-    flags: list[dict[str, Any]] = []
-    for tr in project.transcripts:
-        flags.extend(
-            flag_anomalous_asr_durations(
-                tr.words,
-                max_word_sec=max_word_sec,
-                track_id=tr.track_id,
-                mutate=mutate,
-            )
-        )
-    return flags
-
-
-PUNCTUATION_RATE_OUTLIER_REASON = "punctuation_rate_outlier"
-
-# A track below this floor never trips the check: with everyone's rate this low
-# (e.g. a language Whisper doesn't punctuate, or very short, filler-only tracks)
-# there is no reliable peer baseline to compare against.
-_PUNCTUATION_OUTLIER_MIN_PEER_RATE = 0.05
-# Flag a track whose own rate is this fraction of its peers' average or less.
-_PUNCTUATION_OUTLIER_RATIO = 0.25
-# Below this many words, per-track punctuation rate is too noisy to trust: simulating a
-# healthy 0.12-true-rate track against 0.17 peers false-flagged 5-11% of the time at
-# 20-50 words and 0.5% at 100.
-_PUNCTUATION_OUTLIER_MIN_WORDS = 100
-
-# ASCII, then CJK/full-width IDEOGRAPHIC FULL STOP, FULLWIDTH EXCLAMATION MARK and
-# FULLWIDTH QUESTION MARK (written by codepoint, not literally, so they can't be
-# mistaken for their ASCII lookalikes when read in a diff).
-_TERMINAL_MARKS = frozenset(".!?" + "".join(chr(cp) for cp in (0x3002, 0xFF01, 0xFF1F)))
-# A word ending in a closing quote or bracket around real terminal punctuation
-# ('."', ."]) must not read as unpunctuated: RIGHT SINGLE QUOTATION MARK, RIGHT DOUBLE
-# QUOTATION MARK, SINGLE RIGHT-POINTING ANGLE QUOTATION MARK, RIGHT-POINTING DOUBLE
-# ANGLE QUOTATION MARK.
-_TRAILING_CLOSERS = "\"')]}" + "".join(chr(cp) for cp in (0x2019, 0x201D, 0x203A, 0x00BB))
-
-
-def _end_punctuated(word: TranscriptWord) -> bool:
-    text = word.text.rstrip().rstrip(_TRAILING_CLOSERS)
-    return text[-1:] in _TERMINAL_MARKS
-
-
-def track_punctuation_rate(words: list[TranscriptWord]) -> float | None:
-    """Fraction of ``words`` ending in terminal punctuation; None below the minimum sample."""
-    if len(words) < _PUNCTUATION_OUTLIER_MIN_WORDS:
-        return None
-    return sum(1 for w in words if _end_punctuated(w)) / len(words)
-
-
-def collect_punctuation_outlier_flags(project: EpisodeProject) -> list[dict[str, Any]]:
-    """Flag a dialogue track whose punctuation rate is far below its peers'.
-
-    ``condition_on_previous_text`` can lock a track into an unpunctuated, uncased
-    style for its whole length once its first decode window comes out that way
-    (#769); this catches the result without redecoding anything. Needs at least
-    two tracks with a large enough sample to have a peer baseline.
-    """
-    rates = {
-        tr.track_id: rate
-        for tr in project.transcripts
-        if (rate := track_punctuation_rate(tr.words)) is not None
-    }
-    if len(rates) < 2:
-        return []
-    flags: list[dict[str, Any]] = []
-    for track_id, rate in rates.items():
-        peers = [r for tid, r in rates.items() if tid != track_id]
-        peer_average = sum(peers) / len(peers)
-        if peer_average < _PUNCTUATION_OUTLIER_MIN_PEER_RATE:
-            continue
-        if rate <= peer_average * _PUNCTUATION_OUTLIER_RATIO:
-            flags.append(
-                {
-                    "track_id": track_id,
-                    "punctuation_rate": round(rate, 4),
-                    "peer_average_rate": round(peer_average, 4),
-                    "reason": PUNCTUATION_RATE_OUTLIER_REASON,
-                }
-            )
-    return flags
-
-
 def _transcription_backend() -> str:
     host = host_platform.current()
     if host.transcription != "whisper_cpp":
@@ -533,17 +241,8 @@ class TranscriptionEngine:
         self.backend = _transcription_backend()
         # A fixed count keeps the CPU decode the same from run to run (#2632).
         self.cpu_threads = cpu_threads
-        if device not in ("auto", "cpu", "cuda"):
-            raise CodedValueError(
-                f"Unknown Whisper device {device!r}. Choose auto, cpu or cuda",
-                code="invalid_request",
-            )
+        self.placement = _decode.initial_placement(device)
         self.device = device
-        # "auto" picks from the hardware probe on first use; "cpu" and "cuda" force a device.
-        self.placement: WhisperPlacement | None = {
-            "cpu": CPU_PLACEMENT,
-            "cuda": WhisperPlacement("cuda", "float16"),
-        }.get(device)
         self.options = (
             options if options is not None else AsrOptions.from_defaults(defaults=defaults)
         )
@@ -567,33 +266,21 @@ class TranscriptionEngine:
         # the first time a scored transcript needs them.
         self._speech_levels: SpeechLevels | None = None
 
+    def _set_model_path(self, path: str) -> None:
+        self._model_path = path
+
     def _get_model(self) -> Any:
         if self._model is None:
-            import ctranslate2
-            from faster_whisper import WhisperModel
-
-            # The fallback sampler's generator lives in the model's worker threads and takes
-            # this seed when they start, so a model loaded now decodes the same way every time.
-            ctranslate2.set_random_seed(DECODE_SEED)
             self._model_is_ours = True
-            try:
-                if self._model_path is None:
-                    self._model_path = resolve_whisper_model_path(self.model_size)
-                model_path = self._model_path
-            except WhisperWeightsMissingError:
-                from podcast_mcp.engines.models.registry import require_model
-
-                require_model("whisper", self.model_size, memoize=False)
-                raise
-            placement = self._choose_placement()
-            try:
-                self._model = self._load_model(WhisperModel, model_path, placement)
-            except Exception as exc:
-                # No text gate: a compute-type error names no CUDA library.
-                if placement.device == "cpu" or isinstance(exc, ModelMissing | CancelledProgress):
-                    raise
-                self._fall_back_to_cpu(f"the GPU model would not load ({exc})", exc)
-                self._model = self._load_model(WhisperModel, model_path, CPU_PLACEMENT)
+            self._model = _decode.load_faster_whisper_model(
+                self.model_size,
+                self._model_path,
+                resolve_model_path=resolve_whisper_model_path,
+                on_model_path=self._set_model_path,
+                choose_placement=self._choose_placement,
+                load_model=self._load_model,
+                fall_back_to_cpu=self._fall_back_to_cpu,
+            )
         return self._model
 
     def _release_decode_model(self) -> None:
@@ -637,7 +324,7 @@ class TranscriptionEngine:
         """Switch to the CPU after a GPU error; False when there is nothing to fall back from."""
         if self.placement is None or self.placement.device == "cpu":
             return False
-        if not _is_gpu_failure(exc):
+        if not _decode.is_gpu_failure(exc):
             return False
         self._fall_back_to_cpu(f"the GPU run failed ({exc})", exc)
         return True
@@ -660,20 +347,17 @@ class TranscriptionEngine:
         audio_sha256: str | None = None,
     ) -> Path:
         audio_key = (audio_sha256 or sha256_file(audio_path))[:16]
-        key_fields: dict[str, Any] = {
-            "model": self._cache_model_key(),
-            "language": language,
-            "initial_prompt": initial_prompt,
-            "decode": self.options.decode_key(),
-        }
-        if self.backend != "faster_whisper":
-            key_fields["backend"] = self.backend
-        if holds_microphones(audio_path):
-            key_fields["channels"] = "mean"
-        inputs = json.dumps(key_fields, sort_keys=True)
-        inputs_key = short_digest(inputs)
-        name = f"{cache_id_part(track_id)}_{audio_key}_{inputs_key}.json"
-        return _cache_file(project, track_id, name)
+        inputs_key = _decode.asr_cache_key(
+            self._cache_model_key(),
+            self.options,
+            language=language,
+            initial_prompt=initial_prompt,
+            backend=self.backend,
+            has_mics=holds_microphones(audio_path),
+        )
+        return _cache_file(
+            project, track_id, f"{cache_id_part(track_id)}_{audio_key}_{inputs_key}.json"
+        )
 
     def _require_supported_language(self, language: str | None) -> None:
         """Refuse a non-English language with an English-only model (faster-whisper alone
@@ -772,14 +456,11 @@ class TranscriptionEngine:
 
         Keyed on the first stream when ``audio`` has several.
         """
-        key_fields: dict[str, object] = {
-            "aligner": aligner.cache_identity(),
-            "words": [[w.text, w.start, w.end] for w in words],
-        }
-        if audio is not None and has_several_audio_streams(audio):
-            key_fields["audio_stream"] = 0
-        key_src = json.dumps(key_fields, sort_keys=True)
-        key = short_digest(key_src)
+        key = _decode.align_cache_key(
+            aligner,
+            words,
+            multi_stream=audio is not None and has_several_audio_streams(audio),
+        )
         return _cache_file(project, cache_id, f"{asr_cache.stem}.word_align_{key}.json")
 
     def speech_levels(self, project: EpisodeProject) -> SpeechLevels:
@@ -810,79 +491,17 @@ class TranscriptionEngine:
         """
         if not self.options.forced_alignment_enabled or not transcript.words:
             return None
-        from podcast_mcp.engines.ctc_forced_align import ALIGNMENT_SCORE_METHOD
-        from podcast_mcp.engines.word_align import apply_word_spans
-
         entry: dict[str, Any] = {"label": job.label, "track_id": job.track_id}
         self.forced_alignment_jobs.append(entry)
-
-        def keep_whisper(status: str, reason: str) -> None:
-            entry.update(
-                status=status,
-                reason=reason,
-                aligned_words=0,
-                unaligned_words=len(transcript.words),
-            )
-            log.warning(
-                "%s: forced alignment %s, keeping Whisper timestamps: %s",
-                job.label,
-                status,
-                reason,
-            )
-
-        try:
-            aligner = self.load_word_aligner()
-        except Exception as exc:  # missing model / onnxruntime / corrupt snapshot
-            log.debug("Word aligner load failed for %s", job.label, exc_info=True)
-            keep_whisper("failed", str(exc))
-            return entry
-        if not aligner.supports_language(transcript.language):
-            keep_whisper(
-                "skipped",
-                f"{aligner.model.id} does not support language {transcript.language!r}",
-            )
-            return entry
-        path = self.word_align_cache_path(
-            project, job.cache_id, asr_cache, aligner, transcript.words, job.audio
+        hooks = _decode.AlignCacheHooks(
+            load_aligner=self.load_word_aligner,
+            cache_path=self.word_align_cache_path,
+            read_cache=_decode.read_align_cache,
+            write_cache=_write_align_cache,
         )
-        cached = _read_align_cache(path, len(transcript.words)) if use_cache else None
-        status = "cached"
-        align_sec: float | None = None
-        window_rms_db: Sequence[float | None] = ()
-        if cached is None:
-            status = "aligned"
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-            try:
-                with resolve_progress_task(
-                    job.align_progress_task_id, f"Aligning words {job.label}"
-                ):
-                    result = aligner.align(job.audio, transcript.words)
-            except Exception as exc:  # decode / inference failure
-                log.debug("Word alignment failed for %s", job.label, exc_info=True)
-                keep_whisper("failed", str(exc))
-                return entry
-            spans = result.spans
-            scores: list[float | None] = list(result.scores) or [None] * len(spans)
-            window_rms_db = result.window_rms_db
-            align_sec = round(result.runtime_sec, 3)
-            _write_align_cache(project, path, asr_cache, aligner, result)
-        else:
-            spans, scores = cached
-        retimed = apply_word_spans(transcript.words, spans, scores, window_rms_db=window_rms_db)
-        record_low_posterior_evidence(transcript.words, spans, scores, window_rms_db=window_rms_db)
-        if not retimed:
-            keep_whisper("failed", "no words aligned")
-            return entry
-        entry.update(
-            status=status,
-            aligned_words=retimed,
-            unaligned_words=len(transcript.words) - retimed,
+        return _decode.align_transcript_words(
+            project, job, transcript, asr_cache, use_cache=use_cache, hooks=hooks, entry=entry
         )
-        if align_sec is not None:
-            entry["align_sec"] = align_sec
-        transcript.word_aligner = aligner.model.id
-        transcript.alignment_score_method = ALIGNMENT_SCORE_METHOD
-        return entry
 
     def transcribe_samples(
         self,
@@ -902,60 +521,27 @@ class TranscriptionEngine:
         can loop on a short filler ("Uh, uh, uh, ..."), hence the penalised retry.
         """
         self._require_supported_language(language)
-
         if self.backend == "whisper_cpp":
             return self._transcribe_samples_whisper_cpp(
                 samples, language=language, initial_prompt=initial_prompt
             )
-
-        def decode(**extra: object) -> tuple[str, bool]:
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-            if vad_parameters is not None:
-                extra["vad_parameters"] = dict(vad_parameters)
-            segments, _ = self._get_model().transcribe(
-                samples.astype(np.float32, copy=False),
-                language=normalize_language(language),
+        return self._with_cpu_fallback(
+            lambda: _decode.decode_samples_faster_whisper(
+                self._get_model,
+                samples,
+                language=language,
                 initial_prompt=initial_prompt,
                 vad_filter=vad_filter,
-                condition_on_previous_text=False,
-                temperature=0.0,
-                max_new_tokens=_PROBE_MAX_NEW_TOKENS,
-                **extra,
+                vad_parameters=vad_parameters,
             )
-            heard = list(segments)
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-            looped = any(s.compression_ratio > _PROBE_LOOP_RATIO for s in heard)
-            return " ".join(s.text.strip() for s in heard).strip(), looped
-
-        def run() -> str:
-            text, looped = decode()
-            if looped:
-                text, _ = decode(repetition_penalty=_PROBE_REPETITION_PENALTY)
-            return text
-
-        return self._with_cpu_fallback(run)
+        )
 
     def _transcribe_samples_whisper_cpp(
         self, samples: np.ndarray, *, language: str | None, initial_prompt: str | None
     ) -> str:
-        from podcast_mcp.engines.whisper_cpp import (
-            engine_model_name,
-            transcribe_file_whisper_cpp,
-            write_wav_16k_mono,
+        return _decode.decode_samples_whisper_cpp(
+            self.model_size, samples, language=language, initial_prompt=initial_prompt
         )
-
-        raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-        with tempfile.TemporaryDirectory(prefix="whisper-cpp-samples-") as tmp:
-            wav = Path(tmp) / "samples.wav"
-            write_wav_16k_mono([samples.astype(np.float32, copy=False)], wav)
-            heard = transcribe_file_whisper_cpp(
-                wav,
-                language=language,
-                initial_prompt=initial_prompt,
-                model=engine_model_name(self.model_size),
-            )
-        raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-        return " ".join(w.text for w in heard.words).strip()
 
     def _transcribe_file_whisper_cpp(
         self,
@@ -967,35 +553,16 @@ class TranscriptionEngine:
         progress_label: str | None,
         progress_task_id: str,
     ) -> Transcript:
-        from podcast_mcp.engines.ffmpeg import FFmpegEngine
-        from podcast_mcp.engines.whisper_cpp import (
-            WHISPER_SAMPLE_RATE,
-            engine_model_name,
-            transcribe_file_whisper_cpp,
-            write_wav_16k_mono,
+        transcript, loop_drop = _decode.decode_file_whisper_cpp(
+            self.model_size,
+            audio_path,
+            language,
+            initial_prompt=initial_prompt,
+            max_word_sec=max_word_sec,
+            progress_label=progress_label,
+            progress_task_id=progress_task_id,
         )
-
-        label = progress_label or audio_path.name
-        with (
-            resolve_progress_task(progress_task_id, f"Transcribing {label}", total=None),
-            tempfile.TemporaryDirectory(prefix="whisper-cpp-audio-") as tmp,
-        ):
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-            wav = Path(tmp) / "audio.wav"
-            write_wav_16k_mono(
-                FFmpegEngine().stream_mono_f32(audio_path, sample_rate=WHISPER_SAMPLE_RATE), wav
-            )
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-            transcript = transcribe_file_whisper_cpp(
-                wav,
-                language=language,
-                initial_prompt=initial_prompt,
-                max_word_sec=max_word_sec,
-                model=engine_model_name(self.model_size),
-            )
-            raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-        transcript.asr_language = normalize_language(language)
-        self._loop_drop = guard_transcript(transcript)
+        self._loop_drop = loop_drop
         flag_anomalous_asr_durations(transcript.words, max_word_sec=max_word_sec)
         return transcript
 
@@ -1043,35 +610,16 @@ class TranscriptionEngine:
                 progress_label=progress_label,
                 progress_task_id=progress_task_id,
             )
-        model = self._get_model()
-        kwargs: dict[str, Any] = {
-            "language": normalize_language(language),
-            "word_timestamps": True,
-            **self.options.transcribe_kwargs(initial_prompt),
-        }
-        segments, info = model.transcribe(asr_input(audio_path), **kwargs)
-        duration = info_duration(info)
-        total = math.ceil(duration) if duration else None
-        label = progress_label or audio_path.name
-        words: list[TranscriptWord] = []
-        window_ratios: list[object] = []
-        with resolve_progress_task(progress_task_id, f"Transcribing {label}", total=total) as task:
-            for segment in segments:
-                raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-                seg_words, seg_ratios = extract_segment_words(segment)
-                words.extend(seg_words)
-                window_ratios.extend(seg_ratios)
-                if total is not None and duration:
-                    done = int(min(float(segment.end), duration))
-                    task.advance_to(done, message=f"{label}: {done}s of {total}s", total=total)
-        resolved_lang, asr_lang = resolve_transcript_languages(language, info)
-        transcript = Transcript(
-            track_id="",
-            language=resolved_lang,
-            asr_language=asr_lang,
-            words=words,
+        transcript, loop_drop = _decode.decode_file_faster_whisper(
+            self._get_model(),
+            self.options,
+            audio_path,
+            language,
+            initial_prompt=initial_prompt,
+            progress_label=progress_label,
+            progress_task_id=progress_task_id,
         )
-        self._loop_drop = guard_transcript(transcript, window_ratios)
+        self._loop_drop = loop_drop
         flag_anomalous_asr_durations(transcript.words, max_word_sec=max_word_sec)
         return transcript
 
@@ -1117,21 +665,8 @@ class TranscriptionEngine:
                 progress_label=job.label,
                 progress_task_id=job.progress_task_id,
             )
-        transcript.track_id = job.track_id
-        transcript.source_id = job.source_id
-        transcript.audio_sha256 = sha
-        if requested := normalize_language(language):
-            transcript.asr_language = requested
+        _flags.prepare_job_transcript(transcript, job, sha=sha, language=language)
         self._record_asr_loops(job)
-        # Whisper's own times until _align_words re-times them (the ASR cache never holds a marker).
-        transcript.word_aligner = None
-        transcript.alignment_score_method = None
-        # Cached words carry no silence flags or alignment scores: they are recomputed
-        # below from the current transcribe.silence_filter settings (not a cache input)
-        # on every read, and _align_words re-derives the scores.
-        for word in transcript.words:
-            word.suspect_hallucination = False
-            word.alignment_score = None
         if fresh:
             # Whisper's own times (transcribe_file already flagged them with this
             # max_word_sec); alignment has its own cache, so the flag never re-runs Whisper.
@@ -1144,46 +679,10 @@ class TranscriptionEngine:
             transcript.words, max_word_sec=max_word_sec, track_id=job.track_id
         )
         evidence = self._evidence_for(project, job, transcript)
-        n = refresh_silence_flags(
-            transcript.words,
-            job.audio,
-            self.options,
-            evidence=evidence,
-            track_id=job.track_id,
-        )
-        min_score = self.options.forced_alignment_min_word_score
-        if (
-            align_entry is not None
-            and min_score > 0
-            and (
-                forced_alignment_succeeded(align_entry)
-                or any(w.alignment_score is not None for w in transcript.words)
-            )
+        if _flags.apply_job_silence_and_evidence(
+            transcript, job, self.options, sha=sha, evidence=evidence, align_entry=align_entry
         ):
-            align_entry["no_evidence_words"] = sum(
-                1
-                for w in transcript.words
-                if w.suspect_hallucination and below_evidence_floor(w.alignment_score, min_score)
-            )
-        if n is None:
             self.silence_filter_skipped.append(job.label)
-            transcript.silence_filter_fingerprint = None
-        else:
-            transcript.silence_filter_fingerprint = silence_filter_fingerprint(
-                transcript.words,
-                sha,
-                self.options,
-                evidence=(
-                    evidence.fingerprint_term(job.track_id) if evidence is not None else "own"
-                ),
-                first_stream=has_several_audio_streams(job.audio),
-            )
-        if n:
-            log.info(
-                "%s: %d word(s) flagged suspect_hallucination (silence or no aligner evidence)",
-                job.label,
-                n,
-            )
         return transcript
 
     def _record_asr_loops(self, job: TranscribeJob) -> None:
@@ -1236,38 +735,22 @@ class TranscriptionEngine:
     ) -> list[Transcript]:
         self._require_supported_language(language)
         job_list = dialogue_transcribe_jobs(project) if jobs is None else jobs
-        hashes = audio_hashes or {}
-        total = max(len(job_list), 1)
-        with resolve_progress_task(
-            "transcribe",
-            "Transcribing tracks",
-            total=total,
-            prefer_parent=True,
+        return _jobs.run_dialogue_jobs(
+            self,
+            job_list,
+            self._concurrent_workers(len(job_list)),
+            lambda engine, job: engine.transcribe_job(
+                project,
+                job,
+                language=language,
+                initial_prompt=initial_prompt,
+                max_word_sec=max_word_sec,
+                audio_sha256=(audio_hashes or {}).get(job.key),
+                use_cache=use_cache,
+            ),
             progress=progress,
-        ) as task:
-            progress_lock = threading.Lock()
-
-            def run(engine: TranscriptionEngine, job: TranscribeJob) -> Transcript:
-                raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-                with progress_lock:
-                    task.set_phase("track" if job.source_id is None else "source", job.label)
-                transcript = engine.transcribe_job(
-                    project,
-                    job,
-                    language=language,
-                    initial_prompt=initial_prompt,
-                    max_word_sec=max_word_sec,
-                    audio_sha256=hashes.get(job.key),
-                    use_cache=use_cache,
-                )
-                with progress_lock:
-                    task.advance(1, message=job.label, total=total)
-                return transcript
-
-            workers = self._concurrent_workers(len(job_list))
-            if workers > 1:
-                return run_jobs_concurrently(self, job_list, workers, run)
-            return [run(self, job) for job in job_list]
+            run_concurrently=run_jobs_concurrently,
+        )
 
     def _concurrent_workers(self, job_count: int) -> int:
         workers = transcribe_worker_count(self.model_size, job_count, self.cpu_threads)
