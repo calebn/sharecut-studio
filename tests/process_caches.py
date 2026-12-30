@@ -145,6 +145,14 @@ ISOLATED: dict[str, str] = {
         "Keyed by recording words, clip clocks, heard spans and utterances; tests patch "
         "mapper/row helpers and must start empty."
     ),
+    "podcast_mcp.services.document_sync.snapshot_cache:_DEFAULTS_DIGEST_CACHE": (
+        "Keyed by defaults path, whisper model and cache dir; tests patch defaults loaders "
+        "and must start empty."
+    ),
+    "podcast_mcp.services.collaboration.transcript_words:_RECORDING_WORDS_CACHE": (
+        "Keyed by recording key, packed words, unsure rule and ordinals; tests patch "
+        "facts_rev or word helpers and must start empty."
+    ),
 }
 
 SHARED: dict[str, str] = {

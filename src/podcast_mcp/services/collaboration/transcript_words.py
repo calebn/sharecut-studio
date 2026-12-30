@@ -11,8 +11,7 @@ import hashlib
 import json
 import math
 from collections.abc import Callable, Mapping, Sequence
-from functools import partial
-from threading import Lock
+from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, cast
 
 from typing_extensions import TypedDict
@@ -100,22 +99,7 @@ def facts_rev(facts: Sequence[Fact | None]) -> str:
 
 
 _HELD_REVS = 16
-_revs: dict[tuple[str, str | None], tuple[list[Fact | None], str]] = {}
-_revs_lock = Lock()
-
-
-def _host_rev(key: tuple[str, str | None], facts: list[Fact | None]) -> str:
-    """:func:`facts_rev`, not hashed again while a recording's held facts are unchanged.
-
-    The ``_HELD_REVS`` entries are process-wide, so an evicted recording is hashed again.
-    """
-    with _revs_lock:
-        held = _revs.get(key)
-        if held is None or held[0] != facts:
-            held = _revs[key] = (facts, facts_rev(facts))
-            while len(_revs) > _HELD_REVS:
-                del _revs[next(iter(_revs))]
-        return held[1]
+_RECORDING_CACHE_SIZE = 64
 
 
 def word_runs(refs: Sequence[tuple[int, int]]) -> list[Run]:
@@ -164,7 +148,84 @@ def _word_fact(word: TranscriptWord, is_unsure: Callable[[Any], bool] | None) ->
     return [word.text, float(word.start), float(word.end), word.confidence, flags]
 
 
-_facts_held: BoundedCache[tuple[Any, ...], list[Fact | None]] = BoundedCache(maxsize=_HELD_REVS)
+@dataclass(slots=True)
+class _FactsEntry:
+    facts: list[Fact | None]
+    non_none_count: int
+    trimmed_facts: list[Fact | None]
+    trimmed_rev: str | None = None
+
+
+_EMPTY_FACTS_ENTRY = _FactsEntry([], 0, [], None)
+
+
+@dataclass(frozen=True, slots=True)
+class _RecordingWordsEntry:
+    has_facts: bool
+    row_runs: tuple[tuple[tuple[int, int], ...], ...]
+    trimmed_facts: list[Fact | None]
+    rev: str
+
+
+_facts_held: BoundedCache[tuple[Any, ...], _FactsEntry] = BoundedCache(maxsize=_HELD_REVS)
+_RECORDING_WORDS_CACHE: BoundedCache[tuple[Any, ...], _RecordingWordsEntry] = BoundedCache(
+    maxsize=_RECORDING_CACHE_SIZE
+)
+
+
+def _can_hash(value: object) -> bool:
+    if value is None:
+        return True
+    try:
+        hash(value)
+    except TypeError:
+        return False
+    return True
+
+
+def _make_facts_entry(
+    words: Sequence[TranscriptWord], is_unsure: Callable[[Any], bool] | None
+) -> _FactsEntry:
+    facts: list[Fact | None] = []
+    non_none_count = 0
+    last_non_none = -1
+    for i, word in enumerate(words):
+        fact = _word_fact(word, is_unsure)
+        facts.append(fact)
+        if fact is not None:
+            non_none_count += 1
+            last_non_none = i
+    trimmed = facts if last_non_none == len(facts) - 1 else facts[: last_non_none + 1]
+    return _FactsEntry(facts, non_none_count, trimmed)
+
+
+def _transcript_facts_entry(
+    transcript: Transcript | None, is_unsure: Callable[[Any], bool] | None
+) -> _FactsEntry:
+    """Every word's fact, None where off the record, plus trimmed facts and cached rev."""
+    if transcript is None:
+        return _EMPTY_FACTS_ENTRY
+    if not _can_hash(is_unsure):
+        return _make_facts_entry(transcript.words, is_unsure)
+    packed = pack_transcript(transcript)
+    key = (packed.ref.sha256, packed.archived, is_unsure)
+    held = _facts_held.get(key)
+    if held is None:
+        held = _make_facts_entry(transcript.words, is_unsure)
+        _facts_held.put(key, held)
+    return held
+
+
+def _facts_entry_rev(entry: _FactsEntry) -> str:
+    rev = entry.trimmed_rev
+    if rev is not None:
+        return rev
+    with _facts_held.lock:
+        rev = entry.trimmed_rev
+        if rev is None:
+            rev = facts_rev(entry.trimmed_facts)
+            entry.trimmed_rev = rev
+        return rev
 
 
 def _transcript_facts(
@@ -173,15 +234,52 @@ def _transcript_facts(
     """Every word's fact, None where off the record. Kept by content, so an edit on one
     lane builds that lane's facts only. Never mutated.
     """
-    if transcript is None:
-        return []
-    packed = pack_transcript(transcript)
-    key = (packed.ref.sha256, packed.archived, is_unsure)
-    held = _facts_held.get(key)
-    if held is None:
-        held = [_word_fact(word, is_unsure) for word in transcript.words]
-        _facts_held.put(key, held)
-    return held
+    return _transcript_facts_entry(transcript, is_unsure).facts
+
+
+def _build_recording_words_entry(
+    recording: LaneRecording,
+    non_empty_ordinals: Sequence[Sequence[int]],
+    is_unsure: Callable[[Any], bool] | None,
+) -> _RecordingWordsEntry:
+    facts_entry = _transcript_facts_entry(recording.transcript, is_unsure)
+    known = facts_entry.facts
+    slot_facts: list[Fact | None] = [None] * len(known)
+    seen_unique = 0
+    last_idx = -1
+    rec_runs: list[tuple[tuple[int, int], ...]] = []
+    for ordinals in non_empty_ordinals:
+        row_runs: list[tuple[int, int]] = []
+        cur_start = -1
+        cur_count = 0
+        for index in ordinals:
+            fact = known[index]
+            if fact is None:
+                continue
+            if slot_facts[index] is None:
+                slot_facts[index] = fact
+                seen_unique += 1
+                if index > last_idx:
+                    last_idx = index
+            if cur_count and cur_start + cur_count == index:
+                cur_count += 1
+            else:
+                if cur_count:
+                    row_runs.append((cur_start, cur_count))
+                cur_start = index
+                cur_count = 1
+        if cur_count:
+            row_runs.append((cur_start, cur_count))
+        rec_runs.append(tuple(row_runs))
+    runs_tuple = tuple(rec_runs)
+    if last_idx < 0:
+        return _RecordingWordsEntry(False, runs_tuple, [], "")
+    if seen_unique == facts_entry.non_none_count:
+        return _RecordingWordsEntry(
+            True, runs_tuple, facts_entry.trimmed_facts, _facts_entry_rev(facts_entry)
+        )
+    trimmed = slot_facts[: last_idx + 1]
+    return _RecordingWordsEntry(True, runs_tuple, trimmed, facts_rev(trimmed))
 
 
 def word_recordings(
@@ -198,70 +296,65 @@ def word_recordings(
     indices it lists and ``row_unheard[i]`` those of them the timeline does not play.
     Off-record words are left out here.
     """
-    slots: dict[tuple[str, str | None, bool], int] = {}
-    used: list[tuple[str, LaneRecording]] = []
-    facts: list[dict[int, Fact]] = []
-    runs: list[list[Run]] = []
-    held: dict[tuple[str, str | None], list[Fact | None]] = {}
-    rec_cache: dict[int, tuple[LaneRecording, list[Fact | None], int, dict[int, Fact] | None]] = {}
-    for row, recording, ordinals in zip(rows, row_recordings, row_ordinals, strict=True):
+    groups: dict[
+        tuple[str, str | None, bool],
+        tuple[LaneRecording, list[int], list[Sequence[int]]],
+    ] = {}
+    for pos, (_row, recording, ordinals) in enumerate(
+        zip(rows, row_recordings, row_ordinals, strict=True)
+    ):
         if not ordinals:
-            runs.append([])
             continue
-        rec_id = id(recording)
-        cached = rec_cache.get(rec_id)
-        if cached is not None and cached[0] is recording:
-            _, known, slot, slot_facts = cached
+        rec_key = recording.key
+        group = groups.get(rec_key)
+        if group is None:
+            groups[rec_key] = (recording, [pos], [ordinals])
         else:
-            words_key = recording.words_key
-            found_known = held.get(words_key)
-            if found_known is None:
-                known = _transcript_facts(recording.transcript, is_unsure)
-                held[words_key] = known
-            else:
-                known = found_known
-            slot = slots.get(recording.key, -1)
-            slot_facts = facts[slot] if slot >= 0 else None
-            rec_cache[rec_id] = (recording, known, slot, slot_facts)
-        row_runs: list[Run] = []
-        cur_start = -1
-        cur_count = 0
-        for index in ordinals:
-            fact = known[index]
-            if fact is None:
-                continue
-            if slot_facts is None:
-                rec_key = recording.key
-                slot = slots.get(rec_key, -1)
-                if slot < 0:
-                    slot = slots[rec_key] = len(used)
-                    used.append((str(row["track_id"]), recording))
-                    facts.append({})
-                slot_facts = facts[slot]
-                rec_cache[rec_id] = (recording, known, slot, slot_facts)
-            slot_facts[index] = fact
-            if cur_count and cur_start + cur_count == index:
-                cur_count += 1
-            else:
-                if cur_count:
-                    row_runs.append([slot, cur_start, cur_count])
-                cur_start = index
-                cur_count = 1
-        if cur_count:
-            row_runs.append([slot, cur_start, cur_count])
-        runs.append(row_runs)
+            group[1].append(pos)
+            group[2].append(ordinals)
+
+    runs: list[list[Run]] = [[] for _ in rows]
+    active: list[tuple[int, LaneRecording, list[int], _RecordingWordsEntry]] = []
+    unsure_hashable = _can_hash(is_unsure)
+    for recording, positions, rec_ordinals in groups.values():
+        transcript = recording.transcript
+        if transcript is not None and unsure_hashable:
+            packed = pack_transcript(transcript)
+            ords_key = tuple(o if type(o) is tuple else tuple(o) for o in rec_ordinals)
+            cache_key = (recording.key, packed.ref.sha256, packed.archived, is_unsure, ords_key)
+            rec_entry = _RECORDING_WORDS_CACHE.get(cache_key)
+            if rec_entry is None:
+                rec_entry = _build_recording_words_entry(recording, rec_ordinals, is_unsure)
+                _RECORDING_WORDS_CACHE.put(cache_key, rec_entry)
+        else:
+            rec_entry = _build_recording_words_entry(recording, rec_ordinals, is_unsure)
+        if not rec_entry.has_facts:
+            continue
+        first_pos = next(
+            pos for pos, row_runs in zip(positions, rec_entry.row_runs, strict=True) if row_runs
+        )
+        active.append((first_pos, recording, positions, rec_entry))
+
+    if len(active) > 1:
+        active.sort(key=lambda item: item[0])
+
     recordings: list[Recording] = []
-    for (track_id, recording), named in zip(used, facts, strict=True):
+    for slot, (first_pos, recording, positions, rec_entry) in enumerate(active):
+        track_id = str(rows[first_pos]["track_id"])
         played, main = recording.clock_spans(timeline)
         recordings.append(
-            sent_recording(
-                track_id,
-                recording.source_id,
-                named,
-                {"kind": "clips", "played": played, "main": main},
-                rev=partial(_host_rev, (track_id, recording.source_id)),
-            )
+            {
+                "track_id": track_id,
+                "source_id": recording.source_id,
+                "rev": rec_entry.rev,
+                "clock": {"kind": "clips", "played": played, "main": main},
+                "facts": list(rec_entry.trimmed_facts),
+            }
         )
+        for pos, row_runs in zip(positions, rec_entry.row_runs, strict=True):
+            if row_runs:
+                runs[pos] = [[slot, s, c] for s, c in row_runs]
+
     return {
         "detail": "full",
         "recordings": recordings,

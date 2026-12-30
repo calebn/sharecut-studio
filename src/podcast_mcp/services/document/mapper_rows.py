@@ -124,6 +124,8 @@ def attach_row_heard_text(
         if not row["mappable"] or not heard.hears(recording, source_start, source_end, whole=True):
             row["unheard"] = True
         return
+    if heard_spans is None:
+        return
     text = str(row.get("text") or "")
     ordered = row_word_ordinals(
         words,
@@ -135,7 +137,7 @@ def attach_row_heard_text(
         span=span,
         base_ordinals=base_ordinals,
     )
-    if heard_spans is None or not ordered:
+    if not ordered:
         return
     starts, ends = heard_spans
     n = len(starts)
@@ -182,37 +184,56 @@ def attach_row_heard_text(
         row["unheard"] = True
 
 
-_STANDARD_UTTERANCE_KEYS = frozenset({"track_id", "source_id", "speaker", "start", "end", "text"})
+_INF = math.inf
+_NEG_INF = -math.inf
+
+
+def _to_finite_float(value: object) -> float | None:
+    if type(value) is float:
+        return value if _NEG_INF < value < _INF else None
+    if type(value) is int:
+        fval = float(value)
+        return fval if _NEG_INF < fval < _INF else None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        fval = float(value)
+        return fval if _NEG_INF < fval < _INF else None
+    return None
 
 
 def utterance_group_key(utterances: Sequence[dict[str, Any]]) -> tuple[Any, ...] | None:
     """Hashable key for a group of standard combined-utterance dicts, or ``None`` if non-standard."""
     items: list[tuple[str, str | None, str, float, float, str]] = []
+    ninf, inf = _NEG_INF, _INF
     for u in utterances:
-        if type(u) is not dict or u.keys() != _STANDARD_UTTERANCE_KEYS:
+        if type(u) is not dict or len(u) != 6:
             return None
-        tid, sid, spk, txt, start, end = (
-            u["track_id"],
-            u["source_id"],
-            u["speaker"],
-            u["text"],
-            u["start"],
-            u["end"],
-        )
+        try:
+            tid = u["track_id"]
+            sid = u["source_id"]
+            spk = u["speaker"]
+            txt = u["text"]
+            start = u["start"]
+            end = u["end"]
+        except KeyError:
+            return None
         if (
             type(tid) is not str
             or (sid is not None and type(sid) is not str)
             or type(spk) is not str
             or type(txt) is not str
-            or not isinstance(start, int | float)
-            or isinstance(start, bool)
-            or not isinstance(end, int | float)
-            or isinstance(end, bool)
         ):
             return None
-        s_val = start if type(start) is float else float(start)
-        e_val = end if type(end) is float else float(end)
-        if not (math.isfinite(s_val) and math.isfinite(e_val)):
+        if type(start) is float and ninf < start < inf:
+            s_val = start
+        elif (s_maybe := _to_finite_float(start)) is not None:
+            s_val = s_maybe
+        else:
+            return None
+        if type(end) is float and ninf < end < inf:
+            e_val = end
+        elif (e_maybe := _to_finite_float(end)) is not None:
+            e_val = e_maybe
+        else:
             return None
         items.append((tid, sid, spk, s_val, e_val, txt))
     return tuple(items)
@@ -238,48 +259,61 @@ def finalize_recording_rows(
     heard_spans_cache: dict[int, tuple[tuple[float, ...], tuple[float, ...]] | None] = {}
     row_ordinals: list[list[int]] = []
     row_unheard: list[list[int]] = []
+    has_word_flags = bool(summary.ignored_indices or summary.struck_texts or summary.locked_indices)
+    has_edge_suppressed = bool(edge_suppressed)
+    boundary_by_start = summary.boundary_by_start
+    has_boundaries = bool(boundary_by_start)
+    has_words = bool(words)
     for position, (row, recording, span) in enumerate(
         zip(rows, row_recordings, row_spans, strict=True)
     ):
-        extra_indices = edge_suppressed.get(position, ())
+        extra_indices = edge_suppressed.get(position, ()) if has_edge_suppressed else ()
         if extra_indices:
             row["edge_suppressed_word_indices"] = sorted(extra_indices)
-        unspaced = is_unspaced(str(row.get("text") or ""))
+        raw_text = row.get("text")
+        row_text = raw_text if type(raw_text) is str else str(raw_text or "")
+        unspaced = is_unspaced(row_text)
         base_ordinals = row_base_ordinals(words, summary.raw_intervals, *span, summary=summary)
         ordinals: list[int] = []
-        if include_words or unspaced:
-            ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
         unheard: list[int] = []
-        if unspaced or include_words:
+        heard_checked = include_words or unspaced
+        if heard_checked:
+            ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
             unheard = recordings.unheard(recording, words, ordinals)
         if unspaced:
             attach_word_splits(row, words, ordinals, unheard)
         rec_id = id(recording)
-        if rec_id not in heard_spans_cache:
-            heard_spans_cache[rec_id] = recordings.heard_spans(recording)
-        boundary = summary.boundary_by_start.get(row["end"], ())
-        attach_row_word_flags(
-            row,
-            words,
-            summary,
-            extra_indices,
-            struck_texts,
-            words_key,
-            span=span,
-            boundary=boundary,
-            base_ordinals=base_ordinals,
-        )
-        attach_row_heard_text(
-            row,
-            words,
-            summary.raw_intervals,
-            recording,
-            recordings,
-            span=span,
-            boundary=boundary,
-            base_ordinals=base_ordinals,
-            heard_spans=heard_spans_cache[rec_id],
-        )
+        if rec_id in heard_spans_cache:
+            heard_spans = heard_spans_cache[rec_id]
+        else:
+            heard_spans = heard_spans_cache[rec_id] = recordings.heard_spans(recording)
+        boundary = boundary_by_start.get(row["end"], ()) if has_boundaries else ()
+        if has_word_flags:
+            attach_row_word_flags(
+                row,
+                words,
+                summary,
+                extra_indices,
+                struck_texts,
+                words_key,
+                span=span,
+                boundary=boundary,
+                base_ordinals=base_ordinals,
+            )
+        if not (
+            has_words and heard_spans is not None and heard_checked and not unheard and not boundary
+        ):
+            attach_row_heard_text(
+                row,
+                words,
+                summary.raw_intervals,
+                recording,
+                recordings,
+                span=span,
+                boundary=boundary,
+                base_ordinals=base_ordinals,
+                heard_spans=heard_spans,
+            )
         row_ordinals.append(ordinals)
         row_unheard.append(unheard)
     return row_ordinals, row_unheard

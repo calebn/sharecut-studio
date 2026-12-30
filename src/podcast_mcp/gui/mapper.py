@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.models import (
@@ -119,16 +120,19 @@ def build_mapped_row(
     return row
 
 
-def collect_mapped_rows(
-    utterances: list[Any], recordings: LaneRecordings, timeline: SessionTimeline
-) -> tuple[
+_CollectedRows = tuple[
     list[dict[str, Any]],
     list[LaneRecording],
     list[tuple[str, str | None]],
     list[tuple[SourceSec, SourceSec]],
     dict[tuple[str, str | None], Sequence[Any]],
     dict[tuple[str, str | None], TrackWordSummary],
-]:
+]
+
+
+def collect_mapped_rows(
+    utterances: list[Any], recordings: LaneRecordings, timeline: SessionTimeline
+) -> _CollectedRows:
     rows: list[dict[str, Any]] = []
     row_recordings: list[LaneRecording] = []
     row_keys: list[tuple[str, str | None]] = []
@@ -190,28 +194,6 @@ def collect_mapped_rows(
     return rows, row_recordings, row_keys, row_spans, raw_words, summaries
 
 
-def _flagged_word_indices_for_utterance(
-    words: Sequence[Any],
-    intervals: HalfOpenIntervalIndex,
-    source_start: float,
-    source_end: float,
-    attr: str,
-    *,
-    extra_indices: Sequence[int] = (),
-) -> list[int]:
-    selected = {
-        index
-        for index in covered_word_ordinals(words, intervals, source_start, source_end)
-        if bool(getattr(words[index], attr, False))
-    }
-    selected.update(
-        index
-        for index in extra_indices
-        if index < len(words) and bool(getattr(words[index], attr, False))
-    )
-    return sorted(selected)
-
-
 def _ignored_word_indices_for_utterance(
     words: Sequence[Any],
     intervals: HalfOpenIntervalIndex,
@@ -221,9 +203,17 @@ def _ignored_word_indices_for_utterance(
     extra_indices: Sequence[int] = (),
 ) -> list[int]:
     """Sorted per-track `word_index` values of ignored words overlapping the utterance (#633)."""
-    return _flagged_word_indices_for_utterance(
-        words, intervals, source_start, source_end, "ignored", extra_indices=extra_indices
+    selected = {
+        index
+        for index in covered_word_ordinals(words, intervals, source_start, source_end)
+        if bool(getattr(words[index], "ignored", False))
+    }
+    selected.update(
+        index
+        for index in extra_indices
+        if index < len(words) and bool(getattr(words[index], "ignored", False))
     )
+    return sorted(selected)
 
 
 def _source_gap(word: Any, span: tuple[float, float]) -> float:
@@ -289,7 +279,7 @@ def _suppressed_only_rows(
     timeline: SessionTimeline,
     sources_with_rows: set[tuple[str, str | None]],
     recordings: LaneRecordings,
-    listed: dict[int, tuple[LaneRecording, list[int], list[int]]],
+    listed: dict[int, tuple[LaneRecording, Sequence[int], Sequence[int]]],
 ) -> list[dict[str, Any]]:
     """View-only rows for a track whose words are all suppressed (#758).
 
@@ -350,53 +340,76 @@ def _suppressed_only_rows(
     return rows
 
 
-_MAPPED_RECORDING_CACHE: BoundedCache[
-    tuple[Any, ...],
-    tuple[tuple[dict[str, Any], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]],
-] = BoundedCache(64)
+_MUTABLE_ROW_LIST_KEYS = (
+    "edge_suppressed_word_indices",
+    "ignored_word_indices",
+    "locked_word_indices",
+)
 
 
-def _clone_mapped_row(row: Mapping[str, Any]) -> dict[str, Any]:
-    cloned = dict(row)
-    if "timeline_spans" in cloned:
-        cloned["timeline_spans"] = [dict(span) for span in cloned["timeline_spans"]]
-    for key in (
-        "edge_suppressed_word_indices",
-        "ignored_word_indices",
-        "locked_word_indices",
-    ):
-        if key in cloned:
-            cloned[key] = list(cloned[key])
+@dataclass(frozen=True, slots=True)
+class _CachedRecording:
+    rows: tuple[dict[str, Any], ...]
+    row_has_lists: tuple[bool, ...] | None
+    ordinals: tuple[tuple[int, ...], ...]
+    unheard: tuple[tuple[int, ...], ...]
+
+
+@dataclass(slots=True)
+class _UtteranceGroup:
+    slots: list[int]
+    utterances: list[dict[str, Any]]
+    recordings: list[LaneRecording]
+    uniform: bool = True
+
+
+_MAPPED_RECORDING_CACHE: BoundedCache[tuple[Any, ...], _CachedRecording] = BoundedCache(64)
+
+
+def _clone_mapped_row(row: Mapping[str, Any], *, has_mutable_lists: bool = True) -> dict[str, Any]:
+    cloned = row.copy() if type(row) is dict else dict(row)
+    spans = cloned.get("timeline_spans")
+    if spans is not None:
+        cloned["timeline_spans"] = (
+            [spans[0].copy()] if len(spans) == 1 else ([s.copy() for s in spans] if spans else [])
+        )
+    if has_mutable_lists:
+        for key in _MUTABLE_ROW_LIST_KEYS:
+            if key in cloned:
+                cloned[key] = list(cloned[key])
     return cloned
 
 
-def _recording_cache_key(
+def _clone_cached_rows(hit: _CachedRecording) -> list[dict[str, Any]]:
+    if hit.row_has_lists is None:
+        return [_clone_mapped_row(r, has_mutable_lists=False) for r in hit.rows]
+    return [
+        _clone_mapped_row(r, has_mutable_lists=f)
+        for r, f in zip(hit.rows, hit.row_has_lists, strict=True)
+    ]
+
+
+def _recording_cache_prefix(
     recording: LaneRecording,
     utterances_key: tuple[Any, ...],
     timeline: SessionTimeline,
     recordings: LaneRecordings,
-    *,
-    include_words: bool,
 ) -> tuple[Any, ...]:
     tr = recording.transcript
-    if tr is None:
-        tr_key: Any = None
-    else:
-        packed = pack_transcript(tr)
-        tr_key = (packed.ref.sha256, packed.ref.count, packed.archived)
+    packed = pack_transcript(tr) if tr is not None else None
+    tr_key = None if packed is None else (packed.ref.sha256, packed.ref.count, packed.archived)
     return (
         recording.words_key,
         recording.placements,
         tr_key,
         recording.span_clock_key(timeline),
         recordings.heard_spans(recording),
-        include_words,
         utterances_key,
     )
 
 
 def _map_recording_group(
-    entries: Sequence[tuple[int, dict[str, Any], LaneRecording]],
+    utterances: list[Any],
     words_key: tuple[str, str | None],
     timeline: SessionTimeline,
     recordings: LaneRecordings,
@@ -404,7 +417,7 @@ def _map_recording_group(
     include_words: bool,
 ) -> tuple[list[dict[str, Any]], list[list[int]], list[list[int]]]:
     rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
-        [u for _, u, _ in entries], recordings, timeline
+        utterances, recordings, timeline
     )
     edge_suppressed = _edge_suppressed_word_indices(
         rows, raw_words, row_keys=row_keys, summaries_by_track=summaries
@@ -425,13 +438,9 @@ def _map_recording_group(
 
 def _group_utterances_by_recording(
     utterances: Sequence[Any], recordings: LaneRecordings
-) -> tuple[
-    int,
-    dict[tuple[str, str | None], list[tuple[int, dict[str, Any], LaneRecording]]],
-    bool,
-]:
+) -> tuple[int, dict[tuple[str, str | None], _UtteranceGroup], bool]:
     row_rec_cache: dict[tuple[str, str | None], LaneRecording] = {}
-    groups: dict[tuple[str, str | None], list[tuple[int, dict[str, Any], LaneRecording]]] = {}
+    groups: dict[tuple[str, str | None], _UtteranceGroup] = {}
     by_timeline = False
     slot = 0
     for utterance in utterances:
@@ -448,7 +457,21 @@ def _group_utterances_by_recording(
             if rec_key is not None:
                 row_rec_cache[rec_key] = recording
         by_timeline = by_timeline or bool(recording.placements)
-        groups.setdefault(recording.words_key, []).append((slot, utterance, recording))
+        wkey = recording.words_key
+        group = groups.get(wkey)
+        if group is None:
+            groups[wkey] = _UtteranceGroup([slot], [utterance], [recording], True)
+        else:
+            group.slots.append(slot)
+            group.utterances.append(utterance)
+            group.recordings.append(recording)
+            if group.uniform:
+                first_rec = group.recordings[0]
+                if (
+                    recording.key != first_rec.key
+                    or recording.transcript is not first_rec.transcript
+                ):
+                    group.uniform = False
         slot += 1
     return slot, groups, by_timeline
 
@@ -480,54 +503,53 @@ def map_transcript_utterances_to_timeline(
     count, groups, by_timeline = _group_utterances_by_recording(utterances, recordings)
 
     mapped_slots: list[dict[str, Any] | None] = [None] * count
-    listed: dict[int, tuple[LaneRecording, list[int], list[int]]] = {}
-    for words_key, entries in groups.items():
-        first_rec = entries[0][2]
-        uniform = all(
-            rec.key == first_rec.key and rec.transcript is first_rec.transcript
-            for _, _, rec in entries
-        )
-        utt_key = utterance_group_key([u for _, u, _ in entries]) if uniform else None
+    listed: dict[int, tuple[LaneRecording, Sequence[int], Sequence[int]]] = {}
+    for words_key, group in groups.items():
+        utt_key = utterance_group_key(group.utterances) if group.uniform else None
         cache_key = (
-            _recording_cache_key(
-                first_rec,
-                utt_key,
-                timeline,
-                recordings,
-                include_words=include_words,
+            (
+                _recording_cache_prefix(group.recordings[0], utt_key, timeline, recordings),
+                include_words,
             )
             if utt_key is not None
             else None
         )
         hit = _MAPPED_RECORDING_CACHE.get(cache_key) if cache_key is not None else None
         if hit is not None:
-            cached_rows, cached_ordinals, cached_unheard = hit
-            rows = [_clone_mapped_row(r) for r in cached_rows]
-            ordinals_list = [list(ords) for ords in cached_ordinals]
-            unheard_list = [list(ords) for ords in cached_unheard]
+            rows = _clone_cached_rows(hit)
+            ordinals_seq: Sequence[Sequence[int]] = hit.ordinals
+            unheard_seq: Sequence[Sequence[int]] = hit.unheard
         else:
-            rows, ordinals_list, unheard_list = _map_recording_group(
-                entries,
+            rows, raw_ords, raw_unheard = _map_recording_group(
+                group.utterances,
                 words_key,
                 timeline,
                 recordings,
                 include_words=include_words,
             )
+            ordinals_tup = tuple(tuple(ords) for ords in raw_ords) if include_words else ()
+            unheard_tup = tuple(tuple(ords) for ords in raw_unheard) if include_words else ()
             if cache_key is not None:
+                flags = tuple(any(k in r for k in _MUTABLE_ROW_LIST_KEYS) for r in rows)
+                row_has_lists = flags if any(flags) else None
+                cached_rows = tuple(
+                    _clone_mapped_row(r, has_mutable_lists=row_has_lists is not None) for r in rows
+                )
                 _MAPPED_RECORDING_CACHE.put(
                     cache_key,
-                    (
-                        tuple(_clone_mapped_row(r) for r in rows),
-                        tuple(tuple(ords) for ords in ordinals_list),
-                        tuple(tuple(ords) for ords in unheard_list),
-                    ),
+                    _CachedRecording(cached_rows, row_has_lists, ordinals_tup, unheard_tup),
                 )
-        for (slot, _, recording), row, ordinals, unheard in zip(
-            entries, rows, ordinals_list, unheard_list, strict=True
-        ):
-            mapped_slots[slot] = row
-            if include_words:
+            ordinals_seq = ordinals_tup
+            unheard_seq = unheard_tup
+        if include_words:
+            for slot, recording, row, ordinals, unheard in zip(
+                group.slots, group.recordings, rows, ordinals_seq, unheard_seq, strict=True
+            ):
+                mapped_slots[slot] = row
                 listed[id(row)] = (recording, ordinals, unheard)
+        else:
+            for slot, row in zip(group.slots, rows, strict=True):
+                mapped_slots[slot] = row
 
     mapped = [row for row in mapped_slots if row is not None]
     synthetic = _suppressed_only_rows(

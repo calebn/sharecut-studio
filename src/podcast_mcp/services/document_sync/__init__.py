@@ -211,6 +211,7 @@ if TYPE_CHECKING:
         StoredConfirmationAsk,
     )
     from podcast_mcp.services.document_sync.snapshot_cache import (
+        effective_defaults_digest,
         file_certificate,
         live_listen_stamp,
     )
@@ -336,6 +337,7 @@ __all__ = [
     "dump_projection_locked",
     "edit_commands_allowed",
     "edit_surface_commands",
+    "effective_defaults_digest",
     "file_certificate",
     "guest_actor",
     "gui_named_types",
@@ -511,6 +513,7 @@ _MODULE_BY_NAME = {
     "dump_projection_locked": "service",
     "edit_commands_allowed": "capabilities",
     "edit_surface_commands": "registry",
+    "effective_defaults_digest": "snapshot_cache",
     "gui_named_types": "registry",
     "file_certificate": "snapshot_cache",
     "live_listen_stamp": "snapshot_cache",

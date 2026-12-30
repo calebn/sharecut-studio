@@ -441,12 +441,23 @@ def host_words_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
         )
 
 
-def projection_dependencies(
-    ws: ProjectWorkspace,
-) -> tuple[tuple[str, tuple[int, int, int, int, int] | str | None], ...]:
+def _effective_config_digest(ws: ProjectWorkspace) -> str:
+    if (
+        "effective_config" not in vars(ws)
+        and type(ws).effective_config is ProjectWorkspace.effective_config
+    ):
+        from podcast_mcp.services.document_sync import effective_defaults_digest
+
+        return effective_defaults_digest(ws.path)
     import hashlib
     import json
 
+    return hashlib.sha256(json.dumps(ws.effective_config(), sort_keys=True).encode()).hexdigest()
+
+
+def projection_dependencies(
+    ws: ProjectWorkspace,
+) -> tuple[tuple[str, tuple[int, int, int, int, int] | str | None], ...]:
     from podcast_mcp.export.held_exports import held_export_files
     from podcast_mcp.models import workspace_artifacts_dir
     from podcast_mcp.project.store import history_index_path
@@ -478,9 +489,7 @@ def projection_dependencies(
         paths.update(project.workspace_path() / source.path for source in project.sources)
         paths.update(held_export_files(project))
         paths.update(held_export_run_files(project))
-        defaults = hashlib.sha256(
-            json.dumps(ws.effective_config(), sort_keys=True).encode()
-        ).hexdigest()
+        defaults = _effective_config_digest(ws)
         until = shared_job_manager().mix_rebuild_until(ws.path)
         return (
             *((str(path), file_certificate(path)) for path in sorted(paths)),
