@@ -24,6 +24,7 @@ import {
 } from "../../../test/renderWithModels";
 import type { TunnelStatus } from "../../../types/tunnel";
 import { InviteBody } from "./InviteBody";
+import { ASSISTANT_LINK_MARK } from "./inviteLogic";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
   schema: 1,
@@ -374,6 +375,29 @@ describe("Create record links with a current room", () => {
     });
     expect(screen.getByRole("status")).toBe(region);
     expect(region).toHaveTextContent(CREATE_HELD_LIVE);
+  });
+});
+
+describe("Record room links made by an assistant", () => {
+  it("marks the assistant's link and not the person's", () => {
+    const [guest, producer] = rows(PUBLIC);
+    renderRooms(
+      {},
+      {
+        rows: [
+          guest as NonNullable<typeof guest>,
+          {
+            ...(producer as NonNullable<typeof producer>),
+            minted_by: "agent:agent",
+          },
+        ],
+      },
+    );
+    const marks = screen.getAllByText(ASSISTANT_LINK_MARK);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.closest(".inv-room-link")).toHaveTextContent(
+      "Producer link",
+    );
   });
 });
 

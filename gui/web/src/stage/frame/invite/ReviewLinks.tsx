@@ -13,7 +13,12 @@ import {
 import { type LinkMoreItem, LinkRow } from "../../../system/LinkRow";
 import { type HostShareRow, REVIEW_ROLES } from "../../../types/shares";
 import { BUSY_REASON } from "../../../ui/disabledReason";
-import { copyReasonOf, needsMixFor, SET_AT_MAKING } from "./inviteLogic";
+import {
+  ASSISTANT_LINK_MARK,
+  copyReasonOf,
+  needsMixFor,
+  SET_AT_MAKING,
+} from "./inviteLogic";
 import { ShareQrDialog } from "./ShareQrDialog";
 
 type StopProps = {
@@ -55,12 +60,6 @@ export function MadeLinkRow({
     (row.review_version_label
       ? `Plays the ${formatListenExportTime(row.review_version_label)} export`
       : reviewMeta(row));
-  const note = [
-    row.minted_by ? "Made by your assistant, with its limits" : "",
-    row.tracked ? trackedNote : reviewMeta(row),
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const pausingThis = options.pausingToken === row.token;
   const more: LinkMoreItem[] = [
     ...(onLoadQr
@@ -127,7 +126,8 @@ export function MadeLinkRow({
         copiedKey === key ? "copied" : blockedKey === key ? "blocked" : "idle"
       }
       reach={row.url ? reachOf(tunnel, row.url) : undefined}
-      note={note}
+      mark={row.minted_by ? ASSISTANT_LINK_MARK : undefined}
+      note={row.tracked ? trackedNote : reviewMeta(row)}
       pin={
         row.tracked
           ? undefined
