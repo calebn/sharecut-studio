@@ -648,7 +648,6 @@ def _overlay(episode: dict[str, Any], leaves: Mapping[str, ContextLeaf]) -> dict
 
 
 def _settings(view: TranscriptContextView) -> dict[str, Any]:
-    """``view`` as dotted keys and their values."""
     out: dict[str, Any] = dict(view)
     for prefix in _NESTED_SETTINGS:
         held: Any = out

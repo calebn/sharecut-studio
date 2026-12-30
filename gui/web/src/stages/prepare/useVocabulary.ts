@@ -49,8 +49,6 @@ export function useVocabulary(projectPath: string, refreshKey: string) {
   const sequence = useRef(0);
   const head = useDawStore((s) => s.project?.history.head_id);
 
-  // The refresh key moves when a run ends and the head when History does; a save
-  // in flight, or a list not yet saved, wins over the load.
   useEffect(() => {
     const seq = ++sequence.current;
     let live = true;

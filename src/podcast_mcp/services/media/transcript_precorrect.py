@@ -94,7 +94,7 @@ class TranscriptPrecorrectService:
         self.ws = workspace
 
     def load_context(self) -> TranscriptContext:
-        return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
+        return self._read(self.ws.project)
 
     def get_context(self) -> TranscriptContextView:
         return context_to_dict(self.load_context())

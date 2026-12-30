@@ -638,7 +638,6 @@ def test_a_word_list_approval_cut_short_by_a_crash_can_be_approved_again(
         patch.setattr(ProjectStore, "commit", killed)
         with suppress(Killed):
             _post(client, episode, "ApproveEdits", {"ids": ids})
-    # One write holds both the change and the answered suggestion, so neither got in.
     assert load_project(episode).setup.context == {}
     assert [e.id for e in load_project(episode).edit_decisions if e.command_proposal] == ids
 
