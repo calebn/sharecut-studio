@@ -134,7 +134,7 @@ def prepare_guest_submit(
     """Authorize and sanitize a guest submission payload on ``command``."""
     if not isinstance(actor, Guest):
         return
-    from podcast_mcp.services.collaboration.guest_scope import refuse_unseen_comment
+    from podcast_mcp.services.collaboration import refuse_unseen_comment
     from podcast_mcp.services.document_sync.capabilities import (
         authorize_document_payload,
         stamp_guest_payload,

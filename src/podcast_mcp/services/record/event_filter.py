@@ -8,7 +8,7 @@ from typing import Any
 _MARKER_BODY = "Marker"
 
 
-def is_marker_comment(row: dict[str, Any]) -> bool:
+def is_marker_comment(row: Mapping[str, Any]) -> bool:
     return row.get("body") == _MARKER_BODY
 
 

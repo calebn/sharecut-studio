@@ -142,7 +142,11 @@ if TYPE_CHECKING:
         GuestRoute,
         guest_owner_route,
     )
-    from podcast_mcp.services.collaboration.guest_scope import hidden_edit_ids, unlink_edits
+    from podcast_mcp.services.collaboration.guest_scope import (
+        hidden_edit_ids,
+        refuse_unseen_comment,
+        unlink_edits,
+    )
     from podcast_mcp.services.collaboration.guest_transcript_ops import (
         export_slot,
         guest_export_transcript,
@@ -657,6 +661,7 @@ __all__ = [
     "refuse_frozen_command",
     "refuse_if_frozen",
     "refuse_on_assistant_link",
+    "refuse_unseen_comment",
     "relay_capacity_report",
     "render_record_spa_html",
     "render_share_spa_html",

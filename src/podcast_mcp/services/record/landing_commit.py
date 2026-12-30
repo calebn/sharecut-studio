@@ -65,6 +65,7 @@ from podcast_mcp.services.record.landing_spans import (
 from podcast_mcp.services.record.landing_start import (
     open_start_gap,
 )
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
@@ -81,7 +82,7 @@ AlignFn = Callable[[EpisodeProject], None]
 
 def _land_live_comments(
     project: EpisodeProject,
-    rows: list[dict[str, Any]],
+    rows: list[LiveCommentRow],
     places: Sequence[float],
 ) -> list[dict[str, Any]]:
     landed: list[dict[str, Any]] = []
