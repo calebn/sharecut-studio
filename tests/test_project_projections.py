@@ -482,7 +482,7 @@ def test_document_server_seq_read_errors_return_none(tmp_path, exc) -> None:
     db_path.touch()
 
     with patch(
-        "podcast_mcp.services.document_sync.service._existing_store_at",
+        "podcast_mcp.services.document_sync.service.cached_sync_store_if_exists",
         side_effect=exc,
     ):
         assert document_server_seq(project_path) is None
