@@ -6,9 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from podcast_mcp.edits.comments import comments_for_view
-from podcast_mcp.edits.speaker_split import split_for_track, split_lane_audio_sec
-from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.gui.mapper import (
     map_applied_edits_to_timeline,
     map_edit_boundaries,
@@ -36,7 +33,11 @@ from podcast_mcp.services.document import (
 from podcast_mcp.services.document_sync import (
     ViewProjection,
     agent_review_changed,
+    comments_for_view,
     parse_view_projection,
+    split_for_track,
+    split_lane_audio_sec,
+    timeline_duration_sec,
 )
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import freed_sound_paths, proxy_render_hashes
@@ -114,7 +115,7 @@ def _raw_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
     project = ws.project
     if project.transcripts:
         try:
-            from podcast_mcp.edits.transcript_search import (
+            from podcast_mcp.services.document_sync import (
                 combined_transcript_dict,
             )
 
@@ -147,7 +148,7 @@ def build_track_views(
     render_status: dict[str, Any] | None = None,
     effects_by_track: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[TrackView]:
-    from podcast_mcp.edits.range_target import range_media_seal
+    from podcast_mcp.services.document_sync import range_media_seal
 
     project = ws.project
     svc = edit if edit is not None else EditService(ws)
@@ -446,12 +447,17 @@ def projection_dependencies(
     import hashlib
     import json
 
-    from podcast_mcp.engines.play_audit import premix_hash_path, premix_path, stem_hash_path
     from podcast_mcp.export.held_exports import held_export_files
     from podcast_mcp.models import workspace_artifacts_dir
     from podcast_mcp.project.store import history_index_path
     from podcast_mcp.services.document import feed_path, grounded_copy_path
-    from podcast_mcp.services.document_sync import file_certificate, live_listen_stamp
+    from podcast_mcp.services.document_sync import (
+        file_certificate,
+        live_listen_stamp,
+        premix_hash_path,
+        premix_path,
+        stem_hash_path,
+    )
     from podcast_mcp.services.pipeline import held_export_run_files, reconcile_pending
     from podcast_mcp.util.tracks import stem_path
 

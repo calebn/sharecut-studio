@@ -47,23 +47,8 @@ _DOMAIN_PACKAGES = (
     "podcast_mcp.segments",
 )
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
-_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 10
-_ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
-    "podcast_mcp.gui.assembler": {
-        "podcast_mcp.edits.comments",
-        "podcast_mcp.edits.range_target",
-        "podcast_mcp.edits.speaker_split",
-        "podcast_mcp.edits.transcript_search",
-        "podcast_mcp.engines.play_audit",
-        "podcast_mcp.engines.timeline_render",
-    },
-    "podcast_mcp.gui.mapper": {
-        "podcast_mcp.engines.clips_ops",
-        "podcast_mcp.edits.timeline_span",
-        "podcast_mcp.engines.session_timeline",
-        "podcast_mcp.engines.utterance_runs",
-    },
-}
+_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 0
+_ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {}
 _ADAPTER_ADAPTER_DELETE = {
     "podcast_mcp.gui.routes.handoff": {"podcast_mcp.cli.handoff", "podcast_mcp.cli.main"},
 }
@@ -183,7 +168,11 @@ def test_architecture_edges_are_allowed_and_allowlists_match_the_tree_exactly() 
             "podcast_mcp.mcp.tools.new",
             {"domain:podcast_mcp.engines.ffmpeg"},
         ),
-        ("from podcast_mcp.edits.comments import X", "podcast_mcp.gui.assembler", set()),
+        (
+            "from podcast_mcp.edits.comments import X",
+            "podcast_mcp.gui.assembler",
+            {"domain:podcast_mcp.edits.comments"},
+        ),
         (
             "from podcast_mcp.pipeline.meta import X",
             "podcast_mcp.cli.pipeline",
@@ -601,6 +590,39 @@ def test_importing_document_gates_loads_no_heavy_edit_stack() -> None:
         "'podcast_mcp.edits.cut_source_remove',"
         "'podcast_mcp.edits.tighten',"
         "'podcast_mcp.edits.transcript_cuts',"
+        "};"
+        "loaded = sorted(forbidden.intersection(sys.modules));"
+        "assert not loaded, loaded"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, cwd=_ROOT)
+
+
+def test_projection_domain_facade_exports_and_stays_lazy() -> None:
+    import importlib
+
+    from podcast_mcp.services import document_sync
+    from podcast_mcp.services.document_sync import projection_domain
+
+    for name in projection_domain.__all__:
+        rel_mod = projection_domain._MODULE_BY_NAME[name]
+        expected = getattr(importlib.import_module(f"podcast_mcp.{rel_mod}"), name)
+        assert getattr(document_sync, name) is expected
+
+    missing = "_nonexistent_projection_symbol"
+    with pytest.raises(AttributeError):
+        getattr(projection_domain, missing)
+
+    script = (
+        "import sys;"
+        "import podcast_mcp.services.document_sync as sync;"
+        "assert not any(m.startswith(('podcast_mcp.edits', 'podcast_mcp.engines')) for m in sys.modules);"
+        "from podcast_mcp.services.document_sync import comments_for_view;"
+        "assert sync.comments_for_view is comments_for_view;"
+        "forbidden = {"
+        "'podcast_mcp.edits.transcript_search',"
+        "'podcast_mcp.edits.range_target',"
+        "'podcast_mcp.engines.play_audit',"
+        "'podcast_mcp.engines.timeline_render',"
         "};"
         "loaded = sorted(forbidden.intersection(sys.modules));"
         "assert not loaded, loaded"
