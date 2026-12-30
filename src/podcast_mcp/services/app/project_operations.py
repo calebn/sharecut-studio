@@ -41,6 +41,7 @@ from podcast_mcp.services.document import (
     TrackTopologyService,
 )
 from podcast_mcp.services.media import restore_freed
+from podcast_mcp.services.pipeline import config_store
 from podcast_mcp.util.coded_error import CodedError, GuardRefusal
 from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.redact import mentions_host_path
@@ -185,6 +186,20 @@ def create_episode_project(
     return CreatedProjectResult(project_path=str(ws.path), name=ws.project.name)
 
 
+def _take_settings_along(old: Path, new: Path, *, same_episode: bool) -> None:
+    """Keep what was set in Prepare for an episode that was moved by hand and then found.
+
+    Its links show that it is the same episode. One without links counts when its folder still
+    has its name. What was changed at its new place already stays.
+    """
+    store = config_store()
+    at_new = store.peek(new)
+    if old.exists() or not (same_episode or old.parent.name == new.parent.name):
+        return
+    if at_new is None or not at_new.edited:
+        store.moved(old, new)
+
+
 def open_episode_project(
     *,
     path_raw: str,
@@ -197,8 +212,11 @@ def open_episode_project(
     ``replaces`` is the project file of the same episode before its folder was moved by hand.
     """
     ws = open_validated_project(path_raw)
-    if replaces and follow_moved_episode(Path(replaces), ws.path):
-        rebase_media(Path(replaces).parent, ws.path.parent)
+    if replaces:
+        shared = follow_moved_episode(Path(replaces), ws.path)
+        if shared:
+            rebase_media(Path(replaces).parent, ws.path.parent)
+        _take_settings_along(Path(replaces), ws.path, same_episode=shared)
     if pin_served is not None:
         pin_served(ws.path)
     hooks.record_recent(ws.path)
@@ -218,7 +236,11 @@ def duplicate_episode_project(path_raw: str) -> CreatedProjectResult:
 
 
 def follow_setup_runs(setup_runs: Any, old: Path, new: Path, source: WorkspaceRef | None) -> None:
-    """Point a queued first run at the moved episode (#4088); the move itself already stands."""
+    """Take the episode's settings for Prepare, and its queued first run (#4088), to its new place.
+
+    The move itself already stands.
+    """
+    config_store().moved(old, new)
     if setup_runs is None:
         return
     try:

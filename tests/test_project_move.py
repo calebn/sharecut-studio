@@ -20,7 +20,13 @@ from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.routes import project as project_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
-from podcast_mcp.services.app import ProjectWorkspace, recent_projects
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    create_episode_project,
+    open_episode_project,
+    recent_projects,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     create_share,
     list_shares,
@@ -33,6 +39,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     get_share_registry,
 )
 from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
+from podcast_mcp.services.pipeline import config_store
 from podcast_mcp.services.session_sync import cached_sync_store, sync_db_path
 from podcast_mcp.util.project_state import project_commit_lock
 from review_platform import requires_safe_failed_cleanup
@@ -567,3 +574,42 @@ def test_a_copy_or_another_episode_takes_no_links_over(episode, dest_parent, tmp
     body = {"path": str(other), "replaces": str(episode)}
     assert client.post("/api/project/open", json=body).status_code == 200
     assert _registry_workspace("active_shares", token) == str(episode.parent)
+
+
+def test_the_settings_for_prepare_follow_the_move_and_a_new_episode_starts_without_them(
+    episode, dest_parent
+) -> None:
+    client = _client(_app(episode))
+    spanish = {"transcribe": {"language": "es"}}
+    client.put("/api/pipeline/config", json={"path": str(episode), "config": spanish})
+
+    moved = _move(client, episode, dest_parent).json()["project_path"]
+
+    def language(path) -> str:
+        return config_store().get(path, stage=False).config["transcribe"]["language"]
+
+    assert language(moved) == "es"
+    assert language(episode) == "en"
+    config_store().put(episode, config=spanish)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        again = create_episode_project(
+            name="test_episode", workspace_dir=str(episode.parent), allow_pin=False
+        )
+    assert Path(again.project_path) == episode
+    assert language(episode) == "en"
+
+
+@pytest.mark.parametrize("found_in", ["test_episode", "another"])
+def test_the_settings_for_prepare_follow_an_episode_that_is_found_again(
+    episode, dest_parent, found_in
+) -> None:
+    config_store().put(episode, config={"transcribe": {"language": "es"}})
+    moved = dest_parent / (episode.parent.name if found_in == "test_episode" else found_in)
+    shutil.move(episode.parent, moved)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        opened = open_episode_project(path_raw=str(moved / episode.name), replaces=str(episode))
+
+    staged = config_store().get(opened.project_path, stage=False)
+    expected = "es" if found_in == "test_episode" else "en"
+    assert staged.config["transcribe"]["language"] == expected

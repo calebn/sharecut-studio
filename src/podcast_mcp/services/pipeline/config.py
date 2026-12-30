@@ -461,6 +461,19 @@ class PipelineConfigStore:
         with self._lock:
             return self._current(self._key(project_path))
 
+    def moved(self, old: Path | str, new: Path | str) -> None:
+        """Keep what is staged for the episode at *old*, which is now at *new*."""
+        with self._lock:
+            staged = self._by_path.pop(self._key(old), None)
+            self._by_path.pop(self._key(new), None)
+            if staged is not None:
+                self._by_path[self._key(new)] = staged
+
+    def forget(self, project_path: Path | str) -> None:
+        """Drop what an episode that was at this path before has staged: a new one starts there."""
+        with self._lock:
+            self._by_path.pop(self._key(project_path), None)
+
     def _current(self, key: str) -> WorkingSet | None:
         """The staged working set on today's defaults; the caller holds the lock.
 
