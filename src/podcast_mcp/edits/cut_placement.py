@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 
     from podcast_mcp.config.defaults import EffectiveConfig
     from podcast_mcp.edits.timeline_ops import LaneUnavailable
+    from podcast_mcp.engines.session_timeline import TimelineSourceSpan
     from podcast_mcp.models import AppliedEditRecord
 
 
@@ -488,28 +489,24 @@ def _overlaps(image: TimelineClipSpan, start: TimelineSec, end: TimelineSec) -> 
     )
 
 
-def original_pause_support(
-    project: EpisodeProject,
-    track_id: str,
-    words: tuple[TranscriptWord, TranscriptWord],
-    observation: GeometricPause | MeasuredPause,
-    *,
-    timeline: SessionTimeline | None = None,
-    span: tuple[float, float] | None = None,
-) -> OriginalQuietSupport | CutRejected:
-    st = timeline or SessionTimeline(project)
-    place = _repeated_place(st, track_id, span)
-    before, after = words
-    before_span, after_span = _spans_beside(st, track_id, words, place)
-    if before_span is None or after_span is None or before_span[1] > after_span[0]:
-        return CutRejected("source_geometry")
-    origin = project.track_by_id(track_id)
-    if origin is None or origin.media is None:
-        return CutRejected("source_geometry")
-    try:
-        media = resolve_under_workspace(project, origin.media.path).resolve()
-    except (CodedError, OSError, ValueError):
-        return CutRejected("source_geometry")
+@dataclass(frozen=True)
+class _PauseSupportContext:
+    project: EpisodeProject
+    track_id: str
+    before: TranscriptWord
+    after: TranscriptWord
+    observation: GeometricPause | MeasuredPause
+    before_span: tuple[TimelineSec, TimelineSec]
+    after_span: tuple[TimelineSec, TimelineSec]
+    place: tuple[float, float] | None
+    images: list[TimelineClipSpan]
+    same_media: list[TimelineClipSpan]
+    known_pads: list[tuple[float, float]]
+    allowed: set[str]
+    ignored: IgnoredWordRegions
+
+
+def _all_timeline_images(project: EpisodeProject, st: SessionTimeline) -> list[TimelineClipSpan]:
     images: list[TimelineClipSpan] = []
     for track in project.tracks:
         lane: Sequence[TimelineClipSpan] = st.lane_clip_spans(track.id)
@@ -530,15 +527,24 @@ def original_pause_support(
                 )
             ]
         images.extend(lane)
-    same_media = _placements_of(project, track_id, media, images)
+    return images
+
+
+def _media_is_room_tone_bed(project: EpisodeProject, media: Path) -> bool:
     for track in project.tracks:
         bed_source = project.source_by_id(room_tone_source_id(track.id))
         if track.room_tone is not None and bed_source is not None:
             try:
                 if same_recording(resolve_under_workspace(project, bed_source.path), media):
-                    return OriginalQuietSupport(())
+                    return True
             except (CodedError, OSError, ValueError):
                 continue
+    return False
+
+
+def _known_pad_ranges(
+    project: EpisodeProject, media: Path
+) -> list[tuple[float, float]] | CutRejected:
     known_pads: list[tuple[float, float]] = []
     for record in project.editorial.edit_log:
         pad_purpose = is_pad_record(record)
@@ -561,11 +567,128 @@ def original_pause_support(
             pad_range = pad_sample_range(sample)
             if pad_range is None:
                 return CutRejected("source_geometry")
-            lo, hi = pad_range
-            known_pads.append((lo, hi))
-    allowed = set(ripple_track_ids(project, [track_id]))
-    ignored = IgnoredWordRegions(project)
-    pieces = []
+            known_pads.append(pad_range)
+    return known_pads
+
+
+def _quiet_pieces_for_placement(
+    ctx: _PauseSupportContext, placement: TimelineSourceSpan
+) -> list[TimelineClipSpan]:
+    matches = [
+        image
+        for image in ctx.same_media
+        if image.source_start <= placement.source_start + 1e-6
+        and image.source_end >= placement.source_end - 1e-6
+        and image.timeline_start <= placement.timeline_start + 1e-6
+        and image.timeline_end >= placement.timeline_end - 1e-6
+    ]
+    if len(matches) != 1 or matches[0].clip.track_id not in ctx.allowed:
+        return []
+    clip = matches[0].clip
+    if _inside_known_pad(clip, ctx.known_pads):
+        return []
+    clip_track = ctx.project.track_by_id(clip.track_id)
+    lane_clips = sorted(
+        (image.clip for image in ctx.images if image.clip.track_id == clip.track_id),
+        key=lambda c: c.timeline_start,
+    )
+    at = lane_clips.index(clip)
+    if (
+        clip_track is None
+        or clip_track.muted
+        or (
+            (at > 0 and uses_crossfade_join(lane_clips[at - 1], clip))
+            or (at + 1 < len(lane_clips) and uses_crossfade_join(clip, lane_clips[at + 1]))
+        )
+    ):
+        return []
+    duplicated = [
+        (float(other.source_start), float(other.source_end))
+        for other in ctx.same_media
+        if other.clip is not clip
+        and not _inside_known_pad(other.clip, ctx.known_pads)
+        and (ctx.place is None or _overlaps(other, ctx.before_span[1], ctx.after_span[0]))
+    ]
+    silenced = [
+        (region.start_s, region.end_s)
+        for region in [*clip.mute_regions, *ctx.ignored.for_clip(clip)]
+    ]
+    # What a speaker split gave to another lane still plays there.
+    excluded = without_given(ctx.project, ctx.track_id, silenced) + duplicated
+    pieces: list[TimelineClipSpan] = []
+    for lo, hi in subtract_intervals(
+        [
+            (
+                max(ctx.before.end, float(placement.source_start)),
+                min(ctx.after.start, float(placement.source_end)),
+            )
+        ],
+        excluded,
+    ):
+        tl_a, src_a = float(placement.timeline_start), float(placement.source_start)
+        shift, scale = tl_a - src_a, clip.time_scale
+        on, off = (scale - 1.0), (1.0 - 1.0 / scale)  # both 0.0 without clock drift
+        for quiet_lo, quiet_hi in subtract_intervals(
+            [(lo + shift + (lo - src_a) * on, hi + shift + (hi - src_a) * on)],
+            [(sound.lo, sound.hi) for sound in ctx.observation.activity],
+        ):
+            pieces.append(
+                TimelineClipSpan(
+                    TimelineSec(quiet_lo),
+                    TimelineSec(quiet_hi),
+                    SourceSec(quiet_lo - shift - (quiet_lo - tl_a) * off),
+                    SourceSec(quiet_hi - shift - (quiet_hi - tl_a) * off),
+                    clip,
+                )
+            )
+    return pieces
+
+
+def original_pause_support(
+    project: EpisodeProject,
+    track_id: str,
+    words: tuple[TranscriptWord, TranscriptWord],
+    observation: GeometricPause | MeasuredPause,
+    *,
+    timeline: SessionTimeline | None = None,
+    span: tuple[float, float] | None = None,
+) -> OriginalQuietSupport | CutRejected:
+    st = timeline or SessionTimeline(project)
+    place = _repeated_place(st, track_id, span)
+    before, after = words
+    before_span, after_span = _spans_beside(st, track_id, words, place)
+    if before_span is None or after_span is None or before_span[1] > after_span[0]:
+        return CutRejected("source_geometry")
+    origin = project.track_by_id(track_id)
+    if origin is None or origin.media is None:
+        return CutRejected("source_geometry")
+    try:
+        media = resolve_under_workspace(project, origin.media.path).resolve()
+    except (CodedError, OSError, ValueError):
+        return CutRejected("source_geometry")
+    images = _all_timeline_images(project, st)
+    same_media = _placements_of(project, track_id, media, images)
+    if _media_is_room_tone_bed(project, media):
+        return OriginalQuietSupport(())
+    known_pads = _known_pad_ranges(project, media)
+    if isinstance(known_pads, CutRejected):
+        return known_pads
+    ctx = _PauseSupportContext(
+        project=project,
+        track_id=track_id,
+        before=before,
+        after=after,
+        observation=observation,
+        before_span=before_span,
+        after_span=after_span,
+        place=place,
+        images=images,
+        same_media=same_media,
+        known_pads=known_pads,
+        allowed=set(ripple_track_ids(project, [track_id])),
+        ignored=IgnoredWordRegions(project),
+    )
+    pieces: list[TimelineClipSpan] = []
     cursor = float(before_span[1])
     for placement in sorted(
         st.map_timeline_spans(track_id, before_span[1], after_span[0]),
@@ -574,72 +697,7 @@ def original_pause_support(
         if abs(float(placement.timeline_start) - cursor) > 1e-6:
             return CutRejected("source_geometry")
         cursor = float(placement.timeline_end)
-        matches = [
-            image
-            for image in same_media
-            if image.source_start <= placement.source_start + 1e-6
-            and image.source_end >= placement.source_end - 1e-6
-            and image.timeline_start <= placement.timeline_start + 1e-6
-            and image.timeline_end >= placement.timeline_end - 1e-6
-        ]
-        if len(matches) != 1 or matches[0].clip.track_id not in allowed:
-            continue
-        clip = matches[0].clip
-        if _inside_known_pad(clip, known_pads):
-            continue
-        clip_track = project.track_by_id(clip.track_id)
-        lane_clips = sorted(
-            (image.clip for image in images if image.clip.track_id == clip.track_id),
-            key=lambda c: c.timeline_start,
-        )
-        at = lane_clips.index(clip)
-        if (
-            clip_track is None
-            or clip_track.muted
-            or (
-                (at > 0 and uses_crossfade_join(lane_clips[at - 1], clip))
-                or (at + 1 < len(lane_clips) and uses_crossfade_join(clip, lane_clips[at + 1]))
-            )
-        ):
-            continue
-        duplicated = [
-            (float(other.source_start), float(other.source_end))
-            for other in same_media
-            if other.clip is not clip
-            and not _inside_known_pad(other.clip, known_pads)
-            and (place is None or _overlaps(other, before_span[1], after_span[0]))
-        ]
-        silenced = [
-            (region.start_s, region.end_s)
-            for region in [*clip.mute_regions, *ignored.for_clip(clip)]
-        ]
-        # What a speaker split gave to another lane still plays there.
-        excluded = without_given(project, track_id, silenced) + duplicated
-        for lo, hi in subtract_intervals(
-            [
-                (
-                    max(before.end, float(placement.source_start)),
-                    min(after.start, float(placement.source_end)),
-                )
-            ],
-            excluded,
-        ):
-            tl_a, src_a = float(placement.timeline_start), float(placement.source_start)
-            shift, scale = tl_a - src_a, clip.time_scale
-            on, off = (scale - 1.0), (1.0 - 1.0 / scale)  # both 0.0 without clock drift
-            for quiet_lo, quiet_hi in subtract_intervals(
-                [(lo + shift + (lo - src_a) * on, hi + shift + (hi - src_a) * on)],
-                [(sound.lo, sound.hi) for sound in observation.activity],
-            ):
-                pieces.append(
-                    TimelineClipSpan(
-                        TimelineSec(quiet_lo),
-                        TimelineSec(quiet_hi),
-                        SourceSec(quiet_lo - shift - (quiet_lo - tl_a) * off),
-                        SourceSec(quiet_hi - shift - (quiet_hi - tl_a) * off),
-                        clip,
-                    )
-                )
+        pieces.extend(_quiet_pieces_for_placement(ctx, placement))
     if abs(cursor - float(after_span[0])) > 1e-6:
         return CutRejected("source_geometry")
     return OriginalQuietSupport(tuple(pieces))
