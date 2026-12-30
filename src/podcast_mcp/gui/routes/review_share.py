@@ -493,7 +493,7 @@ def get_daw_document_state(
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
-        row, ws = require_share_cap(token, CAP_VIEW)
+        row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
         return serve_daw_document_state(row, ws, phase, deps=_media_deps())
 
 
@@ -507,7 +507,7 @@ def get_review_feed(token: str) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
-        row, ws = require_share_cap(token, CAP_VIEW)
+        row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
         return serve_guest_feed(row, ws, deps=_media_deps())
 
 

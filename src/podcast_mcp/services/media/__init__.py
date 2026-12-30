@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.guest_proxy import (
         guest_chunk_path,
         guest_manifest,
+        prepare_guest_manifest,
         schedule_guest_object_prune,
     )
     from podcast_mcp.services.media.held_transfer import HeldTransfer
@@ -153,6 +154,7 @@ if TYPE_CHECKING:
         ensure_and_upload_all_proxies,
         ensure_track_proxy,
         guest_bucket_urls,
+        has_object_store,
         presigned_proxy_urls,
     )
     from podcast_mcp.services.media.proxy_original import (
@@ -186,6 +188,7 @@ if TYPE_CHECKING:
         media_type_for_path,
         presigned_review_audio_url,
         review_guest_audio_path,
+        review_version_awaits_upload,
         upload_review_version_to_object_store,
     )
     from podcast_mcp.services.media.review_picture_drawn import (
@@ -638,6 +641,7 @@ __all__ = [
     "guest_manifest",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
+    "has_object_store",
     "hear_segment",
     "held_for_host",
     "held_video_export",
@@ -682,6 +686,7 @@ __all__ = [
     "plan_review_picture",
     "plan_vendor_video_folder",
     "played_picture_asset",
+    "prepare_guest_manifest",
     "prepare_new_track",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
@@ -717,6 +722,7 @@ __all__ = [
     "restore_video_originals",
     "restoring_for_guest",
     "review_guest_audio_path",
+    "review_version_awaits_upload",
     "run_restore_job",
     "run_storage_collect",
     "run_storage_release",

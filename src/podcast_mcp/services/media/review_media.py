@@ -115,6 +115,13 @@ def ensure_version_mp3(ws: ProjectWorkspace, version_id: str) -> Path:
     return Path(result["path"])
 
 
+def review_version_awaits_upload(project: EpisodeProject, version_id: str) -> bool:
+    """Whether object storage is configured and doesn't hold this version's audio yet."""
+    if _object_store_client(None) is None:
+        return False
+    return not get_version(project, version_id).object_store_uploaded_at
+
+
 def upload_review_version_to_object_store(
     ws: ProjectWorkspace,
     version_id: str,

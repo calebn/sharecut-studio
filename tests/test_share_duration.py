@@ -104,7 +104,7 @@ def test_review_share_duration_matches_the_selected_timeline(
     }
     resolved = []
 
-    def resolve(token: str):
+    def resolve(token: str, *, to_read: bool = False):
         resolved.append(token)
         return row, ws
 

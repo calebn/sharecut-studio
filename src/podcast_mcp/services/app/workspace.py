@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -49,7 +50,10 @@ from podcast_mcp.project.store import (
 )
 from podcast_mcp.services.app.workspace_quiescence import get_quiescence_coordinator
 from podcast_mcp.util.atomic_file import holds_episode_files
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.keyed_lock import KeyedLocks
 from podcast_mcp.util.project_state import (
     FileRevision,
     file_revision,
@@ -125,6 +129,13 @@ def resolve_workspace_dir(requested: Path | str) -> Path:
     return target
 
 
+#: By file, the folder's generation and the file's stamp. Two episodes: a long one takes tens of
+#: megabytes.
+_READING: BoundedCache[tuple[Path, str, FileStamp], EpisodeProject] = BoundedCache(2)
+#: One guest reads an episode while its other guests wait.
+_READING_LOCKS: KeyedLocks[Path, threading.Lock] = KeyedLocks(threading.Lock)
+
+
 class ProjectWorkspace:
     def __init__(
         self, path: Path, project: EpisodeProject, *, share_author: str | None = None
@@ -136,6 +147,8 @@ class ProjectWorkspace:
         self._loaded_file_signature: FileRevision | None = None
         self._merge_base: dict[str, Any] | None = None
         self._transaction_depth = 0
+        #: Others read ``project`` too (``open_to_read``): it is replaced, never changed.
+        self._shares_project = False
 
     @classmethod
     def open(
@@ -163,6 +176,37 @@ class ProjectWorkspace:
             if signature == before:
                 ws._loaded_file_signature = signature
             get_quiescence_coordinator().reactivate_vacated(resolved.parent)
+            return ws
+
+    @classmethod
+    def open_to_read(
+        cls, project_path: Path | str, *, share_author: str | None = None
+    ) -> ProjectWorkspace:
+        """Like ``open``, for a request that changes nothing in ``project`` and commits nothing.
+
+        Such requests share the parsed project while the file stays as it is, so a guest's poll
+        or seek doesn't read a long episode again. Whoever changes it needs ``open``.
+        """
+        resolved = resolve_project_path(project_path)
+        if not resolved.parent.is_dir():
+            raise project_not_found(resolved)
+        with operation(resolved.parent) as folder:
+            path = adopt_retired_entry_file(resolved)
+            with _READING_LOCKS.get(path):
+                try:
+                    stamp = file_stamp(path)
+                except FileNotFoundError as exc:
+                    raise project_not_found(path) from exc
+                key = path, folder.generation, stamp
+                project = _READING.get(key)
+                if project is None:
+                    ws = cls.open(path, share_author=share_author)
+                    if ws.loaded_file_revision == stamp.revision:
+                        _READING.put(key, ws.project)
+                else:
+                    ws = cls(path, project, share_author=share_author)
+                    ws._loaded_file_signature = stamp.revision
+            ws._shares_project = True
             return ws
 
     def reload(self) -> EpisodeProject:
@@ -226,12 +270,16 @@ class ProjectWorkspace:
             raise project_not_found(self.path) from exc
         if not force and signature == self._loaded_file_signature:
             return
-        adopt_project_state(self.project, self._store.load())
+        if self._shares_project:
+            self.project = self._store.load()
+        else:
+            adopt_project_state(self.project, self._store.load())
         # Writers are excluded by the lock, so this revision is exact.
         self._loaded_file_signature = signature
 
     def save(self) -> None:
         """Commit ``self.project`` as is. Read-modify-save callers wrap this in ``transaction()``."""
+        self._require_own_project()
         with project_commit_lock(self.project):
             try:
                 self._store.commit(self.project)
@@ -240,6 +288,10 @@ class ProjectWorkspace:
                 raise
             # Inside the lock no other writer can replace the file: this revision is exact.
             self._loaded_file_signature = project_file_revision(self.project)
+
+    def _require_own_project(self) -> None:
+        if self._shares_project:
+            raise RuntimeError("This workspace was opened to read; open the project to change it.")
 
     def checkpoint(self) -> EpisodeProject:
         """Reload the saved project and remember it as the base ``save_merged`` merges onto.
@@ -252,6 +304,7 @@ class ProjectWorkspace:
         ``self.project`` is replaced by the saved file and those unsaved edits are
         dropped.
         """
+        self._require_own_project()
         with operation(project_ref(self.project)), project_state_lock(self.project):
             before = file_revision(self.path)
             saved = self._store.load()

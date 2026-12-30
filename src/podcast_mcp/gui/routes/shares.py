@@ -187,6 +187,7 @@ def create_host_share(
         "review_version_id": body.review_version_id,
         "freeze": body.freeze,
         "public_base_url": origin,
+        "prepare": True,
     }
     try:
         if body.listen:

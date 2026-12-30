@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project.io import open_project
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration.frozen_view import (
     frozen_review_unavailable,
@@ -248,7 +249,7 @@ def share_proxy_chunk_path(
     *,
     proxy_hash: str | None = None,
 ) -> Path:
-    row, ws = require_share_cap(token, CAP_VIEW)
+    row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError("share does not allow play", code="share_capability_required")
     refuse_if_frozen(row, ws, "Live stem proxies")
@@ -311,7 +312,7 @@ def share_daw_audio_path(
 
 
 def share_audio_path(token: str) -> Path:
-    row, ws = open_share_workspace(token)
+    row, ws = open_share_workspace(token, to_read=True)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
@@ -323,9 +324,10 @@ def resolve_share_audio_redirect(token: str) -> str | None:
     """Ensure object storage upload (lazy) and return a presigned URL when available."""
     from podcast_mcp.services.media import (
         presigned_review_audio_url,
+        review_version_awaits_upload,
     )
 
-    row, ws = open_share_workspace(token)
+    row, ws = open_share_workspace(token, to_read=True)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
@@ -335,7 +337,9 @@ def resolve_share_audio_redirect(token: str) -> str | None:
     with operation(project_ref(ws.project)):
         vid = str(row["review_version_id"])
         try:
-            upload_review_version_to_object_store(ws, vid)
+            if review_version_awaits_upload(ws.project, vid):
+                ws = ProjectWorkspace.open(ws.path)
+                upload_review_version_to_object_store(ws, vid)
         except Exception:
             log.warning(
                 "Lazy object storage upload failed for review version %s",

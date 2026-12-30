@@ -144,8 +144,9 @@ def test_redirect_still_presigns_when_the_lazy_upload_fails(minimal_project, mon
     def boom(*_args):
         raise OSError("bucket down")
 
-    patch_share(monkeypatch, "open_share_workspace", lambda _token: (row, ws))
+    patch_share(monkeypatch, "open_share_workspace", lambda _token, **_kwargs: (row, ws))
     patch_share(monkeypatch, "keeps_pinned_mix", lambda _row: True)
+    monkeypatch.setattr(media, "review_version_awaits_upload", lambda *_args: True)
     patch_share(monkeypatch, "upload_review_version_to_object_store", boom)
     monkeypatch.setattr(media, "presigned_review_audio_url", lambda *_a, **_k: "https://x/v1")
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):

@@ -171,9 +171,14 @@ class FeedService:
         project = self.ws.project
         shown = project
         if self._chapters is not None:
-            shown = project.model_copy(deep=True)
-            shown.chapters = [ChapterMarker.model_validate(c) for c in self._chapters]
-            shown.social_clip_candidates = []
+            # Copies of the two sections alone: a deep copy of a long episode takes seconds.
+            published = [ChapterMarker.model_validate(c) for c in self._chapters]
+            shown = project.model_copy(
+                update={
+                    "editorial": project.editorial.model_copy(update={"chapters": published}),
+                    "social": project.social.model_copy(update={"clip_candidates": []}),
+                }
+            )
         return resolve(self._inputs(shown), project.feed.pins)
 
     def present(self, kind: FeedViewKind = "facts") -> Mapping[str, Any] | str:

@@ -75,6 +75,7 @@ class ShareService(ShareRecordMint):
         require_sign_in: bool = False,
         follow_latest: bool = False,
         mcp_profile: str | None = None,
+        prepare: bool = False,
     ) -> _sr.PresentedShare:
         """Mint a review link on *review_version_id*.
 
@@ -100,7 +101,7 @@ class ShareService(ShareRecordMint):
             mcp_profile=mcp_profile,
         )
         register_share_globally(row)
-        self._upload_listen_media(row, review_version_id)
+        self._upload_listen_media(row, review_version_id, prepare=prepare)
         ver = get_version(self.ws.project, review_version_id)
         presented = present_share(row, public_base_url=public_base_url, version_label=ver.label)
         warnings = [*self._object_store_warnings(row, public_base_url), *self._online_warnings()]
@@ -122,10 +123,12 @@ class ShareService(ShareRecordMint):
     def _online_warnings(self) -> list[_sr.ShareWarning]:
         return online_sharing_warnings()
 
-    def _upload_listen_media(self, row: Mapping[str, Any], review_version_id: str) -> None:
+    def _upload_listen_media(
+        self, row: Mapping[str, Any], review_version_id: str, *, prepare: bool = False
+    ) -> None:
         from podcast_mcp.services.collaboration.listen_link import upload_listen_media
 
-        upload_listen_media(self.ws, dict(row), review_version_id)
+        upload_listen_media(self.ws, dict(row), review_version_id, prepare=prepare)
 
     def _object_store_warnings(
         self, row: Mapping[str, Any], public_base_url: str | None
@@ -186,8 +189,12 @@ class ShareService(ShareRecordMint):
         public_base_url: str | None = None,
         listen: bool = False,
         export_running: bool | None = None,
+        prepare: bool = False,
     ) -> _sr.PresentedShare:
-        """Mint a link share from a review role (or tracked Deliver Listen link when *listen*)."""
+        """Mint a link share from a review role (or tracked Deliver Listen link when *listen*).
+
+        *prepare* is for a Studio, which stays open to encode what the guest will play.
+        """
         caps = capabilities_for_role(role, with_mcp=with_mcp)
         with _create_for_host_lock:
             if listen:
@@ -213,6 +220,7 @@ class ShareService(ShareRecordMint):
                 capabilities=caps,
                 follow_latest=not (review_version_id or freeze),
                 mcp_profile=mcp_profile,
+                prepare=prepare,
             )
 
     def _require_listen_repin_allowed(self, operation: str) -> None:

@@ -646,7 +646,9 @@ only audio that a clip on the shared timeline plays ([Guest proxy audio](share-t
 host's unmasked chunks are never served to a guest or uploaded to object storage.
 
 - With an object store, track chunks are uploaded under `guest-proxy/` and returned as presigned URLs; otherwise
-  guests read them through the share. Superseded bucket objects are deleted after an edit applied by the running
+  guests read them through the share. Making a live link uploads them before it answers. Without an object store the
+  link is there at once and Studio makes the chunks in the background; a link made by the CLI or MCP leaves them to
+  the first request. Superseded bucket objects are deleted after an edit applied by the running
   document service, and at the next manifest answer for that track. Unmasked `proxy/` objects from an earlier upload
   are deleted at the next upload only if the track's render is unchanged since then; after a render change they stay in
   the bucket.
