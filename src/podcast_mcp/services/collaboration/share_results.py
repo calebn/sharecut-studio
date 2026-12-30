@@ -135,7 +135,7 @@ class RecordBootstrapLivePayload(TypedDict):
     expires_at: str | None
     video_enabled: bool
     ice_servers: list[IceServerDict]
-    ice_expires_at_ms: int | None
+    ice_expires_in_ms: int | None
 
 
 class RecordBootstrapRecoveryPayload(TypedDict):

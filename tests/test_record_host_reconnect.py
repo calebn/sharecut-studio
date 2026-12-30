@@ -373,8 +373,8 @@ def test_observed_host_disconnect_uses_close_time_for_reconnect_threshold(
     svc, _guest = _consent_room(ws, room)
     clock = {"wall_ms": 0}
     monkeypatch.setattr(
-        "podcast_mcp.services.record.service.time.time_ns",
-        lambda: clock["wall_ms"] * 1_000_000,
+        "podcast_mcp.services.record.room_clock.now_ns",
+        lambda _hub_key: clock["wall_ms"] * 1_000_000,
     )
     svc.join(
         role="host",
@@ -424,8 +424,8 @@ def test_delayed_host_disconnect_uses_stale_beat_for_reconnect_threshold(
     svc, _guest = _consent_room(ws, room)
     clock = {"wall_ms": 1_000}
     monkeypatch.setattr(
-        "podcast_mcp.services.record.service.time.time_ns",
-        lambda: clock["wall_ms"] * 1_000_000,
+        "podcast_mcp.services.record.room_clock.now_ns",
+        lambda _hub_key: clock["wall_ms"] * 1_000_000,
     )
     svc.join(
         role="host",
@@ -460,8 +460,8 @@ def test_new_take_ignores_stopped_interval_when_host_reconnects(
     svc, _guest = _consent_room(ws, room)
     clock = {"wall_ms": 1_000}
     monkeypatch.setattr(
-        "podcast_mcp.services.record.service.time.time_ns",
-        lambda: clock["wall_ms"] * 1_000_000,
+        "podcast_mcp.services.record.room_clock.now_ns",
+        lambda _hub_key: clock["wall_ms"] * 1_000_000,
     )
     svc.join(
         role="host",
@@ -510,8 +510,8 @@ def test_resumed_take_ignores_paused_interval_when_host_reconnects(
     svc, _guest = _consent_room(ws, room)
     clock = {"wall_ms": 1_000}
     monkeypatch.setattr(
-        "podcast_mcp.services.record.service.time.time_ns",
-        lambda: clock["wall_ms"] * 1_000_000,
+        "podcast_mcp.services.record.room_clock.now_ns",
+        lambda _hub_key: clock["wall_ms"] * 1_000_000,
     )
     svc.join(
         role="host",

@@ -705,8 +705,12 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
   beforeEach(() => {
     hostFetch.mockReset();
     vi.stubGlobal("fetch", hostFetch);
+    vi.useFakeTimers({ toFake: ["Date"] });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("loads host ICE servers from /api/record/ice-servers and falls back cleanly on errors", async () => {
     const expiresAtMs = Date.now() + 3_600_000;
@@ -721,7 +725,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
               credential: "c1",
             },
           ],
-          expires_at_ms: expiresAtMs,
+          expires_in_ms: 3_600_000,
           has_turn: true,
           live_media: "sfu",
         }),
@@ -789,7 +793,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
               credential: "gc1",
             },
           ],
-          expires_at_ms: expiresAtMs,
+          expires_in_ms: 1_800_000,
           has_turn: true,
         }),
         { status: 200 },

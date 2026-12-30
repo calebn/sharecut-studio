@@ -17024,7 +17024,7 @@
             ],
             "title": "Expires At"
           },
-          "ice_expires_at_ms": {
+          "ice_expires_in_ms": {
             "anyOf": [
               {
                 "type": "integer"
@@ -17033,7 +17033,7 @@
                 "type": "null"
               }
             ],
-            "title": "Ice Expires At Ms"
+            "title": "Ice Expires In Ms"
           },
           "ice_servers": {
             "items": {
@@ -17231,7 +17231,7 @@
       "RecordIceServersResponse": {
         "description": "Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``.",
         "properties": {
-          "expires_at_ms": {
+          "expires_in_ms": {
             "anyOf": [
               {
                 "type": "integer"
@@ -17240,7 +17240,7 @@
                 "type": "null"
               }
             ],
-            "title": "Expires At Ms"
+            "title": "Expires In Ms"
           },
           "has_turn": {
             "default": false,

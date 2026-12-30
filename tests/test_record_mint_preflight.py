@@ -21,6 +21,7 @@ from podcast_mcp.services.record import (
     RecordSessionService,
     RecordStateError,
     preflight,
+    room_clock,
     unsaved_takes,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
@@ -282,8 +283,10 @@ def _fresh_stop_time():
 GRACE = preflight.UPLOAD_GRACE_MS
 
 
-def _at(monkeypatch, wall_ms: int) -> None:
-    monkeypatch.setattr(preflight, "_now_ms", lambda: wall_ms)
+def _at(monkeypatch, wall_ms: int, *, room_ahead_ms: int = 0) -> None:
+    """The room's time, and how far the computer's clock was set back since its first take."""
+    monkeypatch.setattr(room_clock, "ahead_ms", lambda _hub_key: room_ahead_ms)
+    monkeypatch.setattr(preflight, "_now_ms", lambda _project: wall_ms)
 
 
 def _consented_before_start(svc, pids) -> None:
@@ -368,6 +371,18 @@ def test_queued_segments_stay_saving_during_another_upload(
     assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (0, 2)
 
 
+def test_an_upload_counts_as_fresh_after_the_clock_was_set_back(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws = _seed(minimal_project, sample_wav)
+    old, [ava], _ = _stopped_room(ws, ["Ava"])
+    _partial(ws, old, ava)
+    _touch_part(tmp_workspace, STOP_AT + 5 * 60_000)
+    _at(monkeypatch, STOP_AT + GRACE + 6 * 60_000, room_ahead_ms=10 * 60_000)
+    snap = RecordControlService(ws).snapshot()
+    assert (snap["unlanded_saving"], snap["unlanded_stalled"]) == (1, 0)
+
+
 def test_a_skewed_chunk_time_does_not_hide_a_fresh_chunk_on_another_segment(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
@@ -413,7 +428,7 @@ def test_a_guest_who_rejoins_late_gets_a_fresh_window(
     _at(monkeypatch, STOP_AT + GRACE + 1)
     assert RecordControlService(ws).snapshot()["unlanded_stalled"] == 1
     rejoined_at = STOP_AT + 25 * 60_000
-    monkeypatch.setattr(time, "time_ns", lambda: rejoined_at * 1_000_000)
+    monkeypatch.setattr(room_clock, "now_ns", lambda _hub_key: rejoined_at * 1_000_000)
     svc.join(
         **join,
         participant_id=ava,
@@ -478,6 +493,7 @@ def test_a_partial_upload_gets_the_full_grace_window_after_stop(
 
     started = STOP_AT - 15 * 60 * 1_000
     wall = started - 1_000
+    monkeypatch.setattr(room_clock, "now_ns", lambda _hub_key: wall * 1_000_000)
     monkeypatch.setattr(time, "time_ns", lambda: wall * 1_000_000)
     monkeypatch.setattr(time, "time", lambda: wall / 1_000)
     ws = _seed(minimal_project, sample_wav)
@@ -520,6 +536,7 @@ def test_a_later_partial_chunk_extends_saving_beyond_the_stop_grace_window(
     import os
 
     wall = STOP_AT - 4_000
+    monkeypatch.setattr(room_clock, "now_ns", lambda _hub_key: wall * 1_000_000)
     monkeypatch.setattr(time, "time_ns", lambda: wall * 1_000_000)
     monkeypatch.setattr(time, "time", lambda: wall / 1_000)
     ws = _seed(minimal_project, sample_wav)
@@ -808,7 +825,7 @@ def test_a_guest_who_consented_after_the_resume_owes_only_what_they_recorded(
     svc.submit(_cmd("Start"), now_wall_ms=STOP_AT - 3_000)
     svc.submit(_cmd("Pause"), now_wall_ms=STOP_AT - 2_500)
     svc.submit(_cmd("Resume"), now_wall_ms=STOP_AT - 2_450)
-    monkeypatch.setattr(time, "time_ns", lambda: (STOP_AT - 2_000) * 1_000_000)
+    monkeypatch.setattr(room_clock, "now_ns", lambda _hub_key: (STOP_AT - 2_000) * 1_000_000)
     bea = _join_guest(svc, room, "Bea", 1)
     svc.submit(_cmd("Stop"), now_wall_ms=STOP_AT + 1_000)
     _ack_segment(ws, room, ava, 0)

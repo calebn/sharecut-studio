@@ -304,6 +304,7 @@ class ExportedFileRowResponse(BaseModel):
     bytes: int
     current: bool
     format: str | None = None
+    exported_at: str | None = None
     ticket: str
 
 

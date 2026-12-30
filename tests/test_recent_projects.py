@@ -702,6 +702,7 @@ def _with_track(data: dict) -> None:
 
 
 def test_chip_follows_the_landing_rule(tmp_path):
+    this_year = datetime.now().year
     project = _make(tmp_path, "rule")
     _edit_project(project, _with_track)
     assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
@@ -727,11 +728,13 @@ def test_chip_follows_the_landing_rule(tmp_path):
     # The hand-written track above has no label, so the episode itself is not opened.
     exported = EpisodeProject.create("rule", str(project.parent))
     write_export_render(
-        exported, exported.history.edit_head_id(), [], finished_at="2026-10-24T18:00:00Z"
+        exported, exported.history.edit_head_id(), [], finished_at=f"{this_year}-10-24T18:00:00Z"
     )
     assert _chip(project) == ("deliver", {"text": "Delivered 24 Oct", "state": "done"})
     record = exported.artifacts_dir() / "export_render.json"
-    record.write_text(record.read_text().replace("2026-10-24T18:00:00Z", "some day"))
+    record.write_text(record.read_text().replace(f"{this_year}-", "2024-"))
+    assert _chip(project) == ("deliver", {"text": "Delivered 24 Oct 2024", "state": "done"})
+    record.write_text(record.read_text().replace("2024-10-24T18:00:00Z", "some day"))
     assert _chip(project) == ("edit", {"text": "Edited", "state": "done"})
 
 

@@ -48,6 +48,9 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.services.media.object_store_cors:_cache": (
         "Keyed by store host and origin with a TTL; tests stub the probe and expect a fresh answer."
     ),
+    "podcast_mcp.services.record.room_clock:_read_boot": (
+        "Key is empty; the value depends on the host kernel, which tests patch."
+    ),
     "podcast_mcp.services.record.service:_SID_CACHE": (
         "Keyed by workspace path with a half-second TTL; a test that reuses a path must not see "
         "the previous test's session id."

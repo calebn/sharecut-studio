@@ -55,7 +55,7 @@ describe("liveCommentQueue", () => {
   it("enqueues before send", () => {
     const send = vi.fn(
       (_commandType: string, payload: Record<string, unknown>) => {
-        expect(loadCommentQueue("tok")).toEqual([payload]);
+        expect(loadCommentQueue("tok")[0]?.id).toBe(payload.id);
         return true;
       },
     );
@@ -66,8 +66,11 @@ describe("liveCommentQueue", () => {
       author: "p_g",
     });
     expect(comment?.id.startsWith("live-")).toBe(true);
-    expect(send).toHaveBeenCalledWith("Comment", comment);
-    expect(send.mock.calls[0]?.[1]).toBe(comment);
+    const { pressed_wall_ms: _pressed, ...sent } = comment!;
+    expect(send).toHaveBeenCalledExactlyOnceWith("Comment", {
+      ...sent,
+      pressed_ago_ms: expect.any(Number),
+    });
     expect(loadCommentQueue("tok")).toHaveLength(1);
   });
 

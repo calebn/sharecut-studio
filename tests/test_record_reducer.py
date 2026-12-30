@@ -447,7 +447,7 @@ def test_self_commands_and_illegal_transitions() -> None:
         _cmd(
             "Comment",
             pid="p_g",
-            payload={"id": "live-m1", "pressed_wall_ms": 21, "body": "Marker"},
+            payload={"id": "live-m1", "pressed_ago_ms": 0, "body": "Marker"},
             seq=8,
         ),
         now_wall_ms=21,
@@ -459,7 +459,7 @@ def test_self_commands_and_illegal_transitions() -> None:
         _cmd(
             "Comment",
             pid="p_g",
-            payload={"id": "live-m2", "pressed_wall_ms": 23, "body": "note"},
+            payload={"id": "live-m2", "pressed_ago_ms": 0, "body": "note"},
             seq=9,
         ),
         now_wall_ms=23,
@@ -471,7 +471,7 @@ def test_self_commands_and_illegal_transitions() -> None:
         _cmd(
             "Comment",
             pid="p_g",
-            payload={"id": "live-m3", "pressed_wall_ms": 25, "body": "late"},
+            payload={"id": "live-m3", "pressed_ago_ms": 0, "body": "late"},
             seq=10,
         ),
         now_wall_ms=25,
@@ -629,7 +629,7 @@ def test_payload_validation_rejects_blank_names() -> None:
     with pytest.raises(CodedValueError, match="invalid record payload") as failure:
         RecordCommand.parse(
             command_type="Comment",
-            payload={"id": "bad id", "body": "Marker", "pressed_wall_ms": 1},
+            payload={"id": "bad id", "body": "Marker", "pressed_ago_ms": 1},
             client_id="c",
             role="guest",
             participant_id="p_g",

@@ -18,6 +18,7 @@ from podcast_mcp.services.record.state import (
     TakeState,
     find_participant,
     recording_ms_at,
+    removed_clock_ms,
     removed_send_limits,
     take_consent_bounds,
     take_recording_duration_ms,
@@ -223,7 +224,7 @@ def segment_agreed(
     hearing of it ends late and is refused whole (#6521).
     """
     pid = person.participant_id
-    removed_at = person.removed_wall_ms
+    removed_at = removed_clock_ms(person)
     before_removal = not person.removed or (
         reserved_ns is not None and (removed_at is None or reserved_ns < removed_at * 1_000_000)
     )
@@ -269,7 +270,7 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     cut = removed_cut(snap, person, take.take_index)
     # Someone the host accepts no more from can send nothing: only what is all stored lands.
     if cut is not None and person.removed_wall_ms is not None and not refused:
-        until = person.removed_wall_ms + REMOVED_SEND_MS
+        until = (removed_clock_ms(person) or 0) + REMOVED_SEND_MS
     placed = segment_start_sec(project, take, row.key, row.start_session_sec, apart=True)
     return Verdict(
         VerdictKind.GO, take=take, person=person, send_until_wall_ms=until, start_sec=placed

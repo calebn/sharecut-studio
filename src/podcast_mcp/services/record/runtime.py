@@ -21,6 +21,7 @@ from podcast_mcp.services.collaboration import (
     is_live_record_role,
     share_is_usable,
 )
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.event_filter import filter_record_event_for_guest
 from podcast_mcp.services.record.leave_grace import PendingLeaves, guest_key
 from podcast_mcp.services.record.live_comments import live_comment_store_for
@@ -128,8 +129,8 @@ def _discard_watcher(hub_key: str, session_id: str, connection_id: str) -> bool:
         return True
 
 
-def _now_pair() -> tuple[float, int]:
-    return time.monotonic(), time.time_ns() // 1_000_000
+def _now_pair(hub_key: str) -> tuple[float, int]:
+    return time.monotonic(), room_clock.now_ms(hub_key)
 
 
 def record_hub_key(project: EpisodeProject) -> str:
@@ -186,6 +187,7 @@ def reset_runtime_state_for_tests() -> None:
 
     cross_process_bridge().stop_all()
     get_hub().clear_for_tests()
+    room_clock.reset_for_tests()
     with _CONN_LOCK:
         _CONNECTIONS.clear()
         _HOST_CONNS.clear()
@@ -225,7 +227,7 @@ def guest_conn_active(hub_key: str, participant_id: str) -> bool:
 
 def claim_connection(participant_id: str, connection_id: str, *, hub_key: str) -> None:
     if participant_id == HOST_PARTICIPANT_ID:
-        now_mono, now_wall = _now_pair()
+        now_mono, now_wall = _now_pair(hub_key)
         with _CONN_LOCK:
             _HOST_CONNS.setdefault(hub_key, {})[connection_id] = (now_mono, now_wall)
         return
@@ -243,7 +245,7 @@ def claim_connection(participant_id: str, connection_id: str, *, hub_key: str) -
 
 
 def touch_connection(participant_id: str, connection_id: str, *, hub_key: str) -> None:
-    now_mono, now_wall = _now_pair()
+    now_mono, now_wall = _now_pair(hub_key)
     with _CONN_LOCK:
         if participant_id == HOST_PARTICIPANT_ID:
             bucket = _HOST_CONNS.get(hub_key)
@@ -293,6 +295,7 @@ def _release_connection(
 
 
 def clear_connections_for_hub(hub_key: str) -> None:
+    room_clock.forget(hub_key)
     prefix = f"{hub_key}:"
     with _CONN_LOCK:
         for key in [item for item in _CONNECTIONS if item.startswith(prefix)]:
@@ -438,8 +441,9 @@ def reset_room_stores(
         clear_connections_for_hub(hub)
 
 
-def record_host_disconnect_since(store: Any, beat: int, current: RecordSnapshot) -> None:
-    close_wall_ms = _now_pair()[1]
+def record_host_disconnect_since(
+    store: Any, beat: int, current: RecordSnapshot, *, close_wall_ms: int
+) -> None:
     effective_beat = max(beat, current.host_last_beat_wall_ms or 0)
     # A fresh beat means the observed close starts the outage.
     # A stale beat can mean the socket closed long after network loss.

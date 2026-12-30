@@ -4,6 +4,7 @@ import type { FileAccess } from "../../services/hostFileAccess";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
+import { whenText } from "../../utils/whenText";
 import {
   type ExportedFile,
   groupByKind,
@@ -68,7 +69,11 @@ function Row({
       <span className="dv-file-text">
         <span className="dv-file-name sys-mono">{file.name}</span>
         <span className="dv-file-meta">
-          {hideLabel ? null : file.label}
+          {hideLabel
+            ? null
+            : file.exported_at
+              ? `Exported ${whenText(new Date(file.exported_at))}`
+              : file.label}
           <span
             className="sys-mono dv-file-bytes"
             data-lead={hideLabel ? "none" : undefined}

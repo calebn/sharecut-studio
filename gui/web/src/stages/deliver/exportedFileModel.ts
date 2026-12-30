@@ -14,6 +14,8 @@ export type ExportedFile = {
   downloadable?: boolean;
   /** Exact transcript format when supplied by the server. */
   format?: ExportedTranscriptFormat | null;
+  /** When a DAW session was exported; they all have the same name. */
+  exported_at?: string | null;
   /** Download address; absent in the desktop app, which reveals instead. */
   href?: string;
 };

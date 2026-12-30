@@ -54,6 +54,19 @@ afterEach(() => {
 });
 
 describe("loadRecordBootstrap", () => {
+  it("fixes when the relay credentials expire as the answer arrives, on this device's clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 50_000_000 });
+    try {
+      stubFetch(
+        reply(200, JSON.stringify({ mode: "record", ice_expires_in_ms: 9000 })),
+      );
+      const { bootstrap } = await loadRecordBootstrap("rec-tok");
+      expect(bootstrap).toMatchObject({ iceExpiresAtMs: 50_009_000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("types a request that never got an answer as network", async () => {
     stubFetch(() => Promise.reject(new TypeError("Failed to fetch")));
     await expect(loadRecordBootstrap("rec-tok")).resolves.toEqual({

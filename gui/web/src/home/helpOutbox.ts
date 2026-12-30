@@ -29,7 +29,8 @@ export const OUTBOX_STATE_LABELS: Record<DiagnosticsOutboxState, string> = {
 export function formatReportDate(iso: string): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toISOString().slice(0, 10);
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${parsed.getFullYear()}-${two(parsed.getMonth() + 1)}-${two(parsed.getDate())}`;
 }
 
 export function outboxDetailText(entry: DiagnosticsOutboxEntry): string | null {

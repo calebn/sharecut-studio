@@ -102,7 +102,7 @@ Chapters, transcripts, soundbites and people are edited where they live: the Cha
 | `item.alternateEnclosure` | episode | `feed set` | `podcast:alternateEnclosure` | Another file of this episode, such as video. Written as https://example.test/ep.ogg [audio/ogg]. |
 | `item.remoteItem` | episode | `feed set` | `podcast:remoteItem` | An episode of another feed this one belongs with. Written as feed-guid [item-guid]. |
 
-`item.pubDate` takes any ISO 8601 date or time: an offset is converted to UTC, a time with no offset is UTC and a bare date is midnight UTC. The pin stores `YYYY-MM-DDTHH:MM:SSZ` and the feed shows it as an RFC 2822 date in GMT. `item.season` and `item.episode` are whole numbers from 1 to 999999.
+`item.pubDate` takes any ISO 8601 date or time: an offset is converted to UTC, a time with no offset is UTC and a bare date is midnight UTC. The pin stores `YYYY-MM-DDTHH:MM:SSZ`, or `YYYY-MM-DD` for a bare date, which the page shows as that day everywhere, and the feed shows it as an RFC 2822 date in GMT. `item.season` and `item.episode` are whole numbers from 1 to 999999.
 
 Show rows (scope `show`) are saved in the show's file, not in the episode ([Shows](#shows)). `channel.mediaUrl` and `channel.person[Name]...` are stored as the show's hosting address and host list rather than as pins. A `channel.mediaUrl` written by hand into the show's pins is used instead of the hosting address when it is text, and is checked the same way. An optional row is absent from the view and the feed until it is set, and never raises a finding for being absent ([Optional elements](#optional-elements)).
 

@@ -578,7 +578,7 @@ def test_a_comment_at_the_end_of_the_session_stays_with_its_take(
                 "id": "live-end",
                 "take_index": 99,
                 "recording_ms": 99,
-                "pressed_wall_ms": 2_500,
+                "pressed_ago_ms": 0,
                 "body": "At the end of the clip",
             },
         ),

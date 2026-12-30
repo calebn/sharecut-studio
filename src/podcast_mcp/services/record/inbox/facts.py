@@ -24,6 +24,7 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     RemovedCut,
     find_participant,
+    removed_clock_ms,
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
@@ -63,7 +64,9 @@ def _removal(
     agreed_until_removal = removed_send_limits(snap, person.participant_id, now_wall_ms=at_ms)
     cut = agreed_until_removal.get(take_index)
     bound = None if cut is None else (cut.end_ms, cut.total_ms)
-    removal = Removal(at_ms, at_ms + REMOVED_SEND_MS, bound)
+    # The relay says in wall time when an upload was whole.
+    clock_ms = removed_clock_ms(person) or at_ms
+    removal = Removal(clock_ms, clock_ms + REMOVED_SEND_MS, bound)
     return removal, agreed_until_removal
 
 

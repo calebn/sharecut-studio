@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from actors import HOST_PERSON
+from expired_links import let_expire
 from pending_baseline import pending_baseline
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.gui.routes import review_share
@@ -852,16 +853,10 @@ def test_share_daw_requires_view_cap(minimal_project, sample_wav, tmp_workspace,
 
 
 def test_share_expired_token(minimal_project, sample_wav, tmp_workspace, monkeypatch):
-    from datetime import datetime, timedelta
-
     ws = _seed_premix(minimal_project, sample_wav)
     ver = ReviewService(ws).publish(label="Exp")
-    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    share = ShareService(ws).create(
-        review_version_id=ver["id"],
-        capabilities=["play", "view"],
-        expires_at=past,
-    )
+    share = ShareService(ws).create(review_version_id=ver["id"], capabilities=["play", "view"])
+    let_expire(ws.project, share)
     client = TestClient(create_app())
     assert client.get(f"/api/review/{share['token']}/project").status_code == 404
     assert client.get(f"/api/review/{share['token']}/daw/project").status_code == 404

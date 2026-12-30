@@ -157,7 +157,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.ice_config import (
         IceProviderFetcher,
         IceServerDict,
-        IceServersBundle,
         resolve_ice_servers,
         sanitize_ice_scope,
         validate_ice_url,
@@ -191,6 +190,7 @@ if TYPE_CHECKING:
         workspace_broker_key,
     )
     from podcast_mcp.services.collaboration.record_share import (
+        RecordIceServersBundle,
         record_bootstrap,
         record_ice_servers_for_host,
         record_ice_servers_for_share,
@@ -497,7 +497,6 @@ __all__ = [
     "HostInviteKeyBroker",
     "IceProviderFetcher",
     "IceServerDict",
-    "IceServersBundle",
     "KeyResolverFn",
     "LanLaunchSummary",
     "ListenConflictsError",
@@ -518,6 +517,7 @@ __all__ = [
     "RecordBootstrapPayload",
     "RecordBootstrapRecoveryPayload",
     "RecordBootstrapRoomCaps",
+    "RecordIceServersBundle",
     "RecordInviteDeliveryRequest",
     "RecordInviteDeliveryResult",
     "RecordInviteKeyMaterial",

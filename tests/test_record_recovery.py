@@ -1318,7 +1318,7 @@ def test_end_target_late_recovery_stays_aligned_after_session_2_and_outro_clip(
                 "id": "live-marker-1",
                 "take_index": 0,
                 "recording_ms": 1_500,
-                "pressed_wall_ms": 1_500,
+                "pressed_ago_ms": 1_600,
                 "body": "Late recovery marker",
             },
         ),

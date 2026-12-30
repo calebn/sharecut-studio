@@ -25,6 +25,8 @@ export type ExportedFileEntry = {
   downloadable?: boolean;
   /** Exact transcript format from the export inventory; absent or null for other file kinds. */
   format?: ExportedTranscriptFormat | null;
+  /** When a DAW session was exported, as an ISO-8601 UTC time; null for other files. */
+  exported_at?: string | null;
   /** Host listing only: a short-lived signed ticket that downloads this file as listed. */
   ticket?: string;
 };

@@ -17,6 +17,7 @@ from podcast_mcp.engines.guest_inbox import Closed, PickedUp, Saved, Staged
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX
 from podcast_mcp.models import load_project, record_artifacts_dir
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.inbox import facts
 from podcast_mcp.services.record.inbox import pickup as pickup_module
 from podcast_mcp.services.record.inbox.outcomes import (
@@ -45,6 +46,8 @@ EARLY_REMOVAL = 500
 
 @pytest.fixture
 def rig(minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
+    # Each test says every time itself: the room's clock and the computer's are one here.
+    monkeypatch.setattr(room_clock, "ahead_ms", lambda _hub_key: 0)
     return make_rig(minimal_project, sample_wav, monkeypatch, stop=False)
 
 

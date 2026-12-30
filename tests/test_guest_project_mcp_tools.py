@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from expired_links import let_expire
 from guest_helpers import call_tool, mcp_ok, mcp_refusal
 from podcast_mcp.engines.models.word_aligner import WordAlignerMissingError
 from podcast_mcp.engines.speaker_id import _speaker_model_missing
@@ -136,11 +137,12 @@ def world(minimal_project, tmp_workspace, monkeypatch):
         )["token"]
         for role in ("viewer", "commenter", "editor")
     }
-    tokens["expired"] = share.create(
-        review_version_id=version,
-        capabilities=capabilities_for_role("editor", with_mcp=True),
-        expires_at="2020-01-01T00:00:00Z",
-    )["token"]
+    tokens["expired"] = let_expire(
+        ws.project,
+        share.create(
+            review_version_id=version, capabilities=capabilities_for_role("editor", with_mcp=True)
+        ),
+    )
     app = create_app()
     world = SimpleNamespace(
         client=TestClient(app),

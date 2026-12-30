@@ -947,6 +947,7 @@ export interface ExportedFileRowResponse {
   bytes: number;
   current: boolean;
   format?: string | null;
+  exported_at?: string | null;
   ticket: string;
 }
 
@@ -2894,7 +2895,7 @@ export interface RecordBootstrapLiveResponse {
   expires_at: string | null;
   video_enabled?: boolean;
   ice_servers?: Array<IceServerResponse>;
-  ice_expires_at_ms?: number | null;
+  ice_expires_in_ms?: number | null;
 }
 
 /** Recovery-only bootstrap payload for ``GET /api/rec/{token}/bootstrap``. */
@@ -2951,7 +2952,7 @@ export interface RecordEndTargetResponse {
 /** Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``. */
 export interface RecordIceServersResponse {
   ice_servers: Array<IceServerResponse>;
-  expires_at_ms?: number | null;
+  expires_in_ms?: number | null;
   has_turn?: boolean;
   live_media?: "mesh" | "sfu";
 }

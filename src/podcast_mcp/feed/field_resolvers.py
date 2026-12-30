@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -237,10 +237,16 @@ def parse_moment(value: str) -> datetime:
 
 
 def _check_iso(value: str) -> str:
+    """The moment in UTC, or the date alone when no time was given: a page shows that day as it
+    is, where midnight UTC would be the evening before in America."""
     try:
-        return iso_z(parse_moment(value))
+        moment = iso_z(parse_moment(value))
     except (ValueError, OverflowError):
         raise extras.err("must be an ISO 8601 date or time") from None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        return moment
 
 
 MOMENT_ADAPTER = TypeAdapter(Annotated[str, AfterValidator(_check_iso)])

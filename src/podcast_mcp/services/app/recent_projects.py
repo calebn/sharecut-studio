@@ -277,7 +277,8 @@ def _stage_chip(
     if pending > 0:
         return "review", {"text": f"Review {pending}", "state": "needs-you"}
     if delivered_on is not None:
-        label = f"Delivered {delivered_on.day} {delivered_on:%b}"
+        year = "" if delivered_on.year == datetime.now().year else f" {delivered_on.year}"
+        label = f"Delivered {delivered_on.day} {delivered_on:%b}{year}"
         return "deliver", {"text": label, "state": "done"}
     return "edit", {"text": "Edited", "state": "done"}
 

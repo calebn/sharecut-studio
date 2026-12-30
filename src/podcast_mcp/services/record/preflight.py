@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.landing_base import STAGED_TARGET_KINDS
 from podcast_mcp.services.record.preflight_results import UnsavedFields
-from podcast_mcp.services.record.service import RecordSessionService, _store_for
+from podcast_mcp.services.record.service import RecordSessionService, _store_for, record_hub_key
 from podcast_mcp.services.record.state import (
     ParticipantState,
     RecordSnapshot,
@@ -28,10 +28,6 @@ from podcast_mcp.services.record.upload_verified import refused_people
 UPLOAD_GRACE_MS = 10 * 60 * 1000
 #: Timestamps further ahead than this are not trusted (see ``_quiet_ms``).
 CLOCK_SKEW_MS = 60 * 1000
-
-
-def _now_ms() -> int:
-    return int(time.time() * 1000)
 
 
 @dataclass(frozen=True)
@@ -65,14 +61,19 @@ def _quiet_ms(now: int, *stamps: int | None) -> int | None:
     return max(0, now - latest) if latest is not None else None
 
 
+def _now_ms(project: EpisodeProject) -> int:
+    return room_clock.now_ms(record_hub_key(project))
+
+
 def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) -> Unsaved:
     """Count the active room's stopped, not-discarded takes with a recording not on the episode."""
-    now = _now_ms() if now_wall_ms is None else now_wall_ms
     session_id = RecordSessionService.active_session_id(project)
     raw = _store_for(project).get_snapshot() if session_id else None
     if not session_id or not raw:
         return Unsaved()
     snap = RecordSnapshot.model_validate(raw)
+    room_clock.keep(record_hub_key(project), snap)
+    now = _now_ms(project) if now_wall_ms is None else now_wall_ms
     uploads = RecordUploadService(project)
     rows = uploads.status(session_id=session_id)["segments"]
     tombstoned = uploads.tombstoned_takes(session_id)
@@ -83,6 +84,7 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
     for take_index, pid, segment in have:
         have_max[(take_index, pid)] = max(have_max.get((take_index, pid), -1), segment)
     last_part_ms: dict[str, int] = {}
+    ahead_ms = room_clock.ahead_ms(record_hub_key(project))
     for row in rows:
         if row.get("file_ack") or row.get("landed"):
             continue
@@ -92,6 +94,8 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
             str(row["participant_id"]),
             int(row["segment_index"]),
         )
+        if seen is not None:
+            seen += ahead_ms
         if seen is not None and seen <= now + CLOCK_SKEW_MS:
             pid = str(row["participant_id"])
             last_part_ms[pid] = max(last_part_ms.get(pid, 0), seen)

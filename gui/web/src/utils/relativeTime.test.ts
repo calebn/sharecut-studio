@@ -23,6 +23,9 @@ describe("relativeTime", () => {
     expect(relativeTime(new Date(2026, 8, 1, 9, 0).toISOString(), NOW)).toBe(
       "1 Sep",
     );
+    expect(relativeTime(new Date(2025, 9, 3, 9, 0).toISOString(), NOW)).toBe(
+      "3 Oct 2025",
+    );
   });
   it("is empty for a missing or broken time", () => {
     expect(relativeTime(null, NOW)).toBe("");

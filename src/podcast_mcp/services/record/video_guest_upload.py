@@ -18,7 +18,8 @@ from typing import Literal
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import CorsStatus
-from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record import room_clock
+from podcast_mcp.services.record.service import RecordSessionService, record_hub_key
 from podcast_mcp.services.record.state import (
     RecordSnapshot,
     find_participant,
@@ -516,7 +517,7 @@ def _take_span(ws: ProjectWorkspace, session_id: str, take_index: int) -> TakeSp
     end_ms = take.stopped_wall_ms
     live = end_ms is None
     if end_ms is None:
-        end_ms = time.time_ns() // 1_000_000
+        end_ms = room_clock.now_ms(record_hub_key(ws.project))
     return TakeSpan(max(0, end_ms - take.session_start_wall_ms) / 1000, live=live)
 
 

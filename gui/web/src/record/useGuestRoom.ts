@@ -375,7 +375,7 @@ export function useGuestRoom(
     sendE2ee: (payload) => send("E2ee", payload),
     relinks,
     iceServers: liveBootstrap?.ice_servers,
-    iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
+    iceExpiresAtMs: liveBootstrap?.iceExpiresAtMs ?? null,
     refreshIceServers: refreshGuestIceServers,
   });
   // The host hears why this page can't hear the room, and names them (#6557):

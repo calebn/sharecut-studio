@@ -151,7 +151,7 @@ def _record(
                         "id": "live-note",
                         "take_index": 99,
                         "recording_ms": 99,
-                        "pressed_wall_ms": clock + 1_500,
+                        "pressed_ago_ms": 0,
                         "body": "Fix this",
                     },
                 ),

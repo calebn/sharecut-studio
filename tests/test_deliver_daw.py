@@ -127,8 +127,9 @@ def test_host_session_rows_show_newest_first_and_exclude_unlisted_files(tmp_path
         os.utime(package, ns=(stamp, stamp))
         (directory / "private.zip").write_bytes(b"unlisted")
     rows = ExportFilesService(ws, host_files=True).list()
-    assert [(row.id, row.label) for row in rows] == [
-        ("daw-000000000002/session-rpp.zip", "Exported 1970-01-01 00:00:02.000 UTC"),
-        ("daw-000000000001/session-rpp.zip", "Exported 1970-01-01 00:00:02.000 UTC"),
-        ("daw-000000000003/session-rpp.zip", "Exported 1970-01-01 00:00:02.000 UTC"),
+    assert {row.label for row in rows} == {"Editable DAW session"}
+    assert [(row.id, row.exported_at) for row in rows] == [
+        ("daw-000000000002/session-rpp.zip", "1970-01-01T00:00:02Z"),
+        ("daw-000000000001/session-rpp.zip", "1970-01-01T00:00:02Z"),
+        ("daw-000000000003/session-rpp.zip", "1970-01-01T00:00:02Z"),
     ]

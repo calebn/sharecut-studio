@@ -709,7 +709,7 @@ export type RecordIceServersPayload = {
 
 type RawIceServersResponse = {
   ice_servers?: unknown;
-  expires_at_ms?: unknown;
+  expires_in_ms?: unknown;
   has_turn?: unknown;
   live_media?: unknown;
 };
@@ -730,17 +730,17 @@ function parseIceServersResponse(
   if (!raw || !Array.isArray(raw.ice_servers)) {
     return fallbackIceServers();
   }
+  const now = Date.now();
   const expiresAtMs =
-    typeof raw.expires_at_ms === "number" && Number.isFinite(raw.expires_at_ms)
-      ? raw.expires_at_ms
+    typeof raw.expires_in_ms === "number" && Number.isFinite(raw.expires_in_ms)
+      ? now + raw.expires_in_ms
       : null;
-  const iceServers = resolveEffectiveIceServers(
-    raw.ice_servers as RTCIceServer[],
-    expiresAtMs,
-    Date.now(),
-  );
   return {
-    iceServers,
+    iceServers: resolveEffectiveIceServers(
+      raw.ice_servers as RTCIceServer[],
+      expiresAtMs,
+      now,
+    ),
     expiresAtMs,
     hasTurn: Boolean(raw.has_turn),
     liveMedia:

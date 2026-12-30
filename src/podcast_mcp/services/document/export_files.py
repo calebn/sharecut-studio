@@ -9,7 +9,6 @@ import re
 import shutil
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_ISDIR
 from typing import IO, Any, Literal
@@ -59,6 +58,7 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
     CodedValueError,
 )
+from podcast_mcp.util.datetime_utils import file_time_iso
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.project_state import RenderBusyError, render_lock, render_lock_held
@@ -106,6 +106,8 @@ class ExportedFile:
     bytes: int
     current: bool
     format: str | None = None
+    #: When a DAW session was exported, in UTC: they share a name, so the page tells them apart by it.
+    exported_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -252,9 +254,6 @@ class ExportFilesService:
                 stamp = file_stamp(resolved)
             except OSError:
                 return None
-            if kind == "daw":
-                saved_at = datetime.fromtimestamp(stamp.mtime_ns / 1_000_000_000, UTC)
-                label = f"Exported {saved_at.isoformat(sep=' ', timespec='milliseconds')[:-6]} UTC"
             return ServedFile(
                 relative,
                 kind,
@@ -567,6 +566,9 @@ class ExportFilesService:
                 bytes=size,
                 current=current,
                 format=found_entry.format,
+                exported_at=(
+                    file_time_iso(found_entry.mtime_ns) if found_entry.kind == "daw" else None
+                ),
             )
             out.append((entry, found_entry))
         return out

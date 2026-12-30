@@ -192,8 +192,8 @@ def test_create_share_rejects_malformed_expires_at(
     with pytest.raises(ValueError, match="expires_at must be ISO 8601"):
         create_share(ws.project, review_version_id=ver["id"], expires_at="2026-13-45")
     # valid ISO 8601 still accepted
-    row = create_share(ws.project, review_version_id=ver["id"], expires_at="2026-12-31T23:59:59Z")
-    assert row["expires_at"] == "2026-12-31T23:59:59Z"
+    row = create_share(ws.project, review_version_id=ver["id"], expires_at="2099-12-31T23:59:59Z")
+    assert row["expires_at"] == "2099-12-31T23:59:59Z"
     # None (no expiry) still accepted
     row2 = create_share(ws.project, review_version_id=ver["id"], expires_at=None)
     assert row2["expires_at"] is None

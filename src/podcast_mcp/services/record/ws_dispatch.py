@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
-import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration import drop_absolute_path_strings
-from podcast_mcp.services.record import live_media
+from podcast_mcp.services.record import live_media, room_clock
 from podcast_mcp.services.record.commands import (
     COMMAND_TYPES,
     RecordAuthzError,
@@ -24,6 +23,7 @@ from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentStore,
     upsert_live_comment,
 )
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.live_media_results import LiveEcho
 from podcast_mcp.services.record.live_place import live_take_start_s
 from podcast_mcp.services.record.names import with_labels
@@ -111,9 +111,9 @@ def build_record_snapshot_wire(
     comments: RecordLiveCommentStore,
 ) -> RecordSnapshotWire:
     """Assemble the wire snapshot dictionary with derived timers, tombstones, and comments."""
-    now_ns = time.time_ns()
+    now_ns = room_clock.now_ns(hub_key)
     now_ms = now_ns // 1_000_000
-    out = snap.model_dump()
+    out = snap.model_dump(exclude={"clock"})
     out["recording_ms"] = recording_ms(snap, now_wall_ms=now_ms)
     out["countdown_left_ms"] = room_tone_countdown_left_ms(snap, now_wall_ms=now_ms)
     out["pre_roll_left_ms"] = pre_roll_left_ms(snap, now_wall_ms=now_ms)
@@ -156,17 +156,27 @@ def build_record_snapshot_wire(
     return drop_absolute_path_strings(out)
 
 
-def rewrite_comment_command(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> None:
-    """Resolve take index, recording offset, author, and visibility on a Comment command."""
-    raw_pressed = cmd.payload.get("pressed_wall_ms")
-    pressed = now_wall_ms if raw_pressed is None else int(raw_pressed)
-    pressed = min(max(0, pressed), now_wall_ms)
-    take = take_containing_wall(snap, pressed)
-    if take is None:
-        raise RecordStateError("cannot comment unless recording or paused")
-    cmd.payload["pressed_wall_ms"] = pressed
-    cmd.payload["take_index"] = take.take_index
-    cmd.payload["recording_ms"] = recording_ms_at(take, wall_ms=pressed)
+def rewrite_comment_command(
+    snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int, placed: LiveCommentRow | None
+) -> None:
+    """Resolve take index, recording offset, author, and visibility on a Comment command.
+
+    ``placed`` is the note as the room already has it. A note that arrives again stays where it
+    was: its age is as of when it was sent, so it would move by however long the resend took.
+    """
+    age_ms = int(cmd.payload.pop("pressed_ago_ms", None) or 0)
+    if placed is not None:
+        cmd.payload["pressed_wall_ms"] = placed["pressed_wall_ms"]
+        cmd.payload["take_index"] = placed["take_index"]
+        cmd.payload["recording_ms"] = placed["recording_ms"]
+    else:
+        pressed = max(0, now_wall_ms - max(0, age_ms))
+        take = take_containing_wall(snap, pressed)
+        if take is None:
+            raise RecordStateError("cannot comment unless recording or paused")
+        cmd.payload["pressed_wall_ms"] = pressed
+        cmd.payload["take_index"] = take.take_index
+        cmd.payload["recording_ms"] = recording_ms_at(take, wall_ms=pressed)
     cmd.payload["author"] = cmd.participant_id or ""
     if cmd.payload.get("body") == _MARKER_BODY or cmd.role == "guest":
         cmd.payload["visibility"] = None
@@ -263,6 +273,13 @@ def validate_record_submit(
         raise RecordStateError("participant removed")
 
 
+def _stamp_removals(snap: RecordSnapshot, removed_before: set[str], *, ahead_ms: int) -> None:
+    """Note a removal in the computer's own time too, for files and the relay."""
+    for person in snap.participants:
+        if person.removed_wall_ms is not None and person.participant_id not in removed_before:
+            person.removed_clock_ms = person.removed_wall_ms - ahead_ms
+
+
 def build_record_apply_fn(
     cmd: RecordCommand,
     *,
@@ -303,7 +320,11 @@ def build_record_apply_fn(
             client_seq=int(row["client_seq"]),
             command_id=str(row["command_id"]),
         )
-        return apply_cmd_fn(current, applied, now_wall_ms=wall).model_dump()
+        removed_before = {p.participant_id for p in current.participants if p.removed}
+        out = apply_cmd_fn(current, applied, now_wall_ms=wall)
+        out.clock = room_clock.to_store(hub_key, current)
+        _stamp_removals(out, removed_before, ahead_ms=room_clock.ahead_ms(hub_key))
+        return out.model_dump()
 
     return apply_fn
 

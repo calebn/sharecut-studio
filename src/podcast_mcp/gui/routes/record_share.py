@@ -69,8 +69,8 @@ from podcast_mcp.services.collaboration import (
     CAP_MONITOR,
     CAP_RECOVER,
     SHARE_KIND_RECORD,
-    IceServersBundle,
     RecordBootstrapPayload,
+    RecordIceServersBundle,
     has_capability,
     lookup_share,
     open_share_workspace,
@@ -113,7 +113,7 @@ def get_record_bootstrap(token: str, response: Response) -> RecordBootstrapPaylo
     response_model=RecordIceServersResponse,
     response_model_exclude_unset=True,
 )
-def get_record_ice_servers(token: str, response: Response) -> IceServersBundle:
+def get_record_ice_servers(token: str, response: Response) -> RecordIceServersBundle:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
     response.headers["Cache-Control"] = "no-store"

@@ -283,7 +283,7 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 
 ### Delivery and refresh endpoints
 
-`GET /api/record/ice-servers?path=…` (host), the record `bootstrap` and `GET /api/rec/{token}/ice-servers` (needs `monitor`, so long sessions can refresh short-lived credentials) deliver the servers, all `Cache-Control: no-store`; recovery links get none because recovery never runs WebRTC.
+`GET /api/record/ice-servers?path=…` (host), the record `bootstrap` and `GET /api/rec/{token}/ice-servers` (needs `monitor`, so long sessions can refresh short-lived credentials) deliver the servers, all `Cache-Control: no-store`; recovery links get none because recovery never runs WebRTC. They give the time left, not a moment: the page sets the deadline on its own clock as the answer arrives, so a device with the wrong time keeps the relay.
 
 ### Frontend ICE lifecycle, promote-back-to-direct, and diagnostics
 
@@ -584,6 +584,8 @@ Land places clips from `session_start` and sample counts. It does **not** run `a
 
 Two clocks per take: **wall offset** (`now − session_start`) and **recording clock** (`recording_ms = wall_ms − Σ(resume − pause)`). `join_offset_ms` is always recording-clock.
 
+**The room's own clock** (`services/record/room_clock.py`). The times a room compares with each other (takes, pauses, beats, consents, removals, `server_time_ns`) come from one clock. In the lobby it follows the wall clock forward but never goes back; from the first take on it counts by itself, asleep time included, until another room replaces it or its episode closes. So correcting the computer's clock changes neither a take's length nor its pauses, and pages never drop a snapshot as older than the one they show. What it counts from is stored with the room (`clock`, never sent to a page), so a restarted Studio, the command line and an assistant's server count on alike. After the computer restarted, the room starts over from the wall clock, or from the newest time it has stored if that is later; Windows names no start of the computer, so there each process does that for itself. Leases, uploads, file times and the broker stay on the wall clock; a removal is stored in it too (`removed_clock_ms`).
+
 Each participant gets a `participant_id` **minted by the host** at lobby entry, bound to that token and leased to one tab. Uploads of another id, or a second tab without the lease, are rejected. Rejoin on the same device with a live lease reuses the id, so audio appends to the **same** track. A new device is a new participant, but a returning person lands on their earlier track when the display name matches ([Returning people](#returning-people-which-track-a-person-lands-on)); the host can correct it before Accept. A participant's keeper within one take is a list of **segments**.
 
 **Disconnect tree (host owns open/closed):**
@@ -814,13 +816,13 @@ field. Typed comments use the same path with a real `body`.
   "id": "live-<uuid>",
   "take_index": 0,
   "recording_ms": 123400,
-  "pressed_wall_ms": 125000,
+  "pressed_ago_ms": 0,
   "author": "p_guest_a",
   "body": "Marker"
 }
 ```
 
-`recording_ms` is the **host** recording clock. Clients may estimate it; the **host rewrites** it on ingest from `pressed_wall_ms` + `pauses[]` / `session_start`. **The host enforces visibility in the room**: host and producers receive all live comments; a guest receives their own, every marker, those marked **Everyone**, and unmarked ones only while **Guests see comments** is on. Hosts using CLI or MCP drop a marker with `podcast record marker [--body]` or `record_marker_tool`.
+`recording_ms` is the **host** recording clock. Clients may estimate it; the **host rewrites** it on ingest from the room's now minus `pressed_ago_ms` (worked out on the page's own clock at each send, so a wrong clock doesn't matter) + `pauses[]` / `session_start`. **The host enforces visibility in the room**: host and producers receive all live comments; a guest receives their own, every marker, those marked **Everyone**, and unmarked ones only while **Guests see comments** is on. Hosts using CLI or MCP drop a marker with `podcast record marker [--body]` or `record_marker_tool`.
 
 Comments are stored in `sync.db` until landing, keyed by a client idempotency `id`, and stay in the room's list after landing under the same visibility rule (discarding the take removes them). A session holds at most 500 unlanded; the list keeps every unlanded one and the latest 500 landed, sorted take by take with a `Take 2` divider once there is more than one. At landing (for a staged `insert` or `replace` session, at **Accept**; a replace keeps only the placed take's) each becomes a normal, undoable `review.comments[]` entry at
 
@@ -834,8 +836,8 @@ timeline_s = take_offset_s + recording_ms / 1000
 sequenceDiagram
   participant G as Guest
   participant H as Host
-  G->>H: comment id=… body=Marker wall 125.0s
-  H->>H: upsert; recording_ms from pressed_wall_ms + pauses[]
+  G->>H: comment id=… body=Marker pressed 0 ms ago
+  H->>H: upsert; recording_ms from now minus the age + pauses[]
   H->>H: landing: add_comment under ProjectWorkspace.mutate() at take_offset + recording_ms
 ```
 

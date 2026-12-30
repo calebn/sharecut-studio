@@ -382,7 +382,8 @@ def create_host_record_room(
     except RecordLandingError as exc:
         raise coded_exception_error(400, exc, code="record_land_refused") from exc
     except ValueError as exc:
-        raise coded_exception_error(400, exc, code="record_room_request_invalid") from exc
+        code = exc.code if isinstance(exc, CodedValueError) else None
+        raise coded_exception_error(400, exc, code=code or "record_room_request_invalid") from exc
     return {"room": room}
 
 

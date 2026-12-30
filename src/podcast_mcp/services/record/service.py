@@ -18,7 +18,7 @@ from podcast_mcp.services.app import (
     normalize_workspace_path,
 )
 from podcast_mcp.services.collaboration import CAP_MONITOR, list_usable_shares
-from podcast_mcp.services.record import live_media
+from podcast_mcp.services.record import live_media, room_clock
 from podcast_mcp.services.record.commands import RecordAuthzError, RecordCommand
 from podcast_mcp.services.record.event_filter import (
     filter_record_event_for_guest as filter_record_event_for_guest,
@@ -283,8 +283,9 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         return empty_record_snapshot(self.session_id).model_dump()
 
     def _model(self) -> RecordSnapshot:
-        raw = self._store.get_snapshot() or self._empty()
-        return RecordSnapshot.model_validate(raw)
+        snap = RecordSnapshot.model_validate(self._store.get_snapshot() or self._empty())
+        room_clock.keep(self._hub_key, snap)
+        return snap
 
     def track_choices(self) -> Mapping[str, str]:
         """The host's track choice per participant for this session (host-only)."""
@@ -565,7 +566,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         inferred_since = None
         if role == "host":
             inferred_since = infer_host_offline_since(
-                self._hub_key, self._model(), now_wall_ms=time.time_ns() // 1_000_000
+                self._hub_key, self._model(), now_wall_ms=room_clock.now_ms(self._hub_key)
             )
         claim_connection(pid, connection_id, hub_key=self._hub_key)
         stopped_watching = False
@@ -635,13 +636,15 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         validate_record_submit(
             cmd, capabilities=capabilities, is_participant_active=self.participant_active
         )
-        wall = time.time_ns() // 1_000_000 if now_wall_ms is None else now_wall_ms
-        if cmd.type == "SetTarget" and not self._model().takes:
+        room = self._model()
+        wall = room_clock.now_ms(self._hub_key) if now_wall_ms is None else now_wall_ms
+        if cmd.type == "SetTarget" and not room.takes:
             target = parse_session_target(cmd.payload.get("target"))
             if target.kind == "replace":
                 check_target_for_project(target, self._saved_project())
         if cmd.type == "Comment":
-            rewrite_comment_command(self._model(), cmd, now_wall_ms=wall)
+            placed = self._comments.get(self.session_id, str(cmd.payload.get("id") or ""))
+            rewrite_comment_command(room, cmd, now_wall_ms=wall, placed=placed)
         stored_payload = dict(prepare_stored_payload(cmd))
         apply_fn = build_record_apply_fn(
             cmd,
@@ -708,5 +711,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 return
         current = self._model()
         if participant_id == HOST_PARTICIPANT_ID and beat is not None:
-            record_host_disconnect_since(self._store, beat, current)
+            record_host_disconnect_since(
+                self._store, beat, current, close_wall_ms=room_clock.now_ms(self._hub_key)
+            )
         self._leave_now(participant_id, connection_id, current)

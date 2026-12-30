@@ -32,6 +32,7 @@ from podcast_mcp.services.collaboration.delegated_sharing_store import (
     PriorGrantState,
     open_delegated_sharing_store,
 )
+from podcast_mcp.services.collaboration.share_expiry import resolve_expires_at
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError, CodedValueError
 
 DelegatedSharingAction = Literal[
@@ -464,6 +465,7 @@ def grant_delegated_sharing_approval(
         raise CodedValueError("scope_key must not be empty", code="delegated_sharing_scope_invalid")
     if not allow_host_replay:
         _require_host_person(actor, "grant a delegated sharing approval")
+    expires_at = resolve_expires_at(expires_at, now=now)
     ws = ProjectWorkspace.open(project_path)
     store = open_delegated_sharing_store(ws.project, create=True)
     assert store is not None

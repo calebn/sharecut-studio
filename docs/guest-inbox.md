@@ -531,7 +531,7 @@ A transfer that differs from the broker's digest is tried once more; twice gives
 
 ### A removed participant
 
-For a removed participant the host has not refused, pickup goes by when the upload completed (`completed_ns`, the broker's clock) against the removal (`removed_wall_ms`, Studio's). When Studio opens or how long pickup takes does not count; the 14 day staging limit does.
+For a removed participant the host has not refused, pickup goes by when the upload completed (`completed_ns`, the broker's clock) against the removal (`removed_clock_ms`, the computer's own time). When Studio opens or how long pickup takes does not count; the 14 day staging limit does.
 
 | Completed | Result |
 |---|---|

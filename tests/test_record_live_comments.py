@@ -62,13 +62,13 @@ def _cmd(ctype: str, *, pid: str = "p_host", payload: dict | None = None, role: 
     )
 
 
-def _comment_payload(cid: str, *, body: str = "Marker", pressed: int = 123_400) -> dict:
+def _comment_payload(cid: str, *, body: str = "Marker", ago: int = 0) -> dict:
     nid = cid if cid.startswith("live-") else f"live-{cid}"
     return {
         "id": nid,
         "take_index": 99,
         "recording_ms": 9_999_999,
-        "pressed_wall_ms": pressed,
+        "pressed_ago_ms": ago,
         "body": body,
     }
 
@@ -116,7 +116,7 @@ def test_host_rewrites_recording_ms_and_lands_comment(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("marker-1", pressed=123_400),
+            payload=_comment_payload("marker-1", ago=76_600),
         ),
         now_wall_ms=200_000,
         capabilities=["join", "monitor", "comment"],
@@ -167,7 +167,7 @@ def test_paused_comment_lands_at_pause_point(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("pause-note", body="hold", pressed=70_000),
+            payload=_comment_payload("pause-note", body="hold", ago=10_000),
         ),
         now_wall_ms=80_000,
         capabilities=["join", "monitor", "comment"],
@@ -223,7 +223,7 @@ def test_guest_visibility_is_host_enforced(minimal_project, sample_wav, tmp_work
             "Comment",
             pid=guest_a,
             role="guest",
-            payload=_comment_payload("a-note", body="from A", pressed=1_000),
+            payload=_comment_payload("a-note", body="from A", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -251,14 +251,31 @@ def test_reconnect_upserts_once(minimal_project, sample_wav, tmp_workspace, monk
     room = ShareService(ws).create_record_room()
     svc, guest = _consent_room(ws, room)
     svc.submit(_cmd("Start"), now_wall_ms=0)
-    payload = _comment_payload("queued-1", body="once", pressed=5_000)
-    for _ in range(2):
+    # The page works the age out again for each send; the same frame can also arrive twice.
+    for now, ago in ((6_000, 1_000), (26_000, 21_040), (30_000, 1_000)):
         svc.submit(
-            _cmd("Comment", pid=guest, role="guest", payload=payload),
-            now_wall_ms=6_000,
+            _cmd(
+                "Comment",
+                pid=guest,
+                role="guest",
+                payload=_comment_payload("queued-1", body="once", ago=ago),
+            ),
+            now_wall_ms=now,
             capabilities=["join", "monitor", "comment"],
         )
+    svc.submit(_cmd("Stop"), now_wall_ms=31_000)
+    svc.submit(
+        _cmd(
+            "Comment",
+            pid=guest,
+            role="guest",
+            payload=_comment_payload("queued-1", body="once", ago=1_000),
+        ),
+        now_wall_ms=60_000,
+        capabilities=["join", "monitor", "comment"],
+    )
     comments = svc.snapshot()["comments"]
+    assert (comments[0]["recording_ms"], comments[0]["pressed_wall_ms"]) == (5_000, 5_000)
     assert [row["id"] for row in comments] == ["live-queued-1"]
     assert comments[0]["body"] == "once"
 
@@ -276,7 +293,7 @@ def test_discard_take_deletes_live_and_landed_comments(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("gone", body="drop me", pressed=1_000),
+            payload=_comment_payload("gone", body="drop me", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -316,7 +333,7 @@ def test_saved_take_keeps_its_comments_in_the_room(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("kept", body="keep me", pressed=1_000),
+            payload=_comment_payload("kept", body="keep me", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -370,7 +387,7 @@ def test_comment_forbidden_without_cap_and_outside_take(
             capabilities=["join", "monitor"],
         )
     host_snap = svc.submit(
-        _cmd("Comment", payload=_comment_payload("host-m", pressed=10)),
+        _cmd("Comment", payload=_comment_payload("host-m", ago=10)),
         now_wall_ms=20,
     )
     assert any(row["author"] == "p_host" for row in host_snap["comments"])
@@ -423,7 +440,7 @@ def test_guest_ws_snapshot_hides_other_guest_comments(
             "Comment",
             pid=guest_a,
             role="guest",
-            payload=_comment_payload("ws-a", body="A only", pressed=1_000),
+            payload=_comment_payload("ws-a", body="A only", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -585,7 +602,9 @@ def test_live_comment_store_guards_and_ignores_landed(tmp_path):
     store.close()
 
 
-def test_future_pressed_wall_clamps_to_now(minimal_project, sample_wav, tmp_workspace, monkeypatch):
+def test_a_note_from_the_future_clamps_to_now(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
     _isolate()
     ws = _seed(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
@@ -596,7 +615,7 @@ def test_future_pressed_wall_clamps_to_now(minimal_project, sample_wav, tmp_work
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("clamped", pressed=50_000),
+            payload=_comment_payload("clamped", ago=0),
         ),
         now_wall_ms=10_000,
         capabilities=["join", "monitor", "comment"],
@@ -613,7 +632,7 @@ def test_comment_keeps_original_take_after_stop_start(
     room = ShareService(ws).create_record_room()
     svc, guest = _consent_room(ws, room)
     svc.submit(_cmd("Start"), now_wall_ms=0)
-    payload = _comment_payload("take0", body="first take", pressed=1_000)
+    payload = _comment_payload("take0", body="first take", ago=1_000)
     svc.submit(
         _cmd("Comment", pid=guest, role="guest", payload=payload),
         now_wall_ms=2_000,
@@ -654,7 +673,7 @@ def test_producer_cannot_overwrite_guest_comment(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("owned", body="guest note", pressed=1_000),
+            payload=_comment_payload("owned", body="guest note", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -665,7 +684,7 @@ def test_producer_cannot_overwrite_guest_comment(
                 "Comment",
                 pid=prod["participant_id"],
                 role="producer",
-                payload=_comment_payload("owned", body="stolen", pressed=1_500),
+                payload=_comment_payload("owned", body="stolen", ago=500),
             ),
             now_wall_ms=2_000,
             capabilities=["monitor", "comment"],
@@ -687,7 +706,7 @@ def test_discard_take_drops_unlanded_comments(
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("unlanded", body="only sqlite", pressed=1_000),
+            payload=_comment_payload("unlanded", body="only sqlite", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -724,7 +743,7 @@ def test_land_skips_foreign_comment_id(minimal_project, sample_wav, tmp_workspac
             "Comment",
             pid=guest,
             role="guest",
-            payload=_comment_payload("collide", body="guest", pressed=1_000),
+            payload=_comment_payload("collide", body="guest", ago=1_000),
         ),
         now_wall_ms=2_000,
         capabilities=["join", "monitor", "comment"],
@@ -736,12 +755,12 @@ def test_land_skips_foreign_comment_id(minimal_project, sample_wav, tmp_workspac
     assert ws.project.comments[0].body == "host note"
 
 
-def _guest_comment(guest: str, cid: str, pressed: int):
+def _guest_comment(guest: str, cid: str, ago: int):
     return _cmd(
         "Comment",
         pid=guest,
         role="guest",
-        payload=_comment_payload(cid, pressed=pressed),
+        payload=_comment_payload(cid, ago=ago),
     )
 
 
@@ -773,11 +792,9 @@ def test_comments_from_independent_connections_do_not_deadlock(
     caps = ["join", "monitor", "comment"]
     errors: list[BaseException] = []
 
-    def submit(service, cid, pressed):
+    def submit(service, cid, ago):
         try:
-            service.submit(
-                _guest_comment(guest, cid, pressed), now_wall_ms=200_000, capabilities=caps
-            )
+            service.submit(_guest_comment(guest, cid, ago), now_wall_ms=200_000, capabilities=caps)
         except BaseException as exc:
             errors.append(exc)
 
@@ -787,7 +804,7 @@ def test_comments_from_independent_connections_do_not_deadlock(
 
     def second_run():
         second_started.set()
-        submit(svc_b, "b", 110_000)
+        submit(svc_b, "b", 90_000)
 
     second = threading.Thread(target=second_run)
     second.start()
@@ -906,7 +923,7 @@ def test_snapshot_comments_carry_monotonic_created_ns(minimal_project, sample_wa
                 "Comment",
                 pid=guest,
                 role="guest",
-                payload=_comment_payload(cid, body=body, pressed=5_000),
+                payload=_comment_payload(cid, body=body, ago=5_000),
             ),
             now_wall_ms=10_000,
             capabilities=["join", "monitor", "comment"],

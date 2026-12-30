@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NotRequired, cast, get_args
@@ -11,6 +10,8 @@ from typing import Any, Literal, NotRequired, cast, get_args
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record import room_clock
+from podcast_mcp.services.record.runtime import record_hub_key
 from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
     RecordSnapshot,
@@ -266,11 +267,13 @@ def _uncount(video: SessionVideo, row: VideoSegmentRow) -> None:
     video[bucket] = left if left > _RESIDUE_SEC else 0.0
 
 
-def _recorded_sec(snap: RecordSnapshot | None) -> Mapping[int, float] | None:
+def _recorded_sec(
+    project: EpisodeProject, snap: RecordSnapshot | None
+) -> Mapping[int, float] | None:
     """How long each take is, an open one so far."""
     if snap is None:
         return None
-    now_ms = int(time.time() * 1000)
+    now_ms = room_clock.now_ms(record_hub_key(project))
     return {
         take.take_index: recording_ms_at(
             take,
@@ -304,7 +307,7 @@ def session_videos(
             ended=ended,
             refused=refused,
             removed={p.participant_id for p in snap.participants if p.removed} if snap else set(),
-            recorded=_recorded_sec(snap),
+            recorded=_recorded_sec(project, snap),
             unused=unused_segments(project, store.rows_for_session(session_id), tombstoned),
         )
         return SessionVideos("ok", by_person)
