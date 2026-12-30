@@ -37,8 +37,7 @@
     "styles/partials/system-record.css": 2282,
     "styles/partials/system.css": 9043,
     "styles/partials/timeline.css": 1239,
-    "styles/partials/ui.css": 1124,
-    "system/MarkerLane.tsx": 901
+    "styles/partials/ui.css": 1124
   },
   "python_functions": {
     "edits/cut_safety.py::complete_effect_acoustics": 248,

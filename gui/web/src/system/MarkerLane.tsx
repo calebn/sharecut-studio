@@ -17,182 +17,58 @@ import { chapterTitle } from "../utils/chapterTitle";
 import { clamp } from "../utils/math";
 import { formatRulerTime, formatTime } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
-import { boundedDelta, spanBounds, within } from "./dragBounds";
-import { Marker, type MarkerAttrs } from "./Marker";
+import { Marker } from "./Marker";
+import {
+  buildGestureOrigin,
+  buildPendingChapterFocus,
+  computeDragPayload,
+  edgeSliderValues,
+  focusEdge,
+  fraction,
+  isMarkerMovable,
+  isTrackBackground,
+  isValidGestureOrigin,
+  itemPresentation,
+  markerGripValue,
+  planNudgeStep,
+  px,
+  readRootFontPx,
+  resolvePendingChapterFocus,
+  sameItem,
+  signed,
+  updateStackButtons,
+} from "./markerLaneHelpers";
 import { StackChip } from "./markerLaneLeaves";
 import {
+  type ActiveNudge,
+  type Dragged,
+  type GestureOrigin,
+  type ItemProps,
+  type MarkerGrip,
+  type MarkerLaneProps,
+  type PendingChapterFocus,
+  type Routes,
+} from "./markerLaneTypes";
+import {
   isRange,
-  type LaneMarker,
   layoutMarkers,
-  markerEnd,
-  type PlacedMarker,
   type StackButtonMetrics,
 } from "./markerLayout";
 import { ReadoutChip } from "./ReadoutChip";
 import { round3, timeAtX } from "./rulerMath";
 import { SystemIcon } from "./SystemIcon";
-import {
-  type GrabMove,
-  type GrabPointer,
-  swallowsDuringDrag,
-  useGrab,
-} from "./useGrab";
+import { swallowsDuringDrag, useGrab } from "./useGrab";
 
+export {
+  type AddingChapter,
+  MARKER_MIN_SPAN,
+  type MarkerGrip,
+  type MarkerLaneProps,
+} from "./markerLaneTypes";
 export type { LaneMarker } from "./markerLayout";
-
-function readRootFontPx(): number {
-  return (
-    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-  );
-}
-
-export type MarkerGrip = "move" | "start" | "end";
-
-type MarkerDrag = GrabMove & {
-  /** Seconds moved since the press. */
-  delta: number;
-  /** The time under the pointer, held to the episode. */
-  seconds: number;
-};
-
-type MarkerNudge = { repeat: boolean };
-
-export type AddingChapter = { at: number };
-
-export type MarkerLaneProps = {
-  /** Keep the array and its objects stable between renders. */
-  markers: readonly LaneMarker[];
-  /** Unpreviewed markers from host truth; guards drags and nudges against concurrent updates. */
-  authoritativeMarkers: readonly LaneMarker[];
-  start: number;
-  pxPerSecond: number;
-  /** In px. The same `start`, `pxPerSecond` and `width` as the ruler. */
-  width: number;
-  duration: number;
-  selected?: readonly string[];
-  /** A guest selects markers and reads their tips but cannot move or add them. */
-  readOnly?: boolean;
-  /** 44 px edge and hit areas; a coarse pointer does this by itself. */
-  touch?: boolean;
-  label?: string;
-  /** Shows the inline name field of a chapter just added at this time. */
-  adding?: AddingChapter | null;
-  anchorProps?: MarkerAttrs;
-  /** Attributes for a marker's button (`move`) and for a bracket's edges, such as `data-hit-*`. Keep it stable. The `+N` stack chip carries none: it opens its overflow menu natively. */
-  hitProps?: (id: string, grip: MarkerGrip) => MarkerAttrs | undefined;
-  /** `additive` is Shift, Ctrl or Cmd. */
-  onSelect: (id: string, additive: boolean) => void;
-  /** First movement of a drag, never a tap. Return `false` to refuse it. */
-  onDragStart?: (
-    id: string,
-    grip: MarkerGrip,
-    pointer: GrabPointer,
-  ) => boolean | undefined;
-  onDrag?: (id: string, grip: MarkerGrip, drag: MarkerDrag) => void;
-  /** `committed` is false when Escape, a blur, the browser, a lost capture or unmounting ended it. */
-  onDragEnd?: (id: string, grip: MarkerGrip, committed: boolean) => void;
-  /** 0.1 s per press, Shift 1 s; a held key calls again with `repeat` set. */
-  onNudge?: (
-    id: string,
-    grip: MarkerGrip,
-    seconds: number,
-    nudge: MarkerNudge,
-  ) => void;
-  /** Called when a keyboard nudge ends; `committed` is false when Escape, a blur, a pointer grab, or an outside change cancels it. */
-  onNudgeEnd?: (id: string, grip: MarkerGrip, committed: boolean) => void;
-  /** A double-click on empty lane. The host then passes `adding`. */
-  onAdd?: (seconds: number) => void;
-  onAddCommit?: (seconds: number, title: string) => void;
-  /** Escape in the name field, or leaving it empty. */
-  onAddCancel?: () => void;
-};
-
-export const MARKER_MIN_SPAN = 0.1;
-const NUDGE = 0.1;
-const NUDGE_BIG = 1;
-
-type Held = { id: string; grip: MarkerGrip };
-type Dragged = Held & { x: number; from: number };
-type GestureOrigin = Held & {
-  kind: "chapter" | "clip";
-  start: number;
-  end: number;
-  duration: number;
-  viewStart: number;
-  pxPerSecond: number;
-};
-
-const px = (value: number) => `${Math.round(value * 100) / 100}px`;
-const fraction = (value: number, width: number) => value / Math.max(width, 1);
-
-function timeText(marker: LaneMarker): string {
-  const from = formatRulerTime(marker.start, 0.1);
-  return isRange(marker)
-    ? `${from} to ${formatRulerTime(markerEnd(marker), 0.1)}`
-    : from;
-}
-
-function signed(seconds: number): string {
-  const sign = seconds < 0 ? "−" : "+";
-  return `${sign}${Math.abs(seconds).toFixed(2)} s`;
-}
 
 const isFinger = (event: PointerEvent<HTMLElement>) =>
   event.pointerType === "touch" || event.pointerType === "pen";
-
-type Routes = {
-  press: (
-    id: string,
-    grip: MarkerGrip,
-    event: PointerEvent<HTMLElement>,
-  ) => void;
-  click: (id: string, event: MouseEvent<HTMLElement>) => void;
-  bodyKey: (id: string, event: KeyboardEvent<HTMLElement>) => void;
-  edgeKey: (
-    id: string,
-    grip: MarkerGrip,
-    event: KeyboardEvent<HTMLElement>,
-  ) => void;
-  keyUp: (event: KeyboardEvent<HTMLElement>) => void;
-  blur: (id: string, grip: MarkerGrip) => void;
-  registerButton: (id: string, element: HTMLButtonElement | null) => void;
-};
-
-type ItemProps = Routes & {
-  placed: PlacedMarker;
-  width: number;
-  duration: number;
-  selected: boolean;
-  movable: boolean;
-  dragging: MarkerGrip | null;
-  hitProps: MarkerLaneProps["hitProps"];
-};
-
-function samePlaced(a: PlacedMarker, b: PlacedMarker): boolean {
-  return (
-    a.marker === b.marker &&
-    a.left === b.left &&
-    a.right === b.right &&
-    a.titleEnd === b.titleEnd &&
-    a.startVisible === b.startVisible &&
-    a.endVisible === b.endVisible &&
-    a.stacked === b.stacked &&
-    a.reachStart === b.reachStart &&
-    a.reachEnd === b.reachEnd
-  );
-}
-
-/** The layout hands out a fresh `placed` each time, so it is compared by what it holds. */
-function sameItem(a: ItemProps, b: ItemProps): boolean {
-  const { placed: placedA, ...restA } = a;
-  const { placed: placedB, ...restB } = b;
-  return (
-    samePlaced(placedA, placedB) &&
-    (Object.keys(restA) as (keyof typeof restA)[]).every((key) =>
-      Object.is(restA[key], restB[key]),
-    )
-  );
-}
 
 const MarkerItem = memo(function MarkerItem({
   placed,
@@ -212,15 +88,7 @@ const MarkerItem = memo(function MarkerItem({
 }: ItemProps) {
   const { marker } = placed;
   const id = marker.id;
-  const at = fraction(placed.left, width);
-  const to = fraction(
-    marker.kind === "chapter" ? placed.titleEnd : placed.right,
-    width,
-  );
-  const time = timeText(marker);
-  const rootStyle = {
-    "--sys-marker-reach-inline": `${px(-placed.reachStart)} ${px(-placed.reachEnd)}`,
-  } as CSSProperties;
+  const { at, to, time, rootStyle } = itemPresentation(placed, width);
   const routes = (grip: MarkerGrip) => ({
     onPointerDown: (event: PointerEvent<HTMLElement>) => press(id, grip, event),
   });
@@ -237,15 +105,12 @@ const MarkerItem = memo(function MarkerItem({
     if (!(grip === "start" ? placed.startVisible : placed.endVisible)) {
       return null;
     }
-    const bounds = spanBounds(
+    const { min, max, now } = edgeSliderValues(
       grip,
       marker.start,
       marker.end,
       duration,
-      MARKER_MIN_SPAN,
     );
-    const [min, max] = bounds;
-    const now = within(bounds, grip === "start" ? marker.start : marker.end);
     return (
       <span
         key={grip}
@@ -412,13 +277,8 @@ export const MarkerLane = memo(function MarkerLane({
   const root = useRef<HTMLDivElement>(null);
   const remProbe = useRef<HTMLSpanElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const nudging = useRef<{ origin: GestureOrigin; delta: number } | null>(null);
-  const pendingChapterFocus = useRef<{
-    prevId: string;
-    title: string;
-    targetStart: number;
-    sourceButton: HTMLButtonElement;
-  } | null>(null);
+  const nudging = useRef<ActiveNudge | null>(null);
+  const pendingChapterFocus = useRef<PendingChapterFocus | null>(null);
   const markerButtons = useRef(new Map<string, HTMLButtonElement>());
   const registerButton = useCallback(
     (id: string, element: HTMLButtonElement | null) => {
@@ -439,26 +299,9 @@ export const MarkerLane = memo(function MarkerLane({
       count: number,
       size: Omit<StackButtonMetrics, "count"> | null,
     ) => {
-      setStackButtons((current) => {
-        const previous = current.get(id);
-        if (size === null) {
-          if (previous?.count !== count) return current;
-          const next = new Map(current);
-          next.delete(id);
-          return next;
-        }
-        if (
-          previous?.count === count &&
-          previous.width === size.width &&
-          previous.borderStart === size.borderStart &&
-          previous.borderEnd === size.borderEnd
-        ) {
-          return current;
-        }
-        const next = new Map(current);
-        next.set(id, { count, ...size });
-        return next;
-      });
+      setStackButtons((current) =>
+        updateStackButtons(current, id, count, size),
+      );
     },
   );
 
@@ -493,46 +336,29 @@ export const MarkerLane = memo(function MarkerLane({
   const left = () => root.current?.getBoundingClientRect().left ?? 0;
   const secondsAt = (clientX: number) =>
     clamp(timeAtX(clientX - left(), start, pxPerSecond), 0, duration);
-  const movable = (id: string, grip: MarkerGrip = "move") => {
-    const marker = byId.get(id);
-    if (!marker || readOnly || marker.kind === "comment") return false;
-    return grip === "move" || marker.kind === "clip";
-  };
-  const valueOf = (id: string, grip: MarkerGrip) => {
-    const marker = byId.get(id);
-    if (!marker) return 0;
-    return grip === "end" ? markerEnd(marker) : marker.start;
-  };
-
-  const captureOrigin = (
-    id: string,
-    grip: MarkerGrip,
-  ): GestureOrigin | null => {
-    const source = sourceById.get(id);
-    if (!source || source.kind === "comment" || !movable(id, grip)) return null;
-    return {
+  const movable = (id: string, grip: MarkerGrip = "move") =>
+    isMarkerMovable(byId, id, readOnly, grip);
+  const captureOrigin = (id: string, grip: MarkerGrip) =>
+    buildGestureOrigin({
       id,
       grip,
-      kind: source.kind,
-      start: source.start,
-      end: markerEnd(source),
+      sourceById,
+      byId,
+      readOnly,
       duration,
       viewStart: start,
       pxPerSecond,
-    };
-  };
-  const validOrigin = (origin: GestureOrigin) => {
-    const source = sourceById.get(origin.id);
-    return (
-      !readOnly &&
-      source?.kind === origin.kind &&
-      source.start === origin.start &&
-      markerEnd(source) === origin.end &&
-      start === origin.viewStart &&
-      // A new length can fit the lane anew, which is not a zoom that somebody made.
-      (pxPerSecond === origin.pxPerSecond || duration !== origin.duration)
+    });
+  const validOrigin = (origin: GestureOrigin) =>
+    isValidGestureOrigin(
+      origin,
+      sourceById,
+      readOnly,
+      start,
+      pxPerSecond,
+      duration,
     );
-  };
+
   const finishNudge = useStableCallback((committed: boolean) => {
     const now = nudging.current;
     nudging.current = null;
@@ -541,21 +367,14 @@ export const MarkerLane = memo(function MarkerLane({
     const valid = committed && validOrigin(now.origin);
     if (!valid) {
       canceledKey.current = true;
-    } else if (now.origin.kind === "chapter" && now.delta !== 0) {
-      const active = document.activeElement;
-      const source = sourceById.get(now.origin.id);
-      if (
-        source?.kind === "chapter" &&
-        active instanceof HTMLButtonElement &&
-        markerButtons.current.get(now.origin.id) === active
-      ) {
-        pendingChapterFocus.current = {
-          prevId: now.origin.id,
-          title: source.title,
-          targetStart: now.origin.start + now.delta,
-          sourceButton: active,
-        };
-      }
+    } else {
+      const pending = buildPendingChapterFocus(
+        now.origin,
+        now.delta,
+        sourceById,
+        markerButtons.current,
+      );
+      if (pending) pendingChapterFocus.current = pending;
     }
     onNudgeEnd?.(now.origin.id, now.origin.grip, valid);
   });
@@ -582,15 +401,17 @@ export const MarkerLane = memo(function MarkerLane({
       const { id, grip } = origin;
       const x = move.clientX - left();
       setHeld((now) => (now ? { ...now, x } : now));
-      onDrag?.(id, grip, {
-        ...move,
-        delta: boundedDelta(
-          spanBounds(grip, origin.start, origin.end, duration, MARKER_MIN_SPAN),
-          grip === "end" ? origin.end : origin.start,
-          move.dx / pxPerSecond,
+      onDrag?.(
+        id,
+        grip,
+        computeDragPayload(
+          origin,
+          move,
+          duration,
+          pxPerSecond,
+          secondsAt(move.clientX),
         ),
-        seconds: secondsAt(move.clientX),
-      });
+      );
     },
     onEnd: ({ id, grip }, committed) => {
       setHeld(null);
@@ -603,28 +424,16 @@ export const MarkerLane = memo(function MarkerLane({
     if (nudging.current && !validOrigin(nudging.current.origin))
       finishNudge(false);
     const pending = pendingChapterFocus.current;
-    if (pending) {
-      const focused = document.activeElement;
-      if (
-        focused &&
-        focused !== document.body &&
-        focused !== pending.sourceButton
-      ) {
-        pendingChapterFocus.current = null;
-      } else if (!sourceById.has(pending.prevId)) {
-        const replacement = markers
-          .filter((m) => m.kind === "chapter" && m.title === pending.title)
-          .sort(
-            (a, b) =>
-              Math.abs(a.start - pending.targetStart) -
-              Math.abs(b.start - pending.targetStart),
-          )[0];
-        const button = replacement
-          ? markerButtons.current.get(replacement.id)
-          : undefined;
-        button?.focus({ preventScroll: true });
-        pendingChapterFocus.current = null;
-      }
+    if (
+      pending &&
+      resolvePendingChapterFocus(
+        pending,
+        sourceById,
+        markers,
+        markerButtons.current,
+      )
+    ) {
+      pendingChapterFocus.current = null;
     }
   });
   useEffect(() => () => finishNudge(false), [finishNudge]);
@@ -671,21 +480,6 @@ export const MarkerLane = memo(function MarkerLane({
   );
   const select = useStableCallback((id: string) => onSelect(id, false));
 
-  const focusEdge = (
-    from: HTMLElement,
-    grip: MarkerGrip,
-    direction: -1 | 1,
-  ) => {
-    const order: readonly MarkerGrip[] = ["move", "start", "end"];
-    const next = order[order.indexOf(grip) + direction];
-    if (!next) return;
-    from
-      .closest(".sys-marker")
-      ?.querySelector<HTMLElement>(
-        next === "move" ? ".sys-marker-hit" : `[data-edge="${next}"]`,
-      )
-      ?.focus();
-  };
   const arrowOf = (event: KeyboardEvent<HTMLElement>) =>
     event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
   const keys =
@@ -715,30 +509,28 @@ export const MarkerLane = memo(function MarkerLane({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat && canceledKey.current && !nudging.current) return;
-      const current = nudging.current;
-      if (
-        current &&
-        (!validOrigin(current.origin) ||
-          current.origin.id !== id ||
-          current.origin.grip !== grip)
-      ) {
+      const step = planNudgeStep({
+        current: nudging.current,
+        id,
+        grip,
+        direction,
+        big: event.shiftKey,
+        repeat: event.repeat,
+        canceledKey: canceledKey.current,
+        duration,
+        validOrigin,
+        captureOrigin,
+      });
+      if (step.status === "skip") return;
+      if (step.status === "abort") {
         finishNudge(false);
         return;
       }
-      const origin = current?.origin ?? captureOrigin(id, grip);
-      if (!origin) return;
       canceledKey.current = false;
-      const previous = current?.delta ?? 0;
-      const delta = boundedDelta(
-        spanBounds(grip, origin.start, origin.end, duration, MARKER_MIN_SPAN),
-        grip === "end" ? origin.end : origin.start,
-        previous + direction * (event.shiftKey ? NUDGE_BIG : NUDGE),
-      );
-      if (!current) pendingChapterFocus.current = null;
-      nudging.current = { origin, delta };
+      if (step.clearPendingFocus) pendingChapterFocus.current = null;
+      nudging.current = step.next;
       setNudgedId(id);
-      onNudge?.(id, grip, delta - previous, { repeat: event.repeat });
+      onNudge?.(id, grip, step.stepDelta, { repeat: event.repeat });
     };
   const bodyKey = useStableCallback(
     (id: string, event: KeyboardEvent<HTMLElement>) => keys(id, "move")(event),
@@ -769,7 +561,7 @@ export const MarkerLane = memo(function MarkerLane({
 
   const addAt = adding ? (adding.at - start) * pxPerSecond : 0;
   const heldMarker = held ? byId.get(held.id) : undefined;
-  const heldValue = held ? valueOf(held.id, held.grip) : 0;
+  const heldValue = held ? markerGripValue(byId, held.id, held.grip) : 0;
 
   return (
     <div
@@ -792,13 +584,7 @@ export const MarkerLane = memo(function MarkerLane({
           if (event.target === event.currentTarget) cancel(event);
         }}
         onDoubleClick={(event) => {
-          if (readOnly || !onAdd) return;
-          if (
-            event.target instanceof Element &&
-            event.target.closest(".sys-marker, .sys-marker-add")
-          ) {
-            return;
-          }
+          if (readOnly || !onAdd || !isTrackBackground(event.target)) return;
           onAdd(secondsAt(event.clientX));
         }}
       >
