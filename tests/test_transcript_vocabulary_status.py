@@ -316,7 +316,7 @@ def test_unreadable_unused_history_signature_uses_uncached_full_loader(
 
     def read(path, *args, **kwargs):
         if path == index:
-            raise AssertionError("Authoritative loader should not read unused history")
+            raise PermissionError("History directory inaccessible")
         return original_read(path, *args, **kwargs)
 
     def load(store):

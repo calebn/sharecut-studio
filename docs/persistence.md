@@ -597,7 +597,7 @@ public (`support_reference` is never resolved over HTTP). The GitHub token stays
 
 Independently locked non-project stores — `ShowStore` (`shows/<id>.yaml`), `TranscriptContext` (`transcript_context.yaml`), `SegmentStore` (`segments/`), `KitStore` (`kits/`), `DiagnosticsOutboxService` (`diagnostics_outbox/`), and the share registry (`share_registry.sqlite`) — remain independently locked. ShareCut does not fabricate distributed or cross-store transactions across these stores.
 
-All episode editorial state mutations commit through the central document command authority (`episode.sharecut` under `project_commit_lock` plus the append-only journal in `artifacts/session/document.db`). Crashes between the project save and the journal append are reconciled on the next open, snapshot, or submit via `document_sync.last_command` and `journal_saved_command`, with no second journal.
+All episode editorial state mutations commit through the central document command authority (`episode.sharecut` under `project_commit_lock` plus the append-only journal in `artifacts/session/document.db`). Crashes between the project save and the journal append are reconciled on the next open, snapshot, or submit via `document_sync.last_command` and `journal_saved_command`, with no second journal. A `document.db` that is damaged (cut short or partly overwritten by a sync app or a power cut) is found on its first open (`quick_check`), renamed `document.db.damaged-<time>`, and a new one is started (`document_sync/journal_file.py`). Its `server_seq` goes on above the numbers of the old one, so an open page takes the next edit as new.
 
 Where a workflow spans an auxiliary store or staging area and an episode commit, each boundary defines an explicit failure and recovery contract:
 

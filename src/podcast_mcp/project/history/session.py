@@ -65,6 +65,11 @@ def run_pending_epilogue(project: EpisodeProject) -> None:
         pending.pop()(project)
 
 
+def is_settling() -> bool:
+    """Whether a suggestion that is being approved still waits to be settled."""
+    return bool(_epilogue.get())
+
+
 def settle_without_step(project: EpisodeProject) -> None:
     """Settle the suggestion being approved, for a write that records no History step."""
     logged = len(project.editorial.edit_log)

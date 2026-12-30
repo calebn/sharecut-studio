@@ -19,11 +19,11 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.document_sync.journal_file import open_existing_journal
 from podcast_mcp.services.document_sync.service import document_db_path
 from podcast_mcp.services.session_sync import (
     JournalCommandRow,
     best_effort_meta,
-    cached_sync_store_if_exists,
 )
 from podcast_mcp.util.workspace_admission import project_ref
 
@@ -46,7 +46,7 @@ def agent_review_changed(project: EpisodeProject) -> AgentReviewNotice | None:
     db_path = document_db_path(project)
 
     def read() -> tuple[bool, JournalCommandRow | None]:
-        store = cached_sync_store_if_exists(db_path, workspace_ref=project_ref(project))
+        store = open_existing_journal(db_path, project_ref(project))
         return True, store.last_command_of_type("SetAgentReview") if store else None
 
     unread: tuple[bool, JournalCommandRow | None] = (False, None)

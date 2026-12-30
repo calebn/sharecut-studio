@@ -4,6 +4,7 @@ import { plainError } from "./plainError";
 import { EPISODE_PROJECT_FILENAME } from "./projectFile";
 
 export const PROJECT_WRITE_FAILED_CODE = "project_write_failed";
+export const PROJECT_SAVED_WRITE_FAILED_CODE = "project_saved_write_failed";
 export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
 
 export const REFINE_GATE_GUI_MESSAGE =
@@ -160,10 +161,14 @@ export function refusalReason(failure: ApiError): string {
 
 /**
  * The server's plain words when a command could not write the project (disk full, folder not
- * writable): the server could not write, so no "may have been applied" guess is made.
+ * writable): the server knows whether the project has it, so no "may have been applied" guess
+ * is made.
  */
 export function writeFailureReason(failure: ApiError): string | null {
-  return failure.code === PROJECT_WRITE_FAILED_CODE ? failure.message : null;
+  return failure.code === PROJECT_WRITE_FAILED_CODE ||
+    failure.code === PROJECT_SAVED_WRITE_FAILED_CODE
+    ? failure.message
+    : null;
 }
 
 export const PROJECT_NOT_FOUND_CODE = "project_not_found";

@@ -51,6 +51,7 @@ def _cached_sync_store(
     enforce_command_ids: bool,
     create: bool,
     workspace_ref: WorkspaceRef | Path | None,
+    verify: bool,
 ) -> SyncStore | None:
     store = cached_store(
         path,
@@ -62,6 +63,7 @@ def _cached_sync_store(
             enforce_command_ids=enforce_command_ids,
             create=create,
             workspace_ref=workspace_ref,
+            verify=verify,
         ),
         create=create,
         workspace_ref=workspace_ref,
@@ -80,13 +82,17 @@ def cached_sync_store(
     table_prefix: str = "",
     enforce_command_ids: bool = False,
     workspace_ref: WorkspaceRef | Path | None = None,
+    verify: bool = False,
 ) -> SyncStore:
+    """Cached store for ``path``. ``verify`` reads the whole file on its first open, and raises
+    ``sqlite3.DatabaseError`` where it is damaged inside."""
     store = _cached_sync_store(
         path,
         table_prefix=table_prefix,
         enforce_command_ids=enforce_command_ids,
         create=True,
         workspace_ref=workspace_ref,
+        verify=verify,
     )
     assert store is not None
     return store
@@ -98,6 +104,7 @@ def cached_sync_store_if_exists(
     table_prefix: str = "",
     enforce_command_ids: bool = False,
     workspace_ref: WorkspaceRef | Path | None = None,
+    verify: bool = False,
 ) -> SyncStore | None:
     """Cached store for ``path``; else open it only if the file exists. Never creates it.
 
@@ -113,6 +120,7 @@ def cached_sync_store_if_exists(
         enforce_command_ids=enforce_command_ids,
         create=False,
         workspace_ref=workspace_ref,
+        verify=verify,
     )
 
 
@@ -127,6 +135,7 @@ class SyncStore:
         enforce_command_ids: bool = False,
         create: bool = True,
         workspace_ref: WorkspaceRef | Path | None = None,
+        verify: bool = False,
     ) -> None:
         self.db_path = db_path
         self.enforce_command_ids = enforce_command_ids
@@ -143,10 +152,17 @@ class SyncStore:
                 db_path,
                 create=create,
                 schema=_schema(self._p),
-                migrate=lambda conn: ensure_session_columns(conn, self._p),
+                migrate=lambda conn: self._migrate(conn, verify),
             )
         self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
         register_workspace_store(self, self._workspace_ref)
+
+    def _migrate(self, conn: sqlite3.Connection, verify: bool) -> None:
+        if verify:
+            found = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
+            if found != "ok":
+                raise sqlite3.DatabaseError(found)
+        ensure_session_columns(conn, self._p)
 
     @property
     def table_prefix(self) -> str:
@@ -212,6 +228,16 @@ class SyncStore:
                     yield
                 finally:
                     self._tx_depth = 0
+
+    def start_after(self, server_seq: int, snap: Mapping[str, Any]) -> None:
+        """Number the rows of a new log from ``server_seq + 1``, so no client takes one for old."""
+        table = f"{self._p}commands"
+        with self.write_transaction():
+            self._conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
+            self._conn.execute(
+                "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, server_seq)
+            )
+            self._put_snapshot_unlocked(server_seq, snap)
 
     def reset(
         self,

@@ -12,9 +12,10 @@ import yaml
 from filelock import FileLock
 from typing_extensions import TypedDict
 
-from podcast_mcp.config.defaults import defaults_dir, load_defaults
+from podcast_mcp.config.defaults import BAD_SCALAR, defaults_dir, load_defaults
 from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
 from podcast_mcp.util.atomic_json import write_text_atomic
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import deep_merge
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.project_state import transcript_context_lock_path
@@ -237,11 +238,34 @@ def new_vocabulary_revision() -> str:
     return uuid4().hex
 
 
+class WordListFileError(CodedValueError, yaml.YAMLError):
+    """A word list file that can't be read: which one, and where the mistake is."""
+
+    def __init__(self, path: Path, line: int | None) -> None:
+        where = "" if line is None else f": there is a mistake on line {line}"
+        super().__init__(
+            f"The word list in {path.name} can't be read{where}. Correct the file, or delete it to "
+            "start a new list.",
+            code="word_list_unreadable",
+        )
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
-    with path.open(encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    raw = path.read_bytes()
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise WordListFileError(path, raw.count(b"\n", 0, exc.start) + 1) from exc
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark or exc.context_mark
+        raise WordListFileError(path, None if mark is None else mark.line + 1) from exc
+    except (yaml.YAMLError, *BAD_SCALAR) as exc:
+        raise WordListFileError(path, None) from exc
+    if not isinstance(data, dict | None):
+        raise WordListFileError(path, None)
+    return data or {}
 
 
 def _parse_replacements(raw: list[Any] | None) -> list[ReplacementRule]:
