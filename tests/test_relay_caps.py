@@ -109,7 +109,7 @@ async def host_session(
         host_id=host_id,
         secret=secret,
     )
-    await state.update_shares(host_id, rows, expected_session=session)
+    await state.update_shares(state.route_key(session), rows, expected_session=session)
     return session
 
 
@@ -920,7 +920,7 @@ async def test_the_notice_path_releases_each_concurrency_gate_exactly_once(
 
     assert "shared through ShareCut" in res.text
     # One entry each in the token and the host gate, so a second release would add two more.
-    assert sorted(exits) == ["old-host", "tok"]
+    assert sorted(exits) == ["host-token:old-host", "tok"]
 
 
 @pytest.mark.asyncio
@@ -1746,3 +1746,36 @@ def test_a_response_ended_by_the_monthly_cap_is_an_incomplete_transfer(
 
         with pytest.raises(httpx.RemoteProtocolError):
             reply.result(timeout=10)
+
+
+def test_an_enrolled_host_and_a_host_token_host_with_one_host_id_route_separately(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.relay_enroll import enroll_body
+
+    app = signing_relay(monkeypatch, tmp_path)
+    with live_relay(monkeypatch, host_token=LEGACY_SECRET, app=app) as base:
+        http = f"http{base[2:]}"
+        grant = httpx.post(f"{http}/api/relay/enroll", json=enroll_body()).json()
+        host_id = grant["install_id"]
+        with ws_connect(f"{base}/tunnel") as other, ThreadPoolExecutor(1) as guest:
+
+            def served_by(ws, token: str) -> str:
+                reply = guest.submit(httpx.get, f"{http}/r/{token}/x", timeout=10)
+                _answer(ws, token.encode())
+                return reply.result(timeout=10).text
+
+            with ws_connect(f"{base}/tunnel") as enrolled:
+                _hello(enrolled, host_id=host_id, lease=grant["lease"])
+                _register(enrolled, host_id, grant["claim_key"], "tok")
+                _hello(other, host_id=host_id, host_token=LEGACY_SECRET)
+                ack = _register(other, host_id, LEGACY_SECRET, "tok", "own")
+
+                assert ack["share_count"] == 1
+                assert served_by(enrolled, "tok") == "tok"
+                assert served_by(other, "own") == "own"
+
+            until(lambda: httpx.get(f"{http}/healthz").json()["tunnels"] == 1)
+            assert _register(other, host_id, LEGACY_SECRET, "tok", "own")["share_count"] == 1
+            assert httpx.get(f"{http}/r/tok/x").status_code == 503
+            assert served_by(other, "own") == "own"

@@ -181,7 +181,9 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         shares = data.get("shares") or []
                         if not isinstance(shares, list):
                             shares = []
-                        await state.update_shares(host_id, shares, expected_session=session)
+                        await state.update_shares(
+                            state.route_key(session), shares, expected_session=session
+                        )
                         if "object_store_origins" in data:
                             session.object_store_origins = filter_tunnel_connect_origins(
                                 data.get("object_store_origins"),
@@ -271,6 +273,7 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
             # host_id is read before auth; only tear down a tunnel this socket registered
             # so a rejected hello cannot evict a live host presenting the same host_id.
             if session is not None:
-                await state.unregister_tunnel(session.host_id, expected_session=session)
+                key = state.route_key(session)
+                await state.unregister_tunnel(key, expected_session=session)
 
     return router

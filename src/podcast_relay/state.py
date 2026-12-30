@@ -170,11 +170,22 @@ class RelayState:
         self.host_secrets = dict(host_secrets or {})
         self.allow_open_tunnel = allow_open_tunnel
         self._lock = asyncio.Lock()
+        # All three routing maps use ``route_key``, not the bare host id.
         self.tunnels: dict[str, TunnelSession] = {}
         # Live routing only (cleared on unregister).
         self.token_to_host: dict[str, str] = {}
         # Durable ownership across disconnect (cleared when owner omits token).
         self.token_bindings: dict[str, str] = {}
+
+    def route_key(self, session: TunnelSession) -> str:
+        """Where *session* is routed: its host id, kept apart by how the host authenticated.
+
+        On a signing relay a host-token tunnel gets its own prefix, so it never shares a key
+        with an enrolled install, whose id the relay assigns.
+        """
+        if self.policy is None or session.install_id:
+            return session.host_id
+        return f"host-token:{session.host_id}"
 
     def token_ok(self, token: str, *, host_id: str) -> bool:
         """True if *token* authenticates a tunnel presenting *host_id*.
@@ -270,14 +281,15 @@ class RelayState:
                     bucket="legacy_tunnels",
                     retry_after_sec=30,
                 )
-            old = self.tunnels.get(session.host_id)
+            key = self.route_key(session)
+            old = self.tunnels.get(key)
             if old is not None:
                 for t in list(old.share_tokens):
-                    if self.token_to_host.get(t) == session.host_id:
+                    if self.token_to_host.get(t) == key:
                         self.token_to_host.pop(t, None)
-            self.tunnels[session.host_id] = session
+            self.tunnels[key] = session
             for t in session.share_tokens:
-                self.token_to_host[t] = session.host_id
+                self.token_to_host[t] = key
             if old is not None and old is not session:
                 for stream_id, stream in list(old.ws_streams.items()):
                     close_relay_guest_stream(
@@ -299,17 +311,17 @@ class RelayState:
                 await old.writer.close(1013, "host tunnel replaced")
 
     async def unregister_tunnel(
-        self, host_id: str, *, expected_session: TunnelSession | None = None
+        self, key: str, *, expected_session: TunnelSession | None = None
     ) -> None:
         async with self._lock:
-            session = self.tunnels.get(host_id)
+            session = self.tunnels.get(key)
             if session is None or (
                 expected_session is not None and session is not expected_session
             ):
                 return
-            self.tunnels.pop(host_id)
+            self.tunnels.pop(key)
             for t in list(session.share_tokens):
-                if self.token_to_host.get(t) == host_id:
+                if self.token_to_host.get(t) == key:
                     self.token_to_host.pop(t, None)
             # Keep token_bindings so another host cannot steal after disconnect.
             for stream_id, stream in list(session.ws_streams.items()):
@@ -330,7 +342,7 @@ class RelayState:
 
     async def update_shares(
         self,
-        host_id: str,
+        key: str,
         shares: list[dict[str, Any]],
         *,
         expected_session: TunnelSession | None = None,
@@ -338,16 +350,18 @@ class RelayState:
         from podcast_mcp.util.relay_protocol.share_claims import verify_share_claim
 
         async with self._lock:
-            session = self.tunnels.get(host_id)
+            session = self.tunnels.get(key)
             if session is None or (
                 expected_session is not None and session is not expected_session
             ):
                 return
+            # Claims are signed over the host id the tunnel presented.
+            host_id = session.host_id
             secret = self.secret_for_session(session)
             open_dev = self.allow_open_tunnel and not self.host_tokens and not self.host_secrets
             # Clear live routing for this host's previous advertisement.
             for t in list(session.share_tokens):
-                if self.token_to_host.get(t) == host_id:
+                if self.token_to_host.get(t) == key:
                     self.token_to_host.pop(t, None)
             previous = set(session.share_tokens)
             session.share_tokens.clear()
@@ -381,26 +395,26 @@ class RelayState:
                 ):
                     continue
                 bound = self.token_bindings.get(token)
-                if bound is not None and bound != host_id:
+                if bound is not None and bound != key:
                     continue
                 live = self.token_to_host.get(token)
-                if live is not None and live != host_id:
+                if live is not None and live != key:
                     continue
                 if cap and len(accepted) >= cap:
                     session.refused_shares += 1
                     continue
                 session.share_tokens.add(token)
                 session.capabilities[token] = caps
-                self.token_to_host[token] = host_id
-                self.token_bindings[token] = host_id
+                self.token_to_host[token] = key
+                self.token_bindings[token] = key
                 accepted.add(token)
             # Owner omitted a previously advertised token → release binding.
             for t in previous - accepted:
-                if self.token_bindings.get(t) == host_id:
+                if self.token_bindings.get(t) == key:
                     self.token_bindings.pop(t, None)
 
     def tunnel_for_token(self, token: str) -> TunnelSession | None:
-        host_id = self.token_to_host.get(token)
-        if not host_id:
+        key = self.token_to_host.get(token)
+        if not key:
             return None
-        return self.tunnels.get(host_id)
+        return self.tunnels.get(key)
