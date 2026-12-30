@@ -212,7 +212,7 @@ Speaker labels in the transcript open a name editor for hosts and shares with th
 
 ## Transcript refine recovery
 
-Host-only routes: `POST /api/transcript/refine/done` (`{path, notes?, expected_fingerprint?}`) marks the transcript checked, `GET /api/transcript/refine/status?path=` reads the gate (see [gui-integration.md](gui-integration.md#transcript-check-routes); the Review queue's Check row calls both), `POST /api/transcript/refine/reopen` reopens it, and `POST /api/transcript/refine/waive` (`{path, reason}`) records a waiver with source `user` through `TranscriptRefineService`. The waiver route is host-origin protected and serializes its save with document commands.
+Host-only routes: `POST /api/transcript/refine/done` (`{path, notes?, expected_fingerprint?}`) marks the transcript checked, `GET /api/transcript/refine/status?path=` reads the gate (see [gui-integration.md](gui-integration.md#transcript-check-routes); the Review queue's Check row calls both), and `POST /api/transcript/refine/waive` (`{path, reason}`) records a waiver with source `user` through `TranscriptRefineService`. The waiver route is host-origin protected and serializes its save with document commands.
 
 The document-command gate answers HTTP 409 with `X-Sharecut-Error-Code: transcript_refine_required`; the GUI shows recovery from that code, not the CLI-oriented server hint:
 
