@@ -147,7 +147,6 @@ def _studio_mcp_url(host: StudioHost) -> str:
 def _studio_http_client(host: StudioHost, headers: dict[str, str]) -> httpx2.AsyncClient:
     if not host.tls:
         return create_mcp_http_client(headers=headers)
-    # Straight to this computer (no proxy), trusting only the certificate Studio announced.
     return httpx2.AsyncClient(
         headers=headers,
         timeout=httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT),

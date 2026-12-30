@@ -342,8 +342,6 @@ def _remaining(deadline: float) -> float:
 
 
 class _DeadlineIO(socket.socket):
-    """Every blocking call gets what is left of one deadline, not a fresh timeout."""
-
     deadline: float
 
     def connect(self, address: Any) -> None:
@@ -417,6 +415,12 @@ class _PingConnection(http.client.HTTPConnection):
         _source_address: tuple[str, int] | None,
     ) -> socket.socket:
         host, port = address
+        sock = self._dial_tcp(host, port)
+        if self.context is None:
+            return sock
+        return _handshake(sock, self.context, host, self.deadline)
+
+    def _dial_tcp(self, host: str, port: int) -> _DeadlineSocket:
         last_error: OSError | None = None
         timed_out: OSError | None = None
         for family, ip in _LOOPBACK_ADDRESSES[host]:
@@ -424,7 +428,7 @@ class _PingConnection(http.client.HTTPConnection):
             try:
                 sock = _DeadlineSocket(family, deadline=self.deadline)
                 sock.connect((ip, port))
-                break
+                return sock
             except OSError as exc:
                 if sock is not None:
                     sock.close()
@@ -432,14 +436,8 @@ class _PingConnection(http.client.HTTPConnection):
                 last_error = exc
                 if _is_timeout(exc):
                     timed_out = exc
-        else:
-            assert last_error is not None
-            raise timed_out or last_error
-        assert sock is not None
-        # Outside the loop: a failed handshake is an answer, not a reason to try another address.
-        if self.context is None:
-            return sock
-        return _handshake(sock, self.context, host, self.deadline)
+        assert last_error is not None
+        raise timed_out or last_error
 
 
 def _ping_connection(host: StudioHost, deadline: float) -> _PingConnection:

@@ -32,7 +32,6 @@ def studio_server(app: Any, sock: socket.socket, cert: LocalTlsCert) -> Any:
 @dataclass
 class Impostor:
     port: int
-    #: A certificate that is not the Studio's, the one this listener presents.
     certfile: Path
     requests: list[str] = field(default_factory=list)
 
@@ -54,7 +53,7 @@ def tls_impostor(cert_dir: Path, *, tls: bool = True) -> Iterator[Impostor]:
 
     class Server(ThreadingHTTPServer):
         def handle_error(self, request: Any, client_address: Any) -> None:
-            return None  # a client that rejects the certificate drops the handshake
+            return None
 
     server = Server(("127.0.0.1", 0), Handler)
     cert = ensure_local_tls_cert("127.0.0.1", cert_dir=cert_dir)
