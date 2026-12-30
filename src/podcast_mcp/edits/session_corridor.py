@@ -13,6 +13,7 @@ from podcast_mcp.edits.room_model import SMOOTH_SEC
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
 from podcast_mcp.models.transcript import Transcript
 
+# The slack an edge gets: one step of the 1 ms grid and a margin for the arithmetic.
 SOUND_EDGE_TOL_SEC = 0.0011
 PROPOSAL_COLLAR_MARGIN_DB = 0.025
 

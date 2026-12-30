@@ -94,7 +94,12 @@ describe("playPendingPreview while room tone is measured (#4874)", () => {
   it("gives up with a clear reason after the wait cap", async () => {
     vi.mocked(hostFetch).mockImplementation(async () => measuring());
     const outcome = playPendingPreview(PATH, "cut", "suggested");
-    await vi.advanceTimersByTimeAsync(181_000);
+    const settled = vi.fn();
+    void outcome.then(settled);
+    // It keeps asking for three minutes, not less.
+    await vi.advanceTimersByTimeAsync(175_000);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(6_000);
     await expect(outcome).resolves.toEqual({
       status: "disabled",
       reason: ROOM_TONE_GAVE_UP_REASON,

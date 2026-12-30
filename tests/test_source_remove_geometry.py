@@ -764,6 +764,56 @@ def test_pause_join_quality_uses_selected_physical_recording(tmp_path, monkeypat
         ]
 
 
+def test_pause_join_quality_skips_another_recording_on_the_same_lane_and_offset(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.edits.ripple import ripple_remove_clips, ripple_track_ids
+    from podcast_mcp.util.batch_scope import batch_scope
+
+    selected = _workspace(tmp_path).project
+    other_path = tmp_path / "raw/host-other.wav"
+    other_path.write_bytes((tmp_path / "raw/host.wav").read_bytes())
+    selected.sources = [SourceRecording(id="host-other", path="raw/host-other.wav")]
+    selected.clips.append(
+        Clip(
+            id="overlay",
+            track_id="host",
+            source_start=0,
+            source_end=6,
+            timeline_start=0,
+            source_id="host-other",
+        )
+    )
+    pause = _cut("pause", reason="pause:1s")
+    pause.source_id = None
+    selected.edit_decisions = [pause]
+    changed = selected.model_copy(deep=True)
+    scored = []
+
+    def score(project, track_id, start, end, **kwargs):
+        scored.append((track_id, start, end))
+        return SimpleNamespace(verdict="pass")
+
+    monkeypatch.setattr(cut_safety, "assess_proposed_cut", score)
+    with batch_scope():
+        ripple_remove_clips(
+            changed, [(1, 2)], ripple_track_ids(selected, ["host"]), defaults=load_defaults()
+        )
+        effects = cut_effects.completed_audio_effects(
+            selected, changed, frozenset({pause.id}), defaults={}
+        )
+        cut_safety.complete_effect_acoustics(
+            selected,
+            effects,
+            defaults={"tighten": {"join_continuity_gate": True}},
+            pauses={pause.id: cut_safety.HeldPause((), 0.5, (0, 6))},
+        )
+
+    spliced = {e.recording.name for e in effects if e.track_id == "host"}
+    assert spliced == {"host.wav", "host-other.wav"}
+    assert scored == [("host", 1, 2)]
+
+
 @pytest.mark.parametrize("occurrence", [0, 1])
 @pytest.mark.parametrize("aliased", [False, True])
 def test_public_range_cut_preserves_repeated_source_occurrences(tmp_path, occurrence, aliased):
