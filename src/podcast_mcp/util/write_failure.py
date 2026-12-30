@@ -15,6 +15,8 @@ from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.process import CalledProcessError
 
 PROJECT_WRITE_FAILED_CODE = "project_write_failed"
+#: The project file has the change, and what comes after it could not be written.
+PROJECT_SAVED_WRITE_FAILED_CODE = "project_saved_write_failed"
 
 _DISK_FULL_ERRNOS = {errno.ENOSPC, errno.EDQUOT}
 #: What FFmpeg prints for the two errors above. macOS spells the second one "Disc".
@@ -35,6 +37,14 @@ _NOT_WRITABLE_TEXT = (
 _DISK_ERROR_TEXT = (
     "The disk reported an error, so the project could not be written. "
     "Check the drive, then try again."
+)
+
+_SAVED_DISK_FULL_TEXT = (
+    "Your change is saved, but the disk is full now. Free some space before the next one."
+)
+_SAVED_DISK_ERROR_TEXT = (
+    "Your change is saved, but Studio could not write in the project folder after it. "
+    "Check the drive before the next one."
 )
 
 
@@ -68,9 +78,18 @@ class ProjectWriteFailedError(CodedError):
 
     code = PROJECT_WRITE_FAILED_CODE
 
-    def __init__(self, message: str, *, status: int) -> None:
-        super().__init__(message)
+    def __init__(self, message: str, *, status: int, code: str | None = None) -> None:
+        super().__init__(message, code=code)
         self.status = status
+
+    def after_the_save(self) -> ProjectWriteFailedError:
+        """The same failure where the project file has the change, so nobody makes it twice."""
+        full = self.status == 507
+        return ProjectWriteFailedError(
+            _SAVED_DISK_FULL_TEXT if full else _SAVED_DISK_ERROR_TEXT,
+            status=self.status,
+            code=PROJECT_SAVED_WRITE_FAILED_CODE,
+        )
 
 
 def _has_no_room(folder: Path) -> bool:

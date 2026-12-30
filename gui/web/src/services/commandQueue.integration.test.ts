@@ -441,23 +441,33 @@ describe("queued command identity and landed history", () => {
       },
     );
 
-    it("keeps the server's words for a full disk and asks to check History", async () => {
-      const { execute } = await laggingHistory();
-      const words =
-        "The disk is full, so the project could not be written. Free some space, then try again.";
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => fail(507, "project_write_failed", words)),
-      );
-      await expect(execute("history.undo")).rejects.toThrow(
-        `${words} Check History before trying again.`,
-      );
-      expect(outcomeOf()).toMatchObject({
-        kind: "unknown",
-        recovery: "inspect-history",
-        reason: `${words} Check History before trying again.`,
-      });
-    });
+    it.each([
+      [
+        "project_write_failed",
+        "The disk is full, so the project could not be written. Free some space, then try again.",
+      ],
+      [
+        "project_saved_write_failed",
+        "Your change is saved, but the disk is full now. Free some space before the next one.",
+      ],
+    ])(
+      "keeps the words of %s and asks to check History",
+      async (code, words) => {
+        const { execute } = await laggingHistory();
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => fail(507, code, words)),
+        );
+        await expect(execute("history.undo")).rejects.toThrow(
+          `${words} Check History before trying again.`,
+        );
+        expect(outcomeOf()).toMatchObject({
+          kind: "unknown",
+          recovery: "inspect-history",
+          reason: `${words} Check History before trying again.`,
+        });
+      },
+    );
 
     it.each([
       [500, "internal_error"],

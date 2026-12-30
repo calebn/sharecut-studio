@@ -75,6 +75,11 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_comment_repeat,
     guest_repeat_reply,
 )
+from podcast_mcp.services.document_sync.journal_file import (
+    open_existing_journal,
+    open_journal,
+    write_failure_of,
+)
 from podcast_mcp.services.document_sync.own_items import authorize_own_targets
 from podcast_mcp.services.document_sync.page_views import page_views
 from podcast_mcp.services.document_sync.policy import Gate, open_submit_gate
@@ -120,7 +125,6 @@ from podcast_mcp.services.session_sync import (
     JournalCommandRow,
     SyncStore,
     best_effort_meta,
-    cached_sync_store,
     cached_sync_store_if_exists,
     cross_process_command,
     drop_cached_stores_under,
@@ -139,7 +143,6 @@ from podcast_mcp.util.project_state import (
     project_state_lock,
 )
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
-from podcast_mcp.util.write_failure import project_write_failed
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.system_submit import SystemHistorySpec, SystemWriteMode
@@ -195,14 +198,14 @@ def document_submit_lock(project: EpisodeProject) -> threading.RLock:
 
 def _open_store(db_path: Path, workspace_ref: WorkspaceRef | Path | None = None) -> SyncStore:
     """Cached store for ``db_path`` (creates it). Write to it only through ``DocumentSyncService.submit`` (project lock first)."""
-    return cached_sync_store(db_path, workspace_ref=workspace_ref)
+    return open_journal(db_path, workspace_ref)
 
 
 def _existing_store_at(
     db_path: Path, workspace_ref: WorkspaceRef | Path | None = None
 ) -> SyncStore | None:
-    """Cached store for ``db_path`` without creating document.db (meta reads)."""
-    return cached_sync_store_if_exists(db_path, workspace_ref=workspace_ref)
+    """Cached store for ``db_path`` without creating document.db."""
+    return open_existing_journal(db_path, workspace_ref)
 
 
 def _store_for(project: EpisodeProject) -> SyncStore:
@@ -755,7 +758,7 @@ class DocumentSyncService:
                     include_snapshot=include_snapshot,
                 )
         except (OSError, sqlite3.OperationalError) as exc:
-            if (failure := project_write_failed(exc, self.ws.path.parent)) is not None:
+            if (failure := write_failure_of(exc, self.ws.path, command.command_id)) is not None:
                 raise failure from exc
             raise
 
@@ -1285,8 +1288,11 @@ def document_server_seq_at(
     unreadable (meta polls + cross-process watcher)."""
 
     def _read() -> int | None:
-        store = _existing_store_at(
-            resolve_meta_path(db_path), store_workspace(db_path, workspace_ref)
+        # A poll writes nothing, so it leaves a damaged journal to the next reader of the episode.
+        store = cached_sync_store_if_exists(
+            resolve_meta_path(db_path),
+            workspace_ref=store_workspace(db_path, workspace_ref),
+            verify=True,
         )
         return _journal_server_seq(store) if store is not None else 0
 

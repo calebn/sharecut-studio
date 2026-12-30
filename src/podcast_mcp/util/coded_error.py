@@ -135,6 +135,7 @@ _GUEST_MESSAGES = {
     "project_file_unreadable": "The project file can't be read right now; ask the host to check it.",
     "project_moved_partial": "The episode moved, but some links could not be updated. Reopen it from its new folder.",
     "project_not_found": "This link isn't available right now; ask the host to check it.",
+    "project_saved_write_failed": "Your change is saved, but the host's computer could not write after it. Ask the host to check that its disk has space before you make the next one.",
     "project_unreadable": "This project can't be opened right now; ask the host to check it.",
     "project_version_newer": "This episode needs a newer version of ShareCut Studio; ask the host to update the app.",
     "project_version_unsupported": "This episode can't be opened by this version of ShareCut Studio; ask the host to check it.",

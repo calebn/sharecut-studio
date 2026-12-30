@@ -88,7 +88,7 @@ def _yaml_mistake(path: Path, exc: yaml.MarkedYAMLError) -> DefaultsFileError:
 
 
 #: What PyYAML lets through from a value it can't build, such as the date 2026-99-99.
-_BAD_SCALAR = (ValueError, TypeError, IndexError, KeyError, AttributeError)
+BAD_SCALAR = (ValueError, TypeError, IndexError, KeyError, AttributeError)
 
 _PARSED_DEFAULTS: BoundedCache[str, tuple[bytes, dict[str, Any]]] = BoundedCache(16)
 
@@ -110,7 +110,7 @@ def _parsed_defaults(path: Path) -> dict[str, Any]:
             raise DefaultsFileError(path, "isn't saved as UTF-8", line) from exc
         except yaml.MarkedYAMLError as exc:
             raise _yaml_mistake(path, exc) from exc
-        except (yaml.YAMLError, *_BAD_SCALAR) as exc:
+        except (yaml.YAMLError, *BAD_SCALAR) as exc:
             raise DefaultsFileError(path, "has a value that can't be read") from exc
         if not isinstance(data, dict | None):
             raise DefaultsFileError(path, "has no settings by name, such as `master:`")

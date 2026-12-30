@@ -50,6 +50,7 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock, ready_files_for
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.write_failure import project_write_failed
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -435,7 +436,8 @@ def _replay_held(
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
     except Exception as exc:
         log.warning("held command %s could not be replayed", item.id, exc_info=True)
-        stays(str(exc), getattr(exc, "code", "replay_failed"))
+        told = project_write_failed(exc, ws.project.workspace_path()) or exc
+        stays(str(told), getattr(told, "code", "replay_failed"))
         return
     if True not in settled:
         first: Mapping[str, Any] = next(iter(result.get("held") or []), {})

@@ -8,7 +8,7 @@ from typing import Any
 
 from filelock import Timeout
 
-from podcast_mcp.project.history.session import settle_without_step
+from podcast_mcp.project.history.session import is_settling, settle_without_step
 from podcast_mcp.project.transcript_context import context_lock
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -51,7 +51,10 @@ def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mappin
     with ws.transaction() as project, _context_sidecar(ws):
         result = run()
         if result.get("unchanged") is True:
-            return result
+            if not is_settling():
+                return result
+            # The app stopped between this file and the project, or someone did it by hand.
+            result = {key: value for key, value in result.items() if key != "unchanged"}
         settle_without_step(project)
         ws.save()
     return result
