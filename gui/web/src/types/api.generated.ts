@@ -472,6 +472,11 @@ export interface CutOff {
   whole_sec: number;
 }
 
+/** Wire payload for ``GET /api/project/damaged-file``. */
+export interface DamagedFileResponse {
+  restorable_at: string | null;
+}
+
 /** Unreadable kit row in ``GET /api/kits``. */
 export interface DamagedKitRowResponse {
   id: string;
@@ -3510,6 +3515,13 @@ export interface RemovedPerson {
   audio?: "can_refuse" | "refused" | null;
 }
 
+/** Wire payload for ``POST /api/project/restore-file``. */
+export interface RestoredFileResponse {
+  made_at: string;
+  kept_as: string;
+  needs_sync: boolean;
+}
+
 /** Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``). */
 export type ReviewPeaksResponse = Array<number>;
 
@@ -5088,6 +5100,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/pipeline/status": PipelineStatusResponse;
   readonly "GET /api/pipeline/steps": PipelineStepsResponse;
   readonly "GET /api/project": ProjectView | ProjectProjectionPatchResponse;
+  readonly "GET /api/project/damaged-file": DamagedFileResponse;
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/other-versions": Array<OtherVersionResponse>;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
@@ -5240,6 +5253,7 @@ export interface ApiRouteResponses {
     | FolderPickSelectedResponse
     | ProjectPickCancelledResponse
     | ProjectPickUnavailableResponse;
+  readonly "POST /api/project/restore-file": RestoredFileResponse;
   readonly "POST /api/project/reveal": ProjectRevealResponse;
   readonly "POST /api/project/storage/copy": StorageJobStartedResponse;
   readonly "POST /api/project/storage/fetch": StorageJobStartedResponse;

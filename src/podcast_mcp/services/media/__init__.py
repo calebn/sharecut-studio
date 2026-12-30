@@ -209,6 +209,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.storage_cli import StorageCliService, StorageCliView
     from podcast_mcp.services.media.storage_collect import collect_media
     from podcast_mcp.services.media.storage_connect import connect_profile
+    from podcast_mcp.services.media.storage_ledger import storage_in_ledger
     from podcast_mcp.services.media.storage_modes import (
         check_profile,
         list_profiles,
@@ -732,6 +733,7 @@ __all__ = [
     "social_clip_request",
     "sole_sync",
     "stand_in_rows",
+    "storage_in_ledger",
     "stored_media_path",
     "submit_held_transfer",
     "suggest_alignment_for_manifest",

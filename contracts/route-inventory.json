@@ -571,6 +571,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.project:damaged_file",
+      "method": "GET",
+      "path": "/api/project/damaged-file"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.project:get_project_file",
       "method": "GET",
       "path": "/api/project/file"
@@ -616,6 +622,12 @@
       "handler": "podcast_mcp.gui.routes.project:get_project_prosody",
       "method": "GET",
       "path": "/api/project/prosody"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.project:restore_file",
+      "method": "POST",
+      "path": "/api/project/restore-file"
     },
     {
       "gate": "host",

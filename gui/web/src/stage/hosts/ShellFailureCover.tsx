@@ -7,6 +7,7 @@ import {
   useCoverPress,
 } from "../../system/useCoverPress";
 import type { LoadFailure } from "./hostModels";
+import { useDamagedFile } from "./useDamagedFile";
 
 const ALL_PROJECTS = "All projects";
 
@@ -29,6 +30,11 @@ export function ShellFailureCover({
     stageTitle: title,
     name: failure.name,
   });
+  const history = useDamagedFile(
+    failure.cause.audience === "host" && failure.cause.kind === "damaged",
+    failure.name,
+    failure.onRetry,
+  );
   const titleRef = useRef<HTMLHeadingElement>(null);
   const { busy, status, press } = useCoverPress({
     scope,
@@ -54,8 +60,20 @@ export function ShellFailureCover({
     cover.home && failure.onHome
       ? { label: ALL_PROJECTS, onClick: failure.onHome }
       : undefined;
+  const restore = history
+    ? {
+        label: "Restore from History",
+        onClick: history.restore,
+        busy: history.restoring,
+        busyLabel: "Restoring…",
+      }
+    : undefined;
   const [primary, secondary] = (
-    cover.lead === "home" ? [home, retry] : [retry, home]
+    restore
+      ? [restore, home]
+      : cover.lead === "home"
+        ? [home, retry]
+        : [retry, home]
   ).filter((action) => action !== undefined);
   return (
     <div role="alert" ref={scope}>
@@ -66,9 +84,9 @@ export function ShellFailureCover({
         titleRef={titleRef}
         primary={primary}
         secondary={secondary}
-        status={retry ? status : undefined}
+        status={history ? history.failed : retry ? status : undefined}
       >
-        {cover.sentence}
+        {history ? history.sentence : cover.sentence}
       </Cover>
     </div>
   );

@@ -419,6 +419,21 @@ class OtherVersionResponse(BaseModel):
     saved_at: str
 
 
+class DamagedFileResponse(BaseModel):
+    """Wire payload for ``GET /api/project/damaged-file``."""
+
+    #: When the step was made that the file can go back to; ``None`` when none can be read.
+    restorable_at: str | None
+
+
+class RestoredFileResponse(BaseModel):
+    """Wire payload for ``POST /api/project/restore-file``."""
+
+    made_at: str
+    kept_as: str
+    needs_sync: bool
+
+
 class ProjectMoveResponse(BaseModel):
     """Wire payload for ``POST /api/project/move``."""
 
