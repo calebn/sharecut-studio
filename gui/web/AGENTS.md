@@ -8,7 +8,8 @@ Scripts, layout and the UI library: [README](README.md).
   (`src/test/a11y.ts`, `e2e/axe.ts`). Full-page axe lives in Playwright.
 - Do not silence a11y or other lint with ignore comments. Fix the markup or styles, or get **explicit user approval** before any
   `*-disable` / `biome-ignore`.
-- Run focused Vitest tests and static checks locally; CI runs the steps of `make test-web` (lint, format check, typecheck, Vitest, build) as separate jobs.
+- Run focused Vitest tests and static checks locally; CI runs the steps of `make test-web` (lint, format check, typecheck, Vitest, build) as separate jobs;
+  on a PR, Vitest runs [related files only](../../docs/testing-ci.md#pr-vitest-selection).
   For viewer shell, launch, axe or cross-browser regressions use `make test-web-e2e` (Chromium plus the Chromium/WebKit compat matrix).
 
 ## Storage, theme and keyboard
