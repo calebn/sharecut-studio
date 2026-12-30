@@ -327,7 +327,7 @@ def plan_with_steadier_reference(
         project, settings, result.latency, _cancel_check(defaults), realign=_realign(defaults)
     )
     if clock is None or clock.steady:
-        finish()  # otherwise these plans are replaced whole, so they are never finished
+        finish()
     if clock is not None and not clock.steady:
         if clock.reference == result.reference_track_id:
             finish(clocked=clock.lanes.keys())
