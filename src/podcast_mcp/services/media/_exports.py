@@ -122,6 +122,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "ensure_track_proxy": "proxy_media",
     "presigned_proxy_urls": "proxy_media",
     "guest_bucket_urls": "proxy_media",
+    "guest_chunk_url": "proxy_media",
     "media_type_for_path": "review_media",
     "delete_object_store_object_if_unused": "review_media",
     "review_guest_audio_path": "review_media",

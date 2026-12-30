@@ -631,9 +631,10 @@ code in `X-Sharecut-Error-Code`. This table says which capability each group nee
 
 Publishing a review version writes `mix.wav` and `mix.mp3` (about 128 kbps), and `GET /api/review/{token}/audio`
 serves the MP3 by default. With an S3-compatible object store configured on the **host**, a link that keeps its
-published mix uploads it to a private bucket, and `/audio` answers **302** to a short-lived presigned URL (at most 24 h,
-never past the share's expiry), so the
-guest fetches the bytes from storage and not through the tunnel.
+published mix uploads it to a private bucket, and `/audio` answers **302** to a short-lived presigned URL (at most
+15 min, never past the share's expiry), so the guest fetches the bytes from storage and not through the tunnel. The
+share page names `/audio`, not a signed URL. A player that keeps using the signed URL it was redirected to gets an error
+on a seek after that time, until it reloads `/audio`.
 Without one, or if the upload fails, the host streams the local file. Revoking deletes the object when no other active
 share references that version. A direct loopback review page streams from the Studio's own route so its media policy
 allows playback.
@@ -645,15 +646,20 @@ overlap, processing chain applied, timeline edits scheduled in the browser) over
 only audio that a clip on the shared timeline plays ([Guest proxy audio](share-tokens.md#guest-proxy-audio)). The
 host's unmasked chunks are never served to a guest or uploaded to object storage.
 
-- With an object store, track chunks are uploaded under `guest-proxy/` and returned as presigned URLs; otherwise
-  guests read them through the share. Making a live link uploads them before it answers. Without an object store the
-  link is there at once and Studio makes the chunks in the background; a link made by the CLI or MCP leaves them to
-  the first request. Superseded bucket objects are deleted after an edit applied by the running
+- With an object store, track chunks are uploaded under `guest-proxy/`; otherwise guests read them through the
+  share. Making a live link uploads them before it answers. Without an object store the link is there at once and
+  Studio makes the chunks in the background; a link made by the CLI or MCP leaves them to the first request.
+  The manifest names the share's own chunk URLs. With an object store, a relayed request for a live link's chunk URL
+  answers **302** to a presigned URL, signed for that request with the same limit as `/audio` and
+  `Cache-Control: private, no-store`. A direct loopback page, a paused link, a chunk not in the bucket and a blocked
+  bucket get the bytes from the share. Each new chunk therefore needs the host and the relay: when either is
+  unavailable, only chunks already on the guest's device play. Superseded bucket objects are deleted after an edit
+  applied by the running
   document service, and at the next manifest answer for that track. Unmasked `proxy/` objects from an earlier upload
   are deleted at the next upload only if the track's render is unchanged since then; after a render change they stay in
   the bucket.
-- The host probes the first signed URL for the public guest origin. A blocked bucket adds `object_store_cors`
-  metadata and uses authenticated share URLs for the same chunks. An unknown probe result, or an origin blocked after
+- The host probes a signed URL for the public guest origin. A blocked bucket adds `object_store_cors`
+  metadata to the manifest, and the chunk URLs serve the bytes. An unknown probe result, or an origin blocked after
   the probe passed, can still stop guest playback with an audio error.
 - While loading or after a playback failure the guest never falls back to an older WAV in place of the shown project.
 - A pinned Viewer or Commenter link is refused the manifest and plays its published review MP3.
@@ -771,7 +777,7 @@ Do this once.
 
 ### Verify the guest CORS fallback
 
-Use the opt-in browser acceptance driver for a repeatable local proof. It runs the normal GUI and guest routes against a disposable loopback S3 store, and stamps `x-sharecut-relayed` on the manifest request to exercise the production relay-marked manifest branch. It does not start a live relay. The default direct-loopback manifest deliberately selects local proxy URLs and skips the store probe.
+Use the opt-in browser acceptance driver for a repeatable local proof. It runs the normal GUI and guest routes against a disposable loopback S3 store, and stamps `x-sharecut-relayed` on the manifest and chunk requests to exercise the production relay-marked branches. It does not start a live relay. The default direct-loopback manifest deliberately selects local proxy URLs and skips the store probe.
 
 The driver lives outside Playwright's default `e2e/` discovery, so regular frontend CI does not contact an object store or register a skipped case. It uses only the fixed test credentials in its private relay config and the bucket `sharecut-cors-proof`; it never reads the developer's AWS profile or inherited `PODCAST_OBJECT_STORE_*` settings. Use a disposable host and test data only.
 
@@ -817,8 +823,8 @@ test "$ready" = 1 || { cat "$store_dir/server.log" >&2; exit 1; }
 (cd gui/web && npm run test:e2e -- --config=playwright.cors-proof.config.ts)
 ```
 
-The spec creates the disposable bucket, allows the E2E origin, checks the signed URL in the browser, then denies the
-origin and checks the fallback through local chunks and revocation. A second case checks direct loopback review-mix
+The spec creates the disposable bucket, allows the E2E origin, checks the signed URL a chunk redirects to in the
+browser, then denies the origin and checks the fallback through local chunks and revocation. A second case checks direct loopback review-mix
 playback.
 
 For an actual deployed relay, set `public_base_url` to the guest's exact HTTPS origin and use a disposable bucket. `podcast relay bucket-setup` adds that origin and `podcast relay bucket-check` checks the host-side probe; local Compose loopback origins must be configured through the disposable store's admin API because the setup command rejects loopback. The GUI's current CSP can block a non-loopback store host in `connect-src` before the browser applies CORS, so treat a guest-page signed fetch as browser CORS evidence only when the console/network shows no CSP violation. A CSP-blocked public-origin fetch does not disprove or prove CORS; the local driver above isolates that boundary. The host probe can still report the manifest fallback independently.
@@ -991,6 +997,9 @@ Limits are per process. The tables are `podcast_relay/limits.py` and `services/r
 - The relay limits HTTP by share token and by client IP, concurrent requests by token and host, guest sockets and their
   messages by share token, and tunnel registration by host token or install. The host limits reads and writes by share
   token, plus audio streams and sockets.
+- Chunk requests spend their own host bucket (`PODCAST_REVIEW_CHUNK_*`), not the link's read bucket. At the relay they
+  count toward the share token's and client IP's request limits (`PODCAST_RELAY_TOKEN_*`, `PODCAST_RELAY_IP_*`), with or
+  without an object store.
 
 - A record link is one token for every guest, so its upload routes spend two buckets. The link's is sized for the nine guest seats (`RECORD_LINK_GUEST_SEATS`) and is spent before anyone is checked. The person's is spent once the host has verified their lease or recovery link, so a made-up participant id creates no bucket. A request the person's bucket refuses gives the link's token back. The relay's per-token bucket still applies to relayed requests.
 - The client address is the peer uvicorn reports. Uvicorn uses the socket address and accepts `X-Forwarded-For` from peers on its trusted proxy list. The default list contains `127.0.0.1`. Configure it with `PODCAST_RELAY_FORWARDED_ALLOW_IPS` on the relay, or `FORWARDED_ALLOW_IPS`, uvicorn's own variable, on a host GUI. A proxy outside the list shares one client bucket for its callers. The tunnel client strips `X-Forwarded-*`, and the relay keeps `/auth` on the host.

@@ -74,6 +74,7 @@ class ReviewMediaDeps:
     audition_info_fn: Callable[..., Mapping[str, Any]]
     manifest_fn: Callable[..., Mapping[str, Any]]
     proxy_chunk_path_fn: Callable[..., Path]
+    proxy_chunk_url_fn: Callable[..., str | None]
     document_sync_cls: type[DocumentSyncService]
     feed_service_cls: type[FeedService]
     upload_media_fn: Callable[..., Mapping[str, Any]]
@@ -125,6 +126,12 @@ def no_store_errors() -> Iterator[None]:
         raise no_store_error(exc) from exc
 
 
+def _signed_redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(
+        url=url, status_code=302, headers={"Cache-Control": "private, no-store"}
+    )
+
+
 def serve_review_audio(
     token: str, request: Request, workspace: WorkspaceRef, *, deps: ReviewMediaDeps
 ) -> Response:
@@ -134,7 +141,7 @@ def serve_review_audio(
         if not is_direct_loopback(request):
             redirect = deps.redirect_fn(token)
             if redirect:
-                return RedirectResponse(url=redirect, status_code=302)
+                return _signed_redirect(redirect)
         path = deps.audio_path_fn(token)
     return deps.audio_response_fn(
         token,
@@ -469,6 +476,7 @@ async def handle_daw_media_upload(
 
 def serve_daw_proxy_chunk(
     token: str,
+    request: Request,
     workspace: WorkspaceRef,
     *,
     track_id: str,
@@ -476,8 +484,14 @@ def serve_daw_proxy_chunk(
     chunk_idx: int,
     deps: ReviewMediaDeps,
 ) -> Response:
-    deps.rate_limit_fn(token, "read")
+    # A bucket of its own: every guest of a link fetches several chunks per track at once.
+    deps.rate_limit_fn(token, "chunk")
     with guest_boundary(_review_log, "review request"):
+        # A page served from loopback cannot fetch object storage under its CSP.
+        if not is_direct_loopback(request):
+            url = deps.proxy_chunk_url_fn(token, track_id, chunk_idx, proxy_hash=proxy_hash)
+            if url:
+                return _signed_redirect(url)
         path = deps.proxy_chunk_path_fn(token, track_id, chunk_idx, proxy_hash=proxy_hash)
     return deps.audio_response_fn(
         token,

@@ -567,6 +567,12 @@ VARIABLES: tuple[Variable, ...] = (
         "Limits",
         ("PODCAST_RATE_LIMIT", "Host rate limiting; 0, false, no or off disables.", "1"),
         (
+            "PODCAST_REVIEW_CHUNK_RPM",
+            "Audio chunk requests per minute, per review link.",
+            "1200",
+        ),
+        ("PODCAST_REVIEW_CHUNK_BURST", "Burst for those chunk requests.", "240"),
+        (
             "PODCAST_REVIEW_FRAME_RPM",
             "Small pictures beside comments per minute, per review link.",
             "300",

@@ -276,7 +276,7 @@ _SHARE_EXPORTS = {
     "share_playback": (
         "resolve_share_audio_redirect share_audio_path share_daw_audio_path "
         "share_daw_waveform_snap share_daw_waveform_status share_daw_waveform_tiles "
-        "share_proxy_chunk_path share_proxy_manifest share_selected_range_audio"
+        "share_proxy_chunk_path share_proxy_chunk_url share_proxy_manifest share_selected_range_audio"
     ),
     "share_preview": (
         "share_audition_context_cached share_audition_context_image "

@@ -64,6 +64,9 @@ class HostLimiters(LimiterSet):
     TABLE = (
         RateSpec("read", "host_read", "PODCAST_RATE_LIMIT_READ", 300.0, 60.0),
         RateSpec("mutate", "host_mutate", "PODCAST_RATE_LIMIT_MUTATE", 60.0, 20.0),
+        # Audio chunks of a link's tracks: a seek asks for a few per track for every guest at once,
+        # so not from the "read" bucket.
+        RateSpec("review_chunk", "host_review_chunk", "PODCAST_REVIEW_CHUNK", 1200.0, 240.0),
         # Video bytes one review link may send: 5 GB, earned back over a day. That slows how fast
         # one link's picture uses the relay's monthly allowance, which carries every link's sound.
         RateSpec(
@@ -233,6 +236,7 @@ class HostLimiters(LimiterSet):
     review_picture: KeyedLimiter
     review_picture_concurrent: ConcurrencyGate
     mutate: KeyedLimiter
+    review_chunk: KeyedLimiter
     review_frame: KeyedLimiter
     review_frame_concurrent: ConcurrencyGate
     review_over: KeyedLimiter
@@ -322,6 +326,8 @@ def check_host_bucket(token: str, kind: str) -> RateLimitDecision:
         return lim.mutate.allow(token)
     if kind == "audio":
         return RateLimitDecision(allowed=True, bucket="host_audio")
+    if kind == "chunk":
+        return lim.review_chunk.allow(token)
     return lim.read.allow(token)
 
 

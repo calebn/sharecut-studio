@@ -321,6 +321,7 @@ if TYPE_CHECKING:
         share_daw_waveform_status,
         share_daw_waveform_tiles,
         share_proxy_chunk_path,
+        share_proxy_chunk_url,
         share_proxy_manifest,
         share_selected_range_audio,
     )
@@ -726,6 +727,7 @@ __all__ = [
     "share_pending_preview_wav_cached",
     "share_project_view",
     "share_proxy_chunk_path",
+    "share_proxy_chunk_url",
     "share_proxy_manifest",
     "share_public_origin",
     "share_qr_for_host",

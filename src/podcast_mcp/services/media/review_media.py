@@ -34,7 +34,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
-_PRESIGN_MAX_SEC = 24 * 3600
+_PRESIGN_MAX_SEC = 900
 
 
 def _object_store_client(
@@ -72,7 +72,7 @@ def object_store_key_for_version(project: EpisodeProject, version_id: str) -> st
 
 
 def presign_ttl_seconds(expires_at: str | None) -> int:
-    """Seconds a media URL may last: up to 24h, within the share's remaining life.
+    """Seconds a media URL may last: up to 15 minutes, within the share's remaining life.
 
     0 means the share has expired and nothing is to be signed.
     """

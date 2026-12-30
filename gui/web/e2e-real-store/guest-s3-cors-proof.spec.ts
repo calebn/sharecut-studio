@@ -79,7 +79,7 @@ function sha256(bytes: Buffer): string {
 
 test.setTimeout(300_000);
 
-test("real S3 CORS probe replaces the signed URL with the same authenticated share chunk", async ({
+test("real S3 CORS probe replaces the signed redirect with the same authenticated share chunk", async ({
   browser,
 }) => {
   ensureBucket();
@@ -91,7 +91,7 @@ test("real S3 CORS probe replaces the signed URL with the same authenticated sha
     async ([host, guest], links, projectPath) => {
       const token = links.commenter;
       const trackRequest = `${manifestPath(token)}`;
-      await guest.route(`**${trackRequest}*`, (route) =>
+      await guest!.route(`**/api/review/${token}/daw/proxy/**`, (route) =>
         route.continue({
           headers: {
             ...route.request().headers(),
@@ -108,9 +108,14 @@ test("real S3 CORS probe replaces the signed URL with the same authenticated sha
       const positive = (await positiveResult.json()) as Manifest;
       const [trackId, positiveTrack] = Object.entries(positive.tracks)[0] ?? [];
       expect(trackId).toBeTruthy();
-      expect(positiveTrack?.urls[0]).toMatch(/^http:\/\/127\.0\.0\.1:18333\//);
       expect(positive.object_store_cors).toBeUndefined();
-      const signedUrl = positiveTrack!.urls[0]!;
+      const redirect = await guest!.request.get(positiveTrack!.urls[0]!, {
+        headers: { "x-sharecut-relayed": "cors-proof" },
+        maxRedirects: 0,
+      });
+      expect(redirect.status()).toBe(302);
+      const signedUrl = redirect.headers().location!;
+      expect(signedUrl).toMatch(/^http:\/\/127\.0\.0\.1:18333\//);
       const browserAllowed = await guest!.evaluate(async (url) => {
         try {
           const response = await fetch(url, {
