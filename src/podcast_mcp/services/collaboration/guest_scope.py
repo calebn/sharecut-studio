@@ -53,6 +53,28 @@ def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
     )
 
 
+def host_only_comment_ids(project: EpisodeProject) -> frozenset[str]:
+    from podcast_mcp.services.record.live_comments import live_comment_store_for
+    from podcast_mcp.services.session_sync import sync_db_path
+
+    ids = {c.id for c in project.comments if c.visibility == "hosts"}
+    if sync_db_path(project).is_file():
+        ids |= live_comment_store_for(project).hosts_only_ids()
+    return frozenset(ids)
+
+
+def without_host_only(project: EpisodeProject, comments: Any) -> Any:
+    if not isinstance(comments, list):
+        return comments
+    private = host_only_comment_ids(project)
+    return [c for c in comments if not (isinstance(c, Mapping) and c.get("id") in private)]
+
+
+def refuse_unseen_comment(project: EpisodeProject, comment_id: object) -> None:
+    if comment_id in host_only_comment_ids(project):
+        raise CodedKeyError(f"comment not found: {comment_id}", code="comment_not_found")
+
+
 def unlink_hidden_edits(comments: Any, hidden: frozenset[str]) -> Any:
     if not hidden or not isinstance(comments, list):
         return comments
@@ -87,7 +109,8 @@ def guest_comments_for_view(
     comments = list_comments(project)
     if heard is not None:
         comments = comments_in_version(project, comments, heard)
-    return unlink_hidden_edits([c.model_dump() for c in comments], hidden_edit_ids(project))
+    rows = without_host_only(project, [c.model_dump() for c in comments])
+    return unlink_hidden_edits(rows, hidden_edit_ids(project))
 
 
 def without_removed_tracks(
@@ -130,15 +153,23 @@ def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozens
 
 
 def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
-    return unlink_hidden_edits_in_snapshot(snapshot, hidden_edit_ids(project))
+    out = dict(snapshot)
+    if "comments" in out:
+        out["comments"] = without_host_only(project, out["comments"])
+    for key in ("project", "patch"):
+        if isinstance(out.get(key), Mapping) and "comments" in out[key]:
+            out[key] = {**out[key], "comments": without_host_only(project, out[key]["comments"])}
+    return unlink_hidden_edits_in_snapshot(out, hidden_edit_ids(project))
 
 
 def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
     hidden = hidden_edit_ids(project)
+    private = host_only_comment_ids(project)
     seen = [e for e in project.edit_decisions if e.id not in hidden]
     comments = [
         c.model_copy(update={"edit_decision_id": None}) if c.edit_decision_id in hidden else c
         for c in project.comments
+        if c.id not in private
     ]
     editorial = project.editorial.model_copy(update={"edit_decisions": seen})
     review = project.review.model_copy(update={"comments": comments})
