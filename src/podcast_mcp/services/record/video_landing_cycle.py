@@ -3,13 +3,11 @@ from __future__ import annotations
 import contextlib
 import functools
 import logging
-import time
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement
-from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
@@ -21,13 +19,10 @@ from podcast_mcp.services.media import (
     DownloadPaused,
     DownloadRangeFailed,
     FetchPlan,
-    Ranges,
-    free_disk_bytes,
 )
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import is_peer_video_key, video_segment_relpath
-from podcast_mcp.services.record.video_call_health import call_governor
 from podcast_mcp.services.record.video_host_collect import collect_host_video
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import (
@@ -35,17 +30,11 @@ from podcast_mcp.services.record.video_landing_authority import (
     VerdictKind,
     may_hold,
     may_land,
-    take_live,
 )
 from podcast_mcp.services.record.video_landing_land import land_staged_row
 from podcast_mcp.services.record.video_live_floor import disk_reserve_bytes
-from podcast_mcp.services.record.video_live_pace import (
-    LIVE_RANGE_BYTES,
-    LOCAL_RATE,
-    CancellableObjects,
-    Pacer,
-    watching,
-)
+from podcast_mcp.services.record.video_live_pace import CancellableObjects
+from podcast_mcp.services.record.video_live_watch import TakeWatch
 from podcast_mcp.services.record.video_peer_store import PeerVideoStore
 from podcast_mcp.services.record.video_segment_probe import (
     NotVideoError,
@@ -70,7 +59,6 @@ from podcast_mcp.services.record.video_upload_caps import (
     VideoUploadGoneError,
 )
 from podcast_mcp.services.record.video_upload_multipart import (
-    STAGING_DIR_NAME,
     StagedVideoSegment,
     VideoMultipartSegmentTarget,
     VideoReadBackError,
@@ -103,7 +91,6 @@ BASE_DELAY_NS = 15 * NS
 LONG_CAP_NS = 30 * 60 * NS
 SHORT_CAP_NS = 2 * 60 * NS
 STALE_AHEAD_NS = 30 * 60 * NS
-LIVE_CHECK_S = 5.0
 LAND_RETRY_LIMIT = 3
 OPEN_RECHECK_NS = 60 * NS
 PURGE_CAP_NS = 2 * 60 * NS
@@ -130,8 +117,10 @@ class WorkerMemory:
     heard: dict[tuple[str, str], CameraSyncMeasurement | None] = field(default_factory=dict)
     #: The probe of an installed file that was not allowed yet, so that it is asked first.
     probed: dict[RowId, str] = field(default_factory=dict)
-    #: Whose segment was fetched last.
-    last_person: str = ""
+    #: The turn each person's segment was last fetched in.
+    served: dict[str, int] = field(default_factory=dict)
+    #: Rows put off while a take ran, to be tried again as soon as it is over.
+    held: set[RowId] = field(default_factory=set)
 
 
 class _CasLost(Exception):
@@ -168,8 +157,7 @@ class VideoLandingCycle:
         self._store: VideoSegmentStore | None = None
         self._client: ObjectStoreClient | None = None
         self._client_read = False
-        self._live_checked_at = 0.0
-        self._live = False
+        self._watch = TakeWatch(self._root, lambda: self.workspace().project, cancel)
         self._acted = False
 
     @property
@@ -235,9 +223,11 @@ class VideoLandingCycle:
             return True
         if self._purge():
             return True
-        if self._read_live(self.workspace().project):
+        if self._watch.read():
             # A take runs: nothing goes on the timeline, and the host's camera is its own.
             return self._stage() or self._settle() or self._acted
+        if self._mem.held:
+            self._release_holds()
         self._log_waiting()
         worked = self._land() or self._stage() or collect_host_video(self) or self._settle()
         return worked or self._acted
@@ -382,6 +372,25 @@ class VideoLandingCycle:
                 now_ns=self.now(),
             )
 
+    def _release_holds(self) -> None:
+        """A wait that began during a take ends with it: the disk and the line are free now."""
+        for row in self.store().non_terminal_rows():
+            ident = row_id(row)
+            if ident not in self._mem.held:
+                continue
+            self._mem.attempts.pop(ident, None)
+            self._mem.rechecks.pop(ident, None)
+            if row.reason and row.state is not _S.OPEN:
+                self.store().defer(
+                    row.key,
+                    row.sha256,
+                    row.state,
+                    reason=row.reason,
+                    retry_after_ns=0,
+                    now_ns=self.now(),
+                )
+        self._mem.held.clear()
+
     def _log_waiting(self) -> None:
         count = sum(
             1
@@ -416,6 +425,8 @@ class VideoLandingCycle:
         cap = SHORT_CAP_NS if reason in _SHORT_REASONS else LONG_CAP_NS
         delay = min(cap, BASE_DELAY_NS * (2**count))
         self._mem.attempts[ident] = min(count + 1, 30)
+        if self._watch.live:
+            self._mem.held.add(ident)
         if row.state is _S.OPEN:
             self._mem.rechecks[ident] = now + delay
             return
@@ -453,44 +464,6 @@ class VideoLandingCycle:
             self._not_yet(row)
         return None
 
-    def _read_live(self, project: EpisodeProject) -> bool:
-        self._live_checked_at = time.monotonic()
-        self._live = take_live(project)
-        return self._live
-
-    def _live_now(self) -> bool:
-        """``_read_live``, at most every few seconds: a download asks after each read."""
-        if time.monotonic() - self._live_checked_at >= LIVE_CHECK_S:
-            return self._read_live(self.workspace().project)
-        return self._live
-
-    def _local_pace(self) -> Pacer:
-        return Pacer(lambda: LOCAL_RATE if self._live_now() else None, cancel=self._cancel)
-
-    def _fetch_pace(self, row: VideoSegmentRow) -> Callable[[int], None]:
-        """How fast this row's file may be read: the line's rate, or this computer's."""
-        if is_peer_video_key(row.object_key):
-            pace = self._local_pace()
-        else:
-            governor = call_governor(self._root)
-            pace = Pacer(
-                lambda: governor.rate() if self._live_now() else None,
-                cancel=self._cancel,
-                took=governor.took,
-            )
-        return watching(pace, self._check_room)
-
-    def _check_room(self) -> None:
-        """Stop a fetch that the take's own writing has left too little room for."""
-        if not self._live_now():
-            return
-        free = free_disk_bytes(record_artifacts_dir(self._root) / STAGING_DIR_NAME)
-        need = disk_reserve_bytes(self.workspace().project)
-        if free < need:
-            raise DownloadPaused(
-                "The live recording needs the free space.", need_bytes=need, free_bytes=free
-            )
-
     def _land(self) -> bool:
         for row in self._rows(_S.STAGED):
             try:
@@ -504,12 +477,12 @@ class VideoLandingCycle:
         return False
 
     def _stage(self) -> bool:
-        # What is on this computer already first, then the oldest, taking people in turn.
+        # What is on this computer already first, then whoever was served longest ago.
         rows = sorted(
             self._rows(_S.UPLOADED),
             key=lambda row: (
                 not is_peer_video_key(row.object_key),
-                row.participant_id == self._mem.last_person,
+                self._mem.served.get(row.participant_id, 0),
                 row.created_ns,
             ),
         )
@@ -535,12 +508,12 @@ class VideoLandingCycle:
     def _keep_verdict(self, row: VideoSegmentRow) -> Verdict:
         """Whether this file may be saved now; during a take only yes or not yet."""
         project = self.workspace().project
-        if self._read_live(project):
+        if self._watch.read(project):
             return may_hold(project, row, now_wall_ms=self.now() // 1_000_000)
         return may_land(project, row)
 
     def _allowed(self, row: VideoSegmentRow, verdict: Verdict) -> bool:
-        if verdict.kind is VerdictKind.WAIT and self._live:
+        if verdict.kind is VerdictKind.WAIT and self._watch.live:
             self._not_yet(row)
             return False
         return self.apply_verdict(row, verdict) is not None
@@ -574,22 +547,24 @@ class VideoLandingCycle:
             if not moved.applied:
                 raise _CasLost
 
+        fetch = self._watch.fetch(row)
         stage = functools.partial(
             stage_video_segment,
             self._root,
-            CancellableObjects(client, self._cancel, self._fetch_pace(row)),
+            CancellableObjects(client, fetch.stopped, fetch.pace),
             target=self._target(row),
             object_key=row.object_key,
             on_staged=on_staged,
             cancel=self._cancel,
             plan=FetchPlan(
                 reserve_bytes=disk_reserve_bytes(self.workspace().project),
-                # While a take runs: one connection, and ranges small enough to take up again.
-                ranges=Ranges(LIVE_RANGE_BYTES, 1) if self._live else None,
-                on_hash=self._local_pace(),
+                ranges=fetch.ranges,
+                on_hash=self._watch.local_pace(),
             ),
         )
-        self._mem.last_person = row.participant_id
+        served = self._mem.served
+        turn = served.get(row.participant_id, 0)
+        served[row.participant_id] = max(served.values(), default=0) + 1
         try:
             with low_priority():
                 stage()
@@ -608,7 +583,12 @@ class VideoLandingCycle:
             self.defer(row, _R.PROBE_UNREADABLE)
             return False
         except DownloadCancelled:
-            return False
+            if self._cancel():
+                return False
+            # A take started, stopped or was discarded: the next pass plans afresh, and this
+            # person has not had their turn.
+            served[row.participant_id] = turn
+            return True
         except DownloadHashMismatch:
             return self._fail(row, _R.SHA256_MISMATCH)
         except DownloadObjectRejected:
@@ -700,7 +680,7 @@ class VideoLandingCycle:
         return False
 
     def _settle_row(self, row: VideoSegmentRow) -> bool:
-        if self._live:
+        if self._watch.live:
             return self._complete_whole(row)
         decided = may_land(self.workspace().project, row)
         if decided.kind is VerdictKind.WAIT:

@@ -1,5 +1,5 @@
-"""How guest video gives way while a take runs: it waits between reads, and nothing is
-cancelled (#6521). The live call and the host's own recording come first."""
+"""How guest video gives way while a take runs: it waits between reads (#6521). The live call
+and the host's own recording come first."""
 
 from __future__ import annotations
 
