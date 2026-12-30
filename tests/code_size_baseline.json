@@ -32,7 +32,6 @@
   },
   "web_files": {
     "commands/catalog.ts": 1103,
-    "home/HelpDialogView.tsx": 896,
     "review/ReviewQueue.tsx": 1140,
     "stage/hosts/RecordStage.tsx": 987,
     "stage/hosts/shareFlow.tsx": 1142,
