@@ -130,9 +130,9 @@ def speaker_set_count_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     result: Mapping[str, Any]
+    if not 1 <= speakers <= 64:
+        raise typer.BadParameter("--speakers must be 1 to 64")
     if agent_is_held(ws.project):
-        if not 1 <= speakers <= 64:
-            raise typer.BadParameter("--speakers must be 1 to 64")
         result = submit_host_command_result(project, "SetExpectedSpeakerCount", {"count": speakers})
     else:
         result = SpeakerService(ws).set_expected_speaker_count(speakers)
