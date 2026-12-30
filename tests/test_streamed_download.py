@@ -1109,3 +1109,41 @@ def test_a_link_where_the_partial_or_its_note_goes_is_not_followed(
     assert elsewhere.read_bytes() == before
     assert sorted(s3.get_order) == [0, small_ranges]
     _exact(run)
+
+
+def test_the_resume_note_is_published_atomically(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = make_run(s3, tmp_path, 2 * small_ranges, no_sleep)
+    note = run.dest.with_name("seg.mp4.partial.meta")
+    replaces: list[tuple[Path, Path]] = []
+    real_replace = os.replace
+
+    def recording_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        replaces.append((Path(src), Path(dst)))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", recording_replace)
+    with pytest.raises(DownloadCancelled):
+        run.go(resume=True, cancel=lambda: note.exists())
+
+    assert len(replaces) == 1
+    staged, target = replaces[0]
+    assert target == note
+    assert staged.parent == note.parent
+    assert staged.name != note.name and staged.name.endswith(".tmp")
+    assert not staged.exists()
+    assert json.loads(note.read_text(encoding="utf-8")) == {
+        "etag": f'"{s3.objects[KEY].etag}"',
+        "size": run.size,
+    }
+    if os.name == "posix":
+        assert (note.stat().st_mode & 0o777) == 0o600
+    assert sorted(p.name for p in note.parent.iterdir()) == [
+        "seg.mp4.partial",
+        "seg.mp4.partial.meta",
+    ]
