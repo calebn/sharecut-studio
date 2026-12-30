@@ -138,6 +138,9 @@ ISOLATED: dict[str, str] = {
 }
 
 SHARED: dict[str, str] = {
+    "podcast_mcp.services.app.workspace:_READING": (
+        "Keyed by the project file, its folder's generation and its stamp; nobody changes a value."
+    ),
     "podcast_mcp.edits.unsure_words:unsure_predicate": "Pure function of the threshold.",
     "podcast_mcp.services.collaboration.transcript_words:_facts_held": (
         "Keyed by the packed words, the cut words' places and the unsure rule."

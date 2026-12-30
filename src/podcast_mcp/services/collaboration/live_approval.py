@@ -299,7 +299,7 @@ def _open_review_share(
                     code="share_capability_required",
                 )
             share_id = share_id_of(row)
-            ws = workspace_from_share_row(row)
+            ws = workspace_from_share_row(row, to_read=not require_write)
             yield row, ws, role, share_id, admitted
     except KeyError as exc:
         raise UnknownShareError("invalid or revoked share token", code="share_not_found") from exc

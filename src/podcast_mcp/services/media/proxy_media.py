@@ -154,6 +154,10 @@ def _object_store_client(
     )
 
 
+def has_object_store() -> bool:
+    return _object_store_client(None) is not None
+
+
 def upload_track_proxy_to_object_store(
     ws: ProjectWorkspace,
     track_id: str,

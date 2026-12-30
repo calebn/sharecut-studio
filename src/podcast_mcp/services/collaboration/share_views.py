@@ -42,7 +42,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
 def share_project_view(token: str) -> _sr.ShareProjectView:
-    row, ws = open_share_workspace(token)
+    row, ws = open_share_workspace(token, to_read=True)
     project = ws.project
     vid = row["review_version_id"]
     ver = get_version(project, vid)
@@ -96,7 +96,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
     """ShareCut Studio ProjectView for guests with the ``view`` capability."""
     from podcast_mcp.services.document_sync import dump_projection_locked
 
-    row, ws = require_share_cap(token, CAP_VIEW)
+    row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
     projection = parse_view_projection(phase)
     frozen = _sp.snapshot_for_share(row, ws)
     if frozen is not None:
@@ -165,5 +165,5 @@ def frozen_guest_document_state(
 
 def share_daw_meta(token: str) -> _sr.ShareDawMeta:
     """Poll meta for guest ShareCut Studio (mtime/size + document seq when readable; no filesystem path)."""
-    _row, ws = require_share_cap(token, CAP_VIEW)
+    _row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
     return cast(_sr.ShareDawMeta, document_poll_meta(ws.path))

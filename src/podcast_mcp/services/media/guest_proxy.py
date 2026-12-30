@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,9 +39,10 @@ from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.object_store import ObjectStoreClient
 from podcast_mcp.util.pinned_media import open_pinned_media
-from podcast_mcp.util.project_state import project_file_path, render_lock
+from podcast_mcp.util.process import low_priority
+from podcast_mcp.util.project_state import file_revision, project_file_path, render_lock
 from podcast_mcp.util.wav import pcm_wav_header
-from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +52,13 @@ _UPLOADS = "guest-uploads.json"
 _MASK_REVISION = "guest-proxy-v1"
 _SILENCE_RATE = 48_000
 _BUILD_ATTEMPTS = 5
+#: The background preparation works this long, then lets go of the project for a moment.
+_TURN_SEC = 3.0
+_YIELD_SEC = 0.2
+#: After an edit stopped the preparation: the next edit often follows soon.
+_SETTLE_SEC = 10.0
+_preparing_lock = threading.Lock()
+_preparing: dict[Path, threading.Thread] = {}
 _CHUNK_ID = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{64})\Z")
 
 
@@ -310,24 +319,33 @@ def _prune_local(project: EpisodeProject, plan: GuestPlan) -> None:
                 entry.unlink(missing_ok=True)
 
 
+def _changed_meanwhile(error: CodedValueError) -> bool:
+    """Whether a build stopped because someone edited the episode, so another try can succeed."""
+    return error.code in {"proxy_inputs_changed", "bleed_restore_inputs_changed"}
+
+
 def guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
     for _ in range(_BUILD_ATTEMPTS - 1):
         try:
             return _build_guest_manifest(ws)
         except CodedValueError as error:
-            if error.code != "proxy_inputs_changed":
+            if not _changed_meanwhile(error):
                 raise
     return _build_guest_manifest(ws)
 
 
-def _build_guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
+def _current_plan(ws: ProjectWorkspace) -> tuple[EpisodeProject, GuestPlan]:
     from podcast_mcp.services.media import ensure_proxy_manifest
 
+    generation = ensure_proxy_manifest(ws)
+    with ws.transaction() as current:
+        project = current.model_copy(deep=True)
+    return project, plan_guest(project, generation)
+
+
+def _build_guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
     with render_lock(ws.project):
-        generation = ensure_proxy_manifest(ws)
-        with ws.transaction() as current:
-            project = current.model_copy(deep=True)
-        plan = plan_guest(project, generation)
+        project, plan = _current_plan(ws)
         engine = FFmpegEngine()
         defaults = ws.effective_config()
         for item in plan.all():
@@ -453,6 +471,60 @@ def prune_guest_objects(project: EpisodeProject, client: ObjectStoreClient) -> N
             else set()
         )
         delete_guest_objects(project, client, uploaded_keys(project) - current)
+
+
+def _prepare_in_turns(ws_path: Path, ref: WorkspaceRef | Path) -> bool:
+    """Encode what a live link plays now; False when the project changed before it was done.
+
+    Studio's own playback audio comes first, in one go, unless Studio made it already. From there
+    an export or a move of the folder gets its turn every few seconds.
+    """
+    with operation(ref):
+        ws = ProjectWorkspace.open(ws_path)
+        try:
+            project, plan = _current_plan(ws)
+        except CodedValueError as error:
+            if _changed_meanwhile(error):
+                return False
+            raise
+        defaults = ws.effective_config()
+    revision = ws.loaded_file_revision
+    engine = FFmpegEngine()
+    chunks = [(item, index) for item in plan.all() for index in range(item.artifact.chunk_count)]
+    while chunks:
+        time.sleep(_YIELD_SEC)
+        with operation(ref), render_lock(project):
+            if file_revision(ws_path) != revision:
+                return False
+            over = time.monotonic() + _TURN_SEC
+            _materialize_chunk(project, *chunks.pop(), engine, defaults)
+            while chunks and time.monotonic() < over:
+                _materialize_chunk(project, *chunks.pop(), engine, defaults)
+    return True
+
+
+def prepare_guest_manifest(ws_path: Path, project: EpisodeProject) -> None:
+    """Encode in the background what a live link plays, so the guest's first Play is quick."""
+    ref = project_ref(project)
+
+    def run() -> None:
+        try:
+            with low_priority():
+                for _ in range(_BUILD_ATTEMPTS):
+                    if _prepare_in_turns(ws_path, ref):
+                        return
+                    time.sleep(_SETTLE_SEC)
+            log.info("Guest audio is not prepared yet: the episode keeps changing")
+        except Exception:
+            log.warning("Guest audio preparation failed; the first Play makes it", exc_info=True)
+
+    with _preparing_lock:
+        thread = _preparing.get(ws_path)
+        if thread is None or not thread.is_alive():
+            _preparing[ws_path] = thread = threading.Thread(
+                target=run, name="guest-proxy-prepare", daemon=True
+            )
+            thread.start()
 
 
 def schedule_guest_object_prune(ws_path: Path, project: EpisodeProject) -> None:

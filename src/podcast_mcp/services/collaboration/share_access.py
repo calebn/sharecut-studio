@@ -178,12 +178,13 @@ def _share_entry_file(row: Mapping[str, Any]) -> Path:
 
 
 def workspace_from_share_row(
-    row: Mapping[str, Any], *, author: str | None = None
+    row: Mapping[str, Any], *, author: str | None = None, to_read: bool = False
 ) -> ProjectWorkspace:
     candidate = _share_entry_file(row)
     if not candidate.is_file():
         raise CodedFileNotFoundError("episode project missing for share", code="project_not_found")
-    return ProjectWorkspace.open(candidate, share_author=author)
+    opened = ProjectWorkspace.open_to_read if to_read else ProjectWorkspace.open
+    return opened(candidate, share_author=author)
 
 
 def share_episode_name(row: Mapping[str, Any]) -> str:
@@ -199,23 +200,24 @@ def share_episode_name(row: Mapping[str, Any]) -> str:
 
 
 def open_share_workspace(
-    token: str, *, kind: str = SHARE_KIND_REVIEW
+    token: str, *, kind: str = SHARE_KIND_REVIEW, to_read: bool = False
 ) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Open the episode for a share token.
 
     Defaults to ``kind="review"`` so review-only helpers (audio, DAW, comments,
     MCP, proxies) never accept a record token. Record callers pass
     ``kind=SHARE_KIND_RECORD``; the empty review-version sentinel skips the
-    mix-version check.
+    mix-version check. ``to_read`` is for a request that changes nothing: see
+    ``ProjectWorkspace.open_to_read``.
     """
-    return open_resolved_share_workspace(lookup_share(token, kind=kind))
+    return open_resolved_share_workspace(lookup_share(token, kind=kind), to_read=to_read)
 
 
 def open_resolved_share_workspace(
-    row: Mapping[str, Any],
+    row: Mapping[str, Any], *, to_read: bool = False
 ) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Open the episode and resolve the review version of a row from ``lookup_share``."""
-    ws = workspace_from_share_row(row, author=share_author(row))
+    ws = workspace_from_share_row(row, author=share_author(row), to_read=to_read)
     recorded = vid = str(row.get("review_version_id") or "")
     if vid and row.get("follow_latest"):
         # A follow-latest link serves the active version unless paused (#1763, #5990).
@@ -234,10 +236,10 @@ def open_resolved_share_workspace(
 
 
 def require_share_cap(
-    token: str, cap: str, *, kind: str = SHARE_KIND_REVIEW
+    token: str, cap: str, *, kind: str = SHARE_KIND_REVIEW, to_read: bool = False
 ) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Lookup share workspace and require *cap* (raises PermissionError)."""
-    row, ws = open_share_workspace(token, kind=kind)
+    row, ws = open_share_workspace(token, kind=kind, to_read=to_read)
     if not has_capability(row.get("capabilities"), cap):
         raise CodedPermissionError(f"share does not allow {cap}", code="share_capability_required")
     return row, ws

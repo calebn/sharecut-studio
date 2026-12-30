@@ -412,9 +412,19 @@ def _ensure_listen_snapshot_readable(project: EpisodeProject, version_id: str) -
 
 
 def upload_listen_media(
-    ws: ProjectWorkspace, row: dict[str, Any] | object, review_version_id: str
+    ws: ProjectWorkspace,
+    row: dict[str, Any] | object,
+    review_version_id: str,
+    *,
+    prepare: bool = False,
 ) -> None:
-    """Best-effort object-store upload of frozen version + proxy media."""
+    """Best-effort object-store upload of frozen version + proxy media.
+
+    A guest who is served the published version plays that alone, so its link gets no proxies.
+    With no object storage nothing is encoded here: *prepare* starts it in the background, for a
+    Studio that stays open, and otherwise the guest's page does it.
+    """
+    from podcast_mcp.services.collaboration.frozen_view import frozen_snapshot_for
     from podcast_mcp.services.collaboration.share_capabilities import CAP_VIEW, has_capability
     from podcast_mcp.services.media import upload_review_version_to_object_store
 
@@ -426,12 +436,20 @@ def upload_listen_media(
             review_version_id,
             exc_info=True,
         )
-    caps = row.get("capabilities") if isinstance(row, dict) else None
-    if has_capability(caps, CAP_VIEW):
+    if isinstance(row, dict) and has_capability(row.get("capabilities"), CAP_VIEW):
         try:
-            from podcast_mcp.services.media import ensure_and_upload_all_proxies
+            from podcast_mcp.services.media import (
+                ensure_and_upload_all_proxies,
+                has_object_store,
+                prepare_guest_manifest,
+            )
 
-            ensure_and_upload_all_proxies(ws)
+            if frozen_snapshot_for({**row, "review_version_id": review_version_id}, ws):
+                return
+            if has_object_store():
+                ensure_and_upload_all_proxies(ws)
+            elif prepare:
+                prepare_guest_manifest(ws.path, ws.project)
         except Exception:
             log.warning(
                 "Proxy upload failed for share; guests fetch from this computer", exc_info=True
@@ -456,10 +474,13 @@ def object_store_warnings_for_share(
             cached_guest_cors,
             cors_blocked_message,
             cors_rule,
+            has_object_store,
             presigned_proxy_urls,
         )
         from podcast_mcp.util.tracks import dialogue_track_ids
 
+        if not has_object_store():
+            return []
         ws.reload()
         served_row = {**row, "review_version_id": served_version_id}
         if frozen_snapshot_for(served_row, ws) is not None:
