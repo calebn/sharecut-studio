@@ -6,6 +6,7 @@ stable squat target. CLI ``podcast gui`` still defaults to 8765.
 
 from __future__ import annotations
 
+import asyncio
 import gc
 import importlib.util
 import os
@@ -142,7 +143,7 @@ def build_gui_server(
     server = uvicorn.Server(config)
     if state is not None:  # for a request that waits for a slow drive
         state.is_closing = lambda: server.should_exit
-    _stop_background_work_on_exit(server, app)
+    _stop_background_work_before_drain(server, app)
     return server
 
 
@@ -177,8 +178,8 @@ def run_gui_server(
         sock.close()
 
 
-def _stop_background_work_on_exit(server: Any, app: Any) -> None:
-    """Stop work that holds a connection to this server as soon as it is asked to quit.
+def _stop_background_work_before_drain(server: Any, app: Any) -> None:
+    """Stop work that holds a connection to this server when it starts shutting down.
 
     uvicorn runs the app's shutdown only after every open connection has closed. A handed-off
     CLI command's stream and a guest stream the host tunnel proxies back to this server are such
@@ -189,15 +190,16 @@ def _stop_background_work_on_exit(server: Any, app: Any) -> None:
     tunnel = getattr(state, "tunnel", None)
     if studio_host is None and tunnel is None:
         return
-    original = server.handle_exit
+    original = server.shutdown
 
-    def handle_exit(sig: int, frame: Any) -> None:
+    async def shutdown(sockets: list[socket.socket] | None = None) -> None:
+        # Not in the signal handler: this takes locks the interrupted main thread may hold.
         if tunnel is not None:
             tunnel.request_stop()
         if studio_host is not None:
             from podcast_mcp.gui.routes import handoff
 
-            handoff.stopped(app)
-        original(sig, frame)
+            await asyncio.to_thread(handoff.stopped, app)
+        await original(sockets=sockets)
 
-    server.handle_exit = handle_exit
+    server.shutdown = shutdown

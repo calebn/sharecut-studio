@@ -82,20 +82,22 @@ def sigint_cancel() -> Iterator[Callable[[], bool]]:
     if threading.current_thread() is not threading.main_thread():
         yield _handoff_cancel.get() or (lambda: False)
         return
-    requested = threading.Event()
+    # A plain list, not an Event: ``Event.set`` takes a lock, and a second signal landing
+    # inside the first handler's ``set`` would wait on it for ever.
+    requested: list[int] = []
     previous: dict[int, _Handler] = {
         signum: _handler_before(signum) for signum in (signal.SIGINT, *FATAL_SIGNALS)
     }
 
     def end_now(signum: int, _frame: FrameType | None) -> None:
-        requested.set()
+        requested.append(signum)
         kill_detached_children()
         signal.signal(signum, previous[signum])
         _pass_on(signum, previous[signum])
 
     def on_sigint(signum: int, frame: FrameType | None) -> None:
-        if not requested.is_set():
-            requested.set()
+        if not requested:
+            requested.append(signum)
             typer.echo("Cancelling. Press Ctrl+C again to quit now.", err=True)
             return
         end_now(signum, frame)
@@ -105,7 +107,7 @@ def sigint_cancel() -> Iterator[Callable[[], bool]]:
             signal.signal(signum, on_sigint if signum == signal.SIGINT else end_now)
     try:
         with detached_children():
-            yield requested.is_set
+            yield lambda: bool(requested)
     finally:
         kill_detached_children()
         for signum, handler in previous.items():
