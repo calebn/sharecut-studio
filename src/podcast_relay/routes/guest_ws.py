@@ -23,6 +23,7 @@ from podcast_relay.limits import (
     is_presence_ws_text,
     relay_rate_limit_enabled,
 )
+from podcast_relay.recording import can_record
 from podcast_relay.state import (
     RelayState,
     TunnelSession,
@@ -132,7 +133,12 @@ async def bridge_guest_ws(
         return
 
     meter = session.meter
-    if meter is not None and meter.exhausted():
+    # The recording room's socket hands out the lease a take is sent with.
+    past_caps = record and can_record(caps)
+    if meter is not None and can_record(caps) and not record:
+        await _reject(4403, "share is for recording only")
+        return
+    if meter is not None and meter.exhausted() and not past_caps:
         await state.notify_limit(session)
         await _reject(1013, "sharing paused")
         return
@@ -259,8 +265,9 @@ async def bridge_guest_ws(
                         meter.charge(frame_bytes)
                         if meter.exhausted():
                             await state.notify_limit(session)
-                            await guest_writer.close(1013, "sharing paused")
-                            break
+                            if not past_caps:
+                                await guest_writer.close(1013, "sharing paused")
+                                break
                     data = msg("ws_data", id=stream_id, text=text)
                     size = queued_bytes(data)
                     if relay_rate_limit_enabled():

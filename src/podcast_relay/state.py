@@ -20,6 +20,7 @@ from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
 from podcast_relay.backlog import HostBacklog
 from podcast_relay.caps import RelayMeter, SessionMeter, Tier
 from podcast_relay.policy import RelayPolicy
+from podcast_relay.recording import can_record
 from podcast_relay.ws_protocol import TRANSPORT_EXTENSION
 
 
@@ -369,6 +370,7 @@ class RelayState:
             accepted: set[str] = set()
             cap = session.meter.max_shares if session.meter is not None else 0
             session.refused_shares = 0
+            counted = 0
             # Shares already live keep their place, so a new one is what the cap turns away.
             ordered = sorted(
                 (row for row in shares if isinstance(row, dict)),
@@ -400,9 +402,12 @@ class RelayState:
                 live = self.token_to_host.get(token)
                 if live is not None and live != key:
                     continue
-                if cap and len(accepted) >= cap:
-                    session.refused_shares += 1
-                    continue
+                # A recording link takes no slot: the cap never keeps a take from the host.
+                if not can_record(caps):
+                    if cap and counted >= cap:
+                        session.refused_shares += 1
+                        continue
+                    counted += 1
                 session.share_tokens.add(token)
                 session.capabilities[token] = caps
                 self.token_to_host[token] = key

@@ -873,8 +873,9 @@ def capped_relay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Re
 def test_a_host_over_the_share_cap_stays_connected_and_reads_limited(
     capped_relay, project, store
 ) -> None:
-    mint_record_link(project)
-    mint_record_link(project)
+    # A producer link records nothing, so it takes a share slot.
+    mint_record_link(project, role="producer")
+    mint_record_link(project, role="producer")
     client = _client(capped_relay, project, store)
 
     async def scenario() -> dict:
