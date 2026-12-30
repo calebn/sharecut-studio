@@ -184,3 +184,109 @@ def test_lane_coverage_spans_folds_ulp_split_gaps_like_lane_placements(
     expected = [(p.tl_start, p.tl_end) for p in lanes.lane_placements(project, host)]
     assert lanes.lane_coverage_spans(project, host) == expected
     assert len(expected) == 1
+
+
+def test_lane_sample_runs_freezes_before_lane_clip_placements(
+    project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = project.track_by_id("host")
+    assert track is not None
+    calls = 0
+    real = lanes.lane_clip_placements
+
+    def counted(ep: EpisodeProject, tr: Track) -> list[tuple[Clip, lanes.Placement]]:
+        nonlocal calls
+        calls += 1
+        return real(ep, tr)
+
+    monkeypatch.setattr(lanes, "lane_clip_placements", counted)
+    with frozen_state():
+        for lo, hi in WINDOWS:
+            lanes.lane_window(project, track, lo, hi, RATE)
+    assert calls == 1
+
+
+def test_sample_run_table_bisect_matches_naive_across_overlapping_and_unsorted_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import random
+
+    media = tmp_path / "m.wav"
+    media.write_bytes(b"")
+
+    def fake_load(
+        path: Path,
+        *,
+        start_sec: float = 0.0,
+        duration_sec: float = 0.0,
+        sample_rate: int = 8000,
+        antialias: bool = False,
+        reader: object = None,
+    ) -> np.ndarray:
+        del path, antialias, reader
+        n = round(duration_sec * sample_rate)
+        base = round(start_sec * sample_rate)
+        return (np.arange(n, dtype=np.float32) + base + 1.0) * 0.01
+
+    monkeypatch.setattr(lanes, "load_mono_window", fake_load)
+    rng = random.Random(42)
+
+    # Monotonic dest with overlaps, zero-length runs, and drift scale.
+    mono_runs = [
+        lanes.SampleRun(media, dest=0, first=0, length=40),
+        lanes.SampleRun(media, dest=20, first=100, length=60),  # overlaps first and extends beyond
+        lanes.SampleRun(media, dest=20, first=200, length=0),  # zero-length run at same dest
+        lanes.SampleRun(media, dest=30, first=300, length=10),  # completely nested inside run 1
+        lanes.SampleRun(media, dest=120, first=400, length=30, scale=1.25),
+    ]
+    mono_table = lanes._SampleRunTable(mono_runs)
+    assert mono_table.monotonic_dest is True
+
+    # Non-monotonic dest (fallback to full scan inside table).
+    unsorted_runs = [mono_runs[1], mono_runs[0], mono_runs[4], mono_runs[3]]
+    unsorted_table = lanes._SampleRunTable(unsorted_runs)
+    assert unsorted_table.monotonic_dest is False
+
+    windows = [(-10, 0), (-5, 25), (0, 150), (20, 21), (35, 85), (80, 120), (115, 160), (50, 0)]
+    for _ in range(40):
+        a = rng.randint(-10, 155)
+        windows.append((a, rng.randint(0, 60)))
+
+    for first, size in windows:
+        expected = lanes.read_samples(mono_runs, first, size, 100)
+        got_mono = lanes.read_samples(mono_table, first, size, 100)
+        got_unsorted = lanes.read_samples(unsorted_table, first, size, 100)
+        np.testing.assert_allclose(got_mono, expected, atol=1e-6)
+        np.testing.assert_allclose(got_unsorted, expected, atol=1e-6)
+
+
+def test_lane_window_reuses_scoped_mono_window_reader_and_closes_on_exit(
+    project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class SpyReader(lanes.MonoWindowReader):
+        def __init__(self, path: Path) -> None:
+            super().__init__(path)
+            self.closed = 0
+            created.append((path, self))
+
+        def close(self) -> None:
+            self.closed += 1
+            super().close()
+
+    created: list[tuple[Path, SpyReader]] = []
+    monkeypatch.setattr(lanes, "MonoWindowReader", SpyReader)
+    track = project.track_by_id("host")
+    assert track is not None
+
+    # Outside frozen_state(), no scoped reader is retained.
+    lanes.lane_window(project, track, 0.0, 0.5, RATE)
+    assert created == []
+
+    with frozen_state():
+        for lo, hi in WINDOWS:
+            lanes.lane_window(project, track, lo, hi, RATE)
+        assert len(created) == 1
+        assert created[0][1]._wf is not None
+        assert created[0][1].closed == 1  # only the pre-open close() on first read; handle reused
+    assert created[0][1]._wf is None
+    assert created[0][1].closed == 2

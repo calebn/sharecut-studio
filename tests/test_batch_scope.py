@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from podcast_mcp.util.batch_scope import (
     carried,
     carry_context_var,
     frozen,
+    frozen_reader,
     frozen_state,
     scoped_by_file,
     shared_while_batching,
@@ -307,3 +309,113 @@ def test_scoped_get_reads_without_inserting() -> None:
         built = scoped("k", lambda: "value")
         assert built == "value"
         assert scoped_get("k") == "value"
+
+
+class _FakeReader:
+    def __init__(self, label: str) -> None:
+        self.label = label
+        self.closed = 0
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+def test_frozen_reader_outside_block_returns_none() -> None:
+    created = 0
+
+    def make() -> _FakeReader:
+        nonlocal created
+        created += 1
+        return _FakeReader("outside")
+
+    assert frozen_reader("k", make) is None
+    assert created == 0
+
+
+def test_frozen_reader_reuses_and_closes_on_exit_and_exception() -> None:
+    created: list[_FakeReader] = []
+
+    def make(label: str) -> _FakeReader:
+        reader = _FakeReader(label)
+        created.append(reader)
+        return reader
+
+    with frozen_state():
+        r1 = frozen_reader(("file", "a"), lambda: make("a"))
+        r2 = frozen_reader(("file", "a"), lambda: make("a2"))
+        r3 = frozen_reader(("file", "b"), lambda: make("b"))
+        assert r1 is r2 and r1 is not None
+        assert r3 is not None and r3 is not r1
+        assert all(r.closed == 0 for r in created)
+    assert [r.closed for r in created] == [1, 1]
+
+    created.clear()
+    with pytest.raises(RuntimeError, match="boom"), frozen_state():
+        r4 = frozen_reader(("file", "c"), lambda: make("c"))
+        assert r4 is not None
+        raise RuntimeError("boom")
+    assert len(created) == 1 and created[0].closed == 1
+    assert frozen_reader(("file", "c"), lambda: make("after")) is None
+
+
+def test_frozen_reader_nested_fresh_isolates_and_closes_inner_readers() -> None:
+    outer_readers: list[_FakeReader] = []
+    inner_readers: list[_FakeReader] = []
+
+    with frozen_state():
+        outer = frozen_reader(
+            "k", lambda: outer_readers.append(_FakeReader("outer")) or outer_readers[-1]
+        )
+        assert outer is not None
+        with frozen_state(fresh=True):
+            inner = frozen_reader(
+                "k", lambda: inner_readers.append(_FakeReader("inner")) or inner_readers[-1]
+            )
+            assert inner is not None and inner is not outer
+            assert outer.closed == 0
+        assert inner_readers[0].closed == 1
+        assert outer.closed == 0
+        assert frozen_reader("k", lambda: _FakeReader("unused")) is outer
+    assert outer_readers[0].closed == 1
+
+
+def test_frozen_reader_carried_keeps_readers_thread_local_and_closes_on_worker_exit() -> None:
+    from podcast_mcp.util.parallel import run_parallel
+
+    # Without frozen_state(), carried() must leave _frozen_readers untouched.
+    no_block_state = snapshot()
+    with carried(no_block_state):
+        assert frozen_reader("k", lambda: _FakeReader("none")) is None
+
+    created_by_thread: list[tuple[int, _FakeReader]] = []
+    lock = threading.Lock()
+
+    def worker(idx: int) -> _FakeReader | None:
+        r1 = frozen_reader("shared-key", lambda: _FakeReader(f"w{idx}"))
+        r2 = frozen_reader("shared-key", lambda: _FakeReader(f"w{idx}-2"))
+        assert r1 is r2
+        assert r1 is not None and r1.closed == 0
+        with lock:
+            created_by_thread.append((threading.get_ident(), r1))
+        if idx == 1:
+            raise ValueError("worker fail")
+        return r1
+
+    with frozen_state():
+        main_reader = frozen_reader("shared-key", lambda: _FakeReader("main"))
+        assert main_reader is not None
+        state = snapshot()
+        with pytest.raises(ValueError, match="worker fail"):
+            run_parallel([0, 1], lambda i: _run_carried(state, worker, i), max_workers=2)
+        assert main_reader.closed == 0
+        assert len(created_by_thread) == 2
+        assert all(reader is not main_reader for _, reader in created_by_thread)
+        assert all(reader.closed == 1 for _, reader in created_by_thread)
+    assert main_reader.closed == 1
+
+
+def _run_carried(
+    state: batch_scope_mod.BatchState, fn: Callable[[int], _FakeReader | None], arg: int
+) -> _FakeReader | None:
+    with carried(state):
+        return fn(arg)
