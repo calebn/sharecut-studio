@@ -26,26 +26,134 @@ also renames ``WORDS_FORMAT``.
 
 This module is pure: it reads and writes no file. ``project/object_store.py`` keeps the
 bytes. Decoding treats the blob as untrusted: run lengths, column lengths and archive
-ranges are checked before anything is expanded, and then pydantic validates each word.
+ranges are checked before anything is expanded.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
-import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import Any, NamedTuple, cast, get_args
+from itertools import repeat
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.models.packed_words_base import (
     pack_transcript_cached,
     remember_packed_entry,
 )
-from podcast_mcp.models.project_errors import ProjectUnreadableError
+from podcast_mcp.models.stored_transcripts_codec import (
+    _ACCEPTED as _ACCEPTED,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    MAX_WORDS as MAX_WORDS,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    TIME_FIELDS as TIME_FIELDS,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    WORDS_FORMAT as WORDS_FORMAT,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    ArchivedRun as ArchivedRun,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    Column as Column,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    ColumnTable as ColumnTable,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    DecodedColumns,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    Kind as Kind,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    StoredWordsError as StoredWordsError,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _apply_sparse as _apply_sparse,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _bad as _bad,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _check_sparse as _check_sparse,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _coerce_dense_values as _coerce_dense_values,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _decode_columns as _decode_columns,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _decode_dense_column as _decode_dense_column,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _dump as _dump,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _encode_runs_column as _encode_runs_column,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _encode_sparse_column as _encode_sparse_column,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _expand_runs_column as _expand_runs_column,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _flag as _flag,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _float as _float,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _materialize_rows as _materialize_rows,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _model_columns as _model_columns,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _optional_float as _optional_float,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _optional_text as _optional_text,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _pair as _pair,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _same_bit_value as _same_bit_value,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _section as _section,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _text as _text,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _text_source as _text_source,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    _time as _time,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    accepted_rows as _codec_accepted_rows,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    check_archive as check_archive,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    check_columns_cover as _codec_check_columns_cover,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    decode_rows as _codec_decode_rows,
+)
+from podcast_mcp.models.stored_transcripts_codec import (
+    encode_rows as _codec_encode_rows,
+)
 from podcast_mcp.models.transcript import (
     ArchivedTranscriptWord,
     CombinedTranscript,
@@ -54,24 +162,31 @@ from podcast_mcp.models.transcript import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.word_text_source import TextSource
 
-WORDS_FORMAT = "words/1"
-TIME_FIELDS = ("start", "end")
-MAX_WORDS = 5_000_000
 _MEMO_KEY = "stored_transcripts.pack"
 _COMBINED_MEMO_KEY = "stored_transcripts.pack_combined"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
-_TEXT_SOURCES: frozenset[str] = frozenset(get_args(TextSource))
-_isfinite = math.isfinite
-_copysign = math.copysign
-_SENTINEL = object()
-_WORDS_ADAPTER: TypeAdapter[list[TranscriptWord]] = TypeAdapter(list[TranscriptWord])
-_UTTERANCES_ADAPTER: TypeAdapter[list[CombinedUtterance]] = TypeAdapter(list[CombinedUtterance])
+_OBJECT_SETATTR = object.__setattr__
+_NEW_WORD = TranscriptWord.__new__
+_NEW_UTTERANCE = CombinedUtterance.__new__
 
 
-class StoredWordsError(ProjectUnreadableError):
-    """A words blob or archive range list is malformed (a damaged or hostile project)."""
+def _check_direct_construct_safe(model: type[BaseModel]) -> None:
+    if (
+        model.__pydantic_post_init__
+        or model.__private_attributes__
+        or model.__pydantic_root_model__
+        or model.model_config.get("extra") == "allow"
+        or any(
+            field.alias is not None or field.validation_alias is not None
+            for field in model.model_fields.values()
+        )
+    ):
+        raise RuntimeError(f"{model.__name__} requires BaseModel.model_construct")
+
+
+_check_direct_construct_safe(TranscriptWord)
+_check_direct_construct_safe(CombinedUtterance)
 
 
 class ObjectRef(BaseModel):
@@ -83,140 +198,11 @@ class ObjectRef(BaseModel):
     count: int = Field(ge=0, le=MAX_WORDS)
 
 
-class ArchivedRun(NamedTuple):
-    """``length`` consecutive blob slots from ``slot`` are cut words, ordinals ``ordinal``..."""
-
-    slot: int
-    ordinal: int
-    length: int
-
-
 @dataclass(frozen=True, slots=True)
 class PackedWords:
     data: bytes
     ref: ObjectRef
     archived: tuple[ArchivedRun, ...]
-
-
-class Kind(StrEnum):
-    DENSE = "dense"
-    RUNS = "runs"
-    SPARSE = "sparse"
-
-
-Coerce = Callable[[Any], Any]
-
-
-@dataclass(frozen=True, slots=True)
-class Column:
-    name: str
-    kind: Kind
-    default: Any
-    coerce: Coerce
-    required: bool = False
-
-
-def _bad(message: str) -> StoredWordsError:
-    return StoredWordsError(
-        f"A stored transcript is damaged ({message}). Restore the project from a backup."
-    )
-
-
-def _float(value: int | float) -> float:
-    try:
-        return float(value)
-    except OverflowError:
-        raise _bad("a number is too large") from None
-
-
-def _time(value: Any) -> float:
-    if type(value) is float and _isfinite(value):
-        return value
-    if type(value) is int:
-        return _float(value)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise _bad("a time is not a number")
-    number = _float(value)
-    if not _isfinite(number):
-        raise _bad("a time is not finite")
-    return number
-
-
-def _optional_float(value: Any) -> float | None:
-    if value is None:
-        return None
-    if type(value) is float:
-        return value if _isfinite(value) else None
-    if type(value) is int:
-        return _float(value)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise _bad("a score is not a number")
-    number = _float(value)
-    return number if _isfinite(number) else None
-
-
-def _text(value: Any) -> str:
-    if type(value) is str and value.isascii():
-        return value
-    if not isinstance(value, str):
-        raise _bad("a word is not text")
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        raise _bad("text is not valid Unicode") from None
-    return value
-
-
-def _optional_text(value: Any) -> str | None:
-    return None if value is None else _text(value)
-
-
-def _text_source(value: Any) -> TextSource:
-    if not isinstance(value, str) or value not in _TEXT_SOURCES:
-        raise _bad("a word is not valid")
-    return cast(TextSource, value)
-
-
-def _flag(value: Any) -> bool:
-    if not isinstance(value, bool):
-        raise _bad("a flag is not true or false")
-    return value
-
-
-def _pair(value: Any) -> tuple[float, float] | None:
-    if value is None:
-        return None
-    if not isinstance(value, (list, tuple)) or len(value) != 2:
-        raise _bad("a trimmed span is not a pair")
-    return (_time(value[0]), _time(value[1]))
-
-
-_ACCEPTED: dict[Coerce, TypeAdapter[Any]] = {
-    _time: TypeAdapter(float),
-    _optional_float: TypeAdapter(float | None),
-    _text: TypeAdapter(str),
-    _optional_text: TypeAdapter(str | None),
-    _text_source: TypeAdapter(TextSource),
-    _flag: TypeAdapter(bool),
-    _pair: TypeAdapter(tuple[float, float] | None),
-}
-
-
-def _model_columns(model: type[BaseModel], *specs: tuple[str, Kind, Coerce]) -> tuple[Column, ...]:
-    """One column per spec; ``model`` alone decides which are required and what is default.
-
-    A column that is all default is left out of the blob and read back as the model's own
-    default. A field with no default has nothing to be read back as, so its column is
-    required: always written, and refused when missing.
-    """
-    columns = []
-    for name, kind, coerce in specs:
-        field = model.model_fields[name]
-        required = field.is_required()
-        if required and kind is Kind.SPARSE:
-            raise RuntimeError(f"required field {name!r} cannot be a sparse column")
-        columns.append(Column(name, kind, None if required else field.default, coerce, required))
-    return tuple(columns)
 
 
 COLUMNS: tuple[Column, ...] = _model_columns(
@@ -244,373 +230,34 @@ COLUMNS: tuple[Column, ...] = _model_columns(
     ("text_source", Kind.SPARSE, _text_source),
 )
 
-
-@dataclass(frozen=True, slots=True)
-class ColumnTable:
-    """One stored row type: its format name and the columns every row is split into."""
-
-    format: str
-    columns: tuple[Column, ...]
-
-    def of_kind(self, kind: Kind) -> tuple[Column, ...]:
-        return tuple(column for column in self.columns if column.kind is kind)
-
-
 WORDS = ColumnTable(WORDS_FORMAT, COLUMNS)
 
 
 def check_columns_cover(fields: Iterable[str], columns: Iterable[Column] = COLUMNS) -> None:
     """Fail when a ``TranscriptWord`` field has no column (or a column names no field)."""
-    named = [column.name for column in columns]
-    missing = set(fields) - set(named)
-    extra = set(named) - set(fields)
-    if missing or extra or len(named) != len(set(named)):
-        raise RuntimeError(
-            "stored_transcripts.COLUMNS must list every TranscriptWord field once "
-            f"(missing {sorted(missing)}, unknown {sorted(extra)})"
-        )
-    for name in TIME_FIELDS:
-        if name not in named:
-            raise RuntimeError(f"stored_transcripts.COLUMNS must hold the time field {name!r}")
+    _codec_check_columns_cover(fields, columns)
 
 
 check_columns_cover(TranscriptWord.model_fields)
 
 
-def _same_bit_value(a: Any, b: Any) -> bool:
-    """Bit-exact equality: ``0.0`` and ``-0.0`` differ, ``0`` and ``0.0`` differ, tuples by element."""
-    if a is b:
-        return True
-    if a is None or b is None:
-        return False
-    ta, tb = type(a), type(b)
-    if ta is float or tb is float:
-        if ta is not tb or a != b:
-            return False
-        return a != 0.0 or (_copysign(1.0, a) < 0.0) is (_copysign(1.0, b) < 0.0)
-    if ta is tuple or tb is tuple:
-        return (
-            ta is tb
-            and len(a) == len(b)
-            and all(_same_bit_value(x, y) for x, y in zip(a, b, strict=True))
-        )
-    return bool(a == b)
-
-
-def _dump(value: Any) -> Any:
-    return list(value) if type(value) is tuple else value
-
-
-def _coerce_dense_values(values: list[Any], coerce: Coerce) -> list[Any]:
-    if coerce is _text:
-        try:
-            if "".join(values).isascii():
-                return values
-        except TypeError:
-            pass
-        return [v if type(v) is str and v.isascii() else _text(v) for v in values]
-    if coerce is _time:
-        if set(map(type, values)) <= {float} and _isfinite(sum(values)):
-            return values
-        return [v if type(v) is float and _isfinite(v) else _time(v) for v in values]
-    if coerce is _optional_float:
-        types = set(map(type, values))
-        if types <= {type(None)} or (
-            types <= {float, type(None)} and _isfinite(sum(filter(None, values)))
-        ):
-            return values
-        return [
-            None if v is None else (v if type(v) is float and _isfinite(v) else _optional_float(v))
-            for v in values
-        ]
-    if coerce is _optional_text:
-        types = set(map(type, values))
-        if types <= {type(None)} or (
-            types <= {str, type(None)} and "".join(filter(None, values)).isascii()
-        ):
-            return values
-        return [
-            None if v is None else (v if type(v) is str and v.isascii() else _text(v))
-            for v in values
-        ]
-    return [coerce(v) for v in values]
-
-
-def _encode_runs_column(
-    rows: Sequence[Mapping[str, Any]], column: Column
-) -> list[list[Any]] | None:
-    if not rows:
-        return None
-    name, default, coerce = column.name, column.default, column.coerce
-    encoded: list[list[Any]] = []
-    last_val: Any = _SENTINEL
-    for row in rows:
-        raw = row.get(name, default)
-        if encoded and (
-            raw is last_val
-            or (type(raw) is float and type(last_val) is float and raw == last_val and raw != 0.0)
-            or (type(raw) is str and type(last_val) is str and raw == last_val)
-        ):
-            encoded[-1][1] += 1
-            continue
-        value = coerce(raw)
-        if encoded and _same_bit_value(value, last_val):
-            encoded[-1][1] += 1
-        else:
-            encoded.append([_dump(value), 1])
-            last_val = value
-    if not column.required and len(encoded) == 1 and _same_bit_value(last_val, default):
-        return None
-    return encoded
-
-
-def _encode_sparse_column(rows: Sequence[Mapping[str, Any]], column: Column) -> list[list[Any]]:
-    name, default, coerce = column.name, column.default, column.coerce
-    fast_is = (default is None and coerce in (_optional_float, _optional_text, _pair)) or (
-        type(default) is bool and coerce is _flag
-    )
-    fast_str = coerce is _text_source and type(default) is str and default in _TEXT_SOURCES
-    pairs: list[list[Any]] = []
-    for slot, row in enumerate(rows):
-        raw = row.get(name, default)
-        if (fast_is and raw is default) or (
-            fast_str and (raw is default or (type(raw) is str and raw == default))
-        ):
-            continue
-        value = coerce(raw)
-        if not _same_bit_value(value, default):
-            pairs.append([slot, _dump(value)])
-    return pairs
-
-
 def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -> bytes:
-    """Canonical bytes for ``rows`` (live words pass ``word.__dict__``, a step passes raw dicts).
-
-    A field a row lacks takes its default; a row that lacks a required field raises. Floats go
-    through ``float()`` so ``1`` and ``1.0`` give the same bytes. A non-finite time raises; a
-    non-finite optional score becomes null.
-    """
-    document: dict[str, Any] = {"format": table.format, "count": len(rows)}
-    for column in table.of_kind(Kind.DENSE):
-        default = column.default
-        values = _coerce_dense_values(
-            [row.get(column.name, default) for row in rows], column.coerce
-        )
-        if column.required or (
-            any(v is not None for v in values)
-            if default is None
-            else any(not _same_bit_value(v, default) for v in values)
-        ):
-            document[column.name] = values
-    if runs := {
-        c.name: enc for c in table.of_kind(Kind.RUNS) if (enc := _encode_runs_column(rows, c))
-    }:
-        document["runs"] = runs
-    if sparse := {
-        c.name: pairs
-        for c in table.of_kind(Kind.SPARSE)
-        if (pairs := _encode_sparse_column(rows, c))
-    }:
-        document["sparse"] = sparse
-    return json.dumps(document, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode(
-        "ascii"
-    )
+    """Canonical bytes for ``rows`` (live words pass ``word.__dict__``, a step passes raw dicts)."""
+    return _codec_encode_rows(rows, table)
 
 
 def accepted_rows(
     rows: Iterable[Mapping[str, Any]], table: ColumnTable = WORDS
 ) -> list[dict[str, Any]]:
-    """Raw ``rows`` with each value read as the models read it: ``"1.5"`` is a time, ``1`` a flag.
-
-    For a file saved with inline words. A stored blob is only ever read strictly.
-    """
-    try:
-        return [
-            {
-                column.name: _ACCEPTED[column.coerce].validate_python(row[column.name])
-                for column in table.columns
-                if column.name in row
-            }
-            for row in rows
-        ]
-    except ValidationError:
-        raise _bad("a value is not valid") from None
-
-
-def _decode_dense_column(values: Any, size: int, name: str, coerce: Coerce) -> list[Any]:
-    if not isinstance(values, list) or len(values) != size:
-        raise _bad(f"column {name} does not match the word count")
-    return _coerce_dense_values(values, coerce)
-
-
-def _expand_runs_column(raw: Any, count: int, name: str, coerce: Coerce) -> list[Any]:
-    if not isinstance(raw, list):
-        raise _bad(f"column {name} is not a list")
-    total = 0
-    expanded: list[Any] = []
-    extend = expanded.extend
-    last_raw: Any = _SENTINEL
-    last_parsed: Any = None
-    for item in raw:
-        if not isinstance(item, list) or len(item) != 2:
-            raise _bad(f"column {name} has a malformed run")
-        length = item[1]
-        if not isinstance(length, int) or isinstance(length, bool) or length < 1:
-            raise _bad(f"column {name} has a bad run length")
-        total += length
-        if total > count:
-            raise _bad(f"column {name} runs are longer than the word count")
-        raw_value = item[0]
-        # Reuse cached str/identical coercions without coalescing distinct 0.0 / -0.0 floats.
-        if raw_value is last_raw or (
-            type(raw_value) is str and type(last_raw) is str and raw_value == last_raw
-        ):
-            parsed = last_parsed
-        else:
-            parsed = coerce(raw_value)
-            last_raw = raw_value
-            last_parsed = parsed
-        if length == 1:
-            expanded.append(parsed)
-        else:
-            extend([parsed] * length)
-    if total != count:
-        raise _bad(f"column {name} runs do not add up to the word count")
-    return expanded
-
-
-def _check_sparse(raw: Any, count: int, name: str) -> list[tuple[int, Any]]:
-    if not isinstance(raw, list):
-        raise _bad(f"column {name} is not a list")
-    pairs: list[tuple[int, Any]] = []
-    previous = -1
-    for item in raw:
-        if not isinstance(item, list) or len(item) != 2:
-            raise _bad(f"column {name} has a malformed entry")
-        slot = item[0]
-        if not isinstance(slot, int) or isinstance(slot, bool) or not previous < slot < count:
-            raise _bad(f"column {name} has a slot out of order or out of range")
-        previous = slot
-        pairs.append((slot, item[1]))
-    return pairs
-
-
-def _section(raw: Any, kind: Kind, table: ColumnTable) -> tuple[dict[str, Any], dict[str, Column]]:
-    by_name = {column.name: column for column in table.of_kind(kind)}
-    if not isinstance(raw, dict) or set(raw) - set(by_name):
-        raise _bad(f"its {kind.value} section is not valid")
-    return raw, by_name
-
-
-def _materialize_rows(columns: dict[str, list[Any]], size: int) -> list[dict[str, Any]]:
-    """Build row dicts from aligned column lists, using dict literals on common table shapes."""
-    if not columns:
-        return [{} for _ in range(size)]
-    keys = tuple(columns)
-    if keys == ("text", "start", "end", "track_id", "speaker"):
-        return [
-            {"text": t, "start": s, "end": e, "track_id": tid, "speaker": spk}
-            for t, s, e, tid, spk in zip(
-                columns["text"],
-                columns["start"],
-                columns["end"],
-                columns["track_id"],
-                columns["speaker"],
-                strict=True,
-            )
-        ]
-    if keys == ("text", "start", "end", "track_id", "source_id", "speaker"):
-        return [
-            {
-                "text": t,
-                "start": s,
-                "end": e,
-                "track_id": tid,
-                "source_id": sid,
-                "speaker": spk,
-            }
-            for t, s, e, tid, sid, spk in zip(
-                columns["text"],
-                columns["start"],
-                columns["end"],
-                columns["track_id"],
-                columns["source_id"],
-                columns["speaker"],
-                strict=True,
-            )
-        ]
-    if keys == ("text", "start", "end", "confidence"):
-        return [
-            {"text": t, "start": s, "end": e, "confidence": conf}
-            for t, s, e, conf in zip(
-                columns["text"],
-                columns["start"],
-                columns["end"],
-                columns["confidence"],
-                strict=True,
-            )
-        ]
-    if keys == ("text", "start", "end"):
-        return [
-            {"text": t, "start": s, "end": e}
-            for t, s, e in zip(columns["text"], columns["start"], columns["end"], strict=True)
-        ]
-    return [dict(zip(keys, values, strict=True)) for values in zip(*columns.values(), strict=True)]
-
-
-def _apply_sparse(rows: list[dict[str, Any]], raw: Any, count: int, table: ColumnTable) -> None:
-    section, by_name = _section(raw, Kind.SPARSE, table)
-    for name, entries in section.items():
-        coerce = by_name[name].coerce
-        for slot, value in _check_sparse(entries, count, name):
-            rows[slot][name] = coerce(value)
+    """Raw ``rows`` with each value read as the models read it: ``"1.5"`` is a time, ``1`` a flag."""
+    return _codec_accepted_rows(rows, table)
 
 
 def decode_rows(
     data: bytes, *, count: int | None = None, table: ColumnTable = WORDS
 ) -> list[dict[str, Any]]:
     """Validated word field dicts from ``data``; ``count`` is the ref's count, when known."""
-    try:
-        document = json.loads(data)
-    except (ValueError, RecursionError) as exc:
-        raise _bad("it is not valid JSON") from exc
-    if not isinstance(document, dict) or document.get("format") != table.format:
-        raise _bad(f"it is not a {table.format} blob")
-    allowed = {"format", "count", "runs", "sparse", *(c.name for c in table.of_kind(Kind.DENSE))}
-    if set(document) - allowed:
-        raise _bad("it has an unknown column")
-    size = document.get("count")
-    if not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= MAX_WORDS:
-        raise _bad("its word count is not valid")
-    if count is not None and size != count:
-        raise _bad("its word count does not match its reference")
-    columns: dict[str, list[Any]] = {}
-    for column in table.of_kind(Kind.DENSE):
-        if column.name not in document:
-            if column.required:
-                raise _bad(f"column {column.name} is missing")
-            continue
-        columns[column.name] = _decode_dense_column(
-            document[column.name], size, column.name, column.coerce
-        )
-    runs_section, run_columns = _section(document.get("runs", {}), Kind.RUNS, table)
-    if size:
-        for column in run_columns.values():
-            if column.required and column.name not in runs_section:
-                raise _bad(f"column {column.name} is missing")
-    for name, raw_runs in runs_section.items():
-        columns[name] = _expand_runs_column(raw_runs, size, name, run_columns[name].coerce)
-    rows = _materialize_rows(columns, size)
-    _apply_sparse(rows, document.get("sparse", {}), size, table)
-    return rows
-
-
-def _words_from_rows(rows: Iterable[Mapping[str, Any]]) -> list[TranscriptWord]:
-    row_list = rows if isinstance(rows, list) else list(rows)
-    try:
-        return _WORDS_ADAPTER.validate_python(row_list)
-    except ValidationError as exc:
-        raise _bad("a word is not valid") from exc
+    return _codec_decode_rows(data, count=count, table=table)
 
 
 def _active_ordinals(count: int, archived: set[int]) -> list[int]:
@@ -627,12 +274,7 @@ def _active_ordinals(count: int, archived: set[int]) -> list[int]:
 def pack_rows(
     rows: Sequence[Mapping[str, Any]], archived: Sequence[tuple[int, Mapping[str, Any]]]
 ) -> PackedWords:
-    """Pack active word ``rows`` and ``archived`` ``(ordinal, row)`` pairs.
-
-    Word rows are mappings (``word.__dict__`` for a live word, a raw dict for the step that
-    migrates a document), so the migration needs no live model. The blob holds every word
-    in original order; the runs name which of its slots are cut.
-    """
+    """Pack active word ``rows`` and ``archived`` ``(ordinal, row)`` pairs."""
     if not archived:
         data = encode_rows(rows)
         ref = ObjectRef(sha256=hashlib.sha256(data).hexdigest(), count=len(rows))
@@ -673,20 +315,12 @@ def pack_words(
 
 
 def remember_packed(transcript: Transcript, packed: PackedWords) -> None:
-    """Hand ``pack_transcript`` the packed form ``transcript`` was just decoded from.
-
-    An edited word or a changed archive packs afresh.
-    """
+    """Hand ``pack_transcript`` the packed form ``transcript`` was just decoded from."""
     remember_packed_entry(transcript, packed, _MEMO_KEY)
 
 
 def pack_transcript(transcript: Transcript) -> PackedWords:
-    """``pack_words`` for one transcript, reused until its words or its archive change.
-
-    The bytes and ref are memoized on the words list (valid while the process-wide words
-    revision is unchanged) together with the archive's ``(ordinal, word)`` objects, so a
-    cut that only moves words between the lists reuses the base blob incrementally.
-    """
+    """``pack_words`` for one transcript, reused until its words or its archive change."""
     return pack_transcript_cached(
         transcript,
         memo_key=_MEMO_KEY,
@@ -696,22 +330,132 @@ def pack_transcript(transcript: Transcript) -> PackedWords:
     )
 
 
-def _check_archive(runs: Sequence[ArchivedRun], count: int) -> list[bool]:
-    cut = [False] * count
-    for run in runs:
-        slot, ordinal, length = run
-        if (
-            not all(isinstance(n, int) and not isinstance(n, bool) for n in run)
-            or slot < 0
-            or ordinal < 0
-            or length < 1
-            or slot + length > count
-        ):
-            raise _bad("an archive range is out of bounds")
-        if any(cut[slot : slot + length]):
-            raise _bad("archive ranges overlap")
-        cut[slot : slot + length] = [True] * length
-    return cut
+def _sparse_values(
+    sparse: Mapping[str, list[tuple[int, Any]]], name: str, default: Any, size: int
+) -> Iterable[Any]:
+    pairs = sparse.get(name)
+    if pairs is None:
+        return repeat(default, size)
+    values = [default] * size
+    for slot, value in pairs:
+        values[slot] = value
+    return values
+
+
+def _sparse_field_sets(
+    sparse: Mapping[str, list[tuple[int, Any]]], base_fields: set[str]
+) -> dict[int, set[str]]:
+    by_slot: dict[int, set[str]] = {}
+    for name, pairs in sparse.items():
+        for slot, _ in pairs:
+            fset = by_slot.get(slot)
+            if fset is None:
+                fset = base_fields.copy()
+                by_slot[slot] = fset
+            fset.add(name)
+    return by_slot
+
+
+def _word_columns_iter(decoded: DecodedColumns) -> Iterable[tuple[Any, ...]]:
+    size = decoded.size
+    cols = decoded.columns
+    sparse = decoded.sparse
+    nones = [None] * size
+    return zip(
+        cols["text"],
+        cols["start"],
+        cols["end"],
+        cols.get("confidence") or nones,
+        cols.get("segment_avg_logprob") or nones,
+        cols.get("segment_no_speech_prob") or nones,
+        cols.get("segment_compression_ratio") or nones,
+        _sparse_values(sparse, "suppressed", False, size),
+        cols.get("audibility_status") or nones,
+        cols.get("dominant_track") or nones,
+        cols.get("speaker_match_track") or nones,
+        cols.get("speaker_match_score") or nones,
+        _sparse_values(sparse, "suspect_hallucination", False, size),
+        cols.get("alignment_score") or nones,
+        _sparse_values(sparse, "trimmed_from", None, size),
+        _sparse_values(sparse, "snapped_from", None, size),
+        _sparse_values(sparse, "timing_edited", False, size),
+        _sparse_values(sparse, "overlong", False, size),
+        _sparse_values(sparse, "ignored", False, size),
+        _sparse_values(sparse, "audibility_locked", False, size),
+        _sparse_values(sparse, "text_source", "asr", size),
+        strict=True,
+    )
+
+
+def _construct_words(decoded: DecodedColumns) -> list[TranscriptWord]:
+    if decoded.size == 0:
+        return []
+    base_fields = set(decoded.columns)
+    by_slot = _sparse_field_sets(decoded.sparse, base_fields) if decoded.sparse else None
+    new_word = _NEW_WORD
+    obj_setattr = _OBJECT_SETATTR
+    words: list[TranscriptWord] = []
+    append = words.append
+    for idx, (
+        t,
+        s,
+        e,
+        conf,
+        sal,
+        snsp,
+        scr,
+        sup,
+        aud,
+        dt,
+        smt,
+        sms,
+        sh,
+        als,
+        tf,
+        sf,
+        te,
+        ov,
+        ig,
+        al,
+        ts,
+    ) in enumerate(_word_columns_iter(decoded)):
+        word = new_word(TranscriptWord)
+        obj_setattr(
+            word,
+            "__dict__",
+            {
+                "text": t,
+                "start": s,
+                "end": e,
+                "confidence": conf,
+                "segment_avg_logprob": sal,
+                "segment_no_speech_prob": snsp,
+                "segment_compression_ratio": scr,
+                "suppressed": sup,
+                "audibility_status": aud,
+                "dominant_track": dt,
+                "speaker_match_track": smt,
+                "speaker_match_score": sms,
+                "suspect_hallucination": sh,
+                "alignment_score": als,
+                "trimmed_from": tf,
+                "snapped_from": sf,
+                "timing_edited": te,
+                "overlong": ov,
+                "ignored": ig,
+                "audibility_locked": al,
+                "text_source": ts,
+            },
+        )
+        obj_setattr(
+            word,
+            "__pydantic_fields_set__",
+            (by_slot.get(idx) or base_fields.copy()) if by_slot is not None else base_fields.copy(),
+        )
+        obj_setattr(word, "__pydantic_extra__", None)
+        obj_setattr(word, "__pydantic_private__", None)
+        append(word)
+    return words
 
 
 def unpack_words(
@@ -722,12 +466,15 @@ def unpack_words(
         runs = [ArchivedRun(*run) for run in archived]
     except TypeError as exc:
         raise _bad("an archive range is malformed") from exc
-    rows = decode_rows(data, count=count)
-    cut = _check_archive(runs, len(rows))
-    words = _words_from_rows(rows)
+    decoded = _decode_columns(data, count=count, table=WORDS)
+    cut = check_archive(runs, decoded.size)
+    words = _construct_words(decoded)
     active = [word for word, is_cut in zip(words, cut, strict=True) if not is_cut]
     cut_words = [
-        ArchivedTranscriptWord(ordinal=run.ordinal + offset, word=words[run.slot + offset])
+        ArchivedTranscriptWord.model_construct(
+            ordinal=run.ordinal + offset,
+            word=words[run.slot + offset],
+        )
         for run in runs
         for offset in range(run.length)
     ]
@@ -761,10 +508,7 @@ def pack_combined_rows(rows: Sequence[Mapping[str, Any]]) -> PackedCombined:
 
 
 def remember_packed_combined(combined: CombinedTranscript, packed: PackedCombined) -> None:
-    """Hand ``pack_combined`` the packed form ``combined`` was just decoded from.
-
-    Any edit to an utterance or the utterances list packs afresh.
-    """
+    """Hand ``pack_combined`` the packed form ``combined`` was just decoded from."""
     utterances = combined.utterances
     if isinstance(utterances, CombinedUtterances):
         utterances.memoized(_COMBINED_MEMO_KEY, lambda: packed)
@@ -782,8 +526,40 @@ def pack_combined(combined: CombinedTranscript) -> PackedCombined:
 
 
 def unpack_combined(data: bytes, *, count: int | None = None) -> CombinedTranscript:
-    rows = decode_rows(data, count=count, table=COMBINED)
-    try:
-        return CombinedTranscript(utterances=_UTTERANCES_ADAPTER.validate_python(rows))
-    except ValidationError as exc:
-        raise _bad("an utterance is not valid") from exc
+    """Decode ``data`` directly into a tracked ``CombinedTranscript``."""
+    decoded = _decode_columns(data, count=count, table=COMBINED)
+    if decoded.size == 0:
+        return CombinedTranscript(utterances=CombinedUtterances())
+    cols = decoded.columns
+    base_fields = set(cols)
+    new_utterance = _NEW_UTTERANCE
+    obj_setattr = _OBJECT_SETATTR
+    utterances: list[CombinedUtterance] = []
+    append = utterances.append
+    for t, s, e, tid, sid, spk in zip(
+        cols["text"],
+        cols["start"],
+        cols["end"],
+        cols["track_id"],
+        cols.get("source_id") or [None] * decoded.size,
+        cols["speaker"],
+        strict=True,
+    ):
+        utterance = new_utterance(CombinedUtterance)
+        obj_setattr(
+            utterance,
+            "__dict__",
+            {
+                "track_id": tid,
+                "source_id": sid,
+                "speaker": spk,
+                "start": s,
+                "end": e,
+                "text": t,
+            },
+        )
+        obj_setattr(utterance, "__pydantic_fields_set__", base_fields.copy())
+        obj_setattr(utterance, "__pydantic_extra__", None)
+        obj_setattr(utterance, "__pydantic_private__", None)
+        append(utterance)
+    return CombinedTranscript(utterances=CombinedUtterances(utterances))

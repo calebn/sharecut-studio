@@ -909,3 +909,129 @@ def test_dialogue_render_hashes_and_audio_basis_parity_and_freshness(tmp_path: P
     assert second_hashes["host"] != first_hashes["host"]
     assert second_hashes["guest"] == first_hashes["guest"]
     assert audio_basis(project, defaults=defaults) != first_basis
+
+
+def test_track_audio_payload_and_hash_parity_across_frozen_and_clip_variants(
+    tmp_path: Path, sample_wav: Path
+) -> None:
+    from podcast_mcp.engines.play_audit import track_audio_payload
+    from podcast_mcp.models import (
+        ClipJoinMode,
+        ClipMuteRegion,
+        FadeCurve,
+        Transcript,
+        TranscriptWord,
+    )
+    from podcast_mcp.util.batch_scope import frozen_state
+
+    (tmp_path / "host.wav").write_bytes(sample_wav.read_bytes())
+    (tmp_path / "alt.wav").write_bytes(sample_wav.read_bytes())
+    (tmp_path / "guest.wav").write_bytes(sample_wav.read_bytes())
+    project = EpisodeProject.create("parity", str(tmp_path))
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="host.wav", duration_sec=10.0),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="guest.wav", duration_sec=10.0),
+        ),
+    ]
+    project.sources = [SourceRecording(id="alt", path="alt.wav")]
+    project.clips = [
+        Clip(
+            id="h1",
+            track_id="host",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=0.0,
+            join_in_mode=ClipJoinMode.CUT,
+        ),
+        Clip(
+            id="h2",
+            track_id="host",
+            source_start=2.0,
+            source_end=4.0,
+            timeline_start=2.0,
+            join_in_mode=ClipJoinMode.FADE,
+        ),
+        Clip(
+            id="h3",
+            track_id="host",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=4.0,
+            source_id="alt",
+            join_in_mode=ClipJoinMode.CROSSFADE,
+            fade_in_curve=FadeCurve.EQUAL_POWER,
+            fade_out_curve=FadeCurve.S,
+            gain_db=-1.5,
+            auto_reduction=False,
+            mute_regions=[ClipMuteRegion(start_s=0.5, end_s=1.0)],
+        ),
+        Clip(
+            id="g1",
+            track_id="guest",
+            source_start=0.0,
+            source_end=3.0,
+            timeline_start=0.0,
+        ),
+    ]
+    project.edit_decisions = [
+        EditDecision(
+            id="e_app",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=1.0,
+            end=1.5,
+            applied=True,
+        ),
+        EditDecision(
+            id="e_pend",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=2.0,
+            end=2.5,
+            applied=False,
+        ),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[TranscriptWord(text="skip", start=0.2, end=0.4, ignored=True)],
+        )
+    ]
+
+    defaults = load_defaults()
+    unfrozen_hashes = {
+        tid: track_render_hash(project, tid, defaults=defaults) for tid in ("host", "guest")
+    }
+    unfrozen_payloads = {
+        (tid, stable): track_audio_payload(project, tid, defaults=defaults, stable=stable)
+        for tid in ("host", "guest")
+        for stable in (False, True)
+    }
+    with frozen_state():
+        frozen_hashes = dialogue_render_hashes(project, defaults=defaults)
+        frozen_payloads = {
+            (tid, stable): track_audio_payload(project, tid, defaults=defaults, stable=stable)
+            for tid in ("host", "guest")
+            for stable in (False, True)
+        }
+    assert frozen_hashes == unfrozen_hashes
+    assert frozen_payloads == unfrozen_payloads
+    assert [e["id"] for e in unfrozen_payloads[("host", False)]["edits"]] == ["e_app"]
+    assert "id" not in unfrozen_payloads[("host", True)]["edits"][0]
+    assert "ignored_words" in unfrozen_payloads[("host", False)]["clips"][0]
+    assert "ignored_words" not in unfrozen_payloads[("host", False)]["clips"][2]
+
+    # Toggling ignored in-place updates host render hash without affecting guest.
+    project.transcripts[0].words[0].ignored = False
+    after_hashes = dialogue_render_hashes(project, defaults=defaults)
+    assert after_hashes["host"] != frozen_hashes["host"]
+    assert after_hashes["guest"] == frozen_hashes["guest"]

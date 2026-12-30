@@ -108,6 +108,16 @@ def clips_for_track(project: EpisodeProject, track_id: str) -> list[Clip]:
     )
 
 
+def clips_for_track_readonly(project: EpisodeProject, track_id: str) -> list[Clip]:
+    """Return ``track_id``'s timeline-sorted clips without copying inside ``frozen_state``."""
+    if _frozen.get() is not None:
+        return _clips_by_track(project).get(track_id) or []
+    return sorted(
+        (c for c in project.clips if c.track_id == track_id),
+        key=_TIMELINE_START,
+    )
+
+
 def clips_abut(left: Clip, right: Clip) -> bool:
     """True when ``right`` starts within :data:`JOIN_GAP_TOLERANCE_SEC` of ``left``'s end.
 

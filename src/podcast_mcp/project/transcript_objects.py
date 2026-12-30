@@ -33,6 +33,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field, NonNegativeInt, StrictInt, TypeAdapter, ValidationError
 
+from podcast_mcp.models.packed_words_base import (
+    PackedWordBase,
+    contiguous_slots,
+    slots_match_by_identity,
+)
 from podcast_mcp.models.stored_transcripts import (
     COMBINED,
     ArchivedRun,
@@ -41,6 +46,7 @@ from podcast_mcp.models.stored_transcripts import (
     PackedWords,
     StoredWordsError,
     accepted_rows,
+    check_archive,
     pack_combined,
     pack_combined_rows,
     pack_rows,
@@ -51,12 +57,15 @@ from podcast_mcp.models.stored_transcripts import (
     unpack_words,
 )
 from podcast_mcp.models.transcript import (
+    ArchivedTranscriptWord,
     CombinedTranscript,
     CombinedUtterances,
     Transcript,
     TranscriptsSection,
+    TranscriptWord,
     TranscriptWords,
 )
+from podcast_mcp.models.words_revision import word_attr_revision
 from podcast_mcp.project.object_store import (
     LayeredObjects,
     MemoryObjects,
@@ -181,53 +190,90 @@ def _read(objects: ObjectReader, ref: ObjectRef, what: str) -> bytes:
 
 def _index_existing_transcripts(
     existing: TranscriptsSection | None,
-) -> dict[tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]]:
+) -> dict[tuple[str, int], list[tuple[Transcript, PackedWords]]]:
     if existing is None:
         return {}
-    indexed: dict[
-        tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]
-    ] = {}
+    indexed: dict[tuple[str, int], list[tuple[Transcript, PackedWords]]] = {}
     for transcript in existing.per_track:
         packed = pack_transcript(transcript)
-        key = (packed.ref.sha256, packed.ref.count, packed.archived)
+        key = (packed.ref.sha256, packed.ref.count)
         indexed.setdefault(key, []).append((transcript, packed))
     return indexed
+
+
+def _recover_slots(prev: Transcript, count: int) -> tuple[TranscriptWord, ...] | None:
+    base = prev._packed_base
+    if (
+        isinstance(base, PackedWordBase)
+        and base.word_attr_rev == word_attr_revision()
+        and slots_match_by_identity(base.slots, prev.words, prev.archived_words)
+    ):
+        slots: tuple[TranscriptWord, ...] | None = base.slots
+    else:
+        slots = contiguous_slots(prev.words, prev.archived_words)
+    if slots is None or len(slots) != count:
+        return None
+    return slots
 
 
 def _reuse_transcript(
     row: StoredTranscript,
     data: bytes,
-    existing_index: Mapping[
-        tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]
-    ],
+    existing_index: Mapping[tuple[str, int], list[tuple[Transcript, PackedWords]]],
 ) -> Transcript | None:
     if not existing_index:
         return None
-    runs = tuple(ArchivedRun(*run) for run in row.archived)
-    candidates = existing_index.get((row.words_ref.sha256, row.words_ref.count, runs))
+    candidates = existing_index.get((row.words_ref.sha256, row.words_ref.count))
     if not candidates:
         return None
-    for idx, (_, cand_packed) in enumerate(candidates):
-        if cand_packed.data == data:
-            prev, prev_packed = candidates.pop(idx)
-            break
-    else:
-        return None
+    runs = tuple(ArchivedRun(*run) for run in row.archived)
     scalars = {name: getattr(row, name) for name in SCALAR_FIELDS}
-    words = (
-        prev.words.copy_preserving_memo()
-        if isinstance(prev.words, TranscriptWords)
-        else TranscriptWords(prev.words)
-    )
-    transcript = prev.model_copy(
-        update={
-            **scalars,
-            "words": words,
-            "archived_words": list(prev.archived_words),
-        }
-    )
-    remember_packed(transcript, prev_packed)
-    return transcript
+    for idx, (_, cand_packed) in enumerate(candidates):
+        if cand_packed.archived == runs and cand_packed.data == data:
+            prev, prev_packed = candidates.pop(idx)
+            words = (
+                prev.words.copy_preserving_memo()
+                if isinstance(prev.words, TranscriptWords)
+                else TranscriptWords(prev.words)
+            )
+            transcript = prev.model_copy(
+                update={
+                    **scalars,
+                    "words": words,
+                    "archived_words": list(prev.archived_words),
+                }
+            )
+            remember_packed(transcript, prev_packed)
+            return transcript
+    for idx, (prev, cand_packed) in enumerate(candidates):
+        if cand_packed.data != data:
+            continue
+        if not all(run.slot == run.ordinal for run in cand_packed.archived):
+            continue
+        cut = check_archive(runs, row.words_ref.count)
+        slots = _recover_slots(prev, row.words_ref.count)
+        if slots is None:
+            continue
+        candidates.pop(idx)
+        active = [w for w, is_cut in zip(slots, cut, strict=True) if not is_cut]
+        cut_words = [
+            ArchivedTranscriptWord.model_construct(
+                ordinal=run.ordinal + offset,
+                word=slots[run.slot + offset],
+            )
+            for run in runs
+            for offset in range(run.length)
+        ]
+        transcript = prev.model_copy(
+            update={
+                **scalars,
+                "words": TranscriptWords(active),
+                "archived_words": cut_words,
+            }
+        )
+        remember_packed(transcript, PackedWords(data, row.words_ref, runs))
+        return transcript
+    return None
 
 
 def _reuse_combined(

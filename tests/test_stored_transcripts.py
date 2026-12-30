@@ -865,3 +865,154 @@ def test_coerce_dense_values_edge_cases() -> None:
         _coerce_dense_values([None, "\ud800"], _optional_text)
     with pytest.raises(StoredWordsError):
         _coerce_dense_values([None, 123], _optional_text)
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_unpack_words_and_combined_randomized_parity_with_adapters(seed: int) -> None:
+    from pydantic import TypeAdapter
+
+    from podcast_mcp.models.stored_transcripts import COMBINED, unpack_combined
+    from podcast_mcp.models.transcript import CombinedTranscript, CombinedUtterance
+
+    words_adapter = TypeAdapter(list[TranscriptWord])
+    utterances_adapter = TypeAdapter(list[CombinedUtterance])
+    rng = random.Random(seed + 7446)
+
+    # Mix integer times, -0.0, NaN/inf optional floats (encoded via raw JSON), Unicode, sparse flags.
+    count = rng.randrange(0, 45)
+    raw_words = [_random_word(rng, i * 0.4) for i in range(count)]
+    cut_indices = sorted(rng.sample(range(count), rng.randrange(0, count + 1))) if count else []
+    active = [w for i, w in enumerate(raw_words) if i not in cut_indices]
+    archived = [ArchivedTranscriptWord(ordinal=i, word=raw_words[i]) for i in cut_indices]
+    packed = pack_words(active, archived)
+
+    got_active, got_archived = unpack_words(packed.data, packed.archived, count=packed.ref.count)
+    decoded_rows = decode_rows(packed.data, count=packed.ref.count)
+    ref_words = words_adapter.validate_python(decoded_rows)
+    cut_mask = [False] * count
+    for run in packed.archived:
+        for offset in range(run.length):
+            cut_mask[run.slot + offset] = True
+    ref_active = [w for w, c in zip(ref_words, cut_mask, strict=True) if not c]
+    ref_archived = [
+        ArchivedTranscriptWord(ordinal=run.ordinal + offset, word=ref_words[run.slot + offset])
+        for run in packed.archived
+        for offset in range(run.length)
+    ]
+
+    assert got_active == ref_active
+    assert got_archived == ref_archived
+    for got_w, ref_w in zip(got_active, ref_active, strict=True):
+        assert _fingerprint(got_w) == _fingerprint(ref_w)
+        assert got_w.model_fields_set == ref_w.model_fields_set
+        assert got_w.model_dump() == ref_w.model_dump()
+        assert got_w.model_dump(mode="json") == ref_w.model_dump(mode="json")
+        assert repr(got_w) == repr(ref_w)
+    if len(got_active) >= 2:
+        was_suppressed = got_active[1].suppressed
+        before_set_1 = set(got_active[1].model_fields_set)
+        got_active[0].suppressed = not got_active[0].suppressed
+        assert "suppressed" in got_active[0].model_fields_set
+        assert got_active[1].suppressed is was_suppressed
+        assert got_active[1].model_fields_set == before_set_1
+
+    # Also test int-as-float and raw JSON with sparse subsets on unpack_words.
+    raw_doc: dict[str, Any] = {
+        "format": WORDS_FORMAT,
+        "count": 3,
+        "text": ["wörld", "😀", "ok"],
+        "start": [0, -0.0, 2],
+        "end": [1, 1.5, 3.0],
+        "confidence": [1, None, -0.0],
+        "sparse": {"suppressed": [[1, True]], "text_source": [[2, "person"]]},
+    }
+    raw_blob = json.dumps(raw_doc).encode("ascii")
+    raw_got, _ = unpack_words(raw_blob, [], count=3)
+    raw_ref = words_adapter.validate_python(decode_rows(raw_blob, count=3))
+    for gw, rw in zip(raw_got, raw_ref, strict=True):
+        assert _fingerprint(gw) == _fingerprint(rw)
+        assert gw.model_fields_set == rw.model_fields_set
+        assert gw.model_dump(mode="json") == rw.model_dump(mode="json")
+
+    # Combined utterances parity (including empty count=0 and alternating runs).
+    u_count = 0 if seed == 0 else rng.randrange(1, 35)
+    u_rows = [
+        {
+            "track_id": rng.choice(["host", "guest1", "guest2"]),
+            "source_id": rng.choice([None, "src1", "src2"]),
+            "speaker": rng.choice(["Host", "Guest 1", "wörld"]),
+            "start": rng.choice([0, -0.0, i * 0.5]),
+            "end": i * 0.5 + 0.4,
+            "text": rng.choice(["hello", "wörld", "😀"]),
+        }
+        for i in range(u_count)
+    ]
+    c_blob = encode_rows(u_rows, COMBINED)
+    got_combined = unpack_combined(c_blob, count=u_count)
+    ref_combined = CombinedTranscript(
+        utterances=utterances_adapter.validate_python(
+            decode_rows(c_blob, count=u_count, table=COMBINED)
+        )
+    )
+    assert got_combined == ref_combined
+    for gu, ru in zip(got_combined.utterances, ref_combined.utterances, strict=True):
+        assert gu.model_fields_set == ru.model_fields_set
+        assert gu.model_dump() == ru.model_dump()
+        assert repr(gu) == repr(ru)
+
+
+def test_encode_and_decode_runs_alternating_strings_and_sparse_defaults_parity() -> None:
+    from podcast_mcp.models.stored_transcripts import COMBINED, WORDS, unpack_combined
+
+    rows: list[dict[str, Any]] = []
+    for i in range(400):
+        rows.append(
+            {
+                "text": "wörld" if i % 2 else "😀",
+                "start": -0.0 if i % 4 == 0 else (0 if i % 4 == 1 else float(i)),
+                "end": float(i) + 0.5,
+                "confidence": float("nan") if i % 7 == 0 else (-0.0 if i % 3 == 0 else 0.9),
+                "segment_avg_logprob": -0.0 if i % 2 == 0 else 0.0,
+                "audibility_status": "audible" if i % 2 == 0 else "bleed",
+                "dominant_track": "host" if i % 2 == 0 else "guest1",
+                "speaker_match_track": None if i % 3 == 0 else "host",
+                "suppressed": i % 11 == 0,
+                "snapped_from": float("inf") if i % 13 == 0 else (-0.0 if i % 17 == 0 else None),
+                "trimmed_from": (-0.0, 0.0) if i % 19 == 0 else None,
+                "text_source": "asr" if i % 5 else "person",
+            }
+        )
+    encoded = encode_rows(rows)
+    assert encoded == _reference_encode_rows(rows, WORDS)
+    decoded_words, _ = unpack_words(encoded, [], count=len(rows))
+    assert pack_words(decoded_words, []).data == encoded
+
+    # Verify decode_rows fast shape ("text", "start", "end", "confidence", "alignment_score").
+    dense5 = [
+        {"text": "a", "start": 0.0, "end": 0.5, "confidence": 0.9, "alignment_score": 0.8},
+        {"text": "b", "start": 0.5, "end": 1.0, "confidence": None, "alignment_score": 0.7},
+    ]
+    assert decode_rows(encode_rows(dense5)) == dense5
+
+    # Combined alternating strings across 300 rows (hits _encode_runs_column / _expand_runs_column cache).
+    c_rows = [
+        {
+            "track_id": "host" if i % 2 == 0 else "guest1",
+            "source_id": None if i % 3 == 0 else "s1",
+            "speaker": "Host" if i % 2 == 0 else "Guest 1",
+            "start": -0.0 if i == 0 else float(i),
+            "end": float(i) + 0.5,
+            "text": "ok",
+        }
+        for i in range(300)
+    ]
+    c_encoded = encode_rows(c_rows, COMBINED)
+    assert c_encoded == _reference_encode_rows(c_rows, COMBINED)
+    c_unpacked = unpack_combined(c_encoded, count=len(c_rows))
+    assert [u.track_id for u in c_unpacked.utterances] == [r["track_id"] for r in c_rows]
+    assert [u.speaker for u in c_unpacked.utterances] == [r["speaker"] for r in c_rows]
+    assert [u.source_id for u in c_unpacked.utterances] == [r["source_id"] for r in c_rows]
+
+    # Surrogate in runs fails cleanly.
+    with pytest.raises(StoredWordsError):
+        encode_rows([{**c_rows[0], "speaker": "\ud800"}], COMBINED)
