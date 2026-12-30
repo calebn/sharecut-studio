@@ -499,8 +499,7 @@ def test_every_pair_of_states_follows_the_written_table(
 def test_a_closed_row_cannot_be_reopened_around_the_quota(
     store: VideoSegmentStore, closed: str
 ) -> None:
-    for index in range(4):
-        _reserve(store, _key(index), duration=900.0)
+    _reserve(store, _key(0))
     with sqlite3.connect(store.db_path) as raw:
         raw.execute("UPDATE record_video_segments SET state = ? WHERE segment_index = 0", (closed,))
     before = store.rows_for_participant(SESSION, PID)

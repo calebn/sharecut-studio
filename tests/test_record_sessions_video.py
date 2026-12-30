@@ -294,7 +294,7 @@ def test_video_not_agreed_to_is_said_as_the_ledger_says_it() -> None:
     ("ended", "refused", "removed"),
     [(False, False, False), (True, False, False), (False, True, False), (False, False, True)],
 )
-def test_only_a_limit_that_clears_may_still_arrive_while_the_room_can_take_it(
+def test_only_a_reason_that_clears_may_still_arrive_while_the_room_can_take_it(
     reason: VideoRefusal, ended: bool, refused: bool, removed: bool
 ) -> None:
     video = summarize_video(
