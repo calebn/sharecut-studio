@@ -108,20 +108,19 @@ type Page = {
 
 describe("a host page fed only by command replies", () => {
   const pages = Object.entries(sessions)
-    .flatMap(
-      ([seed, { steps }]) =>
-        [-1, ...steps.flatMap((step, at) => (step.joined ? [at] : []))].flatMap(
-          (from): Page[] =>
-            from >= 0 && !steps[from]!.shell
-              ? [{ seed, from, reads: "answered" }]
-              : [
-                  { seed, from, reads: "answered" },
-                  { seed, from, reads: "never answered" },
-                ],
-        ),
-      // A page that reloads needs the state of that moment, so only a page that
-      // never has to is replayed where some states were not recorded.
+    .flatMap(([seed, { steps }]) =>
+      [-1, ...steps.flatMap((step, at) => (step.joined ? [at] : []))].flatMap(
+        (from): Page[] =>
+          from >= 0 && !steps[from]!.shell
+            ? [{ seed, from, reads: "answered" }]
+            : [
+                { seed, from, reads: "answered" },
+                { seed, from, reads: "never answered" },
+              ],
+      ),
     )
+    // A page that reloads needs the state of that moment, so only a page that
+    // never has to is replayed where some states were not recorded.
     .filter(
       ({ seed, reads }) =>
         reads === "answered" ||
