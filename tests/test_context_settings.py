@@ -22,7 +22,13 @@ from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.project.history.diff import diff_snapshots
 from podcast_mcp.project.history.summary import summarize_diff
 from podcast_mcp.project.merge import ProjectMergeConflict, merged_project, project_merge_data
-from podcast_mcp.project.transcript_context import load_transcript_context, store_context
+from podcast_mcp.project.transcript_context import (
+    LearnedReplacement,
+    ReplacementRule,
+    WordListFileError,
+    load_transcript_context,
+    store_context,
+)
 
 OLDER = Path(__file__).parent / "fixtures" / "context_2_41"
 
@@ -92,6 +98,22 @@ def test_an_odd_key_in_the_file_does_not_stop_a_save(held: dict, project: Episod
     assert _set(project, terms=["Zeb"])
 
     assert load_transcript_context(project).terms == ["Zeb"]
+
+
+def test_an_added_word_stays_listed_when_an_unreadable_file_is_deleted(
+    project: EpisodeProject,
+) -> None:
+    path = project.workspace_path() / "transcript_context.yaml"
+    rule = LearnedReplacement("r1", "wazoo", "Wazzu", "word", "2026-12-30T00:00:00Z")
+    _set(project, learned_replacements=[rule])
+    path.write_bytes(b"terms: [foo\n  bar: {")
+    with pytest.raises(WordListFileError):
+        load_transcript_context(project)
+
+    path.unlink()
+
+    listed = load_transcript_context(project).learned_replacements
+    assert [(r.match, r.replace) for r in listed] == [("wazoo", "Wazzu")]
 
 
 def test_storing_what_is_already_read_changes_nothing(project: EpisodeProject) -> None:
@@ -190,8 +212,6 @@ def test_a_lower_layers_edit_keeps_flowing_until_the_app_sets_that_setting(
 def test_only_rules_a_lower_file_does_not_give_are_stored(project: EpisodeProject) -> None:
     ctx = load_transcript_context(project)
     lower = list(ctx.replacements)
-    from podcast_mcp.project.transcript_context import ReplacementRule
-
     ctx.replacements = [*lower, ReplacementRule("pod cast", "podcast")]
 
     store_context(project, ctx)
