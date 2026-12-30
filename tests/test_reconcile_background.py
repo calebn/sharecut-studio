@@ -361,8 +361,8 @@ def test_background_reconcile_waits_while_the_render_lock_is_held_elsewhere(
 def _record_pushes(monkeypatch, path: Path) -> list[bool]:
     pushed: list[bool] = []
     monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.after_agent_mutation",
-        lambda _ws: pushed.append(rb.reconcile_pending(path)),
+        "podcast_mcp.services.document_sync.notify_document_changed",
+        lambda _path, **_kwargs: pushed.append(rb.reconcile_pending(path)),
     )
     return pushed
 
@@ -431,10 +431,10 @@ def test_a_failed_push_is_logged_and_never_raises(minimal_project, monkeypatch, 
     path = Path(minimal_project)
     monkeypatch.setattr(rb, "_reconcile_once", lambda _path, _fingerprint: None)
 
-    def boom(_ws):
+    def boom(_path, **_kwargs):
         raise RuntimeError("socket closed")
 
-    monkeypatch.setattr("podcast_mcp.services.document_sync.after_agent_mutation", boom)
+    monkeypatch.setattr("podcast_mcp.services.document_sync.notify_document_changed", boom)
 
     with caplog.at_level(logging.WARNING):
         rb.reconcile_in_background(path, "fp")

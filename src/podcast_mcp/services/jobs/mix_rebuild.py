@@ -59,9 +59,9 @@ class MixRebuild:
         """Push the premix's rebuilding flag to open tabs when a premix rebuild starts or ends."""
         if job.kind != "render_preview":
             return
-        from podcast_mcp.services.document_sync import notify_document_changed
+        from podcast_mcp.services.document_sync import ViewProjection, notify_document_changed
 
-        notify_document_changed(job.project_path)
+        notify_document_changed(job.project_path, projection=ViewProjection.MIX.value)
 
 
 __all__ = ["MIX_REBUILD_MAX_SEC", "MIX_STILL_UPDATING", "MixRebuild"]
