@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.config.defaults import bundled_defaults
+from podcast_mcp.config.defaults import EffectiveConfig, bundled_defaults
 from podcast_mcp.config.setting_kinds import with_shipped_kinds
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.transcript import resolve_caption_limits
@@ -23,13 +23,13 @@ def runnable_config(
     from_step: str | None,
     only_step: str | None,
     skip_steps: list[str] | None,
-) -> dict[str, Any]:
+) -> EffectiveConfig:
     """*config* with every value of its kind, or a refusal that names the one that isn't.
 
     When the steps include the export, formats and caption limits that would stop the run at its last step are
     refused too, and a format given by name alone, such as ``mp3``, becomes one.
     """
-    ready = with_shipped_kinds(config, bundled_defaults())
+    ready: EffectiveConfig = with_shipped_kinds(config, bundled_defaults())
     validate_review_settings(ready)
     steps = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if (export := ready.get("export")) and EXPORT_STEP in {name for name, _ in steps}:
@@ -37,8 +37,8 @@ def runnable_config(
     return ready
 
 
-def _usable_export(given: Mapping[str, Any]) -> dict[str, Any]:
-    export = dict(given)
+def _usable_export(given: Mapping[str, Any]) -> Mapping[str, Any]:
+    export: EffectiveConfig = dict(given)
     if formats := export.get("formats"):
         export["formats"] = [_usable_format(row) for row in formats]
     try:
@@ -48,7 +48,7 @@ def _usable_export(given: Mapping[str, Any]) -> dict[str, Any]:
     return export
 
 
-def _usable_format(row: object) -> dict[str, Any]:
+def _usable_format(row: object) -> Mapping[str, Any]:
     made = dict(row) if isinstance(row, Mapping) else {"ext": row}
     ext = str(made.get("ext") or made.get("extension") or "").lstrip(".").lower()
     if not ext or (ext not in AUDIO_EXPORT_MEDIA and not (made.get("codec") or made.get("format"))):
