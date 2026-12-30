@@ -400,6 +400,7 @@ def _tests_tree(tmp_path: Path) -> Path:
 @pytest.fixture
 def no_smoke(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cp, "SMOKE_TESTS", ())
+    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ())
 
 
 def test_changed_tests_selects_changed_test_files_and_their_references(
@@ -425,6 +426,22 @@ def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
     }
     assert guards <= set(cp.changed_tests(["src/podcast_mcp/engines/debleed_pipeline.py"]))
     assert not guards & set(cp.changed_tests(["docs/setup.md"])) - set(cp.SMOKE_TESTS)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "src/podcast_mcp/gui/routes/record_host_video.py",
+        "src/podcast_mcp/engines/ungated_audio.py",
+    ],
+)
+def test_a_src_change_always_selects_the_route_inventory_and_store_catalog(
+    changed: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guards = {"tests/test_gui_route_inventory.py", "tests/test_persistent_store_catalog.py"}
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 0)
+    assert guards <= set(cp.changed_tests([changed]))
+    assert not guards & set(cp.changed_tests(["README.md"]))
 
 
 def test_src_guards_are_found_by_content_and_never_the_planner_tests(
@@ -461,6 +478,7 @@ def _priced_tree(
     seconds = {f"tests/{name}.py": cost for name, (_, cost) in tests.items()}
     monkeypatch.setattr(cp, "load_durations", lambda: seconds)
     monkeypatch.setattr(cp, "SMOKE_TESTS", ())
+    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ())
     return tmp_path
 
 
@@ -534,6 +552,17 @@ def test_changed_test_files_spend_the_budget_but_are_never_dropped(
     assert _stems(cp.changed_tests(changed, root)) == ["test_big", "test_new"]
 
 
+def test_the_src_catalog_tests_do_not_spend_the_reached_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(tmp_path, monkeypatch, {"test_catalog": ("", 700), "test_quick": (CUTS, 1)})
+    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ("tests/test_catalog.py",))
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 1)
+    # Edited too, so it would be charged as an edited file if it were not always selected.
+    changed = ["tests/test_catalog.py", "src/podcast_mcp/edits/cuts.py"]
+    assert _stems(cp.changed_tests(changed, root)) == ["test_catalog", "test_quick"]
+
+
 def test_an_unrecorded_test_file_costs_five_seconds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -583,14 +612,14 @@ def test_a_broad_diff_stays_within_the_budget() -> None:
         :100
     ]
     durations = cp.load_durations()
-    reached = set(cp.changed_tests(changed)) - set(cp.SMOKE_TESTS)
+    reached = set(cp.changed_tests(changed)) - set(cp.SMOKE_TESTS) - set(cp.SRC_CATALOG_TESTS)
     assert reached
     assert sum(durations.get(path, 5) for path in reached) <= cp.REACHED_BUDGET_SECONDS
 
 
 def test_every_smoke_test_exists_and_the_set_is_fast() -> None:
     assert len(set(cp.SMOKE_TESTS)) == len(cp.SMOKE_TESTS)
-    for path in cp.SMOKE_TESTS:
+    for path in (*cp.SMOKE_TESTS, *cp.SRC_CATALOG_TESTS):
         source = (ROOT / path).read_text(encoding="utf-8")
         assert not re.search(r"^pytestmark.*e2e_(slow|real)", source, re.MULTILINE), path
     durations = cp.load_durations()
