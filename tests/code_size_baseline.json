@@ -56,8 +56,6 @@
     "pipeline/steps.py::transcribe_tracks": 193,
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document/bleed_inspection.py::_inspect_locked": 142,
-    "services/document/golden_ear.py::build_golden_ear": 135,
-    "services/document/golden_ear.py::score_golden_ear": 144,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
     "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
     "services/record/reducer.py::apply_record_command": 156,
