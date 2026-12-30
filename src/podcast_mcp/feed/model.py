@@ -293,6 +293,11 @@ class ShowProfile(Protocol):
         """Episode numbers by guid, assigned when each episode's feed file is first written."""
         ...
 
+    @property
+    def audio_files(self) -> Mapping[str, str]:
+        """The name of each episode's audio file by guid, as its feed file last named it."""
+        ...
+
 
 class ShowSource(Protocol):
     """Where shows come from: the show store on a machine, ``NoShows`` when there is none."""
@@ -305,7 +310,9 @@ class ShowSource(Protocol):
         """One sentence for each show file that cannot be used."""
         ...
 
-    def number_for(self, show_id: ShowId, guid: str, *, pinned: int | None = None) -> int | None:
+    def number_for(
+        self, show_id: ShowId, guid: str, *, pinned: int | None = None, audio: str | None = None
+    ) -> int | None:
         """The episode number ``guid`` holds in the show, or None where the source keeps no ledger."""
         ...
 
@@ -322,7 +329,9 @@ class NoShows:
     def problems(self) -> Sequence[str]:
         return ()
 
-    def number_for(self, show_id: ShowId, guid: str, *, pinned: int | None = None) -> int | None:
+    def number_for(
+        self, show_id: ShowId, guid: str, *, pinned: int | None = None, audio: str | None = None
+    ) -> int | None:
         return None
 
 

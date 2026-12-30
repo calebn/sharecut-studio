@@ -50,6 +50,7 @@ from podcast_mcp.feed.field_resolvers import (
     Text,
     art_for,
     canonical_role,
+    check_audio_name_is_its_own,
     check_exported_chapters,
     check_exported_length,
     check_long_description,
@@ -331,6 +332,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         derive=derive_enclosure_url,
         needs=Need("blocker", "RSS", "The feed needs an address for the audio file."),
         drift_hint="The hosting address or the exported file changed since you set this address.",
+        checks=(check_audio_name_is_its_own,),
     ),
     FieldSpec(
         key="item.enclosure.length",

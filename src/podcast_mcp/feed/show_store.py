@@ -7,7 +7,8 @@ replace, so two writers (a CLI call and the Studio app, or two exports) never lo
 other's update and a reader never sees half a file.
 
 The project stores only the show's id (``EpisodeProject.feed.show_id``). Nothing here
-knows about episodes except the ledger, which maps an episode's guid to its number.
+knows about episodes except the ledger, which maps an episode's guid to its number, and
+``audio_files``, which maps it to the name of its audio file.
 """
 
 from __future__ import annotations
@@ -18,11 +19,18 @@ import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import yaml
 from filelock import Timeout
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 
 from podcast_mcp import settings
 from podcast_mcp.feed.model import Person, ShowId, ShowSummary, usable_ledger
@@ -49,6 +57,15 @@ class ShowFile(BaseModel):
     roster: list[Person] = Field(default_factory=list)
     media_url: str | None = None
     ledger: dict[str, int] = Field(default_factory=dict)
+    audio_files: dict[str, str] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_unused(self, dump: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A show written before ``audio_files`` keeps its file as it was until one is named."""
+        data: dict[str, Any] = dump(self)
+        if not data["audio_files"]:
+            del data["audio_files"]
+        return data
 
 
 def show_id_for(name: str) -> ShowId:
@@ -219,14 +236,21 @@ class ShowStore:
                 self._write(show)
             return result
 
-    def number_for(self, show_id: ShowId, guid: str, *, pinned: int | None = None) -> int:
+    def number_for(
+        self, show_id: ShowId, guid: str, *, pinned: int | None = None, audio: str | None = None
+    ) -> int:
         """The episode number ``guid`` holds in this show, assigned once.
 
         A new episode takes ``pinned`` when no other episode holds it, else the last number
         plus one. Zero, negative and repeated numbers in a hand-edited ledger are ignored.
+        ``audio`` is the name of the episode's audio file, kept to warn an episode that would
+        share it. None is for one that isn't at the show's hosting address.
         """
 
         def assign(show: ShowFile) -> int:
+            show.audio_files.pop(guid, None)
+            if audio:
+                show.audio_files[guid] = audio
             usable = usable_ledger(show.ledger)
             if guid in usable:
                 return usable[guid]
