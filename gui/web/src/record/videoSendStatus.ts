@@ -27,6 +27,8 @@ export type VideoSendSummary = {
   readonly onDevice: boolean;
   readonly inProject: boolean;
   readonly deviceCopy: "all" | "some" | "none";
+  /** A copy was removed to keep recording, before the video was on the timeline. */
+  readonly freedForRoom: boolean;
 };
 
 export type VideoSendView = {
@@ -48,6 +50,7 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   onDevice: false,
   inProject: false,
   deviceCopy: "all",
+  freedForRoom: false,
 };
 
 export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
@@ -90,7 +93,7 @@ function phaseOf(
 
 function keptOf(
   entries: readonly SendEntry[],
-): Pick<VideoSendSummary, "inProject" | "deviceCopy"> {
+): Pick<VideoSendSummary, "inProject" | "deviceCopy" | "freedForRoom"> {
   const sent = entries.filter((entry) => entry.state === "sent");
   const removed = sent.filter((entry) => entry.device === "removed").length;
   return {
@@ -100,6 +103,9 @@ function keptOf(
       sent.every((entry) => entry.kept),
     deviceCopy:
       removed === 0 ? "all" : removed === sent.length ? "none" : "some",
+    freedForRoom: sent.some(
+      (entry) => entry.device === "removed" && !entry.landed,
+    ),
   };
 }
 

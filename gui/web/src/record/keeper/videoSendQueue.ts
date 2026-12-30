@@ -12,7 +12,11 @@ import {
   type SegmentUploadJob,
   scheduleSegmentUploadStep,
 } from "./videoKeeperWriterHelpers";
-import { hostKeeps, type ReclaimOutcome } from "./videoSegmentReclaim";
+import {
+  hostHolds,
+  hostKeeps,
+  type ReclaimOutcome,
+} from "./videoSegmentReclaim";
 import type { SegmentFacts } from "./videoSegmentRecord";
 import {
   type UploadTaskHandle,
@@ -112,6 +116,15 @@ export function videoLeftToSend(
 }
 
 type SentEntry = SendEntry & { readonly state: "sent" };
+
+const oldestFirst = (a: SendSegment, b: SendSegment): number =>
+  a.take - b.take || a.segment - b.segment;
+
+const rowFor = (
+  rows: readonly VideoSegmentStatus[],
+  key: string,
+): VideoSegmentStatus | undefined =>
+  rows.find((row) => videoSendKey(row.take_index, row.segment_index) === key);
 
 const AFTER_RECLAIM: Record<ReclaimOutcome, DeviceCopy> = {
   removed: "removed",
@@ -323,6 +336,40 @@ export function createVideoSendQueue(deps: {
     enqueue(segmentOf(entry), { ...backing, inFlightReads: null }, source);
   };
 
+  /**
+   * Removes one device copy if the host still says, asked again just before,
+   * that it has these bytes. `settles` picks which outcomes the entry takes on.
+   */
+  const removeCopy = async (
+    entry: SentEntry,
+    holds: typeof hostKeeps,
+    given: {
+      readonly rows: () => Promise<readonly VideoSegmentStatus[]>;
+      readonly mayRun: () => boolean;
+      readonly signal: AbortSignal;
+    },
+    settles: (outcome: ReclaimOutcome) => boolean,
+  ): Promise<boolean> => {
+    const record = backings.get(entry.key)?.record;
+    if (!record) return false;
+    const current = (): SentEntry | null => {
+      const now = entries.get(entry.key);
+      return now?.state === "sent" && now.sha256 === entry.sha256 ? now : null;
+    };
+    const outcome = await record.reclaim({
+      confirm: async () => holds(rowFor(await given.rows(), entry.key), entry),
+      mayRun: () => given.mayRun() && current() !== null,
+      signal: given.signal,
+    });
+    const now = current();
+    if (!now || !settles(outcome)) return false;
+    const device = AFTER_RECLAIM[outcome];
+    // What is gone from the device is no longer "still on this device".
+    const unplaced = device === "removed" ? false : now.unplaced;
+    put({ ...now, device, unplaced });
+    return device === "removed";
+  };
+
   return {
     opened(
       take: number,
@@ -501,8 +548,9 @@ export function createVideoSendQueue(deps: {
         const landed = entry.landed || row.state === "landed";
         const kept = hostKeeps(row, entry);
         const wasUnplaced = entry.unplaced === true;
+        const freed = entry.device === "removed";
         const unplaced =
-          !landed && (wasUnplaced || row.state === "land_failed");
+          !landed && !freed && (wasUnplaced || row.state === "land_failed");
         if (unplaced !== wasUnplaced) {
           await backings.get(entry.key)?.record?.unplaced(unplaced);
           if (entries.get(entry.key) !== entry) continue;
@@ -514,7 +562,8 @@ export function createVideoSendQueue(deps: {
         ) {
           put({ ...entry, landed, kept, unplaced });
         }
-        if (landed) continue;
+        // The host checked the copy that this device freed; nothing is left to send.
+        if (landed || freed) continue;
         if (row.state === "refused" || row.state === "discarded") {
           await backings.get(entry.key)?.record?.stopped(row.state);
           if (entries.get(entry.key) === entry) stopEntry(entry, row.state);
@@ -537,29 +586,38 @@ export function createVideoSendQueue(deps: {
       },
     ): Promise<void> {
       const entry = reclaimable().find((candidate) => candidate.key === key);
-      const record = backings.get(key)?.record;
-      if (!entry || !record) return;
-      const current = (): SentEntry | null => {
-        const now = entries.get(key);
-        return now?.state === "sent" && now.sha256 === entry.sha256
-          ? now
-          : null;
-      };
-      const outcome = await record.reclaim({
-        confirm: async () => {
-          const rows = await given.rows();
-          const row = rows.find(
-            (candidate) =>
-              videoSendKey(candidate.take_index, candidate.segment_index) ===
-              key,
-          );
-          return hostKeeps(row, entry);
-        },
-        mayRun: () => given.mayRun() && current() !== null,
-        signal: given.signal,
-      });
-      const now = current();
-      if (now) put({ ...now, device: AFTER_RECLAIM[outcome] });
+      if (entry) await removeCopy(entry, hostKeeps, given, () => true);
+    },
+
+    /**
+     * For a device with no room left: removes the oldest copy that the host
+     * holds and checked, on the timeline or not. False when there is none.
+     * A copy that can't be freed now stays as it was.
+     */
+    async freeOldest(given: {
+      readonly rows: () => Promise<readonly VideoSegmentStatus[]>;
+      readonly signal: AbortSignal;
+    }): Promise<boolean> {
+      const sent = [...entries.values()]
+        .filter(
+          (entry): entry is SentEntry =>
+            entry.state === "sent" && entry.device === "held",
+        )
+        .sort(oldestFirst);
+      if (sent.length === 0) return false;
+      const rows = await given.rows();
+      for (const entry of sent) {
+        if (given.signal.aborted) return false;
+        if (!hostHolds(rowFor(rows, entry.key), entry)) continue;
+        const freed = await removeCopy(
+          entry,
+          hostHolds,
+          { ...given, mayRun: () => true },
+          (outcome) => outcome === "removed" || outcome === "gone",
+        );
+        if (freed) return true;
+      }
+      return false;
     },
 
     reset(): void {

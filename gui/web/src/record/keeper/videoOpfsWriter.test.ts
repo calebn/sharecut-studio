@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSyncOpfs,
+  type FakeSyncOpfsOptions,
+  patternBytes,
+} from "../../test/fakeSyncOpfs";
+import { fakeSyncWorker } from "../../test/fakeSyncWorker";
 import { audioReserveHeld } from "./audioReserve";
+import { createVideoFiles } from "./videoFiles";
 import {
   createCrashableVideoStorage,
   createOpfsVideoStorageBackend,
@@ -156,5 +163,179 @@ describe("createVideoOpfsWriter", () => {
     });
     expect(stored).toHaveLength(3);
     await writer.closeAll();
+  });
+});
+
+describe("a video write on a device with no room", () => {
+  const MP4 = "Sharecut Recordings/s1/0/p1/video-0.mp4";
+  const first = patternBytes(100, 1);
+  const second = patternBytes(100, 2);
+  const whole = new Uint8Array([...first, ...second]);
+
+  function device(
+    fullDisk: FakeSyncOpfsOptions["fullDisk"],
+    makeRoom: () => Promise<boolean>,
+  ) {
+    const fs = createFakeSyncOpfs({ workerOnly: true, fullDisk });
+    const files = createVideoFiles(() => fakeSyncWorker(fs), {
+      canFallBack: () => false,
+    });
+    const writer = createVideoOpfsWriter(
+      createOpfsVideoStorageBackend(
+        {
+          sessionId: "s1",
+          takeIndex: 0,
+          participantId: "p1",
+          root: fs.root,
+        },
+        files,
+      ),
+      undefined,
+      files.digest,
+      makeRoom,
+    );
+    return { fs, writer };
+  }
+
+  /** A writer with `first` in an open file and room for no more. */
+  async function full(
+    fullDisk: FakeSyncOpfsOptions["fullDisk"],
+    frees: readonly number[],
+  ) {
+    const asked: number[] = [];
+    const disk = device(fullDisk, async () => {
+      const bytes = frees[asked.length];
+      asked.push(asked.length);
+      if (bytes === undefined) return false;
+      disk.fs.setCapacity(disk.fs.usedBytes() + bytes);
+      return true;
+    });
+    await disk.writer.open(0, "avc1");
+    await disk.writer.append(0, first);
+    disk.fs.setCapacity(disk.fs.usedBytes());
+    return { ...disk, asked };
+  }
+
+  it.each(["throws", "short"] as const)(
+    "is done again with the same bytes once room is made (a write that %s)",
+    async (fullDisk) => {
+      const { fs, writer, asked } = await full(fullDisk, [500]);
+
+      await writer.append(0, second);
+      await writer.flush(0);
+
+      expect(asked).toHaveLength(1);
+      expect(fs.bytes(MP4)).toEqual(whole);
+      await writer.closeAll();
+    },
+  );
+
+  it("keeps asking while what was freed is too little", async () => {
+    const { fs, writer, asked } = await full("throws", [10, 10, 500]);
+
+    await writer.append(0, second);
+    await writer.flush(0);
+
+    expect(asked).toHaveLength(3);
+    expect(fs.bytes(MP4)).toEqual(whole);
+    await writer.closeAll();
+  });
+
+  it("fails as before, keeping what it had, when there is nothing to free", async () => {
+    const { fs, writer, asked } = await full("throws", []);
+
+    await expect(writer.append(0, second)).rejects.toMatchObject({
+      name: "QuotaExceededError",
+    });
+
+    expect(asked).toHaveLength(1);
+    await writer.flush(0);
+    await writer.closeAll();
+    expect(fs.bytes(MP4)).toEqual(first);
+  });
+
+  it("writes what was not flushed again when a flush loses it", async () => {
+    const storage = createCrashableVideoStorage();
+    let fails = true;
+    const writer = createVideoOpfsWriter(
+      {
+        ...storage,
+        openSegmentFile: async (index) => {
+          const handle = await storage.openSegmentFile(index);
+          return {
+            ...handle,
+            flush: async () => {
+              if (!fails) return;
+              fails = false;
+              await handle.truncate(first.byteLength);
+              throw new DOMException("full", "QuotaExceededError");
+            },
+          };
+        },
+      },
+      undefined,
+      undefined,
+      async () => true,
+    );
+    await writer.open(0, "avc1");
+    fails = false;
+    await writer.append(0, first);
+    await writer.flush(0);
+    await writer.append(0, second);
+    fails = true;
+
+    await writer.flush(0);
+
+    expect(storage.inspectRawFile(0)).toEqual(whole);
+    expect(writer.durableSizeBytes(0)).toBe(whole.byteLength);
+  });
+
+  it("makes room for the next file too", async () => {
+    let fails = true;
+    const storage = createCrashableVideoStorage();
+    const makeRoom = vi.fn(async () => {
+      fails = false;
+      return true;
+    });
+    const writer = createVideoOpfsWriter(
+      {
+        ...storage,
+        openSegmentFile: async (index) => {
+          if (fails) throw new DOMException("full", "QuotaExceededError");
+          return storage.openSegmentFile(index);
+        },
+      },
+      undefined,
+      undefined,
+      makeRoom,
+    );
+
+    await expect(writer.open(0, "avc1")).resolves.toBe(0);
+
+    expect(makeRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("frees nothing for a failure that is not about room", async () => {
+    const storage = createCrashableVideoStorage();
+    const makeRoom = vi.fn(async () => true);
+    const writer = createVideoOpfsWriter(
+      {
+        ...storage,
+        openSegmentFile: async (index) => ({
+          ...(await storage.openSegmentFile(index)),
+          writeAt: async () => {
+            throw new DOMException("broken", "UnknownError");
+          },
+        }),
+      },
+      undefined,
+      undefined,
+      makeRoom,
+    );
+    await writer.open(0, "avc1");
+
+    await expect(writer.append(0, first)).rejects.toThrow("broken");
+
+    expect(makeRoom).not.toHaveBeenCalled();
   });
 });

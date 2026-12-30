@@ -231,6 +231,7 @@ export async function openOwnedOpfsWriterEntry(params: {
   readonly takeIndex: number;
   readonly opfsRoot?: FileSystemDirectoryHandle;
   readonly onOpfsDenied: () => void;
+  readonly makeRoom?: () => Promise<boolean>;
 }): Promise<OwnedOpfsWriter | null> {
   const {
     writerKey,
@@ -241,6 +242,7 @@ export async function openOwnedOpfsWriterEntry(params: {
     takeIndex,
     opfsRoot,
     onOpfsDenied,
+    makeRoom,
   } = params;
   let backend: VideoSegmentStorageBackend;
   let records: SegmentRecordStore | null = null;
@@ -285,7 +287,7 @@ export async function openOwnedOpfsWriterEntry(params: {
     records = { ...store, claims };
   }
   return {
-    writer: createVideoOpfsWriter(backend, claims),
+    writer: createVideoOpfsWriter(backend, claims, undefined, makeRoom),
     key: writerKey,
     takeIndex,
     inFlightReads: new Set(),

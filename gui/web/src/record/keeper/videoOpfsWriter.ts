@@ -17,7 +17,7 @@
 import { audioReserveHeld } from "./audioReserve";
 import { isFileLocked, opfsFileHandle } from "./opfsPath";
 import { keeperDirPrefix } from "./store";
-import { SyncWriterUnavailableError } from "./syncWriterProtocol";
+import { isOutOfRoom, SyncWriterUnavailableError } from "./syncWriterProtocol";
 import {
   sharedVideoFiles,
   type VideoFiles,
@@ -63,6 +63,8 @@ type SegmentState = {
   handle: VideoSegmentFileHandle | null;
   writtenBytes: number;
   durableBytes: number;
+  /** What was written since the last flush, kept until a flush has it on disk. */
+  unflushed: { readonly at: number; readonly bytes: Uint8Array }[];
   queue: Promise<void>;
 };
 
@@ -261,6 +263,11 @@ export function createVideoOpfsWriter(
   backend: VideoSegmentStorageBackend,
   claims?: SegmentClaims,
   digest: VideoFiles["digest"] = sharedVideoFiles().digest,
+  /**
+   * Frees some room on the device and says whether it did. Asked when a write
+   * found none, which is then done again.
+   */
+  makeRoom: () => Promise<boolean> = async () => false,
 ): VideoOpfsWriter {
   const segments = new Map<number, SegmentState>();
 
@@ -286,6 +293,7 @@ export function createVideoOpfsWriter(
     handle,
     writtenBytes: 0,
     durableBytes: 0,
+    unflushed: [],
     queue: Promise.resolve(),
   });
 
@@ -297,29 +305,68 @@ export function createVideoOpfsWriter(
 
   const fileOf = async (
     state: SegmentState,
+    atLeast = state.writtenBytes,
   ): Promise<VideoSegmentFileHandle> => {
     if (state.handle) return state.handle;
     const handle = await backend.openSegmentFile(state.index);
     state.handle = handle;
-    if ((await handle.size()) < state.writtenBytes) {
+    if ((await handle.size()) < atLeast) {
       await letGo(state);
       throw new Error("The video file is shorter than what was written to it");
     }
     return handle;
   };
 
-  /** A step that fails is done once more on the file opened anew. */
-  const onFile = async (
-    state: SegmentState,
-    step: (handle: VideoSegmentFileHandle) => Promise<void>,
+  /** Makes room for as long as `step` finds none and there is some to make. */
+  const withRoom = async (
+    step: () => Promise<void>,
+    again: () => Promise<void> = step,
   ): Promise<void> => {
     try {
-      await step(await fileOf(state));
-    } catch {
-      await letGo(state);
-      await step(await fileOf(state));
+      await step();
+    } catch (error) {
+      let failed = error;
+      while (isOutOfRoom(failed) && (await makeRoom())) {
+        try {
+          await again();
+          return;
+        } catch (next) {
+          failed = next;
+        }
+      }
+      throw failed;
     }
   };
+
+  /** A step that fails is done once more on the file opened anew. */
+  const onFile = (
+    state: SegmentState,
+    step: (handle: VideoSegmentFileHandle) => Promise<void>,
+  ): Promise<void> =>
+    withRoom(
+      async () => {
+        try {
+          await step(await fileOf(state));
+        } catch (first) {
+          await letGo(state);
+          try {
+            await step(await fileOf(state));
+          } catch (second) {
+            // A file that a full disk left short is still a want of room.
+            throw isOutOfRoom(first) ? first : second;
+          }
+        }
+      },
+      async () => {
+        await letGo(state);
+        // A flush that failed may have lost what it did not put on disk.
+        const handle = await fileOf(state, state.durableBytes);
+        for (const { at, bytes } of state.unflushed) {
+          await handle.writeAt(at, bytes);
+        }
+        await step(handle);
+      },
+    );
 
   const openEmpty = async (idx: number): Promise<boolean> => {
     const prev = segments.get(idx);
@@ -364,6 +411,7 @@ export function createVideoOpfsWriter(
           }
           state.writtenBytes = truncatedToBytes;
           state.durableBytes = truncatedToBytes;
+          state.unflushed = [];
           segments.set(idx, state);
           return {
             segmentIndex: idx,
@@ -388,7 +436,11 @@ export function createVideoOpfsWriter(
       ) {
         if (claims && !(await claims.claim(idx))) continue;
         try {
-          if (await openEmpty(idx)) return idx;
+          let empty = false;
+          await withRoom(async () => {
+            empty = await openEmpty(idx);
+          });
+          if (empty) return idx;
         } catch (error) {
           claims?.release(idx);
           throw error;
@@ -408,6 +460,7 @@ export function createVideoOpfsWriter(
         await onFile(state, (handle) =>
           handle.writeAt(state.writtenBytes, copy),
         );
+        state.unflushed.push({ at: state.writtenBytes, bytes: copy });
         state.writtenBytes += copy.byteLength;
       });
     },
@@ -416,6 +469,7 @@ export function createVideoOpfsWriter(
       await serialize(state, async () => {
         await onFile(state, (handle) => handle.flush());
         state.durableBytes = state.writtenBytes;
+        state.unflushed = [];
       });
     },
     read: async (segmentIndex, startBytes, endBytes) => {

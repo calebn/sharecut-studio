@@ -5,6 +5,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { raceTimeout } from "../utils/raceTimeout";
+import { audioReserveHeld } from "./keeper/audioReserve";
 import {
   listDeviceVideo,
   type VideoCopiesSource,
@@ -39,6 +41,8 @@ import type { GuestVideoUploader } from "./upload/videoSegmentUpload";
 import type { VideoSendView } from "./videoSendStatus";
 
 const RECHECK_MS = 60_000;
+/** A write waits for the host's answer, while the camera's next pictures wait in memory. */
+const ROOM_ASK_MS = 15_000;
 const NO_ENTRIES: readonly SendEntry[] = [];
 
 export type TrackedSegments = {
@@ -172,6 +176,34 @@ export function useVideoSendQueue(params: {
       }
     };
     reclaimRef.current = reclaimRef.current.then(run).catch(() => undefined);
+  }, []);
+
+  /**
+   * For a video write that found no room: frees one copy that the host holds.
+   * Nothing is freed once audio took the room that was kept for it, as no video
+   * is written from then on.
+   */
+  const makeRoom = useCallback((): Promise<boolean> => {
+    const { signal } = abortRef.current;
+    const free = async (): Promise<boolean> => {
+      const queue = queueRef.current;
+      const { uploader, ready: canCheck } = latest.current;
+      if (!queue || !uploader || !canCheck || signal.aborted) return false;
+      if (!(await audioReserveHeld())) return false;
+      const rows = async () => {
+        const answer = await raceTimeout(
+          uploader.status(signal),
+          ROOM_ASK_MS,
+          () => null,
+        );
+        if (!answer) throw new Error("The host did not answer in time");
+        return answer.segments;
+      };
+      return queue.freeOldest({ rows, signal });
+    };
+    const turn = reclaimRef.current.then(free).catch(() => false);
+    reclaimRef.current = turn.then(() => undefined);
+    return turn;
   }, []);
 
   const reconcile = useCallback(async () => {
@@ -376,5 +408,5 @@ export function useVideoSendQueue(params: {
       ? { entries, checking, readDisk: !checking && scanned.readDisk }
       : null;
 
-  return { send, copies, signal, trackSegments, retry, reset };
+  return { send, copies, signal, trackSegments, retry, reset, makeRoom };
 }
