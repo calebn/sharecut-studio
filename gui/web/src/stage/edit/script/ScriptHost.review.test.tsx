@@ -13,7 +13,7 @@ import {
 import { selectWord } from "../../../test/selectWord";
 import type { EditBoundaryView } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
-import { FIX_CUT_TEXT } from "./useScriptFixText";
+import { FIX_CUT_TEXT, FIX_NOT_IN_A_ROW } from "./useScriptFixText";
 
 const submitWordCorrection = vi.hoisted(() => vi.fn());
 vi.mock("../../../transcript/wordCorrection", () => ({ submitWordCorrection }));
@@ -251,6 +251,26 @@ describe("ScriptHost empty state", () => {
       screen.queryByRole("button", { name: "Transcribe this episode" }),
     ).toBeNull();
     expect(screen.getByText("No transcript yet")).toBeInTheDocument();
+  });
+});
+
+describe("ScriptHost words from two places in the recording", () => {
+  it("refuses Fix text over them before the field opens", () => {
+    seedScript({
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("later", 7, 12),
+          scriptWord("Welcome", 0, 12.5),
+          scriptWord("friends", 1, 13),
+        ]),
+      ],
+    });
+    render(<ScriptHost />);
+    act(() => lastProps.current?.onFixText?.({ start: 0, end: 1 }, "enter"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).toBe(FIX_NOT_IN_A_ROW);
+    act(() => lastProps.current?.onFixText?.({ start: 1, end: 2 }, "enter"));
+    expect(screen.getByRole("textbox")).toHaveValue("Welcome friends");
   });
 });
 

@@ -477,13 +477,13 @@ def find_replace_transcript_tool(
 ) -> str:
     """Replace a literal word or phrase everywhere in the transcript (Studio Find and replace).
 
-    Matches whole words across every track and recording; punctuation around a word is
-    kept. ``dry_run`` returns the preview (``matches``, ``count``, ``skipped_words``)
-    and changes nothing. Otherwise every previewed match is replaced through
+    Matches whole words, also with ``'s``, across every track and recording; that and the
+    punctuation around a word are kept, unless ``search`` has them itself. Words that a cut
+    took out change too, uncounted. ``dry_run`` returns the preview (``matches``, ``count``,
+    ``skipped_words``) and changes nothing. Otherwise every previewed match is replaced through
     ``ReplaceTranscriptMatches`` in one undo step, and ``replaced`` gives the count.
-    ``only`` is the 0-based position in the preview's ``matches`` of the one match to
-    replace (the Find bar's Replace); it cannot be combined with ``dry_run``.
-    For one word use ``correct_transcript_tool``.
+    ``only`` is the 0-based position in the preview's ``matches`` of the one match to replace (the
+    Find bar's Replace); not with ``dry_run``. For one word use ``correct_transcript_tool``.
     """
     if dry_run and only is not None:
         raise CodedValueError("only cannot be combined with dry_run.", code="invalid_arguments")
@@ -551,7 +551,10 @@ def apply_transcript_cleanup_tool(
 ) -> str:
     """Batch word + phrase fixes in one undoable history step.
 
-    ``corrections``: ``{"words": [{word_index, text}], "phrases": [{start_word_index, end_word_index, text}]}``
+    ``corrections``: ``{"words": [{word_index, text}], "phrases": [{start_word_index, end_word_index, text}]}``.
+    Each entry also takes ``source_id``, the recording whose words its indexes count (required on
+    a track recorded as several takes), and ``expected_text``, the words you read there: the whole
+    batch is refused if they changed. Any other field is refused.
     """
     if set(corrections) - {"words", "phrases"} or not any(corrections.values()):
         raise CodedValueError(
@@ -561,11 +564,7 @@ def apply_transcript_cleanup_tool(
         submit_host_command_result(
             project_path,
             "ApplyTranscriptCleanup",
-            {
-                "track_id": track_id,
-                "words": corrections.get("words"),
-                "phrases": corrections.get("phrases"),
-            },
+            {"track_id": track_id, **corrections},
         )
     )
 
@@ -581,12 +580,13 @@ def low_confidence_words_tool(project_path: str, threshold: float | None = None)
     return to_json(TranscriptService(ws).low_confidence_words(threshold))
 
 
-def verify_transcript_tool(
-    project_path: str,
-    track_id: str,
-    corrections: JsonObjectList,
-) -> str:
-    """Apply bulk corrections (``[{word_index, text}]``) and mark a track's words verified."""
+def verify_transcript_tool(project_path: str, track_id: str, corrections: JsonObjectList) -> str:
+    """Apply bulk corrections (``[{word_index, text}]``) and mark a track's words verified.
+
+    Each entry also takes ``source_id`` (copy it from ``low_confidence_words_tool``: a track
+    recorded as several takes needs it) and ``expected_text``, the word you read there: the whole
+    batch is refused if it changed. Any other field is refused.
+    """
     return to_json(
         submit_host_command_result(
             project_path,

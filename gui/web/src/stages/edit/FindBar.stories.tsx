@@ -105,7 +105,7 @@ function Surface({
     setQuery("");
   };
   const replaceAll = () => {
-    const changed = replacementChanges(turns, matches, replaceText);
+    const changed = replacementChanges(turns, matches, query, replaceText);
     const count = changed.length;
     setTurns((now) =>
       [...changed]

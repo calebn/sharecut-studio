@@ -74,6 +74,28 @@ describe("findMatches", () => {
     ]);
   });
 
+  it("finds a last word that has an 's more, unless the query has it", () => {
+    const texts = ["Jonn's", "dog.", "Jonn", "Smyth\u2019s", "Jonns", "JONN'S"];
+    const turns = texts.map((text, at) => side(`host:a:${at}`, at, text));
+    const starts = (query: string, caseSensitive = false) =>
+      findMatches(turns, query, caseSensitive).map((hit) => hit.indices[0]);
+    expect(starts("jonn")).toEqual([0, 2, 5]);
+    expect(starts("Jonn", true)).toEqual([0, 2]);
+    expect(starts("JONN", true)).toEqual([5]);
+    expect(starts("jonn's")).toEqual([0, 5]);
+    expect(starts("jonn smyth")).toEqual([2]);
+    expect(starts("jonn dog")).toEqual([]);
+  });
+
+  it("leaves out an 's that is short for is", () => {
+    const turns = ["It's", "fine", "it"].map((text, at) =>
+      side(`host:a:${at}`, at, text),
+    );
+    expect(findMatches(turns, "it", false).map((hit) => hit.indices)).toEqual([
+      [2],
+    ]);
+  });
+
   it("finds an accent typed as a character of its own", () => {
     const composed = "caf\u00e9";
     const apart = "cafe\u0301";
@@ -90,7 +112,7 @@ describe("findMatches", () => {
     const turns = [side("host:a:0", 0, "Bonjour !")];
     const hits = findMatches(turns, "bonjour", false);
     expect(hits).toEqual([{ indices: [0] }]);
-    expect(replacementChanges(turns, hits, "Bonjour")).toEqual([]);
+    expect(replacementChanges(turns, hits, "bonjour", "Bonjour")).toEqual([]);
   });
 
   it("matches a phrase that ends one turn and starts the next, as the backend does", () => {
@@ -193,10 +215,12 @@ describe("findMatches", () => {
 
     it("replaces an interrupted hit by its own words only", () => {
       const hit: FindHit[] = [{ indices: [0, 2] }];
-      expect(replacementChanges(abaTurns, hit, "one thanks")).toEqual([]);
-      expect(replacementChanges(abaTurns, hit, "two thanks")).toEqual([
-        { indices: [0, 2] },
-      ]);
+      expect(
+        replacementChanges(abaTurns, hit, "one thanks", "one thanks"),
+      ).toEqual([]);
+      expect(
+        replacementChanges(abaTurns, hit, "one thanks", "two thanks"),
+      ).toEqual([{ indices: [0, 2] }]);
     });
   });
 
@@ -433,57 +457,85 @@ describe("replacementChanges", () => {
       { indices: [2] },
       { indices: [4] },
     ]);
-    expect(replacementChanges(turns, all, "Room")).toEqual([
+    expect(replacementChanges(turns, all, "room", "Room")).toEqual([
       { indices: [1] },
       { indices: [2] },
       { indices: [4] },
     ]);
-    expect(replacementChanges(turns, all, "room")).toEqual([
+    expect(replacementChanges(turns, all, "room", "room")).toEqual([
       { indices: [0] },
       { indices: [2] },
     ]);
-    expect(replacementChanges(turns, all, "space")).toEqual(all);
+    expect(replacementChanges(turns, all, "room", "space")).toEqual(all);
   });
 
   it("keeps the old edge punctuation unless the replacement brings its own", () => {
     const turns = [turn(["(room),", "x"])];
     const all = hits(turns, "room");
-    expect(replacementChanges(turns, all, "room")).toEqual([]);
-    expect(replacementChanges(turns, all, "room.")).toEqual(all);
-    expect(replacementChanges(turns, all, "(room)")).toEqual(all);
-    expect(replacementChanges(turns, all, "room,")).toEqual(all);
+    expect(replacementChanges(turns, all, "room", "room")).toEqual([]);
+    expect(replacementChanges(turns, all, "room", "room.")).toEqual(all);
+    expect(replacementChanges(turns, all, "room", "(room)")).toEqual(all);
+    expect(replacementChanges(turns, all, "room", "room,")).toEqual(all);
   });
 
   it("compares phrases word by word, and a different number of words is a change", () => {
     const turns = [turn(["small", "room", "Small", "room."])];
     const all = hits(turns, "small room");
     expect(all).toEqual([{ indices: [0, 1] }, { indices: [2, 3] }]);
-    expect(replacementChanges(turns, all, "small room")).toEqual([
+    expect(replacementChanges(turns, all, "small room", "small room")).toEqual([
       { indices: [2, 3] },
     ]);
-    expect(replacementChanges(turns, all, "Small room")).toEqual([
+    expect(replacementChanges(turns, all, "small room", "Small room")).toEqual([
       { indices: [0, 1] },
     ]);
-    expect(replacementChanges(turns, all, "small")).toEqual(all);
+    expect(replacementChanges(turns, all, "small room", "small")).toEqual(all);
   });
 
   it("reads a Chinese replacement without spaces as one word", () => {
     const turns = [turn(["播", "客，", "播客"])];
     const all = hits(turns, "播客");
     expect(all).toEqual([{ indices: [0, 1] }, { indices: [2] }]);
-    expect(replacementChanges(turns, all, "博客")).toEqual(all);
-    expect(replacementChanges(turns, all, "播客")).toEqual([
+    expect(replacementChanges(turns, all, "播客", "博客")).toEqual(all);
+    expect(replacementChanges(turns, all, "播客", "播客")).toEqual([
       { indices: [0, 1] },
     ]);
-    expect(replacementChanges(turns, all, "播 客")).toEqual([{ indices: [2] }]);
+    expect(replacementChanges(turns, all, "播客", "播 客")).toEqual([
+      { indices: [2] },
+    ]);
   });
 
   it("changes nothing when the backend would refuse the replacement", () => {
     const turns = [turn(["room"])];
     const all = hits(turns, "room");
-    expect(replacementChanges(turns, all, "")).toEqual([]);
-    expect(replacementChanges(turns, all, "...")).toEqual([]);
+    expect(replacementChanges(turns, all, "room", "")).toEqual([]);
+    expect(replacementChanges(turns, all, "room", "...")).toEqual([]);
   });
+
+  it.each([
+    ["Dr.", "Dr.", "Doctor.", true],
+    ["Dr.", "Dr.", "Dr", true],
+    ["(Dr.)", "Dr.", "Dr", true],
+    ["Dr,", "Dr.", "Dr", false],
+    ["50%,", "50%", "50", true],
+    ["50,", "50%", "50", false],
+    ["Jonn's", "jonn", "Jonn", false],
+    ["Jonn\u2019s,", "jonn", "Jonn", false],
+    ["Jonn's", "Jonn", "Jonn's", false],
+    ["Jonn's", "Jonn's", "Jonn", true],
+    ["Acme's", "Acme", "Acme Inc.", true],
+    ["Dr. Smith's", "Dr. Smith", "Dr. Smith", false],
+    ["Dr. Smith's", "Dr. Smith", "Dr Smith", true],
+  ])(
+    "says whether %s changes when %s becomes %s",
+    (said, query, made, changes) => {
+      const turns = [turn(said.split(" "))];
+      const all = hits(turns, query);
+      expect(all).toHaveLength(1);
+      expect(replacementChanges(turns, all, query, made)).toEqual(
+        changes ? all : [],
+      );
+    },
+  );
 });
 
 describe("per-turn WeakMap cache and replacementChanges lookup parity", () => {
@@ -564,9 +616,9 @@ describe("per-turn WeakMap cache and replacementChanges lookup parity", () => {
       { ...first(SCRIPT_TURNS), words: [{ index: 10, text: "Room" }] },
       { ...first(SCRIPT_TURNS), words: [{ index: 25, text: "room" }] },
     ];
-    expect(replacementChanges(gapped, [], "hall")).toEqual([]);
+    expect(replacementChanges(gapped, [], "room", "hall")).toEqual([]);
     const gappedHits = findMatches(gapped, "room", false);
-    expect(replacementChanges(gapped, gappedHits, "room")).toEqual([
+    expect(replacementChanges(gapped, gappedHits, "room", "room")).toEqual([
       { indices: [10] },
     ]);
 
@@ -589,12 +641,14 @@ describe("per-turn WeakMap cache and replacementChanges lookup parity", () => {
         nonMonotonic,
         [{ indices: [5] }, { indices: [2] }],
         "room",
+        "room",
       ),
     ).toEqual([]);
     expect(
       replacementChanges(
         nonMonotonic,
         [{ indices: [5] }, { indices: [2] }],
+        "room",
         "Room",
       ),
     ).toEqual([{ indices: [5] }, { indices: [2] }]);
@@ -745,7 +799,11 @@ describe("postings edge cases and randomized reference parity", () => {
         while (at < group.length) {
           const ok =
             at + needle.length <= group.length &&
-            needle.every((tok, j) => group[at + j]?.key === tok);
+            needle.every((tok, j) => {
+              const key = group[at + j]?.key;
+              const last = j === needle.length - 1 && !/'s$/i.test(tok);
+              return (last ? key?.replace(/(.)'s$/i, "$1") : key) === tok;
+            });
           if (ok) {
             const indices = group
               .slice(at, at + needle.length)
@@ -780,6 +838,8 @@ describe("postings edge cases and randomized reference parity", () => {
       "...",
       "a",
       "b",
+      "UM's",
+      "room\u2019s,",
     ];
     const owners = ["host:a", "guest:b", undefined];
     for (let trial = 0; trial < 25; trial++) {
@@ -828,6 +888,7 @@ describe("postings edge cases and randomized reference parity", () => {
         "strasse",
         "\u039b\u038c\u0393\u039f\u03a3",
         "um room",
+        "um's",
         "...",
       ];
       for (const caseSensitive of [false, true, false]) {
@@ -836,11 +897,11 @@ describe("postings edge cases and randomized reference parity", () => {
           const actual = findMatches(turns, q, caseSensitive);
           expect(actual).toEqual(expected);
           if (actual.length > 0) {
-            expect(replacementChanges(turns, actual, "Room")).toEqual(
-              replacementChanges([...turns], expected, "Room"),
+            expect(replacementChanges(turns, actual, q, "Room")).toEqual(
+              replacementChanges([...turns], expected, q, "Room"),
             );
-            expect(replacementChanges(turns, actual, "um room")).toEqual(
-              replacementChanges([...turns], expected, "um room"),
+            expect(replacementChanges(turns, actual, q, "um room")).toEqual(
+              replacementChanges([...turns], expected, q, "um room"),
             );
           }
         }

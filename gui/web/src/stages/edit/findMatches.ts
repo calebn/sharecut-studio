@@ -10,6 +10,7 @@ const TRAILING_EDGE = /[\p{P}\s]+$/u;
 const LEADING_EDGE_STAR = /^[\p{P}\s]*/u;
 const TRAILING_EDGE_STAR = /[\p{P}\s]*$/u;
 const APOSTROPHES = /[\u2018\u2019\u02bc]/g;
+const POSSESSIVE_END = /.['\u2018\u2019\u02bc]s$/i;
 
 const isAsciiAlnum = (code: number) =>
   (code >= 48 && code <= 57) ||
@@ -72,6 +73,29 @@ const edges = (text: string): [string, string, string] => {
     before.length === len ? "" : (TRAILING_EDGE_STAR.exec(text)?.[0] ?? "");
   return [before, text.slice(before.length, len - after.length), after];
 };
+
+/** After these an `'s` is short for "is", "has" or "us", as in `util/text.py`. */
+const NOT_OWNERS = new Set(
+  "it he she that this there here let what who where when why how".split(" "),
+);
+
+/** The `'s` that a word without its edges ends with, or nothing. */
+const possessiveEnd = (core: string): string =>
+  POSSESSIVE_END.test(core) &&
+  !NOT_OWNERS.has(core.slice(0, -2).toLocaleLowerCase())
+    ? core.slice(-2)
+    : "";
+
+const ENDS_IN_APOSTROPHE = /['\u2018\u2019\u02bc]$/;
+
+/** Whether the last word of a match reads as `asked`, or as that with an `'s` ("Jonn's"). */
+const readsAsLast = (key: string | null | undefined, asked: string): boolean =>
+  key === asked ||
+  (key != null &&
+    key.length === asked.length + 2 &&
+    key.startsWith(asked) &&
+    possessiveEnd(key) !== "" &&
+    possessiveEnd(asked) === "");
 
 /** A muted word (including one under a pending suggestion) is skipped by the backend and breaks phrases. */
 const isMuted = (word: ScriptWord) =>
@@ -356,6 +380,20 @@ function getWordLetters(tx: TranscriptIndex, caseSensitive: boolean): string[] {
   return out;
 }
 
+/** Where a word reads as `asked`, in order, with an `'s` or without. */
+function positionsOf(
+  postings: ReadonlyMap<string, number[]>,
+  asked: string,
+): readonly number[] {
+  const plain = postings.get(asked) ?? [];
+  if (possessiveEnd(asked) !== "" || possessiveEnd(`${asked}'s`) === "")
+    return plain;
+  const owned = ["'s", "'S"].flatMap((end) => postings.get(asked + end) ?? []);
+  return owned.length === 0
+    ? plain
+    : [...plain, ...owned].sort((a, b) => a - b);
+}
+
 /**
  * How many whole words from `at` on read as `letters` when joined, or 0. Each
  * word that fits takes letters away, so a start costs no more than the query.
@@ -388,7 +426,8 @@ function unspacedRun(
  * when overlaid by a pending edit), and ignores duplicate renders of a word
  * straddling two utterances (`~2`). A query with letters of a language that has
  * no spaces between words (Chinese, Thai) is found in any run of whole words
- * that reads the same, whatever its spaces. Hits do not overlap.
+ * that reads the same, whatever its spaces. The last word of any other query may
+ * have an `'s` more. Hits do not overlap.
  */
 export function findMatches(
   turns: readonly ScriptTurn[],
@@ -439,8 +478,10 @@ export function findMatches(
   const needleLen = needle.length;
   for (const tx of index.transcripts) {
     const postings = getPostings(tx, caseSensitive);
-    const positions = postings.get(firstToken);
-    if (!positions) continue;
+    const positions =
+      needleLen === 1
+        ? positionsOf(postings, firstToken)
+        : (postings.get(firstToken) ?? []);
     const keys = caseSensitive ? tx.bareKeys : tx.foldedKeys;
     const { indices } = tx;
     const len = keys.length;
@@ -459,7 +500,9 @@ export function findMatches(
         if (pos + needleLen > len) break;
         let matched = true;
         for (let j = 1; j < needleLen; j++) {
-          if (keys[pos + j] !== needle[j]) {
+          const asked = needle[j]!;
+          const key = keys[pos + j];
+          if (j === needleLen - 1 ? !readsAsLast(key, asked) : key !== asked) {
             matched = false;
             break;
           }
@@ -511,77 +554,73 @@ export function replacementOk(text: string): boolean {
  * The hits a Replace all would change. The backend drops a hit whose new words
  * are the words already there, so "Room" replaced by "room" with Match case on
  * is no change, and the host should count and replace only what this returns.
- * New words keep the old edge punctuation unless they bring their own, as the
- * backend does. A replacement the backend refuses (`replacementOk`) changes
- * nothing.
+ * A replacement the backend refuses (`replacementOk`) changes nothing.
  */
 export function replacementChanges(
   turns: readonly ScriptTurn[],
   hits: readonly FindHit[],
+  query: string,
   replacement: string,
 ): FindHit[] {
   if (hits.length === 0 || !replacementOk(replacement)) return [];
-  const next = replacement.split(/\s+/).filter((token) => token !== "");
-  const nextEdges = next.map((token) => edges(token));
+  const tokens = (text: string) =>
+    text.split(/\s+/).filter((token) => token !== "");
+  const next = tokens(replacement);
+  const asked = tokens(query).map(edges);
   const lookup = wordLookupOf(turns);
-  if (next.length === 1) {
-    const token = next[0]!;
-    const [nextBefore, , nextAfter] = nextEdges[0]!;
-    const out: FindHit[] = [];
-    for (let i = 0; i < hits.length; i++) {
-      const hit = hits[i]!;
-      if (hit.indices.length === 1) {
-        const oldText = findWordInLookup(lookup, hit.indices[0])?.text ?? "";
-        const [oldBefore, , oldAfter] = edges(oldText);
-        const made =
-          (nextBefore ? "" : oldBefore) + token + (nextAfter ? "" : oldAfter);
-        if (made !== oldText) out.push(hit);
-      } else {
-        if (hitDiffers(lookup, hit, next, nextEdges)) out.push(hit);
-      }
-    }
-    return out;
-  }
-  const out: FindHit[] = [];
-  for (let i = 0; i < hits.length; i++) {
-    const hit = hits[i]!;
-    if (hitDiffers(lookup, hit, next, nextEdges)) out.push(hit);
-  }
-  return out;
+  return hits.filter((hit) => {
+    const old = hit.indices.map(
+      (index) => findWordInLookup(lookup, index)?.text ?? "",
+    );
+    const made = newTexts(old, asked, next);
+    return (
+      made.length !== old.length || made.some((text, at) => text !== old[at])
+    );
+  });
 }
 
-function hitDiffers(
-  lookup: WordLookup,
-  hit: FindHit,
+/** `edge` of an old word, without the mark that the search has there itself. */
+function edgeOutside(edge: string, owned: string, lead: boolean): string {
+  if (owned === "") return edge;
+  if (lead) return edge.endsWith(owned) ? edge.slice(0, -owned.length) : edge;
+  return edge.startsWith(owned) ? edge.slice(owned.length) : edge;
+}
+
+/**
+ * `next` with the marks, and the `'s`, of the words it replaces, as the backend
+ * writes them (`_new_texts` in `transcript_replace.py`). A mark that the search
+ * has itself, as "Dr." and "50%" do, is replaced with the word. A new word with
+ * marks of its own takes no others.
+ */
+function newTexts(
+  old: readonly string[],
+  asked: readonly [string, string, string][],
   next: readonly string[],
-  nextEdges: readonly [string, string, string][],
-): boolean {
-  const old = hit.indices.map(
-    (index) => findWordInLookup(lookup, index)?.text ?? "",
-  );
+): string[] {
   const parts = old.map(edges);
-  const firstBefore = parts[0]?.[0] ?? "";
-  const lastAfter = parts.at(-1)?.[2] ?? "";
-  const made =
-    old.length === next.length
-      ? next.map((token, at) => {
-          const [before, , after] = nextEdges[at]!;
-          const part = parts[at];
-          return (
-            (before ? "" : (part?.[0] ?? "")) +
-            token +
-            (after ? "" : (part?.[2] ?? ""))
-          );
-        })
-      : next.map((token, at) => {
-          const [before, , after] = nextEdges[at]!;
-          return (
-            (at === 0 && !before ? firstBefore : "") +
-            token +
-            (at === next.length - 1 && !after ? lastAfter : "")
-          );
-        });
-  return (
-    made.length !== old.length || made.some((text, at) => text !== old[at])
-  );
+  const last = parts.length - 1;
+  const aligned = asked.length === parts.length;
+  const leadOf = (at: number) => {
+    const owned = aligned || at === 0 ? asked[at]?.[0] : "";
+    return edgeOutside(parts[at]?.[0] ?? "", owned ?? "", true);
+  };
+  const trailOf = (at: number) => {
+    const owned = aligned ? asked[at] : at === last ? asked.at(-1) : undefined;
+    return edgeOutside(parts[at]?.[2] ?? "", owned?.[2] ?? "", false);
+  };
+  const same = parts.length === next.length;
+  const end =
+    possessiveEnd(asked.at(-1)?.[1] ?? "") === ""
+      ? possessiveEnd(parts[last]?.[1] ?? "")
+      : "";
+  return next.map((token, at) => {
+    const isLast = at === next.length - 1;
+    const hasOne =
+      possessiveEnd(token) !== "" || ENDS_IN_APOSTROPHE.test(token);
+    const text = isLast && !hasOne ? token + end : token;
+    const [before, , after] = edges(text);
+    const lead = same ? leadOf(at) : at === 0 ? leadOf(0) : "";
+    const trail = same ? trailOf(at) : isLast ? trailOf(last) : "";
+    return (before ? "" : lead) + text + (after ? "" : trail);
+  });
 }

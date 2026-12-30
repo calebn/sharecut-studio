@@ -133,6 +133,28 @@ def test_a_phrase_fixed_in_between_moves_no_suggestion(show, kind, payload, end)
     assert _said(show).split("about ")[1].startswith(end)
 
 
+def test_a_batch_of_fixes_shows_the_host_what_changes(show) -> None:
+    fixes = [
+        {"word_index": 13, "text": "Rob"},
+        {"word_index": 14, "text": "anyway"},
+        {"word_index": 0, "text": "We"},
+        {"word_index": 1, "text": "tape"},
+        {"word_index": 2, "text": "at"},
+    ]
+    item = _suggest(show, "VerifyTranscript", track_id="host", corrections=fixes)
+    [card] = show.sync.ws.project.edit_decisions
+    assert card.reason == (
+        'Fix the transcript of track host: "Bob" to "Rob", "anyway", "we" to "We" and 2 more'
+    )
+    assert _suggest(show, "VerifyTranscript", track_id="host", corrections=fixes) == item
+    for row in card.command_proposal.payload["corrections"]:
+        del row["expected_text"]  # An earlier version held it without.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        show.sync.ws.save()
+    assert _suggest(show, "VerifyTranscript", track_id="host", corrections=fixes) == item
+    assert _approve(show, item) == {}
+
+
 @pytest.mark.parametrize("kind", ["SuppressLowAudibility", "SuppressBleed"])
 def test_a_list_of_words_keeps_its_words(show, kind) -> None:
     item = _suggest(show, kind, words=[{"track_id": "host", "word_index": 14}])
@@ -317,6 +339,16 @@ def test_words_that_were_lined_up_again_are_still_the_same(show) -> None:
             "ApplyTranscriptCleanup",
             {"words": [{"word_index": 1, "text": "x"}, {"word_index": 99, "text": "y"}]},
             "word_index_out_of_range",
+        ),
+        (
+            "VerifyTranscript",
+            {"corrections": [{"word_index": 13, "text": "Rob", "expected_text": "thing"}]},
+            "transcript_changed",
+        ),
+        (
+            "VerifyTranscript",
+            {"corrections": [{"word_index": 13, "text": "Rob", "source_id": "take2"}]},
+            "transcript_not_found",
         ),
     ],
 )

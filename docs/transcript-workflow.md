@@ -483,13 +483,21 @@ no live update has arrived yet, it keeps the host's re-read wording instead.
 Once any Studio correction of the same word (same track and start index) lands, live or
 replayed from the offline queue, earlier refusals of it leave **Needs attention**.
 `podcast transcript correct` / `correct-phrase` / `suppress-word` all take it as
-`--expected-text`; the batch cleanup (`apply_transcript_cleanup_tool` /
-`podcast transcript cleanup-batch`) / `verify_transcript` paths do not send it, and
-omitting it keeps the edit unguarded.
+`--expected-text`; the batches (`apply_transcript_cleanup_tool` /
+`podcast transcript cleanup-batch`, `verify_transcript_tool`) take it on each entry, and one
+mismatch refuses the whole batch. Omitting it keeps the edit unguarded. An entry also takes
+`source_id`, the recording whose words its indexes count, and any other field is refused.
 MCP/CLI callers (`correct_transcript_tool`, `correct_transcript_phrase_tool`,
 `podcast transcript correct --expected-text`), the inline chip editor, and Suppress /
 Ignore do not re-capture: the fix for a rejected edit there is to re-read the transcript
 and redo it against its current text.
+
+**What a fixed phrase keeps:** words that are the same at both ends of the phrase keep their
+times, mutes and marks, and so does every word where the count stays the same. Only the rest is
+timed anew, within its own span; an added word shares the time of the word beside it, never a
+pause, which may be shortened later. New words are muted if one that they replace was, and a
+muted word that the new text leaves out stays, because its mute is on the word
+(`edits/transcript_correct.rewritten_words`).
 
 **Ignore vs. suppress (#633):** `set_words_ignored_tool` (MCP) and the Action bar's
 Mute row (Restore ignored words once ignored) on a selected Script range both call

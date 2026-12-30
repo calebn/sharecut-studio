@@ -198,6 +198,25 @@ def test_a_move_gives_no_clip_a_file_that_a_later_export_replaced(
     assert _clip_file(svc) == "c1.wav"
 
 
+def test_a_replaced_file_stays_away_after_a_new_edit_drops_the_step_that_has_it(
+    svc: DocumentSyncService,
+) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.ws.mutate("before clip", "after clip", _add_clip)
+        _export_clip(svc, "c1.wav")
+        svc.ws.mutate("before short", "after short", _end_clip_at(0.8))
+    _export_clip(svc, "c1.wav")
+    _move(svc, "UndoHistory")
+    _chapter(svc, 1.5, "Mine")
+    for command in ("UndoHistory", "RedoHistory"):
+        _move(svc, command)
+        assert _clip_file(svc) is None
+    _export_clip(svc, "c1.wav")
+    for command in ("UndoHistory", "RedoHistory"):
+        _move(svc, command)
+        assert _clip_file(svc) == "c1.wav"
+
+
 def test_a_show_linked_after_an_undo_is_a_step_of_its_own(
     svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

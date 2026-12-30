@@ -12,8 +12,10 @@ from types import MappingProxyType
 from typing import Any
 
 from podcast_mcp.edits.timeline_moves import TimelineMove, span_after
+from podcast_mcp.edits.transcript_correct import correction_places
 from podcast_mcp.edits.transcript_search import TranscriptMatch, phrase_matches, phrase_place
 from podcast_mcp.engines.lane_words import lane_transcript
+from podcast_mcp.engines.off_record import heard_transcript, is_off_record
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import placement_ids
 from podcast_mcp.models import EpisodeProject, Transcript
@@ -91,6 +93,35 @@ def without_word_places(payload: Mapping[str, Any]) -> dict[str, Any]:
         for name, value in payload.items()
         if name not in _INDEXES
     }
+
+
+def with_words_quoted(
+    project: EpisodeProject, kind: str, payload: Mapping[str, Any]
+) -> dict[str, Any]:
+    """*payload* with what its lists of fixes replace, for the host to see on the card.
+
+    A row with a word from off the record goes without: whoever asked reads the card too.
+    """
+    if kind not in _WRITE_TEXT:
+        return dict(payload)
+
+    def quoted(row: Mapping[str, Any], place: tuple[int, int, str | None]) -> dict[str, Any]:
+        first, last, source_id = place
+        there = lane_transcript(project, str(payload["track_id"]), source_id)
+        known = there is not None and 0 <= first <= last < len(there.words)
+        if there is None or not known or row.get("expected_text") is not None:
+            return dict(row)
+        words = heard_transcript(project, there).words[first : last + 1]
+        if any(map(is_off_record, words)):
+            return dict(row)
+        return {**row, "expected_text": " ".join(word.text for word in words)}
+
+    lists = {
+        name: list(map(quoted, payload[name], correction_places(payload[name])))
+        for name in _LISTS[kind]
+        if payload.get(name)
+    }
+    return {**payload, **lists}
 
 
 def _found(then: Transcript, now: Transcript, first: int, last: int, *, same: bool) -> range:

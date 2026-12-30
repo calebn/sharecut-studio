@@ -14,6 +14,7 @@ from typing import Any
 
 from podcast_mcp.models import EpisodeProject, HistoryEntry
 from podcast_mcp.models.history import (
+    CARRIED_CLIPS_PARAM,
     EXPORT_FACTS_OPERATION,
     EXPORTED_PARAM,
     ProjectStateSnapshot,
@@ -72,9 +73,18 @@ def note_exported_clips(
     """Keep on the steps a move *left* the files their clips had, for the move back to them."""
     if not clips:
         return
-    number = 1 + max((_noted(entry)[0] for entry in entries), default=0)
+    number = 1 + _last_number(entries)
     for entry in left:
         entry.params = {**(entry.params or {}), EXPORTED_PARAM: [number, clips]}
+
+
+def carry_exported_clips(entries: Sequence[HistoryEntry], kept: HistoryEntry) -> None:
+    """Keep on the *kept* step which clip each file holds, as the steps after it are dropped."""
+    newest, held = _files(entries)
+    clips = [[*state, path] for path, state in held.items() if newest[state] == path]
+    if clips:
+        note = [_last_number(entries), clips]
+        kept.params = {**(kept.params or {}), CARRIED_CLIPS_PARAM: note}
 
 
 def bring_back_exported_clips(
@@ -87,20 +97,37 @@ def bring_back_exported_clips(
     replaced what it held: then the clip has no file.
     """
     own = {tuple(clip[:-1]) for clip in _noted(entry)[1]}
-    newest: dict[tuple[object, ...], Any] = {}
-    held: dict[Any, tuple[object, ...]] = {}
-    for _number, clips in sorted((_noted(each) for each in entries), key=lambda noted: noted[0]):
-        for *state, path in clips:
-            newest[tuple(state)] = path
-            held[path] = tuple(state)
+    newest, held = _files(entries)
     for clip in project.social_clip_candidates:
         exported = _as_exported(clip)
         path = newest[exported] if exported in own else clip.exported_path
         clip.exported_path = path if held.get(path, exported) == exported else None
 
 
-def _noted(entry: HistoryEntry) -> tuple[int, list[list[object]]]:
-    number, clips = (entry.params or {}).get(EXPORTED_PARAM) or (0, [])
+def _files(
+    entries: Sequence[HistoryEntry],
+) -> tuple[dict[tuple[object, ...], Any], dict[Any, tuple[object, ...]]]:
+    """The newest file of each clip, and the clip that each file holds."""
+    newest: dict[tuple[object, ...], Any] = {}
+    held: dict[Any, tuple[object, ...]] = {}
+    for _number, clips in sorted(_notes(entries), key=lambda noted: noted[0]):
+        for *state, path in clips:
+            newest[tuple(state)] = path
+            held[path] = tuple(state)
+    return newest, held
+
+
+def _notes(entries: Sequence[HistoryEntry]) -> list[tuple[int, list[list[object]]]]:
+    params = (EXPORTED_PARAM, CARRIED_CLIPS_PARAM)
+    return [_noted(entry, param) for entry in entries for param in params]
+
+
+def _last_number(entries: Sequence[HistoryEntry]) -> int:
+    return max((number for number, _clips in _notes(entries)), default=0)
+
+
+def _noted(entry: HistoryEntry, param: str = EXPORTED_PARAM) -> tuple[int, list[list[object]]]:
+    number, clips = (entry.params or {}).get(param) or (0, [])
     return number, clips
 
 

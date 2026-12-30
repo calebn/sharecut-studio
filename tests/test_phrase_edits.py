@@ -264,7 +264,7 @@ def test_a_scrap_of_the_next_word_in_front_is_left_out() -> None:
         ("met up with John Smith", [(1.3, 1.6), (5.0, 5.9)]),
         ("met John", [(1.3, 1.6), (5.0, 5.9)]),
         ("met Jon Smith", [(1.3, 1.6), (5.0, 5.3), (5.4, 5.9)]),
-        ("met", [(1.3, 5.9)]),
+        ("met", [(1.3, 1.6)]),
     ],
 )
 def test_a_corrected_phrase_keeps_every_word_when_its_pause_is_shortened(text, times) -> None:
@@ -279,5 +279,5 @@ def test_a_corrected_phrase_keeps_every_word_when_its_pause_is_shortened(text, t
     heard = [word.word.text for _run, words in heard_word_runs(project) for word in words]
     assert heard == ["We", *text.split()]
     [new] = [t.words[1:] for t in project.transcripts]
-    assert (new[0].start, new[-1].end) == (1.3, 5.9)
+    assert (new[0].start, new[-1].end) == (1.3, times[-1][1])
     assert all(any(a <= w.start and w.end <= b + 1e-9 for a, b in times) for w in new)

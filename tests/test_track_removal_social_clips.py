@@ -25,7 +25,7 @@ def _clip(name: str, track: str, start: float, end: float) -> SocialClipCandidat
         start=start,
         end=end,
         speaker=track,
-        exported_path="exports/x.wav",
+        exported_path=f"exports/{name}.wav",
         approved=True,
     )
 
@@ -53,6 +53,10 @@ def test_a_clip_goes_to_who_else_speaks_in_it_or_goes_along(
     }
     # The sound of a track without a transcript may be speech.
     alone = {} if transcribed else {"alone": ("host", None, False)}
-    assert left == {"both": ("host", None, False), "host": ("host", "exports/x.wav", True), **alone}
+    assert left == {
+        "both": ("host", None, False),
+        "host": ("host", "exports/host.wav", True),
+        **alone,
+    }
     HistoryService(ws).undo()
     assert [c.model_dump() for c in ws.project.social_clip_candidates] == before

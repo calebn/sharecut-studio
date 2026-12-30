@@ -250,7 +250,7 @@ export function useScriptFind(
     const where = refsOf(hit);
     if (!hit || !where)
       throw new Error(replaceOneReason ?? "Choose a match to replace.");
-    if (replacementChanges(model.turns, [hit], replaceText).length === 0)
+    if (replacementChanges(model.turns, [hit], query, replaceText).length === 0)
       throw new Error("That match already reads this way.");
     const { projectPath, announceStatus } = useDawStore.getState();
     const options = {

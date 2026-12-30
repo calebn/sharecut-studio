@@ -16,7 +16,11 @@ from podcast_mcp.edits.part_times import (
     part_of_the_show,
 )
 from podcast_mcp.edits.timeline_ops import phrase_on_timeline
-from podcast_mcp.edits.transcript_correct import require_word_text, require_words
+from podcast_mcp.edits.transcript_correct import (
+    correction_places,
+    require_corrections_text,
+    require_words,
+)
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import CommandProposal, EpisodeProject
 from podcast_mcp.project.history.held_words import PHRASES
@@ -88,24 +92,17 @@ def _coming_tracks(project: EpisodeProject) -> set[str]:
     }
 
 
-def _word_span(row: Mapping[str, Any]) -> tuple[int, int]:
-    if "word_index" in row:
-        return row["word_index"], row["word_index"]
-    return row["start_word_index"], row["end_word_index"]
-
-
 def _names_words_that_are_there(
     project: EpisodeProject, kind: str, payload: Mapping[str, Any], waiting: set[str]
 ) -> None:
     """An index means the transcript of now, but its text may be what a waiting fix writes."""
     lists = _WORD_COMMANDS[kind]
     rows = [row for name in lists for row in payload.get(name) or ()] if lists else [payload]
-    spans = [_word_span(row) for row in rows]
-    track_id, source_id = str(payload["track_id"]), payload.get("source_id")
-    if not waiting & _NEW_TEXT and not lists:
-        require_word_text(project, track_id, *spans[0], payload.get("expected_text"), source_id)
+    track_id = str(payload["track_id"])
+    if not waiting & _NEW_TEXT:
+        require_corrections_text(project, track_id, rows)
     if not waiting & _NEW_MEDIA:
-        require_words(project, track_id, spans, source_id)
+        require_words(project, track_id, correction_places(rows))
 
 
 def _names_clips_that_are_there(

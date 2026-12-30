@@ -101,7 +101,11 @@ LEFT_OUT_PARAM = "left_out_files"
 EXPORTED_PARAM = "exported_clips"
 """The files that the step's social clips had when a history move left it, numbered in the order
 of the moves (``project/history/unstepped_facts.py``)."""
-KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM, EXPORTED_PARAM})
+CARRIED_CLIPS_PARAM = "carried_clips"
+"""The same, for every step known when the undone steps after this one were dropped."""
+KEPT_PARAMS = frozenset(
+    {MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM, EXPORTED_PARAM, CARRIED_CLIPS_PARAM}
+)
 
 
 def baseline_entry_id(

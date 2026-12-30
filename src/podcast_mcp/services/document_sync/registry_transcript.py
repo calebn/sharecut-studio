@@ -44,6 +44,7 @@ TRANSCRIPT_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=NO_GUI_SENDER,
         mcp=named("apply_transcript_cleanup_tool"),
         cli=named("podcast transcript cleanup-batch"),
+        describe=command_summary.describe_word_fixes,
         agent=HOLD,
     ),
     "PrecorrectTranscript": CommandSpec(
@@ -77,6 +78,7 @@ TRANSCRIPT_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=NO_GUI_SENDER,
         mcp=named("verify_transcript_tool"),
         cli=named(GENERIC_CLI),
+        describe=command_summary.describe_word_fixes,
         agent=HOLD,
     ),
     "CorrectTranscriptPhrase": CommandSpec(

@@ -2774,6 +2774,7 @@
       "type": "object"
     },
     "ApplyTranscriptCleanupPayload": {
+      "additionalProperties": false,
       "properties": {
         "phrases": {
           "anyOf": [
@@ -9733,10 +9734,38 @@
       "type": "object"
     },
     "PhraseCorrectionItem": {
+      "additionalProperties": false,
       "properties": {
         "end_word_index": {
           "title": "End Word Index",
           "type": "integer"
+        },
+        "expected_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+          "title": "Expected Text"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript.",
+          "title": "Source Id"
         },
         "start_word_index": {
           "title": "Start Word Index",
@@ -24306,6 +24335,7 @@
       "type": "object"
     },
     "VerifyTranscriptPayload": {
+      "additionalProperties": false,
       "properties": {
         "corrections": {
           "items": {
@@ -24357,7 +24387,35 @@
       "type": "object"
     },
     "WordCorrectionItem": {
+      "additionalProperties": false,
       "properties": {
+        "expected_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+          "title": "Expected Text"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript.",
+          "title": "Source Id"
+        },
         "text": {
           "title": "Text",
           "type": "string"

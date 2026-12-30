@@ -11,6 +11,7 @@ from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
 from podcast_mcp.mcp.tools.transcript import find_replace_transcript_tool
 from podcast_mcp.models import Track, Transcript, TranscriptWord, load_project
+from podcast_mcp.models.transcript import ArchivedTranscriptWord
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, TranscriptService
 from podcast_mcp.services.document_sync import DocumentSyncService
@@ -585,3 +586,90 @@ def test_cli_find_replace_only_zero_replaces_the_first_match(minimal_project):
     assert _texts(minimal_project) == [["Mira,", "ADA", "Adaline"], ["\u2018Ada\u2019"]]
     bad = runner.invoke(app, ["transcript", "find-replace", *args, "--dry-run", "--only", "0"])
     assert bad.exit_code != 0
+
+
+@pytest.mark.parametrize(
+    ("said", "search", "new", "made"),
+    [
+        ("Dr.", "Dr.", "Doctor", "Doctor"),
+        ("(Dr.)", "Dr.", "Doctor", "(Doctor)"),
+        ("Dr,", "Dr.", "Doctor", "Doctor,"),
+        ("50%", "50%", "fifty percent", "fifty percent"),
+        ("50%,", "50%", "fifty percent", "fifty percent,"),
+        ("#1", "#1", "number one", "number one"),
+        ("vs.", "vs.", "versus", "versus"),
+        ("Dr. Smith", "Dr. Smith", "Doctor Smith", "Doctor Smith"),
+        ("Dr. Smith.", "Dr. Smith", "Smith", "Smith."),
+        ("Jonn's", "Jonn", "John", "John's"),
+        ("Jonn\u2019s,", "jonn", "John", "John\u2019s,"),
+        ("Jonn Smyth's", "Jonn Smyth", "John Smith", "John Smith's"),
+        ("Acme's", "Acme", "Acme Inc.", "Acme Inc.'s"),
+        ("Jonn's", "Jonn", "John's", "John's"),
+        ("Jonn's", "Jonn's", "John", "John"),
+        ("\u64ad\u5ba2\uff0c", "\u64ad\uff0c \u5ba2", "\u535a\u5ba2", "\u535a\u5ba2\uff0c"),
+    ],
+)
+def test_a_new_word_keeps_the_marks_around_the_old_one_but_not_those_searched_for(
+    minimal_project, said, search, new, made
+):
+    project = _project(minimal_project)
+    words = [_word(text, n) for n, text in enumerate(said.split())]
+    project.transcripts = [Transcript(track_id="host", words=words)]
+    [row] = plan_transcript_replacement(project, search, new).preview().matches
+    assert row.after == made
+
+
+@pytest.mark.parametrize("said", ["Jonns", "Jonn's Smyth", "Jonnas"])
+def test_only_the_last_word_may_have_an_s_more(minimal_project, said):
+    project = _project(minimal_project)
+    words = [_word(text, n) for n, text in enumerate(said.split())]
+    project.transcripts = [Transcript(track_id="host", words=words)]
+    search = "Jonn Smyth" if " " in said else "Jonn"
+    assert plan_transcript_replacement(project, search, "John").preview().count == 0
+
+
+def test_an_s_that_is_short_for_is_does_not_count(minimal_project):
+    project = _project(minimal_project)
+    words = [_word(text, n) for n, text in enumerate(["It's", "fine,", "it", "that\u2019s"])]
+    project.transcripts = [Transcript(track_id="host", words=words)]
+    assert plan_transcript_replacement(project, "it", "they").preview().count == 1
+    assert plan_transcript_replacement(project, "that", "this").preview().count == 0
+
+
+def test_replace_all_changes_the_words_of_a_cut_too(minimal_project):
+    ws = _workspace(minimal_project)
+    transcript = ws.project.transcripts[0]
+    transcript.words = [_word("Ada", 0), _word("and", 1)]
+    transcript.archived_words = [
+        ArchivedTranscriptWord(ordinal=n, word=_word(text, n, ignored=text == "Ada!"))
+        for n, text in ((2, "Ada's"), (3, "Ada!"), (4, "end"), (5, "Ada"))
+    ]
+    ws.project.transcripts = [transcript]
+    ws.save()
+    before = ws.project.transcripts[0].model_dump(mode="json")
+    svc = TranscriptService(ws)
+
+    def cut_words() -> list[tuple[int, str, bool]]:
+        cut = ws.project.transcripts[0].archived_words
+        return [(entry.ordinal, entry.word.text, entry.word.ignored) for entry in cut]
+
+    token = svc.preview_transcript_replacement("Ada", "Mira").preview_token
+    was = cut_words()
+    assert svc.replace_transcript_matches("Ada", "Mira", token, only=0) == 1
+    assert cut_words() == was
+    HistoryService(ws).undo(rerender=False)
+
+    preview = svc.preview_transcript_replacement("Ada", "Mira Chen")
+    assert preview.count == 1
+    assert svc.replace_transcript_matches("Ada", "Mira Chen", preview.preview_token) == 1
+    assert [w.text for w in ws.project.transcripts[0].words] == ["Mira", "Chen", "and"]
+    assert [row[1:] for row in cut_words()] == [
+        ("Mira", False),
+        ("Chen's", False),
+        ("Ada!", True),
+        ("end", False),
+        ("Mira", False),
+        ("Chen", False),
+    ]
+    HistoryService(ws).undo(rerender=False)
+    assert ws.project.transcripts[0].model_dump(mode="json") == before
