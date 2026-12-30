@@ -433,8 +433,8 @@ the camera file and the recording it follows are the same (`edits/camera_places.
   music that comes back, which tells no distance. Its cameras need a sync, and the line about the import names them,
   with **Open Cameras**. For assistants `cameras_to_sync` does.
 - Attaching audio records its `quick_fp` in `sources[].storage`. A track's file that was overwritten in place no longer
-  matches that record, so nothing says what its cameras followed and they need a sync. The same goes for a file with
-  no record.
+  matches that record, so nothing says what its cameras followed and they need a sync. That holds whichever track the
+  file is attached to first. The same goes for a file with no record.
 - The comparison runs before the edit holds the project (`services/media/copy_sound.py`), and only where a camera
   follows the old file. Two files of two hours take up to 8 seconds. After a cancel, after a minute on a slow disk or with a
   file that can't be read, the audio is replaced all the same and its cameras need a sync.
