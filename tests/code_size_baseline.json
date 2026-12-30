@@ -52,7 +52,6 @@
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
     "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
-    "services/record/reducer.py::apply_record_command": 156,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
     "util/registry_backup_windows.py::_WindowsAPI.__init__": 157
   },

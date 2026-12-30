@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Protocol
 
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.names import normalize_name
@@ -299,6 +300,194 @@ _SELF_FLAGS: dict[str, tuple[str, str]] = {
     "HeadphonesAck": ("headphones_ack", "ok"),
     "StorageBlocked": ("storage_blocked", "blocked"),
 }
+_BOOL_ROOM_FLAGS: dict[str, str] = {
+    "SetPreRoll": "pre_roll_enabled",
+    "SetGuestsSeeNotes": "guests_see_notes",
+}
+
+
+class _CommandHandler(Protocol):
+    def __call__(
+        self, snap: RecordSnapshot, cmd: RecordCommand, /, *, now_wall_ms: int
+    ) -> RecordSnapshot: ...
+
+
+def _leave(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    person = _require_self(out, cmd)
+    person.connected = False
+    if (
+        person.participant_id == HOST_PARTICIPANT_ID
+        and out.state in ("recording", "paused")
+        and out.host_offline_since_wall_ms is None
+    ):
+        out.host_offline_since_wall_ms = max(0, now_wall_ms)
+    return out
+
+
+def _consent(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    person = _require_self(out, cmd)
+    accepted = bool(cmd.payload.get("accepted"))
+    person.consented = accepted
+    person.consented_wall_ms = now_wall_ms
+    _note_take_consent_if_live(out, person, accepted=accepted, now_wall_ms=now_wall_ms)
+    return out
+
+
+def _update_name(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    person = _require_self(out, cmd)
+    _rename(
+        person,
+        str(cmd.payload.get("display_name") or person.display_name),
+        now_wall_ms=now_wall_ms,
+    )
+    return out
+
+
+def _heartbeat(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    if cmd.role != "host":
+        _require_self(out, cmd)
+    if cmd.participant_id == HOST_PARTICIPANT_ID:
+        out.host_last_beat_wall_ms = now_wall_ms
+    return out
+
+
+def _comment(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    del now_wall_ms
+    if cmd.role != "host":
+        _require_self(out, cmd)
+    return out
+
+
+def _start_take(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    without = cmd.payload.get("without") or []
+    expected = cmd.payload.get("expected_take_index")
+    if expected is not None and expected != out.take_index:
+        raise RecordStateError(START_SUPERSEDED_MSG)
+    if out.state not in ("lobby", "stopped"):
+        raise RecordStateError(f"cannot start from {out.state}")
+    _refuse_unmet(out, without, now_wall_ms=now_wall_ms)
+    take_index = out.take_index + 1
+    out.take_index = take_index
+    out.takes.append(_new_take(out, take_index, now_wall_ms))
+    out.state = "recording"
+    out.pre_roll = None
+    out.host_offline_since_wall_ms = None
+    out.host_last_beat_wall_ms = now_wall_ms
+    _clear_live_pause_reason(out)
+    return out
+
+
+def _start_pre_roll(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    without = cmd.payload.get("without") or []
+    if out.state != "lobby" or out.takes:
+        raise RecordStateError(PRE_ROLL_FIRST_TAKE_MSG)
+    if not out.pre_roll_enabled:
+        raise RecordStateError("Quiet please is off for this room")
+    _refuse_unmet(out, without, now_wall_ms=now_wall_ms, relax_for_count=False)
+    if room_tone_countdown_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+        raise RecordStateError("Room tone is still recording")
+    if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+        raise RecordStateError("Quiet please is already counting down")
+    out.pre_roll = PreRollRound(
+        round=(out.pre_roll.round if out.pre_roll else 0) + 1,
+        requested_wall_ms=now_wall_ms,
+        participant_ids=take_consented_participant_ids(out),
+    )
+    return out
+
+
+def _start_room_tone(
+    out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int
+) -> RecordSnapshot:
+    del cmd
+    if out.state not in ("lobby", "stopped"):
+        raise RecordStateError("Stop the take first")
+    if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+        raise RecordStateError("Quiet please is counting down")
+    if any(row["code"] == "no_recorder" for row in start_blockers(out)):
+        raise RecordStateError("cannot capture room tone: nobody has joined the room")
+    out.room_tone = RoomToneRound(
+        round=(out.room_tone.round if out.room_tone else 0) + 1,
+        requested_wall_ms=now_wall_ms,
+        participant_ids=take_consented_participant_ids(out),
+    )
+    return out
+
+
+def _set_target(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    del now_wall_ms
+    if out.takes:
+        raise RecordStateError("the target is locked once a take has been recorded")
+    out.target = parse_session_target(cmd.payload.get("target"))
+    return out
+
+
+def _pause_take(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    del cmd
+    if out.state != "recording":
+        raise RecordStateError("cannot pause unless recording")
+    return _enter_pause(out, now_wall_ms)
+
+
+def _resume_take(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    del cmd
+    if out.state != "paused":
+        raise RecordStateError("cannot resume unless paused")
+    take = _current_take(out)
+    if not take.pauses or take.pauses[-1].resume_wall_ms is not None:
+        raise RecordStateError("no open pause")
+    take.pauses[-1].resume_wall_ms = now_wall_ms
+    out.state = "recording"
+    out.host_last_beat_wall_ms = now_wall_ms
+    _clear_live_pause_reason(out)
+    return out
+
+
+def _stop_take(out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
+    del cmd
+    if out.state not in ("recording", "paused"):
+        raise RecordStateError("cannot stop unless recording or paused")
+    take = _current_take(out)
+    if out.state == "paused" and take.pauses and take.pauses[-1].resume_wall_ms is None:
+        take.pauses[-1].resume_wall_ms = now_wall_ms
+    take.stopped_wall_ms = now_wall_ms
+    out.state = "stopped"
+    out.host_offline_since_wall_ms = None
+    _clear_live_pause_reason(out)
+    return out
+
+
+def _remove_participant(
+    out: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int
+) -> RecordSnapshot:
+    target_id = str(cmd.payload.get("participant_id") or "")
+    target = find_participant(out, target_id)
+    if target is None:
+        raise RecordStateError("unknown participant")
+    target.connected = False
+    target.consented = None
+    target.removed_wall_ms = target.removed_wall_ms if target.removed else now_wall_ms
+    target.removed = True
+    _note_take_consent_if_live(out, target, accepted=False, now_wall_ms=now_wall_ms)
+    return out
+
+
+_COMMAND_HANDLERS: dict[str, _CommandHandler] = {
+    "Join": _join,
+    "Leave": _leave,
+    "Consent": _consent,
+    "UpdateName": _update_name,
+    "Heartbeat": _heartbeat,
+    "Comment": _comment,
+    "Start": _start_take,
+    "PreRoll": _start_pre_roll,
+    "RoomToneCountdown": _start_room_tone,
+    "SetTarget": _set_target,
+    "Pause": _pause_take,
+    "Resume": _resume_take,
+    "Stop": _stop_take,
+    "RemoveParticipant": _remove_participant,
+}
 
 
 def apply_record_command(
@@ -309,143 +498,16 @@ def apply_record_command(
 ) -> RecordSnapshot:
     out = snap.model_copy(deep=True)
     ctype = cmd.type
-    if ctype == "Join":
-        return _join(out, cmd, now_wall_ms=now_wall_ms)
-    if ctype == "Leave":
-        person = _require_self(out, cmd)
-        person.connected = False
-        if (
-            person.participant_id == HOST_PARTICIPANT_ID
-            and out.state in ("recording", "paused")
-            and out.host_offline_since_wall_ms is None
-        ):
-            out.host_offline_since_wall_ms = max(0, now_wall_ms)
-        return out
-    if ctype == "Consent":
-        person = _require_self(out, cmd)
-        accepted = bool(cmd.payload.get("accepted"))
-        person.consented = accepted
-        person.consented_wall_ms = now_wall_ms
-        _note_take_consent_if_live(out, person, accepted=accepted, now_wall_ms=now_wall_ms)
-        return out
     if ctype in _SELF_FLAGS:
         field, key = _SELF_FLAGS[ctype]
         setattr(_require_self(out, cmd), field, bool(cmd.payload.get(key)))
         return out
-    if ctype == "UpdateName":
-        person = _require_self(out, cmd)
-        _rename(
-            person,
-            str(cmd.payload.get("display_name") or person.display_name),
-            now_wall_ms=now_wall_ms,
-        )
-        return out
-    if ctype == "Heartbeat":
-        if cmd.role != "host":
-            _require_self(out, cmd)
-        if cmd.participant_id == HOST_PARTICIPANT_ID:
-            out.host_last_beat_wall_ms = now_wall_ms
-        return out
-    if ctype == "Comment":
-        if cmd.role != "host":
-            _require_self(out, cmd)
+    if ctype in _BOOL_ROOM_FLAGS:
+        setattr(out, _BOOL_ROOM_FLAGS[ctype], cmd.payload["enabled"])
         return out
     if ctype in ("SegmentReport", "VideoReport"):
         return _note_report(out, cmd)
-    if ctype == "Start":
-        without = cmd.payload.get("without") or []
-        expected = cmd.payload.get("expected_take_index")
-        if expected is not None and expected != out.take_index:
-            raise RecordStateError(START_SUPERSEDED_MSG)
-        if out.state not in ("lobby", "stopped"):
-            raise RecordStateError(f"cannot start from {out.state}")
-        _refuse_unmet(out, without, now_wall_ms=now_wall_ms)
-        take_index = out.take_index + 1
-        out.take_index = take_index
-        out.takes.append(_new_take(out, take_index, now_wall_ms))
-        out.state = "recording"
-        out.pre_roll = None
-        out.host_offline_since_wall_ms = None
-        out.host_last_beat_wall_ms = now_wall_ms
-        _clear_live_pause_reason(out)
-        return out
-    if ctype == "PreRoll":
-        without = cmd.payload.get("without") or []
-        if out.state != "lobby" or out.takes:
-            raise RecordStateError(PRE_ROLL_FIRST_TAKE_MSG)
-        if not out.pre_roll_enabled:
-            raise RecordStateError("Quiet please is off for this room")
-        _refuse_unmet(out, without, now_wall_ms=now_wall_ms, relax_for_count=False)
-        if room_tone_countdown_left_ms(out, now_wall_ms=now_wall_ms) > 0:
-            raise RecordStateError("Room tone is still recording")
-        if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
-            raise RecordStateError("Quiet please is already counting down")
-        out.pre_roll = PreRollRound(
-            round=(out.pre_roll.round if out.pre_roll else 0) + 1,
-            requested_wall_ms=now_wall_ms,
-            participant_ids=take_consented_participant_ids(out),
-        )
-        return out
-    if ctype == "SetPreRoll":
-        out.pre_roll_enabled = cmd.payload["enabled"]
-        return out
-    if ctype == "RoomToneCountdown":
-        if out.state not in ("lobby", "stopped"):
-            raise RecordStateError("Stop the take first")
-        if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
-            raise RecordStateError("Quiet please is counting down")
-        if any(row["code"] == "no_recorder" for row in start_blockers(out)):
-            raise RecordStateError("cannot capture room tone: nobody has joined the room")
-        out.room_tone = RoomToneRound(
-            round=(out.room_tone.round if out.room_tone else 0) + 1,
-            requested_wall_ms=now_wall_ms,
-            participant_ids=take_consented_participant_ids(out),
-        )
-        return out
-    if ctype == "SetTarget":
-        if out.takes:
-            raise RecordStateError("the target is locked once a take has been recorded")
-        session_target = parse_session_target(cmd.payload.get("target"))
-        out.target = session_target
-        return out
-    if ctype == "SetGuestsSeeNotes":
-        out.guests_see_notes = cmd.payload["enabled"]
-        return out
-    if ctype == "Pause":
-        if out.state != "recording":
-            raise RecordStateError("cannot pause unless recording")
-        return _enter_pause(out, now_wall_ms)
-    if ctype == "Resume":
-        if out.state != "paused":
-            raise RecordStateError("cannot resume unless paused")
-        take = _current_take(out)
-        if not take.pauses or take.pauses[-1].resume_wall_ms is not None:
-            raise RecordStateError("no open pause")
-        take.pauses[-1].resume_wall_ms = now_wall_ms
-        out.state = "recording"
-        out.host_last_beat_wall_ms = now_wall_ms
-        _clear_live_pause_reason(out)
-        return out
-    if ctype == "Stop":
-        if out.state not in ("recording", "paused"):
-            raise RecordStateError("cannot stop unless recording or paused")
-        take = _current_take(out)
-        if out.state == "paused" and take.pauses and take.pauses[-1].resume_wall_ms is None:
-            take.pauses[-1].resume_wall_ms = now_wall_ms
-        take.stopped_wall_ms = now_wall_ms
-        out.state = "stopped"
-        out.host_offline_since_wall_ms = None
-        _clear_live_pause_reason(out)
-        return out
-    if ctype == "RemoveParticipant":
-        target_id = str(cmd.payload.get("participant_id") or "")
-        target = find_participant(out, target_id)
-        if target is None:
-            raise RecordStateError("unknown participant")
-        target.connected = False
-        target.consented = None
-        target.removed_wall_ms = target.removed_wall_ms if target.removed else now_wall_ms
-        target.removed = True
-        _note_take_consent_if_live(out, target, accepted=False, now_wall_ms=now_wall_ms)
-        return out
+    handler = _COMMAND_HANDLERS.get(ctype)
+    if handler is not None:
+        return handler(out, cmd, now_wall_ms=now_wall_ms)
     raise CodedValueError(f"unknown record command type: {ctype}", code="record_command_unknown")
