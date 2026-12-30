@@ -18,28 +18,44 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, get_args
 
-from tests.guest_inbox_fake_broker import FakeBroker
+from tests.guest_inbox_fake_broker import FakeBroker, UnknownCapability
 
 from podcast_mcp.engines import guest_inbox as inbox
+from podcast_mcp.engines.guest_inbox_capability import InboxCapability, Revocation
 from podcast_mcp.engines.guest_inbox_host_port import (
     AttemptRef,
     BrokerDenied,
     BrokerError,
+    CapabilityConflict,
     ClosedView,
     InboxStateView,
     NeedsReviewView,
+    NotEntitled,
     ObjectGone,
     PickedUpView,
     SavedView,
     StagedView,
     UploadingView,
 )
-from podcast_mcp.engines.guest_inbox_wire import CapabilityId, EnvelopeId, Sha256
+from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys
+from podcast_mcp.engines.guest_inbox_wire import (
+    XWING_PK_LEN,
+    CapabilityId,
+    EnvelopeId,
+    KeyId,
+    Sha256,
+    SuiteId,
+    TakeRef,
+    WorkspaceRef,
+    key_id,
+)
 from podcast_mcp.services.record.inbox.http_broker import HttpHostBroker
 from podcast_mcp.util.https_exchange import exchange
 
 AUTHORIZATION = "Bearer golden-host-credential"
 _MAX_EVENT_BYTES = 4 * 1024
+_MAX_CAPABILITY_BYTES = 64 * 1024
+_MAX_INT = 2**53 - 1
 _EVENT_FIELDS = {
     "host_fetched": set(),
     "host_landed": {"savedMac"},
@@ -52,6 +68,72 @@ _KINDS = get_args(inbox.RefusalKind)
 
 def _is_mac(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+_CAPABILITY = re.compile(
+    r"/inbox/v1/host/capabilities/(?:(retire-key)|([0-9a-f]{32})/(register|renew|revoke))"
+)
+
+
+def _fields(value: object, *names: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or set(value) != set(names):
+        raise ValueError("bad fields")
+    return value
+
+
+def _hex(value: object, length: int) -> bytes:
+    if not isinstance(value, str) or not re.fullmatch(f"[0-9a-f]{{{2 * length}}}", value):
+        raise ValueError("bad hex")
+    return bytes.fromhex(value)
+
+
+def _int(value: object) -> int:
+    if type(value) is not int or not 0 <= value <= _MAX_INT:
+        raise ValueError("bad number")
+    return value
+
+
+def _takes(value: object) -> frozenset[TakeRef]:
+    if not isinstance(value, list):
+        raise ValueError("takeRefs must be a list")
+    takes = frozenset(TakeRef(_hex(item, 16)) for item in value)
+    if len(takes) != len(value):
+        raise ValueError("a take is named twice")
+    return takes
+
+
+def _registration(capability_id: str, body: object) -> tuple[InboxCapability, Sha256, int]:
+    raw = _fields(
+        body,
+        "tokenHash",
+        "suiteId",
+        "inboxPk",
+        "recoveryPk",
+        "takeRefs",
+        "maxSegmentsPerTake",
+        "maxBytes",
+        "notAfterMs",
+    )
+    keys = PublicKeys(_hex(raw["inboxPk"], XWING_PK_LEN), _hex(raw["recoveryPk"], XWING_PK_LEN))
+    cap = InboxCapability(
+        CapabilityId(bytes.fromhex(capability_id)),
+        # The broker takes the workspace from the credential.
+        WorkspaceRef("unused"),
+        _takes(raw["takeRefs"]),
+        _int(raw["maxSegmentsPerTake"]),
+        _int(raw["maxBytes"]),
+        key_id(keys.inbox_pk),
+        key_id(keys.recovery_pk),
+        SuiteId(_int(raw["suiteId"])),
+        keys,
+    )
+    return cap, Sha256(_hex(raw["tokenHash"], 32)), _int(raw["notAfterMs"]) * 1_000_000
+
+
+def _fact(value: object) -> Revocation:
+    raw = _fields(value, "kind", "atMs", "seq", "takeRefs")
+    takes = None if raw["takeRefs"] is None else _takes(raw["takeRefs"])
+    return Revocation(raw["kind"], _int(raw["atMs"]) * 1_000_000, _int(raw["seq"]), takes)
 
 
 _ATTEMPT = re.compile(
@@ -207,6 +289,12 @@ class HostServer(ThreadingHTTPServer):
             return self._route(method, urllib.parse.urlsplit(target), body)
         except ObjectGone:
             return _error(404, "object_gone")
+        except UnknownCapability:
+            return _error(404, "not_found")
+        except CapabilityConflict:
+            return _error(409, "conflict")
+        except NotEntitled:
+            return _error(403, "not_entitled")
         except BrokerDenied:
             return _error(403, "forbidden")
         except BrokerError:
@@ -220,6 +308,12 @@ class HostServer(ThreadingHTTPServer):
     def _route(self, method: str, url: urllib.parse.SplitResult, body: bytes) -> Canned:
         if method == "GET" and url.path == "/inbox/v1/host/attempts":
             return self._list(urllib.parse.parse_qs(url.query).get("cursor", [None])[0])
+        owned = _CAPABILITY.fullmatch(url.path) if method == "POST" else None
+        if owned is not None:
+            if len(body) > _MAX_CAPABILITY_BYTES:
+                return _error(413, "too_large")
+            retire, capability_id, op = owned.groups()
+            return self._capability("retire-key" if retire else op, capability_id, json.loads(body))
         route = _ATTEMPT.fullmatch(url.path)
         if route is None:
             return _error(404, "not_found")
@@ -245,6 +339,25 @@ class HostServer(ThreadingHTTPServer):
         if isinstance(answer, inbox.Rejected):
             return _reply(409, {"kind": "rejected", "reason": answer.reason})
         return _reply(200, {"state": _state_json(answer)})
+
+    def _capability(self, op: str, capability_id: str | None, body: object) -> Canned:
+        if op == "retire-key":
+            self.broker.retire_key(KeyId(_hex(_fields(body, "keyId")["keyId"], 8)))
+            return _reply(200, {"kind": "ok"})
+        assert capability_id is not None
+        ref = CapabilityId(bytes.fromhex(capability_id))
+        if op == "register":
+            stored = self.broker.register(*_registration(capability_id, body))
+        elif op == "renew":
+            until = _int(_fields(body, "notAfterMs")["notAfterMs"]) * 1_000_000
+            stored = self.broker.renew(ref, until)
+        else:
+            facts = _fields(body, "revocations")["revocations"]
+            if not isinstance(facts, list):
+                raise ValueError("revocations must be a list")
+            self.broker.revoke(ref, [_fact(item) for item in facts])
+            return _reply(200, {"kind": "ok"})
+        return _reply(200, {"kind": "ok", "notAfterMs": _ms(stored)})
 
     def _list(self, cursor: str | None) -> Canned:
         page = self.broker.list_attempts(cursor)

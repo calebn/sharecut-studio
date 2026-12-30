@@ -38,10 +38,18 @@ export type Envelope =
       lastPartMs: number;
     }
   | {
-      kind: "staged" | "picked_up" | "needs_review";
+      kind: "staged" | "picked_up";
       header: InboxHeader;
       completedMs: number;
       expiresMs: number;
+    }
+  | {
+      kind: "needs_review";
+      header: InboxHeader;
+      completedMs: number;
+      expiresMs: number;
+      /** For the host only: `stateView` hides it from a guest. */
+      reason: string;
     }
   | { kind: "saved"; savedMac: string }
   | {
@@ -298,13 +306,15 @@ function applyLive(
   if (state.kind === "uploading") return applyUploading(state, event, nowMs);
   if (event.type === "host_refused") {
     const close = REFUSAL_CLOSE[event.kind];
-    return close ? closed(state, ...close) : { ...state, kind: "needs_review" };
+    return close
+      ? closed(state, ...close)
+      : { ...state, kind: "needs_review", reason: "unknown_refusal" };
   }
   if (event.type === "host_fetched" && state.kind === "staged") {
     return { ...state, kind: "picked_up" };
   }
   if (event.type === "host_needs_review") {
-    return { ...state, kind: "needs_review" };
+    return { ...state, kind: "needs_review", reason: event.reason };
   }
   return state;
 }

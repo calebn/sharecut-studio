@@ -45,10 +45,12 @@ def _state_json(state: inbox.InboxState) -> dict[str, object]:
         return {"kind": "saved", "savedMac": state.saved_mac.hex()}
     if isinstance(state, inbox.Closed):
         return {"kind": "closed", "cause": state.cause, "detail": state.detail}
+    if isinstance(state, inbox.NeedsReview):
+        # The host sees the reason; a guest never does.
+        return {"kind": "needs_review", "reason": state.reason}
     kinds: dict[type, str] = {
         inbox.Staged: "staged",
         inbox.PickedUp: "picked_up",
-        inbox.NeedsReview: "needs_review",
     }
     return {"kind": kinds[type(state)]}
 
@@ -533,6 +535,7 @@ def _traces() -> list[_Trace]:
     t.intent()
     t.stage()
     t.event({"type": "host_refused", "kind": "made_up"})
+    t.event({"type": "host_needs_review", "reason": "refetch"})
     t.event({"type": "host_refused", "kind": "bad_digest"})
     t.landed()
 
