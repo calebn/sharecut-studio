@@ -18,7 +18,6 @@ from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
 from podcast_mcp.engines.clip_origin import (
@@ -44,6 +43,7 @@ from podcast_mcp.engines.session_timeline_clips import (
     clip_source_at_timeline,
     clip_source_to_timeline_shift,
     hard_mutes_on_timeline,
+    recording_clips_for_track,
     seam_source_clocks_over_clips,
     shift_at,
     slip_clip_to_shift,
@@ -57,7 +57,6 @@ from podcast_mcp.engines.session_timeline_queries import (
     _gap_neighbor_drifts,
     _has_equal_clip,
 )
-from podcast_mcp.engines.split_lanes import clips_but_split_siblings
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals
@@ -329,32 +328,17 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
 
     @frozen_cached
     def _recording_clips(self, track_id: str) -> tuple[Clip, ...]:
-        track = self._project.track_by_id(track_id)
-        if track is None or track.media is None or not track.media.path:
-            return tuple(c for c in self._project.clips if c.track_id == track_id)
-        media = resolve_under_workspace(self._project, track.media.path)
-        placements: list[Clip] = []
-        resolved: dict[str, Path | ValueError] = {}
-        matches: dict[str, bool] = {}
-        for clip in clips_but_split_siblings(self._project, track_id):
-            path = _clip_path(self._project, clip)
-            if not path:
-                continue
-            if path not in resolved:
-                try:
-                    resolved[path] = resolve_under_workspace(self._project, path)
-                except ValueError as error:
-                    resolved[path] = error
-            candidate = resolved[path]
-            if isinstance(candidate, ValueError):
-                if clip.track_id == track_id:
-                    raise candidate
-                continue
-            if path not in matches:
-                matches[path] = same_recording(candidate, media)
-            if matches[path]:
-                placements.append(clip)
-        return tuple(placements)
+        return recording_clips_for_track(
+            self._project,
+            track_id,
+            clip_path=_clip_path,
+            resolve=resolve_under_workspace,
+            compare=same_recording,
+        )
+
+    @frozen_cached
+    def _stored_lanes(self) -> frozenset[str]:
+        return frozenset(clip.track_id for clip in self._project.clips)
 
     @frozen_cached
     def _implicit_recording_lanes(self, track_id: str) -> frozenset[str]:
@@ -362,7 +346,7 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         if track is None or track.media is None or not track.media.path:
             return frozenset()
         media = resolve_under_workspace(self._project, track.media.path)
-        stored_lanes = {clip.track_id for clip in self._project.clips}
+        stored_lanes = self._stored_lanes()
         lanes = set()
         for lane in self._project.tracks:
             if (
