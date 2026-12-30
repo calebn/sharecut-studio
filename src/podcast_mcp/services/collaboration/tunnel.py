@@ -7,6 +7,7 @@ import binascii
 import contextlib
 import json
 import logging
+import math
 import signal
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -88,6 +89,16 @@ def _ws_local_url(local_gui_url: str, local_path: str, query: str) -> str:
     return f"{url}?{query}" if query else url
 
 
+def _parse_retry_after_sec(value: object) -> float:
+    """Return a finite, non-negative retry delay in seconds, defaulting to 0.0."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        return 0.0
+    return parsed
+
+
 class TunnelClient:
     """Outbound WebSocket tunnel connecting the host to the relay server."""
 
@@ -107,6 +118,9 @@ class TunnelClient:
         self._sleep = sleep
         self._limits = NO_LIMITS
         self._send: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+        self._pending_registers: int = 0
+        self._register_rejection_seq: int = 0
+        self._register_rate_limited: tuple[int, float] | None = None
         self._tracker = TunnelStatusTracker(
             relay_host=_relay_host(cfg.relay_url),
             public_base_url=cfg.public_base_url,
@@ -117,6 +131,11 @@ class TunnelClient:
     @property
     def tracker(self) -> TunnelStatusTracker:
         return self._tracker
+
+    @property
+    def register_rate_limited(self) -> tuple[int, float] | None:
+        """Return ``(rejection_seq, retry_after_sec)`` while a live ``register`` rejection stands."""
+        return self._register_rate_limited
 
     def _load_shares(self) -> list[dict[str, Any]]:
         if self._project_path is None:
@@ -155,7 +174,8 @@ class TunnelClient:
 
         With no session, or when the shares cannot be read, return False and nothing is sent:
         an empty frame would drop every route. The next connect advertises ``project_path``.
-        The relay's ``register`` ack arrives in ``_serve_messages`` and is ignored.
+        The relay's ``register`` ack or ``relay_register`` rate-limit error arrives in
+        ``_serve_messages``.
         """
         self._project_path = project_path
         send = self._send
@@ -169,7 +189,13 @@ class TunnelClient:
         store_origins = await asyncio.to_thread(host_object_store_origins)
         if self._send is not send:
             return False
-        await send(msg("register", shares=shares, object_store_origins=list(store_origins)))
+        self._pending_registers += 1
+        self._register_rate_limited = None
+        try:
+            await send(msg("register", shares=shares, object_store_origins=list(store_origins)))
+        except BaseException:
+            self._pending_registers = max(0, self._pending_registers - 1)
+            raise
         return True
 
     async def _proxy_http(
@@ -441,6 +467,8 @@ class TunnelClient:
                     await self._serve_messages(ws, http_client, send)
             finally:
                 self._send = None
+                self._pending_registers = 0
+                self._register_rate_limited = None
 
     @staticmethod
     def _expect_ack(ack: Mapping[str, Any], expected: str) -> Mapping[str, Any]:
@@ -552,8 +580,24 @@ class TunnelClient:
                     await send(msg("pong"))
                 elif mtype in ("limit", "register"):
                     self._apply_limits(raw)
+                    if mtype == "register":
+                        self._pending_registers = max(0, self._pending_registers - 1)
+                        self._register_rate_limited = None
                 elif mtype == "error":
                     log.error("Relay error: %s", self._tracker.redact(str(raw.get("detail"))))
+                    if raw.get("bucket") == "relay_register":
+                        self._pending_registers = max(0, self._pending_registers - 1)
+                        if self._pending_registers == 0:
+                            retry_after = _parse_retry_after_sec(raw.get("retry_after_sec"))
+                            self._register_rejection_seq += 1
+                            self._register_rate_limited = (
+                                self._register_rejection_seq,
+                                retry_after,
+                            )
+                            log.warning(
+                                "Relay rate-limited tunnel re-registration; retrying after %.2fs",
+                                retry_after,
+                            )
                 else:
                     log.debug("Unhandled relay message type: %s", mtype)
                 if task is not None:

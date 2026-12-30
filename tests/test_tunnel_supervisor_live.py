@@ -317,3 +317,64 @@ def test_studio_with_a_named_service_and_no_key_signs_in_and_serves(
             assert session.host_token == ""
             assert session.install_id == "install-1"
             assert session.install_id != load_relay_config().host_id
+
+
+def test_rate_limited_readvertise_recovers_and_serves_new_share_and_store(
+    project, open_studio, monkeypatch, tmp_path
+) -> None:
+    from podcast_relay.limits import reset_relay_limiters_for_tests
+
+    config = tmp_path / "relay.yaml"
+    monkeypatch.setenv("PODCAST_RELAY_CONFIG", str(config))
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", HOST_TOKEN)
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "1")
+    monkeypatch.setenv("PODCAST_RELAY_REGISTER_RPM", "1200")
+    monkeypatch.setenv("PODCAST_RELAY_REGISTER_BURST", "2")
+    relay_now = [1000.0]
+    reset_relay_limiters_for_tests(clock=lambda: relay_now[0])
+    try:
+        app = create_relay_app()
+        with live_relay(monkeypatch, host_token=HOST_TOKEN, app=app) as ws_base:
+            http_base = ws_base.replace("ws://", "http://")
+            monkeypatch.setenv("PODCAST_RELAY_URL", f"{ws_base}/tunnel")
+            monkeypatch.setenv("PODCAST_RELAY_HOST_TOKEN", HOST_TOKEN)
+            monkeypatch.setenv("PODCAST_RELAY_PUBLIC_BASE_URL", http_base)
+            relay = Relay(app, http_base)
+
+            first = mint_record_link(project)
+            with open_studio() as studio:
+                # Initial hello + register spend both burst tokens; clock is frozen so next
+                # register frame is guaranteed to hit PODCAST_RELAY_REGISTER rate limit.
+                session = wait_for(lambda: _session(relay, first))
+                assert session is not None
+
+                second = mint_record_link(project)
+                config.write_text(
+                    "object_store:\n"
+                    "  endpoint_url: https://store.example.test\n"
+                    "  region: us-east-1\n"
+                    "  bucket: media\n"
+                    "  access_key_id: k\n"
+                    "  secret_access_key: s\n",
+                    encoding="utf-8",
+                )
+
+                assert wait_for(
+                    lambda: (
+                        studio.app.state.tunnel._serving is not None
+                        and studio.app.state.tunnel._serving.last_rejection_seq >= 1
+                    )
+                )
+                assert _session(relay, second) is None
+                assert session.object_store_origins == ()
+
+                # Advance the relay's limiter clock so the next retry succeeds.
+                relay_now[0] += 1.0
+                assert wait_for(lambda: _session(relay, second) is session)
+                assert wait_for(
+                    lambda: session.object_store_origins == ("https://store.example.test",)
+                )
+                resp = httpx.get(f"{relay.http_base}/api/rec/{second}/bootstrap", timeout=5)
+                assert resp.status_code == 200
+    finally:
+        reset_relay_limiters_for_tests()
