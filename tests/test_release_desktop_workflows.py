@@ -1019,6 +1019,64 @@ def test_release_workflow_delegates_tauri_bundles_to_build_desktop_script() -> N
             assert "SHARECUT_SKIP_DMG" not in env
 
 
+def test_every_bundle_leg_runs_the_ensure_hook_with_the_leg_profile(tmp_path: Path) -> None:
+    """The launchers that ship are the ones `tauri build` recompiles on each leg."""
+    steps = load_github_yaml(BUILD)["jobs"]["bundle"]["steps"]
+    names = [step.get("name") for step in steps]
+    bundles = [
+        step
+        for step in steps
+        if re.search(r"build_(desktop|linux_appimage)\.sh", step.get("run", ""))
+    ]
+    assert {step["name"] for step in bundles} == {
+        "Tauri bundle (Windows NSIS)",
+        "Tauri bundle (macOS app)",
+        "Linux AppImage",
+        "Linux Debian package",
+    }
+    configure = names.index("Configure distribution profile")
+    assert "PODCAST_DISTRIBUTION_PROFILE=%s" in steps[configure]["run"]
+    assert '>> "$GITHUB_ENV"' in steps[configure]["run"]
+    for step in bundles:
+        assert steps.index(step) > configure
+        assert "PODCAST_DISTRIBUTION_PROFILE" not in step.get("env", {})
+        assert "PODCAST_DISTRIBUTION_PROFILE" not in step["run"]
+
+    desktop = ROOT / "gui/desktop/src-tauri"
+    for name in ("build_desktop.sh", "build_linux_appimage.sh"):
+        script = (ROOT / "scripts/desktop" / name).read_text(encoding="utf-8")
+        assert "npm run tauri -- build" in script
+        assert "beforeBuildCommand" not in script
+    assert "beforeBuildCommand" not in BUILD.read_text(encoding="utf-8")
+    for name in ("tauri.linux.conf.json", "tauri.macos.conf.json", "tauri.windows.conf.json"):
+        assert not (desktop / name).exists()
+    generate = load_script("generate_distribution_config")
+    for flags in ([], ["--compact-product-name"]):
+        overlay = tmp_path / "overlay.json"
+        assert generate.main(["--output", str(overlay), *flags]) == 0
+        assert "build" not in json.loads(overlay.read_text(encoding="utf-8"))
+
+    config = json.loads((desktop / "tauri.conf.json").read_text(encoding="utf-8"))
+    interpreter, hook, *args = config["build"]["beforeBuildCommand"].split()
+    assert interpreter == "python3"
+    cwd = tmp_path / "gui/desktop"
+    cwd.mkdir(parents=True)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/build_sidecar.py").write_text(
+        "import os, sys\nprint(sys.argv[1:], os.environ['PODCAST_DISTRIBUTION_PROFILE'])\n",
+        encoding="utf-8",
+    )
+    ran = subprocess.run(
+        [sys.executable, str((ROOT / "gui/desktop" / hook).resolve()), *args],
+        cwd=cwd,
+        env={**os.environ, "PODCAST_DISTRIBUTION_PROFILE": "leg-profile.json"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ran.stdout.strip() == "['--ensure'] leg-profile.json"
+
+
 def _write_stub(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
     path.chmod(0o755)
