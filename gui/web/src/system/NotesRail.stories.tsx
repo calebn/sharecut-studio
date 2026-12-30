@@ -89,10 +89,6 @@ const meta: Meta<typeof NotesRail> = {
 export default meta;
 type Story = StoryObj<typeof NotesRail>;
 
-/**
- * Holds the draft, the pinned time and the list so the
- * stories type and send for real. The caller's handlers still run.
- */
 function LiveRail({
   items,
   draft,

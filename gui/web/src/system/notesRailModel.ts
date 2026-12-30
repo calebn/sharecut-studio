@@ -1,9 +1,3 @@
-/**
- * The Notes rail's rows: markers and text notes in the order they were made on
- * the recording clock. Pure, so the rail, its stories and its tests share one
- * set of ordering rules.
- */
-
 export type NoteAuthor = {
   id?: string;
   name: string;
