@@ -255,7 +255,6 @@ def sanitize_guest_document_event(
     capabilities: Sequence[str] | None = None,
     reading: Sequence[str] | None = None,
     viewer: str | None = None,
-    private_comments: frozenset[str] | None = None,
 ) -> Mapping[str, Any]:
     """Sanitize a document-plane hub event for share guests.
 
@@ -294,7 +293,6 @@ def sanitize_guest_document_event(
         snap = dict(snap)
         if isinstance(snap.get("delta"), dict) and snap["delta"].get("audience") != "guest":
             snap = {"server_seq": snap.get("server_seq", 0), "resync": True}
-        snap = dict(guest_scope.drop_private_comments(snap, private_comments))
         for key in ("project", "patch"):
             if isinstance(snap.get(key), dict):
                 snap[key] = sanitize_guest_project_view(

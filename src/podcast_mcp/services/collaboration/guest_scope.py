@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.edits.comment_versions import comments_in_version
@@ -10,10 +8,7 @@ from podcast_mcp.edits.comments import get_comment, list_comments
 from podcast_mcp.edits.edit_reasons import GUEST_HOST_EDIT_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
-from podcast_mcp.project.io import open_project
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
-
-log = logging.getLogger(__name__)
+from podcast_mcp.util.coded_error import CodedKeyError
 
 HELD_COMMAND_ROW = "command"
 HOST_ONLY_EVENT_TYPE = "ExternalMutate"
@@ -58,74 +53,6 @@ def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
     )
 
 
-def host_only_comment_ids(project: EpisodeProject) -> frozenset[str]:
-    from podcast_mcp.services.record import host_only_live_comment_ids
-    from podcast_mcp.services.session_sync import sync_db_path
-
-    ids = {c.id for c in project.comments if c.visibility == "hosts"}
-    if sync_db_path(project).is_file():
-        ids |= host_only_live_comment_ids(project)
-    return frozenset(ids)
-
-
-def without_host_only(project: EpisodeProject, comments: Any) -> Any:
-    if not isinstance(comments, list):
-        return comments
-    private = host_only_comment_ids(project)
-    return [c for c in comments if not (isinstance(c, Mapping) and c.get("id") in private)]
-
-
-def private_comment_ids(project_path: str | Path) -> frozenset[str] | None:
-    try:
-        return host_only_comment_ids(open_project(project_path)[1])
-    except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
-        log.warning("Private comments unknown; guests get no comments", exc_info=True)
-        return None
-
-
-def _is_private(row: object, private: frozenset[str]) -> bool:
-    return isinstance(row, Mapping) and (
-        row.get("visibility") == "hosts" or row.get("id") in private
-    )
-
-
-def _holds_private(node: object, private: frozenset[str]) -> bool:
-    if isinstance(node, Mapping):
-        return _is_private(node, private) or any(
-            _holds_private(value, private) for value in node.values()
-        )
-    return isinstance(node, list) and any(_holds_private(item, private) for item in node)
-
-
-def drop_private_comments(
-    snapshot: Mapping[str, Any], private: frozenset[str] | None
-) -> Mapping[str, Any]:
-    delta = snapshot.get("delta")
-    if isinstance(delta, Mapping):
-        ops = [op for op in delta.get("operations", ()) if op.get("section") == "comments"]
-        if ops and (private is None or _holds_private(ops, private)):
-            return {"server_seq": snapshot.get("server_seq", 0), "resync": True}
-    if private is None:
-        out = {key: value for key, value in snapshot.items() if key != "comments"}
-        for key in ("project", "patch"):
-            if isinstance(out.get(key), Mapping):
-                out[key] = {k: v for k, v in out[key].items() if k != "comments"}
-        return out
-    return _rewrite_snapshot_comments(
-        snapshot,
-        lambda rows: (
-            [row for row in rows if not _is_private(row, private)]
-            if isinstance(rows, list)
-            else rows
-        ),
-    )
-
-
-def refuse_unseen_comment(project: EpisodeProject, comment_id: object) -> None:
-    if comment_id in host_only_comment_ids(project):
-        raise CodedKeyError(f"comment not found: {comment_id}", code="comment_not_found")
-
-
 def unlink_hidden_edits(comments: Any, hidden: frozenset[str]) -> Any:
     if not hidden or not isinstance(comments, list):
         return comments
@@ -160,8 +87,7 @@ def guest_comments_for_view(
     comments = list_comments(project)
     if heard is not None:
         comments = comments_in_version(project, comments, heard)
-    rows = without_host_only(project, [c.model_dump() for c in comments])
-    return unlink_hidden_edits(rows, hidden_edit_ids(project))
+    return unlink_hidden_edits([c.model_dump() for c in comments], hidden_edit_ids(project))
 
 
 def without_removed_tracks(
@@ -193,35 +119,26 @@ def posted_reply(
     return {**posted, "time_mentions": [mention.model_dump() for mention in mentions]}
 
 
-def _rewrite_snapshot_comments(
-    snapshot: Mapping[str, Any], rewrite: Callable[[Any], Any]
-) -> Mapping[str, Any]:
+def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:
     out = dict(snapshot)
     if "comments" in out:
-        out["comments"] = rewrite(out["comments"])
+        out["comments"] = unlink_hidden_edits(out["comments"], hidden)
     for key in ("project", "patch"):
         if isinstance(out.get(key), Mapping) and "comments" in out[key]:
-            out[key] = {**out[key], "comments": rewrite(out[key]["comments"])}
+            out[key] = {**out[key], "comments": unlink_hidden_edits(out[key]["comments"], hidden)}
     return out
 
 
-def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:
-    return _rewrite_snapshot_comments(snapshot, lambda rows: unlink_hidden_edits(rows, hidden))
-
-
 def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
-    shown = _rewrite_snapshot_comments(snapshot, lambda rows: without_host_only(project, rows))
-    return unlink_hidden_edits_in_snapshot(shown, hidden_edit_ids(project))
+    return unlink_hidden_edits_in_snapshot(snapshot, hidden_edit_ids(project))
 
 
 def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
     hidden = hidden_edit_ids(project)
-    private = host_only_comment_ids(project)
     seen = [e for e in project.edit_decisions if e.id not in hidden]
     comments = [
         c.model_copy(update={"edit_decision_id": None}) if c.edit_decision_id in hidden else c
         for c in project.comments
-        if c.id not in private
     ]
     editorial = project.editorial.model_copy(update={"edit_decisions": seen})
     review = project.review.model_copy(update={"comments": comments})

@@ -71,7 +71,6 @@ class Predecessor:
     pages: PageView | None = None
     words: WordVersions | None = None
     hidden: frozenset[str] = frozenset()
-    private: frozenset[str] = frozenset()
 
     def replaced_by(self, project: EpisodeProject) -> str | None:
         """The projection that replaces the readers' views, or None to diff them.
@@ -92,7 +91,7 @@ def hold_predecessor(
     projection: str,
 ) -> Predecessor:
     """Read before *command_type* applies. Undo and redo always send a replacement."""
-    from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+    from podcast_mcp.services.collaboration import hidden_edit_ids
 
     if not need_snapshot:
         return Predecessor()
@@ -101,8 +100,7 @@ def hold_predecessor(
         return Predecessor(words=words)
     try:
         pages = _pages_before(svc, host_projection(ViewProjection(projection)))
-        project = svc.ws.project
-        return Predecessor(pages, words, hidden_edit_ids(project), host_only_comment_ids(project))
+        return Predecessor(pages, words, hidden_edit_ids(svc.ws.project))
     except Exception:
         log.warning("Document predecessor projection failed; falling back to shell", exc_info=True)
         return Predecessor(words=words)
@@ -225,7 +223,6 @@ def build_applied_snapshots(
             held,
             sections,
             predecessor.hidden,
-            predecessor.private,
             cast(DocumentDeltaSnapshot, host),
             project,
             path,
@@ -261,12 +258,11 @@ def _guest_deltas(
     held: Sections,
     sections: Sections,
     hidden_before: frozenset[str],
-    private_before: frozenset[str],
     host: DocumentDeltaSnapshot,
     project: EpisodeProject,
     path: str,
 ) -> GuestDeltas:
-    from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+    from podcast_mcp.services.collaboration import hidden_edit_ids
 
     roots = {root_of(key) for key in sections}
     envelope: dict[str, Any] = {key: value for key, value in host.items() if key != "delta"}
@@ -276,23 +272,15 @@ def _guest_deltas(
         {key: value for key, value in held.items() if root_of(key) in roots},
         sections,
         (hidden_before, hidden_edit_ids(project)),
-        (private_before, host_only_comment_ids(project)),
         envelope,
     )
 
 
 def _frozen_snapshot(after: Mapping[str, Any], project: EpisodeProject) -> Mapping[str, Any]:
-    from podcast_mcp.services.collaboration import (
-        host_only_comment_ids,
-        sanitize_guest_document_event,
-        unlink_edits,
-    )
+    from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
 
     live = {key: value for key, value in after.items() if key not in ("project", "patch")}
-    return sanitize_guest_document_event(
-        {"snapshot": unlink_edits(project, live)},
-        private_comments=host_only_comment_ids(project),
-    )["snapshot"]
+    return sanitize_guest_document_event({"snapshot": unlink_edits(project, live)})["snapshot"]
 
 
 def _delta_snapshot(

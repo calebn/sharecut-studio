@@ -578,7 +578,6 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         head_after="h2",
         guest_deltas=None,
         history_owners=StepOwners("guest", None),
-        project=project,
     )
     _strict_validate(DocumentSubmitAppliedReply, host_applied)
     assert host_applied["history_head_id"] == "h2"
@@ -599,7 +598,6 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         actor=Guest("s1", "client-1", frozenset(capabilities_for_role("commenter")), None),
         guest_deltas=guest_deltas,
         history_owners=StepOwners("guest", None),
-        project=project,
     )
     _strict_validate(GuestDocumentSubmitReply, guest_applied)
     assert guest_applied["history_head_id"] is None
