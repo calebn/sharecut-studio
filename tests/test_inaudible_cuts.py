@@ -902,3 +902,106 @@ def test_cut_word_index_sorted_and_unsorted_paths_match() -> None:
     assert idx_sorted.nearest_boundary(2.35, 0.2) == 2.4
     assert idx_sorted.prev_end(2.9) == 2.4
     assert idx_unsorted.prev_end(2.9) == 2.4
+
+
+def test_cut_word_index_for_window_matches_full_index_on_large_and_edge_transcripts(
+    tmp_path: Path,
+) -> None:
+    words: list[TranscriptWord] = []
+    for i in range(320):
+        t = i * 1.0
+        if i == 50:
+            words.append(TranscriptWord(text=f"sup{i}", start=t, end=t + 0.4, suppressed=True))
+        elif i == 120:
+            words.append(TranscriptWord(text=f"zero{i}", start=t, end=t))
+        elif 145 <= i <= 148:
+            words.append(
+                TranscriptWord(text=f"bleed{i}", start=t, end=t + 0.3, audibility_status="bleed")
+            )
+        elif 155 <= i <= 165:
+            # 10s silent gap with a suppressed word at 160 so after_live != after_audible.
+            if i == 160:
+                words.append(TranscriptWord(text="sup_gap", start=t, end=t + 0.2, suppressed=True))
+        else:
+            words.append(TranscriptWord(text=f"w{i}", start=t, end=t + 0.5))
+
+    tr = Transcript(track_id="host", words=words)
+    full = CutWordIndex._index_words(words, "host")
+    lo, hi = 140.0, 152.0
+    win = CutWordIndex.for_window(tr, "host", lo, hi)
+    assert not tr.peek_memoized_words("cut_word_index:host")[0]
+
+    p = _project(tmp_path)
+    p.transcripts = [tr]
+
+    for t in (143.0, 145.1, 149.2, 151.0):
+        assert win.nearest_boundary(t, 0.2) == full.nearest_boundary(t, 0.2)
+    assert win.prev_end(143.0) == full.prev_end(143.0)
+    assert win.prev_end(140.1) == full.prev_end(140.1)
+    assert win.next_start(p, "host", 149.0) == full.next_start(p, "host", 149.0)
+    assert win.next_start(p, "host", 151.5) == full.next_start(p, "host", 151.5)
+    assert win.next_start(p, "host", 151.5, audible=True) == full.next_start(
+        p, "host", 151.5, audible=True
+    )
+    for es, ee in ((144.0, 146.0), (149.0, 150.0)):
+        rv_w = win.retained_view(es, ee)
+        rv_f = full.retained_view(es, ee)
+        for q in (143.9, 144.0, 146.0, 149.0, 150.0):
+            assert rv_w.distance(q) == rv_f.distance(q)
+
+    # Unsorted transcript falls back cleanly to full memoized index.
+    unsorted = list(words)
+    unsorted[10], unsorted[11] = unsorted[11], unsorted[10]
+    tr_unsorted = Transcript(track_id="host", words=unsorted)
+    win_unsorted = CutWordIndex.for_window(tr_unsorted, "host", lo, hi)
+    assert tr_unsorted.peek_memoized_words("cut_word_index:host")[0]
+    assert win_unsorted == CutWordIndex.from_transcript(tr_unsorted, "host")
+
+    # Warm memo is returned directly by for_window.
+    CutWordIndex.from_transcript(tr, "host")
+    assert CutWordIndex.for_window(tr, "host", lo, hi) is CutWordIndex.from_transcript(tr, "host")
+
+
+def test_optimize_timeline_cut_range_skips_index_when_disabled_and_matches_full_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = _project(tmp_path)
+    p.timeline.clips[0] = Clip(
+        id="h1", track_id="host", source_start=0.0, source_end=400.0, timeline_start=0.0
+    )
+    p.timeline.duration_sec = 400.0
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=f"w{i}", start=i * 1.0, end=i * 1.0 + 0.5) for i in range(350)
+            ],
+        )
+    ]
+
+    called = 0
+    real_for_window = CutWordIndex.for_window
+
+    def spy_for_window(tr: Transcript | None, track_id: str, lo: float, hi: float) -> CutWordIndex:
+        nonlocal called
+        called += 1
+        return real_for_window(tr, track_id, lo, hi)
+
+    monkeypatch.setattr(CutWordIndex, "for_window", spy_for_window)
+    disabled = optimize_timeline_cut_range(
+        p, "host", 150.1, 151.4, force_enabled=False, defaults=load_defaults()
+    )
+    assert called == 0
+    assert disabled.start == 150.1 and disabled.end == 151.4
+
+    fake = np.array([0.5, 0.3, 0.05, 0.01, 0.05, 0.3, 0.5], dtype=np.float32)
+    with patch("podcast_mcp.edits.inaudible_cuts.load_mono_window", return_value=fake):
+        windowed_opt = optimize_timeline_cut_range(
+            p, "host", 150.12, 151.42, force_enabled=True, defaults=load_defaults()
+        )
+        assert called == 1
+        CutWordIndex.from_transcript(p.transcripts[0], "host")
+        full_opt = optimize_timeline_cut_range(
+            p, "host", 150.12, 151.42, force_enabled=True, defaults=load_defaults()
+        )
+    assert windowed_opt == full_opt

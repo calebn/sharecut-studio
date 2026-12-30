@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+
+_SMALL_TRANSCRIPT_FULL_INDEX_LIMIT = 256
 
 
 @dataclass(slots=True)
@@ -65,6 +69,130 @@ class CutWordIndex:
             return cls._index_words([], track_id)
         return tr.memoize_words(
             f"cut_word_index:{track_id}", lambda: cls._index_words(tr.words, track_id)
+        )
+
+    @classmethod
+    def for_window(cls, tr: Transcript | None, track_id: str, lo: float, hi: float) -> CutWordIndex:
+        """Window-scoped index for ``[lo, hi]``, reusing a warm full memo when present."""
+        if tr is None:
+            return cls._index_words([], track_id)
+        hit, cached = tr.peek_memoized_words(f"cut_word_index:{track_id}")
+        if hit:
+            return cast(CutWordIndex, cached)
+        words = tr.words
+        if len(words) <= _SMALL_TRANSCRIPT_FULL_INDEX_LIMIT:
+            return cls.from_transcript(tr, track_id)
+        windowed = cls._for_window_words(words, track_id, lo, hi)
+        return windowed if windowed is not None else cls.from_transcript(tr, track_id)
+
+    @classmethod
+    def _for_window_words(
+        cls, words: Sequence[TranscriptWord], track_id: str, lo: float, hi: float
+    ) -> CutWordIndex | None:
+        prev_start = float("-inf")
+        best_prev_live: tuple[float, float] | None = None
+        window_items: list[tuple[int, TranscriptWord, float, float]] = []
+        after_live: TranscriptWord | None = None
+        after_audible: TranscriptWord | None = None
+        for i, w in enumerate(words):
+            ws = w.start if type(w.start) is float else float(w.start)
+            we = w.end if type(w.end) is float else float(w.end)
+            if ws < prev_start or we < ws:
+                return None
+            prev_start = ws
+            if we >= lo and ws <= hi:
+                window_items.append((i, w, ws, we))
+                continue
+            if we < lo:
+                if (
+                    not w.suppressed
+                    and we > ws
+                    and (best_prev_live is None or we >= best_prev_live[1])
+                ):
+                    best_prev_live = (ws, we)
+                continue
+            if we > ws:
+                if after_live is None:
+                    after_live = w
+                if not w.suppressed and after_audible is None:
+                    after_audible = w
+        return cls._build_window_index(
+            track_id, best_prev_live, window_items, after_live, after_audible
+        )
+
+    @classmethod
+    def _build_window_index(
+        cls,
+        track_id: str,
+        best_prev_live: tuple[float, float] | None,
+        window_items: list[tuple[int, TranscriptWord, float, float]],
+        after_live: TranscriptWord | None,
+        after_audible: TranscriptWord | None,
+    ) -> CutWordIndex:
+        live_spans: list[tuple[float, float]] = []
+        if best_prev_live is not None:
+            live_spans.append(best_prev_live)
+        boundaries: list[tuple[float, int]] = []
+        retained: list[tuple[float, float, float]] = []
+        bleed: list[tuple[float, float]] = []
+        boundaries_sorted = True
+        prev_bound = float("-inf")
+        starts_list: list[float] = []
+        tail_words: list[TranscriptWord] = []
+        for i, w, ws, we in window_items:
+            starts_list.append(ws)
+            tail_words.append(w)
+            if not w.suppressed:
+                if we > ws:
+                    live_spans.append((ws, we))
+                if ws < prev_bound or we < ws:
+                    boundaries_sorted = False
+                prev_bound = we
+                boundaries.append((ws, 2 * i))
+                boundaries.append((we, 2 * i + 1))
+                retained.append((ws, ws, we))
+                retained.append((we, ws, we))
+            if w.audibility_status == "bleed" or (
+                w.speaker_match_track and w.speaker_match_track != track_id
+            ):
+                bleed.append((ws, we))
+        if not boundaries_sorted:
+            boundaries.sort()
+            retained.sort()
+        if after_live is not None:
+            tail_words.append(after_live)
+            starts_list.append(
+                after_live.start if type(after_live.start) is float else float(after_live.start)
+            )
+        if after_audible is not None and after_audible is not after_live:
+            tail_words.append(after_audible)
+            starts_list.append(
+                after_audible.start
+                if type(after_audible.start) is float
+                else float(after_audible.start)
+            )
+        m = len(tail_words)
+        starts = tuple(starts_list)
+        first_live = [m] * m
+        first_audible = [m] * m
+        live = audible = m
+        for idx in range(m - 1, -1, -1):
+            w = tail_words[idx]
+            if w.end > w.start:
+                live = idx
+                if not w.suppressed:
+                    audible = idx
+            first_live[idx] = live
+            first_audible[idx] = audible
+        return cls(
+            tuple(boundaries),
+            tuple(retained),
+            starts,
+            tuple(first_live),
+            tuple(first_audible),
+            starts,
+            tuple(live_spans),
+            tuple(bleed),
         )
 
     @classmethod
