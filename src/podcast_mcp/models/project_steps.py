@@ -77,6 +77,24 @@ def migrate_snapshot_dict(data: dict[str, Any]) -> None:
     add_word_text_source(data)
 
 
+def _child(node: object, key: str) -> Any:
+    return node.get(key) if isinstance(node, dict) else None
+
+
+def _rows(node: object, key: str) -> list[dict[str, Any]]:
+    rows = _child(node, key)
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def drop_comment_visibility(data: dict[str, Any]) -> None:
+    comments = _rows(_child(data, "review"), "comments")
+    for suggestion in _rows(_child(data, "editorial"), "session_suggestions"):
+        for take in _rows(suggestion, "takes"):
+            comments += _rows(take, "comments")
+    for comment in comments:
+        comment.pop("visibility", None)
+
+
 def camera_crops_by_aspect(data: dict[str, Any]) -> None:
     """2.34 to 2.35: a camera's one crop goes under the aspect it was made for (#6037).
 

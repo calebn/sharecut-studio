@@ -330,8 +330,8 @@ def test_a_compressed_snapshot_keeps_the_words_only_it_names(tmp_path: Path, fol
 @pytest.mark.parametrize(
     "damaged",
     [
-        zlib.compress(b'{"version":"2.42"}')[:-3],
-        zlib.compress(b'{"version":"2.42"}') + b"x",
+        zlib.compress(b'{"version":"2.43"}')[:-3],
+        zlib.compress(b'{"version":"2.43"}') + b"x",
         b"not a snapshot",
         b"",
         zlib.compress(b"\0" * (128 * 1024)),

@@ -26,17 +26,13 @@ export const COARSE_PEAK_ALPHA = 0.35;
 
 /** Paint DPR on a 1/8 grid, so `RENDER_TILE_CSS_PX * paintDpr(d)` is an integer. */
 export function paintDpr(devicePixelRatio: number): number {
-  const dpr =
-    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
-      ? devicePixelRatio
-      : 1;
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
+    ? devicePixelRatio
+    : 1;
   return Math.min(Math.max(Math.round(dpr * 8) / 8, 1), PAINT_DPR_CAP);
 }
 
 /** Zoom ceiling that keeps the timeline content under MAX_CONTENT_PX. */
 export function effectiveMaxZoomPxPerSec(sessionSec: number): number {
-  return Math.min(
-    MAX_ZOOM_PX_PER_SEC,
-    MAX_CONTENT_PX / Math.max(sessionSec, 1),
-  );
+  return Math.min(MAX_ZOOM_PX_PER_SEC, MAX_CONTENT_PX / Math.max(sessionSec, 1));
 }

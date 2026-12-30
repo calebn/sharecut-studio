@@ -18,6 +18,7 @@ from podcast_mcp.models.project_steps import (
     add_word_text_source,
     agent_suggestions_to_agent_reason,
     camera_crops_by_aspect,
+    drop_comment_visibility,
     strip_legacy_bleed_fields,
     transcripts_to_objects,
 )
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.42"
+SUPPORTED_PROJECT_VERSION = "2.43"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -188,6 +189,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.39": ("2.40", _additive_only),
     "2.40": ("2.41", _additive_only),
     "2.41": ("2.42", _additive_only),
+    "2.42": ("2.43", drop_comment_visibility),
 }
 
 
