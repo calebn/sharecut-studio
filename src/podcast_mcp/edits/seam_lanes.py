@@ -14,7 +14,7 @@ from typing import Literal, NamedTuple
 
 from podcast_mcp.edits.cut_clock import in_order
 from podcast_mcp.edits.overlay_sound_clips import sounds_in_step, with_sound
-from podcast_mcp.edits.ripple import segment_lanes
+from podcast_mcp.edits.ripple import segment_lanes, talk_spans
 from podcast_mcp.edits.seam_history import SeamHistory
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import (
@@ -95,6 +95,11 @@ class SeamLanes:
         """The clips that are the sound of b-roll. They go where its picture goes, whatever moves."""
         held = sounds_in_step(self._project, with_sound(self._project))
         return frozenset(clip.id for clips in held.values() for clip in clips)
+
+    @cached_property
+    def talk(self) -> list[tuple[float, float]]:
+        """When the recorded speakers have a clip, merged and in order."""
+        return talk_spans(self._project)
 
     @cached_property
     def padded(self) -> frozenset[str]:

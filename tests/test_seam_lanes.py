@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from podcast_mcp.edits import seam_lanes
+from podcast_mcp.edits import ripple, seam_lanes
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -86,6 +86,33 @@ def test_every_past_cut_is_checked_with_one_read_of_each_lane(cuts, monkeypatch)
     )
     assert [r["restore"]["state"] for r in listed["records"]] == ["ready"] * cuts
     assert reads == ["a", "b"]
+
+
+@pytest.mark.parametrize("params", [{}, {"segment_lanes": {"ads": True}}])
+def test_every_past_cut_is_checked_with_one_read_of_the_segments(params, monkeypatch):
+    project = _cut_episode(40)
+    project.tracks.append(Track(id="ads", label="Ads", role=TrackRole.MUSIC))
+    project.clips.append(_clip("ad", "ads", 0.0, 5.0, 60.0, f"{ripple.SEGMENT_SOURCE_PREFIX}ad"))
+    for record in project.editorial.edit_log:
+        record.params = dict(params)
+    reads: list[str] = []
+
+    def counted(name, read):
+        def call(project):
+            reads.append(name)
+            return read(project)
+
+        for module in (ripple, seam_lanes):
+            monkeypatch.setattr(module, name, call)
+
+    counted("segment_lanes", ripple.segment_lanes)
+    counted("talk_spans", ripple.talk_spans)
+    listed = applied_edits_with_restore(
+        SimpleNamespace(project=project), track_id=None, timeline_start=None, timeline_end=None
+    )
+    assert [r["restore"]["state"] for r in listed["records"]] == ["ready"] * 40
+    assert reads.count("segment_lanes") == 1
+    assert reads.count("talk_spans") <= 2
 
 
 def _near(rng: random.Random, sec: float) -> float:

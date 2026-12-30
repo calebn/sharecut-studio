@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import accumulate
 from typing import Any, Literal
@@ -53,13 +53,19 @@ _EDGE_EPS_SEC: float = contract_constant("ripple-scope.json", "edge_eps_sec")
 _EPS = SPAN_EPS_S
 
 
-def ripple_track_ids(project: EpisodeProject, edited_track_ids: Iterable[str] = ()) -> list[str]:
+def ripple_track_ids(
+    project: EpisodeProject,
+    edited_track_ids: Iterable[str] = (),
+    *,
+    segments: Mapping[str, bool] | None = None,
+) -> list[str]:
     """Tracks a ripple moves: every dialogue track, inserted segments beside the talk, edited tracks.
 
     The one scope rule for every rippling edit, so a ripple never moves one speaker
-    without the others.
+    without the others. ``segments`` is what ``segment_lanes`` said, where a caller asks often.
     """
-    beside = [tid for tid, moves in segment_lanes(project).items() if moves]
+    segments = segment_lanes(project) if segments is None else segments
+    beside = [tid for tid, moves in segments.items() if moves]
     tracks = dialogue_track_ids(project) + beside
     extra = [
         tid
