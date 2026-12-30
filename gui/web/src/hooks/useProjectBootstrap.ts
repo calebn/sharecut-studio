@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { hostAnswers } from "../api/http";
 import { loadDocumentState, UnusableAnswerError } from "../api/project";
 import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import {
@@ -12,7 +13,11 @@ import {
   type ShellFailure,
 } from "../shellLoadFailure";
 import { useDawStore } from "../state/dawStore";
-import { isAbortError, isServerTimeoutError } from "../utils/apiError";
+import {
+  ApiError,
+  isAbortError,
+  isServerTimeoutError,
+} from "../utils/apiError";
 import { isShareProjectKey } from "../utils/can";
 
 interface BootstrapOwner {
@@ -142,8 +147,11 @@ export function useProjectBootstrap(
             }
             continue;
           }
+          const slow =
+            isServerTimeoutError(e) && (await hostAnswers(projectPath));
+          if (cancelled || !isCurrentDocumentScope(scope)) return;
           const failure = classifyShellFailure(
-            e,
+            slow ? new ApiError("Host is busy", "project_busy", 503) : e,
             isShareProjectKey(projectPath) ? "guest" : "host",
             navigator.onLine !== false,
           );

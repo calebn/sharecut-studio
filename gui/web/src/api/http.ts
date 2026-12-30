@@ -259,9 +259,25 @@ export async function apiFetch(
 }
 
 const PROBE_TIMEOUT_MS = 8000;
+const SLOW_PROBE_TIMEOUT_MS = 5000;
 
-setHostReachProbe((token) =>
-  withAbortTimeout(PROBE_TIMEOUT_MS, "The host didn't answer.", (signal) =>
+function probeShare(token: string, timeoutMs: number): Promise<Response> {
+  return withAbortTimeout(timeoutMs, "The host didn't answer.", (signal) =>
     apiSend(`${SHARE_PREFIX}${token}`, { guest: "/daw/meta" }, { signal }),
-  ),
-);
+  );
+}
+
+setHostReachProbe((token) => probeShare(token, PROBE_TIMEOUT_MS));
+
+export async function hostAnswers(projectKey: string): Promise<boolean> {
+  if (!projectKey.startsWith(SHARE_PREFIX)) return false;
+  try {
+    const res = await probeShare(
+      projectKey.slice(SHARE_PREFIX.length),
+      SLOW_PROBE_TIMEOUT_MS,
+    );
+    return !noAnswerStatus(res.status, res.headers.get(ERROR_CODE_HEADER));
+  } catch {
+    return false;
+  }
+}

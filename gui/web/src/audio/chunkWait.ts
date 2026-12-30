@@ -1,4 +1,5 @@
 import { NETWORK_ERROR_CODE } from "../api";
+import { hostAnswers } from "../api/http";
 import { useDawStore } from "../state/dawStore";
 import { ApiError } from "../utils/apiError";
 import {
@@ -7,13 +8,15 @@ import {
   AUDIO_WAITING_HOST,
   AUDIO_WAITING_PAUSED,
   AUDIO_WAITING_SERVER,
+  AUDIO_WAITING_SLOW,
 } from "../utils/audioErrorLabel";
 import { cachedFetchArrayBuffer } from "./chunkCache";
 import type { ImmutableChunkRef } from "./proxyMath";
-import { stallGuard } from "./stallGuard";
+import { HOST_SLOW_CODE, STALL_MS, stallGuard } from "./stallGuard";
 
 /** Why a chunk could not be fetched for now. Every other failure is final. */
-export type WaitCause = "host" | "paused" | "busy" | "device" | "server";
+export type WaitCause =
+  "host" | "paused" | "busy" | "slow" | "device" | "server";
 
 export interface WaitReason {
   readonly cause: WaitCause;
@@ -42,6 +45,7 @@ export function waitReason(
   if (error.code === networkErrorCode)
     return because(deviceOnline ? "server" : "device");
   if (status === 429 || error.code === "project_busy") return because("busy");
+  if (error.code === HOST_SLOW_CODE) return because("slow");
   if (status === 503 && detailOf(error.body) === PAUSED_DETAIL)
     return because("paused");
   if (status === 502 || status === 503 || status === 504)
@@ -70,6 +74,7 @@ const WAIT_MESSAGES: Readonly<Record<WaitCause, string>> = {
   host: AUDIO_WAITING_HOST,
   paused: AUDIO_WAITING_PAUSED,
   busy: AUDIO_WAITING_BUSY,
+  slow: AUDIO_WAITING_SLOW,
   device: AUDIO_WAITING_DEVICE,
   server: AUDIO_WAITING_SERVER,
 };
@@ -154,6 +159,8 @@ export class ChunkHold {
           onProgress: progress,
         }),
       asking,
+      STALL_MS,
+      () => hostAnswers(this.projectKey),
     ).then(
       () => {
         if (this.held === held) this.resume();

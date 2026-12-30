@@ -759,6 +759,26 @@ describe("ProxyEngine fetch stall", () => {
     expect(raised).toMatchObject({ code: "network_error" });
   });
 
+  it.each([
+    [true, "host_slow"],
+    [false, "network_error"],
+  ])(
+    "tells a stall from a host that answers (%s) apart as %s",
+    async (answers, code) => {
+      const s = stalling();
+      const { engine, t, events, ids } = await started({
+        fetch: s.fetch,
+        options: { stallMs: 1000, hostAnswers: async () => answers },
+      });
+      engine.play(0);
+      t.need(ids[0] as number);
+      await vi.advanceTimersByTimeAsync(1000);
+      const raised = vi.mocked(events.onFailure).mock.calls[0]?.[0];
+      expect(raised).toMatchObject({ code });
+      expect(s.ios[0]?.signal.aborted).toBe(true);
+    },
+  );
+
   it("restarts the stall clock on progress", async () => {
     const s = stalling();
     const { engine, t, ids } = await started({

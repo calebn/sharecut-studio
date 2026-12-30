@@ -11,6 +11,7 @@ import {
   loadProxyManifest,
   NETWORK_ERROR_CODE,
 } from "../api";
+import { hostAnswers } from "../api/http";
 import { cachedFetchArrayBuffer } from "../audio/chunkCache";
 import { ChunkHold, chunkWaitReason } from "../audio/chunkWait";
 import { installTransportE2eHook } from "../audio/e2eTransportHook";
@@ -422,6 +423,7 @@ export function useProxyTransport(): boolean {
           onPitchStretchAvailability: (available) =>
             handlePitchStretchAvailability(available),
         },
+        { hostAnswers: () => hostAnswers(projectPath) },
       );
       engineRef.current.setPlaybackRate(useDawStore.getState().playbackRate);
       removeE2eHook = installTransportE2eHook(engineRef.current);
