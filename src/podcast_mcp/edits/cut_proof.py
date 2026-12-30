@@ -10,11 +10,13 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.approve_window_log import ApproveTrace
 from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_caches
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, has_active_chain
+from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.level_profile import (
     LevelProfile,
     held_file_profile,
     read_stem_profile,
+    recorded_file_profile,
     stem_profile_key,
 )
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
@@ -24,6 +26,7 @@ from podcast_mcp.engines.play_audit import (
     stem_path,
     track_render_hash,
 )
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.windowed_rms import (
     TimelineWindow,
     WindowedTrackRmsCache,
@@ -34,7 +37,7 @@ from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
-from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
 from podcast_mcp.util.wav import open_wav
 from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
@@ -118,6 +121,18 @@ def render_state_digest(project: EpisodeProject, *, defaults: EffectiveConfig) -
     return short_digest(repr(parts))
 
 
+def _wav_window(
+    path: Path, lo: float, hi: float, profile: LevelProfile
+) -> WindowedTrackRmsCache | None:
+    """``[lo, hi]`` of a non-8 kHz PCM WAV at ``RMS_SAMPLE_RATE``."""
+    with open_wav(path) as wf:
+        if wf.getframerate() == RMS_SAMPLE_RATE:
+            return None
+    return windowed_recording_rms_cache(
+        path, lo, hi, sample_rate=RMS_SAMPLE_RATE, profile=lambda: profile
+    )
+
+
 def _stem_window(
     path: Path, lo: float, hi: float, record_dir: Path
 ) -> WindowedTrackRmsCache | None:
@@ -134,14 +149,50 @@ def _stem_window(
         )
         if profile is None:
             return None
-        with open_wav(path) as wf:
-            if wf.getframerate() == RMS_SAMPLE_RATE:
-                return None
-        window = windowed_recording_rms_cache(
-            path, lo, hi, sample_rate=RMS_SAMPLE_RATE, profile=lambda: profile
-        )
-        return window if file_revision(path) == revision else None
+        window = _wav_window(path, lo, hi, profile)
+        return window if window is not None and file_revision(path) == revision else None
     except (OSError, EOFError, wave.Error):
+        return None
+
+
+def _raw_recording_window(
+    project: EpisodeProject, track_id: str, lo: float, hi: float, record_dir: Path
+) -> WindowedTrackRmsCache | None:
+    """``[lo, hi]`` of an un-cut raw track whose recording profile is already held or recorded."""
+    track = project.track_by_id(track_id)
+    if track is None or track.timeline_empty:
+        return None
+    try:
+        spans = SessionTimeline(project).lane_clip_spans(track_id)
+        if not spans:
+            path = track_audio_path(project, track_id).resolve()
+            single_span_end: float | None = None
+        elif len(spans) == 1:
+            span = spans[0]
+            if (
+                float(span.timeline_start) != 0.0
+                or float(span.source_start) != 0.0
+                or float(span.timeline_end) != float(span.source_end)
+                or span.clip.time_scale != 1.0
+            ):
+                return None
+            path = resolve_clip_audio_path(project, track, span.clip)
+            single_span_end = float(span.source_end)
+        else:
+            return None
+        profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
+        if profile is None:
+            return None
+        window = _wav_window(path, lo, hi, profile)
+        if window is None:
+            return None
+        if (
+            single_span_end is not None
+            and round(single_span_end * RMS_SAMPLE_RATE) != window.total_size
+        ):
+            return None
+        return window
+    except (OSError, EOFError, wave.Error, ValueError):
         return None
 
 
@@ -213,32 +264,6 @@ class BatchBase:
                 tid: cache.with_profile(profiles[tid]) if tid in profiles else cache
                 for tid, cache in built.caches.items()
             }
-        )
-
-
-class RebuiltTimelineRms:
-    """A batch whose every check builds the caches from the project as it stands, on the base.
-
-    The auto-apply of tighten removes checks each cut on the project as the earlier cuts left
-    it; this gives it the same profile definition as ``CarriedTimelineRms`` (#2357).
-    """
-
-    def __init__(self, start: EpisodeProject) -> None:
-        self.base = BatchBase(start)
-
-    def caches_for(
-        self,
-        project: EpisodeProject,
-        span: tuple[TimelineSec, TimelineSec],
-        *,
-        reach: float,
-        defaults: EffectiveConfig,
-    ) -> TrackRmsCacheSet:
-        return self.whole(project, defaults=defaults)
-
-    def whole(self, project: EpisodeProject, *, defaults: EffectiveConfig) -> TrackRmsCacheSet:
-        return self.base.adopt(
-            project, shared_timeline_rms_caches(project, defaults=defaults), defaults=defaults
         )
 
 
@@ -362,12 +387,16 @@ class CarriedTimelineRms:
         tracks = sorted(dialogue_track_ids(project))
         chained = tuple(tid for tid in tracks if has_active_chain(project, tid))
         plain = {tid: ok for tid, ok in zip(tracks, fresh, strict=True) if tid not in chained}
-        if not plain or not all(plain.values()):
+        if not plain:
             return None
         record_dir = project.artifacts_dir() / "level_profiles"
         windows: dict[str, WindowedTrackRmsCache] = {}
-        for tid in plain:
-            window = _stem_window(stem_path(project, tid), lo, hi, record_dir)
+        for tid, is_fresh in plain.items():
+            window = (
+                _stem_window(stem_path(project, tid), lo, hi, record_dir)
+                if is_fresh
+                else _raw_recording_window(project, tid, lo, hi, record_dir)
+            )
             if window is None:
                 return None
             windows[tid] = window
@@ -450,7 +479,7 @@ class CarriedTimelineRms:
         return TrackRmsCacheSet(caches=caches)
 
 
-TimelineRms = CarriedTimelineRms | RebuiltTimelineRms
+TimelineRms = CarriedTimelineRms
 
 
 def base_profile_stamp(

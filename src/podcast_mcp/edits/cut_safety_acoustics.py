@@ -529,7 +529,7 @@ def run_complete_effect_acoustics(
     window_bounds = windowed_source_cache.effect_window_bounds(
         effects,
         excluded_ids=manual_ids | paused,
-        join_gate=join_gate and bool(pauses),
+        join_gate=bool(join_state.subjects),
     )
     for effect in effects:
         ids = effect.contributors - manual_ids - paused

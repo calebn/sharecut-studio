@@ -270,11 +270,11 @@ def test_a_check_that_reads_outside_its_window_is_made_again_on_whole_caches(
 def test_a_windowed_check_reads_inside_the_window_around_its_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    reads: list[tuple[float, float, tuple[int, int]]] = []
+    reads: list[tuple[float, float, tuple[int, int], int]] = []
     real = WindowedTrackRmsCache.window
 
     def spy(self, t_start, t_end):  # type: ignore[no-untyped-def]
-        reads.append((t_start, t_end, self.coverage))
+        reads.append((t_start, t_end, self.coverage, self.sample_rate))
         return real(self, t_start, t_end)
 
     monkeypatch.setattr(WindowedTrackRmsCache, "window", spy)
@@ -284,10 +284,9 @@ def test_a_windowed_check_reads_inside_the_window_around_its_cut(
 
     assert counts.fell_back == 0
     assert len(reads) > 20
-    rate = 8000
-    for t0, t1, (first, last) in reads:
+    for t0, t1, (first, last), rate in reads:
         assert first <= round(t0 * rate) and round(t1 * rate) <= last + rate // 100
-    assert any(t1 - t0 > 5.0 for t0, t1, _ in reads)  # the context reads are the long ones
+    assert any(t1 - t0 > 5.0 for t0, t1, _, _ in reads)  # the context reads are the long ones
 
 
 def _windows_for_43_after_44_5(

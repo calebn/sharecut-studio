@@ -484,6 +484,33 @@ def held_file_profile(path: Path, sample_rate: int) -> LevelProfile | None:
     return _FILE_PROFILES.get(_profile_key(path, sample_rate))
 
 
+def recorded_file_profile(
+    path: Path,
+    sample_rate: int,
+    *,
+    record_dir: Path | None = None,
+    hold: bool = False,
+) -> LevelProfile | None:
+    """Held or recorded profile of ``path`` at ``sample_rate``; decodes and writes nothing.
+
+    When ``hold=True`` and an intact on-disk record is found in ``record_dir``, stores it in
+    the in-process file profile cache so later whole-recording builds skip re-framing.
+    """
+    try:
+        key = _profile_key(path, sample_rate)
+    except OSError:
+        return None
+    known = _FILE_PROFILES.get(key)
+    if known is not None:
+        return known
+    if record_dir is None:
+        return None
+    profile = _read_record(_record_path(Path(key[0]), key, record_dir))
+    if profile is not None and hold:
+        _FILE_PROFILES.put(key, profile)
+    return profile
+
+
 def file_level_profile(
     path: Path,
     samples: np.ndarray | None = None,
