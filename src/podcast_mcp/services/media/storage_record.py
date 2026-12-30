@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -20,8 +20,11 @@ from pathlib import Path
 from podcast_mcp.engines.track_media import register_media_sources
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.storage import ProjectStorageMode, StorageTarget
+from podcast_mcp.models.storage_carry import without_copy
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, StorageMode
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.storage_ledger import LedgerEntry
 from podcast_mcp.services.media.storage_profiles import (
     BucketLocation,
     ByoProfileError,
@@ -112,6 +115,39 @@ def record_missing_sources(ws: ProjectWorkspace) -> None:
         register_media_sources(project)
 
     _submit(ws, "record imported audio", write)
+
+
+def forget_replaced_copies(
+    ws: ProjectWorkspace, entries: Mapping[str, LedgerEntry], read_here: Mapping[str, str | None]
+) -> None:
+    """Drop the record of each original that came back and holds other sound since.
+
+    ``read_here`` has the files that a sync just read on this computer and found in the bucket, each
+    with the sha256 that its row had before. The record names the version before that, which a
+    restore would bring back. A freed original keeps its record, and so does a camera file, whose
+    sha256 says which file it is. A bed that was replaced keeps the id of its source, so a record
+    that only another file's row named is that file's, for when an undo brings it back.
+    """
+
+    def replaced(source: SourceRecording) -> bool:
+        remote = None if source.storage is None else source.storage.remote
+        if remote is None or remote.released or source.video is not None:
+            return False
+        if source.path not in read_here or entries[source.path].sha256 == remote.sha256:
+            return False
+        return read_here[source.path] == remote.sha256 or all(
+            path == source.path or entry.sha256 != remote.sha256 for path, entry in entries.items()
+        )
+
+    if not any(replaced(source) for source in ws.project.sources):
+        return
+
+    def write(project: EpisodeProject) -> None:
+        for source in project.sources:
+            if replaced(source) and source.storage is not None:
+                source.storage = without_copy(source.storage)
+
+    _submit(ws, "record changed audio", write)
 
 
 def record_release(
@@ -261,6 +297,7 @@ __all__ = [
     "HeldProject",
     "StorageRecordError",
     "clear_released",
+    "forget_replaced_copies",
     "freed_remotes",
     "freed_sound_paths",
     "held_project",

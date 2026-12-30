@@ -380,6 +380,13 @@ class _Run:
             self.entries[path] = replace(entry, mtime_ns=stamp[0], ctime_ns=stamp[1])
             write_ledger(ledger_path(self.project), self.entries)
 
+    def still_here(self, path: str) -> None:
+        """Take back the record of a file that wasn't deleted, since people can change it."""
+        try:
+            clear_released(self.ws, {path}, self.profiles)
+        except Exception as exc:
+            log.warning("storage release could not clear its record: %s", type(exc).__name__)
+
     def _record_and_delete(
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
@@ -417,10 +424,7 @@ class _Run:
             unchanged = False
         stop = self.cancelled()
         if stop or not unchanged:
-            try:
-                clear_released(self.ws, {path}, self.profiles)
-            except Exception as exc:
-                log.warning("storage release could not clear its record: %s", type(exc).__name__)
+            self.still_here(path)
             if stop:
                 self.stopped = True
                 return
@@ -431,6 +435,7 @@ class _Run:
             pass
         except OSError as exc:
             log.warning("storage release unlink failed: %s", type(exc).__name__)
+            self.still_here(path)
             return self.add(path, "failed", key, error=UNLINK_FAILED)
         self.add(path, "released", key, seen.size)
 

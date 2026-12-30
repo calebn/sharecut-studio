@@ -25,12 +25,14 @@ from podcast_mcp.edits.range_target import (
     range_media_seal,
     resolve_range,
 )
+from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
+from podcast_mcp.models.storage_carry import keep_remote_copies
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, VideoStreamInfo
 from podcast_mcp.project.store import (
@@ -441,21 +443,44 @@ def test_a_file_that_changes_after_the_record_is_kept_and_the_record_undone(
     assert _remote(synced, "b").released is True
 
 
+def _killed_before_the_delete(
+    synced: Path, profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Leave every original as a killed process does: recorded as freed, and still here."""
+
+    def nothing(*_args: Any, **_kw: Any) -> None:
+        raise PermissionError("the process is gone")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", nothing)
+        patch.setattr(storage_release, "clear_released", nothing)
+        _release(synced, profiles, store)
+    assert _remote(synced, "a").released is True
+
+
+def test_a_file_that_can_not_be_deleted_is_not_recorded_as_freed(
+    synced: Path, profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_unlink(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("open in another app")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", no_unlink)
+        refused = _release(synced, profiles, store)
+
+    assert set(_statuses(refused).values()) == {"failed"}
+    assert {i["error"] for i in refused.items} == {"storage_release_unlink_failed"}
+    assert _remote(synced, "a").released is False
+    assert set(_statuses(_release(synced, profiles, store)).values()) == {"released"}
+
+
 def test_a_crash_between_the_record_and_the_delete_heals_on_the_next_run(
     synced: Path,
     profiles: ByoProfileStore,
     store: MemStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def no_unlink(self: Path, missing_ok: bool = False) -> None:
-        raise PermissionError("crash")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(Path, "unlink", no_unlink)
-        crashed = _release(synced, profiles, store)
-
-    assert set(_statuses(crashed).values()) == {"failed"}
-    assert {i["error"] for i in crashed.items} == {"storage_release_unlink_failed"}
+    _killed_before_the_delete(synced, profiles, store, monkeypatch)
     assert (_raw(synced) / "a.wav").read_bytes() == ALPHA
     assert _remote(synced, "a").released is True
     record_bytes = synced.read_bytes()
@@ -474,9 +499,7 @@ def test_restore_treats_a_present_released_file_as_present_and_clears_the_flag(
     store: MemStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with monkeypatch.context() as patch:
-        patch.setattr(Path, "unlink", lambda self, missing_ok=False: (_ for _ in ()).throw(OSError))
-        _release(synced, profiles, store)
+    _killed_before_the_delete(synced, profiles, store, monkeypatch)
 
     result = _restore(synced, profiles, store)
 
@@ -1612,3 +1635,157 @@ def test_a_range_render_without_a_restore_names_the_freed_original(
 
     with pytest.raises(SourceReleasedError, match="podcast storage restore-local"):
         PlayService(ProjectWorkspace.open(range_project)).play_selected_range(target)
+
+
+def test_a_recording_changed_after_it_came_back_is_the_one_that_is_kept(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    file = _raw(synced) / "a.wav"
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    edited = ALPHA + b"edited in another app"
+    file.write_bytes(edited)
+    assert _sync(synced, profiles, store).wire()["uploaded"] == 1
+
+    file.unlink()
+    assert _statuses(_restore(synced, profiles, store))["raw/a.wav"] == "restored"
+    assert file.read_bytes() == edited
+
+    assert _statuses(_release(synced, profiles, store))["raw/a.wav"] == "released"
+    assert _remote(synced).sha256 == hashlib.sha256(edited).hexdigest()
+    assert _statuses(_restore(synced, profiles, store))["raw/a.wav"] == "restored"
+    assert file.read_bytes() == edited
+
+
+def test_undo_after_a_changed_recording_keeps_it_free_to_free(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    before = [s.model_dump(mode="json") for s in load_project(synced).sources]
+    (_raw(synced) / "a.wav").write_bytes(ALPHA + b"edited")
+    _sync(synced, profiles, store)
+    assert _remote(synced) is None
+
+    project = load_project(synced)
+    project.sources = keep_remote_copies(project.sources, before)
+    save_project(project, synced)
+
+    assert _remote(synced) is None
+    assert _statuses(_release(synced, profiles, store))["raw/a.wav"] == "released"
+
+
+def test_a_new_bed_keeps_the_record_of_the_freed_one(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    """A room-tone bed has one source, whose file is another one after it is recorded again."""
+    _release(synced, profiles, store)
+    before = [s.model_dump(mode="json") for s in load_project(synced).sources]
+    project = load_project(synced)
+    source = next(s for s in project.sources if s.id == "a")
+    source.path = "raw/a2.wav"
+    (_raw(synced) / "a2.wav").write_bytes(BRAVO + b"another bed")
+    save_project(project, synced)
+    _sync(synced, profiles, store)
+    _release(synced, profiles, store)
+
+    project = load_project(synced)
+    project.sources = keep_remote_copies(project.sources, before)
+    save_project(project, synced)
+    assert _statuses(_restore(synced, profiles, store))["raw/a.wav"] == "restored"
+    assert (_raw(synced) / "a.wav").read_bytes() == ALPHA
+
+
+def test_a_changed_recording_comes_back_as_changed_beside_one_with_its_old_sound(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    (_raw(synced) / "twin.wav").write_bytes(ALPHA)
+    project = load_project(synced)
+    project.sources.append(SourceRecording(id="twin", path="raw/twin.wav"))
+    save_project(project, synced)
+    _sync(synced, profiles, store)
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    (_raw(synced) / "a.wav").write_bytes(ALPHA + b"edited")
+    _sync(synced, profiles, store)
+
+    assert _statuses(_release(synced, profiles, store))["raw/a.wav"] == "released"
+    _restore(synced, profiles, store)
+    assert (_raw(synced) / "a.wav").read_bytes() == ALPHA + b"edited"
+    assert (_raw(synced) / "twin.wav").read_bytes() == ALPHA
+
+
+def _record_bed(project_path: Path, name: str, sound: bytes) -> None:
+    (_raw(project_path) / name).write_bytes(sound)
+
+    def place(project: EpisodeProject) -> None:
+        place_room_tone(
+            project,
+            track_id="tone",
+            label="Tone",
+            rel=f"raw/{name}",
+            duration_s=1.0,
+            sample_rate=48_000,
+            channels=1,
+        )
+
+    ProjectWorkspace.open(project_path).mutate("before tone", "tone", place)
+
+
+def test_undo_of_a_replaced_bed_brings_back_its_own_sound(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    """The source keeps its id, and its record is of the first bed after that one came back."""
+    first = _raw(synced) / "tone1.wav"
+    _record_bed(synced, "tone1.wav", b"first" * 40)
+    _sync(synced, profiles, store)
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    _record_bed(synced, "tone2.wav", b"second" * 40)
+    _sync(synced, profiles, store)
+    _release(synced, profiles, store)
+
+    ProjectWorkspace.open(synced).undo()
+    first.unlink()
+    _restore(synced, profiles, store)
+
+    assert first.read_bytes() == b"first" * 40
+
+
+def test_a_changed_recording_is_no_undo_step(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    def rename(name: str) -> None:
+        def write(project: EpisodeProject) -> None:
+            project.meta.name = name
+
+        ProjectWorkspace.open(synced).mutate(f"before {name}", name, write)
+
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    rename("one")
+    steps = len(load_project(synced).history.entries)
+    (_raw(synced) / "a.wav").write_bytes(ALPHA + b"edited")
+    _sync(synced, profiles, store)
+    assert _remote(synced) is None
+    rename("two")
+
+    assert len(load_project(synced).history.entries) == steps + 1
+    ProjectWorkspace.open(synced).undo()
+    assert load_project(synced).meta.name == "one"
+
+
+def test_a_copy_in_a_bucket_tried_since_does_not_hide_the_one_here(
+    synced: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _release(synced, profiles, store)
+    _restore(synced, profiles, store)
+    ledger = ledger_path(load_project(synced))
+    rows = json.loads(ledger.read_text())
+    text = json.dumps(rows).replace('"studio"', '"two"')
+    assert text != json.dumps(rows)
+    ledger.write_text(text)
+    (_raw(synced) / "a.wav").unlink()
+
+    assert _statuses(_restore(synced, profiles, store))["raw/a.wav"] == "restored"
+    assert (_raw(synced) / "a.wav").read_bytes() == ALPHA

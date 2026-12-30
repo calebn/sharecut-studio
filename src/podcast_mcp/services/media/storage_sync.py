@@ -43,6 +43,7 @@ from podcast_mcp.services.media.storage_ledger import (
 from podcast_mcp.services.media.storage_modes import status_of
 from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
 from podcast_mcp.services.media.storage_record import (
+    forget_replaced_copies,
     record_missing_sources,
     record_release,
     released_paths,
@@ -355,6 +356,7 @@ class _Run:
         self.bucket_id = bucket_id
         self.ledger_file = ledger_path(project)
         self.entries, self.warnings = read_ledger(self.ledger_file)
+        self.read_here: dict[str, str | None] = {}
         self.items: list[SyncItem] = []
         self.cancel_check = cancel_check
         self.on_step = on_step
@@ -526,6 +528,7 @@ class _Run:
         self.record(
             replace(entry, state=SyncState.STORED, error=None, verified_at=now_iso()), action
         )
+        self.read_here[entry.path] = None if known is None else known.sha256
 
     def drop_upload(self, entry: LedgerEntry) -> None:
         """The bucket keeps, and charges for, the parts of an upload that nobody ends."""
@@ -676,6 +679,9 @@ def sync_project(
         if not verify_only:
             run.drop_gone({original.path for original in originals})
         run.visit_all(originals, act)
+        if not verify_only:
+            ws = ProjectWorkspace.open(project_path, adopt=True)
+            forget_replaced_copies(ws, run.entries, run.read_here)
     return SyncResult(name, verify_only, run.items, outside, run.warnings)
 
 
