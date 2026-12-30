@@ -21,7 +21,7 @@ import { parseHeader, partBounds, partCount, WAV_HEADER_LEN } from "./wire";
 
 /* Three parts at once need about 576 kbit/s; one alone in the long limit, 77. */
 const PUT_LIMIT_MS = 120_000;
-/* Well inside the 900 s a presigned URL lives. */
+/* Well inside the 900 s an upload URL lives. */
 const SLOW_PUT_LIMIT_MS = 300_000;
 
 export type Answered<T> = Exclude<Reply<T>, { kind: "unreachable" }>;

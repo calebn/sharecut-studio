@@ -270,11 +270,12 @@ def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields
             "e8a590fc7347b1d06e2d344f20f04ec41f92eb74969cf1560a031ae7f685f94d",
             "70b0535e2e3f37c3cdd3a67b313c485e94be3c91d00b4196c7732f3e0758d3ca",
         ),
+        "tokenHash": ("782901522593902995ae90363ea3cfb6e7eabce8addb512a99913d9a61b9817b",),
     }
     assert allow["regexes"] == [
         f'{field}": ?"({"|".join(exact)})"' for field, exact in values.items()
     ]
-    fields = re.compile(r'"(link_secret_hex|cap_token_hex)"')
+    fields = re.compile(r'"(link_secret_hex|cap_token_hex|tokenHash)"')
 
     def allowed(line: str) -> bool:
         return any(re.search(pattern, line) for pattern in allow["regexes"])
@@ -290,7 +291,7 @@ def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields
     for path in ("src/podcast_mcp/api.py", "tests/fixtures/guest_inbox/constants.json"):
         assert not any(re.fullmatch(pattern, path) for pattern in allow["paths"])
     digest = "0123456789abcdef" * 4
-    for field in ("link_secret_hex", "cap_token_hex"):
+    for field in ("link_secret_hex", "cap_token_hex", "tokenHash"):
         assert not allowed(f'{field}": "{digest}"')
 
 

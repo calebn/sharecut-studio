@@ -1,6 +1,6 @@
 /**
  * The guest's broker over HTTP (docs/guest-inbox.md § Wire protocol). It holds no
- * state and logs nothing: an error here would name a token or a presigned URL.
+ * state and logs nothing: an error here would name a token or an upload URL.
  */
 
 import { sendCrossOrigin } from "../../api";
