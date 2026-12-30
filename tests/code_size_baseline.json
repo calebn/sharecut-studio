@@ -54,7 +54,6 @@
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "pipeline/steps.py::transcribe_tracks": 193,
     "services/collaboration/review_versions.py::stage_version": 127,
-    "services/document/bleed_inspection.py::_inspect_locked": 142,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
     "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
     "services/record/reducer.py::apply_record_command": 156,
