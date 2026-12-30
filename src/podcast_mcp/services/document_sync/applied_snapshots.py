@@ -65,19 +65,22 @@ class Predecessor:
     """What readers held before a command, and the words a history move left.
 
     ``pages`` is what the host's pages hold (:mod:`page_views`), None when a replacement
-    follows.
+    follows. A delta's base is always what the pages hold now, never the state a history move
+    restores. ``words`` is set for a history move or a system write, ``history_move`` for the
+    former only.
     """
 
     pages: PageView | None = None
     words: WordVersions | None = None
     hidden: frozenset[str] = frozenset()
+    history_move: bool = False
 
     def replaced_by(self, project: EpisodeProject) -> str | None:
         """The projection that replaces the readers' views, or None to diff them.
 
-        A history move that changed a word sends ``full``. Shell rows do not show every word
-        change (confidence, a hidden word's text, times inside a row), so a reader would keep
-        its old words.
+        A history move or system write that changed a word sends ``full``. Shell rows do not
+        show every word change (confidence, a hidden word's text, times inside a row), so a
+        reader would keep its old words.
         """
         if self.words is not None and self.words != _word_versions(project):
             return ViewProjection.FULL.value
@@ -90,17 +93,16 @@ def hold_predecessor(
     need_snapshot: bool,
     projection: str,
 ) -> Predecessor:
-    """Read before *command_type* applies. Undo and redo always send a replacement."""
+    """Read before *command_type* applies."""
     from podcast_mcp.services.collaboration import hidden_edit_ids
 
     if not need_snapshot:
         return Predecessor()
-    words = _word_versions(svc.ws.project) if command_type in _HISTORY_MOVES else None
-    if command_type in _HISTORY_MOVES - {"RestoreHistory"}:
-        return Predecessor(words=words)
+    history_move = command_type in _HISTORY_MOVES
+    words = _word_versions(svc.ws.project) if history_move else None
     try:
         pages = _pages_before(svc, host_projection(ViewProjection(projection)))
-        return Predecessor(pages, words, hidden_edit_ids(svc.ws.project))
+        return Predecessor(pages, words, hidden_edit_ids(svc.ws.project), history_move)
     except Exception:
         log.warning("Document predecessor projection failed; falling back to shell", exc_info=True)
         return Predecessor(words=words)
@@ -221,6 +223,8 @@ def build_applied_snapshots(
             cast(DocumentDeltaSnapshot, host),
             project,
             path,
+            # `replaced_by` already sent `full` if any word version differs.
+            words_return=predecessor.history_move,
         )
     return AppliedSnapshots(host, deltas, _frozen_snapshot(after, project), pages)
 
@@ -256,6 +260,8 @@ def _guest_deltas(
     host: DocumentDeltaSnapshot,
     project: EpisodeProject,
     path: str,
+    *,
+    words_return: bool,
 ) -> GuestDeltas:
     from podcast_mcp.services.collaboration import hidden_edit_ids
 
@@ -268,6 +274,7 @@ def _guest_deltas(
         sections,
         (hidden_before, hidden_edit_ids(project)),
         envelope,
+        words_return=words_return,
     )
 
 

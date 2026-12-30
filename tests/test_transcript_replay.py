@@ -137,9 +137,9 @@ class _Run:
     def head(self) -> str:
         return HistoryService(ProjectWorkspace.open(self.path)).status().head_id or "root"
 
-    def move(self, name: str, kind: str) -> dict[str, Any]:
-        """Undo or redo, which replies with a replacement."""
-        return self.step(name, kind, {"expected_head_id": self.head()}, sends="project")
+    def move(self, name: str, kind: str, sends: str = "delta") -> dict[str, Any]:
+        """Undo or redo: a delta, or a replacement (``project``) when a word changed."""
+        return self.step(name, kind, {"expected_head_id": self.head()}, sends=sends)
 
     def cut(self, name: str, start: float, end: float) -> None:
         target = build_range_target(
@@ -201,7 +201,7 @@ def capture(workspace: Path) -> dict[str, Any]:
             run.correct(f"random {number}: word edit", track, index, f"w{number}")
     unsure = next(i for i, w in enumerate(_words(path, "guest")) if w.confidence == 0.4)
     run.correct("looks right", "guest", unsure, _words(path, "guest")[unsure].text)
-    run.move("undo looks right", "UndoHistory")
+    run.move("undo looks right", "UndoHistory", "project")
     last = len(_words(path, "guest")) - 1
     run.step(
         "suppress the edge word",
@@ -275,10 +275,10 @@ def test_an_undo_sends_the_words_only_when_a_word_changed(tmp_path):
     run.correct("looks right", "host", 1, "two")
     run.step("chapter", "AddChapter", {"time": 0.0, "title": "Start"})
 
-    chapter = run.move("undo chapter", "UndoHistory")["project"]["transcript"]
-    word = run.move("undo looks right", "UndoHistory")["project"]["transcript"]
+    chapter = run.move("undo chapter", "UndoHistory")["delta"]["operations"]
+    word = run.move("undo looks right", "UndoHistory", "project")["project"]["transcript"]
 
-    assert "words" not in chapter
+    assert [op for op in chapter if op["type"] == "words"] == []
     assert word["words"]["recordings"][0]["facts"][1][3] == 0.4
     guest = sanitize_guest_document_event({"snapshot": run.steps[-1]["reply"]})["snapshot"]
     assert "words" not in guest["project"]["transcript"]

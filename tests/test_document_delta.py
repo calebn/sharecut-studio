@@ -267,11 +267,11 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
     assert [c["body"] for c in frozen["snapshot"]["comments"]] == ["comment 1"]
 
 
-def test_undo_and_external_mutations_remain_replacements(minimal_project):
+def test_an_undo_is_a_delta_and_an_external_mutation_a_replacement(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(comment(), actor=HOST_PERSON)
     undo = svc.submit(command("UndoHistory", history_move(minimal_project), 2), actor=HOST_PERSON)
-    assert "project" in undo["snapshot"] and "delta" not in undo["snapshot"]
+    assert "delta" in undo["snapshot"] and "project" not in undo["snapshot"]
     external = svc.publish_document_changed()
     assert "project" in external["snapshot"] and "delta" not in external["snapshot"]
 

@@ -234,7 +234,7 @@ function withHeldHydration(
 
 const HELD_REVS = 16;
 
-/** The newest facts and the ones they replaced: an Undo goes back to a `rev` without resending it. */
+/** The newest facts and the ones they replaced: a replacement view can go back to a `rev` without resending it. */
 function keepFacts(held: HeldFacts, now: HeldFacts): HeldFacts {
   const older = [...held].filter(([rev]) => !now.has(rev));
   return new Map([...older, ...now].slice(-Math.max(HELD_REVS, now.size)));

@@ -21,8 +21,9 @@ from unittest.mock import patch
 
 import pytest
 
-from document_sessions import SCRIPTS, build, draw
+from document_sessions import DEEP, SCRIPTS, build, draw
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.models import load_project
 from podcast_mcp.services.document_sync import service
 from podcast_mcp.services.document_sync.page_views import page_views
 from podcast_mcp.services.document_sync.snapshot_cache import SnapshotCache, snapshot_cache
@@ -32,7 +33,7 @@ from test_document_host_delta import FIXTURE, Route, _silence, _stable
 SESSIONS = FIXTURE.with_name("random_sessions.json")
 # 13, 22 and 26 fail when a delta starts from the server's previous state and not from what
 # the pages hold; ``late`` fails when a page that opened later is taken for one of the others.
-SEEDS = (13, 22, 26, "late")
+SEEDS = (13, 22, 26, "late", "moves", "stack")
 STEPS = int(os.environ.get("STEPS", "12"))
 
 
@@ -68,13 +69,20 @@ def record(seed: int | str, workspace: Path) -> dict[str, Any]:
         start["full"] = route.state("full")
     steps: list[dict[str, Any]] = []
     while len(steps) < (STEPS if script is None else len(script)):
-        drawn = draw(rng, path, len(steps)) if script is None else script[len(steps)]
+        if script is None:
+            drawn = draw(rng, path, len(steps))
+        else:
+            next_ = script[len(steps)]
+            drawn = next_(rng, load_project(path)) if callable(next_) else next_
         reply = drawn and route.offer(*drawn)
         if not reply:
+            assert script is None, drawn
             continue
         step = {"name": drawn[0], "reply": reply}
-        with unseen():
-            step["full"] = route.state("full")
+        # The stack is compared at its two ends; every reply in it still has to apply.
+        if seed != "stack" or len(steps) in (0, DEEP - 1, 2 * DEEP - 1):
+            with unseen():
+                step["full"] = route.state("full")
         if "project" in reply:
             step["detail"] = route.state("detail")
         if reply.get("resync"):
@@ -97,7 +105,12 @@ def recorded(seeds: Iterable[int | str], root: Path) -> dict[str, Any]:
 def test_a_random_session_stays_true(seed, tmp_path):
     held = json.loads(SESSIONS.read_text(encoding="utf-8"))[str(seed)]
 
-    assert record(seed, tmp_path / str(seed)) == held
+    got = record(seed, tmp_path / str(seed))
+
+    if seed in ("moves", "stack"):
+        moves = [s for s in got["steps"] if s["name"] in ("UndoHistory", "RedoHistory")]
+        assert moves and [s["name"] for s in moves if "delta" not in s["reply"]] == []
+    assert got == held
     resyncs = [index for index, step in enumerate(held["steps"]) if step["reply"].get("resync")]
     # Pages with different rows are open there, so no one delta fits them all.
     assert resyncs == {"late": [2], 22: [4]}.get(seed, [])

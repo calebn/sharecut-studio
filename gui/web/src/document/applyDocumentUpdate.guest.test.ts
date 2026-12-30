@@ -18,7 +18,7 @@ type Recorded = {
   steps: {
     name: string;
     frames: Record<string, { snapshot: DocumentSnapshot }[]>;
-    reads: Record<string, Read>;
+    reads?: Record<string, Read>;
   }[];
   bodies: DocumentSnapshot[];
 };
@@ -62,7 +62,7 @@ async function follow(link: string) {
   const pages: { name: string; applied: unknown; read: Read }[] = [];
   open(shareProjectKey(link), now);
   for (const step of session.steps) {
-    now = step.reads[link]!;
+    now = step.reads?.[link] ?? now;
     const before = vi.mocked(loadDocumentState).mock.calls.length;
     for (const frame of step.frames[link] ?? [])
       applyDocumentSnapshot(structuredClone(frame.snapshot));
@@ -70,7 +70,8 @@ async function follow(link: string) {
     if (vi.mocked(loadDocumentState).mock.calls.length > before)
       loads.push(step.name);
     readDetailAsTheUnmountedHookWould(now);
-    pages.push({ name: step.name, applied: shown(), read: now });
+    if (step.reads)
+      pages.push({ name: step.name, applied: shown(), read: now });
   }
   return { loads, pages };
 }
@@ -156,7 +157,7 @@ describe("a guest page applying what its socket is sent", () => {
       applyDocumentSnapshot(body(now.detail));
       const pages: { name: string; applied: unknown; read: Read }[] = [];
       for (const step of session.steps) {
-        now = step.reads[link]!;
+        now = step.reads?.[link] ?? now;
         const start = vi.mocked(loadDocumentState).mock.calls.length;
         for (const frame of step.frames[link] ?? [])
           applyDocumentSnapshot(structuredClone(frame.snapshot));
@@ -166,7 +167,8 @@ describe("a guest page applying what its socket is sent", () => {
           .mock.calls.slice(start)
           .map(([, phase]) => phase ?? "shell");
         callsByStep[step.name] = phases;
-        pages.push({ name: step.name, applied: shown(), read: now });
+        if (step.reads)
+          pages.push({ name: step.name, applied: shown(), read: now });
       }
       expect(callsByStep[NEW_WORD]).toEqual(["full"]);
       expect(callsByStep["cut after a fix"]).toEqual([]);

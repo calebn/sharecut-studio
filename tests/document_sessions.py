@@ -17,6 +17,7 @@ from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
     Clip,
+    EditMode,
     EpisodeProject,
     MediaAsset,
     SourceRecording,
@@ -28,6 +29,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
 
 Command = tuple[str, dict[str, Any]]
 Draw = Callable[[random.Random, EpisodeProject], Command | None]
@@ -289,14 +291,68 @@ OPENING: tuple[Command, ...] = (
 )
 
 
+def _fixed(kind: str, payload: dict[str, Any]) -> Draw:
+    return lambda rng, project: (kind, payload)
+
+
+def _ripple_or_gap(mode: str, start: float) -> Draw:
+    def draw(rng: random.Random, project: EpisodeProject) -> Command:
+        interval = [RangeInterval(start=start, end=start + 0.2)]
+        # One lane: a target lists its clips by id, and ids made by cuts are random.
+        target = build_range_target(project, interval, ["10"])
+        payload = {"action": "cut", "mode": mode, "targets": [target.model_dump(mode="json")]}
+        return "EditSelectedRange", {**payload, "override_audio_checks": True}
+
+    return draw
+
+
+def _move_last(rng: random.Random, project: EpisodeProject) -> Command:
+    clip = max((c for c in project.clips if c.track_id == "bed"), key=lambda c: c.timeline_start)
+    move = {"clip_id": clip.id, "track_id": "bed", "timeline_start": clip.timeline_start + 20}
+    return "MoveClips", {"clips": [move]}
+
+
+def _trim_last(rng: random.Random, project: EpisodeProject) -> Command:
+    clip = max((c for c in project.clips if c.track_id == "bed"), key=lambda c: c.timeline_start)
+    target = TrimBoundaryTarget(clip_id=clip.id, edge="out", mode=EditMode.GAP)
+    token = boundary_context(project, target, defaults=load_defaults()).token
+    edge = {"clip_id": clip.id, "edge": "out", "source_sec": clip.source_end - 0.5}
+    return "TrimClipEdge", {**edge, "mode": "gap", "expected_token": token}
+
+
+def _with_undo_and_redo(*steps: Draw) -> tuple[Draw, ...]:
+    return tuple(x for step in steps for x in (step, DRAWS["undo"], DRAWS["redo"]))
+
+
+# Cuts that a stack of Undos takes back, more than the client's held word versions.
+DEEP = 18
+
+
 # A page opens after the first command. A mute leaves the open pages' rows as they were, so
 # that page differs from them.
-SCRIPTS: dict[Any, tuple[Command, ...]] = {
+SCRIPTS: dict[Any, tuple[Command | Draw, ...]] = {
     "late": (
         ("SetTrackMute", {"track_id": "10", "muted": True}),
         ("SetTrackMute", {"track_id": "10", "muted": False}),
         ("AddChapter", {"time": 1.0, "title": "c"}),
         ("AddChapter", {"time": 2.0, "title": "d"}),
+    ),
+    "moves": _with_undo_and_redo(
+        _ripple_or_gap("ripple", 2.0),
+        _ripple_or_gap("gap", 4.0),
+        _move_last,
+        _trim_last,
+        _fixed("SetTrackFader", {"track_id": "10", "fader_db": -3.0}),
+        _fixed("AddChapter", {"time": 1.0, "title": "c"}),
+        _fixed(
+            "StageTimeRangeCut",
+            {"track_id": "10", "start": 5.0, "end": 5.7, "review_required": True},
+        ),
+        _fixed("AddTrack", {"label": "new"}),
+    ),
+    "stack": (
+        *(_ripple_or_gap("ripple", 0.3 + 0.25 * n) for n in range(DEEP)),
+        *(DRAWS["undo"] for _ in range(DEEP)),
     ),
 }
 
