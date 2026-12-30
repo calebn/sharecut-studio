@@ -59,22 +59,39 @@ class CutNeighbours:
     # Where each cut sits on the timeline before anything ripples: another track's clip can
     # shift its source time, so two cuts that overlap there need not be near in source time.
     on_timeline: Mapping[str, tuple[float, float] | None]
+    near_fn: Callable[[SourceExtent, SourceExtent], bool] = _near
+    near_on_timeline_fn: Callable[
+        [tuple[float, float] | None, tuple[float, float] | None], bool
+    ] = _near_on_timeline
 
     def beside(self, a: str, x: str) -> bool:
         return x in self.extents and (
-            _near(self.extents[a], self.extents[x])
-            or _near_on_timeline(self.on_timeline[a], self.on_timeline[x])
+            self.near_fn(self.extents[a], self.extents[x])
+            or self.near_on_timeline_fn(self.on_timeline[a], self.on_timeline[x])
         )
 
     def beside_any(self, a: str, others: Iterable[str]) -> bool:
         return any(self.beside(a, x) for x in others)
 
 
-def build_cut_neighbours(project: EpisodeProject, removes: list[EditDecision]) -> CutNeighbours:
+def build_cut_neighbours(
+    project: EpisodeProject,
+    removes: list[EditDecision],
+    *,
+    edit_range_fn: Callable[
+        [EpisodeProject, EditDecision, SessionTimeline], tuple[float, float] | None
+    ] = edit_timeline_range,
+    near_fn: Callable[[SourceExtent, SourceExtent], bool] = _near,
+    near_on_timeline_fn: Callable[
+        [tuple[float, float] | None, tuple[float, float] | None], bool
+    ] = _near_on_timeline,
+) -> CutNeighbours:
     timeline = SessionTimeline(project, frozen=True)
     return CutNeighbours(
         _source_extents(removes),
-        {e.id: edit_timeline_range(project, e, timeline) for e in removes},
+        {e.id: edit_range_fn(project, e, timeline) for e in removes},
+        near_fn=near_fn,
+        near_on_timeline_fn=near_on_timeline_fn,
     )
 
 
