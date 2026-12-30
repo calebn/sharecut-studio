@@ -217,7 +217,7 @@ class WordListFileError(CodedValueError, yaml.YAMLError):
         where = "" if line is None else f": there is a mistake on line {line}"
         super().__init__(
             f"The word list in {path.name} can't be read{where}. Correct the file, or delete it to "
-            "start a new list.",
+            "go on without it.",
             code="word_list_unreadable",
         )
 
