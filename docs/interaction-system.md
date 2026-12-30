@@ -243,7 +243,7 @@ There are three overlay primitives.
    it obeys the same rule.
 2. **Sheets have three zones** on phone: a header with the title and Close, a
    scrolling body, and a footer with the primary and secondary actions
-   ([`docs/gui-mobile.md` § Selection sheet: three zones](gui-mobile.md#selection-sheet-inspector-and-action-bar)).
+   ([`docs/gui-mobile.md` § Selection sheet: inspector and Action bar](gui-mobile.md#selection-sheet-inspector-and-action-bar)).
    Doing controls never sit in the top zone. A pushed step's Back is
    navigation, not doing: it sits before the title (`Dialog` `headerStart`,
    the Help sheet's report step). On a drawer at large text, when half and full
