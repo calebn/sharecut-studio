@@ -41,7 +41,7 @@ class ReviewGateService:
         return self._stamp(
             lambda project: self.gate.mark_done(project, source=source, notes=notes),
             status="done",
-            label=f"mark {self.gate.name} done",
+            label=self.stamp_label(self.gate.name, "done"),
         )
 
     def waive(
@@ -55,7 +55,7 @@ class ReviewGateService:
         return self._stamp(
             lambda project: self.gate.mark_waived(project, reason=reason, source=source),
             status="waived",
-            label=f"waive {self.gate.name}",
+            label=self.stamp_label(self.gate.name, "waived"),
             before_write=before_write,
         )
 
@@ -80,6 +80,11 @@ class ReviewGateService:
 
     def _plan_pin(self, _project: EpisodeProject) -> Mapping[str, Any]:
         return {}
+
+    @staticmethod
+    def stamp_label(gate: str, status: ReviewStatus) -> str:
+        """What the History step of a done or waive is called, after "before " or "after "."""
+        return f"mark {gate} done" if status == "done" else f"waive {gate}"
 
     @staticmethod
     def check_notes(notes: str | None) -> None:

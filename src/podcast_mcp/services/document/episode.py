@@ -380,7 +380,7 @@ class EpisodeService:
         label, speaker = _one_line(label), _one_line(speaker)
 
         def mutate(p: EpisodeProject) -> None:
-            ALIGN_GATE.restamp(p)  # before the change, which only the older print reads as an edit
+            ALIGN_GATE.restamp(p)
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)

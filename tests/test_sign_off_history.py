@@ -135,6 +135,40 @@ def test_an_assistants_sign_off_is_a_step_the_host_can_undo(gate: str, episode: 
 
 
 @pytest.mark.parametrize("gate", ["refine", "align"])
+@pytest.mark.parametrize(
+    ("status", "label"), [("done", "after mark {} done"), ("waived", "after waive {}")]
+)
+def test_an_assistants_step_is_labelled_as_a_persons(
+    gate: str, status: str, label: str, episode: Path
+) -> None:
+    with acting_as(HOST_PERSON):
+        service = SERVICES[gate](ProjectWorkspace.open(episode))
+        if status == "done":
+            service.mark_done(source="user")
+        else:
+            service.waive(reason="ship it", source="user")
+    assert _head(episode).label == label.format(gate)
+    _undo(episode)
+
+    svc = DocumentSyncService.open(episode)
+    project = svc.ws.project
+    svc.submit(
+        agent_command(
+            svc,
+            "StampReviewGate",
+            gate=gate,
+            status=status,
+            text="ship it",
+            expected_fingerprint=GATES[gate].fingerprint(project),
+            **({"expected_plan_digest": current_plan_digest(project)} if gate == "align" else {}),
+        ),
+        actor=HOST_AGENT,
+    )
+
+    assert _head(episode).label == label.format(gate)
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
 def test_a_persons_waiver_is_a_step_too(gate: str, episode: Path) -> None:
     _host_marks_done(episode, gate)
     with acting_as(HOST_PERSON):

@@ -11,7 +11,7 @@ from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import writer_label
 from podcast_mcp.models.history import STAMP_OPERATION
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import ProjectWorkspace, ReviewGateService
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
 
@@ -47,13 +47,14 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             raise DocumentConflictError(
                 "The alignment plan changed after it was reviewed.", code="align_plan_changed"
             )
-        probe = project.model_copy()  # a stamp replaces ``setup``, so the copy shows a change
+        probe = project.model_copy()
         record = stamp(probe)
         if probe.setup is project.setup:
             return record
+        label = ReviewGateService.stamp_label(gate.name, p["status"])
         return ws.mutate(
-            "before review gate",
-            "after review gate",
+            f"before {label}",
+            f"after {label}",
             stamp,
             operation=STAMP_OPERATION,
             params={"gate": p["gate"], "status": p["status"]},

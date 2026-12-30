@@ -174,8 +174,6 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
     if ours == base:
         return theirs
     if path.startswith("setup.sign_offs."):
-        # The saved sign-off wins whole. One of other words or another plan no longer
-        # matches, so this can't clear a review that nobody made.
         return theirs
     if isinstance(base, dict) and isinstance(ours, dict) and isinstance(theirs, dict):
         return _merge_dicts(base, ours, theirs, path, conflicts)
