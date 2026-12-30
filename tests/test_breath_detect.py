@@ -7,6 +7,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.breath_detect import (
+    BreathSearchBounds,
     LevelBand,
     PauseAirSkip,
     _find_breath_in_window,
@@ -35,8 +36,7 @@ def test_find_breath_trailing_active_cluster():
         0.0,
         sample_rate=100,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.5,
-        max_duration_sec=3.0,
+        bounds=BreathSearchBounds(min_duration_sec=0.5, max_duration_sec=3.0),
     )
     assert hit is not None
 
@@ -51,8 +51,7 @@ def test_find_breath_rejects_tiny_buffers():
         0.0,
         sample_rate=100,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.08,
-        max_duration_sec=0.45,
+        bounds=BreathSearchBounds(min_duration_sec=0.08, max_duration_sec=0.45),
     )
     assert hit is None
 
@@ -91,8 +90,7 @@ def test_find_breath_in_window_detects_mid_energy_blob():
         0.0,
         sample_rate=sample_rate,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.08,
-        max_duration_sec=0.45,
+        bounds=BreathSearchBounds(min_duration_sec=0.08, max_duration_sec=0.45),
     )
     assert hit is not None
     assert hit.start < 0.25
@@ -106,8 +104,7 @@ def test_find_breath_in_window_rejects_silence_only():
         0.0,
         sample_rate=100,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.08,
-        max_duration_sec=0.45,
+        bounds=BreathSearchBounds(min_duration_sec=0.08, max_duration_sec=0.45),
     )
     assert hit is None
 
@@ -122,8 +119,7 @@ def test_find_breath_in_window_returns_first_qualifying_run():
         4.0,
         sample_rate=100,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.02,
-        max_duration_sec=0.04,
+        bounds=BreathSearchBounds(min_duration_sec=0.02, max_duration_sec=0.04),
     )
     assert hit is not None
     assert (hit.start, hit.end) == pytest.approx((4.05, 4.08))
@@ -197,8 +193,7 @@ def test_find_breath_in_window_silero_detects_mid_probability_dip():
         hit = _find_breath_in_window_silero(
             np.zeros(2048, dtype=np.float32),
             10.0,
-            min_duration_sec=0.05,
-            max_duration_sec=0.2,
+            bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.2),
         )
     assert hit is not None
     assert hit.start == pytest.approx(10.0 + 512 / 16000)
@@ -210,8 +205,7 @@ def test_find_breath_in_window_silero_returns_none_without_shared_vad():
         hit = _find_breath_in_window_silero(
             np.zeros(2048, dtype=np.float32),
             0.0,
-            min_duration_sec=0.05,
-            max_duration_sec=0.2,
+            bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.2),
         )
     assert hit is None
 
@@ -222,8 +216,7 @@ def test_find_breath_in_window_silero_returns_none_for_empty_probs():
         hit = _find_breath_in_window_silero(
             np.zeros(2048, dtype=np.float32),
             0.0,
-            min_duration_sec=0.05,
-            max_duration_sec=0.2,
+            bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.2),
         )
     assert hit is None
 
@@ -236,8 +229,7 @@ def test_find_breath_in_window_silero_rejects_dip_outside_duration_bounds():
         hit = _find_breath_in_window_silero(
             np.zeros(1536, dtype=np.float32),
             0.0,
-            min_duration_sec=0.05,
-            max_duration_sec=0.2,
+            bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.2),
         )
     assert hit is None
 
@@ -248,8 +240,7 @@ def test_find_breath_in_window_silero_returns_first_qualifying_run():
         hit = _find_breath_in_window_silero(
             np.zeros(3584, dtype=np.float32),
             4.0,
-            min_duration_sec=0.05,
-            max_duration_sec=0.08,
+            bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.08),
         )
     assert hit is not None
     assert (hit.start, hit.end) == pytest.approx((4.064, 4.128))
@@ -351,7 +342,7 @@ def test_adjacent_silero_abstains_when_level_band_cannot_be_formed() -> None:
             vad_backend="silero",
             speech_reference_rms=0.001,
             noise_floor_rms=0.001,
-            cut_edge="end",
+            bounds=BreathSearchBounds(cut_edge="end"),
             defaults=load_defaults(),
         )
 
@@ -676,8 +667,7 @@ def test_find_breath_in_window_skips_voiced_run_for_later_unvoiced_run():
         2.0,
         sample_rate=16000,
         band=LevelBand(lo=0.006, hi=0.09),
-        min_duration_sec=0.08,
-        max_duration_sec=0.45,
+        bounds=BreathSearchBounds(min_duration_sec=0.08, max_duration_sec=0.45),
     )
 
     assert hit is not None
@@ -880,11 +870,9 @@ def test_silero_vocal_fry_between_breath_and_cut_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([breath, fry]),
         4.7,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="end",
         band=band,
+        bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="end"),
     )
     assert hit is None
 
@@ -893,11 +881,9 @@ def test_silero_vocal_fry_between_breath_and_cut_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([breath, quiet_gap]),
         4.7,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="end",
         band=band,
+        bounds=BreathSearchBounds(min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="end"),
     )
     assert (hit.start, hit.end) == pytest.approx((4.7, 4.7 + 3 * _SILERO_FRAME_SEC))
 
@@ -914,12 +900,11 @@ def test_silero_kept_word_decay_tail_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([word, decay, trail]),
         window_start,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="end",
-        keep_out=keep_out,
         band=band,
+        bounds=BreathSearchBounds(
+            min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="end", keep_out=keep_out
+        ),
     )
     assert hit is None
 
@@ -928,12 +913,11 @@ def test_silero_kept_word_decay_tail_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([word, floor_gap, decay, trail]),
         window_start,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="end",
-        keep_out=keep_out,
         band=band,
+        bounds=BreathSearchBounds(
+            min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="end", keep_out=keep_out
+        ),
     )
     assert (hit.start, hit.end) == pytest.approx(
         (window_start + 7 * _SILERO_FRAME_SEC, window_start + 10 * _SILERO_FRAME_SEC)
@@ -952,12 +936,11 @@ def test_silero_fricative_onset_of_the_next_kept_word_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([lead_gap, onset, word]),
         window_start,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="start",
-        keep_out=keep_out,
         band=band,
+        bounds=BreathSearchBounds(
+            min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="start", keep_out=keep_out
+        ),
     )
     assert hit is None
 
@@ -967,12 +950,11 @@ def test_silero_fricative_onset_of_the_next_kept_word_is_not_a_breath():
     hit = _find_breath_in_window_silero(
         np.concatenate([lead_gap, onset, floor_gap, word]),
         window_start,
-        min_duration_sec=0.05,
-        max_duration_sec=0.15,
         vad=vad,
-        cut_edge="start",
-        keep_out=keep_out,
         band=band,
+        bounds=BreathSearchBounds(
+            min_duration_sec=0.05, max_duration_sec=0.15, cut_edge="start", keep_out=keep_out
+        ),
     )
     assert (hit.start, hit.end) == pytest.approx(
         (window_start + 1 * _SILERO_FRAME_SEC, window_start + 4 * _SILERO_FRAME_SEC)
@@ -1019,8 +1001,7 @@ def test_complete_breath_crossing_cut_end_keeps_its_onset(backend: str) -> None:
             vad_backend=backend,
             speech_reference_rms=_SPEECH_RMS,
             noise_floor_rms=_FLOOR_RMS,
-            cut_edge="start",
-            search_sec=(5.15, 5.3),
+            bounds=BreathSearchBounds(cut_edge="start", search_sec=(5.15, 5.3)),
             defaults=load_defaults(),
         )
 
@@ -1073,10 +1054,12 @@ def test_crossing_breath_keeps_speech_protection(backend: str, protected: str) -
             vad_backend=backend,
             speech_reference_rms=_SPEECH_RMS,
             noise_floor_rms=_FLOOR_RMS,
-            cut_edge="start",
-            search_sec=(4.8, 5.3),
-            crossing_sec=5.2,
-            keep_out=keep_out,
+            bounds=BreathSearchBounds(
+                cut_edge="start",
+                search_sec=(4.8, 5.3),
+                crossing_sec=5.2,
+                keep_out=keep_out,
+            ),
             defaults=load_defaults(),
         )
 
@@ -1094,9 +1077,11 @@ def test_crossing_breath_keeps_speech_protection(backend: str, protected: str) -
             vad_backend=backend,
             speech_reference_rms=_SPEECH_RMS,
             noise_floor_rms=_FLOOR_RMS,
-            cut_edge="start",
-            search_sec=(4.8, 5.3),
-            crossing_sec=5.2,
+            bounds=BreathSearchBounds(
+                cut_edge="start",
+                search_sec=(4.8, 5.3),
+                crossing_sec=5.2,
+            ),
             defaults=load_defaults(),
         )
     assert valid is not None
@@ -1161,14 +1146,16 @@ def test_crossing_breath_refines_only_a_safe_quiet_onset(backend: str, protectio
                 samples,
                 window_start,
                 sample_rate=16000,
-                max_duration_sec=0.4,
                 vad_backend=backend,
                 speech_reference_rms=_SPEECH_RMS,
                 noise_floor_rms=_FLOOR_RMS,
-                cut_edge="start",
-                keep_out=keep_out,
-                search_sec=search,
-                crossing_sec=crossing,
+                bounds=BreathSearchBounds(
+                    max_duration_sec=0.4,
+                    cut_edge="start",
+                    keep_out=keep_out,
+                    search_sec=search,
+                    crossing_sec=crossing,
+                ),
                 defaults=load_defaults(),
             )
 
