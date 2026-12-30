@@ -158,8 +158,8 @@ docstring of `services/collaboration/enrollment.py`.
 ### Redaction
 
 The tunnel redacts the host token, every advertised share token, and share URL path segments and `token=` values
-from its status lines, snapshot and proxy logs (`util.redact.redact_secrets`, which also masks TURN, media server
-and object-store secrets and presigned URL signatures). The connecting line prints only `host[:port]`.
+from its status lines, snapshot and proxy logs (`util.redact.redact_secrets`, which also masks TURN and media server
+secrets and presigned URL signatures). The connecting line prints only `host[:port]`.
 
 ---
 
@@ -183,13 +183,13 @@ A host with no host token enrolls the first time it needs a lease. Studio does s
 reads "not set up" until it restarts or gains a host token.
 
 - The relay, not the host, assigns the install id (random 128-bit), so no client can name an install that is not its
-  own. A host that holds a lease the relay once signed shows it and keeps its id, even after it expired; a denied id
+  own. A host that shows a lease the relay can still verify keeps its id, even after the lease expired; a denied id
   is refused.
 - Enrollment costs a proof of work (hashcash, default 20 bits, about a second), and each proof pays for one
   enrollment. It only slows enrollment down. The rate limits below are the defense.
 - A lease lives 7 days and is renewed at half life. A refused or expired lease is replaced, so a host recovers from a
   rotated signing key or a raised epoch on its own. A denied install stops with the revoked message and enrolls nothing.
-- A lease is an Ed25519-signed token. The relay holds public keys only, so checking one needs no database.
+- A lease is an Ed25519-signed token, and checking its signature needs no database.
 
 Enrollment, renewal, notice and CSP report limits are in [Rate limiting](#rate-limiting). The host side is
 `services/collaboration/enrollment.py`; the relay side is `podcast_relay/policy.py` and `routes/enroll.py`.
@@ -210,8 +210,7 @@ install_id)`. It depends on the install and the relay master key, and not on the
 renewal, a re-enrollment, an epoch bump or a rotated signing key never changes it and never
 invalidates a claim the host already signed. The relay derives it per session, and the host
 learns it from the `claim_key` field of the enroll and renew replies and stores it with the
-lease. The claim key stops a guest, or another tenant of the relay, from forging a share claim
-for an install. It does not stop someone who holds the install's lease: `POST /api/relay/enroll/renew`
+lease. Anyone who holds the install's lease can get the claim key: `POST /api/relay/enroll/renew`
 with the lease alone, and `POST /api/relay/enroll` with it as `previous` (even expired), both return the
 claim key. A stolen lease therefore gives the thief the install's tunnel and the right to sign
 its share claims, for as long as the install is not denied. Revoke it by adding the install id
@@ -619,7 +618,7 @@ code in `X-Sharecut-Error-Code`. This table says which capability each group nee
 | `POST …/daw/media/upload` | Editor | Chunked audio into the host's `raw/` (extension allowlist, size cap), then `SetTrackMedia` / `AddTrack`. Keep each request under the relay body limit |
 | `POST …/daw/render-preview`, `…/daw/pipeline/run`, `…/daw/export`, `…/daw/speaker/split` | Editor, and the host set `PODCAST_GUEST_RENDER=1` | Start a host job (202 with a job id; 409 when busy). Bodies never carry paths or config. An export is the host's own export and replaces same-named files; `export_deliverables` cannot be run as a pipeline step |
 | `GET …/daw/render-preview/{job_id}`, `…/daw/pipeline/…`, `…/daw/export/status`, `…/daw/export/jobs/…`, `…/daw/speaker/status`, `…/daw/speaker/jobs/…` (and their `cancel` / `events`) | Editor | Jobs of this share's project only, with no host paths; other jobs answer 404. Work with the render flag off; at most four open event streams per link |
-| `GET …/daw/export/files`, `…/files/{id}`, `…/daw/export/archive` | Editor | Only files the export listing names, by id and never by path; refused while an export is writing |
+| `GET …/daw/export/files`, `…/files/{id}`, `…/daw/export/archive` | Editor | Only files the export listing names, by id and never by path. While an export is writing, file and archive downloads are refused and the listing answers `exporting: true` |
 | `GET`/`PUT …/daw/transcript/vocabulary`, `…/daw/transcript/refine/…`, `…/replacement-preview`, `…/word-timing-context`, `POST …/daw/transcript/export` | Editor | The transcript tools. A refine mark is recorded as the share, and a waiver does not overwrite a gate that is already clear; previews and exports are bounded and take names, not paths |
 | `POST …/daw/speaker/move-lane-span` | Editor | Move a range between sibling lanes; one undo step |
 | `GET …/audio` | `play` | The review mix, MP3 first. A live link is refused after a cut ([Guest mix downloads](share-tokens.md#guest-mix-downloads)) |
@@ -842,7 +841,7 @@ If changing a deployed bucket manually with `aws s3api put-bucket-cors`, provide
 - The share API is a **token-scoped facade** over `ShareService` + `DocumentSyncService`: guests never supply a project path. MCP and HTTP use the same document sanitizer.
 - Local review and DAW media streams open the authorized resolved file with no-follow directory descriptors and retain that descriptor through HTTP byte-range and HEAD handling. Object-store review and proxy uploads likewise send pinned file objects, and retry encoding gives FFmpeg a private, separate-inode WAV clone or copy from the pinned descriptor. This prevents a symlink replacement after path validation from redirecting those reads and an in-place source write from changing FFmpeg's retry input; platforms lacking descriptor-relative no-follow opens fail closed, except that on Windows these media reads (`open_pinned_media`) take a weaker path-based fallback with link and descriptor/path identity checks ([share-tokens.md](share-tokens.md)). Review-version publishing and its staging cleanup still need POSIX descriptors and are unavailable on Windows ([persistence.md § Inventory](persistence.md#inventory)).
 - Capability checks are enforced on the **host**; the relay is a pass-through. Tunnel registration never defaults missing caps to all capabilities. The relay refuses to remap a live token owned by another host and allowlists response headers (drops `Set-Cookie`; forwards `X-Sharecut-Error-Code` so a dead guest link reads `share_not_found`, and `X-Robots-Tag`).
-- Guest renders and jobs (HTTP and MCP) are **opt-in** (`PODCAST_GUEST_RENDER=1`), default off, so Editor links cannot use host FFmpeg silently.
+- Starting a render, pipeline run, export or speaker split as a guest (HTTP and MCP) is **opt-in** (`PODCAST_GUEST_RENDER=1`), default off.
 - Guest uploads are probed with FFmpeg `-protocol_whitelist file,crypto,data`. Chunk uploads cap `total_chunks`, sweep stale `.uploads/`, and enforce a pending-bytes quota.
 - Restricted / guest accounts are **fail-closed**: `/auth` is not mounted and Restricted minting is refused unless `PODCAST_SHARE_ACCOUNTS=1` (stub testing only). Leftover Restricted tokens stay 401 via `ShareIdentityMiddleware`; Restricted share HTML never embeds object-store/OG audio.
 - `PODCAST_REVIEW_CORS_ORIGINS` is parsed once at GUI startup by the same exact-origin normalizer as `public_base_url` (`config.runtime.normalize_exact_origin`). The GUI sets `allow_credentials`, so the list must never reflect arbitrary origins: `*`, wildcards, paths, query, fragment, user info, and non-loopback `http://` fail startup with an error that names the variable and never echoes the value. A trailing `/` is normalized away. See [setup.md](setup.md#public-review-share-optional).
@@ -1123,9 +1122,11 @@ with private paths and path-free diagnostic secrets.
   advertisement. Producer `/rec/` tokens are a silent mix-minus monitor and are not recorded (`build.monitor: true`);
   share them only with the producer. Links mint with no expiry unless you pass `--expires-at`. Record links do not
   support restricted access.
-- **Relay's own log**: `podcast-relay` (and `python -m podcast_relay.app`, which the image runs) masks the link token
-  or report id in its uvicorn request and WebSocket lines (`/r/<share-token>`), logs no query string, and logs a path
-  that is none of its routes as `/<redacted>` (`podcast_relay/log_redaction.py`). Its guest WebSocket close lines keep
+- **Relay's own log**: `podcast-relay` (and `python -m podcast_relay.app`, which the image runs) rewrites the request
+  target in its uvicorn request and WebSocket lines (`podcast_relay/log_redaction.py`). A target is logged only in a
+  known shape: one of the tokenless paths, or a link root, then a segment shaped like a token (logged as
+  `<share-token>` or `<report-id>`), then only known route words, with an id after one of them shown as `<id>`. Any
+  other path is logged as `/<redacted>`, and a query string as `?<redacted>`. Its guest WebSocket close lines keep
   the first and last four characters of a token. Tracebacks are not filtered, and neither is a relay served by
   another uvicorn command.
 - **TLS**: Caddy handles HTTPS on the public edge.  The relay never sees plaintext from
@@ -1226,8 +1227,8 @@ Guests with `view` connect to `WS /api/review/{token}/daw/ws` (the same path on 
 the host tunnel. See [Guest dual-plane WebSocket](session-sync.md).
 
 - The host rechecks a record socket against participant removal on each command, each room event and while idle. A
-  removed guest's socket closes with 4403 without disconnecting others, and a relayed `Join` without a valid lease gets
-  `invite_closed`, then 4403, in that order (the guest UI relies on it).
+  removed guest's socket closes with 4403 without disconnecting others, and a relayed `Join` with no lease, on a link
+  that the removal closed, gets `invite_closed`, then 4403, in that order (the guest UI relies on it).
 - Every guest of a room shares one record link (and every producer another), so record sockets have their own gates and
   per-link buckets sized for a full room joining at once (`util/ws_limits.py`, [record-sfu.md](record-sfu.md)). A frame
   over the relay's byte budget is dropped like any rate-limited frame; a dropped `Live` request fails in the browser
@@ -1246,8 +1247,9 @@ account is required.
 - The description and ZIP are **publicly accessible**: GitHub's API takes no issue attachment, so the issue links to
   the ZIP on this relay. The ZIP and
   status expire after 30 days.
-- A retry with the same report returns the original receipt instead of a duplicate, within a window the relay
-  advertises on `GET /api/reports/capabilities`.
+- A retry that sends the same report with the same `idempotency_key` returns the original receipt instead of a
+  duplicate, within a window the relay advertises on
+  `GET /api/reports/capabilities`.
 - ShareCut never queues a report on its own: when the relay cannot be reached it offers **Send when online** next to
   saving the ZIP. A queued report is kept in private app data, is tried for 7 days at most, is never sent to a
   different relay than the one consented to, and can be cancelled. Cancelling before the upload starts sends nothing;
