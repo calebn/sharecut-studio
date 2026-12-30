@@ -13,6 +13,7 @@ from podcast_mcp.services.collaboration import guest_scope
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.share_capabilities import (
+    GuestView,
     GuestWords,
     guest_reads_transcript_words,
 )
@@ -120,17 +121,35 @@ def guest_words(caps: Sequence[str] | None) -> GuestWords:
     return GuestWords.NONE
 
 
+def guest_view(caps: Sequence[str] | None) -> GuestView | None:
+    """The view a link with *caps* holds, or None where no delta may be built for it.
+
+    The words and ``cut_words`` of a view are those a ``document/state`` read of the link gets.
+    """
+    words, cut = guest_words(caps), edit_commands_allowed(list(caps or []))
+    return next((view for view in GuestView if view.value == (words, cut)), None)
+
+
 def sanitize_guest_project_view(
-    view: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE, cut_words: bool = False
+    view: Mapping[str, Any],
+    *,
+    words: GuestWords = GuestWords.NONE,
+    cut_words: bool = False,
+    built_words: bool = False,
+    edit_words: GuestWords | None = None,
 ) -> Mapping[str, Any]:
     """Strip host filesystem paths from a ProjectView-shaped dict for guests.
 
     Size (words[]) is handled by named projections. This keeps **privacy** only.
     TRACKS/DETAIL/CLIPS/FX/ENVELOPES patches sanitize existing keys and do not
     inject full-view stubs. ``words`` says which unsuppressed timed words stay
-    (see ``guest_words``); ``GuestWords.NONE`` drops them.
+    (see ``guest_words``); ``GuestWords.NONE`` drops them. ``built_words`` says the server
+    built the transcript's words from this project, so their shape is not checked again.
+    ``edit_words`` is the grant pending edits' ``unsure_words`` follow where it is not
+    ``words``: a document frame carries no transcript words but keeps the link's own.
     """
     words = GuestWords.of(words)
+    edit_words = words if edit_words is None else edit_words
     out = {key: value for key, value in view.items() if key not in ("session_suggestions", "video")}
     if isinstance(out.get("editorial"), dict):
         out["editorial"] = {
@@ -177,7 +196,9 @@ def sanitize_guest_project_view(
             out["edit_boundaries"], cut_words=cut_words
         )
     if out.get("transcript") is not None:
-        out["transcript"] = guest_transcript(out["transcript"], words=words, cut_words=cut_words)
+        out["transcript"] = guest_transcript(
+            out["transcript"], words=words, cut_words=cut_words, built_words=built_words
+        )
         if words is GuestWords.NONE:
             meta = dict(out.get("meta") or {})
             hydra = dict(meta.get("hydration") or {})
@@ -197,7 +218,7 @@ def sanitize_guest_project_view(
                     else v
                 )
                 for k, v in row.items()
-                if not (words is not GuestWords.SELECTABLE and k == "unsure_words")
+                if not (edit_words is not GuestWords.SELECTABLE and k == "unsure_words")
             }
             if isinstance(row, dict)
             else row
@@ -245,24 +266,26 @@ def sanitize_guest_document_event(
     ``{mtime_ns, size}``. ``_history_owners`` is always dropped; with a *viewer* (their
     ``share:<id>``) on a frame that is not a resync, it becomes that viewer's ``can_undo``
     and ``can_redo`` in ``snapshot.history``.
+
+    ``_guest_deltas`` becomes the delta of this link's view (:class:`GuestDeltas`), built
+    here: call it off the event loop.
     """
     words = GuestWords.NONE
     if reading is not None:
         words, capabilities = guest_words(list(reading)), reading
     if capabilities is not None:
         cut_words = edit_commands_allowed(list(capabilities))
-    known = event.get("_hidden_edit_ids")
+    held = dict(event)
+    deltas = held.pop("_guest_deltas", None)
+    if deltas is not None:
+        view = guest_view(capabilities)
+        held["snapshot"] = deltas.resync() if view is None else deltas.for_view(view)
+    known = held.get("_hidden_edit_ids")
     hidden = frozenset(known) if isinstance(known, (set, frozenset, list, tuple)) else frozenset()
-    out = dict(guest_scope.unlink_hidden_in_event(event, hidden))
+    out = dict(guest_scope.unlink_hidden_in_event(held, hidden))
     out.pop("_hidden_edit_ids", None)
     owners = out.pop("_history_owners", None)
     out.pop("_frozen_snapshot", None)
-    guest_snapshot = out.pop("_guest_snapshot", None)
-    editor_snapshot = out.pop("_editor_snapshot", None)
-    if cut_words and editor_snapshot is not None:
-        guest_snapshot = editor_snapshot
-    if guest_snapshot is not None:
-        out["snapshot"] = guest_snapshot
     cmd = out.get("command")
     if isinstance(cmd, dict):
         out["command"] = {"type": guest_scope.guest_event_type(cmd)}
@@ -274,7 +297,12 @@ def sanitize_guest_document_event(
         snap = dict(guest_scope.drop_private_comments(snap, private_comments))
         for key in ("project", "patch"):
             if isinstance(snap.get(key), dict):
-                snap[key] = sanitize_guest_project_view(snap[key], words=words, cut_words=cut_words)
+                snap[key] = sanitize_guest_project_view(
+                    snap[key],
+                    words=words,
+                    cut_words=cut_words,
+                    edit_words=guest_words(capabilities),
+                )
                 if key == "patch" and not snap[key]:
                     del snap[key]
         if "history" in snap:

@@ -1670,7 +1670,7 @@ describe("useProxyTransport", () => {
               parent: null,
               before_count: 2,
               splices: [],
-              updates: [{ index: 1, value: { ...music, fx_count: 1 } }],
+              updates: [{ index: 1, set: { fx_count: 1 }, unset: [] }],
             },
             {
               type: "replace",

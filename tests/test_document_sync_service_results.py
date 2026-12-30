@@ -12,8 +12,13 @@ from pydantic import TypeAdapter
 import test_service_result_types as guard
 from actors import HOST_PERSON
 from podcast_mcp.models import EpisodeProject, ProjectMeta, SavedDocumentCommand, save_project
+from podcast_mcp.models.actor import Guest
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services import document_sync as doc_facade
+from podcast_mcp.services.collaboration.share_capabilities import (
+    GuestView,
+    capabilities_for_role,
+)
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import (
     DocumentAppliedEvent,
@@ -51,6 +56,8 @@ from podcast_mcp.services.document_sync import applied_snapshots as applied_mod
 from podcast_mcp.services.document_sync import reply_facts as reply_mod
 from podcast_mcp.services.document_sync import service as service_mod
 from podcast_mcp.services.document_sync import service_results as results_mod
+from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas
+from podcast_mcp.services.document_sync.projection_delta import split
 from podcast_mcp.services.session_sync import JournalCommandRow
 from sync_helpers import _foreign_document_write
 
@@ -323,9 +330,9 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
     _strict_validate(DocumentDeltaSnapshot, applied["snapshot"])
 
     filtered = host_document_event(
-        {**applied, "_guest_snapshot": {"server_seq": 1}, "_history_owners": StepOwners(None, None)}
+        {**applied, "_guest_deltas": object(), "_history_owners": StepOwners(None, None)}
     )
-    assert "_guest_snapshot" not in filtered
+    assert "_guest_deltas" not in filtered
     assert "_history_owners" not in filtered
 
     retry = svc.submit(cmd, actor=HOST_PERSON)
@@ -447,15 +454,29 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
     host_delta = applied_mod._delta_snapshot(before_snap, after_snap, "shell")
     _strict_validate(DocumentDeltaSnapshot, host_delta)
     assert host_delta["delta"]["audience"] == "host"
-    guest_delta = applied_mod._delta_snapshot(before_snap, after_snap, "shell", audience="guest")
+    guest_deltas = GuestDeltas(
+        "episode",
+        split(applied_mod._projected_state(before_snap)),
+        split(applied_mod._projected_state(after_snap)),
+        (frozenset(), frozenset()),
+        (frozenset(), frozenset()),
+        {
+            "server_seq": 2,
+            "state_token": "tok-2",
+            "base_seq": 1,
+            "base_token": "tok-1",
+            "projection": "shell",
+        },
+    )
+    guest_delta = guest_deltas.for_view(GuestView.COMMENTER)
     _strict_validate(DocumentDeltaSnapshot, guest_delta)
     assert guest_delta["delta"]["audience"] == "guest"
 
     huge_after = {
         **after_snap,
-        "comments": [{"id": f"c{i}", "body": "x" * 2048} for i in range(200)],
+        "comments": [{"id": f"c{i}", "body": "x" * 2048} for i in range(1200)],
     }
-    resync_delta = applied_mod._delta_snapshot(before_snap, huge_after, "shell", audience="guest")
+    resync_delta = applied_mod._delta_snapshot(before_snap, huge_after, "shell")
     _strict_validate(DocumentResyncSnapshot, resync_delta)
     assert resync_delta == {"server_seq": 2, "resync": True}
 
@@ -555,7 +576,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         audience="host",
         head_before="h1",
         head_after="h2",
-        guest_snapshot=None,
+        guest_deltas=None,
         history_owners=StepOwners("guest", None),
         project=project,
     )
@@ -575,7 +596,8 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         audience="guest",
         head_before="h1",
         head_after="h1",
-        guest_snapshot=guest_delta,
+        actor=Guest("s1", "client-1", frozenset(capabilities_for_role("commenter")), None),
+        guest_deltas=guest_deltas,
         history_owners=StepOwners("guest", None),
         project=project,
     )

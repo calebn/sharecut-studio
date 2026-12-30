@@ -5,7 +5,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { postDocumentCommand } from "./documentCommand";
+import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { seatedRows } from "./seatedRows";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare, openGuestShare } from "./shareNavigation";
@@ -155,7 +155,8 @@ export async function withGuest(
   });
 }
 
-export type Edit = "cut" | "correct" | "correct-last";
+/** A live guest applies a "cut" in place; "undo" and "correct" make its page read again. */
+export type Edit = "cut" | "undo" | "correct" | "correct-last";
 
 export async function hostEdit(
   host: Page,
@@ -169,6 +170,10 @@ export async function hostEdit(
   await host.request.post("/api/transcript/refine/waive", {
     data: { path: projectPath, reason: "e2e guest transcript stays" },
   });
+  if (edit === "undo") {
+    await postHistoryMove(host, client, "UndoHistory", projectPath);
+    return;
+  }
   if (edit === "cut") {
     await postDocumentCommand(
       host,
@@ -298,6 +303,34 @@ export async function frames(
     `the host edit never made the guest refresh its transcript.\nGuest requests:\n${guest.log.join("\n")}`,
   ).toBe(true);
   return { frames: seen, from };
+}
+
+/**
+ * A host ripple cut the guest page takes from the update: the Script shows it
+ * with no refresh, no blank frame and no read of the document.
+ */
+export async function cutInPlace(
+  guest: Guest,
+  host: Page,
+  startSec?: number,
+): Promise<void> {
+  const words = guest.page.locator(WORD);
+  const before = await words.allTextContents();
+  const asked = guest.log.length;
+  const { from } = await startWatch(guest.page);
+  await hostEdit(host, guest.projectPath, "cut", 0, startSec);
+  await expect.poll(() => words.allTextContents()).not.toEqual(before);
+  await settled(guest.page);
+  const seen = await stopWatch(guest.page);
+  expectNoBlankFrame(seen, from, guest.log, "while a host cut applied");
+  expect(
+    seen.filter((f) => f.busy || f.cover || !f.same),
+    "the loaded Script stayed, never refreshing",
+  ).toEqual([]);
+  expect(
+    guest.log.slice(asked).filter((row) => row.includes("/document/state")),
+    "the guest page read the document again",
+  ).toEqual([]);
 }
 
 /**

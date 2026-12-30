@@ -143,11 +143,13 @@ if TYPE_CHECKING:
         guest_owner_route,
     )
     from podcast_mcp.services.collaboration.guest_scope import (
+        drop_private_comments,
         hidden_edit_ids,
         host_only_comment_ids,
         private_comment_ids,
         refuse_unseen_comment,
         unlink_edits,
+        unlink_hidden_in_event,
     )
     from podcast_mcp.services.collaboration.guest_transcript_ops import (
         export_slot,
@@ -248,6 +250,7 @@ if TYPE_CHECKING:
         RECORD_ROLE_RECOVERY,
         REVIEW_ROLE_CAPABILITIES,
         SHARE_ACTOR_PREFIX,
+        GuestView,
         GuestWords,
         ReviewRole,
         ShareSource,
@@ -384,6 +387,7 @@ if TYPE_CHECKING:
         drop_absolute_path_strings,
         guest_words,
         sanitize_guest_document_event,
+        sanitize_guest_project_view,
         sanitize_guest_session_event,
         sanitize_guest_session_snapshot,
     )
@@ -495,6 +499,7 @@ __all__ = [
     "GuestStepName",
     "GuestTranscriptExportRequest",
     "GuestTranscriptPreviewTurn",
+    "GuestView",
     "GuestVocabularyPutRequest",
     "GuestVocabularyView",
     "GuestWordTimingContextRequest",
@@ -595,6 +600,7 @@ __all__ = [
     "deliver_record_invite",
     "deliver_review_share",
     "drop_absolute_path_strings",
+    "drop_private_comments",
     "effective_review_version_id",
     "encode_version_mp3",
     "episode_peaks",
@@ -686,6 +692,7 @@ __all__ = [
     "rule_for_tool",
     "run_tunnel_sync",
     "sanitize_guest_document_event",
+    "sanitize_guest_project_view",
     "sanitize_guest_session_event",
     "sanitize_guest_session_snapshot",
     "sanitize_ice_scope",
@@ -730,6 +737,7 @@ __all__ = [
     "sweep_all_pending",
     "undo_listen_link_update",
     "unlink_edits",
+    "unlink_hidden_in_event",
     "update_listen_link",
     "validate_ice_url",
     "validate_invite_key_material",

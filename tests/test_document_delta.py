@@ -24,9 +24,11 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 from podcast_mcp.services.document_sync import DocumentSyncService
-from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.actor import guest_actor
+from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.service import host_document_event
 from podcast_mcp.services.document_sync.snapshot_cache import (
@@ -221,13 +223,25 @@ def test_concurrent_writers_chain_actual_predecessor(minimal_project):
     assert len(services[0].document_snapshot()["project"]["comments"]) == 2
 
 
+_COMMENTER = capabilities_for_role("commenter")
+_CHECKED = TrustedCommandContext(share_checked_comment=True)
+
+
+def _commenter():
+    return guest_actor({"id": "share-1", "capabilities": _COMMENTER}, "test-client")
+
+
 def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     old_head = svc.document_snapshot()["history"]["head_id"]
     with patch("podcast_mcp.services.document_sync.service.get_hub") as hub:
-        result = svc.submit(comment(), audience="guest", actor=HOST_PERSON)
+        result = svc.submit(
+            comment(), audience="guest", actor=_commenter(), trusted_context=_CHECKED
+        )
         event = hub.return_value.publish.call_args.args[1]
-    guest = sanitize_guest_document_event(event, private_comments=frozenset())
+    guest = sanitize_guest_document_event(
+        event, capabilities=_COMMENTER, private_comments=frozenset()
+    )
     assert guest["snapshot"]["delta"]["audience"] == "guest"
     assert guest["snapshot"] == result["snapshot"]
     operations = guest["snapshot"]["delta"]["operations"]
@@ -240,15 +254,17 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
     assert set(history) == {"head_id", "edit_head_id", "cursor", "can_undo", "can_redo"}
     assert history["edit_head_id"] == host_history["edit_head_id"] != history["head_id"]
     assert history["head_id"] == result["history_head_id"] != old_head
-    assert "_guest_snapshot" not in guest
+    assert "_guest_deltas" not in guest
     assert "_frozen_snapshot" not in guest
-    assert "_guest_snapshot" not in host_document_event(event)
+    assert "_guest_deltas" not in host_document_event(event)
     assert "_frozen_snapshot" not in host_document_event(event)
     assert str(minimal_project.parent) not in json.dumps(guest)
     assert sanitize_guest_document_event(host_document_event(event))["snapshot"]["resync"] is True
     from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
 
-    frozen = sanitize_guest_document_event(frozen_guest_event(event), private_comments=frozenset())
+    frozen = sanitize_guest_document_event(
+        frozen_guest_event(event), capabilities=_COMMENTER, private_comments=frozenset()
+    )
     assert "_frozen_snapshot" not in frozen
     assert "delta" not in frozen["snapshot"] and "patch" not in frozen["snapshot"]
     assert frozen["snapshot"]["state_token"] == guest["snapshot"]["state_token"]
@@ -499,7 +515,7 @@ def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_pr
         assert spy_init.call_count == 0
         assert spy_share.call_count == 0
         assert res1["snapshot"]["delta"]["audience"] == "host"
-        assert "_guest_snapshot" not in published[-1]
+        assert "_guest_deltas" not in published[-1]
         assert "_frozen_snapshot" not in published[-1]
         assert sanitize_guest_document_event(published[-1])["snapshot"] == {
             "server_seq": res1["server_seq"],
@@ -526,7 +542,7 @@ def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_pr
         assert spy_init.call_count == 0
         assert spy_share.call_count == 0
         assert res2["snapshot"]["delta"]["audience"] == "host"
-        assert "_guest_snapshot" not in published[-1]
+        assert "_guest_deltas" not in published[-1]
         assert "_frozen_snapshot" not in published[-1]
         assert sanitize_guest_document_event(published[-1])["snapshot"] == {
             "server_seq": res2["server_seq"],
@@ -564,9 +580,11 @@ def test_host_submit_builds_guest_snapshot_when_guest_listener_connected(minimal
             res = svc.submit(comment(1), audience="host", actor=HOST_PERSON)
         assert res["snapshot"]["delta"]["audience"] == "host"
         event = published[-1]
-        assert "_guest_snapshot" in event
+        assert "_guest_deltas" in event
         assert "_frozen_snapshot" in event
-        guest_event = sanitize_guest_document_event(event, private_comments=frozenset())
+        guest_event = sanitize_guest_document_event(
+            event, capabilities=_COMMENTER, private_comments=frozenset()
+        )
         assert guest_event["snapshot"]["delta"]["audience"] == "guest"
         frozen = sanitize_guest_document_event(
             frozen_guest_event(event), private_comments=frozenset()
@@ -587,10 +605,10 @@ def test_guest_submit_builds_guest_snapshot_with_zero_listeners(minimal_project)
     published: list[dict] = []
 
     with patch.object(hub, "publish", side_effect=lambda _k, event: published.append(event)):
-        res = svc.submit(comment(1), audience="guest", actor=HOST_PERSON)
+        res = svc.submit(comment(1), audience="guest", actor=_commenter(), trusted_context=_CHECKED)
     assert res["snapshot"]["delta"]["audience"] == "guest"
     assert str(minimal_project.parent) not in json.dumps(res)
-    assert "_guest_snapshot" in published[-1]
+    assert "_guest_deltas" in published[-1]
     assert "_frozen_snapshot" in published[-1]
 
 
@@ -610,7 +628,7 @@ def test_stub_hub_without_has_guest_listeners_fails_closed(minimal_project):
     with patch("podcast_mcp.services.document_sync.service.get_hub", return_value=stub):
         svc.submit(comment(1), audience="host", actor=HOST_PERSON)
     assert len(stub.published) == 1
-    assert "_guest_snapshot" in stub.published[0]
+    assert "_guest_deltas" in stub.published[0]
     assert "_frozen_snapshot" in stub.published[0]
 
 
@@ -631,5 +649,5 @@ def test_host_submit_delta_failure_without_guest_listeners_recovers_to_resync(mi
     ):
         res = svc.submit(comment(1), audience="host", actor=HOST_PERSON)
     assert res["snapshot"] == {"server_seq": 1, "resync": True}
-    assert "_guest_snapshot" not in published[-1]
+    assert "_guest_deltas" not in published[-1]
     assert "_frozen_snapshot" not in published[-1]

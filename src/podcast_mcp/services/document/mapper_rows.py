@@ -229,12 +229,15 @@ def finalize_recording_rows(
     edge_suppressed: Mapping[int, Sequence[int]],
     recordings: LaneRecordings,
     include_words: bool,
-    list_unheard: bool,
-) -> list[list[int]]:
-    """Attach ordinals, word splits, flags, and heard text to one recording's mapped rows."""
+) -> tuple[list[list[int]], list[list[int]]]:
+    """Attach word splits, flags, and heard text to one recording's mapped rows.
+
+    Returns each row's word ordinals and, of those, the ones the timeline does not play.
+    """
     struck_texts: dict[tuple[str, str | None], dict[RowTextKey, str]] = {}
     heard_spans_cache: dict[int, tuple[tuple[float, ...], tuple[float, ...]] | None] = {}
     row_ordinals: list[list[int]] = []
+    row_unheard: list[list[int]] = []
     for position, (row, recording, span) in enumerate(
         zip(rows, row_recordings, row_spans, strict=True)
     ):
@@ -247,13 +250,10 @@ def finalize_recording_rows(
         if include_words or unspaced:
             ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
         unheard: list[int] = []
-        if unspaced or (include_words and list_unheard):
+        if unspaced or include_words:
             unheard = recordings.unheard(recording, words, ordinals)
         if unspaced:
             attach_word_splits(row, words, ordinals, unheard)
-        if include_words and unheard and list_unheard:
-            # Host only: the guest filter reads it and no guest row carries it.
-            row["unheard_word_indices"] = unheard
         rec_id = id(recording)
         if rec_id not in heard_spans_cache:
             heard_spans_cache[rec_id] = recordings.heard_spans(recording)
@@ -281,4 +281,5 @@ def finalize_recording_rows(
             heard_spans=heard_spans_cache[rec_id],
         )
         row_ordinals.append(ordinals)
-    return row_ordinals
+        row_unheard.append(unheard)
+    return row_ordinals, row_unheard

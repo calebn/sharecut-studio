@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from podcast_mcp.services.collaboration import (
@@ -119,16 +120,18 @@ async def run_guest_doc_pump(
             shown = event
             if frozen_now:
                 shown = await deps.run_in_threadpool(deps.frozen_state.shown_event, event)
-            await deps.send_json(
-                sanitize_guest_document_event(
+            private = await deps.run_in_threadpool(deps.frozen_state.private_comment_ids)
+            # Off the loop: a live link's delta is built here.
+            frame = await deps.run_in_threadpool(
+                partial(
+                    sanitize_guest_document_event,
                     shown,
                     capabilities=deps.capabilities,
                     viewer=deps.viewer,
-                    private_comments=await deps.run_in_threadpool(
-                        deps.frozen_state.private_comment_ids
-                    ),
+                    private_comments=private,
                 )
             )
+            await deps.send_json(frame)
     except (asyncio.CancelledError, ws_quiescing_exc):
         return
     except Exception:

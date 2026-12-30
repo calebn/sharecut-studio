@@ -516,91 +516,71 @@
     "projection": "transcript_audio",
     "operations": [
       {
-        "type": "rows",
-        "section": "utterances",
-        "parent": null,
         "before_count": 1,
+        "parent": null,
+        "row_encoding": "predecessor-spans",
+        "section": "utterances",
         "splices": [
           {
-            "index": 0,
             "delete": 1,
+            "index": 0,
             "insert": [
               {
                 "header": {
-                  "track_id": "host",
+                  "end": 0.05,
+                  "mappable": true,
                   "speaker": "host",
                   "start": 0.0,
-                  "end": 0.05,
-                  "timeline_start": 0.0,
                   "timeline_end": 0.05,
                   "timeline_spans": [
                     {
-                      "start": 0.0,
-                      "end": 0.05
+                      "end": 0.05,
+                      "start": 0.0
                     }
                   ],
-                  "mappable": true
+                  "timeline_start": 0.0,
+                  "track_id": "host"
                 },
                 "text": {
-                  "row": 0,
+                  "count": 2,
                   "index": 0,
-                  "count": 2
+                  "row": 0
                 }
               },
               {
                 "header": {
-                  "track_id": "host",
+                  "end": 3.05,
+                  "mappable": true,
                   "speaker": "host",
                   "start": 0.8999999999999999,
-                  "end": 3.05,
-                  "timeline_start": 0.8999999999999999,
                   "timeline_end": 3.05,
                   "timeline_spans": [
                     {
-                      "start": 0.8999999999999999,
-                      "end": 3.05
+                      "end": 3.05,
+                      "start": 0.8999999999999999
                     }
                   ],
-                  "mappable": true
+                  "timeline_start": 0.8999999999999999,
+                  "track_id": "host"
                 },
                 "text": {
-                  "row": 0,
+                  "count": 34,
                   "index": 3,
-                  "count": 34
+                  "row": 0
                 }
               }
             ]
           }
         ],
-        "updates": [],
-        "row_encoding": "predecessor-spans"
+        "type": "rows",
+        "updates": []
       },
       {
-        "type": "words",
-        "section": "words",
-        "parent": null,
         "detail": "full",
-        "runs": [
-          [
-            [
-              0,
-              0,
-              1
-            ]
-          ],
-          [
-            [
-              0,
-              1,
-              11
-            ]
-          ]
-        ],
+        "parent": null,
         "recordings": [
           {
-            "track_id": "host",
-            "source_id": null,
-            "rev": "c25896c4b7f0b115485cae70b4459aebb4c03f4b2cf3510a9bbae9bba4e6db33",
+            "base_rev": "220affd3a7af8154bd7d0ea2278587eccc33326a6cc6585512bd114752ef229e",
             "clock": {
               "kind": "fixed",
               "times": [
@@ -654,11 +634,12 @@
                 ]
               ]
             },
-            "base_rev": "220affd3a7af8154bd7d0ea2278587eccc33326a6cc6585512bd114752ef229e",
+            "rev": "c25896c4b7f0b115485cae70b4459aebb4c03f4b2cf3510a9bbae9bba4e6db33",
+            "source_id": null,
             "splices": [
               {
-                "index": 0,
                 "delete": 1,
+                "index": 0,
                 "insert": [
                   [
                     "w0",
@@ -669,45 +650,64 @@
                   ]
                 ]
               }
-            ]
+            ],
+            "track_id": "host"
           }
-        ]
+        ],
+        "runs": [
+          [
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          [
+            [
+              0,
+              1,
+              11
+            ]
+          ]
+        ],
+        "section": "words",
+        "type": "words"
       },
       {
-        "type": "replace",
-        "section": "history",
         "parent": null,
+        "section": "history",
+        "type": "replace",
         "value": {
-          "cursor": 1,
+          "can_redo": false,
           "can_undo": true,
-          "can_redo": false
+          "cursor": 1
         }
       },
       {
-        "type": "rows",
-        "section": "history_groups",
-        "parent": null,
         "before_count": 0,
+        "parent": null,
+        "section": "history_groups",
         "splices": [
           {
-            "index": 0,
             "delete": 0,
+            "index": 0,
             "insert": [
               {
-                "kind": "mutation",
-                "before_index": 0,
+                "after_id": "7d22607edcfe",
                 "after_index": 1,
                 "before_id": "bf164964ec26",
-                "after_id": "7d22607edcfe",
+                "before_index": 0,
+                "created_at": "2026-09-30T16:19:21.569096+00:00",
+                "kind": "mutation",
                 "label": "adjust word timing",
                 "operation": null,
                 "params": null,
-                "created_at": "2026-09-30T16:19:21.569096+00:00",
                 "title": "adjust word timing"
               }
             ]
           }
         ],
+        "type": "rows",
         "updates": []
       }
     ]

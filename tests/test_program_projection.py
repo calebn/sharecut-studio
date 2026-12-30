@@ -38,6 +38,7 @@ from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.models.video import Program, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_document_snapshot
+from podcast_mcp.services.collaboration.share_capabilities import GuestView
 from podcast_mcp.services.collaboration.share_sanitize import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
@@ -47,9 +48,9 @@ from podcast_mcp.services.document.transcript_timing import word_timing_media
 from podcast_mcp.services.document.video_probe import program_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.applied_snapshots import (
-    Predecessor,
     _delta_snapshot,
     build_applied_snapshots,
+    hold_predecessor,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommand, DocumentCommandType
 from podcast_mcp.services.document_sync.payloads import validate_payload
@@ -487,7 +488,7 @@ def test_guest_build_has_no_video(tmp_path: Path) -> None:
 def test_the_guest_applied_delta_never_mentions_the_program(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     svc = DocumentSyncService.open(path)
-    held = Predecessor(guest=svc.document_snapshot(projection="comments"))
+    held = hold_predecessor(svc, "AddComment", True, "comments")
     _send(svc, "AddComment", _comment_over(0.5, 1.0), 1)
 
     built = build_applied_snapshots(
@@ -498,11 +499,14 @@ def test_the_guest_applied_delta_never_mentions_the_program(tmp_path: Path) -> N
         need_guest_snapshot=True,
         delta_fn=_delta_snapshot,
         project=svc.project,
+        path=str(path),
     )
 
-    assert built.guest_snapshot is not None
+    assert built.guest_deltas is not None
     assert built.frozen_snapshot is not None
-    for snapshot in (built.guest_snapshot, built.frozen_snapshot):
+    sent = [built.guest_deltas.for_view(view) for view in GuestView]
+    assert all("delta" in snapshot for snapshot in sent)
+    for snapshot in (*sent, built.frozen_snapshot):
         text = json.dumps(snapshot)
         assert "program_shots" not in text
         assert '"video"' not in text

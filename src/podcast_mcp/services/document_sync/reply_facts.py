@@ -20,6 +20,7 @@ from podcast_mcp.models.actor import Guest, SubmitActor
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas
 from podcast_mcp.services.document_sync.held import held_reply_facts
 from podcast_mcp.services.session_sync import JournalCommandRow
 
@@ -274,7 +275,7 @@ def build_applied_reply(
     actor: SubmitActor | None = None,
     head_before: str | None,
     head_after: str | None,
-    guest_snapshot: Mapping[str, Any] | None,
+    guest_deltas: GuestDeltas | None,
     history_owners: StepOwners,
     project: EpisodeProject,
 ) -> sr.DocumentSubmitAppliedReply | sr.GuestDocumentSubmitReply:
@@ -294,9 +295,9 @@ def build_applied_reply(
             sanitize_guest_document_event,
         )
 
-        guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
+        guest = {"_guest_deltas": guest_deltas} if guest_deltas is not None else {}
         sanitized = sanitize_guest_document_event(
-            {**event, **guest_snap},
+            {**event, **guest},
             capabilities=_caps(actor),
             private_comments=host_only_comment_ids(project),
         )

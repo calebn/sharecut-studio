@@ -199,4 +199,13 @@ def test_planted_keys_reach_no_event_that_carries_a_transcript(world, link):
     assert _rows(frames[-1]["snapshot"]["project"])
     served = json.dumps(frames)
     assert MARKER not in served and HIDDEN not in served
-    assert '"type": "words"' not in served
+    ops = [
+        op
+        for frame in frames
+        for op in (frame.get("snapshot") or {}).get("delta", {}).get("operations", [])
+        if op["type"] == "words"
+    ]
+    assert ops
+    for recording in (r for op in ops for r in op["recordings"]):
+        assert "facts" not in recording
+        assert not any(fact for splice in recording["splices"] for fact in splice["insert"])

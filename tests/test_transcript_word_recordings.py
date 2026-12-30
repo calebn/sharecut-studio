@@ -322,12 +322,11 @@ def _variants(name: str, mapped: list[dict[str, Any]], words: tw.TranscriptWords
             for i, row in enumerate(mapped)
             if not row.get("suppressed_only") and (cut_words or not row.get("unheard"))
         ]
-        hidden = {i: () if cut_words else mapped[i].get("unheard_word_indices", ()) for i in kept}
         for clock, source in (("", words), ("_fixed", tw.fixed_clock(words))):
             seen = guest_transcript(
                 {"utterances": mapped, "words": source}, words=grant, cut_words=cut_words
             )
-            view = tw.guest_words_view(source, kept, grant, hidden=hidden)
+            view = tw.guest_words_view(source, kept, grant, cut_words=cut_words)
             assert seen is not None and view is not None and seen["words"] == view
             key = f"{name}/{link}{clock}"
             cases[key] = _case(key, seen["utterances"], view)
@@ -365,7 +364,9 @@ def _edited() -> dict[str, Any]:
 
 def _for_reading(edit: dict[str, Any]) -> dict[str, Any]:
     before, after = (
-        tw.guest_words_view(edit[key], range(len(edit[key]["runs"])), GuestWords.READING, hidden={})
+        tw.guest_words_view(
+            edit[key], range(len(edit[key]["runs"])), GuestWords.READING, cut_words=False
+        )
         for key in ("before", "after")
     )
     assert before is not None and after is not None
@@ -383,7 +384,9 @@ def generated() -> dict[str, Any]:
         cases[f"{name}/stored"] = _case(f"{name}/stored", rows, transcript["words"])
         for grant in GRANTS:
             seen = guest_transcript(transcript, words=grant)
-            view = tw.guest_words_view(transcript["words"], range(len(rows)), grant, hidden={})
+            view = tw.guest_words_view(
+                transcript["words"], range(len(rows)), grant, cut_words=False
+            )
             assert seen is not None and view is not None
             key = f"{name}/{grant.value}"
             cases[key] = _case(key, seen["utterances"], view)
@@ -446,6 +449,7 @@ def test_word_recordings_leaves_an_off_record_word_out():
         mapped,
         [LaneRecordings(heard).for_row(mapped[0])],
         [[0, 1, 2]],
+        [[]],
         SessionTimeline(heard),
     )
     assert sent["recordings"][0]["facts"][1] is None
@@ -473,7 +477,7 @@ def test_a_later_build_sees_an_edited_word_and_a_moved_unsure_line():
 @pytest.mark.parametrize("grant", GRANTS)
 def test_a_guest_holds_nothing_about_a_hidden_word(grant):
     _, _, host = _sent("suppressed_only")
-    view = tw.guest_words_view(host, [0], grant, hidden={})
+    view = tw.guest_words_view(host, [0], grant, cut_words=False)
     assert view is not None
     [recording] = view["recordings"]
     assert recording["facts"][2] is None
@@ -483,7 +487,35 @@ def test_a_guest_holds_nothing_about_a_hidden_word(grant):
 
 
 def test_a_guest_with_no_grant_gets_no_words():
-    assert tw.guest_words_view(_sent("teaser")[2], [0], GuestWords.NONE, hidden={}) is None
+    assert tw.guest_words_view(_sent("teaser")[2], [0], GuestWords.NONE, cut_words=False) is None
+
+
+def _listed(listed: object) -> tw.TranscriptWords:
+    host = dict(_sent("teaser")[2])
+    host.pop("unheard")
+    if listed is not None:
+        host["unheard"] = listed
+    return host  # type: ignore[return-value]
+
+
+@pytest.mark.parametrize("listed", [None, [], [[], [], [], [], [], [], [], []], "none", [["0"]]])
+def test_a_link_that_reads_no_cut_word_gets_no_words_without_the_unheard_list(listed):
+    host = _listed(listed)
+
+    for grant in (GuestWords.READING, GuestWords.SELECTABLE):
+        assert tw.guest_words_view(host, [0], grant, cut_words=False) is None
+    assert tw.guest_words_view(host, [0], GuestWords.SELECTABLE, cut_words=True) is not None
+
+
+def test_the_unheard_list_reaches_no_guest_view_and_no_op():
+    _, _, host = _sent("multi_take")
+    rows = range(len(host["runs"]))
+    assert len(host["unheard"]) == len(host["runs"])
+
+    for grant, cut_words in ((GuestWords.READING, False), (GuestWords.SELECTABLE, True)):
+        view = tw.guest_words_view(host, rows, grant, cut_words=cut_words)
+        assert view is not None and "unheard" not in view
+    assert "unheard" not in tw.words_op(host, host)
 
 
 def _applied(before: tw.TranscriptWords, op: tw.WordsOp) -> list[list[Any]]:
@@ -651,7 +683,9 @@ def test_word_recordings_parity_mixed_slots_all_off_record_and_non_contiguous():
     ]
     row_recs = [rec_a, rec_b, rec_c, rec_a_dup, rec_a]
     row_ords = [[0, 1, 2, 3], [0], [0], [], [2, 3]]
-    sent = tw.word_recordings(rows, row_recs, row_ords, SessionTimeline(project))
+    row_unheard = [[2], [0], [], [], [3]]
+    sent = tw.word_recordings(rows, row_recs, row_ords, row_unheard, SessionTimeline(project))
+    assert sent["unheard"] == row_unheard
     assert [r["track_id"] for r in sent["recordings"]] == ["a", "c"]
     assert sent["runs"] == [
         [[0, 0, 1], [0, 2, 2]],

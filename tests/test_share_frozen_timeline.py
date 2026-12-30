@@ -408,13 +408,13 @@ def test_frozen_guest_socket_gets_comments_but_no_live_timeline(world):
     for frame in [*hello[-1:], *frames]:
         if not _is_document(frame):
             continue
-        assert "_frozen_snapshot" not in frame
-        for snapshot in (frame.get("snapshot") or {}, frame.get("_guest_snapshot") or {}):
-            assert "patch" not in snapshot and "delta" not in snapshot, snapshot.keys()
-            if "comments" in snapshot:
-                assert "state_token" in snapshot, snapshot.keys()
-            if "project" in snapshot:
-                assert _clip_count(snapshot["project"]) == published
+        assert "_frozen_snapshot" not in frame and "_guest_deltas" not in frame
+        snapshot = frame.get("snapshot") or {}
+        assert "patch" not in snapshot and "delta" not in snapshot, snapshot.keys()
+        if "comments" in snapshot:
+            assert "state_token" in snapshot, snapshot.keys()
+        if "project" in snapshot:
+            assert _clip_count(snapshot["project"]) == published
 
 
 def test_frozen_guest_socket_gets_host_comment_reply_and_action_updates(world):
@@ -469,7 +469,7 @@ def test_frozen_guest_socket_gets_host_comment_reply_and_action_updates(world):
     for frame in [*host_frames, *reply_frames, *action_frames]:
         if not _is_document(frame):
             continue
-        assert "_frozen_snapshot" not in frame and "_guest_snapshot" not in frame
+        assert "_frozen_snapshot" not in frame and "_guest_deltas" not in frame
         snap = frame.get("snapshot") or {}
         assert "patch" not in snap and "delta" not in snap, snap.keys()
         assert "state_token" in snap and "comments" in snap, snap.keys()

@@ -103,7 +103,11 @@ describe("applyWordsOp", () => {
   );
 
   it("rebuilds the words the server holds", () => {
-    expect(applyWordsOp(held, op)).toStrictEqual(after);
+    const { unheard, ...sent } = after as typeof after & {
+      unheard: number[][];
+    };
+    expect(unheard).toHaveLength(sent.runs.length);
+    expect(applyWordsOp(held, op)).toStrictEqual(sent);
   });
 
   it("rebuilds the words of a link that only reads", () => {

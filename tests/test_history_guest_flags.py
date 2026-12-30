@@ -247,7 +247,7 @@ def test_the_hub_event_carries_the_owners_and_the_host_frame_does_not(
     [event] = published
     assert event["_history_owners"] == StepOwners(author_a, None)
     assert "_history_owners" not in host_document_event(event)
-    assert "_guest_snapshot" not in host_document_event(event)
+    assert "_guest_deltas" not in host_document_event(event)
 
 
 def test_without_a_viewer_the_sanitizer_drops_the_owners_and_sets_no_flag():

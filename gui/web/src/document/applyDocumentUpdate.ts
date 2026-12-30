@@ -9,7 +9,6 @@ import {
   type ProjectView,
   type TimelineComment,
 } from "../types/project";
-import { isGuestAudience } from "../utils/can";
 import {
   activateDocumentScope,
   type DocumentScope,
@@ -216,18 +215,6 @@ function rowHeaders(project: ProjectView): ProjectView {
   };
 }
 
-function shellBasis(project: ProjectView): ProjectView {
-  if (!project.transcript) return project;
-  return {
-    ...rowHeaders(project),
-    meta: {
-      ...project.meta,
-      hydration: { ...project.meta.hydration, transcript_words: false },
-    },
-  };
-}
-
-/** `hydration` says what this page holds; a host delta's meta says what a full load would. */
 function withHeldHydration(
   next: ProjectView,
   previous: ProjectView,
@@ -338,22 +325,16 @@ export function applyDocumentSnapshot(
           snap.file_before.size !== documentAuthority.file.size)
       )
         return invalidate(seq, scope);
-      // Guest deltas diff word-free views, so they apply to a word-free basis.
-      const wordFree = isGuestAudience(delta.audience);
       const wordsOpMissing =
         !delta.words &&
-        !wordFree &&
         delta.operations.some((op) => op.section === "utterances");
-      if ((delta.words && wordFree) || wordsOpMissing)
-        return invalidate(seq, scope);
-      const basis = wordFree
-        ? shellBasis(previous)
-        : delta.words
-          ? rowHeaders(previous)
-          : previous;
-      let project = applyProjectionDelta(basis, delta);
-      if (!wordFree)
-        project = withHeldHydration(project, previous, Boolean(delta.words));
+      if (wordsOpMissing) return invalidate(seq, scope);
+      const basis = delta.words ? rowHeaders(previous) : previous;
+      let project = withHeldHydration(
+        applyProjectionDelta(basis, delta),
+        previous,
+        Boolean(delta.words),
+      );
       if (delta.words) {
         const words = applyWordsOp(documentAuthority.wordFacts, delta.words);
         if (!project.transcript) return invalidate(seq, scope);
@@ -440,7 +421,7 @@ export function applyDocumentSnapshot(
   if (passiveCacheMetadata) documentAuthority.cacheMetadataSaves += 1;
   documentAuthority.token = token;
   documentAuthority.project = next;
-  if (facts && !isShareProjectKey(scope.path))
+  if (facts)
     documentAuthority.wordFacts = keepFacts(documentAuthority.wordFacts, facts);
   documentAuthority.phase = { kind: "ready" };
   noteDocumentSeq(seq);

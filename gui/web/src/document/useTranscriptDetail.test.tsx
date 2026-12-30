@@ -148,6 +148,49 @@ it("a detail with a drifted token waits for its shell recovery instead of failin
   expect(result.current.kind).toBe("pending");
 });
 
+it("reads the detail again when a recovery refused the answer and its shell changed nothing", async () => {
+  const project = viewerShell();
+  useDawStore
+    .getState()
+    .hydrate("share:tok", project, "view", ["play", "view"], null, true);
+  resetDocumentAuthority("share:tok");
+  const detail = deferred<DocumentSnapshot>();
+  const shell = deferred<DocumentSnapshot>();
+  const second = deferred<DocumentSnapshot>();
+  loadDetail.mockReset();
+  loadDetail
+    .mockReturnValueOnce(detail.promise)
+    .mockReturnValueOnce(shell.promise)
+    .mockReturnValueOnce(second.promise);
+  const read = { server_seq: 1, state_token: "a".repeat(64) };
+  const words = {
+    ...read,
+    patch: {
+      meta: { ...project.meta, hydration: { transcript_words: true } },
+    },
+  };
+  const { result } = renderHook(useTranscriptDetail);
+  act(() => {
+    applyDocumentSnapshot({ ...read, project });
+  });
+  expect(loadDetail.mock.calls.map((call) => call[1])).toEqual(["detail"]);
+
+  // A command reply asking for a resync lands while the detail is on the way.
+  act(() => {
+    applyDocumentSnapshot({ server_seq: 1, resync: true });
+  });
+  await act(async () => detail.resolve(words));
+  await act(async () => shell.resolve({ ...read, project }));
+
+  expect(loadDetail.mock.calls.map((call) => call[1])).toEqual([
+    "detail",
+    "shell",
+    "detail",
+  ]);
+  await act(async () => second.resolve(words));
+  expect(result.current.kind).toBe("ready");
+});
+
 it("a flag of false is hidden and never loads detail", () => {
   const project = viewerShell();
   useDawStore
@@ -346,45 +389,24 @@ describe("a refresh that stops moving", () => {
       });
     });
 
-  it("keeps the deadline when a shell rereads an equivalent delta-inserted row", () => {
+  it("keeps the deadline when a shell rereads an equivalent row with its keys reordered", () => {
     openGuest();
     hold();
     const { result } = renderHook(useTranscriptDetail);
-    const inserted = guestRow("two edited", 4, false);
-    const { text, ...header } = inserted;
+    const { text, ...header } = guestRow("two edited", 4, false);
+    const reordered = { ...header, text };
     act(() => {
       applyDocumentSnapshot({
         server_seq: 1,
         state_token: "b".repeat(64),
         file,
-        delta: {
-          base_seq: 0,
-          base_token: "a".repeat(64),
-          projection: "shell",
-          audience: "guest",
-          operations: [
-            {
-              type: "rows",
-              section: "utterances",
-              parent: null,
-              row_encoding: "predecessor-spans",
-              before_count: 2,
-              splices: [
-                {
-                  index: 1,
-                  delete: 1,
-                  insert: [{ header, text: { literal: text } }],
-                },
-              ],
-              updates: [],
-            },
-          ],
-        },
+        project: guestProject([guestRow("one", 0, false), reordered], false),
       });
     });
     const restored = documentAuthority.project?.transcript?.utterances[1];
-    expect(restored).toEqual(inserted);
-    expect(Object.keys(restored ?? {})).not.toEqual(Object.keys(inserted));
+    expect(Object.keys(restored ?? {})).not.toEqual(
+      Object.keys(guestRow("two edited", 4, false)),
+    );
     expect(result.current.kind).toBe("ready");
     act(() => {
       vi.advanceTimersByTime(20_000);

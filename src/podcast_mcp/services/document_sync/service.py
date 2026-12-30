@@ -6,6 +6,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
@@ -37,6 +38,7 @@ from podcast_mcp.services.document_sync.commands import (
     DocumentCommand,
     TrustedCommandContext,
 )
+from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas
 from podcast_mcp.services.document_sync.journal_file import (
     open_existing_journal,
     write_failure_of,
@@ -527,9 +529,8 @@ class DocumentSyncService:
         file_before: sr.DocumentFileWire | None,
         need_snapshot: bool,
         audience: str,
-        actor: SubmitActor,
         audit: CommandAudit | None = None,
-    ) -> tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]:
+    ) -> tuple[sr.DocumentAppliedEvent, GuestDeltas | None, StepOwners]:
         row, built = append_journal_and_build_snapshots(
             store,
             command,
@@ -541,6 +542,7 @@ class DocumentSyncService:
                 file_before=file_before,
                 need_snapshot=need_snapshot,
                 guests_read=self._guests_read(audience),
+                path=str(self.ws.path.resolve()),
             ),
             snapshot_or_resync_fn=self._snapshot_or_resync,
             delta_fn=_delta_snapshot,
@@ -550,7 +552,7 @@ class DocumentSyncService:
         event = self._publish_applied(
             row, built.api_snap, snapshots=built, history_owners=history_owners
         )
-        return event, built.for_actor(actor), history_owners
+        return event, built.guest_deltas, history_owners
 
     def _retry_snapshot(
         self, server_seq: int, need_snapshot: bool, file_before: sr.DocumentFileWire | None
@@ -589,15 +591,12 @@ class DocumentSyncService:
         audience: str,
         trusted_context: TrustedCommandContext,
         plan: SubmitPlan,
-    ) -> sr.DocumentSubmitResult:
+    ) -> Callable[[], sr.DocumentSubmitResult]:
         hooks = SubmitHooks(
             existing_command=existing_document_command,
             retry_snapshot=self._retry_snapshot,
             history_owners=self._history_owners,
-            guests_read=self._guests_read,
-            hold_predecessor=lambda ctype, need_snap, sproj, guests: hold_predecessor(
-                self, ctype, need_snap, sproj, guests=guests
-            ),
+            hold_predecessor=partial(hold_predecessor, self),
             apply_saving=self._apply_saving_command,
             append_and_publish=self._append_and_publish,
         )
@@ -653,7 +652,7 @@ class DocumentSyncService:
             ),
         )
         with rerender_lock, self._journal_write_lock():
-            return self._submit_under_lock(
+            build_reply = self._submit_under_lock(
                 command,
                 actor=actor,
                 gate=gate,
@@ -661,6 +660,7 @@ class DocumentSyncService:
                 trusted_context=trusted_context,
                 plan=plan,
             )
+        return build_reply()
 
     def publish_document_changed(
         self,

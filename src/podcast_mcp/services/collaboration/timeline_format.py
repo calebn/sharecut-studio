@@ -151,6 +151,16 @@ def _check_words(snapshot: Mapping[str, Any]) -> None:
     _expect(words is not None and all(r["clock"]["kind"] == "fixed" for r in words["recordings"]))
 
 
+def _state_no_unheard(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
+    view = snapshot["view"]
+    transcript = view.get("transcript")
+    if transcript is None:
+        return snapshot
+    words = transcript["words"]
+    stated = {**words, "unheard": [[] for _ in words["runs"]]}
+    return {**snapshot, "view": {**view, "transcript": {**transcript, "words": stated}}}
+
+
 def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
     """*raw* at the current format, or None for an unknown format or malformed words."""
     if not isinstance(raw, Mapping):
@@ -167,4 +177,6 @@ def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
         _check_words(snapshot)
     except _Malformed:
         return None
+    if isinstance(snapshot.get("view"), Mapping):
+        snapshot = _state_no_unheard(snapshot)
     return cast("TimelineSnapshot", snapshot)

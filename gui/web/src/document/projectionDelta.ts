@@ -56,15 +56,13 @@ type InsertedUtterance = {
   header: ObjectValue;
   text: TextPart;
 };
-type RowUpdate =
-  | { index: number; value: ObjectValue }
-  | {
-      index: number;
-      set: ObjectValue;
-      unset: string[];
-      text?: Splice<string>;
-      point_edits?: Rows;
-    };
+type RowUpdate = {
+  index: number;
+  set: ObjectValue;
+  unset: string[];
+  text?: Splice<string>;
+  point_edits?: Rows;
+};
 type Rows = {
   before_count: number;
   splices: Splice<(ObjectValue | InsertedUtterance)[]>[];
@@ -215,22 +213,16 @@ function rows(value: ObjectValue, section: Collection | "points"): Rows {
   const updates = array(value.updates).map((item): RowUpdate => {
     const update = object(item);
     const index = integer(update.index);
-    if ("value" in update) {
-      fields(update, ["index", "value"]);
-      if (encoded || section === "envelopes") fail();
-      return { index, value: object(update.value) };
-    }
-    const alwaysByField = encoded || section === "envelopes";
+    const patched = encoded || section === "envelopes";
     fields(update, [
       "index",
       "set",
       "unset",
-      ...(alwaysByField ? [encoded ? "text" : "point_edits"] : []),
+      ...(patched ? [encoded ? "text" : "point_edits"] : []),
     ]);
     const set = object(update.set);
     const unset = array(update.unset).map((key) => string(key, 128));
-    if (alwaysByField && ("words" in set || "text" in set || "points" in set))
-      fail();
+    if (patched && ("words" in set || "text" in set || "points" in set)) fail();
     const result: RowUpdate = { index, set, unset };
     if ("text" in update) result.text = splice(update.text, string);
     if ("point_edits" in update) {
@@ -479,10 +471,6 @@ function applyRows(
   for (const update of op.updates) {
     if (seen.has(update.index) || update.index >= output.length) fail();
     seen.add(update.index);
-    if ("value" in update) {
-      output[update.index] = update.value;
-      continue;
-    }
     const row: ObjectValue = { ...output[update.index], ...update.set };
     output[update.index] = row;
     for (const field of update.unset) {

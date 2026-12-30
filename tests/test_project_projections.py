@@ -645,7 +645,7 @@ def test_http_project_route_preserves_exact_keys_for_every_projection(
     assert set(res.json().keys()) == set(expected.keys())
 
 
-def test_every_detail_delta_carries_the_words_and_no_guest_delta_does(minimal_project) -> None:
+def test_every_detail_delta_carries_the_words(minimal_project) -> None:
     from podcast_mcp.services.document_sync.applied_snapshots import (
         _delta_snapshot,
         _projected_state,
@@ -659,8 +659,4 @@ def test_every_detail_delta_carries_the_words_and_no_guest_delta_does(minimal_pr
     host = _delta_snapshot(snap, edited, "detail")
     [words] = [op for op in host["delta"]["operations"] if op["type"] == "words"]
     assert all("facts" not in r for r in words["recordings"])
-    # Nothing changed, so there are no words to send; a guest is still told to reread.
     assert _delta_snapshot(snap, snap, "detail")["delta"]["operations"] == []
-
-    guest = _delta_snapshot(snap, snap, "detail", audience="guest")
-    assert guest == {"server_seq": snap["server_seq"], "resync": True}

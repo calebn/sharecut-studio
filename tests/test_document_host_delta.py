@@ -42,12 +42,16 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import transcript_words
+from podcast_mcp.services.collaboration import sanitize_guest_document_event, transcript_words
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import create_share
-from podcast_mcp.services.collaboration.share_capabilities import ALL_CAPABILITIES
+from podcast_mcp.services.collaboration.share_capabilities import (
+    ALL_CAPABILITIES,
+    GuestView,
+    capabilities_for_role,
+)
 from podcast_mcp.services.document import LaneRecordings
-from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
+from podcast_mcp.services.document_sync import DocumentSyncService, projection_delta
 from podcast_mcp.services.document_sync import snapshot_cache as snapshot_module
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.page_views import PageView, page_views
@@ -186,7 +190,7 @@ def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
             return {walk(k): walk(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [walk(item) for item in value]
-        if key in ("mtime_ns", "size"):
+        if key in ("mtime_ns", "mtime_sec", "size"):
             return 1
         if not isinstance(value, str):
             return value
@@ -384,7 +388,7 @@ def test_a_host_cut_sends_words_history_entries_and_changed_fields(name, tmp_pat
         assert all("source_start" not in update["set"] for update in row["updates"][1:])
 
 
-def test_guest_deltas_carry_no_words_entries_or_field_rows(tmp_path):
+def test_a_cut_reaches_every_guest_view_with_no_word_facts_or_history_entries(tmp_path):
     path = build(tmp_path / "guest")
     svc = DocumentSyncService.open(path)
     published: list[dict[str, Any]] = []
@@ -394,16 +398,17 @@ def test_guest_deltas_carry_no_words_entries_or_field_rows(tmp_path):
         patch.object(get_hub(), "listener_count", return_value=1),
     ):
         svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
-    event = published[-1]
-    assert any(op["type"] == "words" for op in event["snapshot"]["delta"]["operations"])
-    for key in ("_guest_snapshot", "_editor_snapshot"):
-        delta = event[key]["delta"]
-        ops = delta["operations"]
-        assert not {op["section"] for op in ops} & {"words", "history_entries"}
-        for op in ops:
-            if op["type"] == "rows" and op["section"] not in ("utterances", "envelopes"):
-                assert all(set(update) == {"index", "value"} for update in op["updates"])
-        assert "unheard_word_indices" not in json.dumps(ops)
+    for role in ("viewer", "commenter", "editor"):
+        frame = sanitize_guest_document_event(
+            published[-1], capabilities=capabilities_for_role(role)
+        )
+        ops = frame["snapshot"]["delta"]["operations"]
+        assert "history_entries" not in {op["section"] for op in ops}
+        (words,) = [op for op in ops if op["type"] == "words"]
+        for recording in words["recordings"]:
+            assert "facts" not in recording
+            assert not any(f for splice in recording["splices"] for f in splice["insert"])
+        assert '"unheard"' not in json.dumps(ops)
 
 
 def test_the_cache_holds_no_words_and_a_warm_cut_builds_them_once(tmp_path):
@@ -576,8 +581,9 @@ def test_a_host_delta_covers_what_the_command_projection_leaves_out(tmp_path):
 
     assert "pending_edits" in _ops(reply["snapshot"])
     assert reply["snapshot"]["delta"]["projection"] == "shell"
-    assert guests[-1]["_editor_snapshot"]["delta"]["projection"] == "transcript_audio"
-    assert "pending_edits" not in _ops(guests[-1]["_editor_snapshot"])
+    deltas = guests[-1]["_guest_deltas"]
+    assert deltas.envelope["projection"] == "shell"
+    assert deltas.for_view(GuestView.EDITOR)["resync"]
 
 
 def test_a_host_gets_render_tracks_whole(tmp_path):
@@ -670,7 +676,7 @@ def test_pages_that_differ_are_sent_the_section_whole():
 
     assert joined.sections is not None
     assert joined.sections[("tracks", None)] == []
-    assert diff_sections(joined.sections, after, by_field=True) == [
+    assert diff_sections(joined.sections, after) == [
         {
             "type": "replace",
             "section": "chapters",
@@ -680,33 +686,41 @@ def test_pages_that_differ_are_sent_the_section_whole():
     ]
 
 
-def test_a_guest_who_joins_during_a_command_reloads(tmp_path):
+def test_a_guest_who_was_not_listening_when_a_command_built_reloads(tmp_path):
     svc = DocumentSyncService.open(build(tmp_path / "late"))
     published: list[dict[str, Any]] = []
     with (
         patch.object(get_hub(), "publish", side_effect=lambda _k, e: published.append(e)),
-        patch.object(get_hub(), "has_guest_listeners", side_effect=[False, True]),
+        patch.object(get_hub(), "has_guest_listeners", return_value=False),
     ):
-        reply = svc.submit(
-            command("SetTrackFader", {"track_id": "host", "fader_db": -3.0}), actor=HOST_PERSON
-        )
+        reply = svc.submit(command(*FADER), actor=HOST_PERSON)
 
     assert "delta" in reply["snapshot"]
-    assert published[-1]["_guest_snapshot"] == {"server_seq": 1, "resync": True}
-    assert published[-1]["_editor_snapshot"] == {"server_seq": 1, "resync": True}
+    frame = sanitize_guest_document_event(
+        published[-1], capabilities=capabilities_for_role("editor")
+    )
+    assert frame["snapshot"] == {"server_seq": 1, "resync": True}
 
 
-def test_only_a_host_delta_may_pass_the_guest_cap(tmp_path):
+def test_one_cap_holds_for_host_and_guest_deltas(tmp_path):
     path = build(tmp_path / "cap")
     svc = DocumentSyncService.open(path)
-    with patch.object(applied_snapshots, "HOST_DELTA_MAX", 1000):
-        reply = svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
-    assert reply["snapshot"] == {"server_seq": 1, "resync": True}
-    with patch.object(applied_snapshots, "GUEST_DELTA_MAX", 1):
-        reply = svc.submit(
-            cut(path, [(5.0, 5.5)], ["host", "guest"], 2), actor=HOST_PERSON, intent="apply"
-        )
-    assert reply["snapshot"]["delta"]["audience"] == "host"
+    published: list[dict[str, Any]] = []
+    with (
+        patch.object(get_hub(), "publish", side_effect=lambda _k, e: published.append(e)),
+        patch.object(get_hub(), "has_guest_listeners", return_value=True),
+    ):
+        with patch.object(projection_delta, "DELTA_MAX", 1000):
+            reply = svc.submit(
+                cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply"
+            )
+        assert reply["snapshot"] == {"server_seq": 1, "resync": True}
+        svc.submit(cut(path, [(5.0, 5.5)], ["host", "guest"], 2), actor=HOST_PERSON, intent="apply")
+        with patch.object(projection_delta, "DELTA_MAX", 1):
+            frame = sanitize_guest_document_event(
+                published[-1], capabilities=capabilities_for_role("viewer")
+            )
+    assert frame["snapshot"]["resync"]
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--write"]:
