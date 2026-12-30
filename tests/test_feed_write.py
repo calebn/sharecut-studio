@@ -17,10 +17,12 @@ from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import inspect_export_currency, write_export_render
 from podcast_mcp.feed.inputs import export_files
-from podcast_mcp.feed.model import ExportFile, Person
+from podcast_mcp.feed.model import EpisodeFacts, ExportFile, Person
 from podcast_mcp.feed.show_store import ShowStore, default_directory
+from podcast_mcp.feed.urls import podcast_guid
 from podcast_mcp.feed.writer import write_after_export, write_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
+from podcast_mcp.models.feed import Pin
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentService, FeedService
@@ -481,7 +483,6 @@ def test_written_xml_matches_the_golden_and_parses_back(episode: Path, store: Sh
 
 
 def _pin(value: object):
-    from podcast_mcp.models.feed import Pin
 
     return Pin(value=value)
 
@@ -497,7 +498,7 @@ def test_two_episodes_writing_at_once_get_different_numbers(
     def work(name: str) -> None:
         try:
             for index in range(8):
-                store.number_for("the-long-river", f"urn:uuid:{name}{index}")
+                store.record_episode("the-long-river", f"urn:uuid:{name}{index}", EpisodeFacts())
         except BaseException as exc:
             errors.append(exc)
 
@@ -725,7 +726,6 @@ def test_a_failed_identity_save_publishes_nothing_and_mints_nothing(
 def test_a_stored_enclosure_address_the_field_refuses_stops_the_write(
     episode: Path, store: ShowStore, value: str
 ) -> None:
-    from podcast_mcp.models.feed import Pin
 
     _complete(store)
     directory = _export(episode, mp3=b"x" * 10)
@@ -743,7 +743,6 @@ def test_a_stored_enclosure_address_the_field_refuses_stops_the_write(
 def test_a_stored_lone_surrogate_in_notes_refuses_the_write_instead_of_raising(
     episode: Path, store: ShowStore
 ) -> None:
-    from podcast_mcp.models.feed import Pin
 
     _complete(store)
     directory = _export(episode, mp3=b"x" * 10)
@@ -783,13 +782,13 @@ def test_the_feed_service_and_the_export_hook_write_under_the_render_lock(
     _complete(store)
     _export(episode, mp3=b"x" * 10)
     held: list[bool] = []
-    real = ShowStore.number_for
+    real = ShowStore.record_episode
 
     def watch(self, *args, **kwargs):
         held.append(render_lock_held(project))
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(ShowStore, "number_for", watch)
+    monkeypatch.setattr(ShowStore, "record_episode", watch)
     project = load_project(episode)
 
     _service(episode).write()
@@ -908,8 +907,6 @@ def test_a_project_with_a_guest_pin_validates_against_the_published_schema(
 
     import jsonschema
 
-    from podcast_mcp.models.feed import Pin
-
     project = load_project(episode)
     project.feed.pins["item.intro"] = Pin(value="Hello", by="guest")
     schema = json.loads(
@@ -1012,7 +1009,6 @@ def test_a_stored_hosting_address_the_show_cannot_use_stops_the_write(
 
 
 def _refuse_person_or_hosting(store: ShowStore, show_id: str, project, world: str) -> None:
-    from podcast_mcp.models.feed import Pin
 
     if world == "episode-person":
         project.feed.pins["item.person[Ana Reyes].img"] = Pin(value="ftp://x.example.test/a.png")
@@ -1062,7 +1058,6 @@ def test_unsetting_a_refused_roster_attribute_clears_its_blocker(
 
 
 def _stale_hosting_pin(store: ShowStore, show_id: str, value: str) -> None:
-    from podcast_mcp.models.feed import Pin
 
     store.update(show_id, lambda show: show.pins.update({"channel.mediaUrl": Pin(value=value)}))
 
@@ -1179,3 +1174,81 @@ def test_two_episodes_with_one_audio_name_are_told(minimal_project: Path, store:
 
     FeedService(ProjectWorkspace.open(minimal_project)).write()
     assert store.profile("the-long-river").audio_files == {"urn:uuid:first": "Bonus.mp3"}
+
+
+def _written(path: Path, name: str, **pins: object) -> ET.Element:
+    """The channel of the feed file of an episode of its own called ``name``."""
+    project = load_project(path)
+    project.name = name
+    project.feed.guid, project.feed.first_exported_at = f"urn:uuid:{name}", None
+    project.feed.pins = {f"item.{key}": Pin(value=value) for key, value in pins.items()}
+    save_project(project, path)
+    directory = _export(path, mp3=b"x" * 10)
+    _service(path).write()
+    channel = ET.parse(directory / f"{name}.feed.xml").getroot().find("channel")
+    assert channel is not None
+    return channel
+
+
+def test_every_episode_names_one_show_id_which_stays(
+    minimal_project: Path, store: ShowStore
+) -> None:
+    _complete(store)
+
+    def show_id(name: str) -> str | None:
+        return _written(minimal_project, name).findtext("podcast:guid", namespaces=NS)
+
+    made = show_id("one")
+    assert made == podcast_guid("https://cdn.example.test/long-river/feed.xml")
+    assert show_id("two") == made
+    _service(minimal_project).set("channel.mediaUrl", "https://new.example.test/{file}", "person")
+    assert show_id("three") == made
+
+
+def test_a_show_that_moves_in_keeps_its_id_and_address(
+    minimal_project: Path, store: ShowStore
+) -> None:
+    _complete(store)
+    moved = "917393E3-1B1E-5CEF-ACE4-EDAA54E1F810"
+    _service(minimal_project).set("channel.podcastGuid", moved, "person")
+    _service(minimal_project).set("channel.feedUrl", "https://feeds.example.test/river", "person")
+    channel = _written(minimal_project, "one")
+    assert channel.findtext("podcast:guid", namespaces=NS) == moved.lower()
+    link = channel.find("atom:link", NS)
+    assert link is not None and link.get("href") == "https://feeds.example.test/river"
+    with pytest.raises(CodedValueError):
+        _service(minimal_project).set("channel.podcastGuid", "my show", "person")
+
+
+def test_a_set_feed_address_makes_the_id(minimal_project: Path, store: ShowStore) -> None:
+    _complete(store)
+    address = "https://feeds.example.test/river"
+    _service(minimal_project).set("channel.feedUrl", address, "person")
+    made = _written(minimal_project, "one").findtext("podcast:guid", namespaces=NS)
+    assert made == podcast_guid(address)
+
+
+def test_a_trailer_is_not_numbered_and_not_asked_for_one(
+    minimal_project: Path, store: ShowStore
+) -> None:
+    _complete(store)
+    number = "item/itunes:episode"
+    trailer = _written(minimal_project, "trailer", episodeType="trailer")
+    assert trailer.find(number, NS) is None
+    assert "item.episode" not in {f.key for f in _service(minimal_project).read().findings}
+    assert _written(minimal_project, "one").findtext(number, namespaces=NS) == "1"
+
+
+def test_two_episodes_with_one_number_are_told(minimal_project: Path, store: ShowStore) -> None:
+    _complete(store)
+
+    def told(name: str, **pins: object) -> list[str]:
+        _written(minimal_project, name, **pins)
+        findings = _service(minimal_project).read().findings
+        return [f.message for f in findings if f.key == "item.episode"]
+
+    assert told("one", episode=203, season=2) == []
+    assert told("two", episode=203, season=1) == []
+    assert told("bonus", episode=203, season=2, episodeType="bonus") == []
+    [message] = told("three", episode=203, season=2)
+    assert message.startswith("Another episode of this show has number 203 too.")

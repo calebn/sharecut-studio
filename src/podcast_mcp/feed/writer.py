@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from podcast_mcp.feed.field_resolvers import has_number
 from podcast_mcp.feed.inputs import (
     art_copy,
     cover_copies,
@@ -22,7 +23,7 @@ from podcast_mcp.feed.inputs import (
     gather_inputs,
     show_art_source,
 )
-from podcast_mcp.feed.model import FeedInputs, FeedView, ShowSource
+from podcast_mcp.feed.model import EpisodeFacts, FeedInputs, FeedView, Pinned, ShowSource
 from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.feed.show_store import ShowStore, default_directory
@@ -133,6 +134,25 @@ def write_feed(
         return _write_locked(project, shows, now, persist)
 
 
+def _facts(project: EpisodeProject, inputs: FeedInputs, view: FeedView) -> EpisodeFacts:
+    pins, audio = project.feed.pins, inputs.files.audio
+    number, kind = pins.get("item.episode"), pins.get("item.episodeType")
+    # A row that isn't known, such as the season of a show without seasons, isn't in the view.
+    season, made = view.item.get("item.season"), view.channel.get("channel.podcastGuid")
+    # An address of its own can't be taken by another episode of the show, nor take one.
+    shares = "item.enclosure.url" not in pins
+    return EpisodeFacts(
+        numbered=kind is None or has_number(kind.value),
+        season=season.value if season and isinstance(season.value, int) else None,
+        pinned=number.value if number is not None and isinstance(number.value, int) else None,
+        audio=audio.name if shares and audio is not None else None,
+        # The show keeps the one that was made for it, also under one that a person set.
+        podcast_guid=str(made.value)
+        if made and made.value and not isinstance(made.source, Pinned)
+        else None,
+    )
+
+
 def _write_locked(
     project: EpisodeProject,
     shows: ShowSource,
@@ -140,7 +160,8 @@ def _write_locked(
     persist: Callable[[], object] | None,
 ) -> FeedWrite:
     first = gather_inputs(project, shows)
-    refuse_while_blocked(resolve(first, project.feed.pins))
+    view = resolve(first, project.feed.pins)
+    refuse_while_blocked(view)
     before = project.feed.model_copy()
     project_changed = project.feed.mint_identity(now)
     if project.feed.show_id is None and first.show is not None:
@@ -156,17 +177,7 @@ def _write_locked(
             project.feed.show_id = before.show_id
             raise
     if first.show is not None and project.feed.guid:
-        pin = project.feed.pins.get("item.episode")
-        pinned = pin.value if pin is not None and isinstance(pin.value, int) else None
-        audio = first.files.audio
-        # An address of its own can't be taken by another episode of the show, nor take one.
-        shares = "item.enclosure.url" not in project.feed.pins and audio is not None
-        shows.number_for(
-            first.show.id,
-            project.feed.guid,
-            pinned=pinned,
-            audio=audio.name if shares and audio is not None else None,
-        )
+        shows.record_episode(first.show.id, project.feed.guid, _facts(project, first, view))
     inputs = gather_inputs(project, shows)
     view = resolve(inputs, project.feed.pins)
     refuse_while_blocked(view)
