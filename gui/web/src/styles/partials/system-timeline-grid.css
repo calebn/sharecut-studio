@@ -1,0 +1,754 @@
+/* Ruler (element 17a) */
+
+.sys-ruler {
+  --sys-ruler-hit: 0.75rem;
+  --sys-ruler-out: calc(var(--sys-ruler-hit) / 2);
+  --sys-ruler-in: min(var(--sys-ruler-out), calc(var(--sys-ruler-sel) / 2));
+  --sys-ruler-ink: var(--color-accent);
+  --sys-ruler-ring: var(--color-bg-raised);
+  --sys-ruler-band: color-mix(
+    in srgb,
+    var(--color-text-secondary) 12%,
+    transparent
+  );
+
+  position: relative;
+  box-sizing: border-box;
+  inline-size: var(--sys-ruler-width);
+  block-size: 1.5rem;
+  background: var(--color-timeline-well);
+  color: var(--color-timeline-text);
+  overflow: clip;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sys-ruler::before {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  block-size: 1px;
+  background: var(--color-timeline-border);
+  pointer-events: none;
+}
+
+.sys-ruler[data-touch] {
+  --sys-ruler-hit: var(--touch-min);
+}
+
+.sys-ruler-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sys-ruler-tick {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--sys-ruler-x);
+  box-sizing: border-box;
+  padding-block-start: var(--space-0);
+  padding-inline-start: var(--space-1);
+  border-inline-start: 1px solid var(--color-timeline-border);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.sys-ruler-tick[data-align="end"] {
+  inset-inline: auto calc(var(--sys-ruler-width) - var(--sys-ruler-x));
+  padding-inline: 0 var(--space-1);
+  border-inline-start: 0;
+  border-inline-end: 1px solid var(--color-timeline-border);
+  text-align: end;
+}
+
+.sys-ruler-tick-label[data-covered] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sys-ruler-tick-label {
+    transition: opacity var(--motion-hover) var(--motion-ease-out);
+  }
+}
+
+.sys-ruler-session {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--sys-ruler-x);
+  inline-size: var(--sys-ruler-w);
+}
+
+.sys-ruler-session[data-odd] {
+  background: var(--sys-ruler-band);
+}
+
+.sys-ruler-pill {
+  position: absolute;
+  inset-block-end: var(--space-1);
+  inset-inline-start: var(--space-0);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: 0.875rem;
+}
+
+.sys-ruler-selection {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: var(--sys-ruler-x);
+  inline-size: var(--sys-ruler-w);
+  block-size: 0.25rem;
+  background: var(--sys-ruler-ink);
+  forced-color-adjust: none;
+}
+
+.sys-ruler-playhead {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--sys-ruler-x) - var(--space-0) / 2);
+  inline-size: var(--space-0);
+  background: var(--sys-ruler-ink);
+  forced-color-adjust: none;
+}
+
+.sys-ruler-playhead::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  border-inline: 0.3125rem solid transparent;
+  border-block-start: 0.375rem solid var(--sys-ruler-ink);
+}
+
+.sys-ruler-body {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+/* A finger only taps the body; a swipe along it pans the timeline. */
+@media (pointer: coarse) {
+  .sys-ruler-body {
+    touch-action: pan-x pan-y;
+  }
+}
+
+.sys-ruler-body:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.sys-ruler[data-scrubbing] .sys-ruler-body {
+  cursor: ew-resize;
+}
+
+.sys-ruler-handle {
+  position: absolute;
+  inset-block: 0;
+  inline-size: calc(var(--sys-ruler-out) + var(--sys-ruler-in));
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.sys-ruler-handle[data-edge="start"] {
+  inset-inline-start: calc(var(--sys-ruler-x) - var(--sys-ruler-out));
+}
+
+.sys-ruler-handle[data-edge="end"] {
+  inset-inline-start: calc(var(--sys-ruler-x) - var(--sys-ruler-in));
+}
+
+.sys-ruler-grip {
+  position: absolute;
+  inset-block-end: 0;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  box-sizing: border-box;
+  translate: -50% 0;
+  border: var(--space-0) solid var(--sys-ruler-ring);
+  border-radius: 50%;
+  background: var(--sys-ruler-ink);
+  forced-color-adjust: none;
+  pointer-events: none;
+}
+
+.sys-ruler-handle[data-edge="start"] .sys-ruler-grip {
+  inset-inline-start: var(--sys-ruler-out);
+}
+
+.sys-ruler-handle[data-edge="end"] .sys-ruler-grip {
+  inset-inline-start: var(--sys-ruler-in);
+}
+
+.sys-ruler-handle:focus-visible {
+  outline: none;
+}
+
+.sys-ruler-handle:focus-visible .sys-ruler-grip,
+.sys-ruler-handle[data-dragging] .sys-ruler-grip {
+  outline: var(--focus-ring-width) solid var(--color-text-primary);
+  outline-offset: var(--space-0);
+}
+
+@media (pointer: coarse) {
+  .sys-ruler {
+    --sys-ruler-hit: var(--touch-min);
+  }
+}
+
+@media (forced-colors: active) {
+  .sys-ruler {
+    --sys-ruler-ink: Highlight;
+    --sys-ruler-ring: Canvas;
+  }
+}
+
+/* Marker lane (element 18a) */
+
+.sys-markers {
+  --sys-marker-hit: 0.5rem;
+  --sys-marker-ink: var(--color-accent);
+  --sys-marker-ring: var(--color-bg-raised);
+
+  position: relative;
+  box-sizing: border-box;
+  inline-size: var(--sys-markers-width);
+  block-size: 1.5rem;
+  background: var(--color-timeline-well);
+  touch-action: pan-x pan-y;
+}
+
+.sys-markers[data-touch] {
+  --sys-marker-hit: var(--touch-min);
+}
+
+@media (pointer: coarse) {
+  .sys-markers {
+    --sys-marker-hit: var(--touch-min);
+  }
+}
+
+.sys-markers-track {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+.sys-markers .sys-marker-hit[data-movable] {
+  cursor: grab;
+}
+
+.sys-markers .sys-marker[data-dragging] .sys-marker-hit {
+  cursor: grabbing;
+}
+
+.sys-markers .sys-marker-hit[data-movable][aria-pressed="true"] {
+  touch-action: none;
+}
+
+.sys-markers-rem {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1rem;
+  block-size: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sys-markers .sys-marker-hit[aria-pressed="true"] {
+  outline-offset: calc(var(--selection-outline-width) * -1);
+}
+
+.sys-markers .sys-marker-hit:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.sys-markers .sys-marker[data-kind="stack"] .sys-marker-hit::after {
+  inset-block: calc((100% - 1.5rem) / 2);
+}
+
+.sys-markers[data-touch] .sys-marker-hit::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--sys-marker-reach-inline, 0);
+}
+
+.sys-markers[data-touch] .sys-marker[data-kind="stack"] .sys-marker-hit::after {
+  inset-block: calc((100% - 1.5rem) / 2);
+}
+
+.sys-marker-menu {
+  display: contents;
+}
+
+.sys-marker-menu .ui-menu-popup {
+  pointer-events: auto;
+}
+
+.sys-marker-edge {
+  --sys-marker-zone: min(var(--sys-marker-hit), 34%);
+
+  position: absolute;
+  inset-block: 0;
+  inline-size: var(--sys-marker-zone);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.sys-marker-edge[data-edge="start"] {
+  inset-inline-start: 0;
+}
+
+.sys-marker[data-stacked] .sys-marker-edge[data-edge="start"] {
+  --sys-marker-zone: min(var(--sys-marker-hit), 34%, 1.125rem);
+}
+
+.sys-marker-edge[data-edge="end"] {
+  inset-inline-end: 0;
+}
+
+.sys-marker[data-selected] .sys-marker-edge {
+  pointer-events: auto;
+}
+
+.sys-marker-grip {
+  box-sizing: border-box;
+  inline-size: 0.375rem;
+  block-size: 0.875rem;
+  border: 1px solid var(--sys-marker-ring);
+  border-radius: var(--radius-xl);
+  background: var(--sys-marker-ink);
+  forced-color-adjust: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sys-marker[data-selected] .sys-marker-grip,
+.sys-marker-edge[data-dragging] .sys-marker-grip,
+.sys-marker-edge:focus-visible .sys-marker-grip {
+  opacity: 1;
+}
+
+.sys-marker-edge:focus-visible {
+  outline: none;
+}
+
+.sys-marker-edge:focus-visible .sys-marker-grip {
+  outline: var(--focus-ring-width) solid var(--color-text-primary);
+  outline-offset: var(--space-0);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sys-marker:hover .sys-marker-edge {
+    pointer-events: auto;
+  }
+
+  .sys-marker:hover .sys-marker-grip {
+    opacity: 1;
+  }
+}
+
+.sys-marker-add {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: clamp(
+    0rem,
+    var(--sys-marker-add-at),
+    max(0rem, calc(100% - 10rem))
+  );
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  inline-size: 10rem;
+  color: var(--color-marker);
+}
+
+.sys-marker-add svg {
+  flex: none;
+}
+
+.sys-marker-add-field {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 1.25rem;
+  box-sizing: border-box;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-field);
+}
+
+.sys-marker-add-field[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.sys-marker-add-field:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--space-0);
+}
+
+@media (forced-colors: active) {
+  .sys-markers {
+    --sys-marker-ink: Highlight;
+    --sys-marker-ring: Canvas;
+  }
+
+  .sys-marker[data-kind] {
+    --sys-marker-color: CanvasText;
+  }
+
+  .sys-marker-line,
+  .sys-marker-bar {
+    forced-color-adjust: none;
+  }
+}
+
+/* Lane (element 15a) */
+
+.sys-lane {
+  --sys-lane-tint: color-mix(
+    in srgb,
+    var(--sys-lane-color) 6%,
+    var(--color-bg-sunken)
+  );
+
+  position: relative;
+  box-sizing: border-box;
+  inline-size: var(--sys-lane-width);
+  block-size: var(--sys-lane-height);
+  border-block-end: var(--selection-remote-width) solid
+    var(--color-timeline-border);
+  background: var(--sys-lane-tint);
+
+  /* The readout above a dragged clip rises out of the lane, so only the sides clip. */
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.sys-lane[data-mute]:not([data-mute="off"]) {
+  background: var(--color-track-muted);
+}
+
+/* The colour edge is a border so it survives forced colours, and a pseudo-element so x = 0 stays the time column's edge. */
+.sys-lane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 0.1875rem solid var(--sys-lane-color);
+  pointer-events: none;
+}
+
+.sys-lane-flat {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 0;
+  border-block-start: var(--selection-remote-width) solid var(--sys-lane-color);
+  pointer-events: none;
+}
+
+.sys-lane-item {
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: var(--sys-lane-x);
+  inline-size: var(--sys-lane-w);
+}
+
+/* Presence (OVL-PRESENCE) */
+
+.sys-presence {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sys-presence-person {
+  display: contents;
+}
+
+.sys-presence-line {
+  position: absolute;
+  inset-block-start: 0;
+  block-size: var(--sys-presence-end, 100%);
+  inset-inline-start: calc(
+    var(--sys-presence-x) -
+    var(--selection-remote-width) /
+    2
+  );
+  border-inline-start: var(--selection-remote-width) solid
+    var(--sys-presence-color);
+}
+
+/* The flags' row: sticky, so under a vertical scroll the flags stay on the
+   pinned ruler (top 0, like .timeline-ruler) while the lines and selections
+   scroll with the lanes. No height of its own: the flags hang from it. */
+.sys-presence-pin {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  block-size: 0;
+}
+
+/* A phone or tablet held sideways at its shortest lets the marker row scroll
+   away (responsive.css, #1448), so under a scroll only the ruler is pinned. A
+   pinned 44 px finger box would then cover the top of a lane and take its taps:
+   there the box stops at the ruler. */
+/* stylelint-disable-next-line media-feature-name-disallowed-list -- user-approved: tablet short viewport, matches responsive.css */
+@media (max-height: 24rem) {
+  html:is([data-shell="tablet"], [data-shell="phone"]) .sys-presence-hit {
+    block-size: min(var(--sys-presence-hit), var(--ruler-height));
+  }
+}
+
+.sys-presence-hit {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--sys-presence-hit-left);
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  inline-size: var(--sys-presence-hit-w);
+  block-size: var(--sys-presence-hit);
+  margin: 0;
+  padding: var(--space-1) 0 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+button.sys-presence-hit {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sys-presence-flag {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: var(--sys-presence-w);
+  block-size: var(--sys-presence-flag);
+  border-radius: 50%;
+  background: var(--sys-presence-fill, var(--sys-presence-color));
+  color: var(--sys-presence-ink, var(--color-bg-canvas));
+  font-size: var(--font-size-micro);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sys-presence-flag--group {
+  --sys-presence-fill: var(--color-bg-elevated);
+  --sys-presence-ink: var(--color-text-primary);
+
+  border: 1px solid var(--sys-presence-edge, var(--color-border-strong));
+  border-radius: var(--sys-presence-flag);
+}
+
+button.sys-presence-hit:active > .sys-presence-flag,
+button.sys-presence-hit:focus-visible > .sys-presence-flag {
+  outline: 1px solid var(--color-text-primary);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  button.sys-presence-hit:hover > .sys-presence-flag {
+    outline: 1px solid var(--color-text-primary);
+    outline-offset: 1px;
+  }
+}
+
+.sys-presence-sel {
+  position: absolute;
+  inset-block-start: var(--sys-presence-top);
+  inset-inline-start: var(--sys-presence-left);
+  box-sizing: border-box;
+  inline-size: calc(var(--sys-presence-right) - var(--sys-presence-left));
+  block-size: var(--sys-presence-height);
+  border: var(--selection-remote-width) solid var(--sys-presence-color);
+}
+
+/* A span that runs past the window has no edge there. */
+.sys-presence-sel[data-clip-start] {
+  border-inline-start-width: 0;
+}
+
+.sys-presence-sel[data-clip-end] {
+  border-inline-end-width: 0;
+}
+
+@media (forced-colors: active) {
+  .sys-presence-sel {
+    border-style: dashed;
+  }
+
+  .sys-presence-flag {
+    --sys-presence-edge: CanvasText;
+    --sys-presence-fill: Canvas;
+    --sys-presence-ink: CanvasText;
+
+    border: var(--selection-remote-width) solid var(--sys-presence-edge);
+  }
+}
+
+/* Envelope (OVL-ENVELOPE, element 15b) */
+
+.sys-env {
+  --sys-env-ink: var(--sys-env-color);
+  --sys-env-ring: var(--color-accent);
+  --sys-env-band: 0.75rem;
+
+  position: absolute;
+  inset-block-start: var(--sys-env-top);
+  inset-inline-start: 0;
+  inline-size: var(--sys-env-width);
+  block-size: var(--sys-env-height);
+  pointer-events: none;
+}
+
+/* Only the band along the line and the points take a pointer, so a clip under the rest of the overlay still takes its taps and its pan. A finger that starts on the strip pans the lane (a tap still adds a point); the points are siblings and keep touch-action none. */
+.sys-env-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  touch-action: pan-x pan-y;
+}
+
+.sys-env-line {
+  fill: none;
+  stroke: var(--sys-env-ink);
+  stroke-width: var(--focus-ring-width);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.sys-env-band {
+  fill: none;
+  stroke: transparent;
+  stroke-width: var(--sys-env-band);
+  pointer-events: stroke;
+  cursor: copy;
+}
+
+.sys-env[data-readonly] .sys-env-band {
+  pointer-events: none;
+}
+
+.sys-env-zero {
+  position: absolute;
+  inset-block-start: var(--sys-env-zero-y);
+  inset-inline: 0;
+  border-block-start: 0.0625rem dashed var(--color-border-strong);
+  padding-inline-start: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-micro);
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sys-env-point {
+  --sys-env-size: var(--sys-env-fine);
+
+  position: absolute;
+  inset-block-start: var(--sys-env-y);
+  inset-inline-start: var(--sys-env-x);
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  inline-size: var(--sys-env-size);
+  block-size: var(--sys-env-size);
+  border-radius: 50%;
+  outline: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.sys-env[data-readonly] .sys-env-point {
+  cursor: pointer;
+}
+
+.sys-env-point[data-dragging] {
+  cursor: grabbing;
+}
+
+.sys-env-dot {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: var(--sys-env-ink);
+  pointer-events: none;
+}
+
+.sys-env[data-readonly] .sys-env-dot {
+  inline-size: 0.3125rem;
+  block-size: 0.3125rem;
+}
+
+.sys-env-point[data-selected] .sys-env-dot {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  outline: var(--focus-ring-width) solid var(--sys-env-ring);
+}
+
+.sys-env-point:focus-visible .sys-env-dot {
+  outline: var(--focus-ring-width) solid var(--sys-env-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (pointer: coarse) {
+  .sys-env {
+    --sys-env-band: 1.5rem;
+  }
+
+  .sys-env-point {
+    --sys-env-size: var(--sys-env-coarse);
+  }
+}
+
+.sys-env[data-touch] {
+  --sys-env-band: 1.5rem;
+}
+
+.sys-env[data-touch] .sys-env-point {
+  --sys-env-size: var(--sys-env-coarse);
+}
+
+@media (forced-colors: active) {
+  .sys-env {
+    --sys-env-ink: CanvasText;
+    --sys-env-ring: Highlight;
+  }
+
+  .sys-env-line,
+  .sys-env-dot {
+    forced-color-adjust: none;
+  }
+}

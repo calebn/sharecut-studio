@@ -1,0 +1,651 @@
+/* Sheet */
+
+.sys-sheet {
+  display: flex;
+  flex-direction: column;
+  max-inline-size: 100%;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-on-overlay);
+}
+
+.sys-sheet--anchored {
+  inline-size: var(--anchored-card-width);
+}
+
+.sys-sheet--side {
+  inline-size: var(--side-panel-width);
+  block-size: 100%;
+  border-radius: 0;
+}
+
+.sys-sheet-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 2.5rem;
+  padding: 0 var(--space-3) 0 var(--space-5);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sys-sheet-title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.sys-sheet-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  /* Temporary inset measured by the floating toast dock. */
+  --toast-sheet-clearance: 0;
+
+  padding-block-end: var(--toast-sheet-clearance);
+  scroll-padding-block-end: var(--toast-sheet-clearance);
+}
+
+.sys-sheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--font-size-body);
+}
+
+.sys-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-block-size: var(--control-height);
+}
+
+.sys-sheet-footer {
+  display: flex;
+  padding: var(--space-4) var(--space-5);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.sys-sheet-footer > * {
+  min-block-size: var(--target-primary-desktop);
+}
+
+.sys-sheet-centered {
+  inline-size: min(var(--centered-card-width), 100%);
+}
+
+html:not([data-shell="phone"])
+  .ui-dialog-root--end:not(.ui-dialog-root--anchored) {
+  place-items: stretch end;
+}
+
+html:not([data-shell="phone"])
+  .ui-dialog-root--end:not(.ui-dialog-root--anchored)
+  > .command-palette-panel.sys-sheet-end {
+  inline-size: min(26.25rem, 100vw);
+  block-size: 100dvh;
+  max-block-size: none;
+  padding-bottom: var(--space-5);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-shell="phone"])
+    .ui-dialog-root--end:not(.ui-dialog-root--anchored)
+    > .command-palette-panel.sys-sheet-end {
+    animation: fade-in var(--motion-panel) var(--motion-ease-out) both;
+  }
+}
+
+@media (pointer: coarse) {
+  .sys-sheet-footer > * {
+    min-block-size: var(--target-primary-phone);
+    inline-size: 100%;
+  }
+}
+
+/* The phone form (design system 4.4): the primary is 48 tall and full width
+   whatever the pointer, and the footer stays at the bottom of the sheet. */
+.sys-sheet-bottom {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.sys-sheet-bottom .sys-sheet-footer {
+  padding-block-end: calc(var(--space-4) + env(safe-area-inset-bottom));
+}
+
+.sys-sheet-bottom .sys-sheet-footer > * {
+  min-block-size: var(--target-primary-phone);
+  inline-size: 100%;
+}
+
+/* Toast */
+
+.sys-toast-dock {
+  inset-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+  inline-size: min(
+    30rem,
+    calc(
+      100% -
+      2 *
+      max(var(--space-5), env(safe-area-inset-left), env(safe-area-inset-right))
+    )
+  );
+  margin-inline: auto;
+}
+
+/* On a phone a toast in this dock clears the Room dock, as the app toast does. */
+html[data-shell="phone"] .sys-toast-dock {
+  inset-block-end: var(
+    --toast-dock-bottom,
+    max(var(--space-4), env(safe-area-inset-bottom))
+  );
+}
+
+/* Cover */
+
+.sys-cover {
+  --sys-cover-top: clamp(0rem, 100dvh - 23rem, 30dvh);
+  container: sys-cover / inline-size;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sys-cover-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-5);
+  text-align: center;
+}
+
+.sys-cover--page .sys-cover-inner {
+  min-block-size: 100dvh;
+}
+
+.sys-cover--region .sys-cover-inner {
+  justify-content: center;
+  padding-block: var(--space-8);
+}
+
+.sys-cover-mark {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+
+.sys-cover-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  max-inline-size: 26rem;
+  margin-block: auto;
+}
+
+.sys-cover--page .sys-cover-body {
+  margin-block: auto 0;
+}
+
+.sys-cover--page .sys-cover-actions {
+  margin-block-end: auto;
+}
+
+.sys-cover-glyph {
+  color: var(--color-text-secondary);
+}
+
+.sys-cover-title {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.sys-cover-text {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  text-wrap: balance;
+  /* A long name has no spaces to break at; wrap it rather than widen the cover. */
+  overflow-wrap: anywhere;
+}
+
+.sys-cover-actions {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Laptop: text buttons take the control height, the primary the desktop primary (36) and, on a page-size cover, the page-level primary (40). Touch sizes come from ui.css (coarse) and the phone rule below, which comes later and wins at equal specificity. */
+@media (pointer: fine) {
+  .sys-cover-actions .ui-control {
+    min-block-size: var(--control-height);
+  }
+
+  .sys-cover-actions .ui-control.primary {
+    min-block-size: var(--target-primary-desktop);
+  }
+
+  :where(.sys-cover--page) .sys-cover-actions .ui-control.primary {
+    min-block-size: var(--target-primary-page);
+  }
+}
+
+/* A long episode name in a button label wraps instead of widening the cover. */
+.sys-cover-actions .ui-control {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.sys-cover-actions--status {
+  --sys-cover-status-line: calc(var(--font-size-body) * 1.4);
+}
+
+/* A button that is showing its busy label is working, not unavailable: the shared disabled look would drop the label below readable contrast, so the spinner, the label and the cursor carry the state instead. A busy button with no busy label keeps the disabled look. */
+.sys-cover-actions .ui-control[data-working="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+
+/* Out of flow, so the text appearing moves nothing: below the actions, or above them where the button is pinned to the bottom of a phone. */
+.sys-cover-action-status {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 100%;
+  translate: -50% 0;
+  margin: 0;
+  white-space: nowrap;
+  padding-block-start: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.sys-busy-label {
+  display: inline-grid;
+}
+
+.sys-busy-label > * {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.sys-busy-label > [aria-hidden] {
+  visibility: hidden;
+}
+
+@container sys-cover (max-width: 40rem) {
+  .sys-cover--page .sys-cover-body {
+    margin-block: var(--sys-cover-top) auto;
+  }
+
+  /* The block reserves the line's height above the button as its own padding and the status sits in it, so the line cannot touch the sentence. With free space nothing moves (the block is pinned to the bottom); without it the page scrolls and the line still has its room. */
+  .sys-cover--page .sys-cover-actions--status {
+    padding-block-start: calc(var(--sys-cover-status-line) + var(--space-3));
+  }
+
+  .sys-cover--page .sys-cover-action-status {
+    inset-block-start: 0;
+    inset-block-end: auto;
+    padding-block-start: 0;
+  }
+
+  .sys-cover--page .sys-cover-actions {
+    align-self: stretch;
+    margin-block-end: 0;
+    padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom));
+  }
+
+  .sys-cover--page .sys-cover-actions .primary {
+    min-block-size: var(--target-primary-phone);
+    inline-size: 100%;
+  }
+}
+
+/* Skeleton */
+
+.sys-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.sys-skeleton-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sys-skeleton-blocks--cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+
+.sys-skeleton-block {
+  display: block;
+  block-size: 3rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+
+.sys-skeleton-block--circle {
+  aspect-ratio: 1;
+  block-size: auto;
+  border-radius: 50%;
+}
+
+.sys-skeleton-blocks--cards .sys-skeleton-block {
+  block-size: 7rem;
+}
+
+.sys-skeleton--guest {
+  min-block-size: 100dvh;
+  padding: 0;
+  gap: 0;
+}
+
+/* Guest frame: 48 px header, then the Queue column (360 px) beside the center column (Player card, then rows). */
+.sys-skeleton-blocks--guest {
+  display: grid;
+  grid-template-columns: minmax(0, 22.5rem) minmax(0, 47.5rem);
+  grid-auto-rows: auto;
+  justify-content: center;
+  gap: var(--space-4) var(--space-5);
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.sys-skeleton-blocks--guest .sys-skeleton-block--header {
+  grid-column: 1 / -1;
+  block-size: var(--app-header-height);
+}
+
+.sys-skeleton-blocks--guest .sys-skeleton-block--player {
+  grid-column: 2;
+  grid-row: 2;
+  block-size: 15rem;
+}
+
+.sys-skeleton-blocks--guest.sys-skeleton-blocks--headed {
+  padding-block-start: var(--space-4);
+}
+
+.sys-skeleton-blocks--guest.sys-skeleton-blocks--headed
+  .sys-skeleton-block--player {
+  grid-row: 1;
+}
+
+.sys-skeleton-blocks--guest .sys-skeleton-block--queue {
+  grid-column: 1;
+}
+
+.sys-skeleton-blocks--guest .sys-skeleton-block--center {
+  grid-column: 2;
+}
+
+/* The phone shell, read by the skeleton itself (the app shell is not mounted yet while a guest loads). */
+.sys-skeleton-blocks--guest[data-shell="phone"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sys-skeleton-blocks--guest[data-shell="phone"] .sys-skeleton-block--player,
+.sys-skeleton-blocks--guest[data-shell="phone"] .sys-skeleton-block--queue,
+.sys-skeleton-blocks--guest[data-shell="phone"] .sys-skeleton-block--center {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+.sys-skeleton-blocks--guest[data-shell="phone"] .sys-skeleton-block--queue {
+  display: none;
+}
+
+/* The grey block that stands in for the name in the loading header: it has the title's line box, so nothing moves when the name arrives, and draws the height of the name's capitals inside it, clear of the bar's top edge. */
+.sys-header-guest > .sys-skeleton-block--title {
+  box-sizing: border-box;
+  inline-size: 8rem;
+  block-size: 1.125rem;
+  border-block: 0.25rem solid transparent;
+  border-radius: var(--radius-sm);
+  background-clip: padding-box;
+}
+
+.sys-skeleton-slow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+}
+
+/* Retry is a tap target at every size, not only under a coarse pointer. */
+.sys-skeleton-retry {
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+}
+
+/* A press is working, not unavailable: full colour and the progress cursor keep "Trying…" readable. */
+.sys-skeleton-slow .sys-skeleton-retry[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+
+/* The guest status row sits in the same gutter and width as the blocks: the grid's two columns and gap, centered. */
+.sys-skeleton--guest > .sys-skeleton-slow {
+  box-sizing: border-box;
+  inline-size: min(100%, calc(70rem + var(--space-5) + 2 * var(--space-5)));
+  margin-inline: auto;
+  padding-inline: var(--space-5);
+}
+
+/* Status row */
+
+.sys-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+}
+
+.sys-status--list {
+  min-block-size: 3rem;
+}
+
+.sys-status--alert {
+  min-block-size: var(--alert-slot-height);
+  background: var(--color-bg-sunken);
+}
+
+.sys-status--inline {
+  min-block-size: 2rem;
+  padding-block: 0;
+}
+
+.sys-status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-block-size: inherit;
+}
+
+.sys-status-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  min-inline-size: 0;
+}
+
+.sys-status-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sys-status-title {
+  min-inline-size: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.sys-status-detail {
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+
+.sys-status-bar {
+  block-size: 0.25rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-sunken);
+}
+
+.sys-status-bar span {
+  display: block;
+  block-size: 100%;
+  background: var(--color-accent);
+}
+
+.sys-status-children {
+  padding-inline-start: var(--space-6);
+}
+
+.sys-status[data-state="needs-you"] {
+  border-inline-start: 0.1875rem solid var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.sys-status[data-state="failed"] {
+  border: 1px solid var(--color-danger-subtle);
+  background: var(--color-danger-muted);
+}
+
+/* The muted red ground is too close to the secondary text colour in dark. */
+.sys-status[data-state="failed"] .sys-status-detail,
+.sys-status[data-state="failed"] .sys-status-actions .ui-control:not(.primary) {
+  color: var(--color-text-primary);
+}
+
+.sys-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+
+.sys-status-cause {
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+
+.modifier-action.danger.sys-danger-outline {
+  border-color: var(--color-danger);
+  background: transparent;
+}
+
+/* Coach tip */
+
+.sys-coach {
+  position: relative;
+  display: inline-flex;
+}
+
+.sys-coach-anchor {
+  display: inline-flex;
+}
+
+.sys-coach-tip {
+  position: absolute;
+  inset-inline-start: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  inline-size: max-content;
+  max-inline-size: min(15rem, 90vw);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-ui);
+}
+
+.sys-coach-tip--below {
+  inset-block-start: calc(100% + var(--space-3));
+}
+
+.sys-coach-tip--above {
+  inset-block-end: calc(100% + var(--space-3));
+}
+
+.sys-coach-tip--end {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+/* Pointing at a spot: the caller sets the inset-inline-start and inset-block-start inline. */
+.sys-coach-tip--at {
+  inset-block: 0 auto;
+  max-inline-size: min(15rem, 100%);
+}
+
+.sys-coach-close {
+  color: var(--color-text-secondary);
+}
+
+/* Focus ring (design system 4.4): 2 px accent, 2 px off, keyboard focus only. */
+:is([class*="sys-"], [class*="sys-"] *):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Status pill */
+
+.sys-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  block-size: var(--control-height-compact);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
+}
+
+.sys-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

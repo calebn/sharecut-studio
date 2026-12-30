@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { systemCss } from "./test/systemCss";
 
 describe("App styles", () => {
   it("imports daw.css so Home is styled before a project opens", () => {
@@ -168,8 +169,7 @@ describe("App styles", () => {
   });
 
   it("keeps the native text selection out of the Script on touch (#1029)", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(join(here, "styles/partials/system.css"), "utf8");
+    const css = systemCss();
     const at = css.indexOf(".sys-script-body {");
     expect(at).toBeGreaterThan(-1);
     const body = css.slice(at, css.indexOf("\n}", at));
@@ -216,8 +216,7 @@ describe("App styles", () => {
   });
 
   it("Home clears the status bar with the top inset, wide and narrow", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(join(here, "styles/partials/system.css"), "utf8");
+    const css = systemCss();
     const rule = (selector: string) =>
       css.match(new RegExp(`${selector}\\s*\\{([^}]*)}`))?.[1];
     expect(rule("\\.sys-home-column")).toMatch(
@@ -231,8 +230,7 @@ describe("App styles", () => {
   });
 
   it("draws Home's loading skeleton at the card list's columns, gaps and heights", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(join(here, "styles/partials/system.css"), "utf8");
+    const css = systemCss();
     const columns = [
       ...css.matchAll(
         /\.sys-home \.sys-project-list--card,\s*\.sys-home \.sys-skeleton-blocks--cards\s*\{\s*grid-template-columns:\s*repeat\((\d), minmax\(0, 1fr\)\);/g,
@@ -288,8 +286,7 @@ describe("App styles", () => {
   });
 
   it("lets the Listen dock grow and wrap its Comment button under the transport at large text", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(join(here, "styles/partials/system.css"), "utf8");
+    const css = systemCss();
     const rule = (selector: string) =>
       css.match(new RegExp(`\\n${selector}\\s*\\{([^}]*)}`))?.[1];
     const dock = rule("\\.sys-listen-dock");
@@ -452,15 +449,11 @@ describe("App styles", () => {
   });
 
   it("lets .sys-scrub-row wrap inside narrow 200% containers while keeping non-cyclic min-inline-size (#6933)", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const systemCss = readFileSync(
-      join(here, "styles/partials/system.css"),
-      "utf8",
-    );
-    expect(systemCss).toMatch(
+    const css = systemCss();
+    expect(css).toMatch(
       /\.sys-scrub-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*max-inline-size:\s*100%;/s,
     );
-    expect(systemCss).toMatch(
+    expect(css).toMatch(
       /\.sys-scrub-box\s*\{[^}]*min-inline-size:\s*5\.5rem;/s,
     );
   });

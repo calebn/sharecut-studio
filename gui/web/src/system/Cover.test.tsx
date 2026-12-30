@@ -369,7 +369,7 @@ describe("Cover", () => {
   });
 
   it("takes the status out of flow, in the reserved room above the button on a phone page cover and below it elsewhere", () => {
-    const css = partial("system.css");
+    const css = partial("system-cover.css");
     expect(rule(css, ".sys-cover-action-status")).toContain(
       "position: absolute",
     );
@@ -379,7 +379,7 @@ describe("Cover", () => {
   });
 
   it("reserves the status line's height above a pinned button as the actions' own padding", () => {
-    const css = partial("system.css");
+    const css = partial("system-cover.css");
     expect(css).toMatch(
       /@container sys-cover \(max-width: 40rem\) \{[\s\S]*?\.sys-cover--page \.sys-cover-actions--status \{[^}]*padding-block-start:\s*calc\(var\(--sys-cover-status-line\) \+ var\(--space-3\)\)/,
     );
@@ -413,7 +413,7 @@ describe("Cover", () => {
   });
 
   it("keeps a busy cover button that shows its busy label at full opacity with the progress cursor", () => {
-    const css = partial("system.css");
+    const css = partial("system-cover.css");
     const busy = rule(
       css,
       '.sys-cover-actions .ui-control[data-working="true"]',
@@ -478,7 +478,7 @@ describe("Cover", () => {
   });
 
   it("keeps a page cover's action next to its text on a wide screen", () => {
-    const css = partial("system.css");
+    const css = partial("system-cover.css");
     expect(rule(css, ".sys-cover--page .sys-cover-body")).toMatch(
       /margin-block:\s*auto 0/,
     );
@@ -526,7 +526,7 @@ describe("Cover", () => {
   });
 
   it("gives a mouse the control height, the desktop primary and the page primary, ahead of the phone rule so it still wins", () => {
-    const css = partial("system.css");
+    const css = partial("system-cover.css");
     const fine = /@media \(pointer: fine\) \{([\s\S]*?)\n\}/.exec(css);
     expect(fine).not.toBeNull();
     const block = fine?.[1] ?? "";

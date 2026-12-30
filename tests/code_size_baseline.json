@@ -8,9 +8,7 @@
     "python_params": 10
   },
   "python_files": {},
-  "web_files": {
-    "styles/partials/system.css": 9043
-  },
+  "web_files": {},
   "python_functions": {},
   "python_params": {
     "cli/ingest.py::ingest_suggest_cmd": 11,

@@ -1,0 +1,514 @@
+/* Start tile */
+
+.sys-start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sys-start--220 {
+  min-block-size: 13.75rem;
+}
+
+.sys-start--160 {
+  min-block-size: 10rem;
+}
+
+.sys-start--160x96 {
+  min-block-size: 6rem;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.sys-start--80 {
+  flex-direction: row;
+  align-items: center;
+  min-block-size: 5rem;
+}
+
+.sys-start--phone-stack {
+  flex-direction: row;
+  align-items: center;
+  min-block-size: 4rem;
+  padding-inline: var(--space-4);
+}
+
+.sys-start--phone-bar {
+  flex-direction: row;
+  align-items: center;
+  min-block-size: 4.5rem;
+  padding-inline: var(--space-4);
+}
+
+.sys-start--phone-bar .sys-start-title {
+  font-size: var(--font-size-emphasis);
+}
+
+.sys-start--phone-bar:not([aria-disabled="true"], [data-state="drag-hover"])
+  .sys-start-line {
+  display: none;
+}
+
+.sys-start-icon {
+  display: inline-flex;
+  color: var(--color-accent-fg);
+}
+
+.sys-start--record .sys-start-icon {
+  color: var(--color-accent-text);
+}
+
+.sys-start-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sys-start-title {
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+}
+
+.sys-start-line {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-start > .sys-keys {
+  margin-inline-start: 0;
+}
+
+@media (any-hover: none) {
+  .sys-start > .sys-keys {
+    display: none;
+  }
+}
+
+.sys-start[data-state="drag-hover"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.sys-start--primary {
+  border-color: var(--color-accent-solid);
+  background: var(--color-accent-solid);
+  color: var(--color-accent-on-solid);
+}
+
+.sys-start--primary .sys-start-icon,
+.sys-start--primary .sys-start-line {
+  color: var(--color-accent-on-solid);
+}
+
+.sys-start--primary .sys-keys,
+.sys-start--primary .sys-keys * {
+  border-color: var(--color-accent-on-solid);
+  background: transparent;
+  color: var(--color-accent-on-solid);
+}
+
+.sys-start--primary[data-state="drag-hover"] {
+  border-color: var(--color-accent-solid);
+  background: var(--color-accent-solid);
+  box-shadow: 0 0 0 var(--space-1) var(--color-accent-subtle);
+}
+
+.sys-start[aria-disabled="true"] {
+  background: var(--color-bg-sunken);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.sys-start[aria-disabled="true"] .sys-start-icon {
+  color: var(--color-text-secondary);
+}
+
+/* Project card */
+
+.sys-project-list {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-project-list--card {
+  grid-template-columns: repeat(auto-fill, 15rem);
+}
+
+.sys-project-list--row {
+  gap: var(--space-3);
+}
+
+.sys-project {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+/* The wrapper clips and the strip paints over an inner ring, so the ring is drawn on the wrapper. */
+.sys-project :focus-visible {
+  outline: none;
+}
+
+.sys-project:has(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.sys-project[data-missing] {
+  background: var(--color-bg-sunken);
+  color: var(--color-text-secondary);
+}
+
+.sys-project-slide {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  background: inherit;
+  transform: translateX(var(--project-swipe, 0));
+}
+
+.sys-project .sys-project-menu {
+  display: contents;
+}
+
+.sys-project-remove {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 6rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-inline-start: 1px solid var(--color-border);
+  background: var(--color-bg-sunken);
+  color: var(--color-danger);
+  font: inherit;
+  font-size: var(--font-size-ui);
+  font-weight: 600;
+  visibility: hidden;
+  cursor: pointer;
+}
+
+.sys-project[data-revealed] {
+  --project-swipe: -6rem;
+}
+
+.sys-project[data-revealed] .sys-project-remove,
+.sys-project:has([data-dragging]) .sys-project-remove {
+  visibility: visible;
+}
+
+.sys-project--row .sys-project-slide {
+  touch-action: pan-y;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sys-project-slide:not([data-dragging]) {
+    transition: transform var(--motion-hover);
+  }
+}
+
+/* The moved card's actions: Remove from list, then Find…, in one static band. */
+.sys-project-missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  align-self: flex-end;
+  margin-block-end: var(--space-3);
+  margin-inline-end: var(--space-3);
+}
+
+.sys-project-missing-actions .ui-control {
+  white-space: nowrap;
+}
+
+.ui-control.linkish.sys-project-forget {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.ui-control.linkish.sys-project-forget:hover,
+.ui-control.linkish.sys-project-forget:focus-visible {
+  text-decoration: underline;
+}
+
+.sys-project-open {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sys-project[data-missing] .sys-project-open {
+  cursor: default;
+}
+
+.sys-project[data-busy] {
+  border-color: var(--color-accent);
+  background: var(--color-bg-sunken);
+}
+
+.sys-project[data-busy] .sys-project-open {
+  cursor: progress;
+}
+
+.sys-project-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-size-emphasis);
+  font-weight: 600;
+  line-height: 1.25rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sys-project-meta {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-ui);
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-project-chip {
+  display: inline-flex;
+  min-inline-size: 0;
+}
+
+.sys-project--card {
+  block-size: 9.5rem;
+}
+
+.sys-project--card .sys-project-open {
+  grid-template-rows: 3rem auto auto 1fr;
+  align-content: start;
+  row-gap: var(--space-1);
+}
+
+.sys-project--card .sys-project-name,
+.sys-project--card .sys-project-meta,
+.sys-project--card .sys-project-chip {
+  margin-inline: var(--space-3);
+}
+
+.sys-project--card .sys-project-chip {
+  align-items: flex-start;
+}
+
+.sys-project--card .sys-pill {
+  block-size: var(--pill-height);
+}
+
+/* A moved card drops its decorative strip (aria-hidden) to make room for the action band. */
+.sys-project--card[data-missing] .sys-project-strip {
+  display: none;
+}
+
+.sys-project--card[data-missing] {
+  block-size: auto;
+  min-block-size: 9.5rem;
+}
+
+.sys-project--card[data-missing] .sys-project-open {
+  flex: 1;
+  grid-template-rows: auto auto auto;
+}
+
+.sys-project--card[data-missing] .sys-project-slide {
+  flex-direction: column;
+}
+
+.sys-project--row {
+  min-block-size: 4.5rem;
+  align-items: center;
+}
+
+.sys-project--row .sys-project-open {
+  grid-template-columns: 4rem minmax(0, 1fr);
+  grid-template-areas:
+    "strip name"
+    "strip meta"
+    "strip chip";
+  align-items: center;
+  column-gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.sys-project--row .sys-project-strip {
+  grid-area: strip;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.sys-project--row .sys-overview-face {
+  block-size: 2.5rem;
+}
+
+.sys-project--row .sys-project-name {
+  grid-area: name;
+  -webkit-line-clamp: 1;
+}
+
+.sys-project--row .sys-project-meta {
+  grid-area: meta;
+}
+
+.sys-project--row .sys-project-chip {
+  grid-area: chip;
+}
+
+.sys-project--row .sys-pill {
+  block-size: 1.25rem;
+  font-size: var(--font-size-small);
+}
+
+.sys-project--row[data-missing] .sys-project-slide {
+  flex-direction: column;
+}
+
+@container sys-home (max-width: 21rem) {
+  .sys-project--row .sys-project-open {
+    grid-template-columns: 12cqi minmax(0, 1fr);
+    column-gap: var(--space-3);
+    padding-inline: var(--space-3);
+  }
+
+  .sys-project--row .sys-project-name {
+    display: block;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .sys-project--row .sys-project-meta {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .sys-project--row .sys-pill {
+    block-size: auto;
+    min-block-size: 1.25rem;
+    padding-block: calc(var(--space-1) / 2);
+    white-space: normal;
+  }
+
+  .sys-project--row .sys-pill-text {
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .sys-project--row .sys-project-slide {
+    flex-direction: column;
+  }
+}
+
+/* Card */
+
+.sys-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+.sys-card--hint {
+  background: var(--color-bg-sunken);
+  min-block-size: 6rem;
+  justify-content: center;
+}
+
+.sys-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.sys-card-title {
+  margin: 0;
+  font-size: var(--font-size-emphasis);
+  font-weight: 600;
+}
+
+.sys-card-close {
+  flex: none;
+  margin-block: calc(-1 * var(--space-3));
+  margin-inline-end: calc(-1 * var(--space-3));
+}
+
+.sys-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+}
+
+/* Drop overlay */
+
+.sys-drop {
+  position: fixed;
+  inset: var(--space-3);
+  z-index: var(--z-sheet);
+  display: grid;
+  place-items: center;
+  border: var(--focus-ring-width) dashed var(--color-accent);
+  border-radius: var(--radius-xl);
+  pointer-events: none;
+}
+
+.sys-drop-label {
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sys-start,
+  .sys-project {
+    transition:
+      background-color var(--motion-hover),
+      border-color var(--motion-hover);
+  }
+}
+
+.sys-start-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
