@@ -6,12 +6,14 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +21,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.export.render_record import write_export_render
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, EpisodeProject, load_project
+from podcast_mcp.services.app import patient_stat
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document.episode import EpisodeService
@@ -26,6 +29,7 @@ from podcast_mcp.services.media import VideoPrepareQueue
 from podcast_mcp.util import host_platform, workspace_admission
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.workspace_admission import capture_workspace
+from polling import wait_for
 
 CODE = "X-Sharecut-Error-Code"
 LOOPBACK = ("127.0.0.1", 50000)
@@ -557,6 +561,78 @@ def test_missing_folder_is_flagged_not_dropped(local, tmp_path):
     assert card["folder_missing"] is True
     assert card["name"] == "gone"
     assert card["edited_at"] is None
+
+
+@pytest.fixture
+def drive(monkeypatch):
+    """A drive that doesn't answer for the paths it is given, until ``wake()``."""
+    awake = threading.Event()
+    asleep: set[str] = set()
+    asked: list[str] = []
+    real = os.stat
+
+    def stat(path, *args, **kwargs):
+        if str(path) in asleep:
+            asked.append(str(path))
+            awake.wait(30)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(patient_stat.os, "stat", stat)
+    monkeypatch.setattr(patient_stat, "ANSWER_SEC", 0.3)
+    yield SimpleNamespace(asleep=asleep, asked=asked, wake=awake.set)
+    awake.set()
+
+
+def _chips(local) -> dict[str, str]:
+    rows = local.get("/api/projects/recent").json()["projects"]
+    return {row["name"]: row["chip"]["text"] for row in rows}
+
+
+def test_a_drive_that_does_not_answer_holds_up_no_other_card(local, tmp_path, drive):
+    quiet = _make(tmp_path, "on the drive")
+    for project in (_make(tmp_path, "here"), quiet):
+        recent.record_recent(project)
+    drive.asleep.add(str(quiet.resolve()))
+
+    with ThreadPoolExecutor(2) as pool:
+        together = list(pool.map(lambda _: _chips(local), range(2)))
+    for chips in [*together, _chips(local)]:
+        assert chips["on the drive"] == "Drive isn't answering"
+        assert chips["here"] != "Drive isn't answering"
+    # Asked once, however often Home loads.
+    assert len(drive.asked) == 1
+
+    drive.wake()
+    wait_for(lambda: _chips(local)["on the drive"] != "Drive isn't answering")
+
+
+def test_a_late_answer_holds_for_a_short_time_only(tmp_path, monkeypatch, drive):
+    file = tmp_path / "late"
+    drive.asleep.add(str(file))
+    assert patient_stat.stat_all([str(file)]) == {}
+    drive.wake()
+    wait([patient_stat._WAITING[str(file)].answer], timeout=10)
+    file.touch()
+    monkeypatch.setattr(patient_stat, "_LATE_ANSWER_SEC", 0.0)
+    assert patient_stat.stat_all([str(file)])[str(file)] is not None
+
+
+def test_recordings_on_a_silent_drive_cost_the_card_its_strip_alone(
+    local, tmp_path, monkeypatch, drive
+):
+    project = _make(tmp_path, "away")
+    _edit_project(project, lambda data: data["timeline"].update(duration_sec=60.0))
+    recent.record_recent(project)
+    away = str(tmp_path / "drive" / "host.wav")
+    plan = SimpleNamespace(refs=[("track:host", SimpleNamespace(abs_path=away))])
+    monkeypatch.setattr(recent.recent_peaks, "plan_peaks", lambda path: plan)
+    monkeypatch.setattr(recent.recent_peaks, "prune_media_keys", lambda plans: None)
+    monkeypatch.setattr(recent, "_peaks_for", lambda path, plan: [1.0])
+    drive.asleep.add(away)
+    card = local.get("/api/projects/recent").json()["projects"][0]
+    assert (card["name"], card["peaks"]) == ("away", [])
+    drive.wake()
+    wait_for(lambda: local.get("/api/projects/recent").json()["projects"][0]["peaks"])
 
 
 def test_unreadable_project_file_is_a_failed_card(local, tmp_path):
