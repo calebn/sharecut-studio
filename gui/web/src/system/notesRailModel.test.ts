@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   canSendNote,
-  isRestrictedNote,
   type MarkerNoteItem,
-  type NoteItem,
   noteSnippet,
   notesByTake,
   sortNotes,
   type TextNoteItem,
-  visibleNotes,
 } from "./notesRailModel";
 
 const note = (over: Partial<TextNoteItem> & { id: string }): TextNoteItem => ({
@@ -16,7 +13,6 @@ const note = (over: Partial<TextNoteItem> & { id: string }): TextNoteItem => ({
   author: { id: "p_rosa", name: "Rosa" },
   text: "Hi",
   time: "12:04",
-  visibility: "everyone",
   ...over,
 });
 
@@ -124,98 +120,12 @@ describe("sortNotes", () => {
   });
 });
 
-describe("visibleNotes", () => {
-  const items: NoteItem[] = [
-    marker({ id: "mark", author: { id: "p_jon", name: "Jon" } }),
-    note({
-      id: "all",
-      visibility: "everyone",
-      author: { id: "p_rosa", name: "Rosa" },
-    }),
-    note({
-      id: "hosts",
-      visibility: "hosts",
-      author: { id: "p_rosa", name: "Rosa" },
-    }),
-    note({
-      id: "mine",
-      visibility: "hosts",
-      author: { id: "p_maya", name: "Maya" },
-    }),
-  ];
-
-  it("shows hosts and producers every row", () => {
-    expect(visibleNotes(items, "host", "p_maya")).toHaveLength(4);
-    expect(visibleNotes(items, "producer", "p_jon")).toHaveLength(4);
-  });
-
-  it("shows a guest the markers, everyone-notes and their own notes", () => {
-    expect(
-      visibleNotes(items, "guest", "p_maya").map((item) => item.id),
-    ).toEqual(["mark", "all", "mine"]);
-  });
-
-  it("hides another guest's hosts-only note from a guest", () => {
-    expect(
-      visibleNotes(items, "guest", "p_sam").map((item) => item.id),
-    ).toEqual(["mark", "all"]);
-  });
-
-  it("keeps two namesakes apart by stable author.id and never matches display name", () => {
-    const namesakeItems: NoteItem[] = [
-      note({
-        id: "alex-1-hosts",
-        visibility: "hosts",
-        author: { id: "p_alex_1", name: "Alex" },
-      }),
-      note({
-        id: "alex-2-hosts",
-        visibility: "hosts",
-        author: { id: "p_alex_2", name: "Alex" },
-      }),
-    ];
-    expect(
-      visibleNotes(namesakeItems, "guest", "p_alex_1").map((item) => item.id),
-    ).toEqual(["alex-1-hosts"]);
-    expect(
-      visibleNotes(namesakeItems, "guest", "Alex").map((item) => item.id),
-    ).toEqual([]);
-  });
-
-  it("falls back to mine === true only when author.id is absent", () => {
-    const legacyMine = note({
-      id: "legacy",
-      visibility: "hosts",
-      author: { name: "Alex" },
-      mine: true,
-    });
-    expect(
-      visibleNotes([legacyMine], "guest", "").map((item) => item.id),
-    ).toEqual(["legacy"]);
-  });
-
-  it("shows a guest nothing private when selfId is empty", () => {
-    expect(visibleNotes(items, "guest", "").map((item) => item.id)).toEqual([
-      "mark",
-      "all",
-    ]);
-  });
-});
-
-describe("noteSnippet and restriction", () => {
+describe("noteSnippet", () => {
   it("reads a marker as Marker and a note as its text", () => {
     expect(noteSnippet(marker({ id: "m" }))).toBe("Marker");
     expect(noteSnippet(note({ id: "n", text: "  Keep this.  " }))).toBe(
       "Keep this.",
     );
-  });
-
-  it("restricts only a hosts-only text note", () => {
-    expect(isRestrictedNote(note({ id: "h", visibility: "hosts" }))).toBe(true);
-    expect(isRestrictedNote(note({ id: "e", visibility: "everyone" }))).toBe(
-      false,
-    );
-    expect(isRestrictedNote(marker({ id: "m" }))).toBe(false);
   });
 });
 

@@ -798,10 +798,6 @@ async def test_unrelated_review_gates_and_host_only_privileges_stay_intact(
     # Unrelated host-only / gated tools stay refused at required.
     room = await _mcp_call(project, "create_record_room_tool")
     assert not room.is_error
-    notes_on = await _mcp_call(project, "record_guests_see_notes_tool", enabled=True)
-    assert notes_on.is_error
-    assert notes_on.structured_content["error_code"] == "actor_not_permitted"
-
     listen_token = ShareService(ProjectWorkspace.open(project)).create_for_host(listen=True)[
         "token"
     ]

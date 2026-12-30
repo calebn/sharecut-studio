@@ -4,7 +4,6 @@ import { hasCommandModifier, isTypingTarget } from "../keymap/typing";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
   commentPayload,
-  type LiveCommentVisibility,
   liveTakeOpen,
   loadCommentQueue,
   MARKER_BODY,
@@ -33,7 +32,7 @@ export function useRecordLiveComments(opts: {
   const sendComment = useStableCallback(send);
 
   const post = useCallback(
-    (body: string, visibility?: LiveCommentVisibility): boolean => {
+    (body: string): boolean => {
       if (!snapshot || !me || !liveTakeOpen(snapshot.state)) {
         return false;
       }
@@ -42,7 +41,6 @@ export function useRecordLiveComments(opts: {
         takeIndex: snapshot.take_index,
         recordingMs: snapshot.recording_ms ?? 0,
         author: me.participant_id,
-        visibility,
       });
       if (comment === null) {
         return false;
@@ -59,9 +57,9 @@ export function useRecordLiveComments(opts: {
   }, [post]);
 
   const postNote = useCallback(
-    (text: string, visibility?: LiveCommentVisibility): boolean => {
+    (text: string): boolean => {
       const body = text.trim();
-      return body ? post(body, visibility) : false;
+      return body ? post(body) : false;
     },
     [post],
   );

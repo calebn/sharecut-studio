@@ -1,4 +1,4 @@
-"""Live comments during recording: host rewrite, visibility, land, discard."""
+"""Live comments during recording: host rewrite, land, discard."""
 
 from __future__ import annotations
 
@@ -15,7 +15,11 @@ from podcast_mcp.project import store as project_store
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import share_views
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import open_share_workspace
+from podcast_mcp.services.collaboration.share_comments import share_add_reply
+from podcast_mcp.services.document.session_suggestion import SessionSuggestionService
 from podcast_mcp.services.document_sync import SYSTEM_MUTATION, DocumentSyncService
 from podcast_mcp.services.record import service as record_service
 from podcast_mcp.services.record.commands import COMMAND_TYPES, RecordAuthzError, RecordCommand
@@ -178,71 +182,57 @@ def test_paused_comment_lands_at_pause_point(
     assert result["comments"][0]["timeline_start"] == pytest.approx(60.0)
 
 
-def test_guest_visibility_is_host_enforced(minimal_project, sample_wav, tmp_workspace, monkeypatch):
+HOST_NOTE = "Jon is quiet"
+
+
+def _guest_reads(token: str) -> list[list[str]]:
+    _row, ws = open_share_workspace(token)
+    state = DocumentSyncService.open(ws.path).guest_document_state(projection="comments")
+    return [
+        [c["body"] for c in rows]
+        for rows in (
+            share_views.share_project_view(token)["comments"],
+            share_views.share_daw_project_view(token)["comments"],
+            state["snapshot"]["comments"],
+        )
+    ]
+
+
+@pytest.mark.parametrize("target", ["end", "insert"])
+def test_everyone_with_access_sees_a_host_note(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, target
+):
+    from test_record_landing_pause_trim import _Room
+
     _isolate()
-    ws = _seed(minimal_project, sample_wav)
-    room = ShareService(ws).create_record_room()
-    svc, guest_a = _consent_room(ws, room)
-    echo_b, _ = svc.join(
-        share_id=room["guest"]["id"],
+    where = {"kind": "end"} if target == "end" else {"kind": "insert", "at_sec": 0.0}
+    room = _Room(minimal_project, sample_wav, target=where)
+    room.cmd("Start", 0)
+    room.svc.submit(
+        _cmd("Comment", payload=_comment_payload("host-note", body=HOST_NOTE, ago=500)),
+        now_wall_ms=1_500,
+    )
+    live = filter_record_event_for_guest(
+        {"plane": "record", "type": "Applied", "snapshot": room.svc.snapshot()},
+        participant_id="p_other_guest",
         role="guest",
-        display_name="Bea",
-        client_id="rec-b",
-        connection_id="c-b",
-        capabilities=["join", "monitor", "comment"],
-        client_seq=1,
     )
-    guest_b = echo_b["participant_id"]
-    apply_record_ws_message(
-        svc,
-        {
-            "type": "Record",
-            "command_type": "Consent",
-            "payload": {"accepted": True},
-            "client_seq": 2,
-        },
-        client_id="rec-b",
-        role="guest",
-        participant_id=guest_b,
-        seq=2,
-        capabilities=["join", "monitor", "comment"],
-        connection_id="c-b",
-    )
-    prod, _ = svc.join(
-        share_id=room["producer"]["id"],
-        role="producer",
-        display_name="Pat",
-        client_id="rec-p",
-        connection_id="c-p",
-        capabilities=["monitor", "comment"],
-        client_seq=1,
-    )
-    svc.submit(_cmd("Start"), now_wall_ms=0)
-    svc.submit(
-        _cmd(
-            "Comment",
-            pid=guest_a,
-            role="guest",
-            payload=_comment_payload("a-note", body="from A", ago=1_000),
-        ),
-        now_wall_ms=2_000,
-        capabilities=["join", "monitor", "comment"],
-    )
-    event = {
-        "plane": "record",
-        "type": "Applied",
-        "snapshot": svc.snapshot(),
-    }
-    host = filter_record_event_for_guest(event, participant_id="p_host", role="host")
-    producer = filter_record_event_for_guest(
-        event, participant_id=prod["participant_id"], role="producer"
-    )
-    other = filter_record_event_for_guest(event, participant_id=guest_b, role="guest")
-    own = filter_record_event_for_guest(event, participant_id=guest_a, role="guest")
-    assert host is not None and len(host["snapshot"]["comments"]) == 1
-    assert producer is not None and len(producer["snapshot"]["comments"]) == 1
-    assert own is not None and [c["id"] for c in own["snapshot"]["comments"]] == ["live-a-note"]
-    assert other is not None and other["snapshot"]["comments"] == []
+    assert live is not None
+    assert [c["body"] for c in live["snapshot"]["comments"]] == [HOST_NOTE]
+    room.cmd("Stop", 2_000)
+    room.ack(0, 0, 2.0)
+    room.land()
+    if target == "insert":
+        monkeypatch.setattr(project_store, "_guard_mode", "warn")
+        (suggestion,) = room.ws.project.editorial.session_suggestions
+        SessionSuggestionService(room.ws).accept(suggestion.id)
+
+    token = ShareService(room.ws).create_for_host(role="viewer")["token"]
+    assert _guest_reads(token) == [[HOST_NOTE]] * 3
+    editor = ShareService(room.ws).create_for_host(role="editor")["token"]
+    share_add_reply(editor, "live-host-note", body="on it", author="Sam")
+    ShareService(room.ws).set_paused(token, paused=True)
+    assert _guest_reads(token) == [[HOST_NOTE]] * 3
 
 
 def test_reconnect_upserts_once(minimal_project, sample_wav, tmp_workspace, monkeypatch):
@@ -393,7 +383,7 @@ def test_comment_forbidden_without_cap_and_outside_take(
     assert any(row["author"] == "p_host" for row in host_snap["comments"])
 
 
-def test_guest_ws_snapshot_hides_other_guest_comments(
+def test_guest_ws_snapshot_shows_other_guest_comments(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
     _isolate()
@@ -470,7 +460,7 @@ def test_guest_ws_snapshot_hides_other_guest_comments(
             }
         )
         snap = drain(sock, lambda m: m.get("type") == "Snapshot")
-        assert snap["snapshot"]["comments"] == []
+        assert [c["id"] for c in snap["snapshot"]["comments"]] == ["live-ws-a"]
 
     with client.websocket_connect(f"/api/rec/{room['producer']['token']}/ws?name=Pat") as sock:
         sock.send_json(
@@ -869,7 +859,6 @@ def test_every_record_command_type_journals_inside_one_write_transaction(
     svc.submit(_cmd("PreRoll"), now_wall_ms=0)
     svc.submit(_cmd("RoomToneCountdown"), now_wall_ms=5_000)
     svc.submit(_cmd("SetTarget", payload={"target": {"kind": "end"}}), now_wall_ms=0)
-    svc.submit(_cmd("SetGuestsSeeNotes", payload={"enabled": True}), now_wall_ms=0)
     svc.submit(_cmd("Start"), now_wall_ms=0)
     svc.submit(_guest_comment(guest, "all-types", 10_000), now_wall_ms=20_000, capabilities=caps)
     svc.submit(_cmd("Pause"), now_wall_ms=30_000)

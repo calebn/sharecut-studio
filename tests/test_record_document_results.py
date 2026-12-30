@@ -127,7 +127,6 @@ def test_record_service_signal_wire_parity(minimal_project) -> None:
             "author",
             "body",
             "landed",
-            "visibility",
         }
     )
     assert TypeAdapter(RecordSnapshotWire).validate_python(snap, strict=True) == snap

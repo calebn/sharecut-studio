@@ -305,9 +305,6 @@ WAITS: Mapping[str, Waits] = {
     "pipeline.run": Waits(None, "pipeline_run"),
     "record.assign-track": Waits(None, "record_assign_track_tool"),
     "record.discard-take": Waits(Effect.TAKE),
-    "record.guests-see-notes": Waits(
-        Effect.GUESTS_READ, runs_when=lambda params: params["on"] is False
-    ),
     "record.refuse-removed-audio": Waits(Effect.HELD_AUDIO),
     "record.video-add": Waits(None, "record_video_add_tool"),
     "record.video-delete": Waits(Effect.HELD_VIDEO),

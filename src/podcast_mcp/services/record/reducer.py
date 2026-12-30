@@ -302,7 +302,6 @@ _SELF_FLAGS: dict[str, tuple[str, str]] = {
 }
 _BOOL_ROOM_FLAGS: dict[str, str] = {
     "SetPreRoll": "pre_roll_enabled",
-    "SetGuestsSeeNotes": "guests_see_notes",
 }
 
 

@@ -17,7 +17,6 @@ from podcast_mcp.services.record.commands import (
     authorize_record_command,
 )
 from podcast_mcp.services.record.e2ee_relay import RELAYED_FANOUTS as _RELAYED
-from podcast_mcp.services.record.event_filter import _MARKER_BODY
 from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentError,
     RecordLiveCommentStore,
@@ -149,7 +148,6 @@ def build_record_snapshot_wire(
             "author": row["author"],
             "body": row["body"],
             "landed": row["landed_ns"] is not None,
-            "visibility": row.get("visibility"),
         }
         for row in comments.list_for_session(session_id)
     ]
@@ -159,7 +157,7 @@ def build_record_snapshot_wire(
 def rewrite_comment_command(
     snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int, placed: LiveCommentRow | None
 ) -> None:
-    """Resolve take index, recording offset, author, and visibility on a Comment command.
+    """Resolve take index, recording offset, and author on a Comment command.
 
     ``placed`` is the note as the room already has it. A note that arrives again stays where it
     was: its age is as of when it was sent, so it would move by however long the resend took.
@@ -178,8 +176,6 @@ def rewrite_comment_command(
         cmd.payload["take_index"] = take.take_index
         cmd.payload["recording_ms"] = recording_ms_at(take, wall_ms=pressed)
     cmd.payload["author"] = cmd.participant_id or ""
-    if cmd.payload.get("body") == _MARKER_BODY or cmd.role == "guest":
-        cmd.payload["visibility"] = None
 
 
 def upsert_comment_record(
@@ -199,7 +195,6 @@ def upsert_comment_record(
         "pressed_wall_ms": int(cmd.payload["pressed_wall_ms"]),
         "author": str(cmd.payload.get("author") or cmd.participant_id or ""),
         "body": str(cmd.payload.get("body") or ""),
-        "visibility": cmd.payload.get("visibility"),
     }
     try:
         if conn is None:

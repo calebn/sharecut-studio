@@ -735,12 +735,6 @@ button.sys-queue-row--decided {
   }
 }
 
-/* A host-only note's lock, after its snippet in the Notes rail. */
-.sys-queue-restricted {
-  flex: none;
-  color: var(--color-text-secondary);
-}
-
 .sys-decision-keys {
   margin: 0;
   padding: var(--space-3) var(--space-5);

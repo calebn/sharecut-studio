@@ -65,7 +65,6 @@ from podcast_mcp.services.record.landing_spans import (
 from podcast_mcp.services.record.landing_start import (
     open_start_gap,
 )
-from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
@@ -82,7 +81,7 @@ AlignFn = Callable[[EpisodeProject], None]
 
 def _land_live_comments(
     project: EpisodeProject,
-    rows: list[LiveCommentRow],
+    rows: list[dict[str, Any]],
     places: Sequence[float],
 ) -> list[dict[str, Any]]:
     landed: list[dict[str, Any]] = []
@@ -100,8 +99,6 @@ def _land_live_comments(
             timeline_start=timeline_s,
             context=CommentContext(comment_id=cid),
         )
-        if row.get("visibility") == "hosts":
-            comment.visibility = "hosts"
         landed.append(
             {
                 "id": comment.id,

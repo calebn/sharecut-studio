@@ -74,21 +74,6 @@ def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
     return to_json(_ctrl(project_path).set_pre_roll(enabled))
 
 
-def record_guests_see_notes_tool(project_path: str, enabled: bool) -> str:
-    """Host setting: turn on or off whether guests see other people's live comments in this recording room (plain `Marker` markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool. At either agent review setting an assistant is refused `enabled=true` (`actor_not_permitted`); the host does this in Studio, and turning it off is allowed."""
-    ctrl = (
-        _ctrl_refusing_agent(
-            project_path,
-            Effect.GUESTS_READ,
-            "record_guests_see_notes_tool with enabled=true",
-            "ask the host to turn on Guests see comments under More on Studio's Record stage",
-        )
-        if enabled
-        else _ctrl(project_path)
-    )
-    return to_json(ctrl.set_guests_see_notes(enabled))
-
-
 def record_target_tool(project_path: str, target: str = "end") -> str:
     """Host Target: set where this room's session lands (``end``, ``start``, or an ``insert``/``replace`` JSON object that stages the session as a suggestion; refused once a take exists)."""
     return to_json(_ctrl(project_path).set_target(target))
@@ -225,7 +210,6 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_stop_tool)
     mcp.tool()(record_room_tone_tool)
     mcp.tool()(record_pre_roll_tool)
-    mcp.tool()(record_guests_see_notes_tool)
     mcp.tool()(record_target_tool)
     mcp.tool()(record_marker_tool)
     mcp.tool()(record_land_tool)

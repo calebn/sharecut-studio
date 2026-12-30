@@ -28,8 +28,6 @@ export type QueueRowProps = {
   unread?: boolean;
   /** The full text of a snippet the row clips, shown as the row button's tooltip. */
   fullText?: string;
-  /** Host and producers only: a lock after the snippet, named in the row. */
-  restricted?: boolean;
   /** Waiting to send: the guest is offline. */
   offline?: boolean;
   decided?: QueueRowResult;
@@ -55,7 +53,6 @@ export function QueueRow({
   author,
   unread = false,
   fullText,
-  restricted = false,
   offline = false,
   decided,
   onSelect,
@@ -142,16 +139,6 @@ export function QueueRow({
         <span className="sys-queue-snippet" dir="auto">
           {snippet}
         </span>
-        {restricted ? (
-          <>
-            <SystemIcon
-              name="lock"
-              size={14}
-              className="sys-queue-restricted"
-            />
-            <span className="sr-only">Host and producers only</span>
-          </>
-        ) : null}
         <span className="sys-queue-meta">
           {time !== undefined && timeContext ? (
             <>

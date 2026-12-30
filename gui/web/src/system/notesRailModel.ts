@@ -1,12 +1,8 @@
 /**
  * The Notes rail's rows: markers and text notes in the order they were made on
  * the recording clock. Pure, so the rail, its stories and its tests share one
- * set of rules about who sees what.
+ * set of ordering rules.
  */
-
-/** "hosts" is host and producers; guests never see it unless they wrote it. */
-export type NoteVisibility = "everyone" | "hosts";
-export type NoteViewer = "host" | "producer" | "guest";
 
 export type NoteAuthor = {
   id?: string;
@@ -42,7 +38,6 @@ export type TextNoteItem = NoteItemBase & {
   kind: "note";
   /** The typed words. */
   text: string;
-  visibility: NoteVisibility;
 };
 
 export type NoteItem = MarkerNoteItem | TextNoteItem;
@@ -51,7 +46,6 @@ export type NoteItem = MarkerNoteItem | TextNoteItem;
 export type NoteDraft = {
   text: string;
   time: string | null;
-  everyone: boolean;
 };
 
 const CLOCK = /^\d+(?::\d{1,2}){1,2}$/;
@@ -109,33 +103,6 @@ function compareSeq(a: number | undefined, b: number | undefined): number {
   }
   if (a === b) return 0;
   return a < b ? -1 : 1;
-}
-
-/**
- * Hosts and producers see every row. A guest sees the markers, the notes sent
- * to everyone, and their own notes (matched by stable participant id, or
- * `mine === true` when `author.id` is absent). Hosts-only notes stay out of a
- * guest's list so the guest never sees a row they cannot act on.
- */
-export function visibleNotes(
-  items: readonly NoteItem[],
-  viewer: NoteViewer,
-  selfId: string,
-): NoteItem[] {
-  if (viewer !== "guest") return [...items];
-  return items.filter(
-    (item) =>
-      item.kind === "marker" ||
-      item.visibility === "everyone" ||
-      (item.author.id !== undefined
-        ? selfId !== "" && item.author.id === selfId
-        : item.mine === true),
-  );
-}
-
-/** A hosts-only text note: its row carries the lock. Markers are never restricted. */
-export function isRestrictedNote(item: NoteItem): boolean {
-  return item.kind === "note" && item.visibility === "hosts";
 }
 
 /** The row's one line. A marker says so; a note is its text. */

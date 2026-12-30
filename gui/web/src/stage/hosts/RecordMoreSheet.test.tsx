@@ -9,7 +9,6 @@ import { useDawStore } from "../../state/dawStore";
 import { emptyProgramSession } from "../../state/programSessionSlice";
 import { Sheet } from "../../system/Sheet";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
-import { notesNaming } from "../../test/readableText";
 import {
   modelStatus,
   modelsApi,
@@ -46,8 +45,6 @@ const PROPS: RecordMoreSheetProps = {
   onResumeUpload: vi.fn(),
   removedInvite: false,
   onInvite: vi.fn(),
-  guestsSeeNotes: true,
-  onGuestsSeeNotesChange: vi.fn(),
   preRollEnabled: true,
   onPreRollChange: vi.fn(),
   onDevices: vi.fn(),
@@ -59,19 +56,6 @@ const PROPS: RecordMoreSheetProps = {
 function sheet(overrides: Partial<RecordMoreSheetProps> = {}) {
   return render(<RecordMoreSheet {...PROPS} {...overrides} />);
 }
-
-describe("RecordMoreSheet Guests see comments", () => {
-  it("names the toggle and its help in comments, never notes", () => {
-    sheet();
-    screen.getByRole("button", { name: "Guests see comments" });
-    expect(
-      screen.getByText(
-        "Off: guests see their own comments and everyone’s markers. On: they also see other people’s comments.",
-      ),
-    ).toBeInTheDocument();
-    expect(notesNaming(document.body)).toEqual([]);
-  });
-});
 
 describe("RecordMoreSheet Video studio", () => {
   const studio = () => screen.queryByRole("button", { name: "Video studio…" });

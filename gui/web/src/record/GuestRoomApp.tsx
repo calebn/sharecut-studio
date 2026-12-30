@@ -53,7 +53,6 @@ import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
 import { useMutedSpeech } from "./useMutedSpeech";
-import { useProducerGuestsSeeNotes } from "./useProducerGuestsSeeNotes";
 import { useRoomLiveVideoCapable } from "./useRoomLiveVideoCapable";
 import {
   usePreRollAnnouncement,
@@ -160,7 +159,6 @@ function GuestRoomSession({
     rejoining: rejoinOpen,
     carried,
   });
-  const liveGuestsSeeNotes = useProducerGuestsSeeNotes(room);
   const { keeperIdentity } = room;
   useEffect(() => {
     if (keeperIdentity) {
@@ -483,13 +481,7 @@ function GuestRoomSession({
         notes={noteItems(snapshot, me?.participant_id)}
         selfId={me?.participant_id ?? ""}
         focusTitle={retried || (producer && !!me)}
-        {...liveGuestsSeeNotes}
-        onSendNote={(note) =>
-          liveComments.postNote(
-            note.text,
-            producer ? (note.everyone ? "everyone" : "hosts") : undefined,
-          )
-        }
+        onSendNote={(note) => liveComments.postNote(note.text)}
         notesDisabledReason={buildNotesDisabledReason(me, state)}
         muted={me?.muted ?? false}
         onMute={

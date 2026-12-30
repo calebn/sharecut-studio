@@ -154,7 +154,6 @@ class RecordLiveCommentResponse(BaseModel):
     body: str
     # True once the comment is on the timeline; the room keeps listing it (#5637).
     landed: bool = False
-    visibility: Literal["everyone", "hosts"] | None = None
 
 
 class RecordSnapshotResponse(BaseModel):
@@ -173,7 +172,6 @@ class RecordSnapshotResponse(BaseModel):
     host_offline_gap_ms: int | None = None
     room_tone: RecordRoomToneRoundResponse | None = None
     target: RecordSessionTargetResponse
-    guests_see_notes: bool
     pre_roll: RecordPreRollRoundResponse | None = None
     pre_roll_enabled: bool
     video_enabled: bool

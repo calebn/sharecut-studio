@@ -44,7 +44,6 @@ MAPPING_METHODS = [
     "stop",
     "room_tone_countdown",
     "set_target",
-    "set_guests_see_notes",
     "marker",
     "land",
     "discard_take",

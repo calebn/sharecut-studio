@@ -752,7 +752,6 @@ async def test_pump_exits_cleanly_when_relay_sees_closed_guard(tmp_workspace: Pa
         connection_id="conn1",
         name="Ava",
         capabilities=["join", "monitor"],
-        assistant_made=False,
         watching=False,
     )
     attachment.record = svc

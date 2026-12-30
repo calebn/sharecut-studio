@@ -2443,36 +2443,6 @@
       }
     },
     {
-      "id": "daw.record.guestsSeeNotes",
-      "label": "Guests see comments",
-      "effect": "project",
-      "service": "RecordSessionService",
-      "industry_standard_key": false,
-      "gates": [
-        "recordRoomOpen"
-      ],
-      "surfaces": {
-        "command": "record.setGuestsSeeNotes",
-        "gui": [
-          "RecordStage"
-        ],
-        "cli": "podcast record guests-see-notes",
-        "mcp": [
-          "record_guests_see_notes_tool"
-        ],
-        "skill": "podcast-record-session"
-      },
-      "omit": {
-        "keyboard_reason": "chords in a later PR",
-        "guest": true
-      },
-      "tooltip": "Let guests see other people's live comments",
-      "presence": {
-        "cursor": "none",
-        "follow": "none"
-      }
-    },
-    {
       "id": "daw.record.setTarget",
       "label": "Set session target",
       "effect": "project",

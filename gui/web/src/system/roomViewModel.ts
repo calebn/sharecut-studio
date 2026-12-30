@@ -1,10 +1,5 @@
 import type { ShellBreakpoint } from "../state/types";
-import {
-  type NoteItem,
-  noteSnippet,
-  sortNotes,
-  visibleNotes,
-} from "./notesRailModel";
+import { type NoteItem, noteSnippet, sortNotes } from "./notesRailModel";
 import type { PersonData } from "./Person";
 import type { RecordFace } from "./RecordButton";
 import type { DockSeat, LeaveExit, RecordDockMode } from "./RecordDock";
@@ -71,7 +66,6 @@ export type RoomViewInput = {
   recordedCap?: number;
   canRecord?: boolean;
   notes?: NoteItem[];
-  selfId?: string;
   /** A guest's own work that leaving would cut off. */
   device?: DeviceWork;
 };
@@ -237,12 +231,8 @@ function guestsCantRecord(people: RoomPerson[]): RoomAlertInput[] {
     }));
 }
 
-export function notePeek(
-  notes: readonly NoteItem[],
-  role: RoomRole,
-  selfId: string,
-): NotePeek | null {
-  const latest = sortNotes(visibleNotes(notes, role, selfId)).at(-1);
+export function notePeek(notes: readonly NoteItem[]): NotePeek | null {
+  const latest = sortNotes(notes).at(-1);
   if (!latest) return null;
   return {
     author: latest.author.name,
@@ -457,7 +447,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
   const peek =
     viewerWidth === "phone" ||
     (viewerWidth === "phone-landscape" && role === "host")
-      ? notePeek(input.notes ?? [], role, input.selfId ?? "")
+      ? notePeek(input.notes ?? [])
       : null;
   const columns = gridColumns(viewerWidth, tiles.length);
 

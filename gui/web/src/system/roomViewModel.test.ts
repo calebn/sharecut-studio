@@ -468,7 +468,6 @@ const note = (
   author: { id: "p_rosa", name: "Rosa Diaz" },
   text: `Note ${id}`,
   time,
-  visibility: "everyone",
   ...rest,
 });
 
@@ -525,10 +524,11 @@ describe("roomViewModel phone", () => {
 
   it("shows the peek line in portrait only", () => {
     const notes = [note("a", "12:02")];
-    expect(
-      roomViewModel(base({ viewerWidth: "phone", notes, selfId: "p_jon" }))
-        .peek,
-    ).toEqual({ author: "Rosa Diaz", text: "Note a", time: "12:02" });
+    expect(roomViewModel(base({ viewerWidth: "phone", notes })).peek).toEqual({
+      author: "Rosa Diaz",
+      text: "Note a",
+      time: "12:02",
+    });
     expect(
       roomViewModel(base({ viewerWidth: "phone-landscape", notes })).peek,
     ).toBeNull();
@@ -543,7 +543,6 @@ describe("roomViewModel phone", () => {
           role: "host",
           viewerWidth: "phone-landscape",
           notes,
-          selfId: "p_jon",
         }),
       ).peek,
     ).toEqual({ author: "Rosa Diaz", text: "Note a", time: "12:02" });
@@ -561,41 +560,36 @@ describe("roomViewerWidth", () => {
 
 describe("notePeek", () => {
   it("is null without notes", () => {
-    expect(notePeek([], "host", "p_maya")).toBeNull();
+    expect(notePeek([])).toBeNull();
   });
 
   it("takes the latest by the recording clock, not the list order", () => {
-    const peek = notePeek(
-      [note("b", "12:09"), note("a", "12:02"), note("c", null)],
-      "host",
-      "p_maya",
-    );
+    const peek = notePeek([
+      note("b", "12:09"),
+      note("a", "12:02"),
+      note("c", null),
+    ]);
     expect(peek?.text).toBe("Note b");
   });
 
-  it("names a marker and skips notes a guest cannot see", () => {
+  it("names a marker", () => {
     const items = [
       note("a", "12:02"),
-      note("b", "12:09", { visibility: "hosts" }),
       { id: "m", kind: "marker", author: { name: "Rosa Diaz" }, time: "12:05" },
     ] satisfies NoteItem[];
-    expect(notePeek(items, "guest", "p_jon")?.text).toBe("Marker");
-    expect(notePeek(items, "host", "p_maya")?.text).toBe("Note b");
+    expect(notePeek(items)?.text).toBe("Marker");
   });
 
   it("takes the newest take's latest comment and carries its take", () => {
-    const peek = notePeek(
-      [note("a", "0:42", { take: 1 }), note("b", "0:10", { take: 2 })],
-      "host",
-      "p_maya",
-    );
+    const peek = notePeek([
+      note("a", "0:42", { take: 1 }),
+      note("b", "0:10", { take: 2 }),
+    ]);
     expect(peek).toMatchObject({ text: "Note b", time: "0:10", take: 2 });
   });
 
   it("guard: leaves the take off in a one-take room", () => {
-    expect(notePeek([note("a", "0:42")], "host", "p_maya")).not.toHaveProperty(
-      "take",
-    );
+    expect(notePeek([note("a", "0:42")])).not.toHaveProperty("take");
   });
 });
 

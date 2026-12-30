@@ -48,9 +48,6 @@ export function noteItems(
       kind: "note",
       ...(selfId !== undefined ? { mine: comment.author === selfId } : {}),
       text: comment.body,
-      visibility:
-        comment.visibility ??
-        (snapshot.guests_see_notes === true ? "everyone" : "hosts"),
     };
   });
 }

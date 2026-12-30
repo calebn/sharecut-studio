@@ -108,46 +108,6 @@ describe("noteItems across takes", () => {
   });
 });
 
-describe("noteItems visibility", () => {
-  const row = (
-    id: string,
-    body: string,
-    visibility?: "everyone" | "hosts" | null,
-  ) => ({
-    ...comment(id, "p_host", body),
-    visibility,
-  });
-
-  it("maps explicit comment.visibility and falls back to guests_see_notes when omitted or null", () => {
-    const offSnap = recordSnapshot({
-      participants: [host, guest],
-      guests_see_notes: false,
-      comments: [
-        row("e", "To everyone", "everyone"),
-        row("h", "To hosts", "hosts"),
-        row("u", "Unpinned", undefined),
-        row("n", "Null visibility", null),
-        row("m", "Marker", "hosts"),
-      ],
-    });
-    expect(
-      noteItems(offSnap, "p_host").map((i) =>
-        i.kind === "note" ? i.visibility : undefined,
-      ),
-    ).toEqual(["everyone", "hosts", "hosts", "hosts", undefined]);
-
-    const onSnap = recordSnapshot({
-      ...offSnap,
-      guests_see_notes: true,
-    });
-    expect(
-      noteItems(onSnap, "p_host").map((i) =>
-        i.kind === "note" ? i.visibility : undefined,
-      ),
-    ).toEqual(["everyone", "hosts", "everyone", "everyone", undefined]);
-  });
-});
-
 describe("noteItems author.id and created_ns seq", () => {
   it("populates author.id from participant_id or fallback author string and maps created_ns to seq", () => {
     const items = noteItems(

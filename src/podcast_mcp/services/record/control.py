@@ -143,9 +143,6 @@ class RecordControlService:
             pre_roll_left_ms=int(snap.get("pre_roll_left_ms") or 0),
         )
 
-    def set_guests_see_notes(self, enabled: bool) -> Mapping[str, Any]:
-        return self._host("SetGuestsSeeNotes", {"enabled": enabled})
-
     def marker(self, body: str = "Marker") -> Mapping[str, Any]:
         """Drop a live comment at this moment of the open take; it lands as a comment."""
         marker_id = f"{LIVE_COMMENT_ID_PREFIX}{uuid4().hex}"

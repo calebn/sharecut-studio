@@ -399,16 +399,11 @@ function RecordStageBody({
         collapseNotesInTake: true,
         unreadStore,
         notes: noteItems(snapshot, host?.participant_id),
-        guestsSeeNotes: snapshot.guests_see_notes === true,
         notesDisabledReason: liveTakeOpen(state)
           ? undefined
           : COMMENTS_CLOSED_REASON,
         selfId: host?.participant_id ?? "p_host",
-        onSendNote: (note) =>
-          room.liveComments.postNote(
-            note.text,
-            note.everyone ? "everyone" : "hosts",
-          ),
+        onSendNote: (note) => room.liveComments.postNote(note.text),
         onInvite: () => runPointerCommand("share.manage", { at: "record" }),
         recordedCap: snapshot.caps?.recorded,
         muted: host?.muted ?? false,
