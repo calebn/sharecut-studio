@@ -25,7 +25,6 @@
     "services/document_sync/registry.py": 965,
     "services/document_sync/service.py": 1359,
     "services/jobs/manager.py": 888,
-    "services/media/ingest.py": 941,
     "services/record/service.py": 1258,
     "util/model_manifest.py": 889,
     "util/process.py": 885
@@ -47,7 +46,6 @@
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
-    "services/media/ingest.py::_suggest_alignment_for_manifest": 155,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
     "util/registry_backup_windows.py::_WindowsAPI.__init__": 157
   },
@@ -75,7 +73,6 @@
     "services/collaboration/review_shares.py::create_share": 11,
     "services/document/comment.py::CommentService.add": 11,
     "services/jobs/manager.py::JobManager._spawn": 12,
-    "services/media/ingest.py::_suggest_alignment_for_manifest": 12,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 14,
     "services/record/upload.py::RecordUploadService.ingest_part": 14,
     "services/session_sync/service.py::SessionSyncService.submit_play": 12,

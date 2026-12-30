@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-import yaml
 
 from podcast_mcp.edits.align_clips import ingest_alignment_meta_key
 from podcast_mcp.engines.agent_files import refuse_agent_replace
@@ -39,14 +36,10 @@ from podcast_mcp.ingest.consolidate import (
 from podcast_mcp.ingest.import_folder import (
     DEFAULT_MAX_FILES,
     DEFAULT_MAX_TOTAL_DURATION_SEC,
-    FolderScan,
-    ScannedFile,
-    filename_stem_parts,
     scan_recorder_folder,
 )
-from podcast_mcp.ingest.manifest import IngestManifest, SessionConfig, SpeakerGroup
+from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.models import (
-    EPISODE_PROJECT_FILENAME,
     Clip,
     EpisodeProject,
     SpeakerIngestAlignment,
@@ -58,13 +51,43 @@ from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_listen import drift_window, suggest_reach_sec
-from podcast_mcp.services.media.ingest_results import (
-    ImportedFileRow,
-    ImportFolderPayload,
-    SuggestPayload,
-    VerifyPayload,
-    VerifySegment,
+from podcast_mcp.services.media.ingest_manifest import (
+    AppliedConsolidation as AppliedConsolidation,
 )
+from podcast_mcp.services.media.ingest_manifest import (
+    ImportFolderReport as ImportFolderReport,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    SuggestCandidate as SuggestCandidate,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    SuggestResult as SuggestResult,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    VerifyResult as VerifyResult,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    _apply_speaker_overrides,
+    _file_row,
+    _frange,
+    _import_warnings,
+    _manifest_from_scan,
+    _manual_session_start,
+    _next_steps,
+    _normalize_speakers_override,
+    _write_ingest_manifest,
+    _yaml_snippet_for_manifest,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    import_folder_report_to_dict as import_folder_report_to_dict,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    suggest_result_to_dict as suggest_result_to_dict,
+)
+from podcast_mcp.services.media.ingest_manifest import (
+    verify_result_to_dict as verify_result_to_dict,
+)
+from podcast_mcp.services.media.ingest_results import VerifySegment
 from podcast_mcp.services.media.ingest_sources import (
     CamerasBefore,
     compare_extracted_again,
@@ -78,65 +101,11 @@ from podcast_mcp.services.media.video_sound_file import (
     wavs_to_hear,
 )
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
-from podcast_mcp.util.atomic_json import write_text_atomic
-from podcast_mcp.util.binaries import resolve_ffmpeg_pair
+from podcast_mcp.util.binaries import FFmpegPair, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
-from podcast_mcp.util.text import free_name, name_key
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 from podcast_mcp.util.write_failure import full_disk_told
-
-
-@dataclass
-class SuggestCandidate:
-    session_start_in_file_sec: float
-    content_align_sec: float
-    simultaneous_speech_sec: float
-    correlation_peak: float | None = None
-
-
-@dataclass
-class SuggestResult:
-    reference_speaker: str
-    source_speaker: str
-    recommended_session_starts: dict[str, float]
-    recommended_content_offsets: dict[str, float]
-    candidates: list[SuggestCandidate]
-    yaml_snippet: str
-    waveform_paths: list[str] = field(default_factory=list)
-    drift_warning: str | None = None
-
-
-@dataclass
-class VerifyResult:
-    status: str
-    simultaneous_speech_sec: float
-    window_start_sec: float
-    window_end_sec: float
-    per_track_segments: list[VerifySegment]
-    warnings: list[str]
-    play_commands: list[str]
-    waveform_paths: list[str] = field(default_factory=list)
-
-
-@dataclass
-class AppliedConsolidation:
-    track_ids: list[str]
-    warnings: list[str] = field(default_factory=list)
-
-
-@dataclass
-class ImportFolderReport:
-    audio_dir: str
-    out_manifest: str | None
-    dry_run: bool
-    vendor_hint: str
-    files: list[ImportedFileRow]
-    skipped: list[ImportedFileRow]
-    warnings: list[str]
-    next_steps: list[str]
-    written: bool
-
 
 _ALIGN_MODES: dict[str, AlignMode] = {"auto": "auto", "audio": "audio", "transcript": "transcript"}
 
@@ -550,14 +519,162 @@ def suggest_alignment_for_manifest(
             ref_name=ref_name,
             ref_path=next(path for name, path in to_read if name == ref_name),
             guests=[(name, path) for name, path in to_read if name != ref_name],
-            candidates_raw=candidates_raw,
-            analysis_start_sec=analysis_start_sec,
-            analysis_duration_sec=analysis_duration_sec,
-            waveform_top_n=waveform_top_n,
-            diag_dir=diag_dir,
+            options=_SuggestAlignmentOptions(
+                candidates_raw=candidates_raw,
+                analysis_start_sec=analysis_start_sec,
+                analysis_duration_sec=analysis_duration_sec,
+                waveform_top_n=waveform_top_n,
+                diag_dir=diag_dir,
+            ),
             progress=progress,
             rms_cache=VADWindowRMSCache(),
         )
+
+
+@dataclass(frozen=True)
+class _SuggestAlignmentOptions:
+    candidates_raw: list[float]
+    analysis_start_sec: float
+    analysis_duration_sec: float
+    waveform_top_n: int
+    diag_dir: Path | None
+
+
+@dataclass(frozen=True)
+class _SuggestAlignmentContext:
+    ref_name: str
+    ref_path: Path
+    ref_start: float
+    guest_count: int
+    options: _SuggestAlignmentOptions
+    progress: ProgressTask
+    rms_cache: VADWindowRMSCache
+    ffmpeg_pair: FFmpegPair
+
+
+def _score_guest_alignment(
+    ctx: _SuggestAlignmentContext,
+    guest_index: int,
+    guest_name: str,
+    guest_path: Path,
+) -> tuple[float, float, list[SuggestCandidate]]:
+    options = ctx.options
+    ctx.progress.set_phase("candidate_scoring", f"Scoring {guest_name} candidates…")
+    with ctx.progress.child(
+        f"ingest.suggest.candidates.{guest_index}",
+        f"Scoring {guest_name} session-start candidates",
+        total=len(options.candidates_raw),
+    ) as scoring_progress:
+        scoring_progress.set_phase(
+            "candidate_scoring",
+            f"Scoring guest {guest_index}/{ctx.guest_count}: {guest_name}",
+        )
+
+        def report_candidate(
+            index: int,
+            _score: SessionStartScore,
+            guest_name: str = guest_name,
+            guest_index: int = guest_index,
+            scoring_progress: ProgressTask = scoring_progress,
+        ) -> None:
+            scoring_progress.advance(
+                1,
+                message=(
+                    f"Scored {guest_name} candidate {index}/{len(options.candidates_raw)} "
+                    f"(guest {guest_index}/{ctx.guest_count})"
+                ),
+            )
+
+        scored = sweep_session_starts(
+            ctx.ref_path,
+            guest_path,
+            options.candidates_raw,
+            session_start_reference=ctx.ref_start,
+            window_start_sec=options.analysis_start_sec,
+            window_duration_sec=options.analysis_duration_sec,
+            rms_cache=ctx.rms_cache,
+            ffmpeg_pair=ctx.ffmpeg_pair,
+            on_candidate_complete=report_candidate,
+        )
+    best_start = scored[0].session_start_in_file_sec if scored else 0.0
+    ctx.progress.set_phase("content_offsets", f"Estimating {guest_name} content offset…")
+    content_align = sweep_content_offset(
+        ctx.ref_path,
+        guest_path,
+        session_start_reference=ctx.ref_start,
+        session_start_source=best_start,
+        window_start_sec=options.analysis_start_sec,
+        window_duration_sec=options.analysis_duration_sec,
+        rms_cache=ctx.rms_cache,
+        ffmpeg_pair=ctx.ffmpeg_pair,
+    )
+    guest_candidates: list[SuggestCandidate] = []
+    for s in scored[: max(options.waveform_top_n, 1)]:
+        ctx.progress.set_phase("content_offsets", f"Estimating {guest_name} candidate offsets…")
+        ca = sweep_content_offset(
+            ctx.ref_path,
+            guest_path,
+            session_start_reference=ctx.ref_start,
+            session_start_source=s.session_start_in_file_sec,
+            window_start_sec=options.analysis_start_sec,
+            window_duration_sec=options.analysis_duration_sec,
+            rms_cache=ctx.rms_cache,
+            ffmpeg_pair=ctx.ffmpeg_pair,
+        )
+        guest_candidates.append(
+            SuggestCandidate(
+                session_start_in_file_sec=s.session_start_in_file_sec,
+                content_align_sec=ca,
+                simultaneous_speech_sec=s.simultaneous_speech_sec,
+                correlation_peak=s.correlation_peak,
+            )
+        )
+    return best_start, content_align, guest_candidates
+
+
+def _primary_guest_diagnostics(
+    ctx: _SuggestAlignmentContext,
+    guest_name: str,
+    guest_path: Path,
+    best_start: float,
+    guest_candidates: list[SuggestCandidate],
+    out_dir: Path,
+) -> tuple[str | None, list[str]]:
+    options = ctx.options
+    ctx.progress.set_phase("drift", "Checking alignment drift…")
+    drift_start, drift_length = drift_window(
+        options.analysis_start_sec, options.analysis_duration_sec
+    )
+    drift_warning = check_drift(
+        ctx.ref_path,
+        guest_path,
+        session_start_reference=ctx.ref_start,
+        session_start_source=best_start,
+        window_duration_sec=drift_length,
+        window_a_start=options.analysis_start_sec,
+        window_b_start=drift_start,
+        rms_cache=ctx.rms_cache,
+        ffmpeg_pair=ctx.ffmpeg_pair,
+    ).warning
+    waveform_paths: list[str] = []
+    if options.waveform_top_n > 0:
+        ctx.progress.set_phase("waveforms", "Rendering alignment comparison waveforms…")
+        for cand in guest_candidates[: options.waveform_top_n]:
+            sub = out_dir / f"sweep_{guest_name}_{int(cand.session_start_in_file_sec)}"
+            tracks = [
+                (ctx.ref_name, ctx.ref_path, ctx.ref_start),
+                (guest_name, guest_path, cand.session_start_in_file_sec),
+            ]
+            wf = render_comparison_waveforms(
+                tracks,
+                sub,
+                window_start_sec=options.analysis_start_sec,
+                window_duration_sec=min(options.analysis_duration_sec, 60.0),
+                stack_name=f"alignment_sweep_{guest_name}_{int(cand.session_start_in_file_sec)}.png",
+            )
+            if wf.stack_path:
+                waveform_paths.append(str(wf.stack_path))
+    return drift_warning, waveform_paths
 
 
 def _suggest_alignment_for_manifest(
@@ -567,16 +684,12 @@ def _suggest_alignment_for_manifest(
     ref_name: str,
     ref_path: Path,
     guests: list[tuple[str, Path]],
-    candidates_raw: list[float],
-    analysis_start_sec: float,
-    analysis_duration_sec: float,
-    waveform_top_n: int,
-    diag_dir: Path | None,
+    options: _SuggestAlignmentOptions,
     progress: ProgressTask,
     rms_cache: VADWindowRMSCache,
 ) -> SuggestResult:
     ref_start = _manual_session_start(manifest, ref_name)
-    out_dir = diag_dir or (workspace_artifacts_dir(audio_dir.parent) / "alignment")
+    out_dir = options.diag_dir or (workspace_artifacts_dir(audio_dir.parent) / "alignment")
 
     session_starts: dict[str, float] = {ref_name: ref_start}
     content_offsets: dict[str, float] = {ref_name: 0.0}
@@ -585,120 +698,31 @@ def _suggest_alignment_for_manifest(
     drift_warning: str | None = None
     primary_guest = guests[0][0]
     progress.set_phase("preflight", "Checking the selected FFmpeg/FFprobe pair…")
-    ffmpeg_pair = resolve_ffmpeg_pair()
+    ctx = _SuggestAlignmentContext(
+        ref_name=ref_name,
+        ref_path=ref_path,
+        ref_start=ref_start,
+        guest_count=len(guests),
+        options=options,
+        progress=progress,
+        rms_cache=rms_cache,
+        ffmpeg_pair=resolve_ffmpeg_pair(),
+    )
     progress.set_phase("candidate_scoring", "Scoring session-start candidates…")
 
     for guest_index, (guest_name, guest_path) in enumerate(guests, 1):
-        progress.set_phase("candidate_scoring", f"Scoring {guest_name} candidates…")
-        with progress.child(
-            f"ingest.suggest.candidates.{guest_index}",
-            f"Scoring {guest_name} session-start candidates",
-            total=len(candidates_raw),
-        ) as scoring_progress:
-            scoring_progress.set_phase(
-                "candidate_scoring",
-                f"Scoring guest {guest_index}/{len(guests)}: {guest_name}",
-            )
-
-            def report_candidate(
-                index: int,
-                _score: SessionStartScore,
-                guest_name: str = guest_name,
-                guest_index: int = guest_index,
-                scoring_progress: ProgressTask = scoring_progress,
-            ) -> None:
-                scoring_progress.advance(
-                    1,
-                    message=(
-                        f"Scored {guest_name} candidate {index}/{len(candidates_raw)} "
-                        f"(guest {guest_index}/{len(guests)})"
-                    ),
-                )
-
-            scored = sweep_session_starts(
-                ref_path,
-                guest_path,
-                candidates_raw,
-                session_start_reference=ref_start,
-                window_start_sec=analysis_start_sec,
-                window_duration_sec=analysis_duration_sec,
-                rms_cache=rms_cache,
-                ffmpeg_pair=ffmpeg_pair,
-                on_candidate_complete=report_candidate,
-            )
-        best_start = scored[0].session_start_in_file_sec if scored else 0.0
-        progress.set_phase("content_offsets", f"Estimating {guest_name} content offset…")
-        content_align = sweep_content_offset(
-            ref_path,
-            guest_path,
-            session_start_reference=ref_start,
-            session_start_source=best_start,
-            window_start_sec=analysis_start_sec,
-            window_duration_sec=analysis_duration_sec,
-            rms_cache=rms_cache,
-            ffmpeg_pair=ffmpeg_pair,
+        best_start, content_align, guest_candidates = _score_guest_alignment(
+            ctx, guest_index, guest_name, guest_path
         )
         session_starts[guest_name] = best_start
         content_offsets[guest_name] = content_align
 
-        guest_candidates: list[SuggestCandidate] = []
-        for s in scored[: max(waveform_top_n, 1)]:
-            progress.set_phase("content_offsets", f"Estimating {guest_name} candidate offsets…")
-            ca = sweep_content_offset(
-                ref_path,
-                guest_path,
-                session_start_reference=ref_start,
-                session_start_source=s.session_start_in_file_sec,
-                window_start_sec=analysis_start_sec,
-                window_duration_sec=analysis_duration_sec,
-                rms_cache=rms_cache,
-                ffmpeg_pair=ffmpeg_pair,
-            )
-            guest_candidates.append(
-                SuggestCandidate(
-                    session_start_in_file_sec=s.session_start_in_file_sec,
-                    content_align_sec=ca,
-                    simultaneous_speech_sec=s.simultaneous_speech_sec,
-                    correlation_peak=s.correlation_peak,
-                )
-            )
-
         # Candidates, drift and waveforms stay on the first guest; every guest gets a start.
         if guest_name == primary_guest:
             suggest_candidates = guest_candidates
-            progress.set_phase("drift", "Checking alignment drift…")
-            drift_start, drift_length = drift_window(analysis_start_sec, analysis_duration_sec)
-            drift_warning = check_drift(
-                ref_path,
-                guest_path,
-                session_start_reference=ref_start,
-                session_start_source=best_start,
-                window_duration_sec=drift_length,
-                window_a_start=analysis_start_sec,
-                window_b_start=drift_start,
-                rms_cache=rms_cache,
-                ffmpeg_pair=ffmpeg_pair,
-            ).warning
-            if waveform_top_n > 0:
-                progress.set_phase("waveforms", "Rendering alignment comparison waveforms…")
-                for cand in guest_candidates[:waveform_top_n]:
-                    sub = out_dir / f"sweep_{guest_name}_{int(cand.session_start_in_file_sec)}"
-                    tracks = [
-                        (ref_name, ref_path, ref_start),
-                        (guest_name, guest_path, cand.session_start_in_file_sec),
-                    ]
-                    wf = render_comparison_waveforms(
-                        tracks,
-                        sub,
-                        window_start_sec=analysis_start_sec,
-                        window_duration_sec=min(analysis_duration_sec, 60.0),
-                        stack_name=(
-                            f"alignment_sweep_{guest_name}_"
-                            f"{int(cand.session_start_in_file_sec)}.png"
-                        ),
-                    )
-                    if wf.stack_path:
-                        waveform_paths.append(str(wf.stack_path))
+            drift_warning, waveform_paths = _primary_guest_diagnostics(
+                ctx, guest_name, guest_path, best_start, guest_candidates, out_dir
+            )
 
     progress.set_phase("finalizing", "Preparing suggested manifest fragment…")
     yaml_snippet = _yaml_snippet_for_manifest(
@@ -715,218 +739,3 @@ def _suggest_alignment_for_manifest(
         waveform_paths=waveform_paths,
         drift_warning=drift_warning,
     )
-
-
-def _manual_session_start(manifest: IngestManifest, name: str) -> float:
-    for g in manifest.speakers:
-        if g.name == name and g.session_start_in_file_sec is not None:
-            return g.session_start_in_file_sec
-    return 0.0
-
-
-def _frange(start: float, stop: float, step: float) -> list[float]:
-    if step <= 0:
-        raise CodedValueError("sweep step must be positive", code="ingest_sweep_step_invalid")
-    out: list[float] = []
-    v = start
-    while v <= stop + 1e-9:
-        out.append(round(v, 4))
-        v += step
-    return out
-
-
-def _yaml_snippet_for_manifest(
-    manifest: IngestManifest,
-    session_starts: dict[str, float],
-    content_offsets: dict[str, float],
-    _primary_guest: str,
-) -> str:
-    data: dict[str, Any] = {}
-    if manifest.session:
-        data["session"] = manifest.session.model_dump(exclude_none=True)
-    speakers: list[dict[str, Any]] = []
-    for sp in manifest.speakers:
-        row: dict[str, Any] = {"name": sp.name, "sources": list(sp.sources)}
-        if sp.name in session_starts:
-            row["session_start_in_file_sec"] = session_starts[sp.name]
-        off = content_offsets.get(sp.name, 0.0)
-        if sp.name != manifest.reference_speaker_name() and off:
-            row["session_offset_sec"] = off
-        speakers.append(row)
-    data["speakers"] = speakers
-    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
-
-
-def suggest_result_to_dict(result: SuggestResult) -> SuggestPayload:
-    return {
-        "reference_speaker": result.reference_speaker,
-        "source_speaker": result.source_speaker,
-        "recommended_session_starts": result.recommended_session_starts,
-        "recommended_content_offsets": result.recommended_content_offsets,
-        "candidates": [
-            {
-                "session_start_in_file_sec": c.session_start_in_file_sec,
-                "content_align_sec": c.content_align_sec,
-                "simultaneous_speech_sec": c.simultaneous_speech_sec,
-                "correlation_peak": c.correlation_peak,
-            }
-            for c in result.candidates
-        ],
-        "yaml_snippet": result.yaml_snippet,
-        "waveform_paths": result.waveform_paths,
-        "drift_warning": result.drift_warning,
-    }
-
-
-def import_folder_report_to_dict(result: ImportFolderReport) -> ImportFolderPayload:
-    return {
-        "audio_dir": result.audio_dir,
-        "out_manifest": result.out_manifest,
-        "dry_run": result.dry_run,
-        "vendor_hint": result.vendor_hint,
-        "files": result.files,
-        "skipped": result.skipped,
-        "warnings": result.warnings,
-        "next_steps": result.next_steps,
-        "written": result.written,
-    }
-
-
-def _apply_speaker_overrides(
-    scan: FolderScan, speakers_override: Mapping[str, str] | None
-) -> Mapping[str, str]:
-    """Label every scanned file.
-
-    Files given the same explicit label share one speaker (a host who restarted
-    a recording has two takes on one mic). Scan-derived labels that collide, or
-    that collide with an explicit label, still get a unique suffix.
-    """
-    explicit = {
-        row.filename: _override_label(row.filename, speakers_override) for row in scan.files
-    }
-    used = {name_key(label) for label in explicit.values() if label}
-    labels: dict[str, str] = {}
-    for row in scan.files:
-        labels[row.filename] = explicit[row.filename] or free_name(row.speaker_label, used)
-    return labels
-
-
-def _override_label(filename: str, speakers_override: Mapping[str, str] | None) -> str | None:
-    if not speakers_override:
-        return None
-    if filename in speakers_override:
-        return speakers_override[filename]
-    return speakers_override.get(Path(filename).stem)
-
-
-def _manifest_from_scan(scan: FolderScan, labels: Mapping[str, str]) -> IngestManifest:
-    sources_by_label: dict[str, list[str]] = {}
-    for row in scan.files:
-        sources_by_label.setdefault(labels[row.filename], []).append(row.filename)
-    speakers = [
-        SpeakerGroup(name=name, sources=sources) for name, sources in sources_by_label.items()
-    ]
-    reference = _pick_reference_speaker(speakers)
-    return IngestManifest(session=SessionConfig(reference_speaker=reference), speakers=speakers)
-
-
-def _stem_is_host_token(stem: str) -> bool:
-    return any(part.lower() == "host" for part in filename_stem_parts(stem))
-
-
-def _pick_reference_speaker(speakers: list[SpeakerGroup]) -> str:
-    for speaker in speakers:
-        if any(_stem_is_host_token(Path(src).stem) for src in speaker.sources):
-            return speaker.name
-    return speakers[0].name
-
-
-def _write_ingest_manifest(path: Path, manifest: IngestManifest) -> None:
-    _assert_manifest_writable(path)
-    if (dest := path.expanduser()).is_symlink():
-        raise CodedValueError(
-            f"refusing to write manifest through symlink: {path}", code="ingest_manifest_symlink"
-        )
-    data = manifest.model_dump(exclude_none=True)
-    for key in ("align_anchors", "exclude"):
-        if not data.get(key):
-            data.pop(key, None)
-    write_text_atomic(dest, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
-
-
-def _normalize_speakers_override(
-    speakers_override: dict[str, str] | None,
-) -> Mapping[str, str] | None:
-    if not speakers_override:
-        return None
-    out: dict[str, str] = {}
-    for key, value in speakers_override.items():
-        label_key = key.strip()
-        label_value = value.strip()
-        if not label_key or not label_value:
-            raise CodedValueError(
-                "speakers_override keys and values must be non-empty",
-                code="ingest_speakers_override_blank",
-            )
-        out[label_key] = label_value
-    return out
-
-
-def _import_warnings(
-    scan: FolderScan,
-    dest: Path,
-    *,
-    dry_run: bool,
-) -> list[str]:
-    # Colliding scan labels are suffixed and same-label overrides merge takes, so
-    # the scan's duplicate-label warning never describes the written manifest.
-    warnings = [w for w in scan.warnings if not w.startswith("duplicate speaker labels")]
-    resolved_dest = dest.expanduser()
-    if not dry_run and resolved_dest.is_file():
-        warnings.append(f"overwriting existing manifest at {resolved_dest}")
-    return warnings
-
-
-def _assert_manifest_writable(path: Path) -> None:
-    resolved = path.expanduser().resolve()
-    for parent in [resolved, *resolved.parents]:
-        if parent.name == "fixtures" and parent.parent.name == "tests":
-            raise CodedValueError(
-                "refusing to write ingest.yaml under tests/fixtures/",
-                code="ingest_manifest_fixture_path",
-            )
-
-
-def _file_row(row: ScannedFile, speaker_label: str) -> ImportedFileRow:
-    return {
-        "filename": row.filename,
-        "speaker_label": speaker_label,
-        "duration_sec": round(row.duration_sec, 3),
-        "sample_rate": row.sample_rate,
-        "channels": row.channels,
-    }
-
-
-def _next_steps(audio_dir: Path, manifest: Path, *, dry_run: bool = False) -> list[str]:
-    audio, man = str(audio_dir), str(manifest)
-    steps = [
-        f"podcast ingest suggest --audio-dir {audio!r} --manifest {man!r}",
-        "Merge suggested session_start_in_file_sec values into ingest.yaml (suggest prints a fragment only)",
-        f"podcast ingest consolidate --audio-dir {audio!r} --manifest {man!r} --project {EPISODE_PROJECT_FILENAME}",
-    ]
-    if dry_run:
-        return ["Re-run without --dry-run to write ingest.yaml, then:", *steps]
-    return [*steps, "Or run the pipeline after consolidate (transcribe_tracks → align_tracks)"]
-
-
-def verify_result_to_dict(result: VerifyResult) -> VerifyPayload:
-    return {
-        "status": result.status,
-        "simultaneous_speech_sec": result.simultaneous_speech_sec,
-        "window_start_sec": result.window_start_sec,
-        "window_end_sec": result.window_end_sec,
-        "per_track_segments": result.per_track_segments,
-        "warnings": result.warnings,
-        "play_commands": result.play_commands,
-        "waveform_paths": result.waveform_paths,
-    }
