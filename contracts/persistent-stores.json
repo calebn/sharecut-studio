@@ -1390,6 +1390,22 @@
       "note": "Live tunnel phase snapshot per tunnel identity; outlives its tunnel."
     },
     {
+      "id": "resampler-locality-cache",
+      "scope": "host",
+      "paths": [
+        "<cache>/resampler_locality.json"
+      ],
+      "owner": "src/podcast_mcp/engines/ungated_audio.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "resampler_locality.json"
+      ],
+      "note": "Measured resampler warm-up and guard widths per FFmpeg build and rate pair (at most 128 entries); written atomically, and a missing, corrupt or invalid entry is measured again."
+    },
+    {
       "id": "model-cache",
       "scope": "host",
       "paths": [
