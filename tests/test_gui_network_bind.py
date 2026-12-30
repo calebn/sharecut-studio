@@ -253,11 +253,13 @@ def test_a_loopback_only_studio_is_not_reported_as_serving_the_network(
     assert f"port {PORT}" in result.error
 
 
-@pytest.mark.parametrize("bind", ["0.0.0.0", ""])
-def test_all_interfaces_certificate_names_the_network_address(tmp_path, network_interface, bind):
+@pytest.mark.parametrize(("bind", "named"), NETWORK_ADDRESSES)
+def test_all_interfaces_certificate_names_the_network_address(
+    tmp_path, network_interface, bind, named
+):
     cert = ensure_local_tls_cert(bind, cert_dir=tmp_path / "tls")
 
-    assert OWN_ADDRESS in cert.hosts
+    assert named in cert.hosts
     assert "127.0.0.1" in cert.hosts
 
 
