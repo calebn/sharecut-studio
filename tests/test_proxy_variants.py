@@ -1634,7 +1634,9 @@ def test_guest_document_certificate_recovery_after_derived_save(
         actor=HOST_PERSON,
     )
     assert reply["ok"]
-    recovery = sanitize_guest_document_event({"snapshot": service.document_snapshot()})["snapshot"]
+    recovery = sanitize_guest_document_event(
+        {"snapshot": service.document_snapshot()}, private_comments=frozenset()
+    )["snapshot"]
     assert recovery["server_seq"] > before["server_seq"]
     assert any(comment["body"] == "After derived save" for comment in recovery["comments"])
 

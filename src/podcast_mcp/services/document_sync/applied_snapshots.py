@@ -222,15 +222,22 @@ def _guest_snapshots(
     project: EpisodeProject,
 ) -> AppliedSnapshots:
     """Sanitized guest and editor deltas, and the comments a frozen link shows."""
-    from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
+    from podcast_mcp.services.collaboration import (
+        host_only_comment_ids,
+        sanitize_guest_document_event,
+        unlink_edits,
+    )
 
     refused = AppliedSnapshots(resync, guest_snapshot=resync, editor_snapshot=resync)
     if "resync" in before or "resync" in after:
         return refused
+    private = host_only_comment_ids(project)
     views = [
         [
             sanitize_guest_document_event(
-                {"snapshot": unlink_edits(project, snap)}, cut_words=cut_words
+                {"snapshot": unlink_edits(project, snap)},
+                cut_words=cut_words,
+                private_comments=private,
             )["snapshot"]
             for snap in (before, after)
         ]

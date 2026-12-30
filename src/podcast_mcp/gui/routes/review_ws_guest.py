@@ -185,6 +185,7 @@ class GuestSocket:
                 {"type": "Snapshot", "plane": "document", **document},
                 capabilities=self.admission.row.get("capabilities"),
                 viewer=self.admission.viewer,
+                private_comments=await run(self.frozen_state.private_comment_ids),
             )
         )
 

@@ -557,6 +557,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         head_after="h2",
         guest_snapshot=None,
         history_owners=StepOwners("guest", None),
+        project=project,
     )
     _strict_validate(DocumentSubmitAppliedReply, host_applied)
     assert host_applied["history_head_id"] == "h2"
@@ -576,6 +577,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         head_after="h1",
         guest_snapshot=guest_delta,
         history_owners=StepOwners("guest", None),
+        project=project,
     )
     _strict_validate(GuestDocumentSubmitReply, guest_applied)
     assert guest_applied["history_head_id"] is None

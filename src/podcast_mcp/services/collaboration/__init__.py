@@ -144,6 +144,8 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.collaboration.guest_scope import (
         hidden_edit_ids,
+        host_only_comment_ids,
+        private_comment_ids,
         refuse_unseen_comment,
         unlink_edits,
     )
@@ -635,6 +637,7 @@ __all__ = [
     "hidden_edit_ids",
     "hidden_from_caller",
     "host_approved_replay",
+    "host_only_comment_ids",
     "inject_share_document_head",
     "invite_share_acl",
     "is_live_record_role",
@@ -653,6 +656,7 @@ __all__ = [
     "open_resolved_share_workspace",
     "open_share_workspace",
     "parse_utc_timestamp",
+    "private_comment_ids",
     "read_tunnel_status",
     "record_bootstrap",
     "record_delegated_sharing_activity",
