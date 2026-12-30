@@ -13,9 +13,9 @@ import os
 import random
 import shutil
 import wave
-from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, cast
+from typing import IO, cast
 
 from pydantic import ValidationError
 
@@ -30,26 +30,53 @@ from podcast_mcp.project.io import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
-from podcast_mcp.util.atomic_file import atomic_write
-from podcast_mcp.util.atomic_json import copy_file_atomic, load_json_object, write_json_atomic
-from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.process import CalledProcessError
-from podcast_mcp.util.progress import progress_task
-from podcast_mcp.util.wav import open_wav
-
-from .edit import EditService
-from .golden_ear_results import (
-    AcceptanceRollup,
+from podcast_mcp.services.document.golden_ear_results import (
     AudioRoleEntry,
     BuildResult,
     JoinMetrics,
     JoinQualityWire,
     PairAudioDiagnostics,
     PairRow,
-    PerClassRollups,
-    ScoreReport,
     WavPair,
 )
+from podcast_mcp.services.document.golden_ear_score import (
+    ALLOWED_CLASSES as ALLOWED_CLASSES,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    DEFAULT_LIMIT as DEFAULT_LIMIT,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    GATED_N_FLOOR as GATED_N_FLOOR,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    LISTEN_DIRNAME as LISTEN_DIRNAME,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    PREFER_EDIT_GATED_MIN as PREFER_EDIT_GATED_MIN,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    _normalize_leftover as _normalize_leftover,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    _normalize_prefer as _normalize_prefer,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    _read_answers as _read_answers,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    min_gated_n_for as min_gated_n_for,
+)
+from podcast_mcp.services.document.golden_ear_score import (
+    score_golden_ear as score_golden_ear,
+)
+from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.progress import progress_task
+from podcast_mcp.util.wav import open_wav
+
+from .edit import EditService
 from .golden_ear_workspace import (
     _prepare_workspace,
     _publish_build_workspace,
@@ -60,20 +87,10 @@ from .play_compose_results import AuditionContextReport
 from .retake_census import RETAKE_CLASSES, RetakeCensus
 from .timeline import TimelineService
 
-DEFAULT_LIMIT = 40
 MAX_LIMIT = 500
 DEFAULT_PAD_SEC = 2.0
-# Repetition/restart proposals use the same pending-preview A/B harness as
-# fillers and pauses.  They remain review-required in the tighten path.
-ALLOWED_CLASSES = ("filler", "pause", "repetition", "restart")
-PREFER_EDIT_GATED_MIN = 0.90
-GATED_N_FLOOR = 2
 ANSWERS_FIELDS = ("pair_id", "prefer", "leftover_consonant", "notes")
-LISTEN_DIRNAME = "listen"
 JOIN_ERRORS = (OSError, ValueError, CalledProcessError)
-_PREFER_TIE = frozenset({"tie", "same", "either"})
-_LEFTOVER_YES = frozenset({"yes", "y", "true", "1"})
-_LEFTOVER_NO = frozenset({"no", "n", "false", "0"})
 
 
 def resolve_project_file(project: Path) -> Path:
@@ -108,10 +125,6 @@ def bound_limit(limit: int) -> int:
             f"limit must be between 1 and {MAX_LIMIT}", code="golden_ear_limit_out_of_range"
         )
     return value
-
-
-def min_gated_n_for(limit: int) -> int:
-    return 1 if int(limit) < GATED_N_FLOOR else GATED_N_FLOOR
 
 
 def _reason_class(reason: str | None, classes: tuple[str, ...]) -> str | None:
@@ -429,6 +442,140 @@ def _render_candidate_pair(
     return row
 
 
+@dataclass(frozen=True)
+class _BuildRunSpec:
+    src_file: Path
+    out: Path
+    class_names: tuple[str, ...]
+    cap: int
+    tier: str
+    pad: float
+    seed: int | None
+
+
+def _prepare_build_staging(out: Path, *, force: bool) -> Path:
+    for answers in (out / LISTEN_DIRNAME / "answers.csv", out / "answers.csv"):
+        if answers_have_preferences(answers) and not force:
+            raise FileExistsError(
+                f"filled answers.csv present; pass force=True to rebuild: {answers}"
+            )
+    if _out_has_content(out) and not force:
+        raise FileExistsError(f"non-empty --out; pass force=True to rebuild: {out}")
+    if force:
+        (out / "key.json").unlink(missing_ok=True)
+    staging = out.parent / f".{out.name}.staging"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+    return staging
+
+
+def _render_build_pairs(
+    ws: ProjectWorkspace,
+    play: PlayService,
+    edit_svc: EditService,
+    staging: Path,
+    spec: _BuildRunSpec,
+    census: RetakeCensus | None,
+) -> tuple[list[PairRow], int]:
+    candidates = _candidate_decisions(list(ws.project.edit_decisions), spec.class_names)
+    rng = random.Random(spec.seed)
+    rng.shuffle(candidates)
+    listen_root = staging / LISTEN_DIRNAME
+    listen_root.mkdir(parents=True, exist_ok=True)
+    track_ids = {
+        edit.track_id
+        for edit in candidates
+        if edit.track_id is not None and (census is None or census.renderable(edit.id))
+    }
+    audio_caches = build_track_audio_caches(ws.project, track_ids) if track_ids else {}
+    pairs: list[PairRow] = []
+    skipped = 0
+    with progress_task("golden-ear-build", "Golden-ear pairs", total=spec.cap) as task:
+        task.set_phase("render", "Render leave-in and edited windows")
+        for edit in candidates:
+            if len(pairs) >= spec.cap:
+                break
+            pair_id = _pair_id(len(pairs))
+            row = _render_candidate_pair(
+                play,
+                edit_svc,
+                edit,
+                listen_root / pair_id,
+                diagnostics_dir=staging / "diagnostics" / pair_id,
+                pad_sec=spec.pad,
+                rng=rng,
+                census=census,
+                audio_caches=audio_caches,
+                class_names=spec.class_names,
+            )
+            if row is None:
+                skipped += 1
+                continue
+            pairs.append(row)
+            task.advance(1, message=pair_id)
+    return pairs, skipped
+
+
+def _write_build_artifacts(
+    staging: Path,
+    spec: _BuildRunSpec,
+    pairs: list[PairRow],
+    skipped: int,
+    census: RetakeCensus | None,
+) -> BuildResult:
+    listen_root = staging / LISTEN_DIRNAME
+    key = {
+        "intensity": spec.tier,
+        "source_project": str(spec.src_file),
+        "source_fingerprint": source_fingerprint(spec.src_file),
+        "workspace": str(spec.out / "workspace"),
+        "listen_dir": str(spec.out / LISTEN_DIRNAME),
+        "pad_sec": spec.pad,
+        "classes": list(spec.class_names),
+        "limit": spec.cap,
+        "seed": spec.seed,
+        "skipped_unsuggestable": skipped,
+        "pair_count": len(pairs),
+        "min_gated_n": min_gated_n_for(spec.cap),
+        "pairs": pairs,
+    }
+    manifest = {
+        "pad_sec": spec.pad,
+        "classes": list(spec.class_names),
+        "pair_count": len(pairs),
+        "pairs": [{"id": row["id"]} for row in pairs],
+        "owner_only": False,
+        "instructions": "Listen to 1.wav vs 2.wav. Fill prefer=1|2|tie and leftover_consonant=yes|no.",
+    }
+    write_json_atomic(staging / "key.json", key)
+    if census is not None:
+        census.write(
+            staging,
+            run={
+                name: key[name]
+                for name in (
+                    "source_fingerprint",
+                    "intensity",
+                    "classes",
+                    "limit",
+                    "seed",
+                    "pad_sec",
+                )
+            },
+        )
+    write_json_atomic(listen_root / "manifest.json", manifest)
+    _write_answers_template(listen_root / "answers.csv", [row["id"] for row in pairs])
+    _publish_build_workspace(staging, spec.out)
+    return {
+        "out_dir": str(spec.out),
+        "listen_dir": str(spec.out / LISTEN_DIRNAME),
+        "pair_count": len(pairs),
+        "skipped_unsuggestable": skipped,
+        "workspace": str(spec.out / "workspace"),
+    }
+
+
 def build_golden_ear(
     project: Path,
     out_dir: Path,
@@ -456,293 +603,21 @@ def build_golden_ear(
             "retake census requires both repetition and restart classes only",
             code="retake_census_classes_required",
         )
-    cap = bound_limit(limit)
-    tier = normalize_tighten_intensity(intensity)
-    pad = validate_pad_sec(pad_sec)
-    for answers in (out / LISTEN_DIRNAME / "answers.csv", out / "answers.csv"):
-        if answers_have_preferences(answers) and not force:
-            raise FileExistsError(
-                f"filled answers.csv present; pass force=True to rebuild: {answers}"
-            )
-    if _out_has_content(out) and not force:
-        raise FileExistsError(f"non-empty --out; pass force=True to rebuild: {out}")
-    if force:
-        (out / "key.json").unlink(missing_ok=True)
-    staging = out.parent / f".{out.name}.staging"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True, exist_ok=True)
+    spec = _BuildRunSpec(
+        src_file=src_file,
+        out=out,
+        class_names=class_names,
+        cap=bound_limit(limit),
+        tier=normalize_tighten_intensity(intensity),
+        pad=validate_pad_sec(pad_sec),
+        seed=seed,
+    )
+    staging = _prepare_build_staging(out, force=force)
     dest_file = _prepare_workspace(src_file, out, staging)
     ws = ProjectWorkspace.open(dest_file)
     edit_svc = EditService(ws)
     play = PlayService(ws)
-    edit_svc.propose_tighten(intensity=tier)
-    census = RetakeCensus(ws.project, pad_sec=pad) if retake_census else None
-    candidates = _candidate_decisions(list(ws.project.edit_decisions), class_names)
-    rng = random.Random(seed)
-    rng.shuffle(candidates)
-    listen_root = staging / LISTEN_DIRNAME
-    listen_root.mkdir(parents=True, exist_ok=True)
-    track_ids = {
-        edit.track_id
-        for edit in candidates
-        if edit.track_id is not None and (census is None or census.renderable(edit.id))
-    }
-    audio_caches = build_track_audio_caches(ws.project, track_ids) if track_ids else {}
-    pairs: list[PairRow] = []
-    skipped = 0
-    with progress_task("golden-ear-build", "Golden-ear pairs", total=cap) as task:
-        task.set_phase("render", "Render leave-in and edited windows")
-        for edit in candidates:
-            if len(pairs) >= cap:
-                break
-            pair_id = _pair_id(len(pairs))
-            pair_dir = listen_root / pair_id
-            row = _render_candidate_pair(
-                play,
-                edit_svc,
-                edit,
-                pair_dir,
-                diagnostics_dir=staging / "diagnostics" / pair_id,
-                pad_sec=pad,
-                rng=rng,
-                census=census,
-                audio_caches=audio_caches,
-                class_names=class_names,
-            )
-            if row is None:
-                skipped += 1
-                continue
-            pairs.append(row)
-            task.advance(1, message=pair_id)
-    key = {
-        "intensity": tier,
-        "source_project": str(src_file),
-        "source_fingerprint": source_fingerprint(src_file),
-        "workspace": str(out / "workspace"),
-        "listen_dir": str(out / LISTEN_DIRNAME),
-        "pad_sec": pad,
-        "classes": list(class_names),
-        "limit": cap,
-        "seed": seed,
-        "skipped_unsuggestable": skipped,
-        "pair_count": len(pairs),
-        "min_gated_n": min_gated_n_for(cap),
-        "pairs": pairs,
-    }
-    manifest = {
-        "pad_sec": pad,
-        "classes": list(class_names),
-        "pair_count": len(pairs),
-        "pairs": [{"id": row["id"]} for row in pairs],
-        "owner_only": False,
-        "instructions": "Listen to 1.wav vs 2.wav. Fill prefer=1|2|tie and leftover_consonant=yes|no.",
-    }
-    write_json_atomic(staging / "key.json", key)
-    if census is not None:
-        census.write(
-            staging,
-            run={
-                name: key[name]
-                for name in (
-                    "source_fingerprint",
-                    "intensity",
-                    "classes",
-                    "limit",
-                    "seed",
-                    "pad_sec",
-                )
-            },
-        )
-    write_json_atomic(listen_root / "manifest.json", manifest)
-    _write_answers_template(listen_root / "answers.csv", [row["id"] for row in pairs])
-    _publish_build_workspace(staging, out)
-    return {
-        "out_dir": str(out),
-        "listen_dir": str(out / LISTEN_DIRNAME),
-        "pair_count": len(pairs),
-        "skipped_unsuggestable": skipped,
-        "workspace": str(out / "workspace"),
-    }
-
-
-def _normalize_prefer(raw: str, meta: Mapping[str, Any]) -> str | None:
-    text = raw.strip().lower().replace("_", "-").replace(" ", "")
-    if not text:
-        return None
-    if text in _PREFER_TIE:
-        return "tie"
-    if text in {"1", "2"}:
-        filename = f"{text}.wav"
-        if filename == str(meta.get("edit_file") or ""):
-            return "edit"
-        if filename == str(meta.get("leave_file") or ""):
-            return "leave-in"
-        return None
-    return None
-
-
-def _normalize_leftover(raw: str) -> bool | None:
-    text = raw.strip().lower()
-    if text in _LEFTOVER_YES:
-        return True
-    if text in _LEFTOVER_NO:
-        return False
-    return None
-
-
-def _read_answers(answers_path: Path) -> Mapping[str, Mapping[str, str | None]]:
-    rows: dict[str, Mapping[str, str | None]] = {}
-    with answers_path.open(encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            pair_id = (row.get("pair_id") or "").strip()
-            if not pair_id or pair_id in rows:
-                continue
-            rows[pair_id] = row
-    return rows
-
-
-def score_golden_ear(out_dir: Path, answers: Path) -> ScoreReport:
-    """Score a filled answers CSV against ``key.json`` in ``out_dir``."""
-    root = Path(out_dir).expanduser().resolve()
-    key_path = root / "key.json"
-    key = load_json_object(key_path)
-    if key is None:
-        raise FileNotFoundError(f"missing key.json in {root}")
-    pair_list = list(key.get("pairs") or [])
-    pairs = {str(row["id"]): row for row in pair_list}
-    pair_count = int(key.get("pair_count") or len(pair_list))
-    limit = int(key.get("limit") or DEFAULT_LIMIT)
-    min_gated_n = int(key.get("min_gated_n") or min_gated_n_for(limit))
-    answers_path = Path(answers).expanduser()
-    if not answers_path.is_absolute():
-        answers_path = root / answers_path
-    if not answers_path.is_file():
-        listen_fallback = root / LISTEN_DIRNAME / "answers.csv"
-        if listen_fallback.is_file() and answers_path.name == "answers.csv":
-            answers_path = listen_fallback
-        else:
-            raise FileNotFoundError(f"answers file not found: {answers_path}")
-
-    answer_rows = _read_answers(answers_path)
-    scored: list[dict[str, Any]] = []
-    missing_n = 0
-    leftover_fails = 0
-    incomplete = False
-    for pair_id, meta in pairs.items():
-        row = answer_rows.get(pair_id) or {}
-        prefer = _normalize_prefer(row.get("prefer") or "", meta)
-        leftover = _normalize_leftover(row.get("leftover_consonant") or "")
-        missing = prefer is None
-        answered = prefer is not None and leftover is not None
-        if missing:
-            missing_n += 1
-            incomplete = True
-            prefer = "leave-in"
-        if leftover is None:
-            leftover = True
-            leftover_fails += 1
-            incomplete = True
-        elif leftover:
-            leftover_fails += 1
-        scored.append(
-            {
-                "id": pair_id,
-                "prefer": prefer,
-                "missing": missing,
-                "answered": answered,
-                "leftover_consonant": leftover,
-                "class": meta.get("class") or "filler",
-                "reason": meta.get("reason") or "",
-                "track_id": meta.get("track_id") or "",
-                "gated": bool(meta.get("gated")),
-                "notes": row.get("notes") or "",
-            }
-        )
-
-    def _rate(rows: list[dict[str, Any]]) -> float | None:
-        if not rows:
-            return None
-        return sum(1 for r in rows if r["prefer"] == "edit") / len(rows)
-
-    def _acceptance_rollup(rows: list[dict[str, Any]]) -> AcceptanceRollup:
-        answered = [row for row in rows if row["answered"]]
-        return {
-            "n": len(rows),
-            "answered_n": len(answered),
-            "missing_n": len(rows) - len(answered),
-            "prefer_edit": _rate(rows),
-            "prefer_edit_answered": _rate(answered),
-            "ties": sum(1 for row in rows if row["prefer"] == "tie"),
-            "leftover_consonant_fails": sum(1 for row in rows if row["leftover_consonant"]),
-        }
-
-    gated_rows = [r for r in scored if r["gated"]]
-    per_class: dict[str, AcceptanceRollup] = {}
-    for name in ALLOWED_CLASSES:
-        class_rows = [r for r in scored if r["class"] == name]
-        per_class[name] = {
-            **_acceptance_rollup(class_rows),
-        }
-    per_reason = {
-        reason: _acceptance_rollup([row for row in scored if row["reason"] == reason])
-        for reason in sorted({row["reason"] for row in scored})
-    }
-    per_track = {
-        track_id: _acceptance_rollup([row for row in scored if row["track_id"] == track_id])
-        for track_id in sorted({row["track_id"] for row in scored})
-    }
-    prefer_edit_gated = _rate(gated_rows)
-    prefer_edit_all = _rate(scored)
-    gated_n = len(gated_rows)
-    gated_in_key = sum(1 for row in pair_list if row.get("gated"))
-    gated_bar = (
-        prefer_edit_gated is not None
-        and prefer_edit_gated >= PREFER_EDIT_GATED_MIN
-        and gated_n >= min_gated_n
-        and gated_in_key >= min_gated_n
-    )
-    leftover_bar = leftover_fails == 0
-    complete_bar = missing_n == 0 and not incomplete
-    passed = gated_bar and leftover_bar and complete_bar
-    fail_reasons: list[str] = []
-    if not gated_bar:
-        if prefer_edit_gated is None:
-            fail_reasons.append("no gated answers")
-        elif gated_n < min_gated_n or gated_in_key < min_gated_n:
-            fail_reasons.append(
-                f"gated_n={gated_n} gated_in_key={gated_in_key} below min_gated_n={min_gated_n}"
-            )
-        else:
-            fail_reasons.append("gated prefer-edit below 90%")
-    if not leftover_bar:
-        fail_reasons.append(f"{leftover_fails} leftover-consonant fail(s)")
-    if missing_n:
-        fail_reasons.append(f"missing_n={missing_n} pair_count={pair_count}")
-    elif incomplete:
-        fail_reasons.append("incomplete leftover_consonant answers")
-    if not passed:
-        fail_reasons.append(
-            f"pair_count={pair_count} gated_n={gated_n} n_answers={len(scored) - missing_n}"
-        )
-    report: ScoreReport = {
-        "n_answers": len(scored) - missing_n,
-        "gated_n": gated_n,
-        "all_n": len(scored),
-        "pair_count": pair_count,
-        "missing_n": missing_n,
-        "min_gated_n": min_gated_n,
-        "prefer_edit_all": prefer_edit_all,
-        "prefer_edit_gated": prefer_edit_gated,
-        "per_class": cast(PerClassRollups, per_class),
-        "per_reason": per_reason,
-        "per_track": per_track,
-        "leftover_consonant_fails": leftover_fails,
-        "bar": (
-            f"prefer-edit on gated cuts >= {PREFER_EDIT_GATED_MIN:.0%} "
-            f"with gated_n >= {min_gated_n} and zero leftover-consonant fails"
-        ),
-        "pass": passed,
-        "fail_reasons": fail_reasons,
-    }
-    return report
+    edit_svc.propose_tighten(intensity=spec.tier)
+    census = RetakeCensus(ws.project, pad_sec=spec.pad) if retake_census else None
+    pairs, skipped = _render_build_pairs(ws, play, edit_svc, staging, spec, census)
+    return _write_build_artifacts(staging, spec, pairs, skipped, census)
