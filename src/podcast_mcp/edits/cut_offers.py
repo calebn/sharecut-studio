@@ -15,7 +15,7 @@ from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, UnconfirmedCutSp
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, EpisodeProject
-from podcast_mcp.util.batch_scope import batch_scope
+from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 
 
 @batch_scope()
@@ -26,25 +26,27 @@ def assess_offer(
     defaults: dict[str, Any],
     session_timeline: SessionTimeline | None = None,
 ) -> list[CutScopeHold]:
-    if edit.exact_range is not None:
-        try:
-            _range_candidate(project, [edit], defaults=defaults)
-        except ScopeChangedAtApproval as exc:
-            return list(exc.held)
-        except UnconfirmedCutSpeech:
+    with frozen_state():
+        if edit.exact_range is not None:
+            try:
+                _range_candidate(project, [edit], defaults=defaults)
+            except ScopeChangedAtApproval as exc:
+                return list(exc.held)
+            except UnconfirmedCutSpeech:
+                return [CutScopeHold(edit.id, (), "peer_speech")]
+            return []
+        st = session_timeline or SessionTimeline(project, frozen=True)
+        with _scoped_session_timeline(st):
+            result = (
+                _apply_mute_edit(project, edit, defaults=defaults)
+                if edit.type is EditDecisionType.MUTE
+                else _apply_source_remove(project, edit, defaults=defaults, batch=())
+            )
+        if isinstance(result, CutScopeHold):
+            return [result]
+        if isinstance(result, CutSpeechConfirmation):
             return [CutScopeHold(edit.id, (), "peer_speech")]
         return []
-    with _scoped_session_timeline(session_timeline):
-        result = (
-            _apply_mute_edit(project, edit, defaults=defaults)
-            if edit.type is EditDecisionType.MUTE
-            else _apply_source_remove(project, edit, defaults=defaults, batch=())
-        )
-    if isinstance(result, CutScopeHold):
-        return [result]
-    if isinstance(result, CutSpeechConfirmation):
-        return [CutScopeHold(edit.id, (), "peer_speech")]
-    return []
 
 
 def assess_source_offer(

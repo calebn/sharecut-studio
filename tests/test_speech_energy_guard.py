@@ -2119,3 +2119,99 @@ def test_removal_cells_handles_empty_span_and_custom_clear_predicate(tmp_path: P
         clip_clear_of_range_fn=lambda clip, lo, hi: clip.id == "g2",
     )
     assert custom.sole == [] and custom.shared != []
+
+
+def test_peer_voice_lookups_memoize_inside_frozen_state_and_stay_mutation_safe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits import speech_energy_guard
+    from podcast_mcp.edits.speech_energy_frames import track_timeline_extent
+    from podcast_mcp.util.batch_scope import frozen_state
+
+    p = _two_track(duration=12.0)
+    p.clips = [
+        Clip(id="g1", track_id="guest", source_start=0.0, source_end=5.0, timeline_start=0.0)
+    ]
+    profiles = {
+        "host": LevelProfile(room_db=-60.0, speech_db=-24.0, loud_db=-18.0),
+        "guest": LevelProfile(room_db=-60.0, speech_db=-28.0, loud_db=-22.0),
+    }
+    profile_calls = 0
+
+    def fake_profile(_proj: EpisodeProject, tid: str, **_kwargs: object) -> LevelProfile:
+        nonlocal profile_calls
+        profile_calls += 1
+        return profiles[tid]
+
+    monkeypatch.setattr(speech_energy_guard, "track_level_profile", fake_profile)
+
+    with frozen_state():
+        r1 = speech_energy_guard._voice_refs(p, ["host", "guest"], None)
+        r1["host"] = 999.0  # caller mutation must not taint the frozen cache
+        r2 = speech_energy_guard._voice_refs(p, ["host", "guest"], None)
+        assert r2["host"] == profiles["host"].path_reference_db
+        assert speech_energy_guard._voice_reach_db(p, "guest", None) == pytest.approx(
+            profiles["guest"].voice_reach_db
+        )
+        assert speech_energy_guard._voice_reach_db(p, "guest", None) == pytest.approx(
+            profiles["guest"].voice_reach_db
+        )
+        assert track_timeline_extent(p, "guest") == 5.0
+        assert track_timeline_extent(p, "guest") == 5.0
+    assert profile_calls == 2
+
+    # Outside frozen_state(), mutations to tracks/clips/profiles are seen immediately.
+    p.clips[0].source_end = 7.5
+    assert track_timeline_extent(p, "guest") == 7.5
+    profiles["guest"] = LevelProfile(room_db=-60.0, speech_db=-32.0, loud_db=-26.0)
+    r3 = speech_energy_guard._voice_refs(p, ["host", "guest"], None)
+    assert r3["guest"] == profiles["guest"].path_reference_db
+    assert profile_calls == 8
+
+
+def test_removal_cells_interval_index_parity_across_multiple_overlays_and_frozen(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.edits import speech_energy_guard
+    from podcast_mcp.edits.speech_energy_frames import _removal_cells
+    from podcast_mcp.util.batch_scope import frozen_state
+
+    p = _two_track(duration=12.0)
+    p.meta.workspace_dir = str(tmp_path)
+    p.clips = [
+        Clip(id="g1", track_id="guest", source_start=0.0, source_end=3.0, timeline_start=0.0),
+        Clip(id="g2", track_id="guest", source_start=2.0, source_end=5.0, timeline_start=2.0),
+        Clip(id="g3", track_id="guest", source_start=6.0, source_end=9.0, timeline_start=6.0),
+        Clip(id="g4", track_id="guest", source_start=7.5, source_end=10.0, timeline_start=7.5),
+    ]
+    defaults = load_defaults()
+    for span in [(2.2, 2.8), (2.999999, 6.000001), (7.6, 8.8)]:
+        with frozen_state():
+            indexed = _removal_cells(
+                p, "guest", span[0], span[1], None, removal_span=span, defaults=defaults
+            )
+            indexed_repeat = _removal_cells(
+                p, "guest", span[0], span[1], None, removal_span=span, defaults=defaults
+            )
+        reference = _removal_cells(
+            p,
+            "guest",
+            span[0],
+            span[1],
+            None,
+            removal_span=span,
+            defaults=defaults,
+            clip_clear_of_range_fn=speech_energy_guard.clip_clear_of_range,
+        )
+        # Custom-fn identity check exercises the full linear scan fallback when wrapped.
+        full_scan = _removal_cells(
+            p,
+            "guest",
+            span[0],
+            span[1],
+            None,
+            removal_span=span,
+            defaults=defaults,
+            clip_clear_of_range_fn=lambda c, a, b: speech_energy_guard.clip_clear_of_range(c, a, b),
+        )
+        assert indexed == indexed_repeat == reference == full_scan

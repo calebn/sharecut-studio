@@ -24,7 +24,7 @@ from podcast_mcp.engines.split_lanes import given_spans
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.batch_scope import frozen, frozen_reader, scoped, scoped_get
-from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
+from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
@@ -237,6 +237,19 @@ def carried_placements(project: EpisodeProject, track: Track) -> list[Placement]
     ]
 
 
+def _carried_merged(
+    project: EpisodeProject, track: Track
+) -> tuple[tuple[tuple[float, float], ...], tuple[float, ...]]:
+    carried = tuple(
+        merge_intervals(
+            (p.tl_start, p.tl_end)
+            for p in carried_placements(project, track)
+            if p.tl_end > p.tl_start
+        )
+    )
+    return carried, tuple(hi for _, hi in carried)
+
+
 def carried_spans(
     project: EpisodeProject, track_id: str, spans: Sequence[tuple[float, float]], least: float
 ) -> list[tuple[int, tuple[float, float]]]:
@@ -246,13 +259,25 @@ def carried_spans(
     track = project.track_by_id(track_id)
     if track is None or not given_spans(project, track_id):
         return list(enumerate(spans))
-    carried = merge_intervals((p.tl_start, p.tl_end) for p in carried_placements(project, track))
-    return [
-        (index, (lo, hi))
-        for index, span in enumerate(spans)
-        for lo, hi in intersect_intervals([span], carried)
-        if hi - lo >= least
-    ]
+    carried, ends = frozen(
+        ("lane_window.carried", id(project), track.id),
+        lambda: _carried_merged(project, track),
+        keep=project,
+    )
+    out: list[tuple[int, tuple[float, float]]] = []
+    n = len(carried)
+    for index, (s_lo, s_hi) in enumerate(spans):
+        if s_hi <= s_lo:
+            continue
+        j = bisect_right(ends, s_lo)
+        while j < n and carried[j][0] < s_hi:
+            c_lo, c_hi = carried[j]
+            lo = s_lo if s_lo >= c_lo else c_lo
+            hi = s_hi if s_hi <= c_hi else c_hi
+            if hi > lo and hi - lo >= least:
+                out.append((index, (lo, hi)))
+            j += 1
+    return out
 
 
 def primary_media(project: EpisodeProject, track: Track) -> Path | None:

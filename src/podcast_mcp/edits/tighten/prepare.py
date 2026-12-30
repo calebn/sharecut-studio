@@ -43,6 +43,7 @@ from podcast_mcp.edits.tighten_reasons import (
 from podcast_mcp.models import (
     EpisodeProject,
 )
+from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.timebase import SourceSec
@@ -734,26 +735,29 @@ def analyze_candidates(
     other (:func:`_resolve_analyzed_cuts`), so a trim whose twin does not survive is not
     lost with it.
     """
-    air = session_air or SessionAir(project, audio_caches=audio_caches, word_indexes=word_indexes)
-    timeline = air.timeline
-    if timeline_caches is None:
-        timeline_caches = shared_timeline_rms_caches(project, defaults=defaults)
-
-    def analyze(candidate: _CutCandidate) -> _AnalyzedCut | CutRejected:
-        ctx = _PrepareContext(
-            defaults,
-            audio_cache=audio_caches.get(candidate.track_id),
-            speaker_context=speaker_context,
-            word_index=word_indexes.get(candidate.track_id),
-            peer_indexes=peer_indexes,
-            audio_caches=audio_caches,
-            session_air=air,
-            timeline_caches=timeline_caches,
-            timeline=timeline,
+    with frozen_state():
+        air = session_air or SessionAir(
+            project, audio_caches=audio_caches, word_indexes=word_indexes
         )
-        prepared = _prepare_candidate(project, candidate, ctx)
-        if isinstance(prepared, CutRejected):
-            return prepared
-        return _finish_candidate(project, prepared, defaults, audio_cache=ctx.audio_cache)
+        timeline = air.timeline
+        if timeline_caches is None:
+            timeline_caches = shared_timeline_rms_caches(project, defaults=defaults)
 
-    return run_parallel(candidates, analyze, max_workers=max_workers)
+        def analyze(candidate: _CutCandidate) -> _AnalyzedCut | CutRejected:
+            ctx = _PrepareContext(
+                defaults,
+                audio_cache=audio_caches.get(candidate.track_id),
+                speaker_context=speaker_context,
+                word_index=word_indexes.get(candidate.track_id),
+                peer_indexes=peer_indexes,
+                audio_caches=audio_caches,
+                session_air=air,
+                timeline_caches=timeline_caches,
+                timeline=timeline,
+            )
+            prepared = _prepare_candidate(project, candidate, ctx)
+            if isinstance(prepared, CutRejected):
+                return prepared
+            return _finish_candidate(project, prepared, defaults, audio_cache=ctx.audio_cache)
+
+        return run_parallel(candidates, analyze, max_workers=max_workers)
