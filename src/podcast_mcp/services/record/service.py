@@ -4,16 +4,10 @@ from __future__ import annotations
 
 import itertools
 import sqlite3
-import threading
 import time
-import weakref
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
-
-from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.io import open_project
@@ -23,56 +17,80 @@ from podcast_mcp.services.app import (
     assert_workspace_admitted,
     normalize_workspace_path,
 )
-from podcast_mcp.services.collaboration import (
-    CAP_MONITOR,
-    SHARE_KIND_RECORD,
-    drop_absolute_path_strings,
-    get_share_registry,
-    is_live_record_role,
-    list_usable_shares,
-    share_is_usable,
-)
+from podcast_mcp.services.collaboration import CAP_MONITOR, list_usable_shares
 from podcast_mcp.services.record import live_media
-from podcast_mcp.services.record.commands import (
-    COMMAND_TYPES,
-    RecordAuthzError,
-    RecordCommand,
-    authorize_record_command,
-)
-from podcast_mcp.services.record.e2ee_relay import RELAYED_FANOUTS as _RELAYED
-from podcast_mcp.services.record.event_filter import _MARKER_BODY
+from podcast_mcp.services.record.commands import RecordAuthzError, RecordCommand
 from podcast_mcp.services.record.event_filter import (
     filter_record_event_for_guest as filter_record_event_for_guest,
 )
-from podcast_mcp.services.record.landing_math import (
-    check_target_for_project,
-)
-from podcast_mcp.services.record.leave_grace import LeaveGrace, PendingLeaves, guest_key
+from podcast_mcp.services.record.landing_math import check_target_for_project
+from podcast_mcp.services.record.leave_grace import LeaveGrace
 from podcast_mcp.services.record.live_comments import (
-    RecordLiveCommentError,
     live_comment_store_for,
     upsert_live_comment,
 )
 from podcast_mcp.services.record.live_media_results import LiveEcho
-from podcast_mcp.services.record.live_place import live_take_start_s
-from podcast_mcp.services.record.names import with_labels
-from podcast_mcp.services.record.participants import (
-    RecordParticipantStore,
-    close_participant_stores_under,
+from podcast_mcp.services.record.reducer import RecordStateError, apply_record_command
+from podcast_mcp.services.record.runtime import _AUTHORITIES as _AUTHORITIES
+from podcast_mcp.services.record.runtime import _CONN_LOCK as _CONN_LOCK
+from podcast_mcp.services.record.runtime import _CONNECTIONS as _CONNECTIONS
+from podcast_mcp.services.record.runtime import _HOST_CONNS as _HOST_CONNS
+from podcast_mcp.services.record.runtime import _LEAVES as _LEAVES
+from podcast_mcp.services.record.runtime import _LIVE_SERVICES as _LIVE_SERVICES
+from podcast_mcp.services.record.runtime import _STORE_LOCK as _STORE_LOCK
+from podcast_mcp.services.record.runtime import _WATCHERS as _WATCHERS
+from podcast_mcp.services.record.runtime import LEASE_IN_USE_GRACE_S as LEASE_IN_USE_GRACE_S
+from podcast_mcp.services.record.runtime import WATCHERS_PER_ROOM as WATCHERS_PER_ROOM
+from podcast_mcp.services.record.runtime import InviteClosure as InviteClosure
+from podcast_mcp.services.record.runtime import LeaseInUseError as LeaseInUseError
+from podcast_mcp.services.record.runtime import ObserverFrame as ObserverFrame
+from podcast_mcp.services.record.runtime import RecordRoomChangedError as RecordRoomChangedError
+from podcast_mcp.services.record.runtime import _authority_for as _authority_for
+from podcast_mcp.services.record.runtime import _Conn as _Conn
+from podcast_mcp.services.record.runtime import _discard_watcher as _discard_watcher
+from podcast_mcp.services.record.runtime import _now_pair as _now_pair
+from podcast_mcp.services.record.runtime import _participants_for as _participants_for
+from podcast_mcp.services.record.runtime import (
+    _persist_host_offline_since as _persist_host_offline_since,
 )
-from podcast_mcp.services.record.reducer import (
-    RecordStateError,
-    apply_record_command,
-    prepare_host_rejoin,
+from podcast_mcp.services.record.runtime import _release_connection as _release_connection
+from podcast_mcp.services.record.runtime import _store_for as _store_for
+from podcast_mcp.services.record.runtime import _workspace_cache_key as _workspace_cache_key
+from podcast_mcp.services.record.runtime import (
+    assert_snapshot_not_open,
+    clear_runtime_for_workspace,
+    drain_idle_runtime_stores,
+    has_active_record_share,
+    latest_record_share_session_id,
+    matching_live_services,
+    record_host_disconnect_since,
+    register_live_service,
+    reset_room_stores,
+    reset_runtime_state_for_tests,
+    watcher_has,
+    watcher_readd,
+    watcher_try_add,
 )
+from podcast_mcp.services.record.runtime import claim_connection as claim_connection
+from podcast_mcp.services.record.runtime import (
+    clear_connections_for_hub as clear_connections_for_hub,
+)
+from podcast_mcp.services.record.runtime import connection_holds as connection_holds
+from podcast_mcp.services.record.runtime import flush_pending_leaves as flush_pending_leaves
+from podcast_mcp.services.record.runtime import guest_conn_active as guest_conn_active
+from podcast_mcp.services.record.runtime import host_conn_active as host_conn_active
+from podcast_mcp.services.record.runtime import hub_has_live_connections as hub_has_live_connections
+from podcast_mcp.services.record.runtime import infer_host_offline_since as infer_host_offline_since
+from podcast_mcp.services.record.runtime import observer_view as observer_view
+from podcast_mcp.services.record.runtime import record_hub_key as record_hub_key
+from podcast_mcp.services.record.runtime import release_connection as release_connection
+from podcast_mcp.services.record.runtime import touch_connection as touch_connection
+from podcast_mcp.services.record.runtime import watcher_count as watcher_count
 from podcast_mcp.services.record.service_results import RecordSnapshotWire
 from podcast_mcp.services.record.signal import check_video_signal
 from podcast_mcp.services.record.signal_results import RecordSignalEcho
 from podcast_mcp.services.record.state import (
-    HOST_HEARTBEAT_STALE_MS,
-    HOST_OFFLINE_PAUSE_MS,
     HOST_PARTICIPANT_ID,
-    TAKE_OPEN_REMINT_MSG,
     RecordRole,
     RecordSnapshot,
     SessionTarget,
@@ -81,135 +99,49 @@ from podcast_mcp.services.record.state import (
     guest_upload_consented,
     host_runs_live,
     parse_session_target,
-    pre_roll_left_ms,
-    recording_ms,
-    recording_ms_at,
-    room_tone_countdown_left_ms,
-    start_blockers,
-    take_containing_wall,
 )
-from podcast_mcp.services.record.upload import cached_record_upload_store, parse_session_id
-from podcast_mcp.services.session_sync import (
-    SyncStore,
-    cached_store,
-    cached_sync_store,
-    drop_cached_stores_for_tests,
-    get_hub,
-    sync_db_path,
-    wait_store_operations_idle,
+from podcast_mcp.services.record.ws_dispatch import (
+    RECORD_WS_COMMAND_TYPES as RECORD_WS_COMMAND_TYPES,
 )
+from podcast_mcp.services.record.ws_dispatch import (
+    apply_record_ws_message as apply_record_ws_message,
+)
+from podcast_mcp.services.record.ws_dispatch import (
+    build_join_command,
+    build_record_apply_fn,
+    prepare_stored_payload,
+    publish_applied_event,
+    validate_record_submit,
+)
+from podcast_mcp.services.record.ws_dispatch import (
+    build_record_snapshot_wire as build_record_snapshot_wire,
+)
+from podcast_mcp.services.record.ws_dispatch import (
+    rewrite_comment_command as rewrite_comment_command,
+)
+from podcast_mcp.services.record.ws_dispatch import (
+    route_record_ws_message as route_record_ws_message,
+)
+from podcast_mcp.services.record.ws_dispatch import upsert_comment_record as upsert_comment_record
+from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
-
-class InviteClosure(StrEnum):
-    """Why an invite is closed to new guests."""
-
-    REMOVED = "removed"
-    UNKNOWN_REMOVAL = "unknown_removal"
-
-
-LEASE_IN_USE_GRACE_S = 15.0
-_SID_TTL_S = 0.5
 _SEQ = itertools.count(1)
-RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {*_RELAYED, live_media.LIVE_COMMAND}
-_STORE_LOCK = threading.Lock()
-_AUTHORITIES: dict[str, tuple[threading.RLock, set[tuple[str, str]]]] = {}
-_LIVE_SERVICES: dict[str, weakref.WeakSet[RecordSessionService]] = {}
+_SID_TTL_S = 0.5
 _SID_CACHE: BoundedCache[str, tuple[float, str | None]] = BoundedCache(256)
-
-
-class RecordRoomChangedError(RecordStateError):
-    """The host attachment raced a room change."""
-
-    def __init__(self) -> None:
-        super().__init__("record room changed during host attachment")
-
-
-class LeaseInUseError(PermissionError):
-    """A live tab already holds this participant lease."""
-
-
-@dataclass
-class _Conn:
-    connection_id: str
-    last_beat: float
-
-
-WATCHERS_PER_ROOM = 4
-"""Producer-link looks per room. A joined producer's reconnect needs socket slots too."""
-
-_CONNECTIONS: dict[str, _Conn] = {}
-_HOST_CONNS: dict[str, dict[str, tuple[float, int]]] = {}
-_WATCHERS: dict[tuple[str, str], set[str]] = {}
-_CONN_LOCK = threading.Lock()
-_LEAVES = PendingLeaves(_CONN_LOCK, _CONNECTIONS)
-flush_pending_leaves = _LEAVES.flush
-
-
-def watcher_count(hub_key: str, session_id: str) -> int:
-    """Sockets looking in on this room now. Process-local presence, never saved."""
-    with _CONN_LOCK:
-        return len(_WATCHERS.get((hub_key, session_id), ()))
-
-
-def _discard_watcher(hub_key: str, session_id: str, connection_id: str) -> bool:
-    with _CONN_LOCK:
-        ids = _WATCHERS.get((hub_key, session_id))
-        if ids is None or connection_id not in ids:
-            return False
-        ids.discard(connection_id)
-        if not ids:
-            _WATCHERS.pop((hub_key, session_id), None)
-        return True
-
-
-def _now_pair() -> tuple[float, int]:
-    return time.monotonic(), time.time_ns() // 1_000_000
-
-
-def reset_record_runtime_for_tests() -> None:
-    from podcast_mcp.services.document import cross_process_bridge
-
-    cross_process_bridge().stop_all()
-    get_hub().clear_for_tests()
-    with _CONN_LOCK:
-        _CONNECTIONS.clear()
-        _HOST_CONNS.clear()
-        _WATCHERS.clear()
-        _LEAVES.drop_locked()
-    _SID_CACHE.clear()
-    live_media.reset_live_media_for_tests()
-    for kind, variant in (
-        ("sync", "record_"),
-        ("record_upload", None),
-        ("record_live_comment", None),
-        ("record_participant", None),
-    ):
-        drop_cached_stores_for_tests(kind=kind, variant=variant)
-    with _STORE_LOCK:
-        _AUTHORITIES.clear()
-        _LIVE_SERVICES.clear()
 
 
 def next_record_client_seq() -> int:
     return next(_SEQ)
 
 
-def record_hub_key(project: EpisodeProject) -> str:
-    return f"record:{project.workspace_path()}"
-
-
-def _workspace_cache_key(project: EpisodeProject) -> str:
-    return str(project.workspace_path())
-
-
-def _authority_for(project: EpisodeProject) -> tuple[threading.RLock, set[tuple[str, str]]]:
-    key = _workspace_cache_key(project)
-    with _STORE_LOCK:
-        return _AUTHORITIES.setdefault(key, (threading.RLock(), set()))
+def reset_record_runtime_for_tests() -> None:
+    reset_runtime_state_for_tests()
+    _SID_CACHE.clear()
+    live_media.reset_live_media_for_tests()
 
 
 def invalidate_record_session_cache(project: EpisodeProject) -> None:
@@ -219,20 +151,7 @@ def invalidate_record_session_cache(project: EpisodeProject) -> None:
 def forget_workspace_runtime(workspace: str) -> None:
     """Drop the in-process record state keyed by one workspace path (its folder moved)."""
     _SID_CACHE.pop(workspace)
-    with _STORE_LOCK:
-        _AUTHORITIES.pop(workspace, None)
-        _LIVE_SERVICES.pop(workspace, None)
-    clear_connections_for_hub(f"record:{workspace}")
-
-
-def hub_has_live_connections(hub_key: str, *, host: bool = True) -> bool:
-    prefix = f"{hub_key}:"
-    with _CONN_LOCK:
-        if host and _HOST_CONNS.get(hub_key):
-            return True
-        if any(key.startswith(prefix) for key in _CONNECTIONS):
-            return True
-        return any(room[0] == hub_key and ids for room, ids in _WATCHERS.items())
+    clear_runtime_for_workspace(workspace)
 
 
 def _has_active_record_room(
@@ -246,17 +165,7 @@ def _has_active_record_room(
     for svc in services:
         if RecordSessionService.active_session_id(svc.project):
             return True
-    registry = get_share_registry()
-    for key in keys:
-        for row in registry.list_active_for_workspace(key):
-            if (
-                str(row.get("kind") or "") == SHARE_KIND_RECORD
-                and is_live_record_role(row.get("role"))
-                and share_is_usable(row)
-                and str(row.get("session_id") or "")
-            ):
-                return True
-    return False
+    return has_active_record_share(keys)
 
 
 def drain_workspace_runtime(
@@ -269,17 +178,7 @@ def drain_workspace_runtime(
     if cancel_check is not None and cancel_check():
         raise CancelledProgress("cancelled while draining record runtime")
     workspace_path = normalize_workspace_path(workspace_key)
-    normalized_key = str(workspace_path)
-
-    with _STORE_LOCK:
-        matched_keys = [
-            key
-            for key in list(_LIVE_SERVICES)
-            if key == workspace_key or normalize_workspace_path(key) == workspace_path
-        ]
-        services: list[RecordSessionService] = []
-        for key in matched_keys:
-            services.extend(list(_LIVE_SERVICES.get(key, ())))
+    matched_keys, services = matching_live_services(workspace_key, workspace_path)
 
     if _has_active_record_room(workspace_path, workspace_key, services):
         raise QuiesceRefused(
@@ -289,190 +188,19 @@ def drain_workspace_runtime(
             retryable=False,
         )
 
-    if not wait_store_operations_idle(workspace_path, deadline=deadline, cancel_check=cancel_check):
+    keys_to_drop = drain_idle_runtime_stores(
+        workspace_key,
+        workspace_path,
+        matched_keys,
+        services,
+        deadline=deadline,
+        cancel_check=cancel_check,
+    )
+    if keys_to_drop is None:
         return False
-
-    close_participant_stores_under(workspace_path)
-    for svc in services:
-        svc._participants.close()
-
-    keys_to_drop = {workspace_key, normalized_key, *matched_keys}
-    with _STORE_LOCK:
-        for key in list(_AUTHORITIES):
-            if key in keys_to_drop or normalize_workspace_path(key) == workspace_path:
-                _AUTHORITIES.pop(key, None)
-        for key in list(_LIVE_SERVICES):
-            if key in keys_to_drop or normalize_workspace_path(key) == workspace_path:
-                _LIVE_SERVICES.pop(key, None)
     for key in keys_to_drop:
         _SID_CACHE.pop(key)
-        clear_connections_for_hub(f"record:{key}")
     return True
-
-
-def claim_connection(participant_id: str, connection_id: str, *, hub_key: str) -> None:
-    if participant_id == HOST_PARTICIPANT_ID:
-        now_mono, now_wall = _now_pair()
-        with _CONN_LOCK:
-            _HOST_CONNS.setdefault(hub_key, {})[connection_id] = (now_mono, now_wall)
-        return
-    now = time.monotonic()
-    key = guest_key(hub_key, participant_id)
-    with _CONN_LOCK:
-        existing = _CONNECTIONS.get(key)
-        if (
-            existing is not None
-            and existing.connection_id != connection_id
-            and now - existing.last_beat < LEASE_IN_USE_GRACE_S
-        ):
-            raise LeaseInUseError("lease_in_use")
-        _CONNECTIONS[key] = _Conn(connection_id, now)
-
-
-def touch_connection(participant_id: str, connection_id: str, *, hub_key: str) -> None:
-    now_mono, now_wall = _now_pair()
-    with _CONN_LOCK:
-        if participant_id == HOST_PARTICIPANT_ID:
-            bucket = _HOST_CONNS.get(hub_key)
-            if bucket is not None and connection_id in bucket:
-                bucket[connection_id] = (now_mono, now_wall)
-            return
-        existing = _CONNECTIONS.get(guest_key(hub_key, participant_id))
-        if existing is not None and existing.connection_id == connection_id:
-            existing.last_beat = now_mono
-
-
-def connection_holds(hub_key: str, participant_id: str, connection_id: str) -> bool:
-    with _CONN_LOCK:
-        if participant_id == HOST_PARTICIPANT_ID:
-            bucket = _HOST_CONNS.get(hub_key)
-            return bucket is not None and connection_id in bucket
-        existing = _CONNECTIONS.get(guest_key(hub_key, participant_id))
-        return existing is not None and existing.connection_id == connection_id
-
-
-def release_connection(participant_id: str, connection_id: str, *, hub_key: str) -> bool:
-    """Drop this socket. Return True when the participant has no remaining connections."""
-    last, _beat = _release_connection(participant_id, connection_id, hub_key=hub_key)
-    return last
-
-
-def _release_connection(
-    participant_id: str, connection_id: str, *, hub_key: str
-) -> tuple[bool, int | None]:
-    with _CONN_LOCK:
-        if participant_id == HOST_PARTICIPANT_ID:
-            bucket = _HOST_CONNS.get(hub_key)
-            if bucket is None:
-                return True, None
-            popped = bucket.pop(connection_id, None)
-            if not bucket:
-                _HOST_CONNS.pop(hub_key, None)
-                beat = popped[1] if popped is not None else None
-                return True, beat
-            return False, None
-        key = guest_key(hub_key, participant_id)
-        existing = _CONNECTIONS.get(key)
-        if existing is not None and existing.connection_id == connection_id:
-            _CONNECTIONS.pop(key, None)
-            return True, None
-        return existing is None, None
-
-
-def clear_connections_for_hub(hub_key: str) -> None:
-    prefix = f"{hub_key}:"
-    with _CONN_LOCK:
-        for key in [item for item in _CONNECTIONS if item.startswith(prefix)]:
-            _CONNECTIONS.pop(key, None)
-        _HOST_CONNS.pop(hub_key, None)
-        for room in [item for item in _WATCHERS if item[0] == hub_key]:
-            _WATCHERS.pop(room, None)
-        _LEAVES.drop_locked(prefix)
-
-
-class ObserverFrame(TypedDict):
-    """The one frame shape a looking-in socket receives."""
-
-    plane: str
-    type: str
-    snapshot: dict[str, Any]
-
-
-def observer_view(event: dict[str, Any]) -> ObserverFrame | None:
-    """What a producer link sees while only looking in: the room's state, nothing else.
-
-    Only ``Applied`` and ``Snapshot`` pass, each as a bare ``Snapshot`` frame through the
-    guest filter with no notes, so no target, lease key, comment or Signal gets out.
-    """
-    if event.get("type") not in ("Applied", "Snapshot"):
-        return None
-    snapshot = event.get("snapshot")
-    if not isinstance(snapshot, dict):
-        return None
-    guest = filter_record_event_for_guest(
-        {"plane": "record", "type": "Snapshot", "snapshot": snapshot},
-        participant_id="",
-        role="guest",
-    )
-    if guest is None:
-        return None
-    return {
-        "plane": "record",
-        "type": "Snapshot",
-        "snapshot": {**guest["snapshot"], "comments": []},
-    }
-
-
-def _store_for(project: EpisodeProject) -> SyncStore:
-    return cached_sync_store(
-        sync_db_path(project), table_prefix="record_", workspace_ref=project_ref(project)
-    )
-
-
-def infer_host_offline_since(
-    hub_key: str,
-    snap: RecordSnapshot,
-    *,
-    now_wall_ms: int,
-) -> int | None:
-    """Guess last-host-leave time when Leave never landed or the sidecar slept."""
-    if snap.state not in ("recording", "paused"):
-        return None
-    if snap.host_offline_since_wall_ms is not None:
-        return snap.host_offline_since_wall_ms
-    with _CONN_LOCK:
-        bucket = dict(_HOST_CONNS.get(hub_key) or {})
-    if bucket:
-        newest = max(max(wall for _mono, wall in bucket.values()), snap.host_last_beat_wall_ms or 0)
-        if now_wall_ms - newest >= HOST_OFFLINE_PAUSE_MS:
-            return newest
-        return None
-    if snap.host_last_beat_wall_ms is not None:
-        return snap.host_last_beat_wall_ms
-    return max(0, now_wall_ms - HOST_OFFLINE_PAUSE_MS)
-
-
-def _persist_host_offline_since(store: Any, since_wall_ms: int) -> None:
-    def mutator(raw: dict[str, Any]) -> Mapping[str, Any] | None:
-        snap = RecordSnapshot.model_validate(raw)
-        if snap.state not in ("recording", "paused") or snap.host_offline_since_wall_ms is not None:
-            return None
-        snap.host_offline_since_wall_ms = max(0, since_wall_ms)
-        return snap.model_dump()
-
-    store.mutate_snapshot(mutator)
-
-
-def _participants_for(project: EpisodeProject) -> RecordParticipantStore:
-    path = sync_db_path(project)
-    store = cached_store(
-        path,
-        kind="record_participant",
-        factory=lambda: RecordParticipantStore(path, workspace_ref=project_ref(project)),
-        workspace_ref=project_ref(project),
-    )
-    assert store is not None
-    return store
 
 
 def begin_record_session(
@@ -489,47 +217,21 @@ def begin_record_session(
     with operation(project_ref(project)):
         room_target = parse_session_target(target)
         check_target_for_project(room_target, project)
-        hub = record_hub_key(project)
-        store = _store_for(project)
         active = RecordSessionService.active_session_id(project)
-
-        def guard(raw: dict[str, Any] | None) -> None:
-            if not active or not raw:
-                return
-            snap = RecordSnapshot.model_validate(raw)
-            if snap.state in ("recording", "paused"):
-                raise RecordStateError(TAKE_OPEN_REMINT_MSG)
-
-        previous = store.get_snapshot() or {}
-        outgoing = previous.get("session_id")
-        if outgoing and outgoing != session_id:
-            from podcast_mcp.services.record.sessions import persist_session_summary
-
-            persist_session_summary(project, str(outgoing))
-        authority, _removed_ids = _authority_for(project)
-        with authority:
-            fresh = empty_record_snapshot(session_id, room_target)
-            fresh.video_enabled = with_video
-            # The Quiet please setting is sticky per project: the next room inherits it.
-            fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
-            store.reset(fresh.model_dump(), guard=guard)
-            _participants_for(project).clear_except(session_id)
-            live_comment_store_for(project).clear_all()
-            clear_connections_for_hub(hub)
-            invalidate_record_session_cache(project)
+        reset_room_stores(
+            project,
+            session_id=session_id,
+            room_target=room_target,
+            with_video=with_video,
+            active_session_id=active,
+        )
+        invalidate_record_session_cache(project)
 
 
 def assert_no_open_take(project: EpisodeProject) -> None:
     """Refuse remint while the active room is recording or paused."""
-    session_id = RecordSessionService.active_session_id(project)
-    if not session_id:
-        return
-    raw = _store_for(project).get_snapshot()
-    if not raw:
-        return
-    snap = RecordSnapshot.model_validate(raw)
-    if snap.state in ("recording", "paused"):
-        raise RecordStateError(TAKE_OPEN_REMINT_MSG)
+    if RecordSessionService.active_session_id(project):
+        assert_snapshot_not_open(project)
 
 
 class RecordSessionService(LeaveGrace, leaves=_LEAVES):
@@ -544,9 +246,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             self._comments = live_comment_store_for(project)
             self._hub_key = record_hub_key(project)
             self._authority_lock, self._removed_ids = _authority_for(project)
-        key = _workspace_cache_key(project)
-        with _STORE_LOCK:
-            _LIVE_SERVICES.setdefault(key, weakref.WeakSet()).add(self)
+        register_live_service(_workspace_cache_key(project), self)
 
     @staticmethod
     def active_session_id(project: EpisodeProject, *, bypass_cache: bool = False) -> str | None:
@@ -555,15 +255,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         hit = None if bypass_cache else _SID_CACHE.get(cache_key)
         if hit is not None and now - hit[0] < _SID_TTL_S:
             return hit[1]
-        last: str | None = None
-        for row in list_usable_shares(project):
-            if str(row.get("kind") or "") != SHARE_KIND_RECORD:
-                continue
-            if not is_live_record_role(row.get("role")):
-                continue
-            sid = str(row.get("session_id") or "")
-            if sid:
-                last = sid
+        last = latest_record_share_session_id(list_usable_shares(project))
         _SID_CACHE.put(cache_key, (now, last))
         return last
 
@@ -611,10 +303,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         if person is None or person.removed:
             return False
         return self._participants.verify(
-            participant_id,
-            lease,
-            share_id=share_id,
-            session_id=self.session_id,
+            participant_id, lease, share_id=share_id, session_id=self.session_id
         )
 
     def participant_active(self, participant_id: str) -> bool:
@@ -665,10 +354,30 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
 
     def host_takes_direct_video(self) -> bool:
         """A host page is in this room, in this process, and has room keys (#6041)."""
-        with _CONN_LOCK:
-            connected = bool(_HOST_CONNS.get(self._hub_key))
         snap = self._model()
-        return connected and snap.session_id == self.session_id and host_runs_live(snap)
+        return (
+            host_conn_active(self._hub_key)
+            and snap.session_id == self.session_id
+            and host_runs_live(snap)
+        )
+
+    def holds_connection(self, participant_id: str, connection_id: str) -> bool:
+        return connection_holds(self._hub_key, participant_id, connection_id)
+
+    def touch_connection_beat(self, participant_id: str, connection_id: str) -> None:
+        touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+
+    def _check_live_member(
+        self, snap: RecordSnapshot, participant_id: str, connection_id: str | None
+    ) -> str | None:
+        person = find_participant(snap, participant_id)
+        if person is None or person.removed:
+            return "participant_removed"
+        if connection_id is not None:
+            if not connection_holds(self._hub_key, participant_id, connection_id):
+                return "stale_connection"
+            touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+        return None
 
     def signal(
         self,
@@ -683,13 +392,11 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         """Authorize and fan out a Signal or E2ee key message for one room member (#6557)."""
         with operation(self._workspace), self._authority_lock:
             snap = self._model()
-            person = find_participant(snap, participant_id)
-            if person is None or person.removed:
-                raise RecordStateError("participant removed")
-            if connection_id is not None:
-                if not connection_holds(self._hub_key, participant_id, connection_id):
-                    raise RecordStateError("stale_connection")
-                touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+            refused = self._check_live_member(snap, participant_id, connection_id)
+            if refused is not None:
+                raise RecordStateError(
+                    refused.replace("_", " ") if refused == "participant_removed" else refused
+                )
             check_video_signal(self.project, self._participants, snap, participant_id, payload)
             roster = {p.participant_id for p in snap.participants if not p.removed}
             return fanout(
@@ -714,15 +421,9 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         locks cover only the check: the call can take seconds."""
         with operation(self._workspace), self._authority_lock:
             snap = self._model()
-            person = find_participant(snap, participant_id)
             if role != "host" and CAP_MONITOR not in list(capabilities or []):
                 raise RecordAuthzError("monitor capability required")
-            refused = None if person is not None and not person.removed else "participant_removed"
-            if not refused and connection_id is not None:
-                if connection_holds(self._hub_key, participant_id, connection_id):
-                    touch_connection(participant_id, connection_id, hub_key=self._hub_key)
-                else:
-                    refused = "stale_connection"
+            refused = self._check_live_member(snap, participant_id, connection_id)
             if refused:  # answered as the request's own reply, like the room's refusals
                 gone = CodedValueError(refused.replace("_", " "), code=refused)
                 return live_media.refusal(participant_id, payload, gone)
@@ -741,53 +442,16 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         return guest_upload_consented(self._model(), participant_id, take_index=take_index)
 
     def snapshot(self) -> RecordSnapshotWire:
-        snap = self._model()
-        now_ns = time.time_ns()
-        now_ms = now_ns // 1_000_000
-        out = snap.model_dump()
-        out["recording_ms"] = recording_ms(snap, now_wall_ms=now_ms)
-        out["countdown_left_ms"] = room_tone_countdown_left_ms(snap, now_wall_ms=now_ms)
-        out["pre_roll_left_ms"] = pre_roll_left_ms(snap, now_wall_ms=now_ms)
-        out["start_blockers"] = start_blockers(snap)
-        out["server_time_ns"] = now_ns
-        out["watchers"] = watcher_count(self._hub_key, snap.session_id)
-        # Read-time only, like watchers: a recorded guest whose socket closed is held for
-        # 30 s and reads Reconnecting… until they rejoin or leave (#5683).
-        held = self.reconnecting_since()
-        out["participants"] = with_labels(out["participants"], snap)
-        for person in out["participants"]:
-            since = held.get(person["participant_id"])
-            if since is not None and person["connected"] and not person["removed"]:
-                person["reconnecting_since_wall_ms"] = since
-        out["timeline_start_sec"] = None
-        # One tombstone read serves the take flag and the recording clock. The flag is
-        # derived here and never stored: the tombstone row is the only authority.
-        if snap.takes:
-            upload_store = cached_record_upload_store(
-                self._store.db_path, workspace_ref=self._workspace
-            )
-            tombstoned = upload_store.tombstoned_takes(parse_session_id(self.session_id))
-            for take in out["takes"]:
-                take["discarded"] = take["take_index"] in tombstoned
-            if snap.state in ("recording", "paused"):
-                out["timeline_start_sec"] = live_take_start_s(
-                    self.project, self.session_id, snap, upload_store, tombstoned
-                )
-        out["comments"] = [
-            {
-                "id": row["comment_id"],
-                "take_index": row["take_index"],
-                "recording_ms": row["recording_ms"],
-                "pressed_wall_ms": row["pressed_wall_ms"],
-                "created_ns": int(row["created_ns"]),
-                "author": row["author"],
-                "body": row["body"],
-                "landed": row["landed_ns"] is not None,
-                "visibility": row.get("visibility"),
-            }
-            for row in self._comments.list_for_session(self.session_id)
-        ]
-        return drop_absolute_path_strings(out)
+        return build_record_snapshot_wire(
+            project=self.project,
+            session_id=self.session_id,
+            hub_key=self._hub_key,
+            snap=self._model(),
+            held_reconnecting=self.reconnecting_since(),
+            db_path=self._store.db_path,
+            workspace=self._workspace,
+            comments=self._comments,
+        )
 
     def _publish_snapshot(self) -> int:
         """Publish the room's snapshot; return its ``server_time_ns`` stamp."""
@@ -804,8 +468,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         return self._model().session_id == self.session_id
 
     def is_watching(self, connection_id: str) -> bool:
-        with _CONN_LOCK:
-            return connection_id in _WATCHERS.get((self._hub_key, self.session_id), ())
+        return watcher_has(self._hub_key, self.session_id, connection_id)
 
     def watch(self, connection_id: str, share_id: str) -> int | None:
         """Count this socket as looking in and tell the room.
@@ -816,16 +479,13 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         no count behind.
         """
         with operation(self._workspace), self._authority_lock:
-            if self._model().session_id != self.session_id:
+            if (
+                self._model().session_id != self.session_id
+                or self.invite_closed(share_id) is not None
+            ):
                 return None
-            if self.invite_closed(share_id) is not None:
+            if not watcher_try_add(self._hub_key, self.session_id, connection_id):
                 return None
-            key = (self._hub_key, self.session_id)
-            with _CONN_LOCK:
-                ids = _WATCHERS.get(key, set())
-                if len(ids) >= WATCHERS_PER_ROOM and connection_id not in ids:
-                    return None
-                _WATCHERS[key] = ids | {connection_id}
             try:
                 return self._publish_snapshot()
             except BaseException:
@@ -886,8 +546,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         the lower count.
         """
         if role == "host":
-            pid = HOST_PARTICIPANT_ID
-            lease_out = ""
+            pid, lease_out = HOST_PARTICIPANT_ID, ""
         elif not share_id:
             raise RecordAuthzError("forbidden")
         elif self._model().session_id != self.session_id:
@@ -898,46 +557,33 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 raise RecordAuthzError("participant_removed")
             if not self.verify_lease(participant_id, lease, share_id=share_id):
                 raise RecordAuthzError("invalid_lease")
-            pid = participant_id
-            lease_out = lease
+            pid, lease_out = participant_id, lease
         else:
             if self.invite_closed(share_id) is not None:
                 raise RecordAuthzError("invite_closed")
             pid, lease_out = self._participants.mint(session_id=self.session_id, share_id=share_id)
         inferred_since = None
-        now_wall_ms = time.time_ns() // 1_000_000
         if role == "host":
             inferred_since = infer_host_offline_since(
-                self._hub_key, self._model(), now_wall_ms=now_wall_ms
+                self._hub_key, self._model(), now_wall_ms=time.time_ns() // 1_000_000
             )
         claim_connection(pid, connection_id, hub_key=self._hub_key)
         stopped_watching = False
-        # Per-connection id so a tab reload (stable guest client_id, seq 1)
-        # is not collapsed as the original Join.
-        cmd = RecordCommand.parse(
-            command_type="Join",
-            payload={
-                "display_name": display_name,
-                "participant_id": pid,
-                "lease": lease_out or None,
-            },
-            client_id=f"record-join:{connection_id}:{client_id}",
-            role=role,
+        cmd = build_join_command(
+            display_name=display_name,
             participant_id=pid,
-            client_seq=client_seq if client_seq is not None else 1,
+            lease=lease_out,
+            client_id=client_id,
+            connection_id=connection_id,
+            role=role,
+            client_seq=client_seq,
         )
-        # Lease stays on the Echo only — never persist it on the snapshot.
-        cmd.payload.pop("lease", None)
         try:
             if watching_connection_id is not None:
                 stopped_watching = _discard_watcher(
                     self._hub_key, self.session_id, watching_connection_id
                 )
-            snap = self.submit(
-                cmd,
-                capabilities=capabilities,
-                host_offline_since=inferred_since,
-            )
+            snap = self.submit(cmd, capabilities=capabilities, host_offline_since=inferred_since)
         except Exception as exc:
             last, beat = _release_connection(pid, connection_id, hub_key=self._hub_key)
             if last and beat is not None and not isinstance(exc, RecordRoomChangedError):
@@ -955,8 +601,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         """A refused Join leaves the person looking in: put the count back and say so."""
         if self._model().session_id != self.session_id:
             return
-        with _CONN_LOCK:
-            _WATCHERS.setdefault((self._hub_key, self.session_id), set()).add(connection_id)
+        watcher_readd(self._hub_key, self.session_id, connection_id)
         self._publish_snapshot()
 
     def submit(
@@ -987,72 +632,34 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         host_offline_since: int | None,
     ) -> RecordSnapshotWire:
         """Keep authorization, append, side effects, and removal in one room decision."""
-        caps = list(capabilities or [])
-        if cmd.role == "host" and not caps:
-            caps = ["join", "monitor"]
-        if cmd.client_seq is not None and cmd.client_seq <= 0:
-            raise CodedValueError(
-                "explicit client_seq must be positive", code="invalid_record_request"
-            )
-        authorize_record_command(role=cmd.role, capabilities=caps, command_type=cmd.type)
-        if (
-            cmd.role != "host"
-            and cmd.type != "Join"
-            and (not cmd.participant_id or not self.participant_active(cmd.participant_id))
-        ):
-            raise RecordStateError("participant removed")
+        validate_record_submit(
+            cmd, capabilities=capabilities, is_participant_active=self.participant_active
+        )
         wall = time.time_ns() // 1_000_000 if now_wall_ms is None else now_wall_ms
         if cmd.type == "SetTarget" and not self._model().takes:
             target = parse_session_target(cmd.payload.get("target"))
             if target.kind == "replace":
                 check_target_for_project(target, self._saved_project())
         if cmd.type == "Comment":
-            self._rewrite_comment(cmd, now_wall_ms=wall)
-        stored_payload = dict(cmd.payload)
-        if cmd.type != "RemoveParticipant":
-            # RemoveParticipant's own payload.participant_id is the removal
-            # target, not the (host) actor; do not clobber it.
-            stored_payload["participant_id"] = cmd.participant_id
-        stored_payload.pop("lease", None)
-        hub = self._hub_key
-
-        def apply_fn(snap_dict: dict[str, Any], row: dict[str, Any]) -> Mapping[str, Any]:
-            if cmd.type == "Leave" and connection_id is not None:
-                with _CONN_LOCK:
-                    if cmd.participant_id == HOST_PARTICIPANT_ID:
-                        if _HOST_CONNS.get(hub):
-                            return snap_dict
-                    else:
-                        existing = _CONNECTIONS.get(guest_key(hub, cmd.participant_id or ""))
-                        if existing is not None:
-                            return snap_dict
-            current = RecordSnapshot.model_validate(snap_dict or self._empty())
-            if cmd.type == "Join" and cmd.role != "host" and current.session_id != self.session_id:
-                raise RecordAuthzError("invite_closed")
-            if cmd.type == "Join" and cmd.role == "host":
-                if current.session_id != self.session_id:
-                    raise RecordRoomChangedError
-                since = host_offline_since
-                if since is None:
-                    since = infer_host_offline_since(hub, current, now_wall_ms=wall)
-                if since is not None:
-                    current = prepare_host_rejoin(current, since_wall_ms=since)
-            applied = RecordCommand.parse(
-                command_type=str(row["type"]),
-                payload=row.get("payload") or {},
-                client_id=str(row["client_id"]),
-                role=row["role"],
-                participant_id=(row.get("payload") or {}).get("participant_id"),
-                client_seq=int(row["client_seq"]),
-                command_id=str(row["command_id"]),
-            )
-            return apply_record_command(current, applied, now_wall_ms=wall).model_dump()
-
+            rewrite_comment_command(self._model(), cmd, now_wall_ms=wall)
+        stored_payload = dict(prepare_stored_payload(cmd))
+        apply_fn = build_record_apply_fn(
+            cmd,
+            hub_key=self._hub_key,
+            session_id=self.session_id,
+            wall=wall,
+            connection_id=connection_id,
+            host_offline_since=host_offline_since,
+            empty_snap_fn=self._empty,
+            apply_cmd_fn=apply_record_command,
+        )
         side_effect: Callable[[sqlite3.Connection, dict[str, Any]], None] | None = None
         if cmd.type == "Comment":
 
             def side_effect(conn: sqlite3.Connection, _row: dict[str, Any]) -> None:
-                self._upsert_comment(cmd, conn=conn)
+                upsert_comment_record(
+                    self._comments, self.session_id, cmd, conn=conn, upsert_fn=upsert_live_comment
+                )
 
         _row, _snap, idempotent = self._store.append_and_apply(
             command_id=cmd.command_id,
@@ -1073,7 +680,9 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             self._participants.revoke(gone, session_id=self.session_id)
             live_media.drop_live_person(self._hub_key, self.session_id, gone)
         if cmd.type == "Comment" and idempotent:
-            self._upsert_comment(cmd)
+            upsert_comment_record(
+                self._comments, self.session_id, cmd, upsert_fn=upsert_live_comment
+            )
         api = self.snapshot()
         if cmd.type == "Join" and cmd.role == "host" and api["session_id"] != self.session_id:
             raise RecordRoomChangedError
@@ -1086,53 +695,8 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             from podcast_mcp.services.record.sessions import persist_session_summary
 
             persist_session_summary(self.project, self.session_id)
-        event = drop_absolute_path_strings(
-            {
-                "plane": "record",
-                "type": "Applied",
-                "command": {"type": cmd.type, "participant_id": cmd.participant_id},
-                "snapshot": api,
-            }
-        )
-        get_hub().publish(self._hub_key, event)
+        publish_applied_event(self._hub_key, cmd, api)
         return api
-
-    def _rewrite_comment(self, cmd: RecordCommand, *, now_wall_ms: int) -> None:
-        current = self._model()
-        raw_pressed = cmd.payload.get("pressed_wall_ms")
-        pressed = now_wall_ms if raw_pressed is None else int(raw_pressed)
-        pressed = min(max(0, pressed), now_wall_ms)
-        take = take_containing_wall(current, pressed)
-        if take is None:
-            raise RecordStateError("cannot comment unless recording or paused")
-        cmd.payload["pressed_wall_ms"] = pressed
-        cmd.payload["take_index"] = take.take_index
-        cmd.payload["recording_ms"] = recording_ms_at(take, wall_ms=pressed)
-        cmd.payload["author"] = cmd.participant_id or ""
-        if cmd.payload.get("body") == _MARKER_BODY or cmd.role == "guest":
-            cmd.payload["visibility"] = None
-
-    def _upsert_comment(
-        self, cmd: RecordCommand, *, conn: sqlite3.Connection | None = None
-    ) -> None:
-        kwargs: dict[str, Any] = {
-            "session_id": self.session_id,
-            "comment_id": str(cmd.payload.get("id") or cmd.command_id),
-            "take_index": int(cmd.payload["take_index"]),
-            "recording_ms": int(cmd.payload["recording_ms"]),
-            "pressed_wall_ms": int(cmd.payload["pressed_wall_ms"]),
-            "author": str(cmd.payload.get("author") or cmd.participant_id or ""),
-            "body": str(cmd.payload.get("body") or ""),
-            "visibility": cmd.payload.get("visibility"),
-        }
-        try:
-            if conn is None:
-                self._comments.upsert(**kwargs)
-            else:
-                # Inside the command's write transaction: commits or rolls back with it.
-                upsert_live_comment(conn, **kwargs)
-        except RecordLiveCommentError as exc:
-            raise RecordStateError(str(exc)) from exc
 
     def disconnect(
         self, participant_id: str, *, connection_id: str | None = None, grace: bool = False
@@ -1144,115 +708,5 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 return
         current = self._model()
         if participant_id == HOST_PARTICIPANT_ID and beat is not None:
-            close_wall_ms = _now_pair()[1]
-            beat = max(beat, current.host_last_beat_wall_ms or 0)
-            # A fresh beat means the observed close starts the outage.
-            # A stale beat can mean the socket closed long after network loss.
-            since = beat if close_wall_ms - beat >= HOST_HEARTBEAT_STALE_MS else close_wall_ms
-            _persist_host_offline_since(self._store, since)
+            record_host_disconnect_since(self._store, beat, current)
         self._leave_now(participant_id, connection_id, current)
-
-
-def route_record_ws_message(
-    svc: RecordSessionService,
-    msg: dict[str, Any],
-    *,
-    client_id: str,
-    role: RecordRole,
-    participant_id: str | None,
-    seq: int,
-    capabilities: list[str] | None = None,
-    connection_id: str | None = None,
-) -> tuple[Mapping[str, Any], int]:
-    """Dispatch one inbound ``{type: Record}`` frame (commands persist; Signal does not)."""
-    if msg.get("type") != "Record":
-        raise CodedValueError("join_first", code="invalid_record_request")
-    command_type = str(msg.get("command_type") or "")
-    try:
-        client_seq = int(msg.get("client_seq") or seq)
-    except (ValueError, TypeError, OverflowError) as exc:
-        raise CodedValueError("invalid client sequence", code="invalid_record_request") from exc
-    if command_type not in RECORD_WS_COMMAND_TYPES:
-        raise CodedValueError("unknown record command type", code="invalid_record_request")
-    if command_type in _RELAYED:
-        if not participant_id:
-            raise CodedValueError("join_first", code="invalid_record_request")
-        raw_payload = msg.get("payload")
-        payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
-        echo = svc.signal(
-            participant_id=participant_id,
-            connection_id=connection_id,
-            payload=payload,
-            role=role,
-            capabilities=capabilities,
-            fanout=_RELAYED[command_type],
-        )
-        return echo, client_seq + 1
-    if command_type == live_media.LIVE_COMMAND:
-        if not participant_id:
-            raise CodedValueError("join_first", code="invalid_record_request")
-        raw_live = msg.get("payload")
-        live = svc.live(
-            participant_id=participant_id,
-            connection_id=connection_id,
-            payload=raw_live if isinstance(raw_live, dict) else {},
-            role=role,
-            capabilities=capabilities,
-        )
-        return live, client_seq + 1
-    return apply_record_ws_message(
-        svc,
-        msg,
-        client_id=client_id,
-        role=role,
-        participant_id=participant_id,
-        seq=seq,
-        capabilities=capabilities,
-        connection_id=connection_id,
-    )
-
-
-def apply_record_ws_message(
-    svc: RecordSessionService,
-    msg: dict[str, Any],
-    *,
-    client_id: str,
-    role: RecordRole,
-    participant_id: str | None,
-    seq: int,
-    capabilities: list[str] | None = None,
-    connection_id: str | None = None,
-) -> tuple[Mapping[str, Any], int]:
-    """Handle one inbound ``{type: Record}`` frame. Returns (echo, next_seq)."""
-    if msg.get("type") != "Record":
-        raise CodedValueError("join_first", code="invalid_record_request")
-    command_type = str(msg.get("command_type") or "")
-    raw_payload = msg.get("payload")
-    payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
-    try:
-        client_seq = int(msg.get("client_seq") or seq)
-    except (ValueError, TypeError, OverflowError) as exc:
-        raise CodedValueError("invalid client sequence", code="invalid_record_request") from exc
-    cmd = RecordCommand.parse(
-        command_type=command_type,
-        payload=payload,
-        client_id=client_id,
-        role=role,
-        participant_id=participant_id or payload.get("participant_id"),
-        client_seq=client_seq,
-        command_id=msg.get("command_id"),
-    )
-    if participant_id and connection_id:
-        if not connection_holds(svc._hub_key, participant_id, connection_id):
-            raise RecordStateError("stale_connection")
-        if cmd.type == "Heartbeat":
-            touch_connection(participant_id, connection_id, hub_key=svc._hub_key)
-    snap = svc.submit(cmd, capabilities=capabilities, connection_id=connection_id)
-    echo = {
-        "plane": "record",
-        "type": "Echo",
-        "command_type": cmd.type,
-        "participant_id": cmd.participant_id,
-        "snapshot": snap,
-    }
-    return echo, client_seq + 1

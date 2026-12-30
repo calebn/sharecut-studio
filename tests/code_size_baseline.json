@@ -18,7 +18,6 @@
     "pipeline/meta.py": 1093,
     "services/collaboration/share_registry.py": 1073,
     "services/document_sync/registry.py": 965,
-    "services/record/service.py": 1258,
     "util/process.py": 885
   },
   "web_files": {
