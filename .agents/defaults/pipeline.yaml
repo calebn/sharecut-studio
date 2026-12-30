@@ -135,8 +135,9 @@ tighten:
   # the baseline, so light/aggressive still override them, and a key set to
   # exactly this file's value counts as untouched.
   # CLI --intensity / MCP intensity= win over this key. Propose-time only.
-  # CLI propose-edits / MCP propose_edits read this file, not the GUI working
-  # set (MCP pipeline_run uses the working set by default).
+  # The working set is in memory, per process. CLI propose-edits reads this
+  # file; MCP propose_edits / pipeline_run read the MCP server's own working set,
+  # not Studio's.
   intensity: medium
   # Tuning guide: docs/filler-cut-quality.md
   crossfade_ms: 25
@@ -285,7 +286,8 @@ tighten:
     # A pause trim shrinks to the longest stretch of air inside it, measured against
     # each recording's room tone (read once, where nobody in the session is speaking, and
     # how far it spreads), so no edge sits inside a sound on any track the ripple cuts.
-    # Every pause trim is proposed for review (#1055).
+    # A pause trim that passes the checks a filler passes applies; one that does
+    # not stays for review.
     enabled: true
     search_before_ms: 400
     search_after_ms: 250

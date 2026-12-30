@@ -30,9 +30,9 @@ quality is still the re-enable gate.
    (`tighten.discourse_markers` + skip counts `discourse:{token}`).
 3. **Density** — episode does not feel edited every breath.
 
-A proposal passes the waveform boundary, risk, join-continuity
-(`tighten.join_continuity_gate`) and breath checks described below before
-`tighten_from_transcript` may apply it. The code is in `edits/tighten/`, `edits/cut_quality.py`,
+A proposal passes the waveform boundary and risk checks, and on the joins they
+apply to, the join-continuity gate (`tighten.join_continuity_gate`) and breath
+checks described below, before `tighten_from_transcript` may apply it. The code is in `edits/tighten/`, `edits/cut_quality.py`,
 `edits/join_continuity.py` and `edits/breath_detect.py`; defaults are in
 `.agents/defaults/pipeline.yaml` (`tighten`, `join_continuity`, `inaudible_cuts`,
 `render`).
@@ -142,26 +142,28 @@ Cleanup on success and failure is required; durable publication on rejection is 
   - **ends before the next word's first phoneme.** `edits/word_onset.py` reads the audio from the filler's tail for the next sound, and the cut ends 10 ms before it (more when `inaudible_cuts.micro_fade_ms` is longer). Word times cannot place this: on the lab tape Whisper and the aligner drift by up to about 1.2 s. A plosive **burst** also caps the fade-in so the ramp ends before it. A **gradual** onset (fricative, glide, nasal, vowel) moves the edge but keeps the full fade-in, because a long ramp over `she` is softer than a 10 ms one (the owner found 10 ms harsh and had approved 112 ms). If this would end the cut more than 40 ms before the filler's own word end, the cut is dropped as `next_onset`. In continuous voice the onset is the foot of the rise, not the bottom of the dip: the owner still heard the end of `uh` with the cut at the dip's trough.
   - **never covers a whole kept word** (`kept_word:{word}`). Grazing a neighbour's tail is allowed.
 
-  Ripple cuts without a pad (acoustic runs, repeats, restarts, a filler with no flanking word) keep every splice check. A pause trim keeps them except breath protection, which its air rule replaces. A mute gets the padded checks and keeps breaths whole.
+  Ripple cuts without a pad (acoustic runs, repeats, restarts, a filler with no flanking word) keep every splice check. A pause trim keeps them except breath protection, which its air rule replaces. A mute gets the padded checks and keeps breaths whole, as dialogue-editing best practice does.
 - **Filler pacing floor.** A ripple keeps a beat where a filler was. With `tighten.filler_room_tone_replace` (default on) the cut widens to the hesitation between the flanking words, leaving margins on both (when that window is longer than both the cut and `filler_room_tone_max_expand_sec`, the cut stays local), and the ripple inserts a pad. The pad is `filler_gap_retain_fraction` of the span the cut finally removes, or of the flanking-word gap when the cut takes it and it is larger, held between `min_gap_after_filler_sec` and `filler_replace_gap_max_sec` (`edits/filler_pacing.py`).
 - **Filler left edge.** A word filler's cut starts at its voice, not its word time: the aligner starts fillers late (both lab `um`s voice 320 to 350 ms before their word start, so a cut from the word start left the head audible). Every join walks back from the word start to the last frame under the track's voice floor and starts 10 ms before the voice (`_start_at_filler_onset` in `edits/tighten/plan.py`). The walk bridges no dips, never passes the previous kept word's end and reaches back at most 2 s. When the voice runs unbroken back to that word, the cut is dropped as `filler_onset` (the owner's rule: skip a filler that cannot be removed without clipping a neighbour), unless the previous word's decay can be waited out first. A word the transcript dropped that runs straight into the filler would be cut with it; no lab case shows one.
-- **Kept words keep their voice.** A cut keeps out of the voice of the kept words either side of it, read by level against the voice floor because word times end a word before its voice does (lab `So` ends at 230.78 by word time and voices until 230.98, and a mute from 230.805 cut its second half). A cut without words of its own (an acoustic run or a pause) keeps 51 ms of air from each. A word cut reads each neighbour only up to its own words; voice running on between it and a neighbour is left to the onset rules, unless nothing separates the previous word's voice from the whole cut. A wordless cut that cannot be kept clear, and a word cut lying inside the previous word's voice, are dropped as `kept_voice` (`_between_kept_voices`). The aggressive Whisper ripple `kind of` at lab 423.13, whose voice runs on into the next word, is a known case left with a `voiced_edge` review flag, as are repeats with no quiet frame between the two words.
-- **Voice floor.** The voice walks read quiet against each track's own level, `LevelProfile.voice_floor_db` = `max(S − 27 dB, R + 6 dB)` over the whole track (S the 90th percentile of its live 10 ms frames, R the 10th percentile of all frames; [audio-engineering.md § Detection levels](audio-engineering.md#detection-levels)). Tighten reads raw tracks, so no tighten rule uses a fixed dBFS level; `tests/test_tighten_gain_invariance.py` is the one contract for every detector. Why these numbers: 27 dB is where the owner-approved -42 dBFS floor sat under the lab speech level (25.3 to 28.6 dB under on the three tracks); 6 dB keeps the floor above a noisy room's flicker and under the 9.5 dB where the breath detector starts, so a kept word's breath never reads as quiet. A dip that misses the floor by at most 3 dB still ends a voice when it is 15 dB deep on both sides (the `ss` of `digress.`); walks started inside 362 host words stopped at dips inside the word 61 times on the floor alone, 73 with 3 dB, 88 with 6 and 105 with any level. With only the gain changed (+12 to -24 dB) every lab voice end and onset stayed within one 10 ms frame. The scan's acoustic active floor sits 40 dB under speech (the deepest lab breath), and the next-onset burst floor 28 dB under the voice floor (room noise there is near -95 dB and flickers by about 10 dB). Level readings that decide audibility report digital silence as -200 dBFS; an -80 dBFS floor once read a gated track's silence as louder than its voice floor.
+- **Kept words keep their voice.** A cut keeps out of the voice of the kept words either side of it, read by level against the voice floor because word times end a word before its voice does (lab `So` ends at 230.78 by word time and voices until 230.98, and a mute from 230.805 cut its second half). A cut without words of its own (an acoustic run or a pause) keeps 51 ms of air from each, except that a run ending in a decay valley before the next word uses the 10 ms onset guard on that side. The walks read level, not pitch, because a breathy vowel can peak at 0.15 to 0.49 on the pitch probe, under the 0.55 a voiced run needs (lab `So`). A word cut reads each neighbour only up to its own words; voice running on between it and a neighbour is left to the onset rules, unless nothing separates the previous word's voice from the whole cut. A wordless cut that cannot be kept clear, and a word cut lying inside the previous word's voice, are dropped as `kept_voice` (`_between_kept_voices`). The aggressive Whisper ripple `kind of` at lab 423.13, whose voice runs on into the next word, is a known case left with a `voiced_edge` review flag, as are repeats with no quiet frame between the two words.
+- **Voice floor.** The voice walks read quiet against each track's own level, `LevelProfile.voice_floor_db` = `max(S − D, R + 6 dB)` over the whole track: S is the 90th percentile of its live 10 ms frames, R its room level (`estimate_room_and_dynamic_range`, which does not read a gate's plateaus as room), and D is 27 dB plus (the speaker's dynamic range minus 11.5 dB), held between 18 and 36 dB, or 27 dB when the range is not measured ([audio-engineering.md § Detection levels](audio-engineering.md#detection-levels)). Tighten reads raw tracks, so no tighten rule uses a fixed dBFS level; `tests/test_tighten_gain_invariance.py` is the one contract for every detector. Why these numbers: the 27 dB base depth is where the owner-approved -42 dBFS floor sat under the lab speech level (25.3 to 28.6 dB under on the three tracks); 6 dB keeps the floor above a noisy room's flicker and under the 9.5 dB where the breath detector starts, so a kept word's breath never reads as quiet. A dip that misses the floor by at most 3 dB still ends a voice when it is 15 dB deep on both sides (the `ss` of `digress.`); walks started inside 362 host words stopped at dips inside the word 61 times on the floor alone, 73 with 3 dB, 88 with 6 and 105 with any level. With only the gain changed (+12 to -24 dB) every lab voice end and onset stayed within one 10 ms frame. The scan's acoustic active floor sits 40 dB under speech (the deepest lab breath), and the next-onset burst floor 28 dB under the voice floor (room noise there is near -95 dB and flickers by about 10 dB). Level readings that decide audibility report digital silence as -200 dBFS; an -80 dBFS floor once read a gated track's silence as louder than its voice floor.
 - **Voice edges do not move with the file start** (`tests/test_tighten_shift_invariance.py`, `tests/test_tighten_approval_agrees.py`). The voice walks and voiced runs read 20 ms frames every 1 ms from the time asked about, not from a grid at file time 0. `next_onset` reads a 10 ms lattice anchored at the filler's end and confirms a rise 20 ms later, so a hum's abrupt end is not a new onset. Pause sounds are read on a grid counted from the recording's first loud sample (a tenth of its own peak), which no edit to words or cuts can move. What still moves, measured on synthetic scenes (examples, not bounds):
   - A change to the loud samples moves the grid: a click or clap in the lead, a DC offset over a tenth of the peak (the file then follows the file-start grid), or a different encoding.
+  - The millisecond read of pause sounds needs a decoded recording with no timeline offset and a window of at least three frames; otherwise it falls back to the 10 ms grid. Within 0.5 s of the file's start or end it reads a clipped window. A window widens until a removable sound ends inside it (not past the file's start); any other sound longer than the window has its far edge cut there, 0.4 s or more beyond the query. A sound a cut has clipped on one side is still shortened on its other side.
+  - A file stored as `pcm_s16` is re-quantised, which moved pause edges up to about 30 to 70 ms in pinned tests.
   - Whole-recording statistics (level profile, voice floor, room, speech level) stay on the 10 ms grid; a longer lead moves the voice floor by up to 0.96 dB, which can relabel a borderline hit or move a cut by a frame.
   - At 48 kHz a lead that is not a whole number of 16 kHz samples, or at 44.1 kHz one that is not a multiple of 10 ms, decodes a fraction of a sample apart, and a different sample format is a different decode: pause edges moved tens of milliseconds, and one held filler's end 510 ms.
   - A file starting later gives the breath check more context near the start, which can change whether a filler there is skipped as `breath`.
-  - Approving a cut shifts the room level by a few hundredths of a dB. A proposal allows for that on collars between words (`PROPOSAL_COLLAR_MARGIN_DB`), not on sound edges or the retained floor, so an approval can still refuse a trim that sits against a sound.
+  - Approving a cut shifts the room level by a few hundredths of a dB. A proposal allows for that on collars between words (`PROPOSAL_COLLAR_MARGIN_DB`), not on sound edges or the retained floor, so an approval can still refuse a trim that sits against a sound, or one that keeps exactly the retained floor (0.30 s at `aggressive`).
   - A cut can end a few milliseconds inside a word with a slow attack (1 of 119 filler cuts on a 10-minute scene), and two adjacent fillers with no kept voice between them can become one cut held for review.
   - Approving a whole batch can leave room-tone pad boundaries at different places between leads (up to about 181 ms seen), because the pad sampler reads 10 ms frames from file sample 0. No bound on clip layout is claimed.
 - **Padded left edge and breaths.** A padded cut's left edge fades out over `filler_pre_pad_fade_out_ms` (5 ms) with no breath check. Measured on 27 lab left edges (ripple, medium and aggressive, both word timings), none sat inside a complete breath, 20 sat in activity running on into a word and 3 in clear air; the 4 classed breath-shaped were the previous word's release, and the owner approved the 1440.88 one as rendered.
 - **Join continuity gate.** With `tighten.join_continuity_gate` (default on), a cut without a pad is scored against the track's own baseline: `fail` skips it, `review` marks `review_required`. The verdict is the worst over edge placements within `join_continuity.edge_tolerance_ms` (3 ms), except that a splice inaudible at the proposed edges passes. A mute is not scored. See [inaudible-cuts.md § Join continuity](inaudible-cuts.md).
 - **GUI review loop.** Pending hits are decided in Studio's Review Queue, grouped by kind; **Find more** re-runs the proposal. See [daw-editing.md § Tighten review](daw-editing.md#tighten-review).
 - **Waveform boundaries.** With `tighten.inaudible_opt` (default on) proposals snap to quiet points and zero crossings, and a short cut may extend toward the next word, never past `min_word_margin_ms` of it ([inaudible-cuts.md](inaudible-cuts.md)).
-- **Adaptive fades.** Each decision gets `crossfade_ms` from `recommend_cut_fade_ms`: it starts from `tighten.crossfade_ms` (25), grows with cut length (fillers up to 50 ms, pauses up to 150 ms) and, across a level jump of `analysis.heuristics.boundary_jump_db` or more, up to 150 ms.
-- **Breath co-removal.** With `tighten.breath_handling.enabled` (default on), breath-shaped noise next to a cut is removed with it. A breath is unvoiced noise all the way to the cut, between the track's room tone and speech level, outside every kept word, and 80 to 450 ms long (`edits/breath_detect.py`). A quiet word tail, a word's decay or onset, vocal fry and a sibilant are rejected, because a level band alone cannot tell breath from speech: 82% of such hits on the lab tape were voiced. Some real lab breaths score 0.60 to 0.65 on the pitch probe and stay undetected; the 0.55 gate is kept because quiet voiced speech reaches down to 0.57. On a splice, both final edges are then kept out of complete breaths, quiet onset and tail included, by shrinking the cut only; an edge in connected activity that is not a complete breath drops the proposal, and so does missing evidence. A pause trim follows its air rule instead. This does not guarantee breath recall or replace listening. Automatic application uses the stored bounds without a second snap.
-- **Pause floor.** A long pause keeps original quiet around the cut: `tighten.min_retained_pause_sec` (0.18 s) when another dialogue track speaks in the gap, `tighten.min_retained_solo_pause_sec` (0.55 s, tagged `:solo`) otherwise. Only quiet that still plays counts: not deleted material, mutes, ignored regions, replays, other media, room-tone beds or pad samples. Ignored words and fully muted speech do not count as a peer's turn; a track muted in the mix still does. If no smaller cut keeps the floor and passes the checks, the pause stays; no pad or silence fills the shortfall.
+- **Adaptive fades.** Each ripple decision gets `crossfade_ms` from `recommend_cut_fade_ms` (a mute stores `filler_pre_pad_fade_out_ms`): it starts from `tighten.crossfade_ms` (25), grows with cut length (fillers up to 50 ms, pauses up to 150 ms) and, across a level jump of `analysis.heuristics.boundary_jump_db` or more, up to 150 ms.
+- **Breath co-removal.** With `tighten.breath_handling.enabled` (default on), breath-shaped noise next to a cut is removed with it. A breath is unvoiced noise all the way to the cut, between the track's room tone and speech level, outside every kept word, and 80 to 450 ms long (`edits/breath_detect.py`). A quiet word tail, a word's decay or onset, vocal fry and a sibilant are rejected, because a level band alone cannot tell breath from speech: 82% of such hits on the lab tape were voiced. Some real lab breaths score 0.60 to 0.65 on the pitch probe and stay undetected; the 0.55 gate is kept because quiet voiced speech reaches down to 0.57. Only frames at or above the breath band's floor are probed, because room tone 40 dB under the speech level also scores 0.6 to 0.8 and is not speech to protect. On a splice, both final edges are then kept out of complete breaths, quiet onset and tail included, by shrinking the cut only; an edge in connected activity that is not a complete breath drops the proposal, and so does missing evidence. A pause trim follows its air rule instead. This does not guarantee breath recall or replace listening. Automatic application uses the stored bounds without a second snap.
+- **Pause floor.** A long pause keeps original quiet around the cut, starting from `tighten.min_retained_pause_sec` (0.18 s) when another dialogue track speaks in the gap, or `tighten.min_retained_solo_pause_sec` (0.55 s, tagged `:solo`) otherwise. With a current prosody profile the floor is scaled by articulation rate and boundary strength, within 0.10 to 0.90 s. Only quiet that still plays counts: not deleted material, mutes, ignored regions, replays, other media, room-tone beds or pad samples. Ignored words and fully muted speech do not count as a peer's turn; a track muted in the mix still does. If no smaller cut keeps the floor and passes the checks, the pause stays; no pad or silence fills the shortfall.
 
 ### Peer speech guard
 
@@ -169,13 +171,15 @@ With `tighten.speech_energy_guard.enabled` (default on),
 `edits/speech_energy_guard.py` checks every other dialogue track for speech in the
 audio a session ripple would remove (a first look also reads a short pad outside
 it), in 10 ms frames, so one short remark can block a long cut. A blocked cut waits
-for review (below) or, with `on_conflict: skip`, is refused. Peer sound inside a
+for review (below); with `on_conflict: skip` a blocked word cut is refused, and a
+blocked pause trim still waits for review. Peer sound inside a
 pause excludes automatic application.
 
 - A peer's speech floor is `max(S − 25 dB, R + 6 dB)` from the audio around the cut, and never under the peer's own audibility floor, so a quiet mic's room flicker is not a voice.
-- Which mic is louder (`dominance_db`, so bleed is not taken for a peer) is read on the recordings, each against its own voice level, without balance gains, because a gain is a listening choice. Tracks without a comparable voice level of their own are compared as recorded.
+- Which mic is louder (`dominance_db`, so bleed is not taken for a peer) is read on the recordings, each against its own voice level, without balance gains, because a gain is a listening choice. Tracks without a comparable voice level of their own are compared as recorded. Known limitation: the transcription silence check (`SpeechLevels.has_speech`) also leaves the gains out, but does not yet compare against each mic's own voice.
+- Where a removed and a retained recording play in the same cell (an overlay), the cell is read from the removed audio alone, so the retained recording's sound does not count as removed and the removed one is not hidden.
 - Where the owner's bleed fills a peer's room reference, the peer's own frames decide: a run with no speech pitch and no rise over its quiet is room.
-- Where the local audio gives no speech and room contrast, the whole-span level is compared with the peer's voice reach (its audibility floor, no lower than 27 dB under its loudest frames). There is no fixed dBFS level.
+- Where the local audio gives no speech and room contrast, the whole-span level is compared with the peer's voice reach (its audibility floor, no lower than its voice-floor depth, 18 to 36 dB, under its loudest frames). There is no fixed dBFS level.
 
 **Known limit.** Where the owner's bleed fills the reference, a quiet unvoiced peer
 sound (a "shh" 28 to 37 dB under the owner's speech) can read as room. Voiced
@@ -455,13 +459,13 @@ room: a dB or two over a steady one, several over one that swings. The module
 docstrings of `edits/session_air.py` and `edits/room_model.py` and the band
 definitions in `util/dsp.py` describe how it is read. In outline:
 
-- The room is read once per recording, from the frames where nobody in the session speaks, because a track's own gaps are mostly its peers' bleed. The speech level comes from the track's own words. A recording with no transcript words is read from its own levels.
+- The room is read once per recording, from the frames where nobody in the session speaks, because a track's own gaps are mostly its peers' bleed. The speech level comes from the track's own words, because read over all live frames, a noisy or bleed-filled track would take its floor for speech. A recording with no transcript words is read from its own levels.
 - Sounds are read in a speech band (high-passed, so a rumble cannot hide a breath) and a low band around 120 Hz (tonal tails and beats). A sound that reaches 40 dB under the speech level is never removed; a recording whose room line is within 40 dB of its speech holds no air.
 - A session ripple cuts every dialogue track, so every track is judged, each through its own lane: holes, offsets, replays and extra source recordings included. A lane that cannot be read is `no_room`.
 - A silence belongs to the tracks whose words bound it. A listener's trim only stands in: it keeps the solo floor and yields (`shared_pause`) to any trim of the owner's on the same air.
-- Every other quiet stretch of at least `tighten.max_pause_sec` in the same pause gets its own trim, marked `:part`. A trim that another track's longer trim covers, within 50 ms, is dropped as `shared_pause`.
-- No trim edge sits inside a live word, and a trim keeps off a filler cut in the same silence (`replaced_pause` when half of it or less is left), so that the proposals can be approved together.
-- A trim is proposed only when the time it takes out is at least a tenth of the pause as heard on the session clock (`imperceptible` otherwise; a `:part` trim is exempt from the tenth). This is a design threshold, not a measured one (`PAUSE_JND_FRACTION` in `edits/filler_pacing.py`).
+- Every other quiet stretch of at least `tighten.max_pause_sec` in the same pause that this track's own words bound gets its own trim, marked `:part`. A trim that another track's longer trim covers, within 50 ms, is dropped as `shared_pause`.
+- No trim edge sits inside a live word, and a trim keeps off a filler or retake cut in the same silence (`replaced_pause` when half of it or less is left, or what is left fails its checks). An acoustic run, or a repeat or restart that is not a retake, drops the whole trim it overlaps (`acoustic:replaced_pause`). Both let the proposals be approved together. Rejecting the filler does not bring a dropped trim back.
+- A trim is proposed only when the time it takes out is at least a tenth of the pause as heard on the session clock (`imperceptible` otherwise; a `:part` trim is exempt from the tenth and held to the minimum cut length alone, since the trims of one pause are heard together). This is a design threshold, not a measured one (`PAUSE_JND_FRACTION` in `edits/filler_pacing.py`).
 - A trim that passes the checks a filler passes applies; one that does not stays for review. `:air_edges` only labels an edge that moved more than 10 ms off the paced span. A trim is never merged into a neighbouring cut.
 - Approval reads what the lanes play now: the speech guard uses a rendered stem only while it is fresh. It never turns a session cut into a one-track punch. An approval lets an edge reach 10 ms into a sound, because each approved cut moves the room reading a little.
 - A pause trim inserts no room-tone or silence pad, and `filler_pad_mode` does not change that.
@@ -706,7 +710,7 @@ picture or other timing, and fills its gap the way a ripple pad fills a cut
 (**Fill, not hole** below). The fill default is room tone (**Decision: Room tone
 is the default fill** below).
 
-**A mute is two faded edges on one track, not a splice.** The clip fades out over `filler_pre_pad_fade_out_ms` up to the cut and back in after it, with the padded cut's next-onset rule, so the cut itself is silent end to end; the stored region is the cut widened by those fades. A fixed 5 ms ramp would start the next word abruptly: on the lab tape three of six word fillers resume into sound 10 to 28 dB under speech, where 92 to 120 ms is recommended. In addition to the padded checks:
+**A mute is two faded edges on one track, not a splice.** The clip fades out over `filler_pre_pad_fade_out_ms` up to the cut and, after it, back in over the padded cut's adaptive fade-in, with the padded cut's next-onset rule, so the cut itself is silent end to end; the stored region is the cut widened by those fades. A fixed 5 ms ramp would start the next word abruptly: on the lab tape three of six word fillers resume into sound 10 to 28 dB under speech, where 92 to 120 ms is recommended. In addition to the padded checks:
 
 - **Breaths stay whole.** A mute edge never chops a breath and a mute never removes one (a span at least half breath is dropped as `breath`). Unlike a splice, an edge may sit in other connected sound; the splice rule dropped all six lab word fillers.
 - **An acoustic run that runs into a kept word is that word's sound** and is dropped as `voiced_edge` or `kept_voice`. A word filler keeps a `:voiced_edge` review flag, since the transcript says the voice is the filler.
@@ -745,7 +749,7 @@ tiles it under the muted region, crossing the clip's fades. `silence`, or a trac
 with no usable sample, leaves digital silence. Exact-range mutes stay silent.
 
 **A mute-mode cut whose span is already fully muted is not proposed again**
-(`already_muted`). A span only partly muted still is.
+(`already_muted`). A span only partly muted still is. Approval removes the decision and the word stays in the transcript, so only the clip's mute regions record that it was muted.
 
 After apply, the pending row is archived and the hole lives on the clip. Restoring it
 (`revert_applied_edit_tool`, or History undo) is described in
@@ -754,11 +758,16 @@ Filler mutes are clip-local; Levels automation stays on `mix.automation_envelope
 
 **Where room tone comes from.** A ripple pad, an approved mute and a room-tone fill
 all ask one sampler (`engines/room_tone.py`). A recorded `track.room_tone` bed, or
-one that `extract_room_tone_beds` cut from the track's own audio, wins when it is not
-digital silence. Otherwise the sample comes from the track's own audio. Word times
+one that `extract_room_tone_beds` cut from the track's own audio, wins when it can be
+read, is not digital silence and has a stretch that passes the bed checks, at
+least 3 s long or the whole live bed when that is shorter. Otherwise the sample comes from the track's own audio. Word times
 are not consulted, because a transcript gap can hold speech the transcript missed.
 `fill_with_room_tone_tool` fills gaps between clips
-([nl-editing.md](nl-editing.md), **Fill a range with room tone**).
+([nl-editing.md](nl-editing.md), **Fill a range with room tone**). A range fill
+that places nothing is refused: `no_source` when a gap found no room tone to
+sample (the message names the cause), `nothing_to_fill` when the range holds no
+gap between clips wider than the join tolerance. `range_incomplete` means the MCP
+tool got only part of `track_id`, `start_sec` and `end_sec`.
 
 A sample from the track's own audio must pass these (`engines/room_tone_floor.py`,
 whose docstring gives the reasons):
@@ -807,7 +816,9 @@ on a long tape, so ingest records a pool of passing samples per dialogue track
 changes. A preview and an approval must use the same sample, so while a pool is
 missing they wait for it: the host's preview up to 8 s and a guest's not at all
 before answering "Measuring room tone…", Approve up to 60 s before asking to approve
-again. A pool that cannot be recorded leaves the pick live.
+again. Both refusals are `room_tone_measuring` (HTTP 503, `Retry-After: 2`). The
+player asks again for up to 3 minutes; the CLI waits as long as ingest does. A
+pool that cannot be recorded leaves the pick live.
 
 ### Decision: Room tone is the default fill
 
@@ -884,7 +895,7 @@ never changes the pick rule, a mute fill (which is source-pure) or the pad's edg
 |--------|------------|
 | Low boundary-optimizer confidence | every cut |
 | Within `inaudible_cuts.min_word_margin_ms` of kept words | every cut |
-| Low ASR confidence on the filler word (under `tighten.min_filler_confidence`) | word fillers |
+| Low confidence on the cut (under `tighten.min_filler_confidence`) | cuts that carry a confidence (word fillers, restarts, retakes, acoustic runs) |
 | Harsh level jump at either edge | splices only |
 | Cut shorter than 20 ms | every cut |
 
@@ -900,6 +911,16 @@ all joins, approve-time joins) are capped by the episode's **Longest automatic j
 fade** (default `render.join_fade_max_ms`, 40 ms) and never shorten a longer one;
 approve-time pad and pause fades keep their own config bounds, and a fade set by hand
 is bounded only by its clip.
+The cap is a taste limit, not a length guard: render clamps each fade to its
+segment, and a crossfade borrows from the recordings, so a longer fade changes
+neither the stem length nor the join timing.
+
+**Placement.** Every clip plays at its timeline start, and a windowed render is
+the same span of the stem. A track whose recordings do not share one sample rate,
+or run above 192 kHz, keeps float placement with sample-rounded delays, and there
+a window and the stem can differ by one sample. When render rules change, bump
+`RENDER_SEMANTICS_REV` (`engines/timeline_render.py`) so cached stems and play
+segments re-render.
 
 **Crossfade** (`join_in_mode=crossfade`) is opt-in (`set_clip_join_tool`, which also
 sets the fades the overlap needs, or `crossfade_joins_tool` for music beds;
@@ -915,14 +936,15 @@ See [inaudible-cuts.md](inaudible-cuts.md).
 
 ## CLI / MCP
 
-- `podcast propose-edits` / `propose_edits` propose cuts with optimized boundaries and `crossfade_ms`; nothing is applied. An agent's propose or apply waits for the host's approval unless the host turned agent review off. MCP returns `{operation, edits, skip_counts, summary}`; the CLI prints the summary (`--json` for all of it).
+- `podcast propose-edits` / `propose_edits` propose cuts with optimized boundaries and `crossfade_ms`; nothing is applied. An agent's apply waits for the host's approval, and so does an agent's propose that would drop existing decisions, unless the host turned agent review off; a propose that replaces nothing runs at once. MCP returns `{operation, edits, skip_counts, summary}`; the CLI prints the summary (`--json` for all of it).
 - Re-proposing (CLI, MCP or **Find more**) replaces the pending generated filler, pause, repeat, restart and acoustic hits, including flagged and nudged ones. Manual, NL and focus edits stay, as do applied acoustic, repeat and restart proposals and applied review-flagged filler and pause cuts.
 - A generated hit's id comes from its track, kind and target source span, not its cut edges or flags, so an Ask thread stays attached when analysis moves them; editing the words under it gives a new id. A hit whose id an existing decision holds is skipped (`same_hit`).
 - `podcast apply-edits` / `apply_edits` apply the pending `filler:` and `pause:` cuts that need no review, as the `ApplyAutoEdits` command, which an Editor link may also run.
 
 `skip_counts` explains what was not proposed. A rejected candidate is counted under
-one reason, the earliest check it fails; acoustic ones are prefixed `acoustic:`
-(except `scope_unavailable`).
+one reason, the earliest check it fails. Analysis rejections of acoustic runs,
+repeats, restarts and retakes are prefixed `acoustic:` (except
+`scope_unavailable`).
 
 | Reason | The candidate |
 |---|---|
@@ -933,12 +955,12 @@ one reason, the earliest check it fails; acoustic ones are prefixed `acoustic:`
 | `too_short`, `bounds`, `reparandum`, `pacing` | was too short, moved off its target, or could not keep the minimum beat |
 | `inaudible` | would mute audio already under the voice floor |
 | `not_owner` | is a peer's bleed (acoustic: its gap borders a word that is) |
-| `scope`, `scope_unavailable` | is spoken over by a peer (with `on_conflict: skip`), or the peers could not be checked |
+| `scope`, `scope_unavailable` | is a word cut spoken over by a peer (with `on_conflict: skip`), or the peers could not be checked |
 | `source_geometry` | has no single continuous placement to cut |
 | `no_air`, `no_room`, `pause_not_shorter`, `imperceptible`, `pause_effects`, `shared_pause` | is a pause trim without enough quiet or a measurable room, not audibly shorter, with unbindable fades, or covered by another track's trim |
 | `risky`, `join_continuity` | failed the risk model or the join gate |
-| `replaced_pause`, `retake:overlaps_cut`, `applied_overlap`, `already_muted`, `same_hit` | is already covered by another cut |
-| `acoustic:peer_speaking`, `acoustic:phrase`, `acoustic:edge_margin`, `acoustic:occupied`, `acoustic:no_audio` | is an acoustic run that a peer voices, part of a phrase, too short between its words, already taken by another candidate, or on audio that could not be decoded |
+| `replaced_pause`, `retake:overlaps_cut`, `applied_overlap`, `already_muted`, `same_hit`, `acoustic:overlaps_cut`, `acoustic:replaced_pause` | is already covered by another cut |
+| `acoustic:peer_speaking`, `acoustic:phrase`, `acoustic:edge_margin`, `acoustic:occupied`, `acoustic:no_audio`, `acoustic:breath` | is an acoustic run classed as a breath, that a peer voices, part of a phrase, too short between its words, already taken by another candidate, or on audio that could not be decoded |
 | `word_probe:unavailable`, `word_probe:failed`, `word_probe:language_unsupported` | (not a rejection) the word probe could not listen, so the hit is unlabelled |
 
 ## Tuning guide
@@ -953,7 +975,8 @@ podcast apply-edits --project episode.sharecut   # when happy
 ```
 
 For one episode, override keys from `tighten:`, `inaudible_cuts:` or `render:` in
-the project's pipeline config.
+the pipeline working set (Studio's Pipeline tab, or `pipeline_set_config_tool`);
+the override lasts as long as that process.
 
 ### Symptom → knob
 
@@ -974,7 +997,7 @@ the project's pipeline config.
 | Mid-word chop when ASR missed a word on another mic | `speech_energy_guard` | Keep **`enabled`**; default `on_conflict: review` holds the cut for review |
 | A proposal carries `:interior_speech` | the transcript, not a knob | A track the ripple removes has voice there Whisper dropped; re-transcribe or add the words, then re-propose |
 | A `pause:` proposal carries `:interior_audio` | the track's voice floor (`LevelProfile.voice_floor_db`) | Audible but unvoiced material (a fricative, a laugh) on a rippled track; listen before approving |
-| A `pause:` proposal carries `:air_edges` | none | An edge of the trim moved more than 10 ms off the span pacing proposed (the air rule, or a kept-voice walk before it), onto the air inside the pause, off a word tail, a breath or a peer's onset at an edge; a label only: it raises no review |
+| A `pause:` proposal carries `:air_edges` | none | An edge of the trim moved more than 10 ms off the span pacing proposed (the air rule), onto the air inside the pause, off a word tail, a breath or a peer's onset at an edge; a label only: it raises no review |
 | Cuts carry `:voiced_edge` | the track's voice floor (`LevelProfile.voice_floor_db`) | Voice runs through both sides of the edge with no silence inside the candidate's bounds; listen, or leave the cut in |
 | Long dead air remains | `max_pause_sec` | **Down** (e.g. `0.9`) |
 | Dangling breaths after filler cuts | `breath_handling.enabled` | **On**; widen `search_before_ms` / `search_after_ms` |
@@ -996,7 +1019,7 @@ the project's pipeline config.
 | `aggressive` | `min_filler_cluster: 1`, `discourse_pause_sec: 0.2`, `discourse_confidence_max: 0.85`, `max_pause_sec: 0.8`, `min_retained_solo_pause_sec: 0.3`, `max_cut_risk_score: 0.8`, `repetition_candidates: true`, `retake_candidates: true`, `acoustic_gap_filler.enabled: true` (isolated and borderline discourse markers, 0.3 s solo pauses) |
 
 - **Precedence:** explicit argument (CLI `--intensity`, MCP `intensity=`, golden-ear `--intensity`) > `tighten.intensity` in config > `medium`. Unknown names raise; blank means `medium`; matching is case-insensitive. Both `propose_tighten_edits` and the single-transcript `analyze_fillers_and_pauses` resolve the tier (`with_tighten_intensity`).
-- **Where `tighten.intensity` comes from:** the Review Queue's **Find more**, GUI pipeline runs and MCP `pipeline_run` (`use_working_set=True` by default) read the project's pipeline working set (what Prepare's **How tight** last saved), so an agent-driven `pipeline_run(only_step="analyze_fillers_pauses")` uses the same tier. CLI `podcast propose-edits` and MCP `propose_edits` read only the shipped `.agents/defaults/pipeline.yaml` plus their explicit `--intensity` / `intensity=`, so a tier picked in Prepare does not carry over to them; pass the tier explicitly.
+- **Where `tighten.intensity` comes from:** the pipeline working set is held in memory, per process. The Review Queue's **Find more** and GUI pipeline runs read Studio's, which holds what Prepare's **How tight** saved. MCP `propose_edits` and `pipeline_run` (`use_working_set=True` by default) read the one in the MCP server's own process (`pipeline_set_config_tool`, or an earlier `pipeline_run` there), and CLI `podcast propose-edits` reads the shipped `.agents/defaults/pipeline.yaml`. Each takes an explicit `--intensity` / `intensity=` first. A tier picked in Prepare does not reach a separate CLI or MCP process; pass the tier explicitly.
 - `light` / `aggressive` override only the keys they name (nested dicts merge), and only where your config still holds the shipped `.agents/defaults/pipeline.yaml` value. A key the working set changed from that file (by hand in the Pipeline tab, or applied by Pipeline Analyze), such as `max_pause_sec` or an extended `filler_words` list, wins over the tier. Editing `.agents/defaults/pipeline.yaml` itself (or the file named by `PODCAST_MCP_PIPELINE_DEFAULTS`) moves the baseline, so the tier still overrides those edits. A key set back to exactly the shipped value cannot be told apart from an untouched one, so the tier applies there. The Pipeline tab shows the base config, not the tier-adjusted values.
 - Presets are **propose-only**: they change what is proposed, never auto-apply, and `tighten.enabled` is unchanged. Discourse-marker demotion stays on at every tier.
 - Surfaces: `podcast propose-edits --intensity`, MCP `propose_edits(intensity=...)`, Prepare's **How tight** and the Queue's **Find more**, and golden-ear `--intensity`.
@@ -1016,7 +1039,7 @@ The scan is in `edits/acoustic_gap.py` and `edits/tighten/acoustic_scan.py`.
 
 - A gap beside a suppressed, bleed or other-speaker word is not scanned. A run is skipped where another dialogue track has voiced audio at the same moment, measured from that track's audio and not its word times, which can span seconds of silence on a gated track. The cut track's own voice on a peer's mic (at least `analysis.heuristics.bleed_dominance_db` under the cut track, read at the pair's copy lag) is not a peer. A real peer "mm-hm" within a few dB of that margin can read as bleed.
 - The gap needs real contrast (flat hum yields nothing), and a run is 0.1 s to `max_run_sec`, at most 80% of the gap, with a speech pitch and not classed as a breath. A long gap is scanned in overlapping windows.
-- The cut stays near the run (at most 50 ms past it, 25 ms clear of word times, 51 ms clear of measured voice), and pacing never widens it or pads it.
+- The cut stays near the run (at most 50 ms past it, 25 ms clear of word times, 51 ms clear of measured voice, or the 10 ms onset guard where the run ends in a decay valley before the next word), and pacing never widens it or pads it.
 - It is dropped when it overlaps a word-based filler cut. It replaces a pause trim in the same gap only when it survives analysis. It is never coalesced with neighbouring cuts.
 - **A string of hits is an untranscribed phrase, not several fillers** (`edits/acoustic_phrase.py`). Three or more runs spaced within the speaker's usual word silences are proposed as none (`acoustic:phrase`), because muting a hummed "boop boop boop boop" hit by hit would mute the phrase. Speakers whose words abut only chain hits that nearly touch.
 - **A likely laugh is flagged, not dropped** (`edits/acoustic_laugh.py`): three or more level bursts in a row (`:likely_laugh`, "Likely laugh"). Its suggested action is Lower when another speaker talks over it and otherwise Leave. It is a hint, not a verdict: the operator found 5 of 9 flagged lab clips were real laughs; the others were a false start, two breaths and a sharp inhale. Level bursts cannot separate those, so the thresholds are not tuned to them. On lab mute runs 8 of 70 (aligned) and 5 of 37 (Whisper) hits were flagged.
@@ -1029,7 +1052,8 @@ words recalled. An earlier two-model comparison over 131 spans had turbo flag 16
 probe's prompt, so this is agreement, not accuracy. In the mute variants it added
 about 8 to 9 s per span with turbo and 1.5 s with `base` on a 4-core machine. The
 default stays `transcribe.model`: the label exists to catch a dropped word, turbo
-recalls more, and a probe-only model would need its own download and setting.
+recalls more, and a probe-only model would need its own download and setting. The
+price is that a hard filler flagged by mistake moves from the target Cut to Leave.
 
 ### Debug workflow
 
@@ -1054,7 +1078,9 @@ make golden-ear ARGS='score --dir /tmp/golden-ear --answers listen/answers.csv'
 
 To evaluate a preset, add `--intensity`, e.g. `make golden-ear ARGS='build --project … --out /tmp/golden-light --intensity light'`, and score each tier separately.
 
-`build` copies the project, runs propose without apply (under the same transcript
+`build` copies the project (with `artifacts/premix.wav` when present, so the first
+preview reads its recorded headroom trim; the copy starts with an empty history),
+runs propose without apply (under the same transcript
 refine gate as other edits; it never creates or waives a review), and writes a
 `current` (leave-in) and `suggested` (the edit approved on a snapshot) WAV per
 pending filler, pause, repetition or restart cut, with 2 s of context. The shorter
@@ -1067,7 +1093,9 @@ strings call `uv run python scripts/golden_ear_harness.py …` instead of `make`
 Pass needs **at least 90% prefer-edit on gated cuts** (`join_quality` verdict
 `pass`), at least two gated cuts when `--limit` is 2 or more (one otherwise), and
 **zero leftover-consonant failures**. A tie counts against the edit, and a blank or
-unknown answer fails closed. `--limit` defaults to 40, at most 500.
+unknown answer fails closed. In the per-reason and per-speaker rollups,
+`prefer_edit` counts an incomplete answer as leave-in and `prefer_edit_answered`
+uses only complete ones. `--limit` defaults to 40, at most 500.
 
 Log the `score` JSON, with the episode, git SHA and tighten config, next to the Shot
 of Truth session notes. Do not turn on `tighten.enabled` until this bar is green on
