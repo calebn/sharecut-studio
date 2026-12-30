@@ -130,7 +130,9 @@ class _Serving:
     relay: RelayConfig
     client: TunnelClient
     task: asyncio.Task[None]
-    advertised: tuple[Path, frozenset[str], ObjectStoreConfig | None]
+    advertised: tuple[Path, frozenset[str], ObjectStoreConfig | None] | None
+    last_rejection_seq: int = 0
+    retry_at: float | None = None
 
 
 class TunnelSupervisor:
@@ -213,7 +215,7 @@ class TunnelSupervisor:
         if inputs.links:
             self._last_live_at = inputs.now
         desired = plan(inputs, rejected=self._rejected, last_live_at=self._last_live_at)
-        await self._converge(desired)
+        await self._converge(desired, now=inputs.now)
 
     def _gather(self) -> Inputs:
         port = self._listen_port()
@@ -254,7 +256,7 @@ class TunnelSupervisor:
                 type(error).__name__,
             )
 
-    async def _converge(self, desired: Plan) -> None:
+    async def _converge(self, desired: Plan, *, now: float) -> None:
         serving = self._serving
         if isinstance(desired, Idle):
             if serving is not None:
@@ -267,9 +269,24 @@ class TunnelSupervisor:
         if serving is None:
             self._plan = desired if self._start(desired) else Idle(IdleReason.ELSEWHERE)
             return
+        rejection = getattr(serving.client, "register_rate_limited", None)
+        if rejection is not None:
+            rej_seq, retry_after_sec = rejection
+            if rej_seq != serving.last_rejection_seq:
+                serving.last_rejection_seq = rej_seq
+                serving.retry_at = now + retry_after_sec
+                serving.advertised = None
+        else:
+            serving.last_rejection_seq = 0
+            serving.retry_at = None
         advertised = (desired.project, desired.links, desired.store)
-        if serving.advertised != advertised and await serving.client.readvertise(desired.project):
+        if (
+            serving.advertised != advertised
+            and (serving.retry_at is None or now >= serving.retry_at)
+            and await serving.client.readvertise(desired.project)
+        ):
             serving.advertised = advertised
+            serving.retry_at = None
         self._plan = desired
 
     def _start(self, desired: Serve) -> bool:

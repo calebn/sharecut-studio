@@ -391,8 +391,10 @@ source list, so the relay drops it.
 
 A store change reaches a running tunnel as follows. Studio's tunnel checks the `object_store`
 settings on each 2 s poll and, when they change, sends a `register` frame with the current origins
-(an empty list when there is no usable store). `podcast tunnel` sends the new origins when it next
-connects, so restart it. A guest page keeps the policy it loaded with until the guest reloads it.
+(an empty list when there is no usable store); if the relay rate-limits a live `register` update
+(`relay_register`), Studio clears its advertised snapshot and re-advertises after `retry_after_sec`.
+`podcast tunnel` sends the new origins when it next connects, so restart it. A guest page keeps the
+policy it loaded with until the guest reloads it.
 
 ### First-visit notice
 

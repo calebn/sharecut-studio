@@ -1358,3 +1358,178 @@ async def test_hello_includes_host_object_store_origins_only_when_configured(
     client_store = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))
     async with _live_session(client_store, ws_store):
         assert ws_store.sent[0]["object_store_origins"] == list(origins)
+
+
+@pytest.mark.asyncio
+async def test_readvertise_rate_limit_error_sets_and_register_ack_clears_state(record_project):
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        assert client.register_rate_limited is None
+        assert await client.readvertise(record_project) is True
+
+        # Unrelated errors must not mark register_rate_limited.
+        ws._inbox.put_nowait(json.dumps({"type": "error", "detail": "bad ws", "bucket": "ws_msg"}))
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 2.5,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (1, 2.5))
+
+        # Starting a new readvertise clears the active rejection while in flight.
+        assert await client.readvertise(record_project) is True
+        assert client.register_rate_limited is None
+
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 1.25,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (2, 1.25))
+
+        # Subsequent register ack clears the rejection and applies updated limits.
+        assert await client.readvertise(record_project) is True
+        ws._inbox.put_nowait(
+            json.dumps({"type": "register", "ok": True, "share_count": 1, "limited": "shares"})
+        )
+        await until(lambda: client._pending_registers == 0)
+        assert client.register_rate_limited is None
+        assert client.tracker.status.limits.kind == "shares"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw_retry", "expected"),
+    [
+        (None, 0.0),
+        ("not-a-number", 0.0),
+        (True, 0.0),
+        (-3.5, 0.0),
+        (float("nan"), 0.0),
+        (float("inf"), 0.0),
+        (0, 0.0),
+        (3, 3.0),
+        (1.5, 1.5),
+    ],
+)
+async def test_readvertise_rate_limit_error_sanitizes_retry_after_sec(
+    record_project, raw_retry: object, expected: float
+):
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        assert await client.readvertise(record_project) is True
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": raw_retry,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (1, expected))
+
+
+@pytest.mark.asyncio
+async def test_readvertise_overlapping_in_flight_ignores_stale_rejection(record_project):
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        assert await client.readvertise(record_project) is True
+        assert await client.readvertise(record_project) is True
+        assert client._pending_registers == 2
+
+        # First reply is a rejection for the superseded frame; newer frame is still pending.
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 4.0,
+                }
+            )
+        )
+        await until(lambda: client._pending_registers == 1)
+        assert client.register_rate_limited is None
+
+        # Second reply is also rejected; now no newer frame is pending.
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 3.0,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (1, 3.0))
+
+
+@pytest.mark.asyncio
+async def test_readvertise_rate_limit_resets_on_disconnect_and_send_failure(record_project):
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        assert await client.readvertise(record_project) is True
+        ws._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 2.0,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (1, 2.0))
+
+        async def _boom(_payload: dict[str, Any]) -> None:
+            raise RuntimeError("socket closed")
+
+        client._send = _boom
+        with pytest.raises(RuntimeError, match="socket closed"):
+            await client.readvertise(record_project)
+        assert client._pending_registers == 0
+
+    assert client.register_rate_limited is None
+    assert client._pending_registers == 0
+    assert client._register_rejection_seq == 1
+
+    # On reconnect, rejection sequence keeps advancing monotonically so supervisor never aliases it.
+    ws2 = _LiveRelayWs()
+    async with _live_session(client, ws2):
+        assert await client.readvertise(record_project) is True
+        ws2._inbox.put_nowait(
+            json.dumps(
+                {
+                    "type": "error",
+                    "detail": "rate limit exceeded",
+                    "bucket": "relay_register",
+                    "retry_after_sec": 1.0,
+                }
+            )
+        )
+        await until(lambda: client.register_rate_limited == (2, 1.0))

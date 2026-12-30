@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from filelock import FileLock
@@ -20,6 +20,7 @@ from podcast_mcp.config.runtime import RelayConfig
 from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration import tunnel_supervisor as sup
 from podcast_mcp.services.collaboration.review_shares import revoke_share
+from podcast_mcp.services.collaboration.tunnel import TunnelClient
 from podcast_mcp.services.collaboration.tunnel_failure import (
     FailureKind,
     TunnelError,
@@ -142,6 +143,7 @@ class FakeClient:
         self.cancelling = False
         self.stopped = False
         self.readvertised: list[Path] = []
+        self.register_rate_limited: tuple[int, float] | None = None
         self._fail = fail
         self._answers = answers
         self._cleanup = cleanup
@@ -160,6 +162,7 @@ class FakeClient:
 
     async def readvertise(self, project: Path) -> bool:
         self.readvertised.append(project)
+        self.register_rate_limited = None
         return self._answers.pop(0) if self._answers else True
 
 
@@ -450,3 +453,169 @@ def _lock_is_free(cfg: RelayConfig) -> bool:
         return False
     lock.release()
     return True
+
+
+@pytest.mark.asyncio
+async def test_rate_limited_readvertise_waits_for_retry_at_and_reschedules(rig: Rig) -> None:
+    mint_record_link(rig.project)
+    now = [1000.0]
+    supervisor = rig.supervisor(clock=lambda: now[0])
+
+    async with _stopped_after(supervisor):
+        await supervisor._tick()
+        mint_record_link(rig.project)
+        await supervisor._tick()
+        client = rig.clients[0]
+        assert len(client.readvertised) == 1
+
+        # Relay rejected the update with a 5.0s retry delay.
+        client.register_rate_limited = (1, 5.0)
+        now[0] = 1001.0
+        await supervisor._tick()
+        assert supervisor._serving is not None
+        assert supervisor._serving.advertised is None
+        assert supervisor._serving.retry_at == 1006.0
+        assert len(client.readvertised) == 1
+
+        # Re-evaluating before retry_at neither sends nor slides retry_at forward.
+        now[0] = 1005.9
+        await supervisor._tick()
+        assert supervisor._serving.retry_at == 1006.0
+        assert len(client.readvertised) == 1
+
+        # Once now >= retry_at, supervisor retries and restores advertised on True.
+        now[0] = 1006.0
+        await supervisor._tick()
+        assert len(client.readvertised) == 2
+        assert supervisor._serving.advertised is not None
+        assert supervisor._serving.retry_at is None
+
+        # A second rejection reschedules cleanly.
+        client.register_rate_limited = (2, 3.0)
+        now[0] = 1006.5
+        await supervisor._tick()
+        assert supervisor._serving.advertised is None
+        assert supervisor._serving.retry_at == 1009.5
+        assert len(client.readvertised) == 2
+
+        now[0] = 1009.4
+        await supervisor._tick()
+        assert len(client.readvertised) == 2
+
+        now[0] = 1009.5
+        await supervisor._tick()
+        assert len(client.readvertised) == 3
+        assert supervisor._serving.advertised is not None
+
+        # Next tick with no active rejection remains idle.
+        now[0] = 1010.0
+        await supervisor._tick()
+        assert len(client.readvertised) == 3
+
+
+@pytest.mark.asyncio
+async def test_rate_limited_object_store_change_retries_after_delay(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = tmp_path / "relay.yaml"
+    monkeypatch.setenv("PODCAST_RELAY_CONFIG", str(config))
+    mint_record_link(rig.project)
+    now = [2000.0]
+    supervisor = rig.supervisor(clock=lambda: now[0])
+
+    async with _stopped_after(supervisor):
+        await supervisor._tick()
+        config.write_text(
+            "object_store:\n"
+            "  endpoint_url: https://store.example.test\n"
+            "  region: us-east-1\n"
+            "  bucket: media\n"
+            "  access_key_id: k\n"
+            "  secret_access_key: s\n",
+            encoding="utf-8",
+        )
+        await supervisor._tick()
+        client = rig.clients[0]
+        assert len(client.readvertised) == 1
+
+        client.register_rate_limited = (1, 4.0)
+        now[0] = 2001.0
+        await supervisor._tick()
+        assert len(client.readvertised) == 1
+        assert supervisor._serving is not None
+        assert supervisor._serving.advertised is None
+
+        now[0] = 2005.0
+        await supervisor._tick()
+        assert len(client.readvertised) == 2
+        assert supervisor._serving.advertised is not None
+        assert supervisor._serving.advertised[2] is not None
+        assert supervisor._serving.advertised[2].endpoint_url == "https://store.example.test"
+
+
+@pytest.mark.asyncio
+async def test_rejection_after_reconnect_reset_is_not_masked_by_prior_seq(rig: Rig) -> None:
+    mint_record_link(rig.project)
+    now = [3000.0]
+    supervisor = rig.supervisor(clock=lambda: now[0])
+
+    async with _stopped_after(supervisor):
+        await supervisor._tick()
+        mint_record_link(rig.project)
+        await supervisor._tick()
+        client = rig.clients[0]
+        client.register_rate_limited = (1, 5.0)
+        now[0] = 3001.0
+        await supervisor._tick()
+        assert supervisor._serving is not None
+        assert supervisor._serving.last_rejection_seq == 1
+
+        # Simulate _run_once reconnect resetting rejection state before retry.
+        client.register_rate_limited = None
+        now[0] = 3002.0
+        await supervisor._tick()
+        assert len(client.readvertised) == 2
+        assert supervisor._serving.last_rejection_seq == 0
+
+        # A new session's first rejection (seq=1) is honored again.
+        client.register_rate_limited = (1, 2.0)
+        now[0] = 3003.0
+        await supervisor._tick()
+        assert supervisor._serving.last_rejection_seq == 1
+        assert supervisor._serving.retry_at == 3005.0
+        assert supervisor._serving.advertised is None
+
+
+@pytest.mark.asyncio
+async def test_supervisor_handles_client_without_register_rate_limited_attr(rig: Rig) -> None:
+    class _MinimalClient:
+        def __init__(self, cfg: RelayConfig) -> None:
+            self.cfg = cfg
+            self.readvertised: list[Path] = []
+
+        async def run(self) -> None:
+            await asyncio.Event().wait()
+
+        async def readvertise(self, project: Path) -> bool:
+            self.readvertised.append(project)
+            return True
+
+    mint_record_link(rig.project)
+    minimal = _MinimalClient(RELAY)
+
+    def _factory(_cfg: RelayConfig, _proj: Path, _listeners: list[Any]) -> TunnelClient:
+        return cast(TunnelClient, minimal)
+
+    supervisor = TunnelSupervisor(
+        listen_port=lambda: 43123,
+        listen_host=lambda: "127.0.0.1",
+        served_project=lambda: rig.project,
+        client_factory=_factory,
+    )
+
+    async with _stopped_after(supervisor):
+        await supervisor._tick()
+        mint_record_link(rig.project)
+        await supervisor._tick()
+
+    assert minimal.readvertised == [rig.project]
