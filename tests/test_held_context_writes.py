@@ -608,3 +608,17 @@ async def test_a_generic_no_op_vocabulary_is_settled_by_its_approval(
     result = _approve(svc, [item_id])
     assert (result["approved_ids"], result.get("held", [])) == ([item_id], [])
     assert _pending(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_undo_of_an_approval_takes_the_change_back_and_the_item_waits_again(
+    svc: DocumentSyncService,
+) -> None:
+    item_id = await _hold_add(svc)
+    _approve(svc, [item_id])
+    svc.ws.reload()
+
+    host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
+
+    assert _entries(svc) == []
+    assert _pending(svc) == [item_id]
