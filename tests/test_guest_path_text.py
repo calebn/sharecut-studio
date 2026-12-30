@@ -65,11 +65,9 @@ def test_guest_document_state_loads_with_path_led_text(
 
 
 def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
-    required = ("author", "body", "display_name", "label", "name", "participant_name")
-    required += ("title",)
+    required = ("author", "body", "display_name", "label", "name", "participant_name", "title")
     other = {"resolved_by": "/srv/x", "speaker": "C:\\take.wav", "media_path": "/srv/a.wav"}
 
-    # An action item's text is a required str; a transcript row's or word's is nullable.
     action_item = {"text": PATH_TEXT, "done": False}
     spoken = {"text": PATH_TEXT}
 
@@ -84,5 +82,4 @@ def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
             {"text": None},
         ]
     }
-    # Guest payloads are sanitized twice, so the placeholder must pass the guard itself.
     assert drop_absolute_path_strings(once) == once
