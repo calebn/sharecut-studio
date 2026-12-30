@@ -8,7 +8,6 @@
     "python_params": 10
   },
   "python_files": {
-    "edits/cut_safety.py": 1305,
     "edits/inaudible_cuts.py": 881,
     "engines/clips_ops.py": 1142,
     "engines/gate_fill.py": 813,
@@ -40,8 +39,6 @@
     "styles/partials/ui.css": 1124
   },
   "python_functions": {
-    "edits/cut_safety.py::complete_effect_acoustics": 248,
-    "edits/cut_safety.py::complete_effect_placement": 144,
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
@@ -59,7 +56,6 @@
     "edits/comments.py::add_comment": 11,
     "edits/cut_holds.py::_completed_holds": 15,
     "edits/cut_quality.py::assess_cut_risk": 11,
-    "edits/cut_safety.py::assess_held_source": 13,
     "edits/join_labels.py::record_label": 11,
     "edits/transcript_cuts.py::add_remove_decision": 12,
     "edits/transcript_cuts.py::append_remove_decision": 16,
