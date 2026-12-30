@@ -6,13 +6,17 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+from pathlib import Path
 from typing import Any, Protocol
 
 from podcast_mcp.engines.clip_origin import clip_source_path
+from podcast_mcp.engines.split_lanes import is_sibling_copy, split_siblings
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 DEFAULT_MERGE_GAP_SEC = 0.15
 
@@ -68,6 +72,57 @@ def _clip_path(project: EpisodeProject, clip: Clip) -> str | None:
     """Path of the recording ``clip`` plays: its source's, else its lane's."""
     lane = None if clip.source_id else project.track_by_id(clip.track_id)
     return lane.media.path if lane and lane.media else clip_source_path(project, clip)
+
+
+def recording_clips_for_track(
+    project: EpisodeProject,
+    track_id: str,
+    *,
+    clip_path: Callable[[EpisodeProject, Clip], str | None] = _clip_path,
+    resolve: Callable[[EpisodeProject, str], Path] = resolve_under_workspace,
+    compare: Callable[[Path, Path], bool] = same_recording,
+) -> tuple[Clip, ...]:
+    """Every clip playing ``track_id``'s recording, cached per ``(source_id, track_id)``."""
+    track = project.track_by_id(track_id)
+    if track is None or track.media is None or not track.media.path:
+        return tuple(c for c in project.clips if c.track_id == track_id)
+    media = resolve(project, track.media.path)
+    placements: list[Clip] = []
+    resolved: dict[str, Path | ValueError] = {}
+    path_matches: dict[str, bool] = {}
+    matches: dict[tuple[str | None, str], bool] = {}
+    siblings = split_siblings(project, track_id)
+    clips = (
+        [c for c in project.clips if not is_sibling_copy(c, siblings)]
+        if siblings
+        else project.clips
+    )
+    for clip in clips:
+        key = (clip.source_id, clip.track_id)
+        verdict = matches.get(key)
+        if verdict is None:
+            path = clip_path(project, clip)
+            if not path:
+                verdict = False
+            else:
+                if path not in resolved:
+                    try:
+                        resolved[path] = resolve(project, path)
+                    except ValueError as error:
+                        resolved[path] = error
+                candidate = resolved[path]
+                if isinstance(candidate, ValueError):
+                    if clip.track_id == track_id:
+                        raise candidate
+                    verdict = False
+                else:
+                    if path not in path_matches:
+                        path_matches[path] = compare(candidate, media)
+                    verdict = path_matches[path]
+            matches[key] = verdict
+        if verdict:
+            placements.append(clip)
+    return tuple(placements)
 
 
 class SourcePlacement(Protocol):
