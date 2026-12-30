@@ -1442,6 +1442,22 @@
       "note": "The export pieces of projects that a cloud drive syncs."
     },
     {
+      "id": "resampler-locality",
+      "scope": "host",
+      "paths": [
+        "<cache>/resampler_locality.json"
+      ],
+      "owner": "src/podcast_mcp/engines/ungated_audio.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "resampler_locality.json"
+      ],
+      "note": "Calibrated FFmpeg resampler warm-up and guard sample widths keyed by ffmpeg build id and sample-rate pair; rebuilt atomically on miss."
+    },
+    {
       "id": "request-audit-log",
       "scope": "host",
       "paths": [
