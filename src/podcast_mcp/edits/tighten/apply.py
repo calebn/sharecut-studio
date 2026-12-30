@@ -173,6 +173,144 @@ def _clear_word_cuts(
             pairs[idx] = candidate, result
 
 
+def _existing_applied_and_held(
+    existing: Iterable[EditDecision],
+) -> tuple[dict[str, HalfOpenIntervalIndex], set[str]]:
+    applied_spans: dict[str, list[tuple[float, float]]] = {}
+    held_ids: set[str] = set()
+    for decision in existing:
+        held_ids.add(decision.id)
+        if decision.applied and decision.track_id is not None:
+            applied_spans.setdefault(decision.track_id, []).append((decision.start, decision.end))
+    return {
+        tid: HalfOpenIntervalIndex.build(spans) for tid, spans in applied_spans.items()
+    }, held_ids
+
+
+def _accept_analyzed_candidate(
+    candidate: _CutCandidate,
+    outcome: _AnalyzedCut | CutRejected,
+    *,
+    applied_index: Mapping[str, HalfOpenIntervalIndex],
+    held_ids: set[str],
+    muted: Mapping[str, Sequence[ClipMuteRegion]] | None,
+    skip_counts: dict[str, int] | None,
+    project: EpisodeProject | None,
+    timeline: SessionTimeline | None,
+) -> _AnalyzedCut | None:
+    if isinstance(outcome, CutRejected):
+        prefix = (
+            "acoustic:"
+            if candidate.strictly_bounded and outcome.skip != "scope_unavailable"
+            else ""
+        )
+        _count_skip(skip_counts, f"{prefix}{outcome.skip}")
+        return None
+    result: _AnalyzedCut | None = outcome
+    index = applied_index.get(candidate.track_id)
+    if index is not None and index.overlaps(outcome.start, outcome.end):
+        _count_skip(skip_counts, "applied_overlap")
+        result = None
+    if (
+        result is not None
+        and result.decision_type == "mute"
+        and source_span_is_muted(
+            (muted or {}).get(candidate.track_id, ()), result.start, result.end
+        )
+    ):
+        _count_skip(skip_counts, "already_muted")
+        result = None
+    if result is not None and result.hit_id in held_ids:
+        _count_skip(skip_counts, "same_hit")
+        result = None
+    if result is not None and project is not None and result.decision_type == "remove":
+        assessed = inspect_source_remove(
+            project,
+            _decision_for_analyzed(result),
+            heard_pause_sec=result.pause_sec,
+            timeline=timeline,
+        )
+        if isinstance(assessed, CutScopeHold):
+            _count_skip(
+                skip_counts,
+                "imperceptible" if assessed.reason == "pause_imperceptible" else assessed.reason,
+            )
+            result = None
+    if result is not None:
+        held_ids.add(result.hit_id)
+    return result
+
+
+def _drop_bounded_and_replaced_pauses(
+    pairs: Sequence[tuple[_CutCandidate, _AnalyzedCut | None]],
+    dropped: set[int],
+    skip_counts: dict[str, int] | None,
+) -> None:
+    word_index = _word_overlap_index(pairs, dropped)
+    bounded_spans: dict[str, list[tuple[float, float]]] = {}
+    for idx, (candidate, result) in enumerate(pairs):
+        if idx in dropped or not candidate.strictly_bounded or result is None:
+            continue
+        if candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX):
+            continue
+        index = word_index.get(candidate.track_id)
+        if index is not None and index.overlaps(result.start, result.end):
+            _count_skip(skip_counts, "acoustic:overlaps_cut")
+            dropped.add(idx)
+            continue
+        bounded_spans.setdefault(candidate.track_id, []).append((result.start, result.end))
+    bounded_index = {
+        tid: HalfOpenIntervalIndex.build(spans) for tid, spans in bounded_spans.items()
+    }
+    for idx, (candidate, result) in enumerate(pairs):
+        if idx in dropped or result is None or candidate.cut_kind != "pause":
+            continue
+        index = bounded_index.get(candidate.track_id)
+        if index is not None and index.overlaps(result.start, result.end):
+            _count_skip(skip_counts, "acoustic:replaced_pause")
+            dropped.add(idx)
+
+
+def _drop_imperceptible_and_shared_pauses(
+    pairs: list[tuple[_CutCandidate, _AnalyzedCut | None]],
+    dropped: set[int],
+    *,
+    project: EpisodeProject | None,
+    skip_counts: dict[str, int] | None,
+    timeline: SessionTimeline | None,
+) -> None:
+    if project is None:
+        for idx, (candidate, result) in enumerate(pairs):
+            if (
+                result is not None
+                and idx not in dropped
+                and (heard := result.pause_sec or candidate.pause_sec) is not None
+                and pause_trim_is_imperceptible(
+                    result.end - result.start - (result.replace_gap_sec or 0.0), heard
+                )
+            ):
+                _count_skip(skip_counts, "imperceptible")
+                dropped.add(idx)
+        return
+    _clear_word_cuts(project, pairs, dropped, skip_counts, timeline)
+    twins = shared_pause_twins(
+        project,
+        [
+            PauseClaim(result.track_id, result.start, result.end, candidate.yields)
+            if result is not None
+            and idx not in dropped
+            and candidate.cut_kind == "pause"
+            and result.scope == "session"
+            else None
+            for idx, (candidate, result) in enumerate(pairs)
+        ],
+        timeline=timeline,
+    )
+    for _ in twins:
+        _count_skip(skip_counts, "shared_pause")
+    dropped |= twins
+
+
 def _resolve_analyzed_cuts(
     candidates: list[_CutCandidate],
     results: list[_AnalyzedCut | CutRejected],
@@ -204,115 +342,28 @@ def _resolve_analyzed_cuts(
       is dropped as ``shared_pause``. Only trims that survived everything above count, so
       one lost to the join gate or an overlap leaves its twin standing.
     """
-    applied_spans: dict[str, list[tuple[float, float]]] = {}
-    held_ids: set[str] = set()
-    for decision in existing:
-        held_ids.add(decision.id)
-        if decision.applied and decision.track_id is not None:
-            applied_spans.setdefault(decision.track_id, []).append((decision.start, decision.end))
-    applied_index = {
-        tid: HalfOpenIntervalIndex.build(spans) for tid, spans in applied_spans.items()
-    }
-    pairs: list[tuple[_CutCandidate, _AnalyzedCut | None]] = []
-    for candidate, outcome in zip(candidates, results, strict=True):
-        if isinstance(outcome, CutRejected):
-            prefix = (
-                "acoustic:"
-                if candidate.strictly_bounded and outcome.skip != "scope_unavailable"
-                else ""
-            )
-            _count_skip(skip_counts, f"{prefix}{outcome.skip}")
-        result = outcome if isinstance(outcome, _AnalyzedCut) else None
-        index = applied_index.get(candidate.track_id)
-        if result is not None and index is not None and index.overlaps(result.start, result.end):
-            _count_skip(skip_counts, "applied_overlap")
-            result = None
-        if (
-            result is not None
-            and result.decision_type == "mute"
-            and source_span_is_muted(
-                (muted or {}).get(candidate.track_id, ()), result.start, result.end
-            )
-        ):
-            _count_skip(skip_counts, "already_muted")
-            result = None
-        if result is not None and result.hit_id in held_ids:
-            _count_skip(skip_counts, "same_hit")
-            result = None
-        if result is not None and project is not None and result.decision_type == "remove":
-            assessed = inspect_source_remove(
-                project,
-                _decision_for_analyzed(result),
-                heard_pause_sec=result.pause_sec,
+    applied_index, held_ids = _existing_applied_and_held(existing)
+    pairs = [
+        (
+            candidate,
+            _accept_analyzed_candidate(
+                candidate,
+                outcome,
+                applied_index=applied_index,
+                held_ids=held_ids,
+                muted=muted,
+                skip_counts=skip_counts,
+                project=project,
                 timeline=timeline,
-            )
-            if isinstance(assessed, CutScopeHold):
-                _count_skip(
-                    skip_counts,
-                    "imperceptible"
-                    if assessed.reason == "pause_imperceptible"
-                    else assessed.reason,
-                )
-                result = None
-        if result is not None:
-            held_ids.add(result.hit_id)
-        pairs.append((candidate, result))
-    dropped = _drop_retake_overlapping_cuts(pairs, skip_counts)
-    word_index = _word_overlap_index(pairs, dropped)
-
-    bounded_spans: dict[str, list[tuple[float, float]]] = {}
-    for idx, (candidate, result) in enumerate(pairs):
-        if idx in dropped or not candidate.strictly_bounded or result is None:
-            continue
-        if candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX):
-            continue
-        index = word_index.get(candidate.track_id)
-        if index is not None and index.overlaps(result.start, result.end):
-            _count_skip(skip_counts, "acoustic:overlaps_cut")
-            dropped.add(idx)
-            continue
-        bounded_spans.setdefault(candidate.track_id, []).append((result.start, result.end))
-    bounded_index = {
-        tid: HalfOpenIntervalIndex.build(spans) for tid, spans in bounded_spans.items()
-    }
-
-    for idx, (candidate, result) in enumerate(pairs):
-        if idx in dropped or result is None or candidate.cut_kind != "pause":
-            continue
-        index = bounded_index.get(candidate.track_id)
-        if index is not None and index.overlaps(result.start, result.end):
-            _count_skip(skip_counts, "acoustic:replaced_pause")
-            dropped.add(idx)
-    for idx, (candidate, result) in enumerate(pairs):
-        if (
-            project is None
-            and result is not None
-            and idx not in dropped
-            and (heard := result.pause_sec or candidate.pause_sec) is not None
-            and pause_trim_is_imperceptible(
-                result.end - result.start - (result.replace_gap_sec or 0.0), heard
-            )
-        ):
-            _count_skip(skip_counts, "imperceptible")
-            dropped.add(idx)
-    if project is not None:
-        _clear_word_cuts(project, pairs, dropped, skip_counts, timeline)
-        twins = shared_pause_twins(
-            project,
-            [
-                PauseClaim(result.track_id, result.start, result.end, candidate.yields)
-                if result is not None
-                and idx not in dropped
-                and candidate.cut_kind == "pause"
-                and result.scope == "session"
-                else None
-                for idx, (candidate, result) in enumerate(pairs)
-            ],
-            timeline=timeline,
+            ),
         )
-        for _ in twins:
-            _count_skip(skip_counts, "shared_pause")
-        dropped |= twins
+        for candidate, outcome in zip(candidates, results, strict=True)
+    ]
+    dropped = _drop_retake_overlapping_cuts(pairs, skip_counts)
+    _drop_bounded_and_replaced_pauses(pairs, dropped, skip_counts)
+    _drop_imperceptible_and_shared_pauses(
+        pairs, dropped, project=project, skip_counts=skip_counts, timeline=timeline
+    )
     return [r for idx, (_, r) in enumerate(pairs) if r is not None and idx not in dropped]
 
 
