@@ -185,7 +185,10 @@ from podcast_mcp.services.document_sync.payloads_session import (
     SetRecordSessionNameCommand,
     SkipSessionSuggestionCommand,
 )
-from podcast_mcp.services.document_sync.payloads_settings import SetAgentReviewCommand
+from podcast_mcp.services.document_sync.payloads_settings import (
+    SetAgentReviewCommand,
+    SetRoomToneExtractCommand,
+)
 from podcast_mcp.services.document_sync.payloads_text import MoveByTextCommand as MoveByTextCommand
 from podcast_mcp.services.document_sync.payloads_text import MoveByTextPayload as MoveByTextPayload
 from podcast_mcp.services.document_sync.payloads_text import (
@@ -378,6 +381,7 @@ DocumentCommandBody = Annotated[
     | VideoCommand
     | HeldToolCommand
     | SetAgentReviewCommand
+    | SetRoomToneExtractCommand
     | ProposeCommandCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand

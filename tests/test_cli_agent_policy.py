@@ -107,6 +107,7 @@ GATED_ARGS: dict[str, str] = {
     "episode.reorder-track": "--id c --index 0",
     "episode.set-agent-review": "--mode off",
     "episode.set-join-fade-limit": "--ms 30",
+    "episode.set-room-tone-extract": "--mode off",
     "episode.set-track-mute": "--id a",
     "episode.set-track-volume": "--id a --db -3",
     "history.restore": "--snapshot matrix",

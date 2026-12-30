@@ -99,7 +99,7 @@ GATED = (
     )
     | _ops(
         "episode",
-        "reorder-track set-agent-review set-join-fade-limit set-track-mute set-track-volume",
+        "reorder-track set-agent-review set-join-fade-limit set-room-tone-extract set-track-mute set-track-volume",
     )
     | _ops("history", "restore snapshot.delete snapshot.rename snapshot.save snapshot.undelete")
     | _ops("review", "accept-session-suggestion select-session-take skip-session-suggestion")

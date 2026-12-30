@@ -99,6 +99,11 @@ def default_describer(payload: Mapping[str, Any]) -> Summary:
     return generic_describer("Command")(payload)
 
 
+def describe_set_room_tone_extract(payload: Mapping[str, Any]) -> Summary:
+    state = "on" if payload.get("enabled") else "off"
+    return Summary(f"Turn {state} the room-tone bed in pipeline runs", None, ())
+
+
 def describe_add_chapter(payload: Mapping[str, Any]) -> Summary:
     return Summary(f"Add chapter {payload.get('title')!r} at {payload.get('time')}s", None, ())
 

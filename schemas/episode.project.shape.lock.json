@@ -1,5 +1,5 @@
 {
-  "project_version": "2.41",
+  "project_version": "2.42",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1359,7 +1359,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },
@@ -2247,7 +2247,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },
@@ -3281,6 +3281,17 @@
             },
             "name": {
               "type": "string"
+            },
+            "room_tone_extract_bed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "schema_id": {
               "default": "podcast-mcp/episode/2",
@@ -5317,7 +5328,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },
@@ -7979,7 +7990,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },
@@ -8867,7 +8878,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },
@@ -9901,6 +9912,17 @@
             },
             "name": {
               "type": "string"
+            },
+            "room_tone_extract_bed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "schema_id": {
               "default": "podcast-mcp/episode/2",
@@ -12033,7 +12055,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.41",
+              "default": "2.42",
               "type": "string"
             }
           },

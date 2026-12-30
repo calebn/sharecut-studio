@@ -39,14 +39,16 @@ from podcast_mcp.gui.schemas import (
     PipelineRunRequest,
     RenderPreviewRequest,
 )
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
 from podcast_mcp.services.pipeline import (
     STEP_NAMES,
     OnnxOverrideUnsupportedError,
     build_config_payload,
     config_store,
-    merge_pipeline_config,
+    merge_project_config,
     resolve_skip_steps,
+    update_working_pipeline_config,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -89,8 +91,8 @@ def pipeline_put_config(
 ) -> dict[str, Any]:
     project_path = resolve_project(req.path, request)
     try:
-        config_store().put(
-            project_path,
+        payload = update_working_pipeline_config(
+            ProjectWorkspace.open(project_path),
             config=req.config,
             enabled_steps=req.enabled_steps,
             unattended=req.unattended,
@@ -98,7 +100,7 @@ def pipeline_put_config(
         )
     except ValueError as exc:
         raise bad_request_error(exc) from exc
-    return dict(build_config_payload(project_path))
+    return dict(payload)
 
 
 @router.post("/api/pipeline/analyze", dependencies=_HOST_GATE, response_model=PipelineJobResponse)
@@ -197,7 +199,7 @@ def pipeline_run(
         config = working.config
     elif config is not None:
         try:
-            config = dict(merge_pipeline_config(config))
+            config = dict(merge_project_config(project_path, config))
         except ValueError as exc:
             raise bad_request_error(exc) from exc
 

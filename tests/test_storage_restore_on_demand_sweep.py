@@ -252,6 +252,7 @@ CLI_OPTIONS = {
     "edit paste-segment --at": "0.5",
     "edit paste-segment --clipboard": "-",
     "episode set-agent-review --mode": "off",
+    "episode set-room-tone-extract --mode": "off",
     "review select-session-take --take": "0",
     "speaker set-speaker-count --speakers": "1",
     "transcript cleanup-batch --corrections-json": '{"words": []}',

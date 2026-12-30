@@ -1092,6 +1092,7 @@ CASES: dict[str, Case] = {
     "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
+    "SetRoomToneExtract": _once(lambda r, t: {"enabled": False}),
     "AssignRecordTrack": _once(_assign_payload),
     "OpenNetworkViewer": _once(
         lambda r, t: {"host": "192.0.2.1", "port": 8765, "open_browser": False},
@@ -1498,6 +1499,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "ExportVideo": Cannot("starts an export job; the episode is not edited"),
     "TransferOriginals": Cannot("starts a copy or get-back job; the episode is not edited"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
+    "SetRoomToneExtract": Cannot("a setting later pipeline runs read; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),
     "SetTrackMeta": Cannot("the voice track's clips still play its primary recording", DIALOGUE),

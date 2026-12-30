@@ -402,6 +402,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
   },
+  "daw.pipeline.setRoomToneExtract": {
+    label: "Cut a room-tone bed from each track's quiet stretch",
+    tooltip:
+      "Choose whether pipeline runs for this episode cut a room-tone bed",
+  },
   "daw.storage.open": {
     label: "Storage",
     tooltip: "Where this episode's originals are kept",

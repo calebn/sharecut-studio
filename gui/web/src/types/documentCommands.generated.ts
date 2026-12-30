@@ -116,6 +116,7 @@ export type DocumentCommandType =
   | "SetOutputs"
   | "SetProgramMode"
   | "SetRecordSessionName"
+  | "SetRoomToneExtract"
   | "SetShotAngle"
   | "SetShotFraming"
   | "SetTrackDebleed"
@@ -276,6 +277,7 @@ export const DocumentCommand = {
   SetOutputs: "SetOutputs",
   SetProgramMode: "SetProgramMode",
   SetRecordSessionName: "SetRecordSessionName",
+  SetRoomToneExtract: "SetRoomToneExtract",
   SetShotAngle: "SetShotAngle",
   SetShotFraming: "SetShotFraming",
   SetTrackDebleed: "SetTrackDebleed",
@@ -1514,6 +1516,11 @@ export interface SetRecordSessionNamePayload {
   name: string;
 }
 
+export interface SetRoomToneExtractPayload {
+  /** true: pipeline runs cut a room-tone bed from each dialogue track. false: they skip it. */
+  enabled: boolean;
+}
+
 export interface SetShotAnglePayload {
   /** The shot to re-angle. It becomes pinned. */
   shot_id: string;
@@ -2052,6 +2059,7 @@ export type DocumentCommandPayloads = {
   SetOutputs: SetOutputsPayload;
   SetProgramMode: SetProgramModePayload;
   SetRecordSessionName: SetRecordSessionNamePayload;
+  SetRoomToneExtract: SetRoomToneExtractPayload;
   SetShotAngle: SetShotAnglePayload;
   SetShotFraming: SetShotFramingPayload;
   SetTrackDebleed: SetTrackDebleedPayload;

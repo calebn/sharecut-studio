@@ -3267,6 +3267,31 @@
       }
     },
     {
+      "id": "daw.pipeline.setRoomToneExtract",
+      "label": "Cut a room-tone bed from each track's quiet stretch",
+      "effect": "project",
+      "tooltip": "Choose whether pipeline runs for this episode cut a room-tone bed",
+      "service": "ShareCut Studio \u2192 SetRoomToneExtract document command",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "mcp": [
+          "pipeline_set_config_tool"
+        ],
+        "cli": "podcast episode set-room-tone-extract"
+      },
+      "omit": {
+        "keyboard_reason": "a switch in Prepare's Advanced settings, which saves it with the episode; no key",
+        "guest": true
+      },
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.storage.open",
       "label": "Storage",
       "effect": "view",

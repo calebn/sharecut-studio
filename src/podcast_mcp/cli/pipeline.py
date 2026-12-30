@@ -90,16 +90,25 @@ def pipeline_run(
     ),
     assignments: list[str] | None = typer.Option(None, "--set", help=_SET_HELP),
 ) -> None:
-    from podcast_mcp.services.pipeline import set_by_path, transcribe_run_config
+    from podcast_mcp.services.pipeline import (
+        project_defaults,
+        set_by_path,
+        transcribe_run_config,
+    )
 
     overrides = _overrides(assignments)
     if realign:
         set_by_path(overrides, "align.realign", True)
+    ws = ProjectWorkspace.open(project)
     try:
-        config = transcribe_run_config(overrides or None, force=force, retime_words=retime_words)
+        config = transcribe_run_config(
+            overrides or None,
+            force=force,
+            retime_words=retime_words,
+            base=project_defaults(ws.path),
+        )
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--retime-words") from exc
-    ws = ProjectWorkspace.open(project)
     skip_steps = [s.strip() for s in skip.split(",") if s.strip()] if skip else None
     split = split_agent_run(ws, config, from_step=from_step, only_step=only, skip_steps=skip_steps)
     ok = True
@@ -168,6 +177,9 @@ def _echo_step_states(rows: list[dict[str, Any]]) -> None:
 
 @pipeline_app.command("config")
 def pipeline_config_cmd(
+    project: Path | None = typer.Option(
+        None, "--project", help="Include the settings saved with this episode.sharecut"
+    ),
     assignments: list[str] | None = typer.Option(None, "--set", help=_SET_HELP),
     as_json: bool = typer.Option(False, "--json", help="Emit config + steps as JSON"),
 ) -> None:
@@ -176,12 +188,17 @@ def pipeline_config_cmd(
         PARAM_FIELDS,
         config_assignment_paths,
         merge_pipeline_config,
+        merge_project_config,
         pipeline_step_states,
     )
     from podcast_mcp.util.dicts import get_by_path
 
     overrides = _overrides(assignments)
-    cfg = dict(merge_pipeline_config(overrides))
+    cfg = dict(
+        merge_pipeline_config(overrides)
+        if project is None
+        else merge_project_config(ProjectWorkspace.open(project).path, overrides)
+    )
     rows = pipeline_step_states(cfg)
 
     if as_json:
@@ -209,11 +226,11 @@ def pipeline_analyze_cmd(
 ) -> None:
     """Run heuristic Analyze against the effective config and print reasons + a patch preview."""
     from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.pipeline import merge_pipeline_config, suggest_pipeline_tuning
+    from podcast_mcp.services.pipeline import merge_project_config, suggest_pipeline_tuning
 
     overrides = _overrides(assignments)
-    base = dict(merge_pipeline_config(overrides))
     ws = ProjectWorkspace.open(project)
+    base = dict(merge_project_config(ws.path, overrides))
     result = suggest_pipeline_tuning(ws.project, base_config=base)
 
     if as_json:

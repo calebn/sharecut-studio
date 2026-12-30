@@ -17,6 +17,7 @@ from podcast_mcp.services.pipeline import (
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
+    project_defaults,
     transcribe_run_config,
 )
 from podcast_mcp.services.pipeline import (
@@ -80,6 +81,7 @@ def start_pipeline_job(
             force=spec.force_transcribe,
             overwrite_edited=spec.overwrite_edited,
             retime_words=spec.retime_words,
+            base=project_defaults(project_path),
         )
         if spec.persist is not None:
             spec.persist()
