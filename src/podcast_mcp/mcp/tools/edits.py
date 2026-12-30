@@ -77,10 +77,14 @@ def propose_range_cut_tool(
     )
 
 
-def build_edit_context(project_path: str, max_utterances: int = 200) -> str:
-    """Build the JSON edit-planning context: utterances with word indexes for cut_* tools."""
+def build_edit_context(project_path: str, max_utterances: int = 200, offset: int = 0) -> str:
+    """Build the JSON edit-planning context: tracks, transcript turns, pending edits.
+
+    It holds max_utterances turns from offset on. When ``transcript_page.truncated`` is true,
+    call again with offset set to ``transcript_page.next_offset``.
+    """
     ws = ProjectWorkspace.open(project_path)
-    return EditService(ws).build_context(max_utterances=max_utterances)
+    return EditService(ws).build_context(max_utterances=max_utterances, offset=offset)
 
 
 def search_transcript_tool(
@@ -88,14 +92,20 @@ def search_transcript_tool(
     query: str,
     track_id: str | None = None,
     speaker: str | None = None,
+    offset: int = 0,
+    limit: int = 100,
 ) -> str:
     """Search the transcript for text, optionally scoped to a track or speaker.
 
-    Lists every line that has it, then the words themselves: at most the first 100 places per track.
+    ``matches`` lists every line that has it, then the words themselves: ``limit`` rows of
+    ``total``. When ``truncated`` is true, call again with offset set to ``next_offset``.
     """
     ws = ProjectWorkspace.open(project_path)
-    matches = EditService(ws).search(query, track_id=track_id, speaker=speaker)
-    return to_json([m.__dict__ for m in matches])
+    return to_json(
+        EditService(ws).search_part(
+            query, track_id=track_id, speaker=speaker, offset=offset, limit=limit
+        )
+    )
 
 
 def cut_time_range_tool(
@@ -157,16 +167,21 @@ def cut_utterance_tool(
     project_path: str,
     utterance_index: int,
     use_inaudible_opt: bool | None = None,
+    expected_text: str | None = None,
 ) -> str:
     """Stage a cut of one utterance by its index.
 
-    The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
-    ``applied``) and ``edit_ids``.
+    Every applied cut can shift the indexes after it. Pass ``expected_text`` (the utterance's
+    text as you read it) to refuse the cut with ``transcript_changed`` when the index holds
+    other text now; omit to skip.
+    The reply carries ``text`` (the words cut), ``status`` (``pending_host_approval`` while any
+    listed id waits, else ``applied``) and ``edit_ids``.
     """
     return to_json(
         submit_utterance_cut(
             project_path,
             utterance_index,
+            expected_text=expected_text,
             use_inaudible_opt=use_inaudible_opt,
         )
     )
@@ -179,11 +194,15 @@ def cut_words_tool(
     end_word_index: int,
     use_inaudible_opt: bool | None = None,
     source_id: str | None = None,
+    expected_text: str | None = None,
 ) -> str:
     """Stage a cut of a word-index range.
 
-    The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
-    ``applied``) and ``edit_ids``.
+    Every applied cut shifts the word indexes after it. Pass ``expected_text`` (the words you
+    read for this range, joined by spaces) to refuse the cut with ``transcript_changed`` when
+    the range holds other words now; omit to skip.
+    The reply carries ``text`` (the words cut), ``status`` (``pending_host_approval`` while any
+    listed id waits, else ``applied``) and ``edit_ids``.
     """
     return to_json(
         submit_words_cut(
@@ -191,6 +210,7 @@ def cut_words_tool(
             track_id,
             start_word_index,
             end_word_index,
+            expected_text=expected_text,
             use_inaudible_opt=use_inaudible_opt,
             source_id=source_id,
         )
@@ -206,6 +226,8 @@ def apply_edit_plan_tool(
 
     An agent's entries wait for the host, unless the host lets assistants apply directly: then an
     entry applies in the same step unless it asks for review. The reply says which in ``status``.
+    Entries that overlap become one cut. One entry that can't be cut refuses the whole plan, and the
+    refusal names it.
     """
     return to_json(
         submit_host_command_result(
@@ -356,7 +378,11 @@ def list_edit_decisions_tool(
 
 
 def reject_edits_tool(project_path: str, ids: list[str]) -> str:
-    """Reject pending edits by id, your own proposals only, discarding them without applying."""
+    """Reject pending edits by id, your own proposals only, discarding them without applying.
+
+    The reply lists ``rejected_ids`` and ``unknown_ids`` (ids that name no pending edit). When no id
+    is pending it is refused (``edit_not_found``), and when one is not yours nothing is rejected.
+    """
     return to_json(submit_reject_edits(project_path, ids))
 
 
@@ -479,6 +505,8 @@ def triage_review_queue_tool(
     ``human_recommended`` -> ``agent_triage`` -> ``auto_clearable``. Set ``include_audio=true``
     (not for guests) to attach up to ``max_audio_clips`` (<= 5) bounded 16 kHz mono WAV MCP
     ``AudioContent`` clips (<= 6.0 s each, optional peak-safe ``boost_db`` in ``[-24, +24]`` dB).
+    The audio checks run on at most ``limit`` edits. If some pending edits were not checked,
+    ``bucket_counts`` is null and ``summary.note`` says why.
     """
     ws = ProjectWorkspace.open(project_path)
     bundle, clips = ReviewTriageService(ws).triage(

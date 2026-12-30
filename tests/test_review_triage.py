@@ -17,6 +17,7 @@ from mcp.types import AudioContent, TextContent
 
 from host_review import approve_edits_tool
 from podcast_mcp.edits.decision_updates import update_pending_edit
+from podcast_mcp.edits.decisions import HeldEdit
 from podcast_mcp.edits.unsure_words import hold_unsure_cuts
 from podcast_mcp.mcp.server import (
     audition_context_tool,
@@ -42,7 +43,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import MAX_AUDIO_CLIP_BYTES
+from podcast_mcp.services.document import MAX_AUDIO_CLIP_BYTES, EditService
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,6 +326,35 @@ def test_ac1_single_call_triage_bundle_evidence_and_bucket_ranking(tmp_path: Pat
     with pytest.raises(CodedValueError) as bad_bucket:
         triage_review_queue_tool(str(project_path), buckets=["not_a_bucket"])
     assert bad_bucket.value.code == "invalid_arguments"
+
+
+def test_the_audio_checks_run_on_the_returned_edits_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_path = _make_triage_workspace(tmp_path)
+    asked: list[list[str]] = []
+
+    def held_by_checks(_self: EditService, ids: list[str]) -> tuple[list[HeldEdit], list[object]]:
+        asked.append(ids)
+        return [HeldEdit(i, i, "This cut crosses speech.", "speech_crosses_cut") for i in ids], []
+
+    monkeypatch.setattr(EditService, "held_by_checks", held_by_checks)
+
+    first = json.loads(str(triage_review_queue_tool(str(project_path), limit=1)))
+    assert asked == [["e_possible"]]
+    assert [row["item_id"] for row in first["items"]] == ["edit:e_possible"]
+    assert first["summary"]["unchecked_edits"] == 1
+    assert first["bucket_counts"] is first["summary"]["bucket_counts"] is None
+    assert "1 of 2 pending edits" in first["summary"]["note"]
+
+    # A hold moves the edit out of the bucket that was asked for, so it is not returned there.
+    clear = json.loads(
+        str(triage_review_queue_tool(str(project_path), buckets=["agent_triage"], limit=9))
+    )
+    assert sorted(asked[1]) == ["e_possible", "e_unsure"]
+    assert "edit:e_unsure" not in {row["item_id"] for row in clear["items"]}
+    assert clear["summary"]["unchecked_edits"] == 0
+    assert clear["bucket_counts"]["human_recommended"] == 2
 
 
 def test_ac2_bounded_audio_content_clips_and_boost_on_audition_and_triage(tmp_path: Path) -> None:

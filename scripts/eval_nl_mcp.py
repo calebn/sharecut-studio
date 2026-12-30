@@ -497,7 +497,7 @@ def _check_search_query(
     payload = _find_payload(calls, "search_transcript_tool")
     if payload is None:
         return "expected search_transcript_tool call"
-    items = payload.get("items")
+    items = payload.get("matches")
     if not isinstance(items, list) or len(items) < 2:
         return f"expected >=2 transcript matches for 'hamlet', got {payload}"
     return None

@@ -48,6 +48,7 @@ from podcast_mcp.services.document_sync import (
     HeldEditSummary,
     RejectEditsResult,
     StageCutResult,
+    StageIndexedCutResult,
     StageTextMatchCutResult,
     UpdatePendingEditResult,
 )
@@ -179,7 +180,7 @@ def test_typeddict_required_and_optional_keys() -> None:
         {"needs_confirmation", "confirm_ids", "dropped_chapter_titles"}
     )
 
-    assert RejectEditsResult.__required_keys__ == frozenset({"count"})
+    assert RejectEditsResult.__required_keys__ == frozenset({"count", "unknown_ids"})
     assert RejectEditsResult.__optional_keys__ == frozenset()
 
     assert UpdatePendingEditResult.__required_keys__ == frozenset({"edit"})
@@ -210,8 +211,8 @@ def test_document_sync_edits_runtime_type_hints() -> None:
     assert (
         typing.get_type_hints(edits_mod.stage_text_match_cut)["return"] is StageTextMatchCutResult
     )
-    assert typing.get_type_hints(edits_mod.stage_utterance_cut)["return"] is StageCutResult
-    assert typing.get_type_hints(edits_mod.stage_words_cut)["return"] is StageCutResult
+    assert typing.get_type_hints(edits_mod.stage_utterance_cut)["return"] is StageIndexedCutResult
+    assert typing.get_type_hints(edits_mod.stage_words_cut)["return"] is StageIndexedCutResult
     assert typing.get_type_hints(edits_mod.apply_auto_edits)["return"] is ApplyAutoEditsResult
     assert typing.get_type_hints(edits_mod.apply_edit_plan)["return"] is ApplyEditPlanResult
 
@@ -287,7 +288,7 @@ def test_edit_handler_typeddicts_strict_validation_and_runtime_wire_parity(
             ws, {"utterance_index": 0, "use_inaudible_opt": False}
         )
         assert type(staged_utt) is dict
-        _strict_validate(StageCutResult, staged_utt)
+        _strict_validate(StageIndexedCutResult, staged_utt)
 
         staged_words = edits_mod.stage_words_cut(
             ws,
@@ -299,7 +300,7 @@ def test_edit_handler_typeddicts_strict_validation_and_runtime_wire_parity(
             },
         )
         assert type(staged_words) is dict
-        _strict_validate(StageCutResult, staged_words)
+        _strict_validate(StageIndexedCutResult, staged_words)
 
         staged_text_hit = edits_mod.stage_text_match_cut(
             ws, {"query": "um", "track_id": "host", "use_inaudible_opt": False}

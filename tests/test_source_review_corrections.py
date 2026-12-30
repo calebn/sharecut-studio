@@ -27,9 +27,12 @@ from source_review_helpers import _cut, _exact_optimizer, _hole, _project
 
 
 @pytest.mark.parametrize("applied", [False, True])
-def test_original_manual_seed_cannot_contract_away_missing_source(tmp_path, monkeypatch, applied):
+def test_original_manual_seed_cannot_contract_away_a_part_moved_apart(
+    tmp_path, monkeypatch, applied
+):
     project = _project(tmp_path)
     _hole(project)
+    project.clips[1].timeline_start = 1.6
     ws = ProjectWorkspace.open(save_project(project))
     before = ws.path.read_bytes()
     reads = []
@@ -57,7 +60,7 @@ def test_original_manual_seed_cannot_contract_away_missing_source(tmp_path, monk
     assert ws.path.read_bytes() == before
     assert [(c.source_start, c.source_end, c.timeline_start) for c in ws.project.clips] == [
         (0, 1.4, 0),
-        (1.42, 6, 1.4),
+        (1.42, 6, 1.6),
     ]
     assert ws.project.edit_decisions == []
     assert ws.project.editorial.edit_log == []

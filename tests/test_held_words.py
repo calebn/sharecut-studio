@@ -12,6 +12,7 @@ from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync.service import DocumentSyncService
+from podcast_mcp.util.coded_error import CodedError
 from test_held_times import CUT, _approve, _layout, _submit, _suggest
 
 HOST = [
@@ -303,12 +304,64 @@ def test_words_that_were_lined_up_again_are_still_the_same(show) -> None:
     assert _said(show).endswith("about Rob anyway thanks")
 
 
-def test_a_word_that_was_never_there_is_no_other_word(show) -> None:
-    item = _suggest(show, "CorrectTranscriptWord", track_id="host", word_index=16, text="Rob")
-    _fix(show, 3, 3, "a big share")
-    before = _said(show)
-    assert _approve(show, item) == {item: "held_times_changed"}
-    assert _said(show) == before
+@pytest.mark.parametrize(
+    ("kind", "payload", "code"),
+    [
+        ("CorrectTranscriptWord", {"word_index": 16, "text": "Rob"}, "word_index_out_of_range"),
+        (
+            "CorrectTranscriptWord",
+            {"word_index": 13, "text": "Rob", "expected_text": "thing"},
+            "transcript_changed",
+        ),
+        (
+            "ApplyTranscriptCleanup",
+            {"words": [{"word_index": 1, "text": "x"}, {"word_index": 99, "text": "y"}]},
+            "word_index_out_of_range",
+        ),
+    ],
+)
+def test_words_that_are_not_there_are_refused_before_the_host_is_asked(
+    show, kind, payload, code
+) -> None:
+    with pytest.raises(CodedError) as refused:
+        _suggest(show, kind, track_id="host", **payload)
+    assert refused.value.code == code
+    assert show.sync.ws.project.edit_decisions == []
+
+
+def test_a_mute_waits_for_the_fix_before_it_that_writes_its_word(show) -> None:
+    _suggest(show, "CorrectTranscriptWord", track_id="host", word_index=13, text="Rob")
+    mute = {"track_id": "host", "word_index": 13, "suppressed": True, "expected_text": "Rob"}
+    assert _suggest(show, "SetTranscriptWordSuppressed", **mute)
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload", "code"),
+    [
+        ("ResolveComment", {"comment_id": "nope", "by": "a"}, "comment_not_found"),
+        (
+            "MoveClips",
+            {"clips": [{"clip_id": "nope", "track_id": "host", "timeline_start": 1.0}]},
+            "clip_not_found",
+        ),
+        ("DeleteClip", {"clip_ids": ["nope"], "mode": "ripple"}, "clip_not_found"),
+    ],
+)
+def test_an_item_that_is_not_there_is_refused_before_the_host_is_asked(
+    show, kind, payload, code
+) -> None:
+    with pytest.raises(CodedError) as refused:
+        _suggest(show, kind, **payload)
+    assert refused.value.code == code
+
+
+def test_a_clip_that_a_waiting_restore_can_bring_back_can_be_named(show) -> None:
+    show.cut(2, 4)
+    show.sync.ws.reload()
+    record = show.sync.ws.project.editorial.edit_log[-1]
+    _suggest(show, "RestoreAppliedEdit", ids=[record.id])
+    clips = [{"clip_id": "back-again", "track_id": "host", "timeline_start": 1.0}]
+    assert _suggest(show, "MoveClips", clips=clips)
 
 
 @pytest.mark.parametrize("kind", ["SuppressLowAudibility", "SuppressBleed"])

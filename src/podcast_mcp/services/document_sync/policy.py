@@ -10,7 +10,7 @@ made; only the host's own agents are told apart by intent.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -266,13 +266,16 @@ def must_skip_unsure_suggested(gate: Gate, requested: bool) -> bool:
     return requested or gate.guest
 
 
-def refuse_not_own(gate: Gate) -> NoReturn:
+def refuse_not_own(gate: Gate, ids: Iterable[str] = ()) -> NoReturn:
+    """Refuse the whole command; ``ids`` are the items in it that someone else made."""
     if gate.guest and gate.follows_agent_review:
         raise assistant_link_refusal()
+    listed = ", ".join(ids)
+    named = f", and these are not: {listed}. Nothing changed; leave them out" if listed else ""
     raise CodedPermissionError(
         "Commenters may retime only their own suggestions"
         if gate.guest
-        else "this actor may change only its own items",
+        else f"this actor may change only its own items{named}",
         code="share_capability_required" if gate.guest else "actor_not_permitted",
     )
 

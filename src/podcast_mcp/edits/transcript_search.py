@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import islice, pairwise
+from itertools import pairwise
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
@@ -21,12 +21,12 @@ from podcast_mcp.models import (
     TranscriptKey,
     TranscriptWord,
 )
+from podcast_mcp.util.paging import Page, page_of
 from podcast_mcp.util.text import lexicon_form, normalize_text
 from podcast_mcp.util.word_spacing import is_unspaced, letters_only, spaced
 
 #: Words further apart than this were not said as one phrase.
 PHRASE_PAUSE_SEC = 2.0
-_MOST_PLACES = 100
 
 
 @dataclass
@@ -345,11 +345,55 @@ def search_transcript(
     include_suppressed: bool = False,
     defaults: EffectiveConfig,
 ) -> list[TranscriptMatch]:
-    """The lines that have the words, then the words themselves, the first places of each track.
+    """The lines that have the words, then the words themselves, track by track.
 
     With *fuzzy*, case and the punctuation around a word don't count, as for
     :func:`phrase_matches`, unless *query* is all punctuation.
     """
+    matches = _said_in(
+        project,
+        query,
+        track_id=track_id,
+        speaker=speaker,
+        fuzzy=fuzzy,
+        include_suppressed=include_suppressed,
+        defaults=defaults,
+    )
+    return _placed(project, matches)
+
+
+def search_transcript_part(
+    project: EpisodeProject,
+    query: str,
+    *,
+    track_id: str | None = None,
+    speaker: str | None = None,
+    offset: int,
+    limit: int,
+    defaults: EffectiveConfig,
+) -> tuple[list[TranscriptMatch], Page]:
+    """``limit`` matches of :func:`search_transcript` from ``offset`` on, and how many there are."""
+    found = _said_in(project, query, track_id=track_id, speaker=speaker, defaults=defaults)
+    part, page = page_of(found, offset=offset, limit=limit)
+    return _placed(project, part), page
+
+
+def _placed(project: EpisodeProject, matches: Sequence[TranscriptMatch]) -> list[TranscriptMatch]:
+    timeline = SessionTimeline(project, frozen=True)
+    return [_with_timeline_spans(timeline, match) for match in matches]
+
+
+def _said_in(
+    project: EpisodeProject,
+    query: str,
+    *,
+    track_id: str | None,
+    speaker: str | None,
+    fuzzy: bool = True,
+    include_suppressed: bool = False,
+    defaults: EffectiveConfig,
+) -> list[TranscriptMatch]:
+    """The matches of :func:`search_transcript`, without when the show plays them."""
     form = lexicon_form if lexicon_form(query) else normalize_text
     unspaced = is_unspaced(letters_only(query))
 
@@ -363,7 +407,6 @@ def search_transcript(
 
     matches: list[TranscriptMatch] = []
     combined = derive_combined_transcript(project, defaults=defaults)
-    timeline = SessionTimeline(project, frozen=True)
     for idx, utt in enumerate(combined.utterances):
         if track_id and utt.track_id != track_id:
             continue
@@ -371,17 +414,14 @@ def search_transcript(
             continue
         if q in said(utt.text):
             matches.append(
-                _with_timeline_spans(
-                    timeline,
-                    TranscriptMatch(
-                        track_id=utt.track_id,
-                        source_id=utt.source_id,
-                        start=utt.start,
-                        end=utt.end,
-                        text=utt.text,
-                        speaker=utt.speaker,
-                        utterance_index=idx,
-                    ),
+                TranscriptMatch(
+                    track_id=utt.track_id,
+                    source_id=utt.source_id,
+                    start=utt.start,
+                    end=utt.end,
+                    text=utt.text,
+                    speaker=utt.speaker,
+                    utterance_index=idx,
                 )
             )
 
@@ -398,20 +438,17 @@ def search_transcript(
         forms = [said(w.text) for w in words]
 
         hidden = [word.suppressed and not include_suppressed for word in words]
-        for first, last in islice(_places(forms, hidden, q, unspaced), _MOST_PLACES):
+        for first, last in _places(forms, hidden, q, unspaced):
             matches.append(
-                _with_timeline_spans(
-                    timeline,
-                    TranscriptMatch(
-                        track_id=transcript.track_id,
-                        source_id=transcript.source_id,
-                        start=words[first].start,
-                        end=words[last].end,
-                        text=spaced([w.text for w in words[first : last + 1]]),
-                        speaker=sp,
-                        word_start_index=first,
-                        word_end_index=last,
-                    ),
+                TranscriptMatch(
+                    track_id=transcript.track_id,
+                    source_id=transcript.source_id,
+                    start=words[first].start,
+                    end=words[last].end,
+                    text=spaced([w.text for w in words[first : last + 1]]),
+                    speaker=sp,
+                    word_start_index=first,
+                    word_end_index=last,
                 )
             )
     return matches

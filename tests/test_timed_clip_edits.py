@@ -219,7 +219,7 @@ def test_removing_many_ranges_at_once_matches_removing_them_one_by_one() -> None
     one_by_one = clips
     for start, end in reversed(spans):
         one_by_one = remove_timeline_range_from_clips(one_by_one, start, end, defaults=_DEFAULTS)
-    at_once = ripple._without_ranges(clips, spans, defaults=_DEFAULTS)
+    at_once = ripple.without_ranges(clips, spans, defaults=_DEFAULTS)
     rows = [[c.model_dump(exclude={"id"}) for c in cs] for cs in (at_once, one_by_one)]
     starts = [[row.pop("timeline_start") for row in track] for track in rows]
     assert starts[0] == pytest.approx(starts[1])

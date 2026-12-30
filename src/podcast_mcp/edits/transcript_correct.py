@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, TypeVar
 
 from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.lane_words import lane_transcript
 from podcast_mcp.engines.off_record import heard_transcripts
-from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models import CombinedTranscript, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.models.word_text_source import TextSource, WrittenSource, next_text_source
 from podcast_mcp.models.words_revision import set_word, set_words
@@ -93,6 +93,22 @@ def require_word_text(
     )
 
 
+def require_utterance_text(
+    combined: CombinedTranscript, utterance_index: int, expected_text: str | None
+) -> None:
+    """:func:`require_word_text` for one utterance; a bad index without a text is left to the edit."""
+    if expected_text is None or utterance_index < 0:
+        return
+    if utterance_index < len(combined.utterances):
+        current = combined.utterances[utterance_index].text
+        if collapse_whitespace(current) == collapse_whitespace(expected_text):
+            return
+    raise TranscriptTextChangedError(
+        f"Utterance {utterance_index} changed since you read it, "
+        "so the edit was not applied. Re-read the transcript and try again."
+    )
+
+
 def _require_transcript(
     project: EpisodeProject, track_id: str, source_id: str | None = None
 ) -> Transcript:
@@ -111,9 +127,24 @@ def _require_word_index(tr: Transcript, word_index: int) -> None:
 
 def _require_word_range(tr: Transcript, start_word_index: int, end_word_index: int) -> None:
     if start_word_index < 0 or end_word_index >= len(tr.words):
-        raise CodedValueError("word index range out of bounds", code="word_index_out_of_range")
+        raise CodedValueError(
+            f"word index range out of bounds: {start_word_index}-{end_word_index}",
+            code="word_index_out_of_range",
+        )
     if end_word_index < start_word_index:
         raise CodedValueError("end_word_index must be >= start_word_index", code="invalid_range")
+
+
+def require_words(
+    project: EpisodeProject, track_id: str, spans: Iterable[tuple[int, int]], source_id: str | None
+) -> None:
+    """Raise what an edit of these words would: no transcript, or an index that isn't there."""
+    tr = _require_transcript(project, track_id, source_id)
+    for first, last in spans:
+        if first == last:
+            _require_word_index(tr, first)
+        else:
+            _require_word_range(tr, first, last)
 
 
 def correct_word(

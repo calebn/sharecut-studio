@@ -16,7 +16,7 @@ description: >-
 Use **podcast-mcp** tools (stdio MCP). Raw files in `raw/` are never modified; only `episode.sharecut` and rendered artifacts change.
 
 1. `build_edit_context` — start here for transcript + pending edits.
-2. `get_transcript` with `format=timestamps` — readable lines for the model.
+2. `get_transcript` — readable lines for the model. A long episode comes in parts: call again with `start_sec` set to the `next_start_sec` on the last line. For one passage, give `start_sec` and `end_sec`.
 3. Mutations: `search_transcript_tool`, `cut_text_match_tool`, `cut_time_range_tool`, `cut_utterance_tool`, `cut_words_tool`, `apply_edit_plan_tool`.
    - For inspection before committing, use `preview_inaudible_cut_tool`.
    - For narrative handoffs (“leave a beat”, “clean transition”), use `suggest_handoff_cut_tool` — **not** word-edge cuts with default absorb.
@@ -50,12 +50,12 @@ Ordinary source cuts prove the original request before optimization and the fina
 3. If transcripts are raw ASR, run **podcast-transcript-workflow** through the
    refine gate before searching for cuts (reconcile → precorrect → refine →
    `transcript_refine_done_tool`). Focus/tighten/NL tools raise while refine is pending.
-4. Read `build_edit_context` or `get_transcript(combined=true, format=timestamps)`.
+4. Read `build_edit_context` or `get_transcript`.
 5. Map user intent to cuts:
    - *Long raw session / "cut it down to the show"* → **content cut before tighten** (below), then tighten.
    - *Focus episode / cut tangents / target length* → skill **podcast-focus-episode** (phased spine + review loop).
    - *Remove topic X* → `search_transcript_tool` → confirm span → `cut_time_range_tool` or `cut_text_match_tool`; it queues a pending proposal for the host by default (applied at once at agent review `off`; read `status`).
-   - *Delete utterance N* → `cut_utterance_tool`.
+   - *Delete utterance N* → `cut_utterance_tool`, with its text as `expected_text`: every applied cut shifts the indexes after it.
    - *Tighten fillers* → skill **podcast-tighten-dialogue** (`propose_edits`, then
      listen-first review after the host approves the run in Studio (or at once when the host lets assistants apply directly); optional `intensity=light|medium|aggressive` (the GUI working-set tier is not read here; pass it explicitly), optional `edit_mode=mute` to silence
      in place; do not bulk `apply_edits` on a production episode). Tighten may
@@ -77,7 +77,7 @@ Omit track and speaker for session handoffs; explicit selectors analyze one lane
 
 On a raw session, remove the dead start, off-topic runs and meta talk **before** any `propose_edits`. Otherwise tighten proposes dozens of hits in material that is about to go.
 
-1. Read the whole transcript (`get_transcript(combined=true, format=timestamps)`) and agree the kept ranges with the user. This usually exceeds the 15% rule, so get explicit approval.
+1. Read the whole transcript (`get_transcript`, again from each `next_start_sec` until none is given) and agree the kept ranges with the user. This usually exceeds the 15% rule, so get explicit approval.
 2. Cut on every dialogue track, from the end of the episode toward the start (earlier timeline times stay valid; otherwise re-search after each ripple):
    - Off-topic run or meta talk (latest first): `suggest_handoff_cut_tool(keep_left_end, keep_right_start)` → `ripple_delete_tool(cut_start, cut_end, use_inaudible_opt=false)` (CLI `podcast edit suggest-handoff-cut` then `podcast edit ripple-delete … --no-inaudible-opt`).
    - Dead start, last (it is the leftmost cut and shifts everything after it): `search_transcript_tool` → first kept line's `timeline_start` → `ripple_delete_tool(start=0, end=timeline_start-0.5)` (CLI `podcast edit ripple-delete --start 0 --end …`).

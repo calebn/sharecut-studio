@@ -23,6 +23,7 @@ from dataclasses import replace
 from podcast_mcp.engines.room_tone_floor import (
     MIN_SAMPLE_SEC,
     DigitalSilence,
+    LiveFloor,
     Sample,
     Span,
     Unmeasured,
@@ -135,6 +136,19 @@ def room_tone_span(
     if isinstance(selected, SampleAbsent) and taken:
         selected = pick(avoid)
     return _after_bed(bed, selected)
+
+
+def lacks_room_tone(project: EpisodeProject, track_id: str) -> bool:
+    """Whether :func:`room_tone_span` has nothing for this track, whatever is asked of it."""
+    if isinstance(room_tone_bed(project, track_id), RecordedBedSample):
+        return False
+    track = project.track_by_id(track_id)
+    if track is None or track.media is None:
+        return True
+    if read_room_tone_pool(project, track_id):
+        return False
+    read = track_floor(track_audio_path(project, track_id))
+    return not isinstance(read, LiveFloor) or read.gated
 
 
 # A pooled sample that a clip or mute fill this close to a pad (timeline seconds, either

@@ -172,9 +172,13 @@ def apply_edits_cmd(
 
 def edit_context_cmd(
     project: Path = typer.Option(..., "--project"),
+    max_utterances: int = typer.Option(200, "--max-utterances", min=0, help="Turns to print."),
+    offset: int = typer.Option(
+        0, "--offset", min=0, help="First turn: transcript_page.next_offset of the part before."
+    ),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    typer.echo(EditService(ws).build_context())
+    typer.echo(EditService(ws).build_context(max_utterances=max_utterances, offset=offset))
 
 
 @edit_app.command("search")

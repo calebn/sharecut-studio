@@ -103,7 +103,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 
 1. One `apply_transcript_cleanup_tool` per track per approved batch
 2. Once the corrections have applied (the host approved them, or no `status: pending_host_approval` came back), `search_transcript_tool` for old garbled strings — zero hits
-3. Spot-check the combined transcript with `get_transcript(combined=true)`
+3. Spot-check the combined transcript with `get_transcript`
 4. **`transcript_refine_done_tool`** with a short notes summary and, as `expected_fingerprint`, the status `fingerprint` read after your last fix and before your final read-through. Without it, an edit the host made after you read is marked checked unread
 
 ## Common patterns (Shot of Truth–style)

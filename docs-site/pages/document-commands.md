@@ -166,8 +166,8 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SplitSpeakers` | `counts` (object), `crosstalk_mode` (owner \| both \| lane), `names` (array[string]), `plan_digest` (string), `room_tone_fill` (boolean), `track_id` (string) | — |
 | `StageTextMatchCut` | `query` (string) | `match_all` (boolean), `review_required` (boolean), `speaker` (string \| null), `track_id` (string \| null), `use_inaudible_opt` (boolean \| null) |
 | `StageTimeRangeCut` | `end` (number), `start` (number), `track_id` (string) | `reason` (string \| null), `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
-| `StageUtteranceCut` | `utterance_index` (integer) | `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
-| `StageWordsCut` | `end_word_index` (integer), `start_word_index` (integer), `track_id` (string) | `review_required` (boolean), `source_id` (string \| null), `use_inaudible_opt` (boolean \| null) |
+| `StageUtteranceCut` | `utterance_index` (integer) | `expected_text` (string \| null), `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
+| `StageWordsCut` | `end_word_index` (integer), `start_word_index` (integer), `track_id` (string) | `expected_text` (string \| null), `review_required` (boolean), `source_id` (string \| null), `use_inaudible_opt` (boolean \| null) |
 | `StampReviewGate` | `expected_fingerprint` (string), `gate` (refine \| align), `status` (done \| waived) | `expected_plan_digest` (string \| null), `text` (string \| null) |
 | `StripSilence` | — | `min_duration_sec` (number), `over_voice_floor_db` (number), `speaker` (string \| null), `track_id` (string \| null) |
 | `SuggestPendingEdit` | `end` (number), `start` (number), `track_id` (string) | `edit_type` (remove \| mute), `reason` (string \| null) |

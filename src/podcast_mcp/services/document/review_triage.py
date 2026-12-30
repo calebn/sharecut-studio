@@ -9,7 +9,11 @@ from typing import Any, Literal, TypeVar
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.edits.review_triage import build_review_triage_bundle, word_fingerprint
+from podcast_mcp.edits.review_triage import (
+    EditChecks,
+    build_review_triage_bundle,
+    word_fingerprint,
+)
 from podcast_mcp.edits.suggested_actions import reject_and_remember
 from podcast_mcp.models import EditDecision, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
@@ -171,10 +175,12 @@ class ReviewTriageService:
     def __init__(self, ws: ProjectWorkspace) -> None:
         self.ws = ws
 
-    def _advisory_held_reasons(self) -> Mapping[str, str]:
-        pending_ids = [e.id for e in self.ws.project.edit_decisions if not e.applied]
-        if not pending_ids:
-            return {}
+    def _check(self, edit_ids: list[str]) -> EditChecks:
+        if not edit_ids:
+            return EditChecks()
+        return EditChecks(self._advisory_held_reasons(edit_ids), self._advisory_join_qa(edit_ids))
+
+    def _advisory_held_reasons(self, pending_ids: list[str]) -> Mapping[str, str]:
         try:
             held, asked = EditService(self.ws).held_by_checks(pending_ids)
             reasons: dict[str, str] = {
@@ -191,10 +197,9 @@ class ReviewTriageService:
             log.debug("Advisory held_by_checks skipped during triage", exc_info=True)
             return {}
 
-    def _advisory_join_qa(self) -> Mapping[str, dict[str, Any]]:
-        pending = [e for e in self.ws.project.edit_decisions if not e.applied and e.track_id]
-        if not pending:
-            return {}
+    def _advisory_join_qa(self, edit_ids: list[str]) -> Mapping[str, dict[str, Any]]:
+        wanted = set(edit_ids)
+        pending = [e for e in self.ws.project.edit_decisions if e.id in wanted and e.track_id]
         svc = TimelineService(self.ws)
         out: dict[str, dict[str, Any]] = {}
         for edit in pending:
@@ -259,22 +264,22 @@ class ReviewTriageService:
         audio_item_ids: Sequence[str] | None = None,
         max_audio_clips: int = 3,
     ) -> tuple[dict[str, Any], list[BoundedAudioClip]]:
-        """Build the ranked triage bundle and optional bounded audio clips."""
+        """Build the ranked triage bundle and optional bounded audio clips.
+
+        The audio checks run on at most ``limit`` edits; Approve all itself checks every one.
+        """
         if include_audio and (max_audio_clips < 1 or max_audio_clips > MAX_TRIAGE_AUDIO_CLIPS):
             raise CodedValueError(
                 f"max_audio_clips must be in [1, {MAX_TRIAGE_AUDIO_CLIPS}]",
                 code="invalid_arguments",
             )
         with batch_scope():
-            held_reasons = self._advisory_held_reasons()
-            join_qa = self._advisory_join_qa()
             bundle = build_review_triage_bundle(
                 with_held_shown(self.ws.project),
                 defaults=self.ws.effective_config(),
                 limit=limit,
                 buckets=buckets,
-                held_reasons=held_reasons,
-                join_qa_by_edit=join_qa,
+                check=self._check,
             )
             if not include_audio:
                 return bundle, []

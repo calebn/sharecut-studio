@@ -44,6 +44,7 @@ from podcast_mcp.services.document_sync.edit_handler_results import (
     HeldEditSummary,
     RejectEditsResult,
     StageCutResult,
+    StageIndexedCutResult,
     StageTextMatchCutResult,
     UpdatePendingEditResult,
 )
@@ -142,8 +143,10 @@ def apply_suggested_actions(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[
 
 def reject_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> RejectEditsResult:
     ids = list(p["ids"])
-    count = EditService(ws).reject(ids, allow_exact=p.get("_allow_exact") is True)
-    return {"count": count}
+    with ws.transaction() as project:
+        pending = {e.id for e in project.edit_decisions}
+        count = EditService(ws).reject(ids, allow_exact=p.get("_allow_exact") is True)
+    return {"count": count, "unknown_ids": [i for i in dict.fromkeys(ids) if i not in pending]}
 
 
 def update_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> UpdatePendingEditResult:
@@ -331,27 +334,32 @@ def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMa
     return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts], **staged_reply(ws, cuts)}
 
 
-def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
-    cuts = EditService(ws).cut_utterance(
-        int(p["utterance_index"]),
-        review_required=p.get("review_required") is not False,
-        use_inaudible_opt=p.get("use_inaudible_opt"),
-        apply_now=apply_now(p),
-    )
-    return staged_reply(ws, cuts)
+def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageIndexedCutResult:
+    svc, index = EditService(ws), int(p["utterance_index"])
+    with ws.transaction():
+        text = svc.utterance_to_cut(index, p.get("expected_text"))
+        cuts = svc.cut_utterance(
+            index,
+            review_required=p.get("review_required") is not False,
+            use_inaudible_opt=p.get("use_inaudible_opt"),
+            apply_now=apply_now(p),
+        )
+    return {**staged_reply(ws, cuts), "text": text}
 
 
-def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
-    cuts = EditService(ws).cut_words(
-        str(p["track_id"]),
-        int(p["start_word_index"]),
-        int(p["end_word_index"]),
-        source_id=p.get("source_id"),
-        review_required=p.get("review_required") is not False,
-        use_inaudible_opt=p.get("use_inaudible_opt"),
-        apply_now=apply_now(p),
-    )
-    return staged_reply(ws, cuts)
+def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageIndexedCutResult:
+    svc, source_id = EditService(ws), p.get("source_id")
+    words = str(p["track_id"]), int(p["start_word_index"]), int(p["end_word_index"])
+    with ws.transaction():
+        text = svc.words_to_cut(*words, source_id, p.get("expected_text"))
+        cuts = svc.cut_words(
+            *words,
+            source_id=source_id,
+            review_required=p.get("review_required") is not False,
+            use_inaudible_opt=p.get("use_inaudible_opt"),
+            apply_now=apply_now(p),
+        )
+    return {**staged_reply(ws, cuts), "text": text}
 
 
 def add_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
@@ -578,10 +586,11 @@ def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyEditPlanRes
         use_inaudible_opt=p["use_inaudible_opt"],
         leave_held_pending=apply_now(p),
     )
+    staged = staged_reply(ws, rows)
     return {
         "operation": "apply_edit_plan",
-        "entries_added": len(rows),
-        **staged_reply(ws, rows),
+        "entries_added": len(staged["edit_ids"]),
+        **staged,
         "review_required": review_required,
         "use_inaudible_opt": p["use_inaudible_opt"],
     }

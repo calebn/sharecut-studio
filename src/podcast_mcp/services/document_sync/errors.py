@@ -116,6 +116,8 @@ CODED_PAYLOAD_TYPES = frozenset(
         "SetVideoColors",
         "SetVideoFont",
         "SetOutputs",
+        "ApplyTranscriptCleanup",
+        "VerifyTranscript",
     }
 )
 

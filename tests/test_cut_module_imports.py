@@ -227,6 +227,8 @@ _PLACEMENT_GUARD_USERS = {
     "inspect_source_remove_placement": {
         "edits/cut_inspect",
         "edits/cut_mutes",
+        "edits/cut_pads",
+        "edits/pad_settled",
         "edits/timeline_span",
     },
     "require_source_remove": {"edits/decision_updates", "edits/transcript_cuts"},

@@ -24,7 +24,8 @@ STATIC_TOOL_SCHEMAS: Mapping[str, Mapping[str, Any]] = {
         "type": "object",
         "properties": {
             "query": {"type": "string"},
-            "limit": {"type": "integer", "default": 20},
+            "limit": {"type": "integer", "default": 20, "minimum": 1},
+            "offset": {"type": "integer", "default": 0, "minimum": 0},
         },
         "required": ["query"],
     },

@@ -181,7 +181,7 @@ class RippleRemoval:
         )
 
 
-def _without_ranges(
+def without_ranges(
     clips: Sequence[Clip], spans: Sequence[tuple[float, float]], *, defaults: EffectiveConfig
 ) -> list[Clip]:
     """``clips`` with the disjoint, ordered ``spans`` taken out and closed up.
@@ -269,7 +269,7 @@ def ripple_remove_clips(
     before: dict[str, list[Clip]] = {}
     for tid in track_ids:
         before[tid] = clips_for_track(project, tid)
-        kept = _without_ranges(before[tid], sorted(spans), defaults=defaults)
+        kept = without_ranges(before[tid], sorted(spans), defaults=defaults)
         set_track_clips(project, tid, kept)
     if levels:
         cut_levels(project, spans, before)

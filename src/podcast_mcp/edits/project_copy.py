@@ -7,7 +7,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from podcast_mcp.engines.clips_ops import shell_copy_clip
-from podcast_mcp.models import EpisodeProject, SourceRecording
+from podcast_mcp.models import Clip, EpisodeProject, SourceRecording
 from podcast_mcp.models.editorial import EditorialSection, ReviewSection
 from podcast_mcp.models.episode import ProjectMeta
 from podcast_mcp.models.timeline import TimelineSection
@@ -29,6 +29,11 @@ def _replaced(model: _M, **fields: Any) -> _M:
 
 def _shared(section: Any) -> Any:
     return section
+
+
+def with_clips(project: EpisodeProject, clips: list[Clip]) -> EpisodeProject:
+    """``project`` as it is with these ``clips`` only, for reading."""
+    return _replaced(project, timeline=_replaced(project.timeline, clips=clips))
 
 
 def _sources_copy(sources: list[SourceRecording]) -> list[SourceRecording]:

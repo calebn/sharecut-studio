@@ -14,8 +14,11 @@ from podcast_mcp.edits import (
 )
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.staged_approval import approve_staged
-from podcast_mcp.edits.transcript_search import phrase_matches
+from podcast_mcp.edits.transcript_correct import require_utterance_text, require_word_text
+from podcast_mcp.edits.transcript_search import derive_combined_transcript, phrase_matches
+from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.models import EditDecision, EpisodeProject
+from podcast_mcp.util.text import collapse_whitespace
 
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
@@ -116,6 +119,12 @@ class StagedCutsServiceMixin:
             )
             return self._mutate_op("cut text match", self._binding(stage))
 
+    def utterance_to_cut(self, utterance_index: int, expected_text: str | None) -> str:
+        """The text a cut of this utterance takes; refused when it is not ``expected_text``."""
+        combined = derive_combined_transcript(self.ws.project, defaults=self.ws.effective_config())
+        require_utterance_text(combined, utterance_index, expected_text)
+        return "".join(u.text for u in combined.utterances[utterance_index:][:1])
+
     def cut_utterance(
         self,
         utterance_index: int,
@@ -135,6 +144,27 @@ class StagedCutsServiceMixin:
             apply_now,
         )
         return self._mutate_refined("cut utterance", stage)
+
+    def words_to_cut(
+        self,
+        track_id: str,
+        start_word_index: int,
+        end_word_index: int,
+        source_id: str | None,
+        expected_text: str | None,
+    ) -> str:
+        """The words a cut of this range takes; refused when they are not ``expected_text``."""
+        project = self.ws.project
+        transcript = project.transcript_for_source(track_id, source_id)
+        # As it reads: without the words that were said off the record.
+        heard = heard_transcript(project, transcript).words if transcript else []
+        words = heard[start_word_index : end_word_index + 1]
+        text = collapse_whitespace(" ".join(word.text for word in words))
+        if expected_text is None or collapse_whitespace(expected_text) != text:
+            require_word_text(
+                project, track_id, start_word_index, end_word_index, expected_text, source_id
+            )
+        return text
 
     def cut_words(
         self,

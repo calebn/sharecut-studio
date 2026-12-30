@@ -8,7 +8,10 @@ from pydantic import BaseModel, Field, model_validator
 
 from podcast_mcp.edits.decisions import PendingEditBaseline
 from podcast_mcp.models.editorial import EditMode, ExactRangeTarget
-from podcast_mcp.services.document_sync.payloads_fields import EditModeField
+from podcast_mcp.services.document_sync.payloads_fields import (
+    EXPECTED_TEXT_DESCRIPTION,
+    EditModeField,
+)
 from podcast_mcp.services.document_sync.proposal_payloads import (
     OVERRIDE_DESCRIPTION,
     DocumentCommandEnvelope,
@@ -162,6 +165,7 @@ class StageTextMatchCutPayload(BaseModel):
 
 class StageUtteranceCutPayload(BaseModel):
     utterance_index: int
+    expected_text: str | None = Field(default=None, description=EXPECTED_TEXT_DESCRIPTION)
     review_required: bool = True
     use_inaudible_opt: bool | None = None
 
@@ -171,6 +175,7 @@ class StageWordsCutPayload(BaseModel):
     start_word_index: int
     end_word_index: int
     source_id: str | None = None
+    expected_text: str | None = Field(default=None, description=EXPECTED_TEXT_DESCRIPTION)
     review_required: bool = True
     use_inaudible_opt: bool | None = None
 

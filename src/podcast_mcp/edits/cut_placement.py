@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.pending_ops import require_track_id
-from podcast_mcp.edits.placement_spans import plays_whole
+from podcast_mcp.edits.placement_spans import span_around_cuts, whole_span
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
@@ -72,12 +72,15 @@ def pending_pad_source_spans(
     timeline: SessionTimeline | None = None,
     removed_timeline_spans: Sequence[tuple[float, float]] = (),
     rippled_tracks: Collection[str] = (),
+    gone: Collection[str] = (),
 ) -> dict[str, list[tuple[float, float]]]:
-    st: SessionTimeline | None = timeline
+    """Per track, the source that pending cuts other than ``besides`` and the ``gone`` still play."""
+    st = timeline or SessionTimeline(project, frozen=True)
     spans: dict[str, list[tuple[float, float]]] = {}
     for other in project.edit_decisions:
         if (
             other.id == besides.id
+            or other.id in gone
             or other.applied
             or other.exact_range is not None
             or other.track_id is None
@@ -85,8 +88,6 @@ def pending_pad_source_spans(
             or None not in project.equivalent_source_ids(other.track_id, other.source_id)
         ):
             continue
-        if st is None:
-            st = SessionTimeline(project)
         mapped = st.map_source_span(other.track_id, SourceSec(other.start), SourceSec(other.end))
         if not mapped:
             continue
@@ -185,27 +186,17 @@ def inspect_source_remove_placement(
         if len(spans) > 1:  # it also plays in a copy of its passage
             nearest = min(abs(float(start) - expected.start) for start, _ in spans)
             spans = [s for s in spans if abs(float(s[0]) - expected.start) == nearest]
-        if (
-            len(spans) != 1
-            or not plays_whole(
-                project, track_id, edit.source_id, (edit.start, edit.end), spans[0], timeline=st
-            )
-            or (
-                check_witness
-                and expected is not None
-                and (
-                    abs(float(spans[0][0]) - expected.start) > 1e-6
-                    or abs(float(spans[0][1]) - expected.end) > 1e-6
-                )
-            )
+        source = edit.start, edit.end
+        whole = whole_span(project, track_id, edit.source_id, source, spans, timeline=st)
+        span = whole or _around_cuts(st, project, edit)
+        if span is None or (
+            check_witness
+            and (abs(span[0] - expected.start) > 1e-6 or abs(span[1] - expected.end) > 1e-6)
         ):
             return CutScopeHold(edit.id, (), "source_geometry")
-        span = (
-            (TimelineSec(expected.start), TimelineSec(expected.end))
-            if check_witness and expected is not None
-            else (spans[0][0], spans[0][1])
-        )
-        if _witnessed_source_span_has_unsafe_overlap(st, edit, *span):
+        if check_witness:
+            span = TimelineSec(expected.start), TimelineSec(expected.end)
+        if whole and _witnessed_source_span_has_unsafe_overlap(st, edit, *span):
             return CutScopeHold(edit.id, (), "source_geometry")
     else:
         if edit.source_id is not None:
@@ -236,6 +227,16 @@ def inspect_source_remove_placement(
             edit.id, (), "source_geometry" if edit.scope == "track" else "operation_scope"
         )
     return span
+
+
+def _around_cuts(
+    st: SessionTimeline, project: EpisodeProject, edit: EditDecision
+) -> tuple[TimelineSec, TimelineSec] | None:
+    """Where a cut's words play when earlier cuts took some; a pause is only cut whole."""
+    if edit.type != EditDecisionType.REMOVE or is_pause_reason(edit.reason):
+        return None
+    source = edit.start, edit.end
+    return span_around_cuts(project, require_track_id(edit), edit.source_id, source, timeline=st)
 
 
 def _placed_in_the_episode(

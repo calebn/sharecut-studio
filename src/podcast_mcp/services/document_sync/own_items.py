@@ -69,26 +69,27 @@ def _bleed_restore_authors(payload: Mapping[str, Any], ws: ProjectWorkspace) -> 
 
 def target_authors(
     command_type: str, payload: Mapping[str, Any], ws: ProjectWorkspace
-) -> Iterable[str | None]:
+) -> Iterable[tuple[str | None, str | None]]:
+    """The author of each item that the command changes, with the item's id where it has one."""
     project = ws.project
     if command_type == "RestoreAppliedEdit":
         wanted = _ids(payload, "ids")
-        return [r.applied_by for r in project.editorial.edit_log if r.id in wanted]
+        return [(r.id, r.applied_by) for r in project.editorial.edit_log if r.id in wanted]
     if command_type == "RestoreClipBleed":
-        return _bleed_restore_authors(payload, ws)
+        return [(None, author) for author in _bleed_restore_authors(payload, ws)]
     if command_type in {"RenameSnapshot", "DeleteSnapshot"}:
-        return _snapshot_authors(payload, ws)
+        return [(None, author) for author in _snapshot_authors(payload, ws)]
     if command_type in OWN_SOCIAL_CLIP_COMMANDS:
         wanted = _ids(payload, "id") | _ids(payload, "ids")
-        return [c.author for c in project.social_clip_candidates if c.id in wanted]
+        return [(c.id, c.author) for c in project.social_clip_candidates if c.id in wanted]
     if command_type in {"UpdatePendingEdit", "RejectEdits", "ApproveEdits"}:
         wanted = _ids(payload, "id") | _ids(payload, "ids")
-        return [e.author for e in project.edit_decisions if e.id in wanted]
+        return [(e.id, e.author) for e in project.edit_decisions if e.id in wanted]
     wanted = _ids(payload, "comment_id")
     targeted = [c for c in project.comments if c.id in wanted]
-    authors = [c.author for c in targeted]
+    authors: list[tuple[str | None, str | None]] = [(c.id, c.author) for c in targeted]
     if command_type == "DeleteComment":
-        authors += [reply.author for c in targeted for reply in c.replies]
+        authors += [(reply.id, reply.author) for c in targeted for reply in c.replies]
     return authors
 
 
@@ -126,8 +127,9 @@ def authorize_own_targets(
             refuse_not_own(gate)
         return
     project = ws.project
-    if any(author != mine for author in target_authors(command_type, payload, ws)):
-        refuse_not_own(gate)
+    others = [i for i, author in target_authors(command_type, payload, ws) if author != mine]
+    if others:
+        refuse_not_own(gate, [i for i in others if i is not None])
     if command_type in OWN_SOCIAL_CLIP_COMMANDS and any(
         clip.approved
         for clip in project.social_clip_candidates

@@ -1165,11 +1165,14 @@ def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
             by_name.setdefault(key, {})[caller] = count
     # Explicit allowlist with exact per-file occurrence counts: any added/removed consumer or
     # extra occurrence inside an allowlisted file fails this equality. timeline_span.py is the
-    # recorded read-only preview projection exception to the placement guard.
+    # recorded read-only preview projection exception to the placement guard. cut_pads.py and
+    # pad_settled.py read where a pending cut lands, to lay or keep its room tone.
     expected = {
         "cut_placement.inspect_source_remove_placement": {
             "edits/cut_inspect.py": 6,
             "edits/cut_mutes.py": 2,
+            "edits/cut_pads.py": 2,
+            "edits/pad_settled.py": 2,
             "edits/timeline_span.py": 2,
         },
         "cut_placement.original_pause_support": {

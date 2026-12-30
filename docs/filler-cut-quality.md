@@ -872,6 +872,7 @@ enforced-by:
 - tests/test_bound_pad_pick.py::test_a_cut_lays_the_same_tiles_whatever_moved_it_on_the_timeline
 - tests/test_bound_pad_pick.py::test_the_preview_copy_and_the_later_approve_play_one_pad
 - tests/test_bound_pad_pick.py::test_cuts_bound_together_play_different_samples
+- tests/test_pad_settled.py::test_a_pass_that_skips_settled_cuts_binds_what_laying_them_all_binds
 - tests/test_project_upgrade.py::test_a_v0_1_2_pending_padded_cut_still_applies_and_binds_fresh
 -->
 
@@ -883,7 +884,9 @@ track's pool, bed, synthesis parameters and recording). `bind_pending_pad_picks`
 (`edits/pad_binder.py`) makes the pick whenever pending cuts are proposed or edited
 (`EditService`): it lays the pending padded cuts one after another on a private copy, later
 source first as an approve does, so a pad ranks away from the pads the cuts after it already
-play and no two nearby pads share a sample. A preview, which approves the edit on a scratch
+play and no two nearby pads share a sample. A cut whose binding laying the rest can't change is
+not laid again (`edits/pad_settled.py`): its seam is read from the clips around it, and only the
+cuts within the 120 s that a fresh pick listens to are laid with it. A preview, which approves the edit on a scratch
 copy, and every later approve then play that sample, whatever else was approved before.
 A binding is used only while the cut's geometry (track, span, gap, scope, reason) is the one it
 was bound for, the lane's seam, request and digest still match, and its own-audio sample is not

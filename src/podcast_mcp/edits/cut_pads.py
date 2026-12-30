@@ -3,30 +3,39 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_effects, pad_binding
 from podcast_mcp.edits import pending_ops as _pending_ops
-from podcast_mcp.edits.cut_inspect import _ACTIVE_SESSION_TIMELINE, source_cut_placement
-from podcast_mcp.edits.cut_placement import pending_pad_source_spans
+from podcast_mcp.edits.cut_inspect import _ACTIVE_SESSION_TIMELINE
+from podcast_mcp.edits.cut_placement import (
+    CutScopeHold,
+    inspect_source_remove_placement,
+    pending_pad_source_spans,
+)
 from podcast_mcp.edits.cut_quality import recommend_post_pad_fade_in_ms
 from podcast_mcp.edits.decisions import pre_pad_fade_out_ms
 from podcast_mcp.edits.filler_pacing import filler_pad_mode
 from podcast_mcp.edits.join_modes import automatic_fade_ms
 from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record, writes_pad
-from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, ripple_track_ids
+from podcast_mcp.edits.ripple import (
+    RippleRemoval,
+    TrackExtent,
+    ripple_remove_clips,
+    ripple_track_ids,
+)
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import (
     LaneSample,
-    _write_ripple_delete,
     insert_bound_room_tone_pad,
     insert_gap,
     room_tone_pad,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.models import BoundPadLane, Clip, ClipJoinMode, EditDecision, EpisodeProject
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -82,28 +91,32 @@ def lay_pad_for_binding(
     edit: EditDecision,
     promised: dict[str, list[tuple[float, float]]],
     *,
+    gone: Collection[str] = (),
     defaults: EffectiveConfig,
 ) -> dict[str, BoundPadLane]:
-    """Ripple ``edit`` out of ``working`` and open its pad; the lanes of the pick made."""
-    placement, span = source_cut_placement(working, edit)
+    """Ripple ``edit`` out of ``working`` and open its pad; the lanes of the pick made.
+
+    ``gone`` names the pending cuts that count as laid though ``working`` still plays them.
+    The words stay as they are: no pick reads them, and ``working`` is thrown away.
+    """
+    placed = inspect_source_remove_placement(
+        working, edit, timeline=SessionTimeline(working, frozen=True)
+    )
     gap = edit.replace_gap_sec
-    if placement is not None or gap is None:
+    if isinstance(placed, CutScopeHold) or gap is None:
         return {}
     talk = ripple_track_ids(working)
     removal = RippleRemoval.of(
-        [TrackExtent(_pending_ops.require_track_id(edit), float(span[0]), float(span[1]))]
+        [TrackExtent(_pending_ops.require_track_id(edit), float(placed[0]), float(placed[1]))]
     )
-    working.clips.extend(
-        implicit_full_span_clips(working, ripple_track_ids(working, removal.edited_track_ids))
-    )
-    report = _write_ripple_delete(
-        working, removal, record_log=False, remap_anchors=False, restorable=False, defaults=defaults
-    )
+    tracks = ripple_track_ids(working, removal.edited_track_ids)
+    working.clips.extend(implicit_full_span_clips(working, tracks))
+    ripple_remove_clips(working, removal.spans, tracks, defaults=defaults)
     plan = room_tone_pad(
         working,
-        pad_start_for(working, edit, report["timeline_start"]),
+        pad_start_for(working, edit, removal.spans[0][0]),
         gap,
-        avoid=pending_pad_source_spans(working, edit),
+        avoid=pending_pad_source_spans(working, edit, gone=gone),
         also_taken=promised,
         bound=pad_binding.usable_lanes(edit),
         defaults=defaults,
