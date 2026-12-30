@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { at } from "../test/at";
+import { systemCss } from "../test/systemCss";
 import {
   contrastRatio,
   resolveToken,
@@ -17,7 +18,7 @@ const readStyle = (name: string) =>
     "utf8",
   );
 
-const css = readStyle("partials/system.css");
+const css = systemCss();
 const bottomSheet = readStyle("partials/bottom-sheet.css");
 const stageEdit = readStyle("partials/stage-edit.css");
 const tokensCss = readStyle("theme/tokens.css");

@@ -1,0 +1,627 @@
+/* The Listen dock (phone guest Review): the scrubber, the readout and the
+   transport in one block of --player-dock-height that never expands. The strip is inset from
+   both screen edges so a system back swipe never starts a seek. Its own class,
+   not .sys-player, so the bar's container rules do not reach it. */
+.sys-listen-dock {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--touch-min) var(--control-height) auto;
+  grid-template-areas:
+    "strip strip strip"
+    "elapsed centre total"
+    "transport transport transport";
+  align-items: center;
+  align-content: start;
+  column-gap: var(--space-3);
+  box-sizing: border-box;
+  /* Never shorter than the token: the dock grows at large text (see Player.tsx). */
+  block-size: auto;
+  min-block-size: var(--player-dock-height);
+  padding-inline: var(--space-4);
+  background: var(--color-bg-elevated);
+  border-block-start: 1px solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+}
+
+.sys-listen-dock-strip {
+  grid-area: strip;
+  min-inline-size: 0;
+  margin-inline: calc(var(--space-6) - var(--space-4));
+}
+
+.sys-listen-dock-elapsed,
+.sys-listen-dock-total {
+  font-size: var(--font-size-ui);
+}
+
+.sys-listen-dock-elapsed {
+  grid-area: elapsed;
+}
+
+.sys-listen-dock-total {
+  grid-area: total;
+}
+
+.sys-listen-dock-centre {
+  grid-area: centre;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.sys-listen-dock-chapter,
+.sys-listen-dock-status {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-listen-dock-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-warning-on-surface);
+}
+
+.sys-listen-dock-status-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sys-listen-dock-status-btn {
+  display: none;
+  color: var(--color-warning-on-surface);
+}
+
+.sys-listen-dock-transport {
+  grid-area: transport;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: calc(var(--target-dock-primary) + var(--space-6) / 2);
+}
+
+.sys-listen-dock-cluster {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-listen-dock .sys-player-skip {
+  display: inline-flex;
+}
+
+.sys-listen-dock .sys-icon-btn {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.sys-listen-dock .sys-play .sys-play-btn {
+  inline-size: var(--target-dock-primary);
+  block-size: var(--target-dock-primary);
+  min-inline-size: var(--target-dock-primary);
+  min-block-size: var(--target-dock-primary);
+}
+
+.sys-listen-dock .sys-play-ring {
+  inline-size: calc(var(--target-dock-primary) + var(--space-6) / 2);
+  block-size: calc(var(--target-dock-primary) + var(--space-6) / 2);
+}
+
+.sys-listen-dock-chapters {
+  margin-inline-end: auto;
+}
+
+.sys-listen-dock-comment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+  margin-inline-start: auto;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-text-secondary);
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-ui);
+  cursor: pointer;
+}
+
+.sys-listen-dock-comment:hover {
+  background: var(--color-hover);
+}
+
+@container sys-player (max-width: 23.5rem) {
+  .sys-listen-dock-comment-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The speed button sits in the transport row between the Play cluster and
+   Comment. From 20 to 24.5 rem (a 320 to 390 px phone at normal text) a
+   Commenter's row cannot hold six 44 px targets, so the transport's buttons
+   become cells of the dock grid and the speed button takes the readout row
+   beside the total. At larger text 20 rem is wider than the dock, so a
+   Commenter's transport wraps and the frame folds. A Viewer has no Comment
+   and keeps the grid at every text size, so its dock holds its token height. */
+@container sys-player (width <= 24.5rem) {
+  .sys-listen-dock:not(:has(.sys-listen-dock-comment)) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows:
+      var(--touch-min) calc(var(--touch-min) - var(--space-3))
+      minmax(calc(var(--target-dock-primary) + var(--space-6) / 2), auto);
+    grid-template-areas:
+      "strip strip strip strip"
+      "elapsed centre speed total"
+      "chapters cluster cluster comment";
+  }
+
+  .sys-listen-dock:not(:has(.sys-listen-dock-comment))
+    .sys-listen-dock-transport {
+    display: contents;
+  }
+
+  .sys-listen-dock:not(:has(.sys-listen-dock-comment))
+    .sys-listen-dock-chapters {
+    grid-area: chapters;
+    margin-inline-end: 0;
+  }
+
+  .sys-listen-dock:not(:has(.sys-listen-dock-comment))
+    .sys-listen-dock-cluster {
+    grid-area: cluster;
+    justify-self: center;
+  }
+
+  .sys-listen-dock:not(:has(.sys-listen-dock-comment)) .sys-player-speed {
+    grid-area: speed;
+    margin-block: calc(var(--space-3) / -2);
+  }
+}
+
+@container sys-player (20rem <= width <= 24.5rem) {
+  .sys-listen-dock {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows:
+      var(--touch-min) calc(var(--touch-min) - var(--space-3))
+      minmax(calc(var(--target-dock-primary) + var(--space-6) / 2), auto);
+    grid-template-areas:
+      "strip strip strip strip"
+      "elapsed centre speed total"
+      "chapters cluster cluster comment";
+  }
+
+  .sys-listen-dock-transport {
+    display: contents;
+  }
+
+  .sys-listen-dock-chapters {
+    grid-area: chapters;
+    margin-inline-end: 0;
+  }
+
+  .sys-listen-dock-cluster {
+    grid-area: cluster;
+    justify-self: center;
+  }
+
+  .sys-listen-dock .sys-player-speed {
+    grid-area: speed;
+    margin-block: calc(var(--space-3) / -2);
+  }
+
+  .sys-listen-dock-comment {
+    grid-area: comment;
+    margin-inline-start: 0;
+  }
+}
+
+/* A folded frame (useShortFrame) keeps the dock as one touch-height row:
+   the clock, the strip, Chapters (when the dock has it), Play and, on a
+   Commenter link, an icon-only Comment. The skips, the total, the speed
+   button and its reason, the chapter name and the status text give way; the status keeps a button that says why
+   in a toast. */
+html[data-frame-short] .sys-listen-dock {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "elapsed strip transport status";
+  block-size: var(--player-height);
+  min-block-size: 0;
+}
+
+html[data-frame-short] .sys-listen-dock-transport {
+  display: flex;
+  flex-wrap: nowrap;
+  min-block-size: 0;
+}
+
+html[data-frame-short] .sys-listen-dock-strip {
+  margin-inline: 0;
+}
+
+html[data-frame-short] .sys-listen-dock-total,
+html[data-frame-short] .sys-listen-dock .sys-player-skip,
+html[data-frame-short] .sys-listen-dock .sys-player-speed,
+html[data-frame-short] .sys-listen-dock-centre .sys-player-speed-reason,
+html[data-frame-short] .sys-listen-dock-chapter,
+html[data-frame-short] .sys-listen-dock-status,
+html[data-frame-short] .sys-listen-dock-comment-label {
+  display: none;
+}
+
+html[data-frame-short] .sys-listen-dock-centre {
+  grid-area: status;
+}
+
+html[data-frame-short] .sys-listen-dock-status-btn {
+  display: inline-flex;
+}
+
+html[data-frame-short] .sys-listen-dock .sys-play .sys-play-btn {
+  inline-size: var(--touch-min);
+  block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+html[data-frame-short] .sys-listen-dock-comment {
+  margin-inline-start: 0;
+}
+
+@container sys-player (width < 20rem) {
+  html[data-frame-short] .sys-listen-dock {
+    --listen-dock-target: min(var(--touch-min), 14cqi);
+    grid-template-columns:
+      minmax(0, max-content) minmax(var(--listen-dock-target), 1fr)
+      max-content max-content;
+    column-gap: var(--space-0);
+    padding-inline: var(--space-0);
+  }
+
+  html[data-frame-short] .sys-listen-dock-transport {
+    gap: var(--space-0);
+  }
+
+  html[data-frame-short] .sys-listen-dock-elapsed {
+    overflow-wrap: anywhere;
+  }
+
+  html[data-frame-short]
+    .sys-listen-dock
+    :is(.sys-play .sys-play-btn, .sys-icon-btn, .sys-listen-dock-comment) {
+    inline-size: var(--listen-dock-target);
+    min-inline-size: var(--listen-dock-target);
+    padding-inline: 0;
+  }
+
+  html[data-frame-short] .sys-listen-dock .sys-play .sys-play-btn {
+    block-size: var(--listen-dock-target);
+    min-block-size: var(--listen-dock-target);
+  }
+
+  html[data-frame-short] .sys-listen-dock .sys-play-ring {
+    inline-size: calc(var(--listen-dock-target) + var(--space-0));
+    block-size: calc(var(--listen-dock-target) + var(--space-0));
+  }
+
+  html[data-frame-short] .sys-listen-dock:has(.sys-player-retry) {
+    column-gap: 0;
+  }
+
+  html[data-frame-short] .sys-listen-dock-centre:has(.sys-player-retry) {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  html[data-frame-short]
+    .sys-listen-dock-centre:has(.sys-player-retry)
+    :is(.sys-player-retry, .sys-listen-dock-status-btn) {
+    min-inline-size: var(--listen-dock-target);
+    min-block-size: var(--listen-dock-target);
+    padding: 0 var(--space-0);
+  }
+}
+
+/* The tab bar folds into the header's stage menu, and the Edit rows and the
+   corner into its Tools button, so the stage keeps the height. The project
+   title gives way to the stage name; the Project menu keeps it in its name. */
+html[data-frame-short] .stage-frame-tabs,
+html[data-frame-short] .phone-edit-bar,
+html[data-frame-short] .edit-workspace .edit-corner {
+  display: none;
+}
+
+/* Short frames move stages into the Stage menu so the header keeps one row. */
+html[data-frame-short] .sys-header-stages {
+  display: none;
+}
+
+html[data-frame-short] .sys-header-right {
+  display: none;
+}
+
+html[data-frame-short] .sys-header-project {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+  justify-content: center;
+}
+
+html[data-frame-short] .sys-header-project .sys-header-title {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sys-header-short {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sys-header-stage-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.sys-header-stage-button,
+.sys-header-more-button,
+.header-tools-button {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.header-tools-button {
+  position: relative;
+}
+
+.header-tools-button[data-range-armed]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.375rem;
+  inset-inline-end: 0.375rem;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.sys-player-hear {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sys-player-ab.ui-segmented > .ui-control[aria-pressed="true"] {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent-strong);
+  color: var(--color-accent-fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sys-player-ab.ui-segmented
+    > .ui-control--quiet[aria-pressed="true"]:hover:not(
+      :where(:disabled, [aria-disabled="true"])
+    ) {
+    background: var(--color-accent-subtle);
+    border-color: var(--color-accent);
+    color: var(--color-accent-fg);
+  }
+}
+
+.sys-player-hear-more {
+  min-inline-size: var(--control-height);
+}
+
+@media (pointer: coarse) {
+  .sys-player-hear-more {
+    min-inline-size: var(--touch-min);
+  }
+}
+
+.sys-player-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-5);
+}
+
+.sys-player-actions:has(> .sys-player-history) {
+  flex-wrap: wrap;
+}
+
+.sys-player:has(.sys-player-history .sys-coach-tip--above),
+.sys-player-actions:has(> .sys-player-history .sys-coach-tip--above) {
+  position: relative;
+}
+
+.sys-player-chapters {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-block-size: var(--touch-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-inline-start: var(--selection-row-edge-width) solid transparent;
+  background: transparent;
+  font-size: var(--font-size-body);
+  text-align: start;
+}
+
+.sys-row-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sys-row-btn[aria-current="true"] {
+  border-inline-start-color: var(--color-accent);
+  background: var(--color-selection-subtle);
+}
+
+/* Overview strip */
+
+.sys-overview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+}
+
+@media (pointer: coarse) {
+  .sys-overview--seek.sys-overview--16,
+  .sys-overview--seek.sys-overview--32 {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-overview--seek {
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.sys-overview.sys-overview--seek:focus-visible {
+  outline: none;
+}
+
+.sys-overview.sys-overview--seek:focus-visible > .sys-overview-face {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.sys-overview-face {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+
+.sys-overview--16 > .sys-overview-face {
+  block-size: 1rem;
+}
+
+.sys-overview--32 > .sys-overview-face {
+  block-size: 2rem;
+}
+
+.sys-overview--48 > .sys-overview-face {
+  block-size: 3rem;
+}
+
+.sys-overview--64 > .sys-overview-face {
+  block-size: 4rem;
+}
+
+.sys-overview-face svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.sys-overview-peak {
+  fill: var(--color-waveform-peak);
+}
+
+.sys-overview-selection {
+  fill: var(--color-selection-subtle);
+}
+
+.sys-overview-tick {
+  stroke-width: 2;
+  stroke: var(--color-text-secondary);
+}
+
+.sys-overview-tick--suggestion {
+  stroke: var(--color-pending-edit);
+}
+
+.sys-overview-dot {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: var(--color-comment-marker);
+}
+
+.sys-overview-dot.is-current {
+  background: var(--color-accent);
+}
+
+.sys-overview-tick--find {
+  stroke: var(--color-accent);
+}
+
+.sys-overview-tick--chapter {
+  stroke: var(--color-marker);
+}
+
+.sys-overview-tick--session {
+  stroke: var(--color-presence-1);
+}
+
+.sys-overview-tick.is-current {
+  stroke: var(--color-accent);
+  stroke-width: 3;
+}
+
+.sys-overview-viewport {
+  position: absolute;
+  inset-block: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.sys-overview-playhead {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 0.125rem;
+  background: var(--color-timeline-playhead);
+}

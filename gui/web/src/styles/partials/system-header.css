@@ -1,0 +1,604 @@
+/* App header */
+
+.sys-app-header-host {
+  container: sys-app-header / inline-size;
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sys-app-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-5);
+  block-size: var(--app-header-height);
+  padding-inline: var(--space-5);
+}
+
+@container sys-app-header (width > 40rem) {
+  @media (pointer: coarse) {
+    :root[data-shell="phone"] .sys-app-header {
+      grid-template-columns:
+        minmax(var(--app-header-left-min), 1fr) auto
+        max-content;
+    }
+  }
+
+  .sys-app-header-host[data-header-trim~="lean"] .sys-app-header {
+    grid-template-columns:
+      minmax(var(--app-header-left-min), 1fr) auto
+      max-content;
+  }
+
+  .sys-app-header-host[data-header-trim~="tight"] .sys-app-header {
+    column-gap: var(--space-4);
+  }
+}
+
+.sys-app-header-host[data-header-trim~="tight"]
+  .sys-stage-bar--bar
+  .sys-stage-tab {
+  padding-inline: var(--space-1);
+}
+
+.sys-header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sys-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sys-header-right:empty {
+  display: none;
+}
+
+.sys-header-follow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+.sys-header-follow:empty {
+  display: none;
+}
+
+.sys-app-header-host[data-header-trim~="lean"]
+  .sys-app-header:not(:has(.sys-header-guest))
+  .sys-header-people-slot:empty {
+  display: none;
+}
+
+.sys-header-project {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sys-header-project:hover {
+  background: var(--color-hover);
+}
+
+.sys-header-symbol {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+}
+
+.sys-header-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-app-header[data-project-unavailable] .sys-header-title,
+.sys-app-header[data-project-unavailable] .sys-header-project {
+  color: var(--color-text-secondary);
+}
+
+.sys-header-menu {
+  min-inline-size: 0;
+}
+
+.sys-header-guest {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: min(6.75rem, 40cqi);
+}
+
+/* The title is as wide as its own text, not as the sub line under it, so its box does not change when "Shared link" becomes the version label. Its line is the same height in every font, so the column keeps its height, and the name its place, before the web font has loaded. */
+.sys-header-guest > .sys-header-title {
+  align-self: flex-start;
+  max-inline-size: 100%;
+  line-height: 1.125rem;
+}
+
+/* The line under the name is one Status pill tall, with or without a role chip, a version pill or only "Loading…", so the two lines fit the bar. What in it is pressed grows its press area (below), not the line. */
+.sys-header-sub {
+  --press-target: var(--control-height);
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  block-size: var(--pill-height);
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  line-height: 1rem;
+}
+
+@media (pointer: coarse) {
+  .sys-header-sub {
+    --press-target: var(--touch-min);
+  }
+}
+
+@container sys-app-header (max-width: 40rem) {
+  .sys-header-sub {
+    --press-target: var(--touch-min);
+  }
+}
+
+/* A small control in that line presses like a full-size one. Its press area reaches up over the name, which is not pressable, and at most a hairline down, never under the bar (the line ends at least a hairline above the bar's inner edge). The role button grows to both sides; the version buttons only toward the line's start, so they never reach the role button beside them. */
+.sys-role-trigger::after,
+.sys-version-pill::after,
+button.sys-version-line::after {
+  content: "";
+  position: absolute;
+  inset-block: calc(100% - var(--press-target) + 1px) -1px;
+}
+
+.sys-role-trigger::after {
+  inset-inline: max(
+    calc(1px - var(--space-3)),
+    min(0rem, calc((100% - var(--press-target)) / 2))
+  );
+}
+
+.sys-version-pill::after,
+button.sys-version-line::after {
+  inset-inline: min(0rem, calc(100% - var(--press-target))) 0;
+}
+
+.sys-role-hint {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* A press on the sentence closes the hint, so on touch the bubble is a press target at least 44 px tall: the X is taken out of the height sum by the margin that cancels the bubble's block padding, so the height is the taller of text plus padding and 44 px, and larger text keeps its padding above and below. The bubble sits closer to the bar so two lines end above the first line of text at the default size. */
+@media (pointer: coarse) {
+  .sys-role-hint .sys-coach-close {
+    margin-block: calc(-1 * var(--space-1));
+  }
+
+  .sys-role-hint .sys-coach-tip--below {
+    inset-block-start: calc(100% + var(--space-1));
+  }
+}
+
+.sys-role-trigger {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sys-role-trigger:hover .sys-role {
+  background: var(--color-hover);
+  color: var(--color-text-primary);
+}
+
+.sys-header-sub .sys-mono {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sys-header-sub .sys-role,
+.sys-header-sub .sys-coach {
+  flex: none;
+}
+
+.sys-version {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-version-line {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  max-inline-size: 100%;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.sys-version-line {
+  position: relative;
+  min-inline-size: var(--touch-min);
+  block-size: var(--pill-height);
+  cursor: pointer;
+}
+
+.sys-version-line .sys-mono {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sys-version-glyph {
+  display: inline-flex;
+  flex: none;
+}
+
+/* A 6 px dot: a newer version waits behind this line until the guest listens. */
+.sys-version-dot {
+  flex: none;
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.sys-version-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  max-inline-size: 100%;
+  gap: var(--space-1);
+  position: relative;
+  min-inline-size: var(--touch-min);
+  block-size: var(--pill-height);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sys-version-pill-action {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.sys-version-pill-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On a narrow header the version name gets the room; Listen stays in the accessible name and the status text. */
+@container sys-app-header (max-width: 40rem) {
+  .sys-version-pill-action {
+    display: none;
+  }
+}
+
+.sys-header-people {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-header-people li + li {
+  margin-inline-start: calc(var(--space-1) * -1);
+}
+
+.sys-header-phone-count {
+  display: none;
+  align-items: center;
+  padding-inline: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.sys-header-history,
+.sys-header-redo {
+  display: inline-flex;
+}
+
+.sys-header-more {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  li:nth-child(n + 2):not(.sys-header-phone-count),
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  .sys-header-more {
+  display: none;
+}
+
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  .sys-header-phone-count {
+  display: inline-flex;
+}
+
+.sys-app-header-host[data-header-trim~="more"]
+  .sys-header-people
+  .sys-header-phone-count {
+  display: none;
+}
+
+@container sys-app-header (max-width: 40rem) {
+  :root[data-shell="phone"] .sys-app-header {
+    grid-template-columns: 1fr auto;
+  }
+
+  /* A tablet or desktop window this narrow (large text) keeps the Stage bar
+     in the header, on a row of its own. */
+  :root:not([data-shell="phone"]) .sys-app-header {
+    grid-template-columns: 1fr auto;
+    block-size: auto;
+  }
+
+  :root:not([data-shell="phone"]) .sys-header-left {
+    grid-area: 1 / 1;
+  }
+
+  :root:not([data-shell="phone"]) .sys-header-right {
+    grid-area: 1 / 2;
+  }
+
+  :root:not([data-shell="phone"]) .sys-header-stages {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: center;
+  }
+
+  .sys-app-header {
+    gap: var(--space-3);
+    block-size: var(--app-header-height-phone);
+    padding-inline: var(--space-3);
+  }
+
+  :root[data-shell="phone"] .sys-header-stages {
+    display: none;
+  }
+
+  .sys-header-people li:nth-child(n + 2):not(.sys-header-phone-count),
+  .sys-header-people .sys-header-more {
+    display: none;
+  }
+
+  .sys-header-people .sys-header-phone-count {
+    display: inline-flex;
+  }
+
+  .sys-header-left {
+    gap: var(--space-1);
+  }
+
+  .sys-header-left .sys-icon-btn,
+  .sys-header-right .sys-icon-btn {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-header-left .sys-text-btn,
+  .sys-header-project {
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-header-left .sys-save-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-shell="phone"] .sys-save {
+    margin-inline: 0;
+  }
+
+  :root[data-shell="phone"] .sys-header-left .sys-save-btn {
+    min-inline-size: var(--touch-fixed);
+    min-block-size: var(--touch-fixed);
+  }
+
+  .sys-header-left .sys-save-short,
+  .sys-header-left .sys-save-count {
+    display: inline;
+  }
+}
+
+.sys-header-left > .sys-header-guest ~ .sys-save {
+  margin-inline-start: var(--space-3);
+}
+
+/* What waits for data keeps its place from the first frame on a touch screen: the Listen strip is a touch target once it can seek, and the guest's own avatar joins the header's right side when presence answers. */
+@media (pointer: coarse) {
+  .sys-listen-dock-strip .sys-overview {
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-app-header:has(.sys-header-guest) .sys-header-people-slot {
+    min-inline-size: var(--touch-min);
+  }
+}
+
+/* The loading screen's header has no Stage bar, and `data-shell` does not exist
+   while a guest loads, so the rule above that lets a narrow desktop window grow
+   the bar would apply. It is as tall here as the studio's guest bar on a phone. */
+@container sys-app-header (max-width: 40rem) {
+  .sys-app-header-host .sys-app-header.sys-app-header--loading {
+    block-size: var(--app-header-height-phone);
+  }
+}
+
+@container sys-app-header (max-width: 36rem) {
+  :root[data-shell="phone"]
+    .sys-app-header[data-right-folded]:not(
+      :has(.sys-header-follow:not(:empty))
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Large text on a small phone leaves a header under 20 rem: four 44 px
+   controls do not fit a row. People, Invite and search give way (the Project
+   menu and the palette keep them), and what is left wraps instead of crushing
+   the Project menu. */
+@container sys-app-header (max-width: 20rem) {
+  :root[data-shell="phone"] .sys-app-header {
+    grid-template-columns: minmax(0, 1fr);
+    block-size: auto;
+    min-block-size: var(--app-header-height-phone);
+  }
+
+  .sys-header-left {
+    flex-wrap: wrap;
+  }
+
+  /* The title gives up room to the controls beside it (the More button holds
+     what the right side did) and wraps only when they cannot fit at 6rem. */
+  .sys-header-left > .sys-header-menu,
+  .sys-header-left > .sys-header-guest {
+    flex: 1 1 6rem;
+  }
+
+  .sys-header-left > .sys-header-guest:has(~ .sys-save) {
+    flex-basis: 4rem;
+  }
+
+  html[data-frame-short]
+    .stage-frame[data-stage="prepare"]
+    .sys-header-left
+    > .sys-header-menu {
+    flex: 0 1 auto;
+  }
+
+  .sys-header-right {
+    display: none;
+  }
+
+  .sys-app-header:not([data-player-history])
+    .sys-header-guest
+    ~ .sys-header-short
+    .sys-header-stage-label {
+    display: none;
+  }
+
+  .sys-header-guest ~ .sys-header-history .sys-header-redo {
+    display: none;
+  }
+}
+
+@container sys-app-header (max-width: 19rem) {
+  .sys-app-header[data-player-history]
+    .sys-header-guest
+    ~ .sys-header-short
+    .sys-header-stage-label {
+    display: none;
+  }
+}
+
+@container sys-app-header (max-width: 14rem) {
+  .sys-app-header[data-player-history]
+    .sys-header-short:has(.header-tools-button) {
+    flex-basis: 100%;
+  }
+}
+
+/* Menu: 280 px rows of 36 (44 on touch) */
+
+.sys-menu .ui-menu-popup {
+  inline-size: min(var(--menu-width), var(--menu-available-width));
+}
+
+.sys-menu [role="menuitem"] {
+  min-block-size: 2.25rem;
+  gap: var(--space-4);
+}
+
+.sys-menu [role="menuitem"] svg {
+  flex: none;
+}
+
+/* ui/Menu wraps a row that has a shortcut in a block label, which would drop
+   the row's gap between the icon and the text. */
+.sys-menu [role="menuitem"] .ui-menu-item-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+@media (pointer: coarse) {
+  .sys-menu [role="menuitem"] {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-menu-field {
+  display: flex;
+  flex: 1;
+  inline-size: 100%;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+  font-weight: 600;
+}
+
+.sys-menu-field-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

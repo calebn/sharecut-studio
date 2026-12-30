@@ -401,7 +401,7 @@ describe("timeline styles", () => {
   });
 
   it("holds the Script speaker and time buttons to 24 px, and 44 px under a coarse pointer", () => {
-    const css = partial("system.css");
+    const css = partial("system-script.css");
     const buttons = rule(
       css,
       "button.sys-script-speaker, button.sys-script-time",

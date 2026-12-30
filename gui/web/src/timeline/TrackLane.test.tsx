@@ -166,7 +166,7 @@ describe("TrackLane mute dim", () => {
 
   it("greys the lane, clips and waveform of every track this listener doesn't hear", () => {
     const css = partial("timeline.css");
-    const system = partial("system.css");
+    const system = partial("system-timeline-grid.css");
     const muted = '.sys-lane[data-mute]:not([data-mute="off"])';
     expect(rule(system, '.sys-lane[data-mute]:not([data-mute="off"])')).toMatch(
       /background:\s*var\(--color-track-muted\)/,

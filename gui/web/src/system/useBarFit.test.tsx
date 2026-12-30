@@ -8,7 +8,7 @@ import { Player, type PlayerProps } from "./Player";
 import { barFitKey, findFitLevel, MAX_FIT_LEVEL } from "./useBarFit";
 
 const playerCss = readFileSync(
-  join(SRC_ROOT, "styles/partials/system.css"),
+  join(SRC_ROOT, "styles/partials/system-player-fit.css"),
   "utf8",
 );
 

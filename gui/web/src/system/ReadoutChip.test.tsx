@@ -32,7 +32,10 @@ describe("ReadoutChip", () => {
   });
 
   it("keeps a floating chip inside a lane that clips its sides", () => {
-    const body = rule(partial("system.css"), ".sys-readout[data-floating]");
+    const body = rule(
+      partial("system-markers.css"),
+      ".sys-readout[data-floating]",
+    );
     expect(body).toMatch(/max\(-50%,\s*calc\(-1 \* var\(--sys-readout-x\)\)\)/);
     expect(body).toMatch(
       /var\(--sys-lane-width,\s*[^)]+\)\s*-\s*var\(--sys-readout-x\)\s*-\s*100%/,

@@ -32,7 +32,7 @@ describe("PersonAvatar", () => {
     const css = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../styles/partials/system.css",
+        "../styles/partials/system-people.css",
       ),
       "utf8",
     );

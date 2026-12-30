@@ -1,0 +1,313 @@
+/* Fix text, Find bar and speaker rename (Stages/Edit) */
+
+.sys-edit-fix-field {
+  position: relative;
+  display: inline-grid;
+  min-inline-size: calc(3rem + 2 * (var(--space-1) + 1px));
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+.sys-edit-fix-with-cancel {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+.sys-edit-fix-cancel {
+  flex: none;
+}
+
+.sys-edit-fix-measure,
+input.sys-edit-fix {
+  grid-area: 1 / 1;
+  box-sizing: content-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--font-size-field-current);
+  line-height: inherit;
+}
+
+.sys-edit-fix-measure {
+  visibility: hidden;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.sys-edit-fix-measure::after {
+  content: "";
+  display: inline-block;
+  inline-size: 0.125em;
+}
+
+input.sys-edit-fix {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 0;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-base);
+  color: inherit;
+}
+@supports (field-sizing: content) {
+  input.sys-edit-fix {
+    field-sizing: content;
+  }
+}
+
+.sys-picker-renaming {
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+.sys-picker-renaming .inline-error {
+  flex: 1 1 100%;
+}
+
+.ui-dialog-root--anchored > .command-palette-panel.sys-speaker-panel {
+  inline-size: 20rem;
+}
+
+.ui-dialog-root--anchored > .command-palette-panel.sys-rename-panel {
+  inline-size: 20rem;
+}
+
+.sys-rename-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.sys-rename-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.sys-rename-actions > button {
+  flex: 1 1 6rem;
+}
+
+.sys-rename-form .ui-field {
+  margin-bottom: 0;
+}
+
+.sys-rename-form input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-rename-form :is(input, button) {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.ui-dialog-root--anchored > .command-palette-panel.sys-segment-panel {
+  inline-size: 20rem;
+}
+
+.sys-segment-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.sys-segment-form .ui-field {
+  margin-bottom: 0;
+}
+
+.sys-segment-form :is(input, select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sys-segment-summary {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-field);
+}
+
+.sys-segment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.sys-segment-actions > button {
+  flex: 1 1 6rem;
+}
+
+.segment-import--short .sys-segment-actions > button {
+  flex-basis: 0;
+}
+
+/** The footer rule above floors only its direct child, so the wrapped actions get the 48 px floor here. */
+.sys-sheet-footer .sys-segment-actions > button {
+  min-block-size: var(--target-primary-phone);
+}
+
+.sys-segment-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  max-block-size: 14rem;
+  overflow-y: auto;
+}
+
+.sys-segment-placement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.sys-segment-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: var(--space-3);
+  min-block-size: var(--touch-min);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sys-segment-option:has(input:checked) {
+  background: var(--color-accent-subtle);
+}
+
+.sys-segment-option--damaged {
+  cursor: default;
+  color: var(--color-text-secondary);
+}
+
+.sys-segment-option input {
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-block-start: var(--space-1);
+}
+
+.sys-segment-option-meta {
+  grid-column: 2;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-field);
+}
+
+.sys-segment-preview-lines {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-field);
+}
+
+.sys-segment-form--bottom .sys-segment-list {
+  max-block-size: none;
+}
+
+.sys-segment-form--bottom :is(input, select, button) {
+  min-block-size: var(--touch-min);
+}
+
+@media (pointer: coarse) {
+  .sys-segment-form :is(input, select, button) {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-picker-renaming input.sys-edit-fix {
+  field-sizing: fixed;
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding-block: var(--space-1);
+  font-size: var(--font-size-field);
+}
+
+.sys-picker-renaming .sys-edit-fix-measure {
+  padding-block: var(--space-1);
+  font-size: var(--font-size-field);
+}
+
+.sys-picker-renaming .sys-edit-fix-field {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.sys-edit-find {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding-inline: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+}
+
+.sys-edit-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--touch-min);
+}
+
+.sys-edit-find-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 7.5rem;
+  min-inline-size: 0;
+}
+
+.sys-edit-find-field input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-edit-find-field input {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-edit-find-field:has(.sys-edit-find-count) input {
+  padding-inline-end: calc(var(--space-5) * 4.5);
+}
+
+.sys-edit-find-count {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-3);
+  display: flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.sys-edit-find-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}

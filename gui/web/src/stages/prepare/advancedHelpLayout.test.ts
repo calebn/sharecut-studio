@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(
-  resolve(process.cwd(), "src/styles/partials/system.css"),
+  resolve(process.cwd(), "src/styles/partials/system-prepare.css"),
   "utf8",
 );
 

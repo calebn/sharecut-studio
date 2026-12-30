@@ -1,0 +1,496 @@
+/* Home stage */
+
+.sys-home {
+  container: sys-home / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sys-home-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 65rem;
+  margin-inline: auto;
+  /* Home has no stage frame, so it clears the status bar itself (zero off a phone or tablet). */
+  padding-block-start: max(var(--space-8), env(safe-area-inset-top));
+  padding-inline: var(--space-5);
+}
+
+.sys-home-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  block-size: 4rem;
+}
+
+.sys-home-lockup {
+  block-size: 1.5rem;
+  max-inline-size: 100%;
+}
+
+/* The wordmark is Home's app menu button; the chevron says it opens. */
+.sys-home-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+  margin-inline-start: calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sys-home-menu:hover {
+  background: var(--color-hover);
+  color: var(--color-text-primary);
+}
+
+@media (pointer: coarse) {
+  .sys-home-menu {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-home-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-block-end: var(--space-8);
+}
+
+.sys-home-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.sys-home-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.sys-home-recent-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.sys-home-recent-head > .sys-open-trigger {
+  grid-area: 1 / 4;
+}
+
+.sys-home-recent-head > .sys-open-form {
+  grid-area: 2 / 1 / 3 / -1;
+}
+
+.sys-home-working-cancel {
+  grid-area: 1 / 3;
+}
+
+.sys-home-working {
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-home-recent-title {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  font-weight: 600;
+}
+
+.sys-home-empty {
+  margin: 0;
+  padding-block: var(--space-7);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  text-align: center;
+}
+
+.sys-home-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-home-hint {
+  display: block;
+  text-wrap: balance;
+}
+
+.sys-home-nowrap {
+  white-space: nowrap;
+}
+
+.sys-home-share {
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin-inline-end: var(--space-0);
+  color: var(--color-accent-text);
+}
+
+.sys-card-body:empty {
+  display: none;
+}
+
+.sys-home .sys-project-list--card,
+.sys-home .sys-skeleton-blocks--cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container sys-home (min-width: 60rem) {
+  .sys-home .sys-project-list--card,
+  .sys-home .sys-skeleton-blocks--cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* The 65rem column holds four 15rem cards and three gaps. */
+@container sys-home (min-width: 65rem) {
+  .sys-home .sys-project-list--card,
+  .sys-home .sys-skeleton-blocks--cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/*
+ * Home's loading skeleton draws the answer's geometry: the same columns as the
+ * card list, a card-height block (9.5rem, .sys-project--card) or a row-height
+ * block (4.625rem, a 4.5rem row plus its 1px border each side), and the list gaps.
+ */
+.sys-home .sys-skeleton {
+  padding: 0;
+}
+
+.sys-home .sys-skeleton-blocks--cards {
+  gap: var(--space-5);
+}
+
+.sys-home .sys-skeleton-blocks--list {
+  gap: var(--space-3);
+}
+
+.sys-home .sys-skeleton-blocks--cards .sys-skeleton-block {
+  block-size: 9.5rem;
+}
+
+.sys-home .sys-skeleton-blocks--list .sys-skeleton-block {
+  block-size: 4.625rem;
+}
+
+/*
+ * While a wide Home waits for its first answer the Start tiles, the Recent
+ * head, the Setup card and the install hint keep their place and are drawn
+ * hidden, so the skeleton sits where the list lands and nothing visible moves.
+ * The working status stays visible, and the Setup card's own status stays in
+ * the accessibility tree, so neither is inert.
+ */
+.sys-home-tiles[data-held] {
+  visibility: hidden;
+}
+
+.sys-home-recent-head[data-held]
+  > :not(.sys-home-working, .sys-home-working-cancel) {
+  visibility: hidden;
+}
+
+.sys-home-hold {
+  display: contents;
+}
+
+.sys-home-hold[data-held]:not(.sys-home-hold--setup) {
+  visibility: hidden;
+}
+
+.sys-home-hold--setup[data-held] .sys-setup {
+  visibility: hidden;
+}
+
+.sys-home-hold--setup[data-held] .sys-setup > .sr-only {
+  visibility: visible;
+}
+
+@container sys-home (min-width: 60rem) {
+  .sys-home[data-phase="empty"] .sys-home-main {
+    justify-content: center;
+  }
+}
+
+.sys-home-drop {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .sys-home-drop {
+    display: none;
+  }
+}
+
+.sys-home[data-narrow] .sys-home-column {
+  padding-block-start: env(safe-area-inset-top);
+  padding-inline: var(--space-5);
+}
+
+.sys-home[data-narrow] .sys-home-header {
+  block-size: 3.5rem;
+}
+
+.sys-home[data-narrow] .sys-home-main {
+  gap: var(--space-5);
+}
+
+.sys-home-bar {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: var(--z-content);
+  padding: var(--space-4) var(--space-5);
+  padding-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-canvas);
+}
+
+@container sys-home (max-width: 16rem) {
+  .sys-home-bar .sys-start--phone-bar {
+    flex-direction: column;
+    padding: var(--space-1);
+    gap: var(--space-1);
+    text-align: center;
+  }
+
+  .sys-home-bar .sys-start--phone-bar .sys-start-text {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+.sys-home[data-narrow] .sys-project,
+.sys-home[data-narrow] .sys-project :is(button, a) {
+  scroll-margin-block-end: 8rem;
+}
+
+.sys-home[data-narrow][data-phase="empty"] .sys-home-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+/* Setup card */
+
+.sys-setup-needed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.sys-setup-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-accent-text);
+}
+
+.sys-setup .sys-status[data-state="needs-you"] .sys-status-detail {
+  font-family: var(--font-family-sans);
+}
+
+.sys-setup-line {
+  margin: 0;
+}
+
+.sys-setup-line .sys-text-btn {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-setup-line .sys-text-btn {
+    padding-inline: var(--space-3);
+  }
+}
+
+.sys-setup-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.sys-setup-next-text {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-setup-next .sys-text-btn {
+  padding-inline: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-setup-next .sys-text-btn {
+    padding-inline: var(--space-3);
+  }
+}
+
+.sys-setup-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-setup-more {
+  margin-inline-start: auto;
+}
+
+.sys-setup-job {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-setup-job .sys-status {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.sys-setup-cancel {
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+}
+
+@media (pointer: coarse) {
+  .sys-setup-cancel {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-setup .sys-card {
+  min-block-size: 7.5rem;
+}
+
+.sys-setup-checking {
+  min-block-size: 7.5rem;
+}
+
+.sys-setup-checking .sys-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.sys-setup-skeleton-title {
+  inline-size: 40%;
+  block-size: 1.5rem;
+}
+
+.sys-setup-skeleton-line {
+  inline-size: 70%;
+  block-size: 1.25rem;
+}
+
+/* Open other */
+
+.sys-open-form {
+  display: flex;
+  flex-direction: column;
+  justify-self: end;
+  gap: var(--space-3);
+  inline-size: min(100%, 22rem);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+}
+
+.sys-open-row {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.sys-open-field {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-setup-actions .ui-control,
+  .sys-open-row .ui-control {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-setup {
+  container: sys-setup / inline-size;
+}
+
+@container sys-setup (max-width: 39.99rem) {
+  .sys-setup-needed {
+    align-items: flex-start;
+  }
+
+  .sys-setup-actions {
+    flex-wrap: wrap;
+  }
+
+  .sys-setup-actions .modifier-action:first-child {
+    flex: 1 0 100%;
+    min-block-size: 3rem;
+  }
+}
+
+@container sys-setup (min-width: 40rem) {
+  .sys-setup .sys-card-body:not(:has(> .sys-setup-job)) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+  }
+
+  .sys-setup-needed {
+    flex: 1;
+  }
+
+  .sys-setup-actions {
+    flex: none;
+  }
+
+  .sys-setup-more {
+    margin-inline-start: var(--space-3);
+  }
+}
+
+.sys-open-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: end;
+  gap: var(--space-3);
+  min-block-size: 14rem;
+  padding: var(--space-5);
+}
+
+.sys-setup .sys-status {
+  flex: 1;
+}

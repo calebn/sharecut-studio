@@ -11,7 +11,7 @@ function coarseBlock(css: string): string {
 }
 
 describe("advanced steps touch styles", () => {
-  const css = partial("system.css");
+  const css = partial("system-prepare.css");
 
   it("gives the switch a tap area of exactly the touch floor, centred whatever the border", () => {
     const block = coarseBlock(css);

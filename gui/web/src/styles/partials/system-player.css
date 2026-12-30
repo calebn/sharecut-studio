@@ -1,0 +1,372 @@
+/* Player */
+
+/* The bar's host is the container, so the bar itself can change layout in the
+   query. The expanded form is its own container: its rules change descendants. */
+.sys-player-host,
+.sys-player--expanded {
+  container: sys-player / inline-size;
+}
+
+.sys-player {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--player-height);
+  padding-inline: var(--space-5);
+  background: var(--color-bg-elevated);
+  border-block-start: 1px solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+}
+
+.sys-player-left,
+.sys-player-right,
+.sys-player-center {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Only the left column shrinks below its content so .sys-player-speed-reason
+   truncates instead of squeezing the center transport or fixed-width right
+   controls at data-fit >= 1 (auto 1fr auto). */
+.sys-player-left {
+  min-inline-size: 0;
+}
+
+.sys-player-right {
+  justify-content: flex-end;
+}
+
+.sys-player-expand {
+  position: relative;
+  display: none;
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.sys-player-host[data-fit-at-least~="4"] .sys-player-expand,
+html[data-frame-short] .sys-player-expand {
+  display: inline-flex;
+}
+
+.sys-player-error-mark {
+  display: none;
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  color: var(--color-danger);
+}
+
+.sys-player-host[data-fit="10"] .sys-player-error-mark {
+  display: block;
+  position: absolute;
+  inset-block-start: var(--space-0);
+  inset-inline-end: 0;
+  pointer-events: none;
+}
+
+@container sys-player (max-width: 40rem) {
+  .sys-player-expand {
+    display: inline-flex;
+  }
+}
+
+@container sys-player (max-width: 50rem) {
+  .sys-player-host[data-state="error"] .sys-player-expand {
+    display: inline-flex;
+  }
+}
+
+.sys-player-time {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sys-player-time-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sys-player-time-input {
+  inline-size: 8.5rem;
+  padding-inline: var(--space-1);
+  border: var(--selection-outline-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  font-size: var(--font-size-field);
+  cursor: text;
+}
+
+.sys-player-time-input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.sys-player-time-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.sys-player-time-error {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  z-index: 1;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  color: var(--color-danger);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
+}
+
+.sys-player-now {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-emphasis);
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-player-total {
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-ui);
+  white-space: pre;
+}
+
+.sys-player-skip svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+.sys-player-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.sys-player-pill-detail {
+  min-inline-size: 0;
+  max-inline-size: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill.sys-pill--danger {
+  background: var(--color-danger-muted);
+  color: var(--color-text-primary);
+}
+
+.sys-pill--danger svg {
+  color: var(--color-danger);
+}
+
+.sys-pill-x {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Touch targets (design system 4.4): under a coarse pointer, and in the
+   Player and header containers at phone width, the small controls reach
+   --touch-min. The pill's X grows its hit area only, to a fixed 44 px. */
+@media (pointer: coarse) {
+  .sys-pill-x::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--touch-fixed)) / 2);
+  }
+
+  .sys-header-project {
+    justify-content: center;
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-status-toggle {
+    align-items: center;
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-play {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sys-play .sys-play-btn {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--color-text-primary);
+  color: var(--color-bg-canvas);
+}
+
+.sys-play .sys-play-btn:hover:not(:disabled) {
+  background: var(--color-text-primary);
+  color: var(--color-bg-canvas);
+}
+
+/* After the sizes above, so the touch target wins at equal specificity. */
+@media (pointer: coarse) {
+  .sys-play .sys-play-btn {
+    inline-size: var(--touch-min);
+    block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-player-time {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.sys-play[data-following] .sys-play-btn {
+  box-shadow: 0 0 0 var(--selection-outline-width) var(--sys-follow);
+}
+
+.sys-player-follow-mark {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  pointer-events: none;
+}
+
+.sys-play-ring {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: 3rem;
+  block-size: 3rem;
+  translate: -50% -50%;
+  color: var(--color-accent);
+  pointer-events: none;
+}
+
+/* At 40 rem and under the Player is one row: the skip buttons and the "/ total"
+   go (the button's name still carries it) and each Status pill is its glyph,
+   text kept for assistive tech. Touch targets are sized for a phone. */
+@container sys-player (max-width: 40rem) {
+  .sys-player {
+    grid-template-columns: auto 1fr auto;
+    padding-inline: var(--space-3);
+  }
+
+  .sys-player-center {
+    justify-content: center;
+  }
+
+  .sys-player-skip {
+    display: none;
+  }
+
+  .sys-player:not(.sys-player--expanded) .sys-player-time .sys-player-total {
+    display: none;
+  }
+
+  .sys-player-host .sys-player-pill-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sys-player-time {
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-pill-x::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--touch-fixed)) / 2);
+  }
+
+  .sys-play .sys-play-btn {
+    inline-size: var(--touch-min);
+    block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-player .sys-icon-btn:not(.sys-play-btn) {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+}
+
+/* At 60 rem and under the status text beside an Audio error is wider than the
+   side column next to Play and the skip buttons: it gives way to the error
+   pill and Retry, and stays for assistive tech. */
+@container sys-player (max-width: 60rem) {
+  .sys-player-host[data-state="error"] .sys-player-status {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container sys-player (max-width: 50rem) {
+  /* In an Audio error a host's Comment gives its room to the error pill and
+     Retry, which otherwise outgrow the side column and slide under Play. A guest
+     has no A or B and may comment, so its Comment stays. */
+  .sys-player-host[data-state="error"]
+    .sys-player-right
+    > .sys-icon-btn:not(.sys-player-comment--guest) {
+    display: none;
+  }
+
+  .sys-player-host .sys-player-pill-detail {
+    display: none;
+  }
+
+  .sys-player-host .sys-player-right {
+    gap: var(--space-4);
+  }
+
+  .sys-player-host .sys-pill-x::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--touch-fixed)) / 2);
+  }
+
+  .sys-player-host .sys-player-pill-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

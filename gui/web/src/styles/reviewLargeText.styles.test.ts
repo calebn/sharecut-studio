@@ -7,7 +7,7 @@ import { at, first } from "../test/at";
 const partials = join(dirname(fileURLToPath(import.meta.url)), "partials");
 const read = (name: string) => readFileSync(join(partials, name), "utf8");
 const css = read("review-stage.css");
-const system = read("system.css");
+const system = read("system-action-bar.css");
 
 function blockAt(source: string, open: number): string {
   let depth = 0;
