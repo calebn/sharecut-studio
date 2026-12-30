@@ -29,6 +29,7 @@ from podcast_mcp.edits.camera_places import places_to_keep
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_segment_leads import LeadFile, rows_beside
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
 from podcast_mcp.gui.server import create_app
@@ -45,7 +46,7 @@ from podcast_mcp.models import (
     Track,
     save_project,
 )
-from podcast_mcp.models.video import VideoStreamInfo
+from podcast_mcp.models.video import MediaStorage, VideoStreamInfo
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -154,7 +155,15 @@ def show(tmp_path: Path) -> Path:
     write_wav(root / "raw" / "host.wav", room_sound(12.0, seed=1))
     project = EpisodeProject.create("Ep", str(root))
     media = MediaAsset(path="raw/host.wav", duration_sec=12.0, sample_rate=RATE, channels=1)
-    project.sources = [SourceRecording(id="host_src", path="raw/host.wav", duration_sec=12.0)]
+    attached = compute_quick_fp(root / "raw" / "host.wav").digest
+    project.sources = [
+        SourceRecording(
+            id="host_src",
+            path="raw/host.wav",
+            duration_sec=12.0,
+            storage=MediaStorage(mode="copy", quick_fp=attached),
+        )
+    ]
     project.timeline.tracks = [Track(id="host", label="Host", speaker="Host", media=media)]
     project.timeline.clips = [
         Clip(
@@ -294,6 +303,54 @@ def test_a_cancel_stops_the_comparison_and_not_the_new_audio(show: Path, tmp_pat
     put(show, "wide", "wide_file", "sound", -3.0)
     with render_cancel_scope(lambda: True):
         assert swap(show, Path(file_of(tmp_path, 12.0)), "tool") == ["wide"]
+
+
+@pytest.mark.parametrize("how", ["tool", "file in the folder", "dropped"])
+@pytest.mark.parametrize("seconds", [11.2, 12.0, 20.0])
+def test_a_recording_overwritten_in_place_leaves_the_camera_to_be_synced(
+    show: Path, how: str, seconds: float
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    before = pictures(show)
+    own = show.parent / "raw" / "host.wav"
+    if seconds == 11.2:
+        write_wav(own, sound_of(own)[round(0.8 * RATE) :])
+    else:
+        write_wav(own, room_sound(seconds, seed=99))
+    assert swap(show, own, how) == ["wide"]
+    [camera] = list_cameras(ProjectWorkspace.open(show).project, show.parent)
+    assert not camera.files[0].synced
+    step(show, "undo")
+    assert pictures(show) == before
+
+
+@pytest.mark.parametrize("how", ["tool", "file in the folder"])
+def test_the_same_file_attached_again_leaves_the_camera_where_it_is(show: Path, how: str) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    before = pictures(show)
+    assert swap(show, show.parent / "raw" / "host.wav", how) == []
+    assert pictures(show) == before
+
+
+def test_a_recording_with_nothing_recorded_of_it_is_not_taken_for_the_one_the_camera_had(
+    show: Path,
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    edit(show, lambda project: setattr(project.sources[0], "storage", None))
+    own = show.parent / "raw" / "host.wav"
+    assert swap(show, own, "tool") == ["wide"]
+    put(show, "wide", "wide_file", "sound", -3.0)
+    assert swap(show, own, "tool") == []
+
+
+def test_new_audio_is_recorded_so_that_a_change_to_it_is_told(show: Path, tmp_path: Path) -> None:
+    first = Path(file_of(tmp_path, 20.0, seed=99))
+    swap(show, first, "tool")
+    own = show.parent / ProjectWorkspace.open(show).project.track_by_id("host").media.path
+    put(show, "wide", "wide_file", "hand", -3.0)
+    assert swap(show, own, "tool") == []
+    write_wav(own, room_sound(20.0, seed=5))
+    assert swap(show, own, "tool") == ["wide"]
 
 
 def test_a_recording_that_is_gone_leaves_the_camera_to_be_synced(
