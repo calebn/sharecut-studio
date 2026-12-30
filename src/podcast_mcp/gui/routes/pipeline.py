@@ -23,6 +23,7 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.routes.pipeline_jobs import (
+    PipelineJobStartSpec,
     cancel_job,
     check_steps,
     find_job,
@@ -219,16 +220,18 @@ def pipeline_run(
     job = start_pipeline_job(
         jobs,
         project_path,
-        config=config,
-        from_step=req.from_step,
-        only_step=req.only_step,
-        skip_steps=skip_steps,
-        unattended=bool(unattended),
-        force_transcribe=req.force_transcribe,
-        overwrite_edited=req.overwrite_edited,
-        retime_words=req.retime_words,
-        persist=persist if req.use_working_set else None,
-        busy_error=owner_busy_error,
+        PipelineJobStartSpec(
+            config=config,
+            from_step=req.from_step,
+            only_step=req.only_step,
+            skip_steps=skip_steps,
+            unattended=bool(unattended),
+            force_transcribe=req.force_transcribe,
+            overwrite_edited=req.overwrite_edited,
+            retime_words=req.retime_words,
+            persist=persist if req.use_working_set else None,
+            busy_error=owner_busy_error,
+        ),
     )
     return {"job": job.snapshot()}
 

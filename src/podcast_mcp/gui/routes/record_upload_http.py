@@ -84,6 +84,50 @@ ClippingTruncatedParam = Annotated[
 
 
 @dataclass(frozen=True)
+class RecordUploadQuery:
+    """Shared FastAPI query parameters for host and guest recording chunk uploads."""
+
+    take_index: Annotated[int, Query()]
+    segment_index: Annotated[int, Query()]
+    part_seq: Annotated[int, Query()]
+    sha256: Annotated[str, Query()] = ""
+    file_sha256: Annotated[str | None, Query()] = None
+    final: Annotated[bool, Query()] = False
+    expected_parts: Annotated[int | None, Query(ge=1)] = None
+    join_offset_ms: Annotated[int | None, Query()] = None
+    clipping: ClippingParam = None
+    clipping_truncated: ClippingTruncatedParam = False
+    kind: UploadKindParam = None
+
+    def to_part_meta(
+        self,
+        *,
+        session_id: str,
+        participant_id: str,
+        workspace: ProjectWorkspace | None = None,
+        clip_scope: str | None = None,
+    ) -> RecordUploadPartMeta:
+        """Build part metadata from these query parameters and route auth context."""
+        return RecordUploadPartMeta(
+            session_id=session_id,
+            participant_id=participant_id,
+            take_index=self.take_index,
+            segment_index=self.segment_index,
+            part_seq=self.part_seq,
+            sha256=self.sha256,
+            file_sha256=self.file_sha256,
+            final=self.final,
+            expected_parts=self.expected_parts,
+            join_offset_ms=self.join_offset_ms,
+            workspace=workspace,
+            clip_scope=clip_scope,
+            kind=self.kind,
+            clipping=self.clipping,
+            clipping_truncated=self.clipping_truncated,
+        )
+
+
+@dataclass(frozen=True)
 class RecordUploadPartMeta:
     """Validated metadata for one recording upload part (HTTP or direct-commit)."""
 

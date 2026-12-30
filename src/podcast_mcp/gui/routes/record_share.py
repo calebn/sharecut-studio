@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Query, Request, Response, WebSocket
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -26,9 +26,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_share_row,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
-    ClippingParam,
-    ClippingTruncatedParam,
-    RecordUploadPartMeta,
+    RecordUploadQuery,
     UploadKindParam,
     authorize_guest_record_upload,
     ingest_record_upload_request,
@@ -299,17 +297,7 @@ def get_record_upload_status(
 async def post_record_upload(
     request: Request,
     token: str,
-    take_index: int = Query(...),
-    segment_index: int = Query(...),
-    part_seq: int = Query(...),
-    sha256: str = Query(""),
-    file_sha256: str | None = Query(None),
-    final: bool = Query(False),
-    expected_parts: int | None = Query(None, ge=1),
-    join_offset_ms: int | None = Query(None),
-    clipping: ClippingParam = None,
-    clipping_truncated: ClippingTruncatedParam = False,
-    kind: UploadKindParam = None,
+    upload: Annotated[RecordUploadQuery, Depends()],
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any] | JSONResponse:
@@ -320,29 +308,18 @@ async def post_record_upload(
             token=token,
             participant_id=x_record_participant,
             lease=x_record_lease,
-            kind=kind,
-            take_index=take_index,
+            kind=upload.kind,
+            take_index=upload.take_index,
         )
         rate_limit_record_person(token, pid, "mutate")
         return await ingest_record_upload_request(
             request,
             RecordUploadService(ws.project),
-            meta=RecordUploadPartMeta(
+            meta=upload.to_part_meta(
                 session_id=session_id,
                 participant_id=pid,
-                take_index=take_index,
-                segment_index=segment_index,
-                part_seq=part_seq,
-                sha256=sha256,
-                file_sha256=file_sha256,
-                final=final,
-                expected_parts=expected_parts,
-                join_offset_ms=join_offset_ms,
-                clipping=clipping,
-                clipping_truncated=clipping_truncated,
                 workspace=ws,
                 clip_scope=pid,
-                kind=kind,
             ),
             before_ingest=before_ingest,
         )
