@@ -20,6 +20,8 @@ from podcast_mcp.services.media import (
     DownloadObjectRejected,
     DownloadPaused,
     DownloadRangeFailed,
+    FetchPlan,
+    Ranges,
     free_disk_bytes,
 )
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
@@ -40,6 +42,7 @@ from podcast_mcp.services.record.video_live_floor import disk_reserve_bytes
 from podcast_mcp.services.record.video_live_pace import (
     LIVE_RANGE_BYTES,
     LOCAL_RATE,
+    CancellableObjects,
     Pacer,
     watching,
 )
@@ -84,11 +87,8 @@ from podcast_mcp.services.record.video_upload_multipart import (
 from podcast_mcp.services.session_sync import session_dir_for_workspace
 from podcast_mcp.util.object_store import (
     MultipartUploadGoneError,
-    ObjectHead,
-    ObjectRange,
     ObjectStoreClient,
     PartStore,
-    StoredObjects,
 )
 from podcast_mcp.util.process import low_priority
 from podcast_mcp.util.write_failure import is_disk_full
@@ -132,39 +132,6 @@ class WorkerMemory:
     probed: dict[RowId, str] = field(default_factory=dict)
     #: Whose segment was fetched last.
     last_person: str = ""
-
-
-class CancellableObjects:
-    """The staged objects, read until *cancel* says stop."""
-
-    def __init__(
-        self, client: StoredObjects, cancel: Callable[[], bool], on_read: Callable[[int], None]
-    ) -> None:
-        self._client = client
-        self._cancel = cancel
-        self._on_read = on_read
-
-    def get_range(
-        self,
-        object_key: str,
-        start: int,
-        end: int,
-        *,
-        if_match: str,
-        into: memoryview,
-        on_read: Callable[[int], None] | None = None,
-    ) -> ObjectRange:
-        if self._cancel():
-            raise DownloadCancelled("The download was cancelled.")
-        return self._client.get_range(
-            object_key, start, end, if_match=if_match, into=into, on_read=on_read or self._on_read
-        )
-
-    def head_object(self, object_key: str) -> ObjectHead | None:
-        return self._client.head_object(object_key)
-
-    def delete_object(self, object_key: str) -> None:
-        self._client.delete_object(object_key)
 
 
 class _CasLost(Exception):
@@ -615,11 +582,12 @@ class VideoLandingCycle:
             object_key=row.object_key,
             on_staged=on_staged,
             cancel=self._cancel,
-            reserve_bytes=disk_reserve_bytes(self.workspace().project),
-            # While a take runs: one connection, and ranges small enough to be taken up again.
-            range_bytes=LIVE_RANGE_BYTES if self._live else None,
-            window=1 if self._live else None,
-            on_hash=self._local_pace(),
+            plan=FetchPlan(
+                reserve_bytes=disk_reserve_bytes(self.workspace().project),
+                # While a take runs: one connection, and ranges small enough to take up again.
+                ranges=Ranges(LIVE_RANGE_BYTES, 1) if self._live else None,
+                on_hash=self._local_pace(),
+            ),
         )
         self._mem.last_person = row.participant_id
         try:

@@ -15,11 +15,11 @@ from pathlib import Path
 
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.media import (
-    DISK_RESERVE_BYTES,
     DownloadBusy,
     DownloadObjectRejected,
     DownloadResult,
     ExpectedObject,
+    FetchPlan,
     download_object_to_file,
     partial_files,
 )
@@ -409,10 +409,7 @@ def stage_video_segment(
     object_key: str,
     on_staged: Callable[[StagedVideoSegment], None],
     cancel: Callable[[], bool] | None = None,
-    reserve_bytes: int = DISK_RESERVE_BYTES,
-    range_bytes: int | None = None,
-    window: int | None = None,
-    on_hash: Callable[[int], None] | None = None,
+    plan: FetchPlan | None = None,
 ) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(
         target, object_key, require_sha=True
@@ -421,6 +418,7 @@ def stage_video_segment(
     final_path = root / seg_rel
     # ``on_staged`` must raise when the ledger did not take the row: the file and the object
     # are then kept, and a retry stages the file again without a second download.
+    on_hash = None if plan is None else plan.on_hash
     if final_path.is_file() and final_path.stat().st_size > 0:
         stamp = _read_back(final_path, sha_lower, on_hash)
         if stamp is None:
@@ -462,10 +460,7 @@ def stage_video_segment(
             ack=ack,
             cancel=cancel,
             resume=True,
-            reserve_bytes=reserve_bytes,
-            range_bytes=range_bytes,
-            window=window,
-            on_hash=on_hash,
+            plan=plan,
         )
     except DownloadBusy:
         raise

@@ -28,6 +28,18 @@ export type LinkHealth = {
   readonly concealed: number;
 };
 
+/** The statistics of each of these connections. */
+export async function readLinkStats(
+  links: readonly (readonly [string, RTCPeerConnection])[],
+): Promise<LinkStats[]> {
+  const read = links.map(async ([id, pc]) =>
+    typeof pc.getStats === "function"
+      ? [{ id, report: await pc.getStats() }]
+      : [],
+  );
+  return (await Promise.all(read)).flat();
+}
+
 type Stat = Record<string, unknown>;
 
 const num = (stat: Stat, key: string): number =>

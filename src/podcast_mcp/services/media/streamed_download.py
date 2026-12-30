@@ -61,6 +61,25 @@ class ExpectedObject:
     max_bytes: int
 
 
+@dataclass(frozen=True)
+class Ranges:
+    """Ranges of *size* bytes, *at_once* of them in flight."""
+
+    size: int
+    at_once: int
+
+
+@dataclass(frozen=True)
+class FetchPlan:
+    """How a download goes about it: what it leaves free on the disk, and how it reads."""
+
+    reserve_bytes: int = DISK_RESERVE_BYTES
+    #: None is ``RANGE_BYTES``, ``WINDOW`` at once.
+    ranges: Ranges | None = None
+    #: Called after each piece of a partial that is read again.
+    on_hash: Callable[[int], None] | None = None
+
+
 class DownloadPaused(CodedError):
     code = "download_paused_disk_full"
 
@@ -245,12 +264,11 @@ def stream_object(
     *,
     size: int,
     etag: str,
-    range_bytes: int,
+    range_bytes: int | Ranges,
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     patience_s: float = 0.0,
     offset: int = 0,
-    window: int | None = None,
 ) -> None:
     """Hand the object from *offset* to *write* in order, reading a range again where the
     connection drops.
@@ -262,7 +280,8 @@ def stream_object(
     def stopped() -> bool:
         return ended.is_set() or (cancel is not None and cancel())
 
-    window = window or WINDOW
+    ranges = range_bytes if isinstance(range_bytes, Ranges) else Ranges(range_bytes, WINDOW)
+    range_bytes, window = ranges.size, ranges.at_once
     starts = list(range(offset, size, range_bytes))
     buffers = [bytearray(min(range_bytes, size)) for _ in range(min(window, len(starts)))]
     pending: dict[int, Future[memoryview]] = {}
@@ -337,12 +356,10 @@ def _stream_to_partial(
     cancel: Callable[[], bool] | None,
     sleep: Callable[[float], None],
     kept: int,
-    range_bytes: int | None,
-    window: int | None,
-    on_hash: Callable[[int], None] | None,
+    plan: FetchPlan,
 ) -> str:
     digest = hashlib.sha256()
-    _hash_prefix(fd, kept, digest, cancel, on_hash)
+    _hash_prefix(fd, kept, digest, cancel, plan.on_hash)
 
     def write(view: memoryview) -> None:
         digest.update(view)
@@ -354,11 +371,10 @@ def _stream_to_partial(
         write,
         size=size,
         etag=etag,
-        range_bytes=range_bytes or RANGE_BYTES,
+        range_bytes=plan.ranges or RANGE_BYTES,
         cancel=cancel,
         sleep=sleep,
         offset=kept,
-        window=window,
     )
     os.fsync(fd)
     return digest.hexdigest()
@@ -375,19 +391,13 @@ def download_object_to_file(
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     resume: bool = False,
-    reserve_bytes: int = DISK_RESERVE_BYTES,
-    range_bytes: int | None = None,
-    window: int | None = None,
-    on_hash: Callable[[int], None] | None = None,
+    plan: FetchPlan | None = None,
 ) -> DownloadResult:
     """Fetch the object to *dest*, delete it once *ack* has taken the file.
 
     With *resume*, a download that stops keeps its partial and the next call goes on from the
     last whole range of the same object. A partial is dropped when the object changed, or the
     disk is full or fails, also when a read raises ``DownloadPaused`` to make room.
-
-    *range_bytes* and *window*, the ranges read at once, default to ``RANGE_BYTES`` and
-    ``WINDOW``. *on_hash* is called after each piece of a partial that is read again.
     """
     head = client.head_object(object_key)
     if head is None:
@@ -398,7 +408,8 @@ def download_object_to_file(
         raise DownloadObjectRejected("The staged copy is not the size the upload declared.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial, note, lock_path = partial_files(dest)
-    need = head.size + reserve_bytes
+    plan = plan or FetchPlan()
+    need = head.size + plan.reserve_bytes
 
     def filled_up() -> DownloadPaused:
         return DownloadPaused(
@@ -444,9 +455,7 @@ def download_object_to_file(
                     head.etag,
                     cancel,
                     sleep,
-                    range_bytes=range_bytes,
-                    window=window,
-                    on_hash=on_hash,
+                    plan=plan,
                 )
                 sha256 = stream(kept)
                 if kept and sha256 != expected.sha256.lower():
@@ -503,7 +512,9 @@ __all__ = [
     "DownloadRangeFailed",
     "DownloadResult",
     "ExpectedObject",
+    "FetchPlan",
     "RangeStore",
+    "Ranges",
     "download_object_to_file",
     "free_disk_bytes",
     "partial_files",
