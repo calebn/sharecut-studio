@@ -229,6 +229,7 @@ PIPELINE_STEPS: list[tuple[str, StepFn]] = [(name, _STEP_MAP[name]) for name in 
 STEP_NAMES = ORDERED_STEP_NAMES
 
 TRANSCRIBE_STEP = "transcribe_tracks"
+EXPORT_STEP = "export_deliverables"
 
 
 def _current_run(project: EpisodeProject, run: PipelineRun) -> PipelineRun:

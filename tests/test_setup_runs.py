@@ -203,7 +203,7 @@ def test_queued_run_uses_the_new_whisper_variant(
         monkeypatch.setattr(jobs, "get_bootstrap_job", lambda: download)
         ready.add("large-v3-turbo")
     elif selection == "finished_during_import":
-        config_store().put(imported_project, config={"transcribe": {"model": "large-v3-turbo"}})
+        config_store().put(imported_project, config={"transcribe": {"model": "medium.en"}})
         persist_whisper_model("small.en")
         ready.add("small.en")
     used = []

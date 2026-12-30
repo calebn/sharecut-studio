@@ -11,6 +11,7 @@ import typer
 from podcast_mcp.cli.agent_policy import new_files_only, refuse_split_export
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
+from podcast_mcp.config.defaults import DefaultsFileError
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.export.part import PartExport, check_part_target, parse_part_request
 from podcast_mcp.services.app import ProjectWorkspace
@@ -44,6 +45,8 @@ def _overrides(assignments: list[str] | None) -> dict[str, Any]:
         overrides = dict(parse_config_assignments(assignments or []))
         merge_pipeline_config(overrides)
         return overrides
+    except DefaultsFileError:
+        raise
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--set") from exc
 

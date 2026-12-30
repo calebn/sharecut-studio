@@ -458,7 +458,7 @@ def test_transcript_service_export_refuses_empty_text_without_initializing_combi
     ws = ProjectWorkspace.open(minimal_project)
     assert ws.project.combined_transcript is None
     before = ws.path.read_bytes()
-    with pytest.raises(CodedError, match="Nothing to export"):
+    with pytest.raises(CodedError, match="no transcript yet"):
         TranscriptService(ws).export(["srt"])
     assert ws.project.combined_transcript is None
     assert ws.path.read_bytes() == before

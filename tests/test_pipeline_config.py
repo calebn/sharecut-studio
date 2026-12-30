@@ -18,14 +18,11 @@ from podcast_mcp.pipeline.runner import ORDERED_STEP_NAMES, PipelineRunner
 from podcast_mcp.services.pipeline.config import (
     asr_options_for,
     build_config_payload,
-    config_assignment_paths,
-    config_assignments,
     config_store,
     deep_merge,
     default_enabled_steps,
     editorial_enabled_flags,
     merge_pipeline_config,
-    parse_config_assignments,
     pipeline_step_states,
     prosody_params_for,
     reconcile_enabled_steps,
@@ -33,6 +30,11 @@ from podcast_mcp.services.pipeline.config import (
     suggest_pipeline_tuning,
     sync_editorial_enabled_steps,
     whitelist_overrides,
+)
+from podcast_mcp.services.pipeline.settings_text import (
+    config_assignment_paths,
+    config_assignments,
+    parse_config_assignments,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import get_by_path
@@ -148,12 +150,11 @@ def test_working_set_put_rejects_unknown_filler_pad_mode_without_staging(tmp_pat
     ],
 )
 def test_a_loudness_no_episode_can_have_is_refused(assignment: str, refused: bool) -> None:
-    overrides = parse_config_assignments([assignment])
     if not refused:
-        merge_pipeline_config(overrides)
+        merge_pipeline_config(parse_config_assignments([assignment]))
         return
-    with pytest.raises(CodedValueError, match="use a number from") as raised:
-        merge_pipeline_config(overrides)
+    with pytest.raises(CodedValueError, match=r"use a number from|must be a number") as raised:
+        merge_pipeline_config(parse_config_assignments([assignment]))
     assert raised.value.code == "pipeline_config_value_invalid"
 
 

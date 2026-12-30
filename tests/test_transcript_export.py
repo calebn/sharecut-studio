@@ -148,9 +148,9 @@ def test_empty_transcript_errors_on_write_not_on_dry_run(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     svc = TranscriptService(ws)
     assert svc.export(["md"], dry_run=True).turns == 0
-    with pytest.raises(TranscriptEmptyError) as err:
+    with pytest.raises(TranscriptEmptyError, match="no transcript yet") as err:
         svc.export(["md"])
-    assert err.value.code == "transcript_empty"
+    assert err.value.code == "transcript_missing"
     assert not any(_export_dir(ws).glob("*.md")) if _export_dir(ws).exists() else True
 
 
@@ -642,7 +642,7 @@ def test_route_empty_transcript_is_coded(tmp_path, client):
     path = save_project(project)
     res = client.post("/api/transcript/export", json={"path": str(path)})
     assert res.status_code == 409
-    assert res.headers["X-Sharecut-Error-Code"] == "transcript_empty"
+    assert res.headers["X-Sharecut-Error-Code"] == "transcript_missing"
 
 
 @pytest.mark.parametrize(

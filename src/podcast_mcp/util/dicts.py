@@ -26,6 +26,19 @@ def deep_merge(
     return out
 
 
+def config_diff(run: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, Any]:
+    """What *run* has that *base* doesn't, for :func:`deep_merge` onto another base."""
+    out: dict[str, Any] = {}
+    for key, value in run.items():
+        was = base.get(key)
+        if isinstance(value, Mapping) and isinstance(was, Mapping):
+            if nested := config_diff(value, was):
+                out[key] = nested
+        elif key not in base or value != was:
+            out[key] = value
+    return out
+
+
 def get_by_path(data: Mapping[str, Any], path: str) -> Any:
     """Value at dotted ``path`` in nested mappings; ``None`` when any part is missing."""
     cur: Any = data

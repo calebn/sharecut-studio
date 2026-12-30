@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from podcast_mcp.config.defaults import DefaultsFileError
 from podcast_mcp.gui.routes.deps import bad_request_error, coded_exception_error, coded_http_error
 from podcast_mcp.services.jobs import Job, JobManager
 from podcast_mcp.services.pipeline import (
@@ -73,11 +74,12 @@ def start_pipeline_job(
             overwrite_edited=overwrite_edited,
             retime_words=retime_words,
         )
+        if persist is not None:
+            persist()
+    except DefaultsFileError:
+        raise
     except ValueError as exc:
         raise bad_request_error(exc) from exc
-
-    if persist is not None:
-        persist()
 
     try:
         ensure_word_aligner_override_supported_for_run(

@@ -1090,7 +1090,7 @@ route answers 400.
   save the project when it had to build the combined transcript. The body names no folder or
   file. The write is synchronous and takes the project's render lock for up to 30 seconds (503
   `export_busy` after that, or at once when the concurrency slots are full; 409
-  `transcript_empty` when every word is cut or muted). Transcript writes share a global cap of 2 concurrent
+  `transcript_empty` when every word is cut or muted, `transcript_missing` before anyone transcribed it). Transcript writes share a global cap of 2 concurrent
   slots (`EXPORT_SLOTS`) across host HTTP/MCP and guest exports, while guests hold at most 1 of
   those 2 slots (`GUEST_EXPORT_SLOTS`), always reserving 1 slot for the host so concurrent guest
   exports cannot starve the host. Reading copy refuses an ambiguous combined-only partial cut
@@ -1109,7 +1109,7 @@ them and gets the fixed `share_capability_required` refusal (`-32003`). Each run
 its row (not an HTTP call): the `Guest*Request` model is the tool's argument schema (an unknown or
 out-of-bound argument is `-32602`), the answers are the same allowlisted views, and a refusal is
 an `isError` result with the row's code and the fixed guest copy (`vocabulary_conflict`,
-`transcript_changed`, `transcript_timing_changed`, `word_not_found`, `transcript_empty`,
+`transcript_changed`, `transcript_timing_changed`, `word_not_found`, `transcript_empty`, `transcript_missing`,
 `export_busy`). Only the done mark and the waiver store the share (`share:<id>`, as the HTTP rows do); the
 vocabulary save and the transcript export only log it (`by=share:<id>`). Writes (`_vocabulary_put`, `_refine_done`, `_refine_waive`,
 `_export`, a dry run included) and host-heavy reads (`_replacement_preview`, `_word_timing_context`) spend the mutate bucket, `_vocabulary_get` and `_refine_status` the read bucket; none needs `PODCAST_GUEST_RENDER`.

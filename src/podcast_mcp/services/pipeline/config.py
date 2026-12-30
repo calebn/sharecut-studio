@@ -4,35 +4,30 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import json
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import yaml
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.filler_pacing import filler_pad_mode
 from podcast_mcp.edits.speech_energy_guard import validate_speech_energy_on_conflict
-from podcast_mcp.effects.presets import resolve_presets
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.export.presets import studio_export_presets
 from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.pipeline.meta import (
     ALLOWED_CONFIG_TOP_KEYS,
-    WorkingSet,
     cascade_disable,
     expand_enable,
     ordered_step_metas,
     param_fields_payload,
-    set_by_path,
     step_meta,
     step_noop_reason,
 )
 from podcast_mcp.pipeline.runner import ORDERED_STEP_NAMES, STEP_NAMES
+from podcast_mcp.pipeline.working_set import WorkingSet
 from podcast_mcp.services.pipeline.config_results import (
     AnalyzeWorkingSetResult,
     ComponentStatuses,
@@ -55,7 +50,7 @@ from podcast_mcp.services.pipeline.tuning import (
     suggest_pipeline_tuning,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dicts import deep_merge
+from podcast_mcp.util.dicts import config_diff, deep_merge
 from podcast_mcp.util.progress import raise_if_cancel_requested
 
 if TYPE_CHECKING:
@@ -220,8 +215,10 @@ def editorial_enabled_flags(config: dict[str, Any]) -> tuple[bool, bool]:
     return focus_on, tighten_on
 
 
-def _switched_steps_on(config: dict[str, Any]) -> tuple[bool, ...]:
-    return tuple(step_noop_reason(step_id, config) is None for step_id in SWITCHED_STEPS)
+def _step_switches(config: dict[str, Any]) -> tuple[bool, ...]:
+    """The settings that turn steps of the checklist on and off."""
+    switched = (step_noop_reason(step_id, config) is None for step_id in SWITCHED_STEPS)
+    return (*editorial_enabled_flags(config), *switched)
 
 
 def sync_editorial_enabled_steps(
@@ -423,6 +420,15 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatuses:
     }
 
 
+def _untouched(defaults: dict[str, Any]) -> WorkingSet:
+    return WorkingSet(
+        config=copy.deepcopy(defaults),
+        enabled_steps=default_enabled_steps(defaults),
+        unattended=True,
+        defaults=defaults,
+    )
+
+
 class PipelineConfigStore:
     """In-memory working-set staging keyed by resolved project path."""
 
@@ -441,14 +447,9 @@ class PipelineConfigStore:
         """
         key = self._key(project_path)
         with self._lock:
-            ws = self._by_path.get(key)
+            ws = self._current(key)
             if ws is None:
-                cfg = load_defaults()
-                ws = WorkingSet(
-                    config=copy.deepcopy(cfg),
-                    enabled_steps=default_enabled_steps(cfg),
-                    unattended=True,
-                )
+                ws = _untouched(load_defaults())
                 if stage:
                     self._by_path[key] = ws
             elif not stage:
@@ -458,7 +459,31 @@ class PipelineConfigStore:
     def peek(self, project_path: Path | str) -> WorkingSet | None:
         """The staged working set, or ``None`` when nothing is staged (never creates one)."""
         with self._lock:
-            return self._by_path.get(self._key(project_path))
+            return self._current(self._key(project_path))
+
+    def _current(self, key: str) -> WorkingSet | None:
+        """The staged working set on today's defaults; the caller holds the lock.
+
+        The defaults file and the Whisper model can change while Studio is open. What someone
+        changed in this set stays, and everything else follows.
+        """
+        ws = self._by_path.get(key)
+        if ws is None:
+            return None
+        defaults = load_defaults()
+        if defaults == ws.defaults:
+            return ws
+        if ws.edited:
+            changed = config_diff(ws.config, ws.defaults)
+            config = deep_merge(defaults, changed, skip_private=False)
+            steps = ws.enabled_steps
+            if steps is not None and _step_switches(config) != _step_switches(ws.config):
+                steps = sync_editorial_enabled_steps(set(steps), config)
+            ws = dataclasses.replace(ws, config=config, enabled_steps=steps, defaults=defaults)
+        else:
+            ws = _untouched(defaults)
+        self._by_path[key] = ws
+        return ws
 
     def put(
         self,
@@ -494,19 +519,15 @@ class PipelineConfigStore:
         if merged is not None and isinstance(transcribe := merged.get("transcribe"), dict):
             for name in ("track_ids", "reuse_asr_cache", "retime_words", "protect_edited"):
                 transcribe.pop(name, None)
-        previous = self._by_path.get(key)
-        fresh = WorkingSet(
-            config=copy.deepcopy(base),
-            enabled_steps=default_enabled_steps(base),
-            unattended=True,
-        )
+        previous = self._current(key)
+        fresh = _untouched(base)
         before = previous or fresh
         ws = dataclasses.replace(fresh if reset else before, edited=True)
         if ws.enabled_steps is None:
             previous_enabled = set(default_enabled_steps(ws.config))
         else:
             previous_enabled = set(ws.enabled_steps)
-        prev_editorial = (*editorial_enabled_flags(ws.config), *_switched_steps_on(ws.config))
+        switches = _step_switches(ws.config)
         if merged is not None:
             ws.config = merged
         if enabled_steps is not None:
@@ -514,10 +535,7 @@ class PipelineConfigStore:
                 previous_enabled,
                 set(enabled_steps),
             )
-        elif config is not None and prev_editorial != (
-            *editorial_enabled_flags(ws.config),
-            *_switched_steps_on(ws.config),
-        ):
+        elif config is not None and switches != _step_switches(ws.config):
             ws.enabled_steps = sync_editorial_enabled_steps(
                 previous_enabled,
                 ws.config,
@@ -544,7 +562,7 @@ class PipelineConfigStore:
         """
         key = self._key(project_path)
         with self._lock:
-            current = self._by_path.get(key)
+            current = self._current(key)
             base = current.config if current is not None else load_defaults()
             return self._put_locked(
                 key,
@@ -613,7 +631,7 @@ def build_config_payload(project_path: Path | str) -> ConfigPayload:
 
     ws = config_store().get(project_path)
     defaults = load_defaults()
-    selected = _selected_whisper_model(ws.config)
+    selected = _selected_whisper_model(ws.config, resolved=True)
     components = component_status(whisper_model=selected)
     return {
         "defaults": defaults,
@@ -673,120 +691,3 @@ def analyze_working_set(
         "report_summary": result["report_summary"],
         "applied": False,
     }
-
-
-def _defaults_have_path(defaults: Mapping[str, Any], path: str) -> bool:
-    """True when the dotted ``path`` exists (as a key, not just a non-None value) in ``defaults``."""
-    cur: Any = defaults
-    for part in path.split("."):
-        if not isinstance(cur, Mapping) or part not in cur:
-            return False
-        cur = cur[part]
-    return True
-
-
-def _require_known_presets(
-    names: Sequence[str], known_presets: Mapping[str, Any], assignment: str
-) -> None:
-    """Raise ``ValueError`` naming the first of ``names`` that is not a known effect preset."""
-    for name in names:
-        if name not in known_presets:
-            raise CodedValueError(
-                f"unknown effect preset: {name!r} (in {assignment!r}); "
-                f"known: {', '.join(sorted(known_presets))}",
-                code="pipeline_effect_preset_unknown",
-            )
-
-
-def _require_known_mapping_leaves(
-    defaults: Mapping[str, Any], path: str, value: Mapping[str, Any], assignment: str
-) -> None:
-    """Raise ``ValueError`` naming the first leaf of a ``path={...}`` value missing from ``defaults``."""
-    for leaf_path, _leaf in _config_leaves(value, path):
-        if not _defaults_have_path(defaults, leaf_path):
-            raise CodedValueError(
-                f"unknown pipeline config key: {leaf_path!r} (in {assignment!r})",
-                code="pipeline_config_key_unknown",
-            )
-
-
-def parse_config_assignments(assignments: Sequence[str]) -> Mapping[str, Any]:
-    """Parse ``path=value`` CLI/agent overrides (``--set``) into a nested override dict.
-
-    ``value`` is parsed as a YAML scalar or flow value (``true``, ``-36``, ``[0.0, 0.2]``,
-    ``null``, JSON arrays/objects all parse as YAML). The top-level key must be one of
-    ``ALLOWED_CONFIG_TOP_KEYS``; the dotted path, and every leaf key of a mapping value
-    (``focus={...}``), must already exist in the shipped defaults, and under ``effects``
-    every preset name (dotted ``effects.<preset>`` or the keys of an ``effects={...}``
-    mapping) must be a known preset (builtin or the defaults ``effects:`` overlay), so a
-    typo raises instead of silently doing nothing.
-    """
-    defaults = load_defaults()
-    known_presets = resolve_presets(defaults)
-    out: dict[str, Any] = {}
-    for assignment in assignments:
-        if "=" not in assignment:
-            raise CodedValueError(
-                f"expected path=value, got {assignment!r}", code="pipeline_assignment_malformed"
-            )
-        path, _, raw_value = assignment.partition("=")
-        path = path.strip()
-        if not path:
-            raise CodedValueError(
-                f"empty config key in {assignment!r}", code="pipeline_config_key_empty"
-            )
-        parts = path.split(".")
-        if not all(parts):
-            raise CodedValueError(
-                f"empty path segment in {assignment!r}", code="pipeline_config_path_empty_segment"
-            )
-        top = parts[0]
-        if top not in ALLOWED_CONFIG_TOP_KEYS:
-            raise CodedValueError(
-                f"unknown pipeline config key: {top!r} (in {assignment!r})",
-                code="pipeline_config_key_unknown",
-            )
-        if top != "effects" and not _defaults_have_path(defaults, path):
-            raise CodedValueError(
-                f"unknown pipeline config key: {path!r}", code="pipeline_config_key_unknown"
-            )
-        if top == "effects" and len(parts) > 1:
-            _require_known_presets([parts[1]], known_presets, assignment)
-        try:
-            value = yaml.safe_load(raw_value) if raw_value else None
-        except yaml.YAMLError as exc:
-            raise CodedValueError(
-                f"invalid value for {path!r}: {raw_value!r}",
-                code="pipeline_config_value_invalid",
-            ) from exc
-        if top == "effects" and len(parts) == 1:
-            if not isinstance(value, Mapping):
-                raise CodedValueError(
-                    f"effects must be a mapping of preset names (in {assignment!r})",
-                    code="pipeline_effects_not_mapping",
-                )
-            _require_known_presets([str(k) for k in value], known_presets, assignment)
-        if top != "effects" and isinstance(value, Mapping):
-            _require_known_mapping_leaves(defaults, path, value, assignment)
-        set_by_path(out, path, value)
-    return out
-
-
-def _config_leaves(patches: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str, Any]]:
-    """Yield ``(dotted_path, value)`` for each leaf of a nested patch dict."""
-    for key, value in patches.items():
-        path = f"{prefix}.{key}" if prefix else key
-        if isinstance(value, Mapping) and value:
-            yield from _config_leaves(value, path)
-        else:
-            yield path, value
-
-
-def config_assignments(patches: Mapping[str, Any]) -> list[str]:
-    """Flatten a nested patch dict into ``path=json_value`` assignments (inverse of parsing)."""
-    return [f"{path}={json.dumps(value)}" for path, value in _config_leaves(patches)]
-
-
-def config_assignment_paths(patches: Mapping[str, Any]) -> list[str]:
-    """Dotted leaf paths of a nested patch dict (the keys ``config_assignments`` would emit)."""
-    return [path for path, _value in _config_leaves(patches)]

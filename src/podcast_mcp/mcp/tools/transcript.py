@@ -87,7 +87,8 @@ def export_transcript(
     reflect the edited timeline (cut material omitted). dry_run writes nothing and returns
     the preview only; with_text adds the full reading text. Result keys: language, turns,
     duration_sec, preview, cue_sample, files (format, path, name, bytes, language, written,
-    current), text. Errors: export_busy (another export is running), transcript_empty.
+    current), text. Errors: export_busy (another export is running), transcript_empty,
+    transcript_missing (transcribe first).
     For an assistant at either ``agent_review`` setting, a write that would replace a file waits
     whole (``pending_host_approval``, no text): stop, do not retry. New formats: ask separately.
     """

@@ -43,6 +43,10 @@ def validate_review_settings(config: Mapping[str, Any]) -> None:
         section = get_by_path(config, gate.mode_key)
         if section is not None and not isinstance(section, Mapping):
             raise _invalid(gate.mode_key, section, "a mapping")
+        mode = (section or {}).get("mode")
+        if mode is not None and str(mode).strip().lower() not in _STRICTNESS:
+            wanted = f"one of {', '.join(_STRICTNESS)}"
+            raise _invalid(f"{gate.mode_key}.mode", mode, wanted)
     align = config.get("align", {})
     if "large_move_sec" in align:
         value = align["large_move_sec"]

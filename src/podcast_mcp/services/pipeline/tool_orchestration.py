@@ -57,7 +57,7 @@ from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 
 if TYPE_CHECKING:
-    from podcast_mcp.pipeline.meta import WorkingSet
+    from podcast_mcp.pipeline.working_set import WorkingSet
 
 _HELD_RUN_NOTE = (
     " The run starts when the host approves. To see how it went, call pipeline_get_config_tool "

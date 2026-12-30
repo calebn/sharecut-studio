@@ -919,7 +919,10 @@ async def test_an_assistants_own_run_records_no_uncomparable_threshold(
 
 @pytest.mark.refine_gate
 @pytest.mark.asyncio
-async def test_an_assistants_own_run_does_not_switch_a_review_off(project: Path) -> None:
+async def test_an_assistants_own_run_does_not_switch_a_review_off(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
     _review(project, "off")
     config_store().put(project, config=_REVIEW_SETTINGS, unattended=False)
     before = copy.deepcopy(config_store().peek(project))
@@ -932,8 +935,7 @@ async def test_an_assistants_own_run_does_not_switch_a_review_off(project: Path)
         use_working_set=False,
     )
     argv = ["pipeline", "run", "--project", str(project), "--only", "require_align_accept"]
-    with acting_as(HOST_AGENT):
-        cli = RUN.invoke(app, [*argv, "--set", "align.accept.mode=off"])
+    cli = RUN.invoke(app, [*argv, "--set", "align.accept.mode=off"])
 
     assert reply.is_error
     assert cli.exit_code != 0

@@ -190,6 +190,7 @@ _GUEST_MESSAGES = {
     "track_not_found": "That track is unavailable. Reload the page to see the latest version.",
     "transcript_changed": "The transcript changed since you reviewed it. Review the updated transcript before trying again.",
     "transcript_empty": "Every word is cut or muted, so there is nothing to export.",
+    "transcript_missing": "This episode has no transcript yet. Ask the host to transcribe it.",
     "transcript_source_ambiguous": "This transcript can't be searched right now. Ask the host to regenerate it.",
     "transcript_timing_changed": "This word changed. Select it again before adjusting its timing.",
     "upload_quota_exceeded": "Too many files are waiting to be imported on the host's computer. Import fewer files at once, or try again in an hour.",

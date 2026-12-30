@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from podcast_mcp.config.defaults import DefaultsFileError
 from podcast_mcp.gui.response_schemas_ops import (
     PipelineConfigResponse,
     PipelineJobResponse,
@@ -154,6 +155,10 @@ def pipeline_setup_run(req: SetupRunRequest, request: Request) -> dict[str, bool
         return {"queued": request.app.state.setup_runs.enqueue(project_path)}
     except OnnxOverrideUnsupportedError as exc:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
+    except DefaultsFileError:
+        raise
+    except ValueError as exc:
+        raise bad_request_error(exc) from exc
 
 
 @router.post("/api/pipeline/retry", dependencies=_HOST_GATE, response_model=PipelineJobResponse)

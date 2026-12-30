@@ -11,6 +11,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.jobs.setup_runs import SetupRun, SetupRunQueue
 from podcast_mcp.services.pipeline import config as pc
+from podcast_mcp.services.pipeline.settings_text import parse_config_assignments
 
 runner = CliRunner()
 
@@ -25,7 +26,7 @@ def test_pipeline_config_functions_return_plain_dicts(tmp_path: Path) -> None:
     proj = _project(tmp_path)
     assert type(pc.merge_pipeline_config({})) is dict
     assert type(pc.run_defaults_for(proj)) is dict
-    assert type(pc.parse_config_assignments(["focus.enabled=true"])) is dict
+    assert type(parse_config_assignments(["focus.enabled=true"])) is dict
     assert type(pc.whitelist_overrides({"focus": {"enabled": True}})) is dict
     assert type(pc.whitelist_overrides(None)) is dict
     assert type(pc.transcribe_run_config({}, force=True)) is dict

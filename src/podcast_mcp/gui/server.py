@@ -20,6 +20,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 from starlette.responses import Response
 
 from podcast_mcp import __version__, settings
+from podcast_mcp.config.defaults import DefaultsFileError
 from podcast_mcp.config.runtime import normalize_exact_origin
 from podcast_mcp.extensions.features import FEATURE_TUNNEL_STATUS
 from podcast_mcp.extensions.loader import apply_gui_extensions, load_extensions
@@ -366,6 +367,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SourceReleasedError, source_released_exception_handler)
     app.add_exception_handler(GuardRefusal, guard_exception_handler)
     app.add_exception_handler(HostSetupError, host_setup_exception_handler)
+    app.add_exception_handler(DefaultsFileError, host_setup_exception_handler)
     app.add_exception_handler(ModelMissing, model_missing_exception_handler)
 
 

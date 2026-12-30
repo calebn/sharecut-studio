@@ -63,6 +63,7 @@ from podcast_mcp.services.pipeline.reconcile_background import (
     start_reserved_reconcile,
 )
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
+from podcast_mcp.services.pipeline.run_limits import runnable_config
 from podcast_mcp.services.pipeline.run_result import PipelineRunResult, run_result
 from podcast_mcp.services.pipeline.service_results import AudioExportJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
@@ -169,8 +170,11 @@ class PipelineService:
     ) -> PipelineRunResult:
         from podcast_mcp.services.pipeline.config import merge_pipeline_config
 
-        defaults = (
-            dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
+        defaults = runnable_config(
+            merge_pipeline_config(config) if config is not None else self._run_defaults(),
+            from_step=from_step,
+            only_step=only_step,
+            skip_steps=skip_steps,
         )
         restore_freed(self.ws, cancel_check=cancel_check)
         with merge_base_marker(self.ws.project):

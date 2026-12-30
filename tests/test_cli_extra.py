@@ -722,7 +722,7 @@ def test_transcript_export_rejects_unknown_format_and_empty(tmp_path):
     assert bad.exit_code == 2
     empty = runner.invoke(app, ["transcript", "export", "--project", str(project)])
     assert empty.exit_code == 1
-    assert "transcript_empty" in click.unstyle(empty.output)
+    assert "transcript_missing" in click.unstyle(empty.output)
 
 
 def test_transcript_exports_lists_files(tmp_path):

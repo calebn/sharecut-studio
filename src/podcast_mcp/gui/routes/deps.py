@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 
+from podcast_mcp.config.defaults import DefaultsFileError
 from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.host_reveal import REVEAL_REFUSED
 from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as, parse_agent_slug
@@ -359,14 +360,15 @@ def _is_host(request: Request) -> bool:
 
 
 async def host_setup_exception_handler(request: Request, exc: Exception) -> Response:
-    """App-wide fallback: a host file or folder that is not private becomes HTTP 500 with the refusal.
+    """App-wide fallback: a host file or folder that can't be used becomes HTTP 500 with the refusal.
 
-    Covers every ``HostSetupError``: the share registry and the review artifacts folder.
+    Covers every ``HostSetupError`` (the share registry and the review artifacts folder are not
+    private) and a pipeline defaults file with a mistake.
 
     The host reads the message with its path and fix; any other caller (a relayed share guest)
     reads the refusal's guest message, like every refusal a guest sees (``util/tool_refusal.py``).
     """
-    assert isinstance(exc, HostSetupError)
+    assert isinstance(exc, HostSetupError | DefaultsFileError)
     refusal = tool_refusal(exc, for_guest=_is_guest_request(request))
     assert refusal is not None
     return await http_exception_response(

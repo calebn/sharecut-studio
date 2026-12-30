@@ -26,6 +26,7 @@ from podcast_mcp.services.pipeline.config import (
     merge_pipeline_config,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dicts import config_diff
 
 _EFFECTS = (
     ("debleed_tracks", "removes bleed"),
@@ -49,18 +50,6 @@ def _step_names(
     from_step: str | None, only_step: str | None, skip_steps: list[str] | None
 ) -> list[str]:
     return [name for name, _ in select_pipeline_steps(from_step, only_step, set(skip_steps or ()))]
-
-
-def config_diff(run: Mapping[str, Any], base: Mapping[str, Any]) -> Mapping[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in run.items():
-        was = base.get(key)
-        if isinstance(value, Mapping) and isinstance(was, Mapping):
-            if nested := config_diff(value, was):
-                out[key] = nested
-        elif key not in base or value != was:
-            out[key] = value
-    return out
 
 
 def rebuild_config(settings: Mapping[str, Any]) -> Mapping[str, Any]:

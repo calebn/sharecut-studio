@@ -252,7 +252,7 @@ def guest_export_transcript(
     except ExportBusyError as exc:
         raise guest_refusal(503, "export_busy") from exc
     except TranscriptEmptyError as exc:
-        raise guest_refusal(409, "transcript_empty") from exc
+        raise guest_refusal(409, exc.code) from exc
     if writes:
         log.info("guest transcript export by=%s formats=%s", who, ",".join(formats))
     view = guest_only_keys(asdict(result), GUEST_EXPORT_KEYS)
