@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -172,6 +173,29 @@ def test_a_spill_reads_back_the_array_bit_for_bit_and_leaves_no_file() -> None:
     assert spilled.shape == array.shape
     np.testing.assert_array_equal(spilled.view(np.uint32), array.view(np.uint32))
     assert _spool_files(decoded_source._spool_directory()) == []
+
+
+@pytest.mark.parametrize("keeps_descriptor", [True, False], ids=["posix", "windows"])
+def test_spooling_goes_on_after_a_temp_cleaner_took_the_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keeps_descriptor: bool
+) -> None:
+    if not keeps_descriptor:  # only the spool's own check: ffmpeg is still this machine's
+        windows = types.SimpleNamespace(current=lambda: WINDOWS)
+        monkeypatch.setattr(decoded_source, "host_platform", windows)
+    first, second = tmp_path / "first.wav", tmp_path / "second.wav"
+    _write_tone(first, 330)
+    _write_tone(second, 660)
+    with decoded_sources(48000) as reader:
+        before = reader(first).read(0, 4800).copy()
+    shutil.rmtree(decoded_source._spool_directory())
+
+    with decoded_sources(48000) as reader:
+        assert reader(second).read(0, 4800).size == 4800
+        np.testing.assert_array_equal(reader(first).read(0, 4800), before)
+    shutil.rmtree(decoded_source._spool_directory())
+    if keeps_descriptor and os.name != "nt":
+        assert decoded_source.spill(before).size == 4800
+        assert decoded_source._spool_directory().is_dir()
 
 
 def test_an_empty_array_is_spilled_as_an_empty_read_only_array() -> None:

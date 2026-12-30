@@ -27,6 +27,7 @@ if host_platform.current().is_posix:
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import EpisodeProject, ReviewMixVersion
+from podcast_mcp.services.collaboration.review_shared_media import link_same_mix
 from podcast_mcp.services.collaboration.review_versions_lookup import (
     _TIMELINE_SNAPSHOT_MAX_BYTES,
     REVIEW_ARTIFACTS_RELDIR,
@@ -602,7 +603,13 @@ def _acquire_stage_directory(
     return stage_fd, created_identity
 
 
+def _create_staged(stage_fd: int, name: str) -> int:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    return os.open(name, flags, 0o600, dir_fd=stage_fd)
+
+
 def _populate_staged_media(
+    project: EpisodeProject,
     stage_fd: int,
     version_dir: Path,
     created_identity: DirectoryIdentity,
@@ -611,32 +618,27 @@ def _populate_staged_media(
     eng: FFmpegEngine | None,
     timeline_snapshot: Callable[[], TimelineSnapshot] | None,
 ) -> tuple[str, MediaIdentity]:
-    """Copy mix.wav, export mix.mp3, optionally snapshot timeline.json, and hash."""
+    """Fill the stage with mix.wav, mix.mp3 and optionally timeline.json, and hash the WAV.
+
+    A mix that a committed version already froze is linked to that version's file.
+    """
     dest = version_dir / "mix.wav"
-    mp3_path = version_dir / "mix.mp3"
-    wav_fd = os.open(
-        "mix.wav",
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-        0o600,
-        dir_fd=stage_fd,
+    same = link_same_mix(
+        project, src, stage_fd, lambda: _hash_stage_wav(version_dir, created_identity)
     )
-    with os.fdopen(wav_fd, "wb") as staged_file, src.open("rb") as source_file:
-        shutil.copyfileobj(source_file, staged_file)
-    mp3_fd = os.open(
-        "mix.mp3",
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-        0o600,
-        dir_fd=stage_fd,
-    )
-    os.close(mp3_fd)
+    if same is None:
+        wav_fd = _create_staged(stage_fd, "mix.wav")
+        with os.fdopen(wav_fd, "wb") as staged_file, src.open("rb") as source_file:
+            shutil.copyfileobj(source_file, staged_file)
+    os.close(_create_staged(stage_fd, "mix.mp3"))
     engine = eng or FFmpegEngine()
-    engine.export_mp3(dest, mp3_path, bitrate_kbps=_REVIEW_MP3_BITRATE_KBPS)
+    engine.export_mp3(dest, version_dir / "mix.mp3", bitrate_kbps=_REVIEW_MP3_BITRATE_KBPS)
     mp3_stat = os.stat("mix.mp3", dir_fd=stage_fd, follow_symlinks=False)
     if not stat.S_ISREG(mp3_stat.st_mode):
         raise RuntimeError("review MP3 changed during staging")
     if timeline_snapshot is not None:
         _write_timeline_snapshot(stage_fd, timeline_snapshot())
-    return _hash_stage_wav(version_dir, created_identity)
+    return same or _hash_stage_wav(version_dir, created_identity)
 
 
 def stage_version(
@@ -650,7 +652,7 @@ def stage_version(
     defaults: EffectiveConfig,
     timeline_snapshot: Callable[[], TimelineSnapshot] | None = None,
 ) -> ReviewMixVersion:
-    """Copy current premix/mastered into private staging (+ mix.mp3).
+    """Copy current premix/mastered (or link the same frozen mix) into private staging (+ mix.mp3).
 
     ``timeline_snapshot`` builds the guest-sanitized timeline frozen beside the mix as
     ``timeline.json`` (#3605); a failure discards the stage like any other media step.
@@ -677,6 +679,7 @@ def stage_version(
     try:
         on_media_created(version_dir, created_identity)
         wav_hash, media_identity = _populate_staged_media(
+            project,
             stage_fd,
             version_dir,
             created_identity,
@@ -717,12 +720,7 @@ def _write_timeline_snapshot(stage_fd: int, snapshot: TimelineSnapshot) -> None:
             _TIMELINE_SNAPSHOT_MAX_BYTES,
         )
         return
-    fd = os.open(
-        TIMELINE_SNAPSHOT_NAME,
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-        0o600,
-        dir_fd=stage_fd,
-    )
+    fd = _create_staged(stage_fd, TIMELINE_SNAPSHOT_NAME)
     try:
         # os.write, not a file object: durable writes elsewhere are ratcheted (test_raw_durable_writes).
         view = memoryview(payload)

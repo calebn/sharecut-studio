@@ -2218,6 +2218,119 @@ def test_stage_version_requires_lease_owner_callback_before_creating_media(
     assert set(review_versions._active_stage_leases) == leases_before
 
 
+def _same_file(art, first, second, name):
+    return os.path.samefile(art / "review" / first.id / name, art / "review" / second.id / name)
+
+
+@requires_safe_failed_cleanup
+def test_publishing_the_same_mix_again_stores_its_bytes_once(minimal_project, sample_wav):
+    project = _seed_premix(minimal_project, sample_wav).project
+    art = Path(project.workspace_dir) / "artifacts"
+    first, second = (
+        publish_version(project, label=label, defaults=load_defaults()) for label in ("v1", "v2")
+    )
+
+    assert first.sha256 == second.sha256
+    assert _same_file(art, first, second, "mix.wav")
+    assert not _same_file(art, first, second, "mix.mp3")
+
+    changed = bytearray(sample_wav.read_bytes())
+    changed[-1] ^= 1
+    (art / "premix.wav").write_bytes(changed)
+    third = publish_version(project, label="v3", defaults=load_defaults())
+    assert not _same_file(art, second, third, "mix.wav")
+    assert version_audio_path(project, third.id).read_bytes() == changed
+    assert version_audio_path(project, first.id).read_bytes() == sample_wav.read_bytes()
+
+
+@requires_safe_failed_cleanup
+def test_the_same_mix_is_copied_where_files_cannot_be_linked(
+    minimal_project, sample_wav, monkeypatch
+):
+    project = _seed_premix(minimal_project, sample_wav).project
+    art = Path(project.workspace_dir) / "artifacts"
+
+    def refuse(*args, **kwargs):
+        raise OSError(errno.EXDEV, "no links here")
+
+    monkeypatch.setattr(os, "link", refuse)
+    first, second = (
+        publish_version(project, label=label, defaults=load_defaults()) for label in ("v1", "v2")
+    )
+    assert not _same_file(art, first, second, "mix.wav")
+    assert version_audio_path(project, second.id).read_bytes() == sample_wav.read_bytes()
+    assert version_mp3_path(project, second.id).stat().st_size > 0
+
+
+@requires_safe_failed_cleanup
+def test_a_damaged_version_is_not_reused_for_the_same_mix(minimal_project, sample_wav):
+    project = _seed_premix(minimal_project, sample_wav).project
+    first = publish_version(project, label="v1", defaults=load_defaults())
+    wav, mp3 = version_audio_path(project, first.id), version_mp3_path(project, first.id)
+    whole_mp3 = mp3.stat().st_size
+    mp3.write_bytes(bytes(whole_mp3))
+    second = publish_version(project, label="v2", defaults=load_defaults())
+    assert any(version_mp3_path(project, second.id).read_bytes())
+
+    with wav.open("r+b") as damaged:
+        damaged.seek(-1, os.SEEK_END)
+        damaged.write(b"\x7f")
+    third = publish_version(project, label="v3", defaults=load_defaults())
+    assert version_audio_path(project, third.id).read_bytes() == sample_wav.read_bytes()
+
+
+@requires_safe_failed_cleanup
+@pytest.mark.parametrize("fault", ["unreadable", "open to others"])
+def test_a_version_that_can_not_be_trusted_is_not_shared(
+    minimal_project, sample_wav, monkeypatch, fault
+):
+    project = _seed_premix(minimal_project, sample_wav).project
+    first = publish_version(project, label="v1", defaults=load_defaults())
+    wav, hashed = version_audio_path(project, first.id), review_versions._hash_stage_wav
+
+    def fails_on_a_link(version_dir, identity):
+        if (version_dir / "mix.wav").samefile(wav):
+            raise OSError(errno.EIO, "bad sector")
+        return hashed(version_dir, identity)
+
+    if fault == "unreadable":
+        monkeypatch.setattr(review_versions, "_hash_stage_wav", fails_on_a_link)
+    else:
+        wav.chmod(0o666)
+    second = publish_version(project, label="v2", defaults=load_defaults())
+    assert not version_audio_path(project, second.id).samefile(wav)
+    assert version_audio_path(project, second.id).read_bytes() == sample_wav.read_bytes()
+
+
+@requires_safe_failed_cleanup
+def test_a_shared_mix_survives_a_failed_publish_and_another_link(
+    minimal_project, sample_wav, monkeypatch
+):
+    project = _seed_premix(minimal_project, sample_wav).project
+    first = publish_version(project, label="v1", defaults=load_defaults())
+    wav = version_audio_path(project, first.id)
+
+    def fail(*args, **kwargs):
+        raise OSError("project commit failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(review_versions, "attach_version", fail)
+        with pytest.raises(OSError, match="project commit failed"):
+            publish_version(project, label="v2", defaults=load_defaults())
+    assert wav.read_bytes() == sample_wav.read_bytes()
+    assert wav.stat().st_nlink == 1
+
+    real_promote = review_versions.promote_staged_version
+
+    def link_elsewhere_first(*args, **kwargs):  # another process stages the same mix now
+        os.link(wav, wav.with_name("other.wav"))
+        return real_promote(*args, **kwargs)
+
+    monkeypatch.setattr(review_versions, "promote_staged_version", link_elsewhere_first)
+    third = publish_version(project, label="v3", defaults=load_defaults())
+    assert version_audio_path(project, third.id).samefile(wav)
+
+
 @requires_safe_failed_cleanup
 def test_attach_version_appends_and_optionally_activates(minimal_project, sample_wav, monkeypatch):
     project, _ = _premix_project(minimal_project, sample_wav, monkeypatch)

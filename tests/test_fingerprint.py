@@ -60,6 +60,7 @@ STAMPED = {
     "podcast_mcp/services/collaboration/listen_link.py",
     "podcast_mcp/services/collaboration/listen_stamp.py",
     "podcast_mcp/services/collaboration/review.py",
+    "podcast_mcp/services/collaboration/review_shared_media.py",
     "podcast_mcp/services/collaboration/review_versions_lookup.py",
     "podcast_mcp/services/document/boundary.py",
     "podcast_mcp/services/document/export_files.py",

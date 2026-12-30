@@ -99,8 +99,9 @@ def _sweep_orphans() -> None:
 
 
 def _spool_directory() -> Path:
+    """This process's spool directory, made again when a temp cleaner took it. Hold ``_lock``."""
     global _directory
-    if _directory is None:
+    if _directory is None or not _directory.is_dir():
         _sweep_orphans()
         _directory = Path(tempfile.mkdtemp(prefix=f"sharecut-decoded-{os.getpid()}-"))
         atexit.register(shutil.rmtree, _directory, ignore_errors=True)
@@ -177,7 +178,7 @@ class DecodedSources:
         key = _identity(path, self.sample_rate)
         with _lock:
             entry = _entries.get(key)
-            if entry is None:
+            if entry is None or (entry.fd is None and not entry.path.is_file()):
                 target = _spool_directory() / f"{len(_entries)}-{abs(hash(key))}.f32"
                 entry = _Spool(target, _decode(path, self.sample_rate, target))
                 if host_platform.current().is_posix:

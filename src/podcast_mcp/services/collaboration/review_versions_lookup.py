@@ -53,7 +53,9 @@ def _is_created_dir(metadata: os.stat_result, identity: DirectoryIdentity) -> bo
 
 
 def _media_identity(metadata: os.stat_result) -> MediaIdentity:
-    return file_stamp(metadata)
+    stamp = file_stamp(metadata)
+    # Each version that links or drops a shared file moves its ctime, with the bytes unchanged.
+    return stamp if metadata.st_nlink == 1 else stamp._replace(ctime_ns=0)
 
 
 def _trusted_dir(metadata: os.stat_result, *, private: bool = False) -> bool:
