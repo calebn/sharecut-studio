@@ -16,7 +16,7 @@ from podcast_mcp.services.media.bucket_setup import (
     make_admin_client,
     setup_bucket_lifecycle,
 )
-from podcast_mcp.services.media.streamed_download import download_object_to_file
+from podcast_mcp.services.media.streamed_download import ExpectedObject, download_object_to_file
 from podcast_mcp.util.object_store import (
     MULTIPART_PART_BYTES,
     ObjectStoreClient,
@@ -96,9 +96,7 @@ def test_multipart_round_trip_and_streamed_download(
         client,
         key,
         tmp_path / "seg.mp4",
-        expected_size=SIZE,
-        expected_sha256=synthetic_sha256(seed, SIZE),
-        max_bytes=SIZE,
+        expected=ExpectedObject(SIZE, synthetic_sha256(seed, SIZE), SIZE),
         ack=lambda r: acked.append(r.sha256),
     )
     assert hashlib.sha256(result.path.read_bytes()).hexdigest() == synthetic_sha256(seed, SIZE)

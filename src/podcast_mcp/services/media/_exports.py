@@ -165,6 +165,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "DownloadPaused": "streamed_download",
     "DownloadRangeFailed": "streamed_download",
     "DownloadResult": "streamed_download",
+    "ExpectedObject": "streamed_download",
     "download_object_to_file": "streamed_download",
     "free_disk_bytes": "streamed_download",
     "partial_files": "streamed_download",
