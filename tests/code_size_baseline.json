@@ -42,8 +42,7 @@
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "services/collaboration/review_versions.py::stage_version": 127,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
-    "services/record/upload.py::RecordUploadService._ingest_part_locked": 198,
-    "util/registry_backup_windows.py::_WindowsAPI.__init__": 157
+    "services/record/upload.py::RecordUploadService._ingest_part_locked": 198
   },
   "python_params": {
     "cli/ingest.py::ingest_suggest_cmd": 11,
