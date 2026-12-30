@@ -10,8 +10,9 @@ import type {
 } from "../types/project";
 import { isShareProjectKey } from "../utils/can";
 import { clipFadeCurves } from "../utils/fadeCurves";
+import { memoByRef } from "../utils/memoByRef";
 import { sourceSecOnClipToTimeline } from "../utils/timebase";
-import { findTranscriptWord } from "../utils/transcript";
+import { findTranscriptWords } from "../utils/transcript";
 import { timelineEndSec } from "./pickupTarget";
 
 export const SPAN_STEP_SEC = 0.01;
@@ -299,21 +300,21 @@ function pointWordFragment(
   return { start, end, placements: [clip] };
 }
 
-export function resolveSelectionRange(
+type WordSelection = Extract<Selection, { kind: "transcriptRange" }>;
+
+/** `paintPointWord` is for a selection of one word: a word with no length gets its sliver on the lane. */
+function resolveWordRange(
   project: ProjectView,
-  selection: Selection,
-  { paintPointWord = false }: { paintPointWord?: boolean } = {},
+  selection: WordSelection,
+  paintPointWord: boolean,
 ): RangeResolution {
-  if (selection?.kind === "range") {
-    if (
-      fromScriptWords.get(selection) &&
-      project.meta?.hydration?.transcript_words === false
-    )
-      return { targets: [], reason: TRANSCRIPT_REFRESHING, refreshing: true };
-    return { targets: [selection.target], reason: null };
-  }
-  if (selection?.kind !== "transcriptRange")
-    return { targets: [], reason: "Select a timeline or transcript range" };
+  const found = findTranscriptWords(
+    project,
+    selection.trackId,
+    selection.startWordIndex,
+    selection.endWordIndex,
+    selection.sourceId,
+  );
   const words = [];
   let missing = false;
   for (
@@ -321,12 +322,7 @@ export function resolveSelectionRange(
     index <= selection.endWordIndex;
     index++
   ) {
-    const word = findTranscriptWord(
-      project,
-      selection.trackId,
-      index,
-      selection.sourceId,
-    );
+    const word = found.get(index);
     if (!word) missing = true;
     if (word && !word.ignored && !word.suppressed && word.mappable !== false)
       words.push(word);
@@ -338,7 +334,6 @@ export function resolveSelectionRange(
   const firstWord = words[0];
   const pointWord =
     paintPointWord &&
-    selection.startWordIndex === selection.endWordIndex &&
     firstWord?.mappable === true &&
     firstWord.start === firstWord.end
       ? firstWord
@@ -435,13 +430,38 @@ export function resolveSelectionRange(
   };
 }
 
+/** A project and a selection are replaced, never changed, so all who ask about one selection share the answer. */
+const wordRangesOf = memoByRef((project: ProjectView) =>
+  memoByRef((selection: WordSelection) =>
+    resolveWordRange(project, selection, false),
+  ),
+);
+
+export function resolveSelectionRange(
+  project: ProjectView,
+  selection: Selection,
+): RangeResolution {
+  if (selection?.kind === "range") {
+    if (
+      fromScriptWords.get(selection) &&
+      project.meta?.hydration?.transcript_words === false
+    )
+      return { targets: [], reason: TRANSCRIPT_REFRESHING, refreshing: true };
+    return { targets: [selection.target], reason: null };
+  }
+  if (selection?.kind !== "transcriptRange")
+    return { targets: [], reason: "Select a timeline or transcript range" };
+  return wordRangesOf(project)(selection);
+}
+
 export function resolveTranscriptLaneTarget(
   project: ProjectView,
-  selection: Extract<Selection, { kind: "transcriptRange" }>,
+  selection: WordSelection,
 ): ExactRangeTarget | undefined {
-  const { targets } = resolveSelectionRange(project, selection, {
-    paintPointWord: true,
-  });
+  const { targets } =
+    selection.startWordIndex === selection.endWordIndex
+      ? resolveWordRange(project, selection, true)
+      : resolveSelectionRange(project, selection);
   const target = targets.length === 1 ? targets[0] : undefined;
   return target?.track_ids.length === 1 &&
     target.track_ids[0] === selection.trackId

@@ -1,4 +1,4 @@
-import type { LaneEntry } from "./laneEntries";
+import type { PendingLaneEntry } from "./laneEntries";
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 
 export type PendingHitSpan = {
@@ -53,31 +53,29 @@ export function pendingHitAreas(
 }
 
 export function lanePendingHitAreas(
-  entries: readonly LaneEntry[],
+  entries: readonly PendingLaneEntry[],
   zoomPxPerSec: number,
   minPx: number,
   canvasWidthPx: number,
 ): Map<string, PendingHitArea> {
   const spans = entries.flatMap((entry) =>
-    entry.kind === "pending"
-      ? entry.edits.flatMap((edit) => {
-          const span = edit.timeline_spans[entry.span];
-          if (!span) return [];
-          const startPx = span.start * zoomPxPerSec;
-          return [
-            {
-              key: `${edit.id}-${entry.span}`,
-              startPx,
-              endPx:
-                startPx +
-                pendingOverlayWidthPx(
-                  edit.type,
-                  (span.end - span.start) * zoomPxPerSec,
-                ),
-            },
-          ];
-        })
-      : [],
+    entry.edits.flatMap((edit) => {
+      const span = edit.timeline_spans[entry.span];
+      if (!span) return [];
+      const startPx = span.start * zoomPxPerSec;
+      return [
+        {
+          key: `${edit.id}-${entry.span}`,
+          startPx,
+          endPx:
+            startPx +
+            pendingOverlayWidthPx(
+              edit.type,
+              (span.end - span.start) * zoomPxPerSec,
+            ),
+        },
+      ];
+    }),
   );
   return pendingHitAreas(spans, minPx, canvasWidthPx);
 }

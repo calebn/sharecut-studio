@@ -1516,6 +1516,30 @@ describe("unsureEntriesOf", () => {
     });
   });
 
+  it("does not read the transcript again when only the cuts change", () => {
+    let reads = 0;
+    const rows = utterance([
+      { text: "gnu", start: 1, end: 1.2, word_index: 1 },
+      { text: "stop", start: 2, end: 2.2, word_index: 2, unsure: true },
+      {
+        text: "far",
+        start: 30,
+        end: 30.2,
+        get word_index() {
+          reads++;
+          return 30;
+        },
+      },
+    ]);
+    const ids = (cuts: ReturnType<typeof cut>[]) =>
+      unsureEntriesOf(cuts, rows).entries.map((entry) => entry.item.id);
+    expect(ids([cut("a", 1)])).toEqual(["word:host::2", "word:host::1"]);
+    reads = 0;
+    expect(ids([])).toEqual(["word:host::2"]);
+    expect(ids([cut("b", 2, [word(2, "stop")])])).toEqual(["word:host::2"]);
+    expect(reads).toBe(0);
+  });
+
   it("keeps the landed editor identity when equal excerpts name different occurrences", () => {
     const rows = [2, 2.1].flatMap((start) =>
       utterance([

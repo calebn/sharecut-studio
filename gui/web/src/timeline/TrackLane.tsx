@@ -46,7 +46,11 @@ import { joinPairs } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
-import { drawnLaneEntries, laneEntries } from "./laneEntries";
+import {
+  drawnLaneEntries,
+  laneEntries,
+  pendingLaneEntries,
+} from "./laneEntries";
 import { laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
@@ -275,9 +279,10 @@ export function TrackLaneView({
     () => joinPairs(clips, rollPreview, isMoving),
     [clips, rollPreview, isMoving],
   );
+  const selectedClipId = selection?.kind === "clip" ? selection.id : null;
   const retainClipIds = useMemo(() => {
     const ids = new Set<string>(selectedClipIds);
-    if (selection?.kind === "clip") ids.add(selection.id);
+    if (selectedClipId !== null) ids.add(selectedClipId);
     for (const id of Object.keys(previewStartById)) ids.add(id);
     if (hideClipIds) {
       for (const id of hideClipIds) ids.add(id);
@@ -294,7 +299,7 @@ export function TrackLaneView({
     return ids;
   }, [
     selectedClipIds,
-    selection,
+    selectedClipId,
     previewStartById,
     hideClipIds,
     rollPreview,
@@ -333,12 +338,16 @@ export function TrackLaneView({
     ],
   );
 
+  const pendingEntries = useMemo(
+    () => pendingLaneEntries(pendingEdits, track.id),
+    [pendingEdits, track.id],
+  );
   const allEntries = useMemo(
-    () => laneEntries(clips, lodPlan.clipIndices, pendingEdits, track.id),
-    [clips, lodPlan.clipIndices, pendingEdits, track.id],
+    () => laneEntries(clips, lodPlan.clipIndices, pendingEntries),
+    [clips, lodPlan.clipIndices, pendingEntries],
   );
   const pendingWindow = useLaneViewportWindow(
-    allEntries.length - lodPlan.clipIndices.length > VIRTUALIZE_MIN_CLIPS,
+    pendingEntries.length > VIRTUALIZE_MIN_CLIPS,
     width,
   );
   const selectedEditId = selection?.kind === "pending" ? selection.id : null;
@@ -368,8 +377,8 @@ export function TrackLaneView({
   const pointerKind = useDawStore((state) => state.pointerKind);
   const hitMinPx = pendingHitMinPx(pointerKind === "coarse");
   const pendingHitAreas = useMemo(
-    () => lanePendingHitAreas(entries, zoomPxPerSec, hitMinPx, width),
-    [entries, zoomPxPerSec, hitMinPx, width],
+    () => lanePendingHitAreas(pendingEntries, zoomPxPerSec, hitMinPx, width),
+    [pendingEntries, zoomPxPerSec, hitMinPx, width],
   );
 
   const clearDrop = () => {
@@ -545,7 +554,7 @@ export function TrackLaneView({
                 color={laneColor(track.role, trackIndex)}
                 selected={
                   selectedClipIds.includes(clip.id) ||
-                  (selection?.kind === "clip" && selection.id === clip.id)
+                  selectedClipId === clip.id
                 }
                 mediaRef={mediaRefs[i]!}
                 nextClip={next ?? null}

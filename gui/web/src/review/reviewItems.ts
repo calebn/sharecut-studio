@@ -20,6 +20,7 @@ import {
 import { type NamedTrack, personOf } from "../utils/clipLabels";
 import { isPendingProposalOp } from "../utils/edits";
 import { formatSpan } from "../utils/formatSpan";
+import { memoByRef } from "../utils/memoByRef";
 import { pendingTypeLabel } from "../utils/pendingEditLabels";
 import { formatTimeShort } from "../utils/time";
 import { wordSeekSec, wordsForUtterance } from "../utils/transcript";
@@ -247,117 +248,119 @@ function editorIdentityOf(row: CombinedUtterance, word: TranscriptWordView) {
   ]);
 }
 
-function contextsForTargets(
-  utterances: readonly CombinedUtterance[],
-  targets: ReadonlyMap<string, WordTarget>,
-): ReadonlyMap<string, UnsureContext> {
-  const locations = new Map<
-    string,
-    {
-      utterance: CombinedUtterance;
-      position: number;
-      edgeSuppressed: ReadonlySet<number>;
-    }[]
-  >();
+type WordPlace = {
+  readonly row: CombinedUtterance;
+  readonly position: number;
+  readonly word: TranscriptWordView;
+};
 
-  for (const utterance of utterances) {
-    const edgeSuppressed = new Set(utterance.edge_suppressed_word_indices);
-    for (const [position, word] of (utterance.words ?? []).entries()) {
-      if (word.word_index == null) continue;
-      const id = wordIdOf(
-        utterance.track_id,
-        word.timing_target?.source_id ?? utterance.source_id ?? null,
-        word.word_index,
-      );
-      if (!targets.has(id)) continue;
-      const matches = locations.get(id) ?? [];
-      matches.push({ utterance, position, edgeSuppressed });
-      locations.set(id, matches);
-    }
-  }
-
-  const contextAt = (
-    target: WordTarget,
-    utterance: CombinedUtterance,
-    position: number,
-    edgeSuppressed: ReadonlySet<number>,
-  ) => {
-    const words = utterance.words ?? [];
-    const focus = words[position];
-    if (
-      utterance.mappable === false ||
-      utterance.suppressed_only ||
-      !focus ||
-      focus.word_index !== target.wordIndex ||
-      focus.text !== target.text ||
-      focus.text.trim() === "" ||
-      focus.mappable === false ||
-      focus.suppressed === true ||
-      edgeSuppressed.has(target.wordIndex)
-    )
-      return null;
-
-    const collect = (direction: -1 | 1): string[] => {
-      const result: string[] = [];
-      let nextPosition = position + direction;
-      let expectedIndex = target.wordIndex + direction;
-      while (result.length < 4) {
-        const word = words[nextPosition];
-        if (
-          !word ||
-          word.word_index !== expectedIndex ||
-          word.text.trim() === "" ||
-          word.mappable === false ||
-          word.suppressed === true ||
-          edgeSuppressed.has(expectedIndex) ||
-          (word.timing_target?.source_id ?? utterance.source_id ?? null) !==
-            target.sourceId
-        )
-          break;
-        if (direction < 0) result.unshift(word.text);
-        else result.push(word.text);
-        nextPosition += direction;
-        expectedIndex += direction;
+/** Every place a word is listed, by its id, in transcript order. */
+const wordPlacesOf = memoByRef(
+  (
+    utterances: readonly CombinedUtterance[],
+  ): ReadonlyMap<string, readonly WordPlace[]> => {
+    const places = new Map<string, WordPlace[]>();
+    for (const row of utterances) {
+      for (const [position, word] of (row.words ?? []).entries()) {
+        if (word.word_index == null) continue;
+        const id = transcriptWordId(row, word.word_index, word);
+        const place = { row, position, word };
+        const listed = places.get(id);
+        if (listed) listed.push(place);
+        else places.set(id, [place]);
       }
-      return result;
-    };
+    }
+    return places;
+  },
+);
 
-    return {
-      identity: editorIdentityOf(utterance, focus),
-      context: {
-        before: collect(-1),
-        focus: focus.text,
-        after: collect(1),
-      },
-    };
+/** The words around `target` at one place that lists it; null where it does not read as the target does. */
+function contextAt(target: WordTarget, { row, position }: WordPlace) {
+  const words = row.words ?? [];
+  const edgeSuppressed = new Set(row.edge_suppressed_word_indices);
+  const focus = words[position];
+  if (
+    row.mappable === false ||
+    row.suppressed_only ||
+    !focus ||
+    focus.word_index !== target.wordIndex ||
+    focus.text !== target.text ||
+    focus.text.trim() === "" ||
+    focus.mappable === false ||
+    focus.suppressed === true ||
+    edgeSuppressed.has(target.wordIndex)
+  )
+    return null;
+
+  const collect = (direction: -1 | 1): string[] => {
+    const result: string[] = [];
+    let nextPosition = position + direction;
+    let expectedIndex = target.wordIndex + direction;
+    while (result.length < 4) {
+      const word = words[nextPosition];
+      if (
+        !word ||
+        word.word_index !== expectedIndex ||
+        word.text.trim() === "" ||
+        word.mappable === false ||
+        word.suppressed === true ||
+        edgeSuppressed.has(expectedIndex) ||
+        (word.timing_target?.source_id ?? row.source_id ?? null) !==
+          target.sourceId
+      )
+        break;
+      if (direction < 0) result.unshift(word.text);
+      else result.push(word.text);
+      nextPosition += direction;
+      expectedIndex += direction;
+    }
+    return result;
   };
 
-  const contexts = new Map<string, UnsureContext>();
-  for (const [id, target] of targets) {
-    const matches = locations.get(id) ?? [];
-    if (matches.length === 0) continue;
-    const candidates = matches.flatMap(
-      ({ utterance, position, edgeSuppressed }) => {
-        const candidate = contextAt(
-          target,
-          utterance,
-          position,
-          edgeSuppressed,
-        );
-        return candidate ? [candidate] : [];
-      },
-    );
-    if (candidates.length !== matches.length) continue;
-    const first = candidates[0];
-    if (!first) continue;
-    const signature = JSON.stringify(first);
-    if (
-      candidates.every((candidate) => JSON.stringify(candidate) === signature)
-    )
-      contexts.set(id, first.context);
-  }
-  return contexts;
+  return {
+    identity: editorIdentityOf(row, focus),
+    context: { before: collect(-1), focus: focus.text, after: collect(1) },
+  };
 }
+
+/** `target` with the word it edits and, when every place that lists it agrees, the words around it. */
+function placedTarget(
+  target: WordTarget,
+  places: readonly WordPlace[] = [],
+): WordTarget {
+  const [place] = places;
+  if (!place) return target;
+  const found = places.map((at) => contextAt(target, at));
+  const signature = JSON.stringify(found[0]);
+  const context = found.every((at) => at && JSON.stringify(at) === signature)
+    ? found[0]?.context
+    : undefined;
+  return {
+    ...target,
+    editorIdentity: editorIdentityOf(place.row, place.word),
+    ...(context ? { context } : {}),
+  };
+}
+
+/** The transcript's own unsure words. Kept with the word places while the words stay, so a decision reads neither again. */
+const unsureStopsOf = memoByRef(
+  (utterances: readonly CombinedUtterance[]): ReadonlyMap<string, WordTarget> =>
+    new Map(
+      selectLowConfidenceStops(utterances).map((stop) => {
+        const sourceId = stop.sourceId ?? null;
+        const id = wordIdOf(stop.trackId, sourceId, stop.wordIndex);
+        const target = {
+          trackId: stop.trackId,
+          sourceId,
+          wordIndex: stop.wordIndex,
+          text: stop.text,
+          at: stop.seekSec,
+          endSec: stop.endSec ?? null,
+        };
+        return [id, placedTarget(target, wordPlacesOf(utterances).get(id))];
+      }),
+    ),
+);
 
 /** Why a cut needs a listen, from the server's flags; null for a clean cut. */
 function riskOf(edit: PendingEditView): ReviewItem["risk"] | null {
@@ -714,60 +717,42 @@ export function unsureEntriesOf(
   pending: readonly PendingEditView[],
   utterances: readonly CombinedUtterance[],
 ): { entries: ReviewEntry[]; targets: ReadonlyMap<string, WordTarget> } {
-  const found = new Map<string, WordTarget & { cut?: string }>();
-  const indexed = new Map<
-    string,
-    { row: CombinedUtterance; word: TranscriptWordView }
-  >();
-  for (const row of utterances) {
-    for (const word of wordsForUtterance(row)) {
-      if (word.word_index == null) continue;
-      const id = transcriptWordId(row, word.word_index, word);
-      if (!indexed.has(id)) indexed.set(id, { row, word });
-    }
-  }
-
-  for (const stop of selectLowConfidenceStops(utterances)) {
-    found.set(wordIdOf(stop.trackId, stop.sourceId ?? null, stop.wordIndex), {
-      trackId: stop.trackId,
-      sourceId: stop.sourceId ?? null,
-      wordIndex: stop.wordIndex,
-      text: stop.text,
-      at: stop.seekSec,
-      endSec: stop.endSec ?? null,
-    });
-  }
+  const places = wordPlacesOf(utterances);
+  const found = new Map<string, WordTarget & { cut?: string }>(
+    unsureStopsOf(utterances),
+  );
   for (const { id, word: w, edit } of openCutUnsureWords(pending)) {
     const known = found.get(id);
-    const own = indexed.get(id)?.word;
+    const listed = places.get(id);
+    const own = listed?.[0]?.word;
     if (own?.mappable === false) continue;
     const start = edit.timeline_start;
+    const at =
+      known?.at ??
+      (own ? wordSeekSec(own) : null) ??
+      (Number.isFinite(start) ? (start as number) : null);
+    const target =
+      known ??
+      placedTarget(
+        {
+          trackId: w.track_id,
+          sourceId: w.source_id,
+          wordIndex: w.word_index,
+          text: w.text,
+          at,
+          endSec: null,
+        },
+        listed,
+      );
     found.set(id, {
-      trackId: w.track_id,
-      sourceId: w.source_id,
-      wordIndex: w.word_index,
-      text: w.text,
-      endSec: null,
-      ...known,
-      at:
-        known?.at ??
-        (own ? wordSeekSec(own) : null) ??
-        (Number.isFinite(start) ? (start as number) : null),
+      ...target,
+      at,
       cut: known?.cut ?? edit.label ?? undefined,
     });
   }
-  const contexts = contextsForTargets(utterances, found);
   const targets = new Map<string, WordTarget>();
-  const entries = [...found].map(([id, { cut, ...placement }]): ReviewEntry => {
-    const source = indexed.get(id);
-    const context = contexts.get(id);
-    const target = {
-      ...placement,
-      ...(source && {
-        editorIdentity: editorIdentityOf(source.row, source.word),
-      }),
-      ...(context ? { context } : {}),
-    };
+  const entries = [...found].map(([id, { cut, ...target }]): ReviewEntry => {
+    const { context } = target;
     targets.set(id, target);
     const at = target.at ?? Number.POSITIVE_INFINITY;
     const time = target.at === null ? "Unplaced" : formatTimeShort(at);

@@ -2,6 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { focusLaneJump } from "../commands/itemStops";
 import { useDawStore } from "../state/dawStore";
+import { selectedClipIdsOf } from "../state/selection";
 import {
   appliedEditRecord,
   clipRow,
@@ -10,8 +11,14 @@ import {
   pendingEditView,
   sampleTrack,
 } from "../test/fixtures";
-import { drawnLaneEntries, laneEntries } from "./laneEntries";
+import type { Selection } from "../types/project";
+import {
+  drawnLaneEntries,
+  laneEntries,
+  pendingLaneEntries,
+} from "./laneEntries";
 import * as lanePropsModule from "./laneProps";
+import * as pendingLabelModule from "./pendingOverlayLabel";
 import { TrackLane } from "./TrackLane";
 
 vi.mock("../waveform/statusStore", async (importOriginal) => ({
@@ -247,26 +254,33 @@ describe("TrackLane horizontal viewport virtualization", () => {
         timelineViewportWidth: 1000,
         scrollLeft: 0,
       });
-      const { container } = render(
+      const clips = [clip];
+      const onSelect = vi.fn();
+      const lane = (selection: Selection) => (
         <TrackLane
           track={track}
           trackIndex={0}
-          clips={[clip]}
+          clips={clips}
           width={1200 * ZOOM_PX_PER_SEC}
           laneHeight={104}
           zoomPxPerSec={ZOOM_PX_PER_SEC}
           projectPath="/tmp/p.json"
-          selection={{ kind: "pending", id: "p60", trackId: "host" }}
+          selection={selection}
+          selectedClipIds={selectedClipIdsOf(selection)}
           showLevels={false}
           envelopes={[]}
           appliedRecords={[]}
           pendingEdits={pendingEdits}
-          onSeek={vi.fn()}
-          onSelectClip={vi.fn()}
-          onSelectPending={vi.fn()}
-          onSelectSeam={vi.fn()}
-        />,
+          onSeek={onSelect}
+          onSelectClip={onSelect}
+          onSelectPending={onSelect}
+          onSelectSeam={onSelect}
+        />
       );
+      const { container, rerender } = render(
+        lane({ kind: "pending", id: "p60", trackId: "host" }),
+      );
+      const select = (selection: Selection) => rerender(lane(selection));
       const drawn = () =>
         [...container.querySelectorAll<HTMLElement>("[data-pending-id]")].map(
           (element) => element.dataset.pendingId,
@@ -278,7 +292,7 @@ describe("TrackLane horizontal viewport virtualization", () => {
         expect(found, id).not.toBeNull();
         return found as HTMLElement;
       };
-      return { drawn, hit };
+      return { drawn, hit, select };
     }
     const scrollTo = (scrollLeft: number) =>
       act(() => useDawStore.setState({ scrollLeft }));
@@ -300,6 +314,24 @@ describe("TrackLane horizontal viewport virtualization", () => {
         "p60",
         "p99",
       ]);
+    });
+
+    it("draws none of them again when a clip or a word is selected", () => {
+      const { drawn, select } = renderSuggestions();
+      select(null);
+      const before = drawn();
+      const redrawn = vi.spyOn(pendingLabelModule, "pendingOverlayLabel");
+      select({ kind: "clip", id: "only", trackId: "host" });
+      select({
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 1,
+        endWordIndex: 9,
+      });
+      expect(drawn()).toEqual(before);
+      expect(redrawn).not.toHaveBeenCalled();
+      select({ kind: "pending", id: "p1", trackId: "host" });
+      expect(redrawn).toHaveBeenCalled();
     });
 
     it("lets PageDown and PageUp land where they would with all of them drawn", () => {
@@ -343,7 +375,7 @@ describe("TrackLane horizontal viewport virtualization", () => {
         pendingEditView({ id, timeline_spans: [{ start, end }] });
       const drawn = (edits: ReturnType<typeof at>[]) =>
         drawnLaneEntries({
-          entries: laneEntries([], [], edits, "mira-voice"),
+          entries: laneEntries([], [], pendingLaneEntries(edits, "mira-voice")),
           zoomPxPerSec: 1,
           window: { leftPx: 1000, rightPx: 2000 },
           retainEditIds: new Set(),
