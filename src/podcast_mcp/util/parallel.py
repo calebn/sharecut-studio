@@ -87,8 +87,7 @@ def ram_bounded_workers(items: int, bytes_per_worker: int) -> int:
     """Threads for ``items`` analyses that each hold ``bytes_per_worker`` while they run.
 
     At most 4, the CPU budget, the item count, and what 70% of the RAM free now holds.
-    1 (serial) when the platform will not say how much is free. Before more than one, the
-    allocator is told to give freed buffers back (``return_large_frees_to_os``).
+    1 (serial) when the platform will not say how much is free.
     """
     free = available_ram_bytes()
     if free is None:
