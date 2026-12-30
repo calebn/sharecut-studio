@@ -68,7 +68,6 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   ripple_delete_clips: "Deleted clips",
   ripple_delete_text: "Deleted a passage",
   roll_clip_join: "Moved a join",
-  run_review_state: "Updated the review checks",
   set_clip_fade: "Changed a fade",
   set_clips_fade: "Changed fades",
   set_clip_gain: "Changed a clip's level",
@@ -186,6 +185,8 @@ export function historyStep(
       return { label: "Updated the mix", hidden: true };
     case "keep_export_facts":
       return { label: "Saved the export's details", hidden: true };
+    case "run_review_state":
+      return { label: "Updated the review checks", hidden: true };
     case "set_deliver_skip": {
       const titles: Record<string, string> = {
         chapters: "Chapters",

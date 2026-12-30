@@ -278,6 +278,16 @@ describe("where the project is", () => {
     expect(undoStepLabel(p)).toBe("Muted track Reference");
   });
 
+  it("passes over a run's own sign-off step, as Undo does", () => {
+    const p = project("e3");
+    p.history.groups = [
+      ...groups.slice(0, 2),
+      { ...groups[2]!, operation: "run_review_state" },
+    ];
+    expect(historyHereIndex(p.history, historyStepContext(p))).toBe(1);
+    expect(undoStepLabel(p)).toBe("Muted track Reference");
+  });
+
   it("points at nothing before the first step, and Undo names nothing", () => {
     const p = project(HISTORY_ROOT_ID);
     expect(historyHereIndex(p.history, historyStepContext(p))).toBeNull();
