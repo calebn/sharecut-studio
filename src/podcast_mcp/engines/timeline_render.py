@@ -147,10 +147,12 @@ def render_track_from_timeline(
         track_clips,
         output_path,
         eng=eng,
-        af=af,
-        crossfade_curve=crossfade_curve,
-        dependencies=dependencies,
         defaults=defaults,
+        options=_PlacedTrackRenderOptions(
+            af=af,
+            crossfade_curve=crossfade_curve,
+            dependencies=dependencies,
+        ),
     )
     return output_path
 
@@ -189,6 +191,17 @@ def unfiltered_track_audio(
     )
 
 
+@dataclass(frozen=True)
+class _PlacedTrackRenderOptions:
+    """Filter, join curve, window, staging gain, and restore dependencies for a placed track."""
+
+    af: str
+    crossfade_curve: str = "tri"
+    window: tuple[float, float] | None = None
+    staging_gain_db: float = 0.0
+    dependencies: RenderDependencies | None = None
+
+
 def _render_placed_track(
     project: EpisodeProject,
     track: Track,
@@ -196,50 +209,53 @@ def _render_placed_track(
     output_path: Path,
     *,
     eng: FFmpegEngine,
-    af: str,
-    crossfade_curve: str = "tri",
-    window: tuple[float, float] | None = None,
-    staging_gain_db: float = 0.0,
-    dependencies: RenderDependencies | None = None,
     defaults: EffectiveConfig,
+    options: _PlacedTrackRenderOptions,
 ) -> TrackGrid | None:
-    grid = track_grid(project, track, sorted_clips, eng, window=window, forced_rate=graph_rate(af))
+    grid = track_grid(
+        project,
+        track,
+        sorted_clips,
+        eng,
+        window=options.window,
+        forced_rate=graph_rate(options.af),
+    )
     placed = placed_track_audio(
         project,
         track,
         sorted_clips,
         grid=grid,
-        window=window,
+        window=options.window,
         micro_fade_ms=shell_micro_fade_ms(sorted_clips, defaults),
     )
 
     def render(audio: Audio, target: Path) -> None:
-        temporary = target.with_suffix(".render_tmp.wav") if staging_gain_db else target
+        temporary = target.with_suffix(".render_tmp.wav") if options.staging_gain_db else target
         try:
             eng.render_timeline(
                 temporary,
                 audio,
-                af,
-                crossfade_curve=crossfade_curve,
+                options.af,
+                crossfade_curve=options.crossfade_curve,
                 requested_extent=placed.extent,
             )
-            if staging_gain_db:
-                eng.apply_gain(temporary, target, staging_gain_db)
+            if options.staging_gain_db:
+                eng.apply_gain(temporary, target, options.staging_gain_db)
         finally:
             if temporary != target:
                 temporary.unlink(missing_ok=True)
 
-    if dependencies is None:
+    if options.dependencies is None:
         render(placed.audio, output_path)
     else:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".bleed-restore-", dir=output_path.parent) as directory:
             baseline = Path(directory) / "baseline.wav"
-            dependencies.validate(project, track.id, defaults=defaults)
+            options.dependencies.validate(project, track.id, defaults=defaults)
             render(placed.audio, baseline)
             from podcast_mcp.util.atomic_file import publish_completed_file
 
-            dependencies.validate(project, track.id, defaults=defaults)
+            options.dependencies.validate(project, track.id, defaults=defaults)
             publish_completed_file(baseline, output_path)
     return grid
 
@@ -553,12 +569,14 @@ def render_track_segment(
             track_clips,
             output_path,
             eng=eng,
-            af=af,
-            crossfade_curve=crossfade_curve,
-            window=window,
-            staging_gain_db=track.gain_db,
-            dependencies=dependencies,
             defaults=defaults,
+            options=_PlacedTrackRenderOptions(
+                af=af,
+                crossfade_curve=crossfade_curve,
+                window=window,
+                staging_gain_db=track.gain_db,
+                dependencies=dependencies,
+            ),
         )
         return output_path
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -570,12 +588,14 @@ def render_track_segment(
             track_clips,
             wide_path,
             eng=eng,
-            af=eng.build_track_filter(chain, env, timeline_origin_sec=wide[0]),
-            crossfade_curve=crossfade_curve,
-            window=wide,
-            staging_gain_db=track.gain_db,
-            dependencies=dependencies,
             defaults=defaults,
+            options=_PlacedTrackRenderOptions(
+                af=eng.build_track_filter(chain, env, timeline_origin_sec=wide[0]),
+                crossfade_curve=crossfade_curve,
+                window=wide,
+                staging_gain_db=track.gain_db,
+                dependencies=dependencies,
+            ),
         )
         _keep_window_samples(eng, wide_path, wide[0], window, output_path, grid)
     return output_path

@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import load_project
-from podcast_mcp.services.session_sync.viewer import publish_agent_play
+from podcast_mcp.services.session_sync.viewer import AgentPlaySubmission, publish_agent_play
 
 runner = CliRunner()
 
@@ -80,11 +80,13 @@ def test_session_cli_region_invalid(minimal_project) -> None:
     proj = load_project(minimal_project)
     publish_agent_play(
         proj,
-        timeline_start_sec=0.0,
-        timeline_end_sec=1.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=0.0,
+            timeline_end_sec=1.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     bad = runner.invoke(
         app,

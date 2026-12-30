@@ -2053,7 +2053,7 @@ def test_api_session_meta_tracks_commits(minimal_project, monkeypatch) -> None:
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.models import load_project
     from podcast_mcp.services.session_sync import log as session_sync_log
-    from podcast_mcp.services.session_sync.viewer import publish_agent_play
+    from podcast_mcp.services.session_sync.viewer import AgentPlaySubmission, publish_agent_play
 
     ticker = itertools.count(10**18, 1000)
     monkeypatch.setattr(session_sync_log.time, "time_ns", lambda: next(ticker))
@@ -2061,22 +2061,26 @@ def test_api_session_meta_tracks_commits(minimal_project, monkeypatch) -> None:
     proj = load_project(minimal_project)
     publish_agent_play(
         proj,
-        timeline_start_sec=0.0,
-        timeline_end_sec=1.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=0.0,
+            timeline_end_sec=1.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     client = TestClient(create_app())
     meta1 = client.get("/api/session/meta", params={"path": str(minimal_project)}).json()
 
     publish_agent_play(
         proj,
-        timeline_start_sec=1.0,
-        timeline_end_sec=2.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
+        AgentPlaySubmission(
+            timeline_start_sec=1.0,
+            timeline_end_sec=2.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+        ),
     )
     meta2 = client.get("/api/session/meta", params={"path": str(minimal_project)}).json()
 
@@ -2090,17 +2094,19 @@ def test_api_session_state_roundtrip(minimal_project) -> None:
 
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.models import load_project
-    from podcast_mcp.services.session_sync.viewer import publish_agent_play
+    from podcast_mcp.services.session_sync.viewer import AgentPlaySubmission, publish_agent_play
 
     proj = load_project(minimal_project)
     publish_agent_play(
         proj,
-        timeline_start_sec=12.5,
-        timeline_end_sec=18.0,
-        source="premix",
-        tier="premix",
-        dry_run=True,
-        query="puro pinche party",
+        AgentPlaySubmission(
+            timeline_start_sec=12.5,
+            timeline_end_sec=18.0,
+            source="premix",
+            tier="premix",
+            dry_run=True,
+            query="puro pinche party",
+        ),
     )
     client = TestClient(create_app())
     meta = client.get("/api/session/meta", params={"path": str(minimal_project)})

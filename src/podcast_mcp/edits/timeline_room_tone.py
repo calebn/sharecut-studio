@@ -28,6 +28,7 @@ from podcast_mcp.engines.room_tone_pick import OwnQuietSample, SampleAbsent
 from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample
 from podcast_mcp.engines.room_tone_synth import (
     MUTE_FADE_SLACK_SEC,
+    RoomToneGapRequest,
     SynthSample,
     register_synth_source,
     room_tone_for_gap,
@@ -130,13 +131,15 @@ def fill_with_room_tone(
         span = room_tone_for_gap(
             project,
             track_id,
-            gap_sec=gap,
-            seed_sec=gap_start,
-            near_sec=clip.source_end,
-            near_source_id=clip.source_id,
-            timeline_sec=gap_start,
-            duration_sec=min(sample_duration_sec, gap),
-            also_taken=tuple(chosen),
+            RoomToneGapRequest(
+                gap_sec=gap,
+                seed_sec=gap_start,
+                near_sec=clip.source_end,
+                near_source_id=clip.source_id,
+                timeline_sec=gap_start,
+                duration_sec=min(sample_duration_sec, gap),
+                also_taken=tuple(chosen),
+            ),
         )
         if isinstance(span, SampleAbsent):
             absent = span
@@ -190,12 +193,14 @@ def mute_room_tone_fill(
     span = room_tone_for_gap(
         project,
         clip.track_id,
-        gap_sec=length,
-        seed_sec=lo,
-        slack_sec=MUTE_FADE_SLACK_SEC,
-        near_sec=(lo + hi) / 2.0,
-        near_source_id=clip.source_id,
-        duration_sec=length,
+        RoomToneGapRequest(
+            gap_sec=length,
+            seed_sec=lo,
+            slack_sec=MUTE_FADE_SLACK_SEC,
+            near_sec=(lo + hi) / 2.0,
+            near_source_id=clip.source_id,
+            duration_sec=length,
+        ),
     )
     if isinstance(span, SampleAbsent):
         return None
@@ -445,14 +450,16 @@ def room_tone_pad(
         selected = room_tone_for_gap(
             project,
             tid,
-            gap_sec=seconds,
-            seed_sec=at_time,
-            near_sec=near,
-            near_source_id=seam.source_id,
-            timeline_sec=at_time,
-            duration_sec=request_sec,
-            avoid=excluded,
-            also_taken=(also_taken or {}).get(tid, ()),
+            RoomToneGapRequest(
+                gap_sec=seconds,
+                seed_sec=at_time,
+                near_sec=near,
+                near_source_id=seam.source_id,
+                timeline_sec=at_time,
+                duration_sec=request_sec,
+                avoid=excluded,
+                also_taken=(also_taken or {}).get(tid, ()),
+            ),
         )
         lanes.append(
             LaneUnavailable(tid, selected)

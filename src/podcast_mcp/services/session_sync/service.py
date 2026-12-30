@@ -29,6 +29,7 @@ from podcast_mcp.services.session_sync.commands import (
     sanitize_display_name,
     track_id_from_source,
 )
+from podcast_mcp.services.session_sync.commands import AgentPlaySubmission as AgentPlaySubmission
 from podcast_mcp.services.session_sync.hub import get_hub
 from podcast_mcp.services.session_sync.log import (
     SyncStore,
@@ -712,35 +713,26 @@ class SessionSyncService:
 
     def submit_play(
         self,
+        request: AgentPlaySubmission,
         *,
-        timeline_start_sec: float,
-        timeline_end_sec: float,
-        source: str,
-        tier: str,
-        dry_run: bool,
         client_id: str = "agent-play",
         role: TransportRole = "agent",
-        query: str | None = None,
-        match_index: int | None = None,
-        wav: str | Path | None = None,
-        compare_segments: list[dict[str, Any]] | None = None,
-        selection: dict[str, Any] | None = None,
     ) -> SubmitResult:
-        payload = {
-            "timeline_start_sec": float(timeline_start_sec),
-            "timeline_end_sec": float(timeline_end_sec),
-            "source": source,
-            "track_id": track_id_from_source(source),
-            "tier": tier,
-            "query": query,
-            "match_index": match_index,
-            "wav": str(wav) if wav is not None else None,
-            "compare_segments": compare_segments,
-            "audition_mode": audition_mode_from_source(source),
+        payload: dict[str, Any] = {
+            "timeline_start_sec": float(request.timeline_start_sec),
+            "timeline_end_sec": float(request.timeline_end_sec),
+            "source": request.source,
+            "track_id": track_id_from_source(request.source),
+            "tier": request.tier,
+            "query": request.query,
+            "match_index": request.match_index,
+            "wav": str(request.wav) if request.wav is not None else None,
+            "compare_segments": request.compare_segments,
+            "audition_mode": audition_mode_from_source(request.source),
         }
-        if selection is not None:
-            payload["selection"] = selection
-        ctype: CommandType = "AuditionInViewer" if dry_run else "PlayOsAudio"
+        if request.selection is not None:
+            payload["selection"] = request.selection
+        ctype: CommandType = "AuditionInViewer" if request.dry_run else "PlayOsAudio"
         return self.submit(
             SyncCommand(
                 type=ctype,
