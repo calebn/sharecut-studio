@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -276,10 +277,7 @@ def _rustc_env(mod, monkeypatch: pytest.MonkeyPatch, dest: Path) -> dict[str, st
     return seen
 
 
-def test_launcher_compiles_in_the_distribution_profile_lease_keys(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    mod = _load_build_sidecar()
+def _keyed_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
         .public_key()
@@ -291,11 +289,68 @@ def test_launcher_compiles_in_the_distribution_profile_lease_keys(
     path = tmp_path / "distribution.json"
     path.write_text(json.dumps(profile), encoding="utf-8")
     monkeypatch.setenv("PODCAST_DISTRIBUTION_PROFILE", str(path))
+    return keys
+
+
+def test_launcher_compiles_in_the_distribution_profile_lease_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mod = _load_build_sidecar()
+    keys = _keyed_profile(monkeypatch, tmp_path)
     monkeypatch.setenv(mod.LAUNCHER_KEYS_ENV, "inherited")
 
     env = _rustc_env(mod, monkeypatch, tmp_path / "launcher")
 
     assert json.loads(env[mod.LAUNCHER_KEYS_ENV]) == keys
+
+
+def test_ensure_recompiles_every_launcher_with_the_profile_lease_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A release leg restores launchers built without the profile, then runs --ensure."""
+    mod = _load_build_sidecar()
+    keys = _keyed_profile(monkeypatch, tmp_path)
+    triple = "x86_64-unknown-linux-gnu"
+    runtime = tmp_path / mod.RUNTIME_NAME
+    (runtime / "venv" / "bin").mkdir(parents=True)
+    (runtime / "venv" / "bin" / "python").touch()
+    (runtime / "web-dist").mkdir()
+    (runtime / "web-dist" / "index.html").write_text("<html></html>", encoding="utf-8")
+    mod.write_freeze_complete(runtime)
+    stems = (mod.SIDECAR_STEM, "podcast", "podcast-mcp")
+    launchers = [tmp_path / mod.launcher_output_name(stem, triple) for stem in stems]
+    for launcher in launchers:
+        launcher.write_text("prepared without the profile", encoding="utf-8")
+    compiled: dict[Path, str] = {}
+
+    def rustc(command: list[str], *, env: dict[str, str]) -> None:
+        dest = Path(command[command.index("-o") + 1])
+        compiled[dest] = env[mod.LAUNCHER_KEYS_ENV]
+        dest.touch()
+
+    monkeypatch.setattr(mod, "require_rustc", lambda: "rustc")
+    monkeypatch.setattr(mod.subprocess, "check_call", rustc)
+    for name in ("copy_web_dist", "freeze_python"):
+        monkeypatch.setattr(mod, name, _fail)
+    for name in ("ensure_ffmpeg_payload", "assert_ffmpeg_arnndn", "assert_runtime_has_kernels"):
+        monkeypatch.setattr(mod, name, lambda *_args: None)
+    monkeypatch.delenv("APPLE_SIGNING_IDENTITY", raising=False)
+
+    assert mod.main(["--ensure", "--out", str(tmp_path), "--triple", triple]) == 0
+
+    assert {path: json.loads(value) for path, value in compiled.items()} == dict.fromkeys(
+        launchers, keys
+    )
+
+
+def test_launcher_env_names_match_between_python_and_rust() -> None:
+    mod = _load_build_sidecar()
+    rust = mod.LAUNCHER_RS.read_text(encoding="utf-8")
+    host = (ROOT / "src/podcast_mcp/config/distribution.py").read_text(encoding="utf-8")
+
+    assert re.findall(r'option_env!\("([A-Z_]+)"\)', rust) == [mod.LAUNCHER_KEYS_ENV]
+    [runtime_name] = re.findall(r'const ENTITLEMENT_KEYS_ENV: &str = "([A-Z_]+)";', rust)
+    assert f'"{runtime_name}"' in host
 
 
 def test_launcher_compiles_without_inherited_lease_keys_when_the_profile_pins_none(
