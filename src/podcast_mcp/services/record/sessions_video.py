@@ -47,6 +47,7 @@ VideoHold = Literal[
     "disk_full", "probe_tool_missing", "store_unreachable", "probe_unreadable", "waiting_audio"
 ]
 _HOLDS: tuple[VideoHold, ...] = get_args(VideoHold)
+_HOLD_REASONS: frozenset[str] = frozenset(_HOLDS)
 
 #: Why video was refused, in the order the host is told. ``not_agreed`` is counted
 #: with ``not_agreed_sec``.
@@ -145,8 +146,11 @@ def _bucket(
             own = total.participant_id == HOST_PARTICIPANT_ID
             stuck = refused or (removed and total.to_host) or (ended and total.lapsed and not own)
             return "unfinished_sec" if stuck else "arriving_sec"
-        case _S.COMPLETING | _S.UPLOADED | _S.STAGED:
+        case _S.COMPLETING | _S.UPLOADED:
             return "arriving_sec"
+        case _S.STAGED:
+            # "Saved" is on this computer; in an ended session it is still owed to the timeline.
+            return "arriving_sec" if ended or total.reason in _HOLD_REASONS else "saved_sec"
         case _S.EXPIRED:
             return "unfinished_sec"
         case _S.FAILED | _S.LAND_FAILED:

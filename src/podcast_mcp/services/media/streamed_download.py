@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -40,6 +41,8 @@ PARTIAL_SUFFIX = ".partial"
 PARTIAL_OPEN_ATTEMPTS = 3
 NOTE_SUFFIX = ".meta"
 HASH_CHUNK_BYTES = 1024**2
+#: A partial is cut to a multiple of this when the download goes on.
+RESUME_STEP_BYTES = 8 * 1024**2
 
 
 @dataclass(frozen=True)
@@ -208,7 +211,7 @@ def _resumable_bytes(partial: Path, note: Path, etag: str, size: int) -> int:
         return 0
     if noted != {"etag": etag, "size": size} or held > size:
         return 0
-    return held if held == size else held - held % RANGE_BYTES
+    return held if held == size else held - held % min(RANGE_BYTES, RESUME_STEP_BYTES)
 
 
 def _write_note(note: Path, etag: str, size: int) -> None:
@@ -247,6 +250,7 @@ def stream_object(
     sleep: Callable[[float], None] = time.sleep,
     patience_s: float = 0.0,
     offset: int = 0,
+    window: int | None = None,
 ) -> None:
     """Hand the object from *offset* to *write* in order, reading a range again where the
     connection drops.
@@ -258,8 +262,9 @@ def stream_object(
     def stopped() -> bool:
         return ended.is_set() or (cancel is not None and cancel())
 
+    window = window or WINDOW
     starts = list(range(offset, size, range_bytes))
-    buffers = [bytearray(min(range_bytes, size)) for _ in range(min(WINDOW, len(starts)))]
+    buffers = [bytearray(min(range_bytes, size)) for _ in range(min(window, len(starts)))]
     pending: dict[int, Future[memoryview]] = {}
 
     def submit(pool: ThreadPoolExecutor, index: int) -> None:
@@ -272,14 +277,14 @@ def stream_object(
             start,
             end,
             etag,
-            buffers[index % WINDOW],
+            buffers[index % window],
             sleep,
             size,
             patience_s,
             stopped,
         )
 
-    with ThreadPoolExecutor(max_workers=WINDOW) as pool:
+    with ThreadPoolExecutor(max_workers=window) as pool:
         try:
             for index in range(len(buffers)):
                 submit(pool, index)
@@ -293,8 +298,8 @@ def stream_object(
                         raise DownloadCancelled("The download was cancelled.") from exc
                     raise
                 write(read)
-                if index + WINDOW < len(starts):
-                    submit(pool, index + WINDOW)
+                if index + window < len(starts):
+                    submit(pool, index + window)
         finally:
             ended.set()
             for future in pending.values():
@@ -302,7 +307,11 @@ def stream_object(
 
 
 def _hash_prefix(
-    fd: int, length: int, digest: hashlib._Hash, cancel: Callable[[], bool] | None
+    fd: int,
+    length: int,
+    digest: hashlib._Hash,
+    cancel: Callable[[], bool] | None,
+    on_hash: Callable[[int], None] | None,
 ) -> None:
     """Read the first *length* bytes of the partial into *digest*, leaving *fd* after them."""
     os.lseek(fd, 0, os.SEEK_SET)
@@ -315,6 +324,8 @@ def _hash_prefix(
             raise OSError("the partial download is shorter than it was")
         digest.update(chunk)
         left -= len(chunk)
+        if on_hash is not None:
+            on_hash(len(chunk))
 
 
 def _stream_to_partial(
@@ -326,9 +337,12 @@ def _stream_to_partial(
     cancel: Callable[[], bool] | None,
     sleep: Callable[[float], None],
     kept: int,
+    range_bytes: int | None,
+    window: int | None,
+    on_hash: Callable[[int], None] | None,
 ) -> str:
     digest = hashlib.sha256()
-    _hash_prefix(fd, kept, digest, cancel)
+    _hash_prefix(fd, kept, digest, cancel, on_hash)
 
     def write(view: memoryview) -> None:
         digest.update(view)
@@ -340,10 +354,11 @@ def _stream_to_partial(
         write,
         size=size,
         etag=etag,
-        range_bytes=RANGE_BYTES,
+        range_bytes=range_bytes or RANGE_BYTES,
         cancel=cancel,
         sleep=sleep,
         offset=kept,
+        window=window,
     )
     os.fsync(fd)
     return digest.hexdigest()
@@ -361,12 +376,18 @@ def download_object_to_file(
     sleep: Callable[[float], None] = time.sleep,
     resume: bool = False,
     reserve_bytes: int = DISK_RESERVE_BYTES,
+    range_bytes: int | None = None,
+    window: int | None = None,
+    on_hash: Callable[[int], None] | None = None,
 ) -> DownloadResult:
     """Fetch the object to *dest*, delete it once *ack* has taken the file.
 
     With *resume*, a download that stops keeps its partial and the next call goes on from the
     last whole range of the same object. A partial is dropped when the object changed, or the
-    disk is full or fails.
+    disk is full or fails, also when a read raises ``DownloadPaused`` to make room.
+
+    *range_bytes* and *window*, the ranges read at once, default to ``RANGE_BYTES`` and
+    ``WINDOW``. *on_hash* is called after each piece of a partial that is read again.
     """
     head = client.head_object(object_key)
     if head is None:
@@ -414,21 +435,30 @@ def download_object_to_file(
                     )
                 if resume and head.etag and not kept:
                     _write_note(note, head.etag, head.size)
-                sha256 = _stream_to_partial(
-                    client, object_key, fd, head.size, head.etag, cancel, sleep, kept
+                stream = functools.partial(
+                    _stream_to_partial,
+                    client,
+                    object_key,
+                    fd,
+                    head.size,
+                    head.etag,
+                    cancel,
+                    sleep,
+                    range_bytes=range_bytes,
+                    window=window,
+                    on_hash=on_hash,
                 )
+                sha256 = stream(kept)
                 if kept and sha256 != expected.sha256.lower():
                     # The partial may be what is damaged: the object gets its own try.
                     log.warning("resumed download does not match; fetching it from the start")
                     os.ftruncate(fd, 0)
                     os.lseek(fd, 0, os.SEEK_SET)
-                    sha256 = _stream_to_partial(
-                        client, object_key, fd, head.size, head.etag, cancel, sleep, 0
-                    )
+                    sha256 = stream(0)
             finally:
                 os.close(fd)
         except BaseException as exc:
-            if not resume or isinstance(exc, ObjectChangedError | OSError):
+            if not resume or isinstance(exc, ObjectChangedError | OSError | DownloadPaused):
                 _discard_partial(partial, note)
             if isinstance(exc, ObjectChangedError):
                 raise DownloadObjectChanged(

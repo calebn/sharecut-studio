@@ -65,6 +65,26 @@ const gone = (over: Partial<SessionVideo>) => [
 ];
 
 describe("sessionVideoLines", () => {
+  it("says what a full disk protects while the room is open", () => {
+    const video = {
+      saved_sec: 0,
+      arriving_sec: 0,
+      sending_sec: 0,
+      held: [{ reason: "disk_full" as const, sec: 720 }],
+      not_agreed_sec: 0,
+      unfinished_sec: 0,
+      failed_sec: 0,
+      refused: [],
+      unused: [],
+    };
+    expect(sessionVideoLines(video, { live: true })).toEqual([
+      "12:00 of camera video is waiting, to keep space free for your recording. Free up space and it continues by itself.",
+    ]);
+    expect(sessionVideoLines(video)).toEqual([
+      "12:00 of camera video waits for free space on this computer. Free some up and it continues by itself.",
+    ]);
+  });
+
   it("says nothing without camera video", () => {
     expect(sessionVideoLines(null)).toEqual([]);
     expect(sessionVideoLines(undefined)).toEqual([]);
