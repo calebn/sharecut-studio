@@ -106,7 +106,6 @@ def test_a_segment_with_no_digest_yet_does_not_make_the_video_unreadable(
     tmp_workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An open segment has no digest, so no saved file to look for; nor has it once discarded."""
     with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
         presign(built, built.client, sha256=None, parts=False)
         assert (built.row().state, built.row().sha256) == (_S.OPEN, "")
