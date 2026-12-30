@@ -164,7 +164,7 @@ def test_video_from_the_guests_page_lands_and_leaves_nothing_behind(
     caplog.set_level(logging.DEBUG)
     with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
         monkeypatch.setattr(route, "_store_client", lambda: None)
-        payload = padded_mp4(tmp_workspace, 40 * MIB)
+        payload = padded_mp4(tmp_workspace, 36 * MIB)
         parts = dict(enumerate(pieces(payload), start=1))
         first = tickets(built.presign(payload, parts=True))
         assert set(first) == {1, 2, 3}

@@ -44,7 +44,6 @@ class VideoRefusal(StrEnum):
 
     HOST_AWAY = "host_away"
     STORE_UNREACHABLE = "store_unreachable"
-    PENDING_FULL = "pending_full"
     SESSION_FULL = "session_full"
     TOO_LARGE = "too_large"
     REJECTED = "rejected"
@@ -56,7 +55,6 @@ RETRYABLE_REFUSALS = frozenset(
     {
         VideoRefusal.HOST_AWAY,
         VideoRefusal.STORE_UNREACHABLE,
-        VideoRefusal.PENDING_FULL,
     }
 )
 

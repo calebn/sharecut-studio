@@ -68,6 +68,7 @@ from podcast_mcp.services.record.state import (
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import (
     plan_video_multipart,
+    video_segment_object_key,
     video_segment_relpath,
 )
 from podcast_mcp.services.record.video_guest_upload import guest_video_status
@@ -86,7 +87,11 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentStore,
     cached_video_segment_store,
 )
-from podcast_mcp.services.record.video_upload_caps import VideoStoreUnavailableError
+from podcast_mcp.services.record.video_upload_caps import (
+    TakeClock,
+    VideoQuotaExceededError,
+    VideoStoreUnavailableError,
+)
 from podcast_mcp.services.record.video_upload_multipart import video_staging_path
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
@@ -281,6 +286,7 @@ class World:
             duration_sec=duration,
             rung_id=rung,
             now_ns=self.clock() - int(age_s * 10**9),
+            recorded=TakeClock(86_400.0, live=False),
         )
         store.set_upload_id(key, slot.sha, slot.upload_id)
         if upload:
@@ -1524,6 +1530,7 @@ def test_a_missing_file_fails_the_row_and_the_slot_can_be_presigned_again(world:
         start_session_sec=0.0,
         duration_sec=2.0,
         rung_id="720p",
+        recorded=TakeClock(86_400.0, live=False),
     )
     assert again.created is True
 
@@ -1752,6 +1759,7 @@ def test_a_presign_cannot_reopen_a_row_while_its_purge_is_owed(
             duration_sec=2.0,
             rung_id="720p",
             now_ns=world.clock(),
+            recorded=TakeClock(86_400.0, live=False),
         )
 
     def owed_then_reserved() -> Any:
@@ -3126,11 +3134,28 @@ def test_a_removal_that_fails_leaves_the_row_and_a_lost_change_removes_nothing(
     assert (lost.applied, removed) == (False, [])
 
 
-def test_deleted_video_no_longer_counts_against_the_session_quota(world: World) -> None:
+def test_deleted_video_no_longer_counts_toward_the_recorded_length(world: World) -> None:
     key = _undone(world)
-    assert world.store().usage(world.sid, world.guest).participant_live_bytes > 0
+
+    def reserve_more() -> None:
+        sha = "b" * 64
+        world.store().reserve(
+            key._replace(segment_index=7),
+            sha256=sha,
+            declared_bytes=1024,
+            object_key=video_segment_object_key(
+                key.session_id, key.participant_id, key.take_index, 7, sha
+            ),
+            start_session_sec=0.0,
+            duration_sec=900.0,
+            rung_id="720p30",
+            recorded=TakeClock(0.0, live=False),
+        )
+
+    with pytest.raises(VideoQuotaExceededError):
+        reserve_more()
     assert _delete(world) == [True]
-    assert world.store().usage(world.sid, world.guest).participant_live_bytes == 0
+    reserve_more()
     assert world.get(key).state is _S.LANDED
 
 

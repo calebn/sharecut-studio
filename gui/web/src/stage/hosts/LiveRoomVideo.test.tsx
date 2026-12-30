@@ -75,9 +75,6 @@ const NOT_HERE = video({ sending_sec: 60, arriving_sec: 60 });
 const TROUBLE = video({ failed_sec: 60 });
 const SENT = video({ saved_sec: 60 });
 const NOT_AGREED = video({ not_agreed_sec: 60 });
-const PENDING = video({
-  refused: [{ reason: "pending_full", sec: 60, takes: [0], may_arrive: true }],
-});
 
 describe("LiveRoomVideo", () => {
   beforeEach(() => {
@@ -106,7 +103,7 @@ describe("LiveRoomVideo", () => {
       "Check video from 2 people",
     ],
     [
-      [person("Ava", NOT_HERE), person("Sam", PENDING)],
+      [person("Ava", NOT_HERE), person("Sam", NOT_HERE)],
       "Still to send: Ava, Sam",
     ],
     [
@@ -160,7 +157,7 @@ describe("LiveRoomVideo", () => {
     expect(toggle()).toHaveTextContent("Couldn't be checked");
   });
 
-  it("asks for attention for a disk or tool hold, not a pending limit or audio wait", () => {
+  it("asks for attention for a disk or tool hold, not an audio wait", () => {
     const held = (reason: "disk_full" | "waiting_audio") =>
       video({ arriving_sec: 60, held: [{ reason, sec: 60 }] });
     publish(session({ participants: [person("Ava", held("disk_full"))] }));
@@ -168,7 +165,7 @@ describe("LiveRoomVideo", () => {
     expect(toggle()).toHaveTextContent("Check Ava's video");
     publish(session({ participants: [person("Ava", held("waiting_audio"))] }));
     expect(toggle()).toHaveTextContent("Some sent by Ava");
-    publish(session({ participants: [person("Ava", PENDING)] }));
+    publish(session({ participants: [person("Ava", NOT_HERE)] }));
     expect(toggle()).toHaveTextContent("Still to send: Ava");
   });
 
@@ -183,7 +180,7 @@ describe("LiveRoomVideo", () => {
             video: video({
               refused: [
                 {
-                  reason: "pending_full",
+                  reason: "session_full",
                   sec: 60,
                   takes: [0],
                   may_arrive: false,

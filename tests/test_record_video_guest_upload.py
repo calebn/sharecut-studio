@@ -243,13 +243,11 @@ def test_a_failed_abort_leaves_the_row_and_a_retry_works(room: VideoRoom) -> Non
 
 
 def test_a_replacement_over_quota_aborts_nothing(room: VideoRoom) -> None:
-    for segment in range(3):
-        presign(room, room.client, segment_index=segment, declared_bytes=4 * 1024**3)
-    presign(room, room.client, segment_index=3, declared_bytes=4 * 1024**3 - 8192)
+    presign(room, room.client, segment_index=0, duration_sec=900.0)
     presign(room, room.client, segment_index=4)
     hooked = Hooked(room.client)
     with pytest.raises(VideoQuotaExceededError):
-        presign(room, hooked, OTHER, segment_index=4, declared_bytes=4 * 1024**3)
+        presign(room, hooked, OTHER, segment_index=4, duration_sec=21.0)
     assert "abort" not in hooked.calls
     assert room.row(segment=4).sha256 == sha(PAYLOAD)
 

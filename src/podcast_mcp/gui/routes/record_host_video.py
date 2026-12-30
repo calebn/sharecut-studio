@@ -53,7 +53,6 @@ _STATUS = {
     "video_gap": 409,
     "video_upload_gone": 409,
     "video_segment_too_large": 413,
-    "video_quota_exceeded": 429,
     "video_store_error": 503,
     "disk_full": 507,
 }

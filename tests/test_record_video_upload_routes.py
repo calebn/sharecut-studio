@@ -666,7 +666,7 @@ def test_a_guest_video_uploads_resumes_and_lands(
     reset_host_limiters_for_tests()
     with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
         guest = built.guests[0]
-        payload = padded_mp4(tmp_workspace, 40 * MIB)
+        payload = padded_mp4(tmp_workspace, 36 * MIB)
         first = built.presign(payload, parts=True)
         assert first.status_code == 200, first.text
         assert built.put(first, payload, only={1}) == [1]

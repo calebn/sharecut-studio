@@ -16,9 +16,7 @@ import type { RecordSessionSummary } from "./types";
 
 function needsAttention(video: SessionVideo): boolean {
   return (
-    video.refused.some(
-      (one) => one.reason !== "pending_full" || !one.may_arrive,
-    ) ||
+    video.refused.length > 0 ||
     video.failed_sec > 0 ||
     video.unfinished_sec > 0 ||
     video.held.some(
@@ -30,9 +28,7 @@ function needsAttention(video: SessionVideo): boolean {
   );
 }
 
-const stillToSend = (video: SessionVideo): boolean =>
-  video.sending_sec > 0 ||
-  video.refused.some((one) => one.reason === "pending_full" && one.may_arrive);
+const stillToSend = (video: SessionVideo): boolean => video.sending_sec > 0;
 
 const someSent = (video: SessionVideo): boolean =>
   video.saved_sec > 0 ||

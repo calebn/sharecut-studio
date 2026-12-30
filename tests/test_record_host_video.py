@@ -28,9 +28,9 @@ from podcast_mcp.services.record import (
     VideoLandingWorker,
     add_unused_video,
     delete_unused_video,
-    video_host,
     video_host_collect,
     video_host_files,
+    video_upload_caps,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.sessions_video import session_videos
@@ -195,6 +195,18 @@ def test_both_takes_of_the_host_land_as_a_camera_on_their_own_track(
     # The automatic cuts take it like any camera of a person's track.
     direct_full(project)
     assert camera.id in {shot.cam for shot in project.timeline.program.shots}
+
+
+def test_the_hosts_own_video_is_held_to_no_byte_rate(
+    room: VideoRoom, clip: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(video_upload_caps, "VIDEO_MAX_BYTES_PER_SEC", 0)
+    monkeypatch.setattr(video_upload_caps, "VIDEO_SEGMENT_OVERHEAD_BYTES", 0)
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+    run_worker(room)
+    assert [row.state for row in rows(room)] == [_S.LANDED]
 
 
 def test_what_nobody_finished_keeps_its_whole_fragments(room: VideoRoom, clip: bytes) -> None:
@@ -665,10 +677,6 @@ def test_only_the_host_reaches_these_routes(room: VideoRoom) -> None:
 
 
 def test_refusals_have_codes(room: VideoRoom, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(video_host, "VIDEO_PARTICIPANT_SESSION_BYTES", 10)
-    assert_code(start(room), 429, "video_quota_exceeded")
-    monkeypatch.undo()
-    monkeypatch.setenv("PODCAST_VIDEO", "1")
     start(room)
     monkeypatch.setattr(video_host_files, "VIDEO_SEGMENT_MAX_BYTES", 3)
     assert_code(grow(room, b"abcd"), 413, "video_segment_too_large")
