@@ -1,5 +1,6 @@
 import type { ClipRow, TrackView } from "../../types/project";
 import { splitSpeakersBlocker } from "../../utils/speakerSplit";
+import { parseTimecode } from "../../utils/time";
 
 export const MIN_SPLIT_SPEAKERS = 2;
 export const MAX_SPLIT_SPEAKERS = 8;
@@ -54,34 +55,6 @@ export function parseSpeakerCountInput(raw: string): number | null {
   return parsed;
 }
 
-/**
- * Parses source seconds written either as plain decimal (`"12"`, `"12.5"`) or
- * `mm:ss` / `h:mm:ss` (`"0:05"`, `"1:02.5"`). Returns null when malformed.
- */
-export function parseSampleTimeSec(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    const val = Number.parseFloat(trimmed);
-    return Number.isFinite(val) && val >= 0 ? val : null;
-  }
-  const parts = trimmed.split(":");
-  if (parts.length < 2 || parts.length > 3) return null;
-  const last = parts.at(-1)!;
-  if (!/^\d{1,2}(?:\.\d+)?$/.test(last)) return null;
-  const sec = Number.parseFloat(last);
-  if (!Number.isFinite(sec) || sec < 0 || sec >= 60) return null;
-  const minsPart = parts.at(-2)!;
-  if (!/^\d+$/.test(minsPart)) return null;
-  const mins = Number.parseInt(minsPart, 10);
-  if (parts.length === 2) {
-    return mins * 60 + sec;
-  }
-  const hrsPart = parts[0]!;
-  if (!/^\d+$/.test(hrsPart) || mins >= 60) return null;
-  return Number.parseInt(hrsPart, 10) * 3600 + mins * 60 + sec;
-}
-
 export function defaultSpeakerName(index: number): string {
   return `Speaker ${index + 1}`;
 }
@@ -125,8 +98,8 @@ export function resolveSplitDraft(
       rowErrors[index] ??= "Enter both From and To times, or clear both.";
       return;
     }
-    const start = parseSampleTimeSec(row.sampleFrom);
-    const end = parseSampleTimeSec(row.sampleTo);
+    const start = parseTimecode(row.sampleFrom);
+    const end = parseTimecode(row.sampleTo);
     if (start === null || end === null) {
       rowErrors[index] ??= "Use seconds (5) or mm:ss (0:05) for sample times.";
       return;

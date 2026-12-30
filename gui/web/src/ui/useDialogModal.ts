@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
+import { isImeKey } from "../utils/imeKey";
 import { cancelInlineConfirm } from "../utils/inlineConfirmGate";
 import { isOff } from "../utils/isOff";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -134,6 +135,7 @@ export function useDialogModal({
     let escaped = false;
 
     const onKey = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === "Escape") {
         // Open menus own Escape first (transport Menu over peek BottomSheet).
         if (menuOpen()) {

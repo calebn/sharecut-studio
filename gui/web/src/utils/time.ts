@@ -1,3 +1,5 @@
+import { plainNumberText } from "./typedNumber";
+
 /**
  * `mm:ss.mmm` (`hh:mm:ss.mmm` from an hour or when forced), rounded to the
  * millisecond it shows so 16.04 reads `00:16.040` and 59.9995 carries to
@@ -187,12 +189,13 @@ export function formatTimeMs(sec: number): string {
 const TIMECODE_FIELD = /^(\d+(\.\d*)?|\.\d+)$/;
 
 /**
- * Parse `m:ss.mmm`, `h:mm:ss.mmm` or plain seconds to seconds; null when the
- * text is not one of those. Only the last field may carry a fraction, and
- * seconds (with minutes, from three fields) stay under 60.
+ * Parse `m:ss.mmm`, `h:mm:ss.mmm` or plain seconds to seconds, with a point or a
+ * comma before the fraction; null when the text is not one of those. Only the
+ * last field may carry a fraction, and seconds (with minutes, from three
+ * fields) stay under 60.
  */
 export function parseTimecode(text: string): number | null {
-  const fields = text.trim().split(":");
+  const fields = plainNumberText(text, "s").split(":");
   if (fields.length > 3 || !fields.every((f) => TIMECODE_FIELD.test(f))) {
     return null;
   }
@@ -208,13 +211,15 @@ export function parseTimecode(text: string): number | null {
   if (fields.length === 3 && Number(fields[1]) >= 60) {
     return null;
   }
-  return fields.reduce((acc, f) => acc * 60 + Number(f), 0);
+  const total = fields.reduce((acc, f) => acc * 60 + Number(f), 0);
+  return Number.isFinite(total) ? total : null;
 }
 
 const GO_TO_UNITS = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/;
 
 export function parseGoToTime(text: string): number | null {
-  const squeezed = text.toLowerCase().replace(/\s+/g, "");
+  const plain = plainNumberText(text, "s");
+  const squeezed = plain.toLowerCase().replace(/\s+/g, "");
   const units = GO_TO_UNITS.exec(squeezed);
   if (units && squeezed !== "") {
     const [, h, m, s] = units;
@@ -229,7 +234,7 @@ export function parseGoToTime(text: string): number | null {
     return Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0);
   }
   // Go to time also accepts whitespace around copied clock separators.
-  return parseTimecode(text.replace(/\s*:\s*/g, ":"));
+  return parseTimecode(plain.replace(/\s*:\s*/g, ":"));
 }
 
 /**

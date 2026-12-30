@@ -5,6 +5,7 @@ import type {
 } from "../api";
 import type { TrackView } from "../types/project";
 import { formatSpanShort, formatTimeShort, parseTimecode } from "../utils/time";
+import { plainNumberText } from "../utils/typedNumber";
 import { END_BEFORE_START, noTimeReason, timeFieldText } from "./timeField";
 import { overlayKindLabel } from "./videoOverlaysModel";
 
@@ -165,7 +166,9 @@ export function validateOverlayPlace(
   if (sourceStartSec === null) {
     return no(noTimeReason("Start in clip"));
   }
-  const row = phoneSingleRow ? 1 : Number(input.rowText.trim() || "1");
+  const row = phoneSingleRow
+    ? 1
+    : Number(plainNumberText(input.rowText) || "1");
   if (!Number.isSafeInteger(row) || row < 1) {
     return no("Row has to be 1 or a higher whole number.");
   }

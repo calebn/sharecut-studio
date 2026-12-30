@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { COMMANDS } from "../commands/catalog";
 import {
   argsFromKeyEvent,
   ariaKeyShortcutsFor,
@@ -903,6 +904,18 @@ describe("held keys", () => {
     ).toBe(false);
   });
 
+  it("save an edit once, but for the clip edge nudges, which save on release", () => {
+    const repeats = KEYMAP_COMMANDS.filter(
+      (cmd) => cmd.keys.length && COMMANDS[cmd.id]?.mutates && !cmd.noRepeat,
+    ).map((cmd) => cmd.id);
+    expect(repeats).toEqual([
+      "edit.setClipFade",
+      "edit.trimClipEdge",
+      // Escape: with the pin ended, the next repeat finds none.
+      "video.endLivePin",
+    ]);
+  });
+
   it("a held Space toggles Play once", () => {
     const toggle = keymapCommandById("transport.togglePlay");
     if (!toggle) {
@@ -926,6 +939,88 @@ describe("held keys", () => {
     expect(
       matchKeymapCommands(keyEvent({ key: "F10" })).map((cmd) => cmd.id),
     ).not.toContain("create.menu");
+  });
+});
+
+describe("Mod+digit by key position", () => {
+  const ids = (e: Parameters<typeof keyEvent>[0], apple = false) =>
+    matchKeymapCommands(keyEvent(e), apple).map((c) => c.id);
+
+  it("reaches the stages on AZERTY, whose digit row types signs", () => {
+    expect(
+      ["&", "\u00e9", '"', "'", "("].flatMap((key, i) =>
+        ids({ key, code: `Digit${i + 1}`, ctrlKey: true }),
+      ),
+    ).toEqual([
+      "stage.record",
+      "stage.prepare",
+      "stage.edit",
+      "stage.review",
+      "stage.deliver",
+    ]);
+    expect(ids({ key: "&", code: "Digit1", metaKey: true }, true)).toEqual([
+      "stage.record",
+    ]);
+  });
+
+  it("gives way to a shortcut on the character typed", () => {
+    setKeymapOverride("edit.copy", ["&"]);
+    try {
+      expect(ids({ key: "&", code: "Digit1", ctrlKey: true })).toEqual([
+        "edit.copy",
+      ]);
+    } finally {
+      _resetKeymapOverridesForTests();
+    }
+  });
+});
+
+describe("a sign that needs AltGr or Option", () => {
+  const ids = (
+    e: Parameters<typeof keyEvent>[0],
+    { apple = false, altGraph = false } = {},
+  ) =>
+    matchKeymapCommands(
+      {
+        ...keyEvent(e),
+        getModifierState: (name) => altGraph && name === "AltGraph",
+      },
+      apple,
+    ).map((c) => c.id);
+  const altGr = { ctrlKey: true, altKey: true };
+
+  it("runs the bare shortcut with AltGr on German Windows", () => {
+    const typed = (key: string, code: string) =>
+      ids({ key, code, ...altGr }, { altGraph: true });
+    expect(typed("[", "Digit8")).toEqual(["timeline.focusPreviousHandle"]);
+    expect(typed("]", "Digit9")).toEqual(["timeline.focusNextHandle"]);
+    expect(typed("\\", "Minus")).toEqual(["view.fit"]);
+  });
+
+  it("runs it with Option on a German Mac, before the camera on that digit", () => {
+    expect(
+      ids({ key: "]", code: "Digit6", altKey: true }, { apple: true }),
+    ).toEqual(["timeline.focusNextHandle", "video.previewAngle"]);
+    expect(
+      ids(
+        { key: "\\", code: "Digit7", altKey: true, shiftKey: true },
+        { apple: true },
+      ),
+    ).toEqual(["view.fit"]);
+  });
+
+  it("leaves chords and unbound signs alone", () => {
+    expect(ids({ key: "]", code: "BracketRight", ...altGr })).toEqual([]);
+    expect(ids({ key: "]", code: "BracketRight", altKey: true })).toEqual([]);
+    expect(
+      ids({ key: "|", code: "Digit7", altKey: true }, { apple: true }),
+    ).toEqual(["video.previewAngle"]);
+    expect(
+      ids({ key: "-", code: "Minus", altKey: true }, { apple: true }),
+    ).toEqual(["view.trackHeightDecrease"]);
+    expect(
+      ids({ key: "q", code: "KeyQ", ...altGr }, { altGraph: true }),
+    ).toEqual([]);
   });
 });
 

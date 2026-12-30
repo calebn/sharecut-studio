@@ -1,8 +1,8 @@
 import { type KeyboardEvent, useId, useRef } from "react";
 import { unavailableReason } from "../ui/disabledReason";
 import { tip } from "../ui/tip";
+import { isImeKey } from "../utils/imeKey";
 import { WRITE_REASON } from "./composerBlock";
-import { isImeKey } from "./imeKey";
 import {
   canSendNote,
   type NoteDraft,

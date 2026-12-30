@@ -9,6 +9,7 @@ import {
 import { SystemIcon } from "../../system/SystemIcon";
 import { InlineError } from "../../ui/InlineError";
 import { tip } from "../../ui/tip";
+import { isImeKey } from "../../utils/imeKey";
 import { useStableCallback } from "../../utils/useStableCallback";
 
 /** How the field closed: Enter, Tab (the host steps on to the next unsure word), a click or focus moving away, or Esc. */
@@ -206,7 +207,7 @@ export function FixTextField({
   }, [disarm]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       void finish("enter");

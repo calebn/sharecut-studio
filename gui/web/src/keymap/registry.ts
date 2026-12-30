@@ -318,6 +318,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Mod+X",
   },
   {
@@ -326,12 +327,14 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Mod+V: same-track at playhead",
   },
   {
     id: "track.remove",
     keys: ["Backspace", "Delete"],
     bareKey: true,
+    noRepeat: true,
     notes: "Before edit.delete: inspector track selection only",
   },
   {
@@ -339,6 +342,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     keys: ["ArrowUp"],
     bareKey: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Inspector track selected",
   },
   {
@@ -346,6 +350,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     keys: ["ArrowDown"],
     bareKey: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Inspector track selected",
   },
   {
@@ -371,6 +376,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Mod+Backspace",
   },
   {
@@ -379,6 +385,7 @@ const KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Mod+K: split at the playhead",
     collision: "Mod+K splits; K alone pauses and returns",
   },

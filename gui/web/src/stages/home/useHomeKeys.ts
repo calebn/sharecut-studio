@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { latinKeyOf } from "../../keymap/physicalKeys";
 import { isButtonActivation, isTypingTarget } from "../../keymap/typing";
 import { overlayOpen } from "../../ui/modalGate";
+import { isImeKey } from "../../utils/imeKey";
 
 export type HomeKeyActions = {
   onImport: () => void;
@@ -41,7 +42,7 @@ export function useHomeKeys(actions: HomeKeyActions): void {
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (isImeKey(event)) return;
       if (overlayOpen()) return;
       if (isTypingTarget(event.target) || isButtonActivation(event)) return;
       const action = homeKeyAction(event);

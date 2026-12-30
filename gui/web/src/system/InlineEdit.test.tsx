@@ -71,6 +71,16 @@ describe("InlineEdit", () => {
     expect(onEnd).toHaveBeenNthCalledWith(2, "escape");
   });
 
+  it("leaves an input method's own Enter and Escape to it", () => {
+    const { onCommit, onEnd } = setup();
+    fireEvent.change(field(), { target: { value: "\u6771\u4eac" } });
+    fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(field(), { key: "Escape", isComposing: true });
+    expect(field()).toHaveValue("\u6771\u4eac");
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
   it("sends the same text again when the parent ignored the first commit", async () => {
     const { user, onCommit } = setup();
     await user.click(field());

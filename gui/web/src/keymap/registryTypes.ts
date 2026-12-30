@@ -47,7 +47,7 @@ export type KeyBinding = {
   shiftedGlyph?: string;
   /** Keys in `keys` that need Shift held (Shift+F10); the others match with or without. */
   shiftKeys?: string[];
-  /** A toggle a held key must not flip back and forth (M saves the mix mute). */
+  /** A held key runs it once: a toggle must not flip back and forth, nor an edit be saved again. */
   noRepeat?: boolean;
   /** The command runs after the key is held this long; a shorter press does nothing. */
   holdMs?: number;
@@ -56,6 +56,7 @@ export type KeyBinding = {
    * when it comes up, the window blurs, the tab hides or an overlay opens.
    */
   release?: boolean;
+  /** Its digits match by key position. A Mod row's digits do too, when no row names the character typed. */
   physical?: true;
   /**
    * A second chord for the command, for keyboards without the main row's key. A

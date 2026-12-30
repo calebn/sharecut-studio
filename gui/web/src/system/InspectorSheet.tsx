@@ -12,11 +12,11 @@ import { HANDLE_DRAG_MIN_PX } from "../hooks/gestureConstants";
 import { CloseButton, Dialog } from "../ui";
 import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import { isImeKey } from "../utils/imeKey";
 import { useStableCallback } from "../utils/useStableCallback";
 import { HistoryVerbButton } from "./HistoryButtons";
 import { InspectorRow, type InspectorRowData } from "./InspectorRow";
 import type { SystemIconName } from "./icons";
-import { isImeKey } from "./imeKey";
 import {
   DOCK_PX,
   dragHeight,

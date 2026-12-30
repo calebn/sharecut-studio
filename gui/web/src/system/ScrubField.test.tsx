@@ -446,6 +446,17 @@ describe("ScrubField window keys", () => {
 });
 
 describe("ScrubField typing", () => {
+  it("leaves an input method's own Enter to it", () => {
+    const { calls, field } = setup();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    const input = screen.getByRole("textbox", { name: "Offset" });
+    fireEvent.change(input, { target: { value: "\uff11\uff12" } });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(calls.onCommit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(calls.onCommit).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
   it("resets a level on a native mouse double-click after opening the input", () => {
     const { calls, field } = setup({
       variant: "level",

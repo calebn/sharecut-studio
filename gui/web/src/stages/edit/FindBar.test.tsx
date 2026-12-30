@@ -1,5 +1,12 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +59,19 @@ describe("FindBar", () => {
     expect(screen.getByRole("button", { name: "Select all 12" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Cut all 12" })).toBeVisible();
     await expectNoA11yViolations(container);
+  });
+
+  it("leaves an input method's own Enter to it", () => {
+    const replace = replaceProps();
+    const handlers = props({ replace });
+    render(<FindBar {...handlers} />);
+    for (const name of ["Find", "Replace with"])
+      fireEvent.keyDown(screen.getByLabelText(name, { selector: "input" }), {
+        key: "Enter",
+        keyCode: 229,
+      });
+    expect(handlers.onNext).not.toHaveBeenCalled();
+    expect(replace.onReplace).not.toHaveBeenCalled();
   });
 
   it("steps with Enter, Down and Up and the two buttons", async () => {

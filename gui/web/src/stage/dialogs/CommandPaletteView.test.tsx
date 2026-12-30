@@ -1,5 +1,12 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -514,6 +521,19 @@ describe("CommandPaletteView", () => {
         "aria-activedescendant",
         screen.getByRole("option", { name: /^Blade cut/ }).id,
       );
+    });
+
+    it("leaves an input method's own Enter to it", async () => {
+      const { search, props } = await openBladeField();
+      const remap = screen.getByLabelText("Remap Blade cut");
+      fireEvent.keyDown(remap, {
+        key: "Enter",
+        keyCode: 229,
+      });
+      expect(remap).toBeVisible();
+      fireEvent.keyDown(remap, { key: "Escape" });
+      fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+      expect(props.onRun).not.toHaveBeenCalled();
     });
 
     it("keeps the palette open and saves nothing on Escape", async () => {

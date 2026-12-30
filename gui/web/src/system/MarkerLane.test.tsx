@@ -816,12 +816,14 @@ describe("MarkerLane adding a chapter", () => {
     expect(onAddCommit.mock.calls).toEqual([[12, "Intro"]]);
   });
 
-  it("does not send an IME's own Enter", () => {
-    const { onAddCommit } = setup({ adding: { at: 12 } });
+  it("leaves an IME's own Enter and Escape to it", () => {
+    const { onAddCommit, onAddCancel } = setup({ adding: { at: 12 } });
     const field = screen.getByRole("textbox", { name: "Chapter name" });
     fireEvent.change(field, { target: { value: "にほん" } });
-    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
     expect(onAddCommit).not.toHaveBeenCalled();
+    expect(onAddCancel).not.toHaveBeenCalled();
   });
 
   it("draws no field without the commit and cancel callbacks, or when not adding", () => {

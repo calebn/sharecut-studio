@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { Button, InlineError } from "../../ui";
+import { isImeKey } from "../../utils/imeKey";
 
 export type OpenOtherProps = {
   /** `picker`: the OS folder picker exists. `path`: a plain browser, so a path field. */
@@ -63,7 +64,7 @@ export function OpenOther({
     setOpen(!open);
   };
   const closeOnEscape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || isImeKey(event)) return;
     event.stopPropagation();
     setOpen(false);
     onClose?.();

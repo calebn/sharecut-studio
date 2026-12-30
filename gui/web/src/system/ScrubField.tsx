@@ -12,6 +12,7 @@ import { isHandleDrag } from "../edit/dragThreshold";
 import { DOUBLE_TAP_MS, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import { useDawStore } from "../state/dawStore";
+import { isImeKey } from "../utils/imeKey";
 import { ScrubInput } from "./ScrubInput";
 import {
   clamp,
@@ -625,6 +626,7 @@ export function ScrubField({
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     clearLevelReset();
+    if (isImeKey(event)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       finishEdit("enter");

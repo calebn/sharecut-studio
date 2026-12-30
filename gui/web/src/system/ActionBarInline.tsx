@@ -1,10 +1,10 @@
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "../ui";
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
+import { isImeKey } from "../utils/imeKey";
 import { ActionBar, type ActionBarProps } from "./ActionBar";
 import type { BarItem } from "./actionBarSlots";
 import type { BarId } from "./editActionSets";
-import { isImeKey } from "./imeKey";
 import { SystemIcon } from "./SystemIcon";
 import { chordLabel, hintOf, iconOf, verbOf } from "./verbDisplay";
 import { STAGES, type VerbId } from "./verbs";

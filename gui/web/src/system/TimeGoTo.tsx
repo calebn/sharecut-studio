@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isImeKey } from "../utils/imeKey";
 import {
   clampToSession,
   formatTime,
@@ -182,7 +183,7 @@ export function TimeGoTo({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isImeKey(event)) return;
     if (event.key === "Enter") {
       if (event.repeat) {
         event.preventDefault();

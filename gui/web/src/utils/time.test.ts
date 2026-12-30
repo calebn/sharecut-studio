@@ -276,6 +276,21 @@ describe("parseTimecode", () => {
       expect(parseTimecode(bad), bad).toBeNull();
     }
   });
+  it.each([
+    ["1:02,5", 62.5],
+    ["90,5", 90.5],
+    ["\uff11\uff1a\uff10\uff12", 62],
+  ])("reads %j as %d seconds, in Go to time too", (text, sec) => {
+    expect(parseTimecode(text)).toBe(sec);
+    expect(parseGoToTime(text)).toBe(sec);
+  });
+  it.each(["1,5:00", "1,234.5", "1,2,3", "\u22125", "9".repeat(400)])(
+    "refuses %j",
+    (text) => {
+      expect(parseTimecode(text)).toBeNull();
+      expect(parseGoToTime(text)).toBeNull();
+    },
+  );
   it("round-trips formatTimeMs", () => {
     for (const sec of [0, 2.38, 61.005, 3723.5]) {
       expect(parseTimecode(formatTimeMs(sec))).toBeCloseTo(sec, 3);
@@ -303,6 +318,7 @@ describe("parseGoToTime", () => {
     ["2h", 7200],
     ["1h30s", 3630],
     ["4.5s", 4.5],
+    ["1m2,5s", 62.5],
     [" 12M 4S ", 724],
   ])("reads %j in unit form as %d seconds", (text, sec) => {
     expect(parseGoToTime(text)).toBe(sec);

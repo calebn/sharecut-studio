@@ -5,11 +5,11 @@ import {
   useCallback,
 } from "react";
 import { createPortal } from "react-dom";
-import { isImeKey } from "../../system/imeKey";
 import { SystemIcon } from "../../system/SystemIcon";
 import { CloseButton } from "../../ui";
 import { type DialogAnchor, useAnchoredPanel } from "../../ui/useAnchoredPanel";
 import { useTopLayerPanel } from "../../ui/useTopLayerPanel";
+import { isImeKey } from "../../utils/imeKey";
 
 export function CommentPanel({
   label,

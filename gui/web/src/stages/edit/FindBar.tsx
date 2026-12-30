@@ -16,6 +16,7 @@ import {
 } from "../../ui/disabledReason";
 import { InlineError } from "../../ui/InlineError";
 import { tip } from "../../ui/tip";
+import { isImeKey } from "../../utils/imeKey";
 import { isOff } from "../../utils/isOff";
 import { findCountText, replacementOk } from "./findMatches";
 
@@ -237,7 +238,7 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
       void run(replace.onReplaceAll, true);
   };
   const onFindKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || close(event)) return;
+    if (isImeKey(event) || close(event)) return;
     const mod = event.ctrlKey || event.metaKey;
     if (event.key === "Enter" && mod && event.shiftKey) {
       event.preventDefault();
@@ -256,7 +257,7 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
     }
   };
   const onReplaceKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || close(event)) return;
+    if (isImeKey(event) || close(event)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       replaceOne();

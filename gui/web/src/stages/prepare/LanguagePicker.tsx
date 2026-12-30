@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { isImeKey } from "../../utils/imeKey";
 import type { LanguageOption } from "./whisperLanguages";
 
 type LanguagePickerProps = {
@@ -106,6 +107,7 @@ export function LanguagePicker({
           setOpen(true);
         }}
         onKeyDown={(event) => {
+          if (isImeKey(event)) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             if (!open) {
