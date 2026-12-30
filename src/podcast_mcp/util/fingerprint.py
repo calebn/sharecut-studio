@@ -3,8 +3,10 @@
 A stamp answers "is this the same file contents-wise?" from ``stat`` alone: cheap, but a
 copy that preserves size and mtime is invisible to it. Where that matters the key is a
 render's ``.hash`` sidecar or a content hash instead (``docs/pipeline.md``,
-"Revision schemes"). Each site that keys on a stamp projects the parts it has always kept,
-so adopting the stamp changes no invalidation.
+"Which fingerprint answers which question").
+
+Each site keys on only the parts it needs. ``ctime_ns`` and ``ino`` catch a replaced file
+whose mtime was restored, and a path in the key keeps shared caches apart.
 """
 
 from __future__ import annotations

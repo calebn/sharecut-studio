@@ -79,6 +79,7 @@ STEP_DEFS: dict[str, StepMeta] = {
             "Cut a room-tone bed from each dialogue track that has none, from its own quiet "
             "stretch (no-op unless room_tone.extract_bed)."
         ),
+        # Runs after the align gate because the peer-at-floor check needs the final alignment.
         depends_on=("require_align_accept",),
         requires_components=("ffmpeg",),
         param_sections=("room_tone",),

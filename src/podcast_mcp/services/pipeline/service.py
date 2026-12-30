@@ -150,7 +150,7 @@ class PipelineService:
         self.ws = workspace
 
     def _run_defaults(self) -> EffectiveConfig:
-        """The config a run or export uses: the Pipeline tab's staged working set, else shipped defaults."""
+        """The config a run or export uses: Prepare's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline.config import run_defaults_for
 
         return dict(run_defaults_for(self.ws.path))

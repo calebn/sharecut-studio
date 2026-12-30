@@ -192,7 +192,7 @@ def compress_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> str:
     threshold is calibrated to each track's :class:`LevelProfile` so speech peaks receive
     consistent gain reduction regardless of input gain; an explicit override is honored
     as given. Skipping the step (CLI ``--skip compress_tracks``, MCP ``skip_steps``, or
-    the Pipeline pane checkbox) keeps a hand-tuned compressor.
+    unticking Compress tracks in Prepare) keeps a hand-tuned compressor.
     """
     touched = overwritten = removed = 0
     explicit_threshold = _has_explicit_compressor_threshold(defaults)

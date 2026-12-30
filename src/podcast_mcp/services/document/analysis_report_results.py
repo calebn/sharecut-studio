@@ -1,5 +1,9 @@
 """Wire shapes of the four analysis report results (#1811)."""
 
+# Result shapes under services/document use ``typing_extensions.TypedDict``: pydantic rejects
+# ``typing.TypedDict`` below Python 3.12 and ``requires-python`` is >=3.11. The modules also
+# omit ``from __future__ import annotations`` so ``NotRequired`` keeps its meaning on 3.11.
+
 from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict

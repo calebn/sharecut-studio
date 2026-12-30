@@ -408,7 +408,7 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatuses:
 
     rnnoise = model_status("rnnoise")
 
-    # A recommended model: the Pipeline tab lists it as missing only when forced alignment is
+    # A recommended model: Studio lists it as missing only when forced alignment is
     # explicitly on without it (`forced_alignment.blocked`).
     word_aligner = model_status("word-aligner")
 
