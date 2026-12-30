@@ -9,9 +9,11 @@ from typing import Any
 import yaml
 
 from podcast_mcp.project.transcript_context import (
+    LearnedReplacement,
     TranscriptContext,
     context_over_files,
     context_to_dict,
+    learned_row,
 )
 
 
@@ -39,3 +41,11 @@ def _differences(full: dict[str, Any], lower: dict[str, Any]) -> dict[str, Any]:
         elif key not in lower or lower[key] != value:
             out[key] = value
     return out
+
+
+def write_learned(workspace: Path, rows: list[LearnedReplacement]) -> None:
+    """Write word-list rows into the episode's YAML, where an older version kept them."""
+    path = workspace / "transcript_context.yaml"
+    held = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+    held["learned_replacements"] = [learned_row(row) for row in rows]
+    path.write_text(yaml.safe_dump(held, sort_keys=False), encoding="utf-8")

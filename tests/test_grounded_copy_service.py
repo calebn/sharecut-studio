@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from context_helpers import write_learned
 from podcast_mcp.feed.grounded_copy_store import (
     grounded_copy_path,
     mutate_grounded_copy,
@@ -27,7 +28,6 @@ from podcast_mcp.models import (
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     learned_id,
-    write_learned_replacements,
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -591,7 +591,7 @@ def _propose_wazzu_bullet(ws: ProjectWorkspace) -> list[str]:
 
 
 def _write_learned_wazzu(ws: ProjectWorkspace) -> None:
-    write_learned_replacements(
+    write_learned(
         ws.project.workspace_path(),
         [
             LearnedReplacement(

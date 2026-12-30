@@ -149,10 +149,10 @@ def set_transcript_vocabulary_tool(
 
     Pass null only when that read returned a null revision. A stale revision rejects
     the write; the existing show title and other transcript context stay unchanged.
-    This changes future transcription prompts, not existing transcript words. It is one History
-    step. While agent review is `required` (the default) an agent's call is held for the host
-    (the reply is pending_host_approval and nothing is saved until the host approves; stop and
-    wait, do not retry); read the vocabulary again after approval. At `off` it applies at once.
+    This changes future transcription prompts, not existing words, as one History step. While
+    agent review is `required` (the default) an agent's call is held: the reply is
+    pending_host_approval and nothing is saved until the host approves (stop, do not retry; read
+    the vocabulary again after). At `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(
@@ -181,10 +181,9 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     true when the rule exists (nothing written). Errors: glossary_not_learnable,
     glossary_conflict, glossary_full, project_busy. One History step, which Undo takes back.
 
-    While agent review is `required` (the default) an agent's call is held for the host: the
-    reply is pending_host_approval with no entry, so stop and wait, do not retry, then call
-    list_glossary_entries_tool after the host approves to read the entry id. At `off` it
-    applies at once.
+    While agent review is `required` (the default) an agent's call is held: the reply is
+    pending_host_approval with no entry, so stop, do not retry, and after the host approves read
+    the entry id with list_glossary_entries_tool. At `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(submit_glossary_add(ws, heard, corrected))
@@ -223,9 +222,8 @@ def apply_glossary_entries_tool(
 def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
     """Remove a learned word-list entry by the id the list returned; removed=false when gone.
 
-    One History step, which Undo takes back. While agent review is `required` (the default) an
-    agent's call is held for the host (pending_host_approval; the entry stays until the host
-    approves; stop and wait, do not retry); at `off` it applies at once.
+    One History step. While agent review is `required` (the default) an agent's call is held
+    (pending_host_approval; stop, do not retry); at `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(submit_glossary_remove(ws, entry_id))

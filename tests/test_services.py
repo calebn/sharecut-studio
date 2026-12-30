@@ -6,6 +6,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
+from context_helpers import write_files
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_lines import TranscriptPart
 from podcast_mcp.models import (
@@ -546,8 +547,9 @@ def test_transcript_service_applies_saved_vocabulary(minimal_project):
 
     ws = ProjectWorkspace.open(minimal_project)
     _host_dialogue(ws)
-    TranscriptContext(terms=["Kaczynski"], vocabulary_revision="revision-one").save(
-        ws.project.workspace_path()
+    write_files(
+        TranscriptContext(terms=["Kaczynski"], vocabulary_revision="revision-one"),
+        ws.project.workspace_path(),
     )
     with patch("podcast_mcp.services.document.transcript.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [
@@ -566,8 +568,9 @@ def test_transcript_service_single_track_stamps_vocabulary_revision(minimal_proj
 
     ws = ProjectWorkspace.open(minimal_project)
     _host_dialogue(ws)
-    TranscriptContext(terms=["Kaczynski"], vocabulary_revision="revision-one").save(
-        ws.project.workspace_path()
+    write_files(
+        TranscriptContext(terms=["Kaczynski"], vocabulary_revision="revision-one"),
+        ws.project.workspace_path(),
     )
     with patch("podcast_mcp.services.document.transcript.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [

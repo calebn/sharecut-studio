@@ -105,7 +105,7 @@ class TranscriptPrecorrectService:
         Raises ValueError when changed vocabulary would be truncated in the Whisper prompt.
         """
 
-        def apply(project: EpisodeProject) -> dict[str, Any]:
+        def apply(project: EpisodeProject) -> Mapping[str, Any]:
             self._store(project, ctx, self._read(project))
             return {}
 
@@ -144,7 +144,7 @@ class TranscriptPrecorrectService:
         or when changed terms or guest names break the entry limits.
         """
 
-        def apply(project: EpisodeProject) -> dict[str, Any]:
+        def apply(project: EpisodeProject) -> Mapping[str, Any]:
             current = self._read(project)
             merged = _merged_context(
                 current, values or {}, terms, guest_names, remove_terms, remove_guest_names
