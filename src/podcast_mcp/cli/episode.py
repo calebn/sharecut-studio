@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import typer
@@ -9,10 +10,13 @@ from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.models import JOIN_FADE_LIMIT_MAX_MS
 from podcast_mcp.models.agent_policy import AgentReview
+from podcast_mcp.project.damaged_file import restore_damaged_file
+from podcast_mcp.project.io import require_episode_project_file
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService, TranscriptService
 from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.media import storage_in_ledger
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 
 episode_app = typer.Typer(help="Manage episode projects.")
@@ -211,6 +215,15 @@ def episode_upgrade(
             }
         )
     )
+
+
+@episode_app.command("restore-file")
+def episode_restore_file(
+    project: Path = typer.Option(..., "--project", help="episode.sharecut that can't be read"),
+) -> None:
+    """Write a damaged project file again from its history. The damaged one stays beside it."""
+    restored = restore_damaged_file(require_episode_project_file(project), storage_in_ledger)
+    typer.echo(json.dumps(asdict(restored)))
 
 
 @episode_app.command("set-track-mute")

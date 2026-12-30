@@ -38,6 +38,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "announcing_restores": "storage_restore",
     "freed_sound_paths": "storage_record",
     "hold_freed_originals": "storage_record",
+    "storage_in_ledger": "storage_ledger",
     "SourceRestoringError": "restore_on_demand",
     "SyncResult": "storage_sync",
     "SyncStep": "storage_sync",

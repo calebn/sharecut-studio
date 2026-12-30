@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from itertools import count
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.history import ProjectHistory, SavedSnapshot
+from podcast_mcp.models.history import HistoryEntry, ProjectHistory, SavedSnapshot
 from podcast_mcp.project.object_sweep import other_project_files
 
 log = logging.getLogger(__name__)
@@ -57,14 +57,7 @@ def list_lost_version(
     if other_project_files(project_file):
         return
     log.warning("The project file is older than its history; kept step %s", newest.id)
-    found = SavedSnapshot(
-        id=newest.id,
-        name=FOUND_NAME,
-        created_at=newest.created_at,
-        author=FOUND_IN_HISTORY,
-        entry_id=newest.id,
-        snapshot_file=newest.snapshot_file,
-    )
+    found = found_version(newest)
     # A version listed before is a step of this one, unless the two went separate ways.
     passed = {entry.id for entry in lost}
     kept = [row for row in own.snapshots if row.id not in passed or not _has_found_name(row)]
@@ -80,6 +73,18 @@ def list_lost_version(
         taken.add(name.casefold())
         kept.append(row.model_copy(update={"name": name}))
     own.snapshots = kept
+
+
+def found_version(step: HistoryEntry, taken: Iterable[str] = ()) -> SavedSnapshot:
+    """The snapshot that stands for *step* and keeps its file."""
+    return SavedSnapshot(
+        id=step.id,
+        name=_free_name(FOUND_NAME, {name.casefold() for name in taken}),
+        created_at=step.created_at,
+        author=FOUND_IN_HISTORY,
+        entry_id=step.id,
+        snapshot_file=step.snapshot_file,
+    )
 
 
 def _is_found(saved: SavedSnapshot) -> bool:

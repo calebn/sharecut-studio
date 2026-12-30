@@ -33,7 +33,8 @@ def test_only_the_workspace_commits_through_the_store() -> None:
 
 
 def test_only_the_store_calls_save_project() -> None:
-    assert _sources(_SAVE_PROJECT) == {"models/episode.py"}
+    # Restore from History writes over a file that can't be read, so there is nothing to commit on.
+    assert _sources(_SAVE_PROJECT) == {"models/episode.py", "project/damaged_file.py"}
 
 
 def test_only_the_workspace_constructs_the_store_for_history() -> None:

@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         ProjectOperationError,
         ProjectOperationHooks,
         create_episode_project,
+        damaged_file_restore_point,
         duplicate_episode_project,
         fetch_track_topology,
         follow_setup_runs,
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
         project_file_download_name,
         require_episode_path,
         resolve_viewer_audio_stream,
+        restore_damaged_project_file,
     )
     from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentChip
     from podcast_mcp.services.app.recent_projects import (
@@ -184,6 +186,7 @@ __all__ = [
     "cli_audio_check_override",
     "create_episode_project",
     "current_workspace_generation",
+    "damaged_file_restore_point",
     "default_workspace_dir",
     "default_workspace_reservation",
     "drop_oldest_overflow",
@@ -231,6 +234,7 @@ __all__ = [
     "resolve_gui_static_root",
     "resolve_viewer_audio_stream",
     "resolve_workspace_dir",
+    "restore_damaged_project_file",
     "set_served_project",
     "start_handoff_run",
     "stopped",
@@ -269,6 +273,7 @@ _MODULE_BY_NAME = {
     "ProjectOperationError": "project_operations",
     "ProjectOperationHooks": "project_operations",
     "create_episode_project": "project_operations",
+    "damaged_file_restore_point": "project_operations",
     "duplicate_episode_project": "project_operations",
     "fetch_track_topology": "project_operations",
     "follow_setup_runs": "project_operations",
@@ -283,6 +288,7 @@ _MODULE_BY_NAME = {
     "project_file_download_name": "project_operations",
     "require_episode_path": "project_operations",
     "resolve_viewer_audio_stream": "project_operations",
+    "restore_damaged_project_file": "project_operations",
     "default_workspace_dir": "recent_projects",
     "default_workspace_reservation": "recent_projects",
     "duplicate_project": "recent_projects",

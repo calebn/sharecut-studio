@@ -358,6 +358,36 @@ export async function loadOtherVersions(
   return (await res.json()) as OtherVersion[];
 }
 
+export type DamagedFile = { restorable_at: string | null };
+type RestoredFile = { made_at: string; kept_as: string; needs_sync: boolean };
+
+/** When the history step was made that a damaged project file can go back to. */
+export async function loadDamagedFile(
+  path: string,
+  signal?: AbortSignal,
+): Promise<DamagedFile> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/project/damaged-file?path=${encodeURIComponent(path)}` },
+    { signal },
+  );
+  return (await res.json()) as DamagedFile;
+}
+
+/** Writes a damaged project file again from its history; the damaged one stays in the folder. */
+export async function restoreDamagedFile(path: string): Promise<RestoredFile> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: "/api/project/restore-file" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    },
+  );
+  return (await res.json()) as RestoredFile;
+}
+
 /** Copies the episode into a new "<name> copy" folder; the copy joins the recent list. */
 export async function duplicateRecentProject(
   path: string,

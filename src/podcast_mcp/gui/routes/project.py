@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, pick_episode_projec
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.poll_meta import project_meta
 from podcast_mcp.gui.response_schemas_host import (
+    DamagedFileResponse,
     FolderPickResponse,
     OtherVersionResponse,
     ProjectCloseResponse,
@@ -23,6 +25,7 @@ from podcast_mcp.gui.response_schemas_host import (
     ProsodyOverlayReport,
     RecentProjectForgetResponse,
     RecentProjectsResponse,
+    RestoredFileResponse,
 )
 from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.response_schemas_ops import HealthResponse
@@ -51,6 +54,7 @@ from podcast_mcp.services.app import (
     ProjectOperationHooks,
     ProjectWorkspace,
     create_episode_project,
+    damaged_file_restore_point,
     default_workspace_reservation,
     duplicate_episode_project,
     fetch_track_topology,
@@ -66,6 +70,7 @@ from podcast_mcp.services.app import (
     record_recent,
     require_episode_path,
     resolve_viewer_audio_stream,
+    restore_damaged_project_file,
 )
 from podcast_mcp.services.document import (
     AnalysisService,
@@ -338,6 +343,28 @@ def reveal_project(
 def list_other_versions(path: str, request: Request) -> list[dict[str, Any]]:
     """The other project files in the episode's folder, such as a synced folder's conflicted copy."""
     return other_saved_versions(_require_episode_path(str(resolve_project(path, request))))
+
+
+@router.get(
+    "/api/project/damaged-file", dependencies=_HOST_GATE, response_model=DamagedFileResponse
+)
+def damaged_file(path: str, request: Request) -> dict[str, str | None]:
+    """Which step of its history a damaged project file can go back to."""
+    project_path = _require_episode_path(str(resolve_project(path, request)))
+    return {"restorable_at": damaged_file_restore_point(project_path)}
+
+
+@router.post(
+    "/api/project/restore-file", dependencies=_HOST_GATE, response_model=RestoredFileResponse
+)
+def restore_file(body: OpenProjectBody, request: Request) -> dict[str, Any]:
+    """Write a damaged project file again from its history, and keep the damaged one beside it."""
+    project_path = _require_episode_path(str(resolve_project(body.path, request)))
+    try:
+        restored = restore_damaged_project_file(project_path)
+    except ProjectOperationError as exc:
+        raise _operation_http_error(exc) from exc
+    return asdict(restored)
 
 
 @router.post("/api/project/move", dependencies=_HOST_GATE, response_model=ProjectMoveResponse)

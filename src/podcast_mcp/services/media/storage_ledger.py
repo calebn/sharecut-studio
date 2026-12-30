@@ -10,6 +10,7 @@ from pathlib import Path
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
+from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 
 LEDGER_RELPATH = Path("storage") / "sync-ledger.json"
@@ -130,6 +131,32 @@ def write_ledger(path: Path, entries: Mapping[str, LedgerEntry]) -> None:
     )
 
 
+def storage_in_ledger(project: EpisodeProject) -> ProjectStorage | None:
+    """The storage of a project whose own setting is lost, when originals are only in the bucket.
+
+    The next sync then records their copies in the project. With every original on this computer
+    it is ``None``: nothing is missing, and nothing should be sent unasked.
+    """
+    entries, _ = read_ledger(ledger_path(project))
+    used = {source.path for source in project.sources}
+    used |= {track.media.path for track in project.tracks if track.media is not None}
+    freed = [
+        entry
+        for entry in entries.values()
+        if entry.state is SyncState.STORED
+        and entry.path in used
+        and not (project.workspace_path() / entry.path).exists()
+    ]
+    if not freed:
+        return None
+    newest = max(freed, key=lambda entry: entry.verified_at or "")
+    return ProjectStorage(
+        mode=ProjectStorageMode.HYBRID,
+        target=StorageTarget.BYO,
+        byo_profile=newest.profile,
+    )
+
+
 __all__ = [
     "LEDGER_RELPATH",
     "LedgerEntry",
@@ -137,5 +164,6 @@ __all__ = [
     "SyncState",
     "ledger_path",
     "read_ledger",
+    "storage_in_ledger",
     "write_ledger",
 ]

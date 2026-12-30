@@ -134,7 +134,7 @@ SUBMITS_WHEN_HELD = (
 
 OPEN = (
     _ops("", "bootstrap render-preview setup tunnel")
-    | _ops("episode", "export-aaf export-audition export-reaper init upgrade")
+    | _ops("episode", "export-aaf export-audition export-reaper init restore-file upgrade")
     | _ops("feed", "copy.propose")
     | _ops("ingest", "import")
     | _ops("kit", "export import save")

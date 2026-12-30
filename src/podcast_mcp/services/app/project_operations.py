@@ -16,7 +16,9 @@ from filelock import Timeout
 
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
+from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.project.archive import project_archive
+from podcast_mcp.project.damaged_file import RestoredFile, restorable_step, restore_damaged_file
 from podcast_mcp.project.io import ensure_utf8_path, require_episode_project_file
 from podcast_mcp.project.merge import ProjectMergeConflict
 from podcast_mcp.project.object_sweep import other_project_files
@@ -40,9 +42,9 @@ from podcast_mcp.services.document import (
     TrackTopologyReport,
     TrackTopologyService,
 )
-from podcast_mcp.services.media import restore_freed
+from podcast_mcp.services.media import restore_freed, storage_in_ledger
 from podcast_mcp.services.pipeline import config_store
-from podcast_mcp.util.coded_error import CodedError, GuardRefusal
+from podcast_mcp.util.coded_error import CodedError, CodedValueError, GuardRefusal
 from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.workspace_admission import (
@@ -52,6 +54,7 @@ from podcast_mcp.util.workspace_admission import (
     operation,
     project_ref,
 )
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 log = logging.getLogger(__name__)
 _T = TypeVar("_T")
@@ -210,8 +213,23 @@ def open_episode_project(
     """Validate an existing episode project, pin it when allowed, and record recent.
 
     ``replaces`` is the project file of the same episode before its folder was moved by hand.
+    A damaged project file opens too when its history can bring it back: Studio then says so in
+    place of the episode, and offers it.
     """
-    ws = open_validated_project(path_raw)
+    try:
+        ws = open_validated_project(path_raw)
+    except ProjectOperationError as exc:
+        damaged = require_episode_path(path_raw)
+        if (
+            replaces
+            or not isinstance(exc.cause, ProjectUnreadableError)
+            or restorable_step(damaged) is None
+        ):
+            raise
+        if pin_served is not None:
+            pin_served(damaged)
+        hooks.record_recent(damaged)
+        return CreatedProjectResult(project_path=str(damaged), name=damaged.parent.name)
     if replaces:
         shared = follow_moved_episode(Path(replaces), ws.path)
         if shared:
@@ -454,6 +472,22 @@ def other_saved_versions(project_path: Path) -> list[dict[str, str]]:
             continue  # taken away since the folder was read
         rows.append({"name": name, "saved_at": saved.isoformat(timespec="seconds")})
     return sorted(rows, key=lambda row: row["saved_at"], reverse=True)
+
+
+def damaged_file_restore_point(project_path: Path) -> str | None:
+    """When the step was made that the damaged project file can go back to (``None``: no step)."""
+    step = restorable_step(project_path)
+    return None if step is None else step.created_at
+
+
+def restore_damaged_project_file(project_path: Path) -> RestoredFile:
+    """Write the damaged project file again from its history; the damaged one stays beside it."""
+    try:
+        return restore_damaged_file(project_path, storage_in_ledger)
+    except CodedValueError as exc:
+        raise ProjectOperationError(409, str(exc), code=exc.code, cause=exc) from exc
+    except ProjectWriteFailedError as exc:
+        raise ProjectOperationError(exc.status, str(exc), code=exc.code, cause=exc) from exc
 
 
 def load_history_preview(

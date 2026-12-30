@@ -219,6 +219,12 @@ export const TOAST_COPY = {
   "history.goBackStale":
     "Can't go back: the project changed since. Nothing changed.",
   "history.previewLeft": "That point left History. Back to now.",
+  "history.projectFileRestored": (keptAs: string, needsSync: boolean) =>
+    `Restored from History. The damaged file is in the folder as ${keptAs}.${
+      needsSync
+        ? " Some originals are only in your bucket. Press Copy now in Storage to find them again."
+        : ""
+    }`,
   "history.snapshotAlreadySaved": (name: string) =>
     `This point is already saved as "${name}".`,
   "history.snapshotBack": (name: string) => `Snapshot "${name}" is back.`,
