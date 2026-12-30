@@ -6,92 +6,28 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  type DiagnosticsBundleResult,
-  type DiagnosticsOutboxEntry,
-  type DiagnosticsOutboxState,
-  diagnosticsBundleHref,
-  diagnosticsOutboxBundleHref,
-} from "../api";
+import type { DiagnosticsBundleResult, DiagnosticsOutboxEntry } from "../api";
 import { copyText } from "../record";
 import { useDawStore } from "../state/dawStore";
 import type { HelpStep } from "../state/types";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
-import { Button, Dialog, InlineError, tip } from "../ui";
+import { Button, Dialog, tip } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { isOff } from "../utils/isOff";
+import { HelpReportStepSection } from "./HelpReportStepSection";
+import { HelpReportsOutboxSection } from "./HelpReportsOutboxSection";
+import {
+  type HelpCopyFeedback,
+  type HelpCopyKind,
+  type HelpNotice,
+} from "./helpOutbox";
 
-export type { HelpStep };
+export type { HelpNotice, HelpStep };
 
 export const REPORT_TITLE = "Export diagnostics";
 export const REPORTS_TITLE = "Reports";
 export const CREATE_LABEL = "Export";
-
-const OUTBOX_STATE_LABELS: Record<DiagnosticsOutboxState, string> = {
-  saved: "Saved on this computer",
-  sending: "Sending",
-  received: "Report received",
-  published: "Published",
-  uncertain: "Could not confirm submission",
-  needs_attention: "Needs attention",
-  expired: "Expired",
-  cancelled: "Cancelled",
-};
-
-function formatReportDate(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toISOString().slice(0, 10);
-}
-
-function outboxDetailText(entry: DiagnosticsOutboxEntry): string | null {
-  if (entry.cancelled_in_flight && entry.state === "uncertain") {
-    return "Cancellation stopped further retries and removed local files. Because upload had already started, the report may already have been accepted or published and cannot be deleted remotely.";
-  }
-  if (entry.state === "expired") {
-    return "Expired after 7 days before it could be sent. Local files were removed.";
-  }
-  if (entry.state === "cancelled") {
-    return "Pending upload cancelled and local files removed.";
-  }
-  if (entry.state === "received") {
-    if (entry.report_status === "failed") {
-      return "Report publication failed. Contact support with your reference.";
-    }
-    if (entry.report_status === "publish_uncertain") {
-      return "Publication could not be confirmed. Check status later or contact support with your reference.";
-    }
-    return "Waiting to publish.";
-  }
-  if (entry.state === "needs_attention") {
-    switch (entry.last_error_code) {
-      case "relay_legacy_unsupported":
-        return "This report service does not support automatic offline sending. Save the ZIP and open support instead.";
-      case "relay_origin_changed":
-        return "The configured report service changed since this report was saved. Save the ZIP or discard the local files.";
-      case "outbox_payload_changed":
-      case "outbox_payload_missing":
-        return "The saved report files could not be verified and were not sent. Export a fresh diagnostics ZIP instead.";
-      case "report_idempotency_conflict":
-        return "This submission key conflicted with another report. Export a fresh diagnostics ZIP instead.";
-      case "report_idempotency_expired":
-        return "This submission key expired on the report service. Export a fresh diagnostics ZIP instead.";
-      default:
-        return "This report could not be submitted automatically. Save the ZIP and open support instead.";
-    }
-  }
-  if (entry.state === "uncertain") {
-    return "Upload started, but the reply was lost. ShareCut Studio will check for a receipt on retry using the same key.";
-  }
-  return null;
-}
-
-export type HelpNotice = {
-  attempt: number;
-  message: string;
-  tone: "status" | "error";
-};
 
 export type HelpDialogViewProps = {
   open: boolean;
@@ -277,12 +213,9 @@ export function HelpDialogView({
         : null,
     [activeReference, publishedIssueUrl, submitted, anchorRef],
   );
-  const [copyFeedback, setCopyFeedback] = useState<{
-    scope: string;
-    attempt: number;
-    message: string;
-    tone: "status" | "error";
-  } | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<HelpCopyFeedback | null>(
+    null,
+  );
   const copyAttempt = useRef(0);
   const reportCopyScope = copyTarget
     ? `report:${copyTarget.submitted}:${copyTarget.supportReference ?? ""}:${copyTarget.issueUrl ?? ""}`
@@ -299,7 +232,7 @@ export function HelpDialogView({
     copyFeedback && copyFeedback.scope === activeScope ? copyFeedback : null;
 
   const copyValue = async (
-    kind: "reference" | "issue",
+    kind: HelpCopyKind,
     value: string,
     scope: string,
   ) => {
@@ -482,381 +415,52 @@ export function HelpDialogView({
           ))}
         </ul>
       ) : step === "reports" ? (
-        <div className="share-dialog-body stack">
-          <p className="host-mcp-lead">
-            Saved reports waiting to send on this computer and recent receipts.
-            Pending reports expire after 7 days.
-          </p>
-          {outboxLoading && outboxEntries.length === 0 ? (
-            <p className="help-report-meta">Loading reports…</p>
-          ) : outboxEntries.length === 0 ? (
-            <div className="stack">
-              <p className="help-report-meta">
-                No saved reports on this computer.
-              </p>
-              <div className="help-report-actions">
-                <Button
-                  ref={reportsEmptyActionRef}
-                  type="button"
-                  onClick={() => onStepChange("report")}
-                >
-                  Report a problem
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <ul
-              ref={reportsListRef}
-              className="help-reports-list"
-              aria-label="Saved reports"
-            >
-              {outboxEntries.map((entry, index) => {
-                const detail = outboxDetailText(entry);
-                const accepted =
-                  entry.state === "received" || entry.state === "published";
-                const showReference =
-                  accepted && Boolean(entry.support_reference);
-                const showIssue =
-                  entry.state === "published" && Boolean(entry.issue_url);
-                const actionBusy = outboxActionId === entry.id;
-                const expiryLabel = entry.receipt_expires_at
-                  ? `Receipt expires ${formatReportDate(entry.receipt_expires_at)}`
-                  : `Expires ${formatReportDate(entry.expires_at)}`;
-
-                return (
-                  <li key={entry.id} className="help-report-card">
-                    <div className="help-report-header">
-                      <span className="help-report-state">
-                        {OUTBOX_STATE_LABELS[entry.state]}
-                      </span>
-                      <span className="help-report-meta">
-                        v{entry.app_version}
-                      </span>
-                    </div>
-                    <p className="help-report-meta">
-                      Created {formatReportDate(entry.queued_at)} ·{" "}
-                      {expiryLabel}
-                    </p>
-                    {detail ? (
-                      <p className="help-report-detail">{detail}</p>
-                    ) : null}
-                    {showReference ? (
-                      <p className="help-report-detail">
-                        Reference: <code>{entry.support_reference}</code>
-                      </p>
-                    ) : null}
-                    <div className="help-report-actions">
-                      {showReference ? (
-                        <Button
-                          type="button"
-                          onClick={() =>
-                            void copyValue(
-                              "reference",
-                              entry.support_reference as string,
-                              "reports",
-                            )
-                          }
-                        >
-                          Copy reference
-                        </Button>
-                      ) : null}
-                      {showIssue ? (
-                        <>
-                          <a
-                            href={entry.issue_url as string}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="help-action-link"
-                          >
-                            Open published issue
-                          </a>
-                          <Button
-                            type="button"
-                            onClick={() =>
-                              void copyValue(
-                                "issue",
-                                entry.issue_url as string,
-                                "reports",
-                              )
-                            }
-                          >
-                            Copy issue link
-                          </Button>
-                        </>
-                      ) : null}
-                      {entry.can_retry && onRetryOutbox ? (
-                        <Button
-                          type="button"
-                          disabledReason={actionBusy ? BUSY_REASON : undefined}
-                          onClick={() => onRetryOutbox(entry.id)}
-                        >
-                          Retry now
-                        </Button>
-                      ) : null}
-                      {entry.has_local_payload ? (
-                        <a
-                          href={diagnosticsOutboxBundleHref(entry.id)}
-                          download={`sharecut-diagnostics-${entry.id}.zip`}
-                          className="help-action-link"
-                        >
-                          Save ZIP
-                        </a>
-                      ) : null}
-                      {entry.can_cancel && onCancelOutbox ? (
-                        <Button
-                          type="button"
-                          disabledReason={actionBusy ? BUSY_REASON : undefined}
-                          onClick={() => onCancelOutbox(entry.id)}
-                        >
-                          Cancel pending upload
-                        </Button>
-                      ) : null}
-                      {entry.can_discard_local && onDiscardLocalOutbox ? (
-                        <Button
-                          type="button"
-                          disabledReason={actionBusy ? BUSY_REASON : undefined}
-                          onClick={() => onDiscardLocalOutbox(entry.id)}
-                        >
-                          Discard local files
-                        </Button>
-                      ) : null}
-                      {entry.can_delete && onDeleteOutbox ? (
-                        <Button
-                          type="button"
-                          disabledReason={actionBusy ? BUSY_REASON : undefined}
-                          onClick={() => {
-                            deletedIndexRef.current = index;
-                            onDeleteOutbox(entry.id);
-                          }}
-                        >
-                          Delete
-                        </Button>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {currentCopy ? (
-            <p
-              className={
-                currentCopy.tone === "error"
-                  ? "inline-error pipeline-error"
-                  : "share-dialog-status"
-              }
-            >
-              {currentCopy.message}
-            </p>
-          ) : statusNotice ? (
-            <p
-              className={
-                statusNotice.tone === "error"
-                  ? "inline-error pipeline-error"
-                  : "share-dialog-status"
-              }
-            >
-              {statusNotice.message}
-            </p>
-          ) : null}
-          <div className="share-dialog-live">
-            <InlineError message={outboxError} />
-          </div>
-        </div>
+        <HelpReportsOutboxSection
+          outboxEntries={outboxEntries}
+          outboxLoading={outboxLoading}
+          outboxError={outboxError}
+          outboxActionId={outboxActionId}
+          statusNotice={statusNotice}
+          currentCopy={currentCopy}
+          reportsListRef={reportsListRef}
+          reportsEmptyActionRef={reportsEmptyActionRef}
+          deletedIndexRef={deletedIndexRef}
+          onOpenReportStep={() => onStepChange("report")}
+          onCopyValue={(kind, value, scope) =>
+            void copyValue(kind, value, scope)
+          }
+          onRetryOutbox={onRetryOutbox}
+          onCancelOutbox={onCancelOutbox}
+          onDiscardLocalOutbox={onDiscardLocalOutbox}
+          onDeleteOutbox={onDeleteOutbox}
+        />
       ) : (
-        <div className="share-dialog-body stack">
-          <p className="host-mcp-lead">
-            Includes logs and settings. No audio, transcripts or project files.
-            Nothing is uploaded when you create it.
-          </p>
-          {bundle ? (
-            <div className="stack" role="status" aria-live="polite">
-              <p>
-                Saved to <code>{bundle.path}</code>
-              </p>
-              <p>
-                Bundle size: {(bundle.size_bytes / 1024).toFixed(1)} KiB. App
-                version: {bundle.app_version}.
-              </p>
-              <details>
-                <summary>Preview what's included</summary>
-                <ul>
-                  {bundle.files.map((file) => (
-                    <li key={file}>{file}</li>
-                  ))}
-                </ul>
-              </details>
-              <label htmlFor="report-description">Describe the problem</label>
-              <p id="report-description-hint">
-                Enter at least 10 characters to submit a report.
-              </p>
-              <textarea
-                id="report-description"
-                aria-describedby="report-description-hint"
-                value={description}
-                maxLength={4000}
-                onChange={(event) => onDescriptionChange(event.target.value)}
-              />
-              {reportAvailable ? (
-                <label className="help-report-consent">
-                  <input
-                    type="checkbox"
-                    checked={consent}
-                    onChange={(event) => onConsentChange(event.target.checked)}
-                  />
-                  <span>
-                    I agree to upload my description and diagnostics ZIP. Both
-                    will be publicly accessible; the ZIP link expires after 30
-                    days.
-                  </span>
-                </label>
-              ) : null}
-              {submitted ? (
-                <p>
-                  {reportStatus === "failed"
-                    ? "Report publication failed. Download the ZIP and contact support. "
-                    : reportStatus === "publish_uncertain"
-                      ? "Publication could not be confirmed. Check publication status later, or save the ZIP and contact support. "
-                      : reportStatus === "published"
-                        ? "Report published. "
-                        : supportReference
-                          ? "Report received. Waiting to publish. "
-                          : "Report queued for publication. "}
-                  <a href={submitted} target="_blank" rel="noreferrer">
-                    Check publication status
-                  </a>
-                  .{" "}
-                  {publishedIssueUrl ? (
-                    <a
-                      href={publishedIssueUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open published issue
-                    </a>
-                  ) : null}
-                </p>
-              ) : null}
-              <p>
-                If submission is unavailable, reveal the zip in your file
-                manager (macOS Downloads: Option-Command-L) and attach it to the
-                support request. The bundle is not sent anywhere until you
-                attach it.
-              </p>
-            </div>
-          ) : null}
-          {offlineOffer && bundle && !submitted ? (
-            <div className="help-offline-offer stack">
-              <p className="help-report-detail">
-                You&apos;re offline or the report service couldn&apos;t be
-                reached. Send this report when ShareCut Studio is running and
-                can connect? Your description and diagnostics ZIP will be public
-                if accepted. Pending reports are kept on this computer for up to
-                7 days; the public ZIP and status expire 30 days after
-                acceptance, and the GitHub issue may remain.
-              </p>
-              <div className="help-report-actions">
-                {onQueueOffline ? (
-                  <Button
-                    variant="primary"
-                    type="button"
-                    disabledReason={
-                      busy || queueing
-                        ? BUSY_REASON
-                        : description.trim().length < 10
-                          ? "Describe the problem in at least 10 characters to save."
-                          : !consent
-                            ? "Agree to the upload to save."
-                            : undefined
-                    }
-                    aria-busy={queueing || undefined}
-                    onClick={onQueueOffline}
-                  >
-                    {queueing ? "Saving…" : "Send when online"}
-                  </Button>
-                ) : null}
-                <a
-                  href={diagnosticsBundleHref(bundle.filename)}
-                  download={bundle.filename}
-                  className="help-action-link"
-                >
-                  Save diagnostics ZIP
-                </a>
-                {onDiscardOfflineOffer ? (
-                  <Button
-                    type="button"
-                    disabledReason={queueing ? BUSY_REASON : undefined}
-                    onClick={onDiscardOfflineOffer}
-                  >
-                    Discard
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-          {copyTarget && reportCopyScope ? (
-            <div className="stack">
-              {copyTarget.supportReference ? (
-                <p>
-                  Reference: <code>{copyTarget.supportReference}</code>
-                </p>
-              ) : null}
-              {copyTarget.supportReference ? (
-                <Button
-                  type="button"
-                  onClick={() =>
-                    void copyValue(
-                      "reference",
-                      copyTarget.supportReference as string,
-                      reportCopyScope,
-                    )
-                  }
-                >
-                  Copy reference
-                </Button>
-              ) : null}
-              {copyTarget.issueUrl ? (
-                <Button
-                  type="button"
-                  onClick={() =>
-                    void copyValue(
-                      "issue",
-                      copyTarget.issueUrl as string,
-                      reportCopyScope,
-                    )
-                  }
-                >
-                  Copy issue link
-                </Button>
-              ) : null}
-              {currentCopy ? (
-                <p
-                  className={
-                    currentCopy.tone === "error"
-                      ? "inline-error pipeline-error"
-                      : "share-dialog-status"
-                  }
-                >
-                  {currentCopy.message}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {issueHref ? (
-            <p className="help-support-link">
-              <a
-                href={fallbackHref ?? undefined}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open support
-              </a>
-            </p>
-          ) : null}
-          <div className="share-dialog-live">
-            <InlineError message={error} />
-          </div>
-        </div>
+        <HelpReportStepSection
+          error={error}
+          bundle={bundle}
+          description={description}
+          onDescriptionChange={onDescriptionChange}
+          consent={consent}
+          onConsentChange={onConsentChange}
+          submitted={submitted}
+          reportStatus={reportStatus}
+          supportReference={supportReference}
+          reportAvailable={reportAvailable}
+          issueHref={issueHref}
+          fallbackHref={fallbackHref}
+          busy={busy}
+          queueing={queueing}
+          offlineOffer={offlineOffer}
+          onQueueOffline={onQueueOffline}
+          onDiscardOfflineOffer={onDiscardOfflineOffer}
+          publishedIssueUrl={publishedIssueUrl}
+          copyTarget={copyTarget}
+          reportCopyScope={reportCopyScope}
+          currentCopy={currentCopy}
+          onCopyValue={(kind, value, scope) =>
+            void copyValue(kind, value, scope)
+          }
+        />
       )}
       <p className="sr-only" role="status">
         {liveAnnouncement ? (
