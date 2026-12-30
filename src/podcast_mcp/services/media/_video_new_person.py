@@ -17,6 +17,7 @@ from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import (
     apply_full_span_media_asset,
     full_span_clip,
+    record_audio,
     refresh_timeline_duration,
 )
 from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata
@@ -104,6 +105,7 @@ def add_person(
     for asset in media:
         leads.append(new_recording(project, track, asset))
         project.sources.append(leads[-1])
+        record_audio(project, asset.path)
     if len(media) == 1:
         apply_full_span_media_asset(project, track, media[0])
     else:

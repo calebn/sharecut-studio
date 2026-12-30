@@ -358,7 +358,8 @@ def _without_remote_copy(source: Any) -> Any:
     storage = source.get("storage") if isinstance(source, dict) else None
     if not isinstance(storage, dict) or storage.get("remote") is None:
         return source
-    kept = {k: v for k, v in storage.items() if k != "remote" and v is not None}
+    copied = {"remote"} if source.get("video") else {"remote", "sha256", "size_bytes"}
+    kept = {k: v for k, v in storage.items() if k not in copied and v is not None}
     if kept.get("mode") == "copy" and kept.keys() <= _BUCKET_ONLY_STORAGE_KEYS:
         return {k: v for k, v in source.items() if k != "storage"}
     return {**source, "storage": kept}

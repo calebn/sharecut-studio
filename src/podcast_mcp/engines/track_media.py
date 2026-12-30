@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import unplayable_told
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
 from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.models.video import MediaStorage
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
@@ -113,6 +115,34 @@ def register_media_sources(project: EpisodeProject) -> list[SourceRecording]:
     return made
 
 
+def _audio_fp(project: EpisodeProject, path: str) -> str | None:
+    try:
+        return compute_quick_fp(resolve_under_workspace(project, path)).digest
+    except (OSError, ValueError):
+        return None
+
+
+def record_audio(project: EpisodeProject, path: str) -> None:
+    if (digest := _audio_fp(project, path)) is None:
+        return
+    for source in project.sources:
+        if source.path == path and source.video is None:
+            storage = source.storage or MediaStorage(mode="copy")
+            source.storage = storage.model_copy(update={"quick_fp": digest})
+
+
+def holds_recorded_audio(
+    project: EpisodeProject, path: Path, sources: Iterable[SourceRecording]
+) -> bool:
+    root = project.workspace_path()
+    recorded = {
+        source.storage.quick_fp
+        for source in sources
+        if source.storage is not None and (root / source.path).resolve() == path.resolve()
+    }
+    return _audio_fp(project, str(path)) in recorded - {None}
+
+
 def apply_full_span_media_asset(
     project: EpisodeProject,
     track: Track,
@@ -124,6 +154,7 @@ def apply_full_span_media_asset(
     set_track_clips(project, track.id, [full_span_clip(track.id, duration)])
     refresh_timeline_duration(project)
     register_media_sources(project)
+    record_audio(project, media.path)
     return media
 
 

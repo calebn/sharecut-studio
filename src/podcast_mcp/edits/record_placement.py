@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 from podcast_mcp.engines.clips_ops import new_clip_id
 from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
+from podcast_mcp.engines.track_media import record_audio
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -66,6 +67,7 @@ def upsert_source(
         existing.duration_sec = duration_s
         existing.sample_rate = sample_rate
         existing.channels = channels
+        record_audio(project, rel)
         return existing
     src = SourceRecording(
         id=source_id,
@@ -79,6 +81,7 @@ def upsert_source(
         clipping_truncated=clipping_truncated,
     )
     project.sources.append(src)
+    record_audio(project, rel)
     return src
 
 
