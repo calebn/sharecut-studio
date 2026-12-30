@@ -1,18 +1,21 @@
 """Root command group: one choke point for CLI errors that would otherwise be an
 unhandled-exception traceback (#488, #773).
 
-Two families land here, both printed as ``Error: <message>`` on stderr with exit 1:
+Three families land here, all printed as ``Error: <message>`` on stderr with exit 1:
 
 - a ``filelock.Timeout`` (``ProjectBusyError`` / ``RenderBusyError`` or a raw one) from a
   busy project/render lock (#488);
 - a domain guard error — a ``CodedError`` refusal (``util/coded_error.py``: an unknown id,
   a missing file or project, ``TranscriptRefineRequiredError``, ``AlignAcceptRequiredError``,
   ...), printed with its ``(code <code>)``, or a plain ``ValueError`` / ``RuntimeError``, the
-  base classes most other guard exceptions across ``services`` / ``edits`` use (#773, #1178).
+  base classes most other guard exceptions across ``services`` / ``edits`` use (#773, #1178);
+- a full disk, a read-only folder or a disk error (``util/write_failure.py``), and a file or
+  folder that is missing, in the way or not allowed. Any other ``OSError``, and a failed
+  FFmpeg, may be a bug and keeps its traceback.
 
-Set ``PODCAST_DEBUG=1`` to get the original traceback instead of either message — useful
+Set ``PODCAST_DEBUG=1`` to get the original traceback instead of the message — useful
 for a real bug (``TypeError``, a bad unpack) that happens to subclass one of the two
-caught types, or to see exactly where a busy lock came from.
+caught base types, or to see exactly where a busy lock came from.
 
 A few ``RuntimeError`` subclasses always pass through untouched, debug flag or not,
 because nothing in this codebase raises them as a domain condition:
@@ -32,6 +35,12 @@ unaffected — its except clause runs first and this group never sees the except
 
 from __future__ import annotations
 
+import codecs
+import errno
+import os
+import sqlite3
+import sys
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -40,9 +49,12 @@ from typer.core import TyperGroup
 
 from podcast_mcp import settings
 from podcast_mcp.cli.handoff import try_hand_off
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.document_sync import HeldForHost
 from podcast_mcp.util.coded_error import CodedError, describe_error
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.project_state import ProjectBusyError, busy_message
+from podcast_mcp.util.write_failure import is_disk_full, is_not_writable, project_write_failed
 
 _DEBUG_ENV_VAR = "PODCAST_DEBUG"
 _DEBUG_HINT = f"(set {_DEBUG_ENV_VAR}=1 for the traceback)"
@@ -61,6 +73,14 @@ _PASSTHROUGH: tuple[type[BaseException], ...] = (
 
 _DOMAIN_ERRORS: tuple[type[BaseException], ...] = (CodedError, ValueError, RuntimeError)
 
+
+_FILE_ERRORS: tuple[type[OSError], ...] = (
+    FileNotFoundError,
+    FileExistsError,
+    IsADirectoryError,
+    NotADirectoryError,
+    PermissionError,
+)
 
 _DEBUG_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
@@ -90,8 +110,51 @@ def _host_busy_message(exc: Timeout) -> str:
     return " ".join(details)
 
 
+def _is_project_write(path: Path) -> bool:
+    """Whether a refused *path* is in a project folder, and was not only to be read."""
+    if path.exists() and not os.access(path, os.R_OK):
+        return False
+    return any((folder / EPISODE_PROJECT_FILENAME).is_file() for folder in path.parents)
+
+
+def _disk_message(exc: BaseException) -> str | None:
+    """What stopped a read or a write, in plain words; ``None`` for what may be a bug."""
+    if is_disk_full(exc) and not isinstance(exc, OSError):
+        exc = OSError(errno.ENOSPC, "No space left on device")  # FFmpeg met it
+    name = exc.filename if isinstance(exc, OSError) else None
+    path = Path(name).absolute() if isinstance(name, str) else None
+    # The advice on a read-only folder is about the project's. Elsewhere the error says more: the
+    # path, or without one what was refused, such as a port.
+    if not is_not_writable(exc) or (path and _is_project_write(path)):
+        told = project_write_failed(exc, path.parent if path else Path.cwd())
+        if told is not None:
+            return describe_error(told)
+    if not isinstance(exc, OSError) or not (isinstance(exc, _FILE_ERRORS) or path):
+        return None
+    said = exc.strerror or str(exc)
+    return (f"{said}: {name}" if path else said) or None
+
+
+def _write_utf8() -> None:
+    """Make stdout and stderr take any text, also a pipe or file on Windows (cp1252).
+
+    A name or an arrow that the encoding lacks would fail a command that has saved its change.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        encoding = getattr(stream, "encoding", None)
+        if reconfigure is None or not encoding:
+            continue
+        if codecs.lookup(encoding).name != "utf-8" or getattr(stream, "errors", None) == "strict":
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 class BusyErrorGroup(TyperGroup):
     """See module docstring: the CLI's one choke point for a busy lock or domain error."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        _write_utf8()
+        return super().main(*args, **kwargs)
 
     def invoke(self, ctx: Any) -> Any:
         error_line: str
@@ -113,6 +176,11 @@ class BusyErrorGroup(TyperGroup):
             if _debug_enabled():
                 raise
             error_line = f"Error: {describe_error(exc)} {_DEBUG_HINT}"
+        except (OSError, sqlite3.OperationalError, CalledProcessError) as exc:
+            message = _disk_message(exc)
+            if _debug_enabled() or message is None:
+                raise
+            error_line = f"Error: {message} {_DEBUG_HINT}"
         # Exit outside the except block so the caught traceback does not stay chained
         # onto typer.Exit(1) and pin stack locals (such as a WAL SyncStore handle).
         typer.echo(error_line, err=True)

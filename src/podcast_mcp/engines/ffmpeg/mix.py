@@ -356,6 +356,7 @@ class MixMixin:
                 str(output_path),
             ],
             check=True,
+            capture_output=True,
         )
         return output_path
 

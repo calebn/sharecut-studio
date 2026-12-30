@@ -12,6 +12,7 @@ from podcast_mcp.export.audio import specs_from_extensions
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService, _at_episode_rate, _slug
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _seed_bounce_project(
@@ -374,3 +375,41 @@ def test_an_opus_bounce_keeps_its_own_rate():
     ):
         opus, flac = _at_episode_rate(project, tracks[:1], specs)
     assert (opus, flac.sample_rate) == (specs[0], 44100)
+
+
+def test_a_format_that_no_export_writes_is_refused_before_anything_renders(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = _seed_bounce_project(minimal_project, sample_wav)
+    with (
+        patch("podcast_mcp.services.media.bounce._render_private_stems") as render,
+        pytest.raises(CodedValueError, match="can't write xyz") as refused,
+    ):
+        BounceService(ws).bounce(BounceRequest(formats=["wav", ".XYZ"]))
+    assert refused.value.code == "bounce_format_unknown"
+    render.assert_not_called()
+
+
+@pytest.mark.parametrize("ext", ["aif", "aiff", "caf", "mka", "wma", "ac3"])
+def test_a_format_that_only_ffmpeg_knows_is_still_written(
+    minimal_project: Path, sample_wav: Path, ext: str
+) -> None:
+    ws = _seed_bounce_project(minimal_project, sample_wav)
+    (path,) = BounceService(ws).bounce(BounceRequest(formats=[ext]))
+    assert path.suffix == f".{ext}"
+    probe = FFmpegEngine().probe(path)
+    assert probe.channels and probe.require_duration_sec() > 0.5
+
+
+def test_a_format_that_this_ffmpeg_lacks_is_refused_before_anything_renders(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    ws = _seed_bounce_project(minimal_project, sample_wav)
+    with (
+        patch.object(FFmpegEngine, "supports_encode", return_value=False),
+        patch("podcast_mcp.services.media.bounce._render_private_stems") as render,
+        pytest.raises(ValueError, match="needs the aac encoder"),
+    ):
+        BounceService(ws).bounce(BounceRequest(formats=["m4a"]))
+    render.assert_not_called()
+    assert not (ws.project.export_dir() / "bounces").exists()

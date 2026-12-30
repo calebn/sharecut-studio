@@ -436,8 +436,7 @@ the camera file and the recording it follows are the same (`edits/camera_places.
   follows the old file. Two files of two hours take up to 8 seconds. After a cancel, after a minute on a slow disk or with a
   file that can't be read, the audio is replaced all the same and its cameras need a sync.
 - `ingest consolidate` keeps the camera files. A recording that it extracted again, with the same length, keeps its
-  cameras if the sound says so, and the file that they followed isn't written over. It names those that have to be
-  synced again.
+  cameras if the sound says so. It names those that have to be synced again.
 - Going back to an older version keeps a place that was found since then, where that version has none or has the
   file where the room's clock put it. The preview says how many. A place by sound, timecode or hand that the
   older version had comes back. Where nothing else changed since, there is nothing to go back to, and the refusal

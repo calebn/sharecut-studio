@@ -23,7 +23,8 @@ from podcast_mcp.engines.alignment_audit import (
     vad_speech_intervals,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.media_names import NameClaims, claim_path, folded_path, numbered_names
+from podcast_mcp.engines.media_names import claim_path, fill_claimed, numbered_names
+from podcast_mcp.engines.media_probe import unplayable_told
 from podcast_mcp.engines.session_clock import (
     file_time_for_session,
 )
@@ -43,9 +44,10 @@ _NO_VIDEOS: Mapping[Path, SoundWav] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
-class IngestFiles(NameClaims):
-    """The names an ingest may not take, or may rewrite, and what it reads for a video."""
+class IngestFiles:
+    """The names an ingest may not take, and what it reads for a video."""
 
+    reserved: Collection[str] = ()
     #: The WAV to read in the place of each video (``video_wavs``).
     videos: Mapping[Path, SoundWav] = field(default_factory=lambda: _NO_VIDEOS)
 
@@ -84,6 +86,8 @@ class ConsolidateResult:
     #: What to tell of the sound of videos: which sound track it is, what is missing.
     sound_notes: Sequence[str] = ()
     session_trimmed: bool = False
+    #: The files this run made, which go again when the project doesn't take them.
+    written: Sequence[Path] = ()
 
 
 def speaker_slug(name: str) -> str:
@@ -257,35 +261,19 @@ def _extract_to_raw(
     output_dir: Path,
     filename: str,
     reserved: Collection[str],
-    regenerating: set[str],
-) -> tuple[Path, bool]:
-    """Extract ``part`` (source, start, end) into ``output_dir``; True when the name is new.
+) -> Path:
+    """Extract ``part`` (source, start, end) into ``output_dir`` under a free name.
 
-    It takes a free name, or one it is regenerating. The names are relative to the folder above
-    ``output_dir``. The file is written beside its name and moved there whole, so a failed run
-    leaves an earlier output as it was. Without a ``codec`` the source itself is moved there.
+    ``reserved`` is relative to the folder above ``output_dir``. An earlier run's file stays,
+    because History plays it. Without a ``codec`` the source itself is moved there.
     """
     source, start, end = part
     staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav" if codec else source
     try:
         if codec:
             eng.extract_segment(source, staged, start, end, codec=codec)
-        out = claim_path(
-            output_dir.parent,
-            numbered_names(output_dir, filename),
-            reserved,
-            regenerating=regenerating,
-        )
-        rel = folded_path(out.relative_to(output_dir.parent).as_posix())
-        new = rel not in regenerating
-        regenerating.discard(rel)
-        try:
-            publish_completed_file(staged, out)
-        except BaseException:
-            if new:
-                out.unlink(missing_ok=True)
-            raise
-        return out, new
+        out = claim_path(output_dir.parent, numbered_names(output_dir, filename), reserved)
+        return fill_claimed(out, lambda path: publish_completed_file(staged, path))
     finally:
         staged.unlink(missing_ok=True)
 
@@ -305,8 +293,7 @@ def consolidate_speakers(
 ) -> ConsolidateResult:
     """Extract one WAV per speaker from the first listed source file.
 
-    No output takes the name of a file on disk or of a reserved path, unless ``files`` says an
-    earlier run made it (see ``engines/media_names``).
+    No output takes the name of a file on disk or of a reserved path (``engines/media_names``).
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     groups = list(manifest.resolve_sources(audio_dir))
@@ -330,12 +317,6 @@ def consolidate_speakers(
     )
 
     eng = FFmpegEngine()
-    inputs = {path.resolve() for _name, paths in groups for path in paths}
-    rewritable = {
-        folded_path(rel)
-        for rel in files.regenerating
-        if (output_dir.parent / rel).resolve() not in inputs
-    }
     uses = Counter(path for _name, paths in groups for path in paths)
     made: list[Path] = []
     for name, paths in groups:
@@ -348,11 +329,13 @@ def consolidate_speakers(
             for i, src_path in enumerate(paths):
                 wav = files.videos.get(src_path)
                 read = wav.path if wav else src_path
+                with unplayable_told(src_path):
+                    duration = eng.probe(read).require_duration_sec()
                 window_start = extract_start_sec if i == 0 else None
                 start, end = _extract_window(
                     name,
                     src_path,
-                    eng.probe(read).require_duration_sec(),
+                    duration,
                     window_start,
                     extract_duration_sec,
                     session_starts.get(name, 0.0),
@@ -364,18 +347,16 @@ def consolidate_speakers(
                 codec: str | None = wav.codec if wav else "pcm_s16le"
                 if wav and window_start is None and not uses[src_path]:
                     codec = None  # nothing reads this WAV after that, so no copy is needed
-                out, new = _extract_to_raw(
+                out = _extract_to_raw(
                     eng,
                     (read, start, end),
                     codec,
                     output_dir,
                     f"{output_stem(name, i)}.wav",
                     files.reserved,
-                    rewritable,
                 )
                 outs.append(out)
-                if new:
-                    made.append(out)
+                made.append(out)
                 source_alignments.append(
                     AlignmentResult(
                         reference=primary,
@@ -407,6 +388,7 @@ def consolidate_speakers(
         transcript_overlap_sec=overlap_sec,
         ignored_sources=ignored,
         session_trimmed=extract_start_sec is not None,
+        written=made,
     )
 
 

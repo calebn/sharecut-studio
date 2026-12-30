@@ -47,8 +47,6 @@ from podcast_mcp.models import (
     TrackRole,
     workspace_artifacts_dir,
 )
-from podcast_mcp.models.actor import must_ask
-from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_listen import drift_window, suggest_reach_sec
 from podcast_mcp.services.media.ingest_manifest import (
@@ -92,7 +90,6 @@ from podcast_mcp.services.media.ingest_sources import (
     CamerasBefore,
     compare_extracted_again,
     consolidated_sources,
-    earlier_outputs,
     kept_sources,
 )
 from podcast_mcp.services.media.restore_on_demand import restore_freed
@@ -104,6 +101,7 @@ from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.binaries import FFmpegPair, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
+from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 from podcast_mcp.util.write_failure import full_disk_told
 
@@ -255,14 +253,12 @@ class IngestService:
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
         groups = manifest.resolve_sources(audio_dir)
         cut = videos_cut(groups, extract_start_sec, extract_duration_sec)
-        # An assistant's run takes new names, so Undo still finds the earlier audio.
-        earlier = set() if must_ask(Effect.REPLACE_FILE) else earlier_outputs(self.ws.project)
         with full_disk_told(raw_dir), video_wavs(groups, raw_dir, cut) as videos:
             result = consolidate_speakers(
                 manifest,
                 audio_dir,
                 raw_dir,
-                files=IngestFiles(reserved_raw_paths(self.ws.project), earlier, videos.wavs),
+                files=IngestFiles(reserved_raw_paths(self.ws.project), videos.wavs),
                 analysis_start_sec=analysis_start_sec,
                 analysis_duration_sec=analysis_duration_sec,
                 extract_start_sec=extract_start_sec,
@@ -375,6 +371,17 @@ class IngestService:
         )
 
     def apply_consolidated_tracks(self, result: ConsolidateResult) -> AppliedConsolidation:
+        """Make *result* the episode's tracks. The files it wrote go again when that fails."""
+        from podcast_mcp.services.document import rollback_uncommitted_raw_files
+
+        before = project_file_revision(self.ws.project)
+        try:
+            return self._apply_consolidated_tracks(result)
+        except BaseException:  # Ctrl-C too
+            rollback_uncommitted_raw_files(self.ws.project, before, list(result.written))
+            raise
+
+    def _apply_consolidated_tracks(self, result: ConsolidateResult) -> AppliedConsolidation:
         from podcast_mcp.engines.ffmpeg import FFmpegEngine
         from podcast_mcp.engines.track_media import media_asset_from_path
 
@@ -409,6 +416,7 @@ class IngestService:
 
             ws_path = p.workspace_path().resolve()
             kept, cameras = kept_sources(p), CamerasBefore.of(p)
+            warnings.extend(_removed_tracks(p, set(track_ids.values())))
             p.timeline.tracks = []
             p.timeline.clips = []
             align_meta: dict[str, SpeakerIngestAlignment] = {}
@@ -479,6 +487,17 @@ class IngestService:
         return AppliedConsolidation(
             track_ids=[t.id for t in self.ws.project.tracks], warnings=list(warnings)
         )
+
+
+def _removed_tracks(project: EpisodeProject, stay: set[str]) -> list[str]:
+    """The line for the tracks that a consolidate doesn't make again, such as music."""
+    gone = [t.label or t.speaker or t.id for t in project.tracks if t.id not in stay]
+    if not gone:
+        return []
+    return [
+        f"Removed {len(gone)} other {'track' if len(gone) == 1 else 'tracks'}: "
+        f"{', '.join(gone)}. Undo brings {'it' if len(gone) == 1 else 'them'} back."
+    ]
 
 
 def suggest_alignment_for_manifest(

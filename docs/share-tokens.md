@@ -1612,7 +1612,7 @@ and landing:
 video, is refused at `required`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later.
 A writer that picks its own file name rebuilds what the project already says, takes a free name
-(bounces, an agent's `ingest consolidate`) or refuses an agent a taken one (`edit join-train`,
+(bounces, `ingest consolidate`) or refuses an agent a taken one (`edit join-train`,
 and `speaker_enroll_tool` where the voiceprint was made from a chosen segment).
 Three more refuse an agent a call that would replace a file, at either setting
 (`actor_not_permitted`): `ingest_verify_alignment_tool` and `ingest_suggest_alignment_tool` with a

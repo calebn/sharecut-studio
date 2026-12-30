@@ -11,9 +11,18 @@ from podcast_mcp.engines.media_probe import (
     has_several_audio_streams,
     probe_first_audio_duration_sec,
     probe_media,
+    unplayable_told,
 )
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.process import TimeoutExpired
+
+
+def test_a_file_that_a_slow_drive_holds_back_is_not_called_unplayable(tmp_path: Path) -> None:
+    with pytest.raises(CodedError) as told, unplayable_told(tmp_path / "Ann.wav"):
+        raise TimeoutExpired(["ffprobe"], 10)
+    assert told.value.code == "audio_read_timeout"
+    assert str(told.value).startswith("Ann.wav took too long to read. Check that its drive")
 
 
 @pytest.mark.parametrize("audio_duration", [None, 0, -1, float("nan"), float("inf")])

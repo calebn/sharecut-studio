@@ -4,11 +4,17 @@ BusyErrorGroup choke point (cli/busy.py) alongside the busy-lock handling (#488)
 
 from __future__ import annotations
 
+import errno
+import io
+import os
+import subprocess
+import sys
+
 import pytest
 import typer
 from typer.testing import CliRunner
 
-from podcast_mcp.cli.busy import BusyErrorGroup, _debug_enabled
+from podcast_mcp.cli.busy import BusyErrorGroup, _debug_enabled, _write_utf8
 from podcast_mcp.cli.main import app
 
 runner = CliRunner()
@@ -330,3 +336,98 @@ def test_local_cli_catches_use_describe_error_without_keyerror_quotes(minimal_pr
     )
     assert rec_err.exit_code == 1
     assert rec_err.stderr.strip() == "unknown participant p1 (code participant_not_found)"
+
+
+def _fails_with(exc: BaseException) -> typer.testing.Result:
+    demo = _build_app()
+
+    @demo.command("boom")
+    def _boom() -> None:
+        raise exc
+
+    return runner.invoke(demo, ["boom"])
+
+
+_NO_FFMPEG_ROOM = subprocess.CalledProcessError(1, ["ffmpeg"], stderr="No space left on device")
+
+
+@pytest.mark.parametrize(
+    "exc", [OSError(errno.ENOSPC, "No space left on device"), _NO_FFMPEG_ROOM], ids=["ours", "ff"]
+)
+def test_a_full_disk_is_told_in_plain_words(exc):
+    result = _fails_with(exc)
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error: The disk is full, so the project could not be written.")
+
+
+def test_a_read_only_project_folder_is_told_and_another_path_is_named(minimal_project, tmp_path):
+    inside = str(minimal_project.parent / "artifacts" / "x.json")
+    told = _fails_with(OSError(errno.EROFS, "Read-only file system", inside))
+    assert "Studio could not write to the project folder." in told.stderr
+    outside = str(tmp_path / "out.json")
+    told = _fails_with(PermissionError(errno.EACCES, "Permission denied", outside))
+    assert told.stderr.startswith(f"Error: Permission denied: {outside} (set PODCAST_DEBUG=1")
+
+
+def test_a_refused_port_is_not_called_a_read_only_folder():
+    said = "error while attempting to bind on address ('127.0.0.1', 80): permission denied"
+    told = _fails_with(PermissionError(errno.EACCES, said))
+    assert told.stderr.startswith(f"Error: {said} (set PODCAST_DEBUG=1")
+
+
+def test_a_missing_file_is_named(tmp_path):
+    path = tmp_path / "nope.yaml"
+    args = ["ingest", "report", "--audio-dir", str(tmp_path), "--manifest", str(path)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Error: No such file or directory: {path}")
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [subprocess.CalledProcessError(1, ["ffmpeg"], stderr="bad filter"), ConnectionResetError()],
+    ids=["ffmpeg", "network"],
+)
+def test_a_failure_that_may_be_a_bug_keeps_its_traceback(exc):
+    assert _fails_with(exc).exception is exc
+
+
+def test_a_file_that_is_no_audio_is_refused_by_name(minimal_project, tmp_path):
+    folder = tmp_path / "rec"
+    folder.mkdir()
+    (folder / "notes.wav").write_text("hello")
+    (folder / "ingest.yaml").write_text(
+        "speakers:\n  - name: Ann\n    sources: [notes.wav]\n", encoding="utf-8"
+    )
+    project = ["--project", str(minimal_project)]
+    add = ["episode", "add-track", *project, "--id", "x", "--file", str(folder / "notes.wav")]
+    files = ["--audio-dir", str(folder), "--manifest", str(folder / "ingest.yaml")]
+    for args in (add, ["ingest", "consolidate", *project, *files]):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1
+        said = "Error: notes.wav is not a playable audio file. (code invalid_audio)"
+        assert result.stderr.strip().splitlines()[-1].startswith(said)
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "ascii"])
+def test_output_in_any_language_reaches_a_pipe_with_a_small_encoding(encoding):
+    env = {**os.environ, "PYTHONIOENCODING": encoding, "PYTHONUTF8": "0"}
+    code = (
+        "import typer; from podcast_mcp.cli.busy import BusyErrorGroup\n"
+        "app = typer.Typer(cls=BusyErrorGroup)\n"
+        "@app.command('x')\ndef x(): typer.echo('Undo \\u2192 \\u0418\\u0432\\u0430\\u043d')\n"
+        "@app.command('y')\ndef y(): typer.echo('\\u2192 \\udcff', err=True)\n"
+        "app()\n"
+    )
+    for command, stream, text in (("x", "stdout", "Undo → Иван"), ("y", "stderr", "→ \\udcff")):
+        done = subprocess.run(
+            [sys.executable, "-c", code, command], env=env, capture_output=True, timeout=60
+        )
+        assert done.returncode == 0, done.stderr
+        assert getattr(done, stream).decode("utf-8").strip() == text
+
+
+def test_a_stream_that_cannot_change_its_encoding_is_left_alone(monkeypatch):
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", None)
+    _write_utf8()

@@ -346,7 +346,7 @@ describe("SavePopover Download a copy", () => {
       "2 changes waiting to send are not in this copy.",
     );
     expect(dialog).toHaveTextContent(
-      "To use it, unzip it into the episode folder.",
+      "To use it, unzip it into a new, empty folder.",
     );
   });
 
