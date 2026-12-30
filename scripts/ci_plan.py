@@ -142,7 +142,8 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_smoke.py",
     "tests/e2e/test_fixture_social.py",
 )
-# Run on every src/ change, outside the budget: any source file can add a route or a store.
+# The `changed` scope runs these on every src/ change, outside the budget: any source file
+# can add a route or a store.
 SRC_CATALOG_TESTS = (
     "tests/test_gui_route_inventory.py",
     "tests/test_persistent_store_catalog.py",
