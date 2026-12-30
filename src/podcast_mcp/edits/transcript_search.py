@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
@@ -238,6 +239,77 @@ def _plays(
     return [_with_timeline_spans(timeline, match)]
 
 
+def _lexicon_forms(transcript: Transcript) -> tuple[str, ...]:
+    return transcript.memoize_words(
+        "search.lexicon_forms",
+        lambda: tuple(lexicon_form(w.text) for w in transcript.words),
+    )
+
+
+def _normalized_forms(transcript: Transcript) -> tuple[str, ...]:
+    return transcript.memoize_words(
+        "search.normalized_forms",
+        lambda: tuple(normalize_text(w.text) for w in transcript.words),
+    )
+
+
+def _word_forms_for_search(
+    transcript: Transcript, *, use_lexicon: bool, fuzzy: bool, unspaced: bool
+) -> Sequence[str]:
+    if not fuzzy:
+        if not unspaced:
+            return [w.text for w in transcript.words]
+        return transcript.memoize_words(
+            "search.raw_letters",
+            lambda: tuple(letters_only(w.text) for w in transcript.words),
+        )
+    if use_lexicon:
+        if not unspaced:
+            return _lexicon_forms(transcript)
+        return transcript.memoize_words(
+            "search.lexicon_letters",
+            lambda: tuple(letters_only(f) for f in _lexicon_forms(transcript)),
+        )
+    if not unspaced:
+        return _normalized_forms(transcript)
+    return transcript.memoize_words(
+        "search.normalized_letters",
+        lambda: tuple(letters_only(f) for f in _normalized_forms(transcript)),
+    )
+
+
+def _said_parts(transcript: Transcript) -> tuple[tuple[str, int, bool, bool], ...]:
+    return transcript.memoize_words(
+        "search.said_parts",
+        lambda: tuple(
+            (part, index, at == 0, at == len(forms) - 1)
+            for index, (word, form_text) in enumerate(
+                zip(transcript.words, _lexicon_forms(transcript), strict=True)
+            )
+            if not word.suppressed
+            for forms in [form_text.split()]
+            for at, part in enumerate(forms)
+        ),
+    )
+
+
+def _unspaced_letters(transcript: Transcript) -> tuple[str, tuple[int, ...]]:
+    def build() -> tuple[str, tuple[int, ...]]:
+        letters: list[str] = []
+        indices: list[int] = []
+        for index, (word, form_text) in enumerate(
+            zip(transcript.words, _lexicon_forms(transcript), strict=True)
+        ):
+            if word.suppressed:
+                continue
+            for letter in letters_only(form_text):
+                letters.append(letter)
+                indices.append(index)
+        return "".join(letters), tuple(indices)
+
+    return transcript.memoize_words("search.unspaced_letters", build)
+
+
 def _said(
     transcript: Transcript,
     speaker: str,
@@ -247,40 +319,39 @@ def _said(
 ) -> Iterator[TranscriptMatch]:
     """The runs of words of *transcript* that say *asked*; its last word may *goes_on*."""
     # One entry for each part of each word: "New York" can be one word of a transcript.
-    parts = [
-        (part, index, at == 0, at == len(forms) - 1)
-        for index, word in enumerate(transcript.words)
-        if not word.suppressed
-        for forms in [lexicon_form(word.text).split()]
-        for at, part in enumerate(forms)
-    ]
+    parts = _said_parts(transcript)
+    k = len(asked)
+    limit = len(parts) - k + 1
+    if limit <= 0:
+        return
     *before, last = asked
-    for n in range(len(parts) - len(asked) + 1):
-        taken = parts[n : n + len(asked)]
-        end = taken[-1][0]
-        if (
-            [part[0] for part in taken[:-1]] == before
-            and (end.startswith(last) if goes_on else end == last)
-            and taken[0][2]
-            and taken[-1][3]
-        ):
-            yield _match(transcript, speaker, taken[0][1], taken[-1][1])
+    if k == 1:
+        for part, index, is_first, is_last in parts:
+            if is_first and is_last and (part.startswith(last) if goes_on else part == last):
+                yield _match(transcript, speaker, index, index)
+        return
+    for n in range(limit):
+        if not parts[n][2]:
+            continue
+        last_part = parts[n + k - 1]
+        if not last_part[3]:
+            continue
+        end = last_part[0]
+        if not (end.startswith(last) if goes_on else end == last):
+            continue
+        if all(parts[n + m][0] == before[m] for m in range(k - 1)):
+            yield _match(transcript, speaker, parts[n][1], last_part[1])
 
 
 def _said_unspaced(
     transcript: Transcript, speaker: str, asked: Sequence[str]
 ) -> Iterator[TranscriptMatch]:
     """The shortest runs of words of *transcript* that hold *asked*, wherever its words begin."""
-    letters = [
-        (letter, index)
-        for index, word in enumerate(transcript.words)
-        if not word.suppressed
-        for letter in letters_only(lexicon_form(word.text))
-    ]
-    text, phrase = "".join(letter for letter, _ in letters), letters_only("".join(asked))
+    text, indices = _unspaced_letters(transcript)
+    phrase = letters_only("".join(asked))
     at = text.find(phrase) if phrase else -1
     while at >= 0:
-        yield _match(transcript, speaker, letters[at][1], letters[at + len(phrase) - 1][1])
+        yield _match(transcript, speaker, indices[at], indices[at + len(phrase) - 1])
         at = text.find(phrase, at + 1)
 
 
@@ -296,6 +367,84 @@ def phrase_place(
         return matches[0] if matches else None
     playing = [(m.timeline_start, m) for m in matches if m.timeline_start is not None]
     return min(playing, key=lambda row: abs(row[0] - at))[1] if playing else None
+
+
+def _places_fallback(
+    forms: Sequence[str], hidden: Sequence[bool], asked: str
+) -> Iterator[tuple[int, int]]:
+    def asked_in(first: int, last: int) -> bool:
+        return asked in " ".join(filter(None, forms[first : last + 1]))
+
+    after = 0
+    for i in range(len(forms)):
+        if i < after:
+            continue
+        for j in range(i, min(len(forms), i + 16)):
+            if hidden[j]:
+                break
+            if asked_in(i, j):
+                # The window opens up to 15 words early: keep only the words that match.
+                yield next(k for k in range(j, i - 1, -1) if asked_in(k, j)), j
+                after = j + 1
+                break
+
+
+_SearchSegment = tuple[str, tuple[int, ...], tuple[int, ...], tuple[int, ...]]
+
+
+def _build_search_segments(
+    forms: Sequence[str], hidden: Sequence[bool]
+) -> tuple[_SearchSegment, ...]:
+    n = len(forms)
+    segments: list[_SearchSegment] = []
+    idx = 0
+    while idx < n:
+        if hidden[idx]:
+            idx += 1
+            continue
+        seg_words: list[str] = []
+        word_indices: list[int] = []
+        char_starts: list[int] = []
+        char_ends: list[int] = []
+        offset = 0
+        while idx < n and not hidden[idx]:
+            form = forms[idx]
+            if form:
+                if seg_words:
+                    offset += 1
+                seg_words.append(form)
+                word_indices.append(idx)
+                char_starts.append(offset)
+                offset += len(form)
+                char_ends.append(offset)
+            idx += 1
+        if seg_words:
+            segments.append(
+                (" ".join(seg_words), tuple(word_indices), tuple(char_starts), tuple(char_ends))
+            )
+    return tuple(segments)
+
+
+def _iter_segment_matches(
+    segments: Sequence[_SearchSegment], asked: str
+) -> Iterator[tuple[int, int]]:
+    q_len = len(asked)
+    for seg_text, word_indices, char_starts, char_ends in segments:
+        pos = seg_text.find(asked)
+        while pos >= 0:
+            m_first = bisect_right(char_ends, pos)
+            m_last = bisect_right(char_ends, pos + q_len - 1)
+            first = word_indices[m_first]
+            last = word_indices[m_last]
+            if last - first < 16:
+                yield first, last
+                if m_last + 1 >= len(char_starts):
+                    break
+                pos = seg_text.find(asked, char_starts[m_last + 1])
+            elif m_first + 1 < len(char_starts):
+                pos = seg_text.find(asked, char_starts[m_first + 1])
+            else:
+                break
 
 
 def _places(
@@ -318,21 +467,11 @@ def _places(
             at = text.find(asked, at + 1)
         return
 
-    def asked_in(first: int, last: int) -> bool:
-        return asked in " ".join(filter(None, forms[first : last + 1]))
+    if not asked or asked != asked.strip():
+        yield from _places_fallback(forms, hidden, asked)
+        return
 
-    after = 0
-    for i in range(len(forms)):
-        if i < after:
-            continue
-        for j in range(i, min(len(forms), i + 16)):
-            if hidden[j]:
-                break
-            if asked_in(i, j):
-                # The window opens up to 15 words early: keep only the words that match.
-                yield next(k for k in range(j, i - 1, -1) if asked_in(k, j)), j
-                after = j + 1
-                break
+    yield from _iter_segment_matches(_build_search_segments(forms, hidden), asked)
 
 
 def search_transcript(
@@ -383,6 +522,22 @@ def _placed(project: EpisodeProject, matches: Sequence[TranscriptMatch]) -> list
     return [_with_timeline_spans(timeline, match) for match in matches]
 
 
+def _memoized_search_segments(
+    transcript: Transcript,
+    forms: Sequence[str],
+    *,
+    use_lexicon: bool,
+    include_suppressed: bool,
+) -> tuple[_SearchSegment, ...]:
+    return transcript.memoize_words(
+        "search.segments",
+        lambda: _build_search_segments(
+            forms, [word.suppressed and not include_suppressed for word in transcript.words]
+        ),
+        inputs=(use_lexicon, include_suppressed),
+    )
+
+
 def _said_in(
     project: EpisodeProject,
     query: str,
@@ -394,8 +549,10 @@ def _said_in(
     defaults: EffectiveConfig,
 ) -> list[TranscriptMatch]:
     """The matches of :func:`search_transcript`, without when the show plays them."""
-    form = lexicon_form if lexicon_form(query) else normalize_text
+    use_lexicon = bool(lexicon_form(query))
+    form = lexicon_form if use_lexicon else normalize_text
     unspaced = is_unspaced(letters_only(query))
+    speaker_norm = normalize_text(speaker) if speaker else ""
 
     def said(text: str) -> str:
         shown = form(text) if fuzzy else text
@@ -410,7 +567,7 @@ def _said_in(
     for idx, utt in enumerate(combined.utterances):
         if track_id and utt.track_id != track_id:
             continue
-        if speaker and normalize_text(utt.speaker) != normalize_text(speaker):
+        if speaker_norm and normalize_text(utt.speaker) != speaker_norm:
             continue
         if q in said(utt.text):
             matches.append(
@@ -433,12 +590,23 @@ def _said_in(
             continue
         tr = project.track_by_id(transcript.track_id)
         sp = tr.speaker if tr else transcript.track_id
-        if speaker and sp and normalize_text(sp) != normalize_text(speaker):
+        if speaker_norm and sp and normalize_text(sp) != speaker_norm:
             continue
-        forms = [said(w.text) for w in words]
-
-        hidden = [word.suppressed and not include_suppressed for word in words]
-        for first, last in _places(forms, hidden, q, unspaced):
+        forms = _word_forms_for_search(
+            transcript, use_lexicon=use_lexicon, fuzzy=fuzzy, unspaced=unspaced
+        )
+        if fuzzy and not unspaced and q == q.strip():
+            segments = _memoized_search_segments(
+                transcript,
+                forms,
+                use_lexicon=use_lexicon,
+                include_suppressed=include_suppressed,
+            )
+            hit_spans = _iter_segment_matches(segments, q)
+        else:
+            hidden = [word.suppressed and not include_suppressed for word in words]
+            hit_spans = _places(forms, hidden, q, unspaced)
+        for first, last in hit_spans:
             matches.append(
                 TranscriptMatch(
                     track_id=transcript.track_id,

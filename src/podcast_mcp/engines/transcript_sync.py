@@ -9,7 +9,7 @@ shifted or remapped. Consumers that need timeline positions map through
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -358,6 +358,22 @@ def timeline_removes_by_transcript(
     max_tl_end = max(end for _, end in timeline_removes) - SPAN_EPS_S
     if max_tl_end <= min_tl_start:
         return {}
+    active = [
+        (orig_idx, float(start), float(end))
+        for orig_idx, (start, end) in enumerate(timeline_removes)
+        if end > start
+    ]
+    if not active:
+        return {}
+    sorted_removes = sorted(active, key=itemgetter(1))
+    starts = [item[1] for item in sorted_removes]
+    prefix_max_ends: list[float] = []
+    max_end = float("-inf")
+    for _, _, tl_end in sorted_removes:
+        if tl_end > max_end:
+            max_end = tl_end
+        prefix_max_ends.append(max_end)
+
     ranges: dict[TranscriptKey, list[tuple[float, float]]] = {}
     read = RecordingTranscripts(project)
     for clip in clips:
@@ -366,14 +382,27 @@ def timeline_removes_by_transcript(
         transcripts = read.of(clip)
         if not transcripts:
             continue
-        for timeline_span in timeline_removes:
-            tl_start, tl_end = timeline_span
+        lo_bound = clip.timeline_start + SPAN_EPS_S
+        upper = bisect_left(starts, clip.timeline_end - SPAN_EPS_S + 1e-12)
+        matched: list[int] = []
+        for j in range(upper - 1, -1, -1):
+            if prefix_max_ends[j] <= lo_bound - 1e-12:
+                break
+            orig_idx, tl_start, tl_end = sorted_removes[j]
             if (
                 clip.timeline_end <= tl_start + SPAN_EPS_S
                 or clip.timeline_start >= tl_end - SPAN_EPS_S
             ):
                 continue
-            spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=SPAN_EPS_S)
+            matched.append(orig_idx)
+        if not matched:
+            continue
+        if len(matched) > 1:
+            matched.sort()
+        for orig_idx in matched:
+            spans = map_timeline_spans_over_clips(
+                [clip], [timeline_removes[orig_idx]], merge_gap=SPAN_EPS_S
+            )
             for transcript in transcripts if spans else ():
                 ranges.setdefault(transcript.key, []).extend(
                     (float(start), float(end)) for start, end in spans
@@ -458,6 +487,14 @@ def _recording_length(project: EpisodeProject, transcript: Transcript) -> float 
     return None if track is None or track.media is None else track.media.duration_sec
 
 
+def _overlaps_sorted_intervals(
+    start: float, end: float, intervals: Sequence[tuple[float, float]]
+) -> bool:
+    """Return whether ``(start, end)`` overlaps any interval in a sorted, disjoint sequence."""
+    idx = bisect_right(intervals, start, key=itemgetter(1))
+    return idx < len(intervals) and intervals[idx][0] < end
+
+
 def _archive_lost_words(
     transcript: Transcript,
     before_heard: list[tuple[float, float]],
@@ -479,7 +516,7 @@ def _archive_lost_words(
         if (
             w_end > r_lo
             and w_start < r_hi
-            and any(lo < w_end and hi > w_start for lo, hi in removed)
+            and _overlaps_sorted_intervals(w_start, w_end, removed)
             and _heard_share(word, after_heard)
             <= min(0.5, _heard_share(word, before_heard) - SPAN_EPS_S)
         ):
@@ -511,7 +548,7 @@ def _restore_transcript_words(
         if after_share >= 1 - 1e-9 or (
             after_share > 0.5
             and added
-            and any(lo < w_end and hi > w_start for lo, hi in added)
+            and _overlaps_sorted_intervals(w_start, w_end, added)
             and after_share > _heard_share(archived.word, before_heard) + SPAN_EPS_S
         ):
             restored.append(archived)
