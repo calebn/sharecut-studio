@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.history.session import settle_without_step
@@ -161,8 +162,6 @@ def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
     for key in ("url", "network_url"):
         raw_url = payload.get(key)
         if isinstance(raw_url, str) and raw_url:
-            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-
             parts = urlsplit(raw_url)
             filtered = [
                 (k, v)
