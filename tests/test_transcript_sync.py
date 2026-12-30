@@ -219,3 +219,71 @@ def test_apply_source_transcript_removes_keeps_words_identity_on_non_overlapping
     apply_source_transcript_removes(p, {"host": [(2.0, 3.0)]})
     assert tr.words is original_words
     assert tr.archived_words == []
+
+
+def test_words_follow_clips_and_come_back_skip_untouched_words_with_exact_parity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.engines import transcript_sync
+    from podcast_mcp.models import ArchivedTranscriptWord
+
+    p = _project_with_clip_and_words()
+    p.tracks.append(Track(id="guest", label="Guest"))
+    p.clips = [
+        Clip(id="h0", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(id="g0", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+    ]
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="cut_me", start=0.2, end=0.8),
+                TranscriptWord(text="zero_len", start=0.5, end=0.5),
+                TranscriptWord(text="stay_one", start=2.0, end=2.5),
+                TranscriptWord(text="stay_two", start=8.0, end=8.5),
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=4, word=TranscriptWord(text="already_heard", start=4.0, end=4.5)
+                ),
+                ArchivedTranscriptWord(
+                    ordinal=5, word=TranscriptWord(text="bring_back", start=9.5, end=10.0)
+                ),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            words=[TranscriptWord(text="rippled_only", start=1.0, end=1.5)],
+        ),
+    ]
+    heard_calls = 0
+    real_heard_share = transcript_sync._heard_share
+
+    def counted_share(word: TranscriptWord, heard: list[tuple[float, float]]) -> float:
+        nonlocal heard_calls
+        heard_calls += 1
+        return real_heard_share(word, heard)
+
+    monkeypatch.setattr(transcript_sync, "_heard_share", counted_share)
+
+    # Ripple-shifting guest timeline_start without changing host source bounds skips guest word scans.
+    with transcript_sync.words_follow_clips(p, {"host", "guest"}):
+        p.clips[0].source_start = 1.0
+        p.clips[1].timeline_start = 0.5
+    assert [w.text for w in p.transcripts[0].words] == [
+        "stay_one",
+        "already_heard",
+        "stay_two",
+        "bring_back",
+    ]
+    assert [e.word.text for e in p.transcripts[0].archived_words] == ["cut_me", "zero_len"]
+    assert [w.text for w in p.transcripts[1].words] == ["rippled_only"]
+    # Only the 2 overlapping active words + 2 archived words were evaluated (not stay_one/stay_two/rippled_only).
+    assert heard_calls < 10
+
+    heard_calls = 0
+    with transcript_sync.words_come_back(p, {"host", "guest"}):
+        p.clips[0].source_start = 0.0
+    assert "cut_me" in [w.text for w in p.transcripts[0].words]
+    assert "zero_len" in [w.text for w in p.transcripts[0].words]
+    assert heard_calls < 10

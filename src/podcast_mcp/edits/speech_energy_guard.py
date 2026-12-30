@@ -59,7 +59,11 @@ from podcast_mcp.engines.audio_audit import (
     timeline_window_samples,
 )
 from podcast_mcp.engines.clips_ops import clip_clear_of_range, clips_for_track
-from podcast_mcp.engines.lane_window import carried_spans, lane_placements, read_samples
+from podcast_mcp.engines.lane_window import (
+    carried_spans,
+    lane_coverage_spans,
+    read_samples,
+)
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, LevelProfile
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.models import CutSpeechWord, EpisodeProject
@@ -309,10 +313,7 @@ def _peer_speaks_near_span(
     )
     if extent is not None:
         end = min(end, extent)
-    coverage = merge_intervals(
-        ((part.tl_start, part.tl_end) for part in lane_placements(project, track)) if track else (),
-        gap=0.0,
-    )
+    coverage = lane_coverage_spans(project, track) if track else []
     reader = _PeerSpanReader(
         project=project,
         peer_track_id=peer_track_id,
@@ -627,15 +628,7 @@ def _measure_single_peer_track(
     tid_unread: list[tuple[float, float]] = []
     refs = _voice_refs(ctx.project, [tid, *ctx.owner_track_ids], ctx.caches)
     peer_voice = _gain_db(ctx.project, tid) + refs[tid]
-    span_owner_mean = _owner_relative_levels(
-        ctx.project,
-        ctx.checked,
-        ctx.owner_track_ids,
-        refs,
-        ctx.caches,
-        windowed=False,
-        defaults=ctx.defaults,
-    )
+    span_owner_mean: list[float | None] | None = None
     span_owner_loudest: list[float | None] | None = None
     for index, (tl_start, tl_end) in carried_spans(ctx.project, tid, ctx.checked, ctx.min_overlap):
         rms = measure_timeline_rms_db(
@@ -686,6 +679,16 @@ def _measure_single_peer_track(
                     )
                 span_owner = span_owner_loudest[index]
             else:
+                if span_owner_mean is None:
+                    span_owner_mean = _owner_relative_levels(
+                        ctx.project,
+                        ctx.checked,
+                        ctx.owner_track_ids,
+                        refs,
+                        ctx.caches,
+                        windowed=False,
+                        defaults=ctx.defaults,
+                    )
                 span_owner = span_owner_mean[index]
             calibrated = _fallback_peer_speaks(
                 ctx, tid, (tl_start, tl_end), rms, peer_voice, span_owner, own_voice=own_voice

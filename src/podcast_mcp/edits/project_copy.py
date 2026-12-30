@@ -122,17 +122,21 @@ def cut_copy(project: EpisodeProject) -> EpisodeProject:
     )
 
 
-def adopt_cut_copy(target: EpisodeProject, made: EpisodeProject) -> None:
+def adopt_cut_copy(
+    target: EpisodeProject, made: EpisodeProject, *, share_made: bool = False
+) -> None:
     """Put a finished :func:`cut_copy` into ``target`` in place, so holders of ``target`` see it.
 
     ``project.merge.adopt_project_state`` for a cut: changed sections are copied the way
     ``cut_copy`` copies them, not deeply, since the two already share their words. A caller
     may keep reading ``made`` and the cut's report, but must not write to its words, nor to
-    the lists and dicts inside the report: ``target``'s edit log may hold the same ones.
+    the lists and dicts inside the report: ``target``'s edit log may hold the same ones. When
+    ``share_made`` is true, the caller is discarding ``made``, so sections created by
+    ``cut_copy`` can be moved onto ``target`` without another full copy.
     """
     for name in type(target).model_fields:
         value = getattr(made, name)
         current = getattr(target, name)
         if current is not value and current != value:
-            setattr(target, name, SECTION_COPIES[name](value))
+            setattr(target, name, value if share_made else SECTION_COPIES[name](value))
     target._timeline_moves = made._timeline_moves

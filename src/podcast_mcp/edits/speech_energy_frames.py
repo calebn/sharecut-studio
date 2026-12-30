@@ -19,7 +19,11 @@ from podcast_mcp.edits.voiced_runs import (
     carries_speech_pitch,
 )
 from podcast_mcp.engines.clips_ops import clip_clear_of_range, remove_timeline_range_from_clips
-from podcast_mcp.engines.lane_window import Placement, SampleRun, lane_clip_placements
+from podcast_mcp.engines.lane_window import (
+    Placement,
+    SampleRun,
+    lane_clip_placements,
+)
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
     VOICE_FLOOR_OVER_ROOM_DB,
@@ -28,8 +32,9 @@ from podcast_mcp.engines.level_profile import (
     speech_level_db,
 )
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
-from podcast_mcp.engines.sample_grid import Piece, lay_out
+from podcast_mcp.engines.sample_grid import Piece, PieceCells, lay_out
 from podcast_mcp.models import Clip, EpisodeProject
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
@@ -134,38 +139,68 @@ def _removal_cells(
     offset = cache.timeline_offset_sec if cache else 0.0
     origin = round(offset * rate)
     removal_start, removal_end = removal_span if removal_span is not None else (start, end)
+    if removal_end <= removal_start:
+        return _RemovedCells(rate, offset, origin, [], [], [])
     pairs = lane_clip_placements(project, track) if track else []
     limit = track.media.duration_sec if track and track.media else None
-    clips = [
-        _piece_clip(clip, placement)
-        if math.isfinite(placement.tl_end)
-        else clip.model_copy(
-            update={
-                "source_end": clip.source_start
-                + max(0.0, (end if limit is None else limit) - clip.timeline_start)
-            }
-        )
-        for clip, placement in pairs
-    ]
-    cells = lay_out([Piece.of(c) for c in clips], rate)
-    gone_cells: list[tuple[float, float]] = []
-    kept_cells: list[tuple[float, float]] = []
-    runs: list[SampleRun] = []
-    for clip, (_, placement), cell in zip(clips, pairs, cells, strict=True):
-        if removal_end <= removal_start or clip_clear_of_range_fn(clip, removal_start, removal_end):
-            bounds = [(clip.source_start, clip.source_end)]
-        else:
-            bounds = [
-                (piece.source_start, piece.source_end)
-                for piece in remove_timeline_range_from_clips(
-                    [clip], removal_start, removal_end, defaults=defaults
+    all_finite = all(math.isfinite(placement.tl_end) for _, placement in pairs)
+
+    def _build_pieces_and_cells() -> tuple[list[Piece], list[PieceCells]]:
+        built_pieces: list[Piece] = []
+        for clip, placement in pairs:
+            if math.isfinite(placement.tl_end):
+                built_pieces.append(
+                    Piece(
+                        placement.src_start,
+                        placement.src_end,
+                        placement.tl_start,
+                        placement.tl_end,
+                        placement.scale,
+                    )
                 )
-            ]
+            else:
+                src_end = clip.source_start + max(
+                    0.0, (end if limit is None else limit) - clip.timeline_start
+                )
+                built_pieces.append(Piece.of(clip.model_copy(update={"source_end": src_end})))
+        return built_pieces, lay_out(built_pieces, rate)
+
+    if track is not None and all_finite:
+        pieces, cells = frozen(
+            ("lane_removal_pieces_cells", id(project), track.id, rate),
+            _build_pieces_and_cells,
+            keep=project,
+        )
+    else:
+        pieces, cells = _build_pieces_and_cells()
+    gone_cells: list[tuple[float, float]] = []
+    runs: list[SampleRun] = []
+    clipped_kept: dict[int, list[tuple[int, int]]] = {}
+    for index, ((clip, placement), piece, cell) in enumerate(
+        zip(pairs, pieces, cells, strict=True)
+    ):
+        if clip_clear_of_range_fn is clip_clear_of_range and (
+            clip.timeline_end <= removal_start or clip.timeline_start >= removal_end
+        ):
+            continue
+        piece_clip = (
+            _piece_clip(clip, placement)
+            if math.isfinite(placement.tl_end)
+            else clip.model_copy(update={"source_end": piece.source_end})
+        )
+        if clip_clear_of_range_fn(piece_clip, removal_start, removal_end):
+            continue
+        bounds = [
+            (removed_piece.source_start, removed_piece.source_end)
+            for removed_piece in remove_timeline_range_from_clips(
+                [piece_clip], removal_start, removal_end, defaults=defaults
+            )
+        ]
         kept = [(round(a * rate), round(b * rate)) for a, b in bounds]
+        clipped_kept[index] = kept
         gone = subtract_intervals([(cell.first, cell.first + cell.source_count)], kept)
         on_timeline = [(cell.timeline_of(int(a)), cell.timeline_of(int(b))) for a, b in gone]
         gone_cells.extend(on_timeline)
-        kept_cells.extend((cell.timeline_of(a), cell.timeline_of(b)) for a, b in kept)
         for (a, _), (t0, t1) in zip(gone, on_timeline, strict=True):
             runs.append(SampleRun(placement.media, t0, int(a), t1 - t0, cell.scale))
     window = (
@@ -173,6 +208,23 @@ def _removal_cells(
         math.inf if end == removal_end else round((end - offset) * rate) + origin,
     )
     inside = intersect_intervals(merge_intervals(gone_cells), [window])
+    if not inside:
+        return _RemovedCells(rate, offset, origin, [], [], runs)
+    in_lo = inside[0][0]
+    in_hi = inside[-1][1]
+    kept_cells: list[tuple[float, float]] = []
+    for index, (piece, cell) in enumerate(zip(pieces, cells, strict=True)):
+        if index in clipped_kept:
+            kept_cells.extend(
+                (cell.timeline_of(a), cell.timeline_of(b)) for a, b in clipped_kept[index]
+            )
+        elif cell.stop > in_lo and cell.dest < in_hi:
+            kept_cells.append(
+                (
+                    cell.timeline_of(round(piece.source_start * rate)),
+                    cell.timeline_of(round(piece.source_end * rate)),
+                )
+            )
     shared = intersect_intervals(inside, kept_cells)
     sole = subtract_intervals(inside, shared)
     return _RemovedCells(rate, offset, origin, _as_cells(sole), _as_cells(shared), runs)
@@ -355,8 +407,11 @@ def _frame_coverage_mask(
             / cache.sample_rate
         )
     starts = lo + np.arange(size) * LEVEL_FRAME_SEC
+    hi = lo + size * LEVEL_FRAME_SEC
     mask = np.zeros(size, dtype=bool)
     for left, right in coverage:
+        if right <= lo or left >= hi:
+            continue
         mask |= (starts >= left) & (starts + LEVEL_FRAME_SEC <= right)
     return mask
 

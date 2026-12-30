@@ -100,3 +100,87 @@ def test_a_cut_check_lays_each_lane_out_once(project: EpisodeProject, layouts: l
     assess_cut_speech(project, removal, defaults=load_defaults())
     assert "guest" in layouts
     assert len(layouts) == len(set(layouts))
+
+
+def test_timeline_window_samples_shares_sub_ulp_reads_in_frozen_state(
+    project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.config.defaults import EffectiveConfig
+    from podcast_mcp.engines import audio_audit
+
+    reads = 0
+    real_played = audio_audit._played_window
+
+    def counted_played(
+        ep: EpisodeProject,
+        track_id: str,
+        t_start: float,
+        t_end: float,
+        *,
+        defaults: EffectiveConfig,
+    ) -> np.ndarray:
+        nonlocal reads
+        reads += 1
+        return real_played(ep, track_id, t_start, t_end, defaults=defaults)
+
+    monkeypatch.setattr(audio_audit, "_played_window", counted_played)
+    defaults = load_defaults()
+    with frozen_state():
+        a = audio_audit.timeline_window_samples(project, "host", 0.5, 1.5, defaults=defaults)
+        b = audio_audit.timeline_window_samples(
+            project, "host", 0.5, float(np.nextafter(1.5, np.inf)), defaults=defaults
+        )
+    assert reads == 1
+    assert a is not None and b is not None
+    np.testing.assert_array_equal(a[0], b[0])
+
+
+def test_timeline_window_samples_separates_half_sample_nextafter_boundaries(
+    project: EpisodeProject,
+) -> None:
+    from podcast_mcp.engines import audio_audit
+
+    half_sample = 65 / 128  # 0.5078125 * 8000 == 4062.5
+    defaults = load_defaults()
+    with frozen_state():
+        at_edge = audio_audit.timeline_window_samples(
+            project, "host", half_sample, half_sample + 0.01, defaults=defaults
+        )
+        half_open = audio_audit.timeline_window_samples(
+            project,
+            "host",
+            float(np.nextafter(half_sample, np.inf)),
+            float(np.nextafter(half_sample + 0.01, np.inf)),
+            defaults=defaults,
+        )
+    uncached = audio_audit.timeline_window_samples(
+        project,
+        "host",
+        float(np.nextafter(half_sample, np.inf)),
+        float(np.nextafter(half_sample + 0.01, np.inf)),
+        defaults=defaults,
+    )
+    assert at_edge is not None and half_open is not None and uncached is not None
+    np.testing.assert_array_equal(half_open[0], uncached[0])
+    assert not np.array_equal(at_edge[0], half_open[0])
+
+
+def test_lane_coverage_spans_folds_ulp_split_gaps_like_lane_placements(
+    project: EpisodeProject,
+) -> None:
+    boundary = 1.0 + 1e-12
+    project.clips = [
+        Clip(id="s1", track_id="host", source_start=0.0, source_end=1.0, timeline_start=0.0),
+        Clip(
+            id="s2",
+            track_id="host",
+            source_start=1.0,
+            source_end=3.0,
+            timeline_start=boundary,
+        ),
+    ]
+    host = project.track_by_id("host")
+    assert host is not None
+    expected = [(p.tl_start, p.tl_end) for p in lanes.lane_placements(project, host)]
+    assert lanes.lane_coverage_spans(project, host) == expected
+    assert len(expected) == 1
