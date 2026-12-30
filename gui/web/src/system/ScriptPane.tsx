@@ -286,6 +286,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       currentMatch,
       canSeekTurn,
       canSpeaker,
+      skipUnsure: unsureCount !== undefined,
     });
 
     const liveRef = useRef<ScriptLive>({

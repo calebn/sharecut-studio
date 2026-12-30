@@ -600,3 +600,251 @@ describe("per-turn WeakMap cache and replacementChanges lookup parity", () => {
     ).toEqual([{ indices: [5] }, { indices: [2] }]);
   });
 });
+
+describe("postings edge cases and randomized reference parity", () => {
+  const turnOfWords = (words: ScriptWord[]): ScriptTurn => ({
+    ...first(SCRIPT_TURNS),
+    words,
+  });
+
+  it("enforces greedy non-overlapping matches on repeating multi-word tokens", () => {
+    const turns = [
+      turnOfWords([
+        { index: 0, key: "host:a:0", text: "um" },
+        { index: 1, key: "host:a:1", text: "Um," },
+        { index: 2, key: "host:a:2", text: "um" },
+        { index: 3, key: "host:a:3", text: "um." },
+      ]),
+    ];
+    expect(findMatches(turns, "um um", false)).toEqual([
+      { indices: [0, 1] },
+      { indices: [2, 3] },
+    ]);
+    expect(findMatches(turns.slice(0, 1), "um um", true)).toEqual([
+      { indices: [2, 3] },
+    ]);
+
+    const three = [
+      turnOfWords([
+        { index: 0, key: "host:a:0", text: "um" },
+        { index: 1, key: "host:a:1", text: "um" },
+        { index: 2, key: "host:a:2", text: "um" },
+      ]),
+    ];
+    expect(findMatches(three, "um um", false)).toEqual([{ indices: [0, 1] }]);
+
+    const backtrack = [
+      turnOfWords([
+        { index: 0, key: "host:a:0", text: "a" },
+        { index: 1, key: "host:a:1", text: "a" },
+        { index: 2, key: "host:a:2", text: "a" },
+        { index: 3, key: "host:a:3", text: "b" },
+      ]),
+    ];
+    expect(findMatches(backtrack, "a a b", false)).toEqual([
+      { indices: [1, 2, 3] },
+    ]);
+  });
+
+  it("breaks repeating phrases on muted and punctuation-only words, while skipping cuts", () => {
+    const turns = [
+      turnOfWords([
+        { index: 0, key: "host:a:0", text: "um" },
+        { index: 1, key: "host:a:1", text: "um", mark: { kind: "muted" } },
+        { index: 2, key: "host:a:2", text: "um" },
+        {
+          index: 3,
+          key: "host:a:3",
+          text: "uh",
+          mark: { kind: "cut", id: "c1", seconds: 0.2 },
+        },
+        { index: 4, key: "host:a:4", text: "um" },
+        { index: 5, key: "host:a:5", text: "..." },
+        { index: 6, key: "host:a:6", text: "um" },
+      ]),
+    ];
+    expect(findMatches(turns, "um um", false)).toEqual([{ indices: [2, 4] }]);
+    expect(findMatches(turns, "...", false)).toEqual([]);
+    expect(findMatches(turns, "um ...", false)).toEqual([]);
+  });
+
+  it("handles Unicode case folding and mode switching on the same turns reference", () => {
+    const turns = [
+      turnOfWords([
+        { index: 0, key: "host:a:0", text: "Straße" },
+        { index: 1, key: "host:a:1", text: "STRASSE" },
+        { index: 2, key: "host:a:2", text: "λόγος" },
+        { index: 3, key: "host:a:3", text: "ΛΌΓΟΣ" },
+        { index: 4, text: "unkeyed" },
+        { index: 5, text: "word" },
+      ]),
+    ];
+    expect(findMatches(turns, "strasse", false)).toEqual([
+      { indices: [0] },
+      { indices: [1] },
+    ]);
+    expect(findMatches(turns, "Straße", true)).toEqual([{ indices: [0] }]);
+    expect(findMatches(turns, "STRASSE", true)).toEqual([{ indices: [1] }]);
+    expect(findMatches(turns, "ΛΌΓΟΣ", false)).toEqual([
+      { indices: [2] },
+      { indices: [3] },
+    ]);
+    expect(findMatches(turns, "λόγος", true)).toEqual([{ indices: [2] }]);
+    expect(findMatches(turns, "unkeyed word", false)).toEqual([
+      { indices: [4, 5] },
+    ]);
+  });
+
+  it("matches naive reference across randomized multi-transcript turns and queries", () => {
+    const refKey = (text: string, caseSensitive: boolean) => {
+      const bare = text
+        .normalize("NFC")
+        .replace(/^[\p{P}\s]+/u, "")
+        .replace(/[\p{P}\s]+$/u, "")
+        .replace(/[\u2018\u2019\u02bc]/g, "'");
+      return caseSensitive ? bare : bare.toUpperCase().toLowerCase();
+    };
+    const refFind = (
+      turns: readonly ScriptTurn[],
+      query: string,
+      caseSensitive: boolean,
+    ): FindHit[] => {
+      const needle = query
+        .split(/\s+/)
+        .filter((t) => t !== "")
+        .map((t) => refKey(t, caseSensitive));
+      if (needle.length === 0 || needle.includes("")) return [];
+      const groups = new Map<string, { index: number; key: string | null }[]>();
+      const seen = new Set<string>();
+      for (const turn of turns) {
+        for (const w of turn.words) {
+          if (w.mark?.kind === "cut") continue;
+          if (w.key !== undefined) {
+            const lastColon = w.key.lastIndexOf(":");
+            const canonical =
+              lastColon < 0
+                ? w.key
+                : `${w.key.slice(0, lastColon + 1)}${w.key.slice(lastColon + 1).replace(/~\d+$/, "")}`;
+            if (seen.has(canonical)) continue;
+            seen.add(canonical);
+          }
+          const owner =
+            w.key === undefined ? "" : w.key.slice(0, w.key.lastIndexOf(":"));
+          const muted = w.mark?.kind === "muted" || w.muted === true;
+          const list = groups.get(owner) ?? [];
+          list.push({
+            index: w.index,
+            key: muted ? null : refKey(w.text, caseSensitive),
+          });
+          groups.set(owner, list);
+        }
+      }
+      const hits: FindHit[] = [];
+      for (const group of groups.values()) {
+        let at = 0;
+        while (at < group.length) {
+          const ok =
+            at + needle.length <= group.length &&
+            needle.every((tok, j) => group[at + j]?.key === tok);
+          if (ok) {
+            const indices = group
+              .slice(at, at + needle.length)
+              .map((w) => w.index) as [number, ...number[]];
+            hits.push({ indices });
+            at += needle.length;
+          } else {
+            at += 1;
+          }
+        }
+      }
+      return hits.sort((a, b) => a.indices[0] - b.indices[0]);
+    };
+
+    let seed = 0x12345678;
+    const rand = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % n;
+    };
+    const pool = [
+      "um",
+      "Um,",
+      "UM!",
+      "um",
+      "(room)",
+      "Room.",
+      "don't",
+      "don\u2019t",
+      "Stra\u00dfe",
+      "STRASSE",
+      "\u03bb\u03cc\u03b3\u03bf\u03c2",
+      "...",
+      "a",
+      "b",
+    ];
+    const owners = ["host:a", "guest:b", undefined];
+    for (let trial = 0; trial < 25; trial++) {
+      const turns: ScriptTurn[] = [];
+      let idx = 0;
+      const counters = [0, 0, 0];
+      for (let t = 0; t < 18; t++) {
+        const words: ScriptWord[] = [];
+        const len = 1 + rand(6);
+        for (let w = 0; w < len; w++) {
+          const ownerIdx = rand(owners.length);
+          const owner = owners[ownerIdx];
+          const repeat =
+            owner !== undefined &&
+            w === 0 &&
+            counters[ownerIdx]! > 0 &&
+            rand(5) === 0;
+          const wi = repeat ? counters[ownerIdx]! - 1 : counters[ownerIdx]!++;
+          const key =
+            owner === undefined
+              ? undefined
+              : `${owner}:${wi}${repeat ? "~2" : ""}`;
+          const roll = rand(10);
+          const mark: ScriptWord["mark"] | undefined =
+            roll === 0
+              ? { kind: "cut", id: `c${idx}`, seconds: 0.1 }
+              : roll === 1
+                ? { kind: "muted" }
+                : undefined;
+          words.push({
+            index: idx++,
+            ...(key ? { key } : {}),
+            text: pool[rand(pool.length)]!,
+            ...(mark ? { mark } : {}),
+            ...(roll === 2 ? { muted: true } : {}),
+          });
+        }
+        turns.push({ ...first(SCRIPT_TURNS), id: `t${t}`, words });
+      }
+      const queries = [
+        "um",
+        "um um",
+        "um um um",
+        "Room",
+        "don't",
+        "strasse",
+        "\u039b\u038c\u0393\u039f\u03a3",
+        "um room",
+        "...",
+      ];
+      for (const caseSensitive of [false, true, false]) {
+        for (const q of queries) {
+          const expected = refFind(turns, q, caseSensitive);
+          const actual = findMatches(turns, q, caseSensitive);
+          expect(actual).toEqual(expected);
+          if (actual.length > 0) {
+            expect(replacementChanges(turns, actual, "Room")).toEqual(
+              replacementChanges([...turns], expected, "Room"),
+            );
+            expect(replacementChanges(turns, actual, "um room")).toEqual(
+              replacementChanges([...turns], expected, "um room"),
+            );
+          }
+        }
+      }
+    }
+  });
+});

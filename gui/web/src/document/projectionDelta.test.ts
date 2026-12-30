@@ -286,4 +286,335 @@ describe("closed projection deltas", () => {
     );
     expect(added.video?.shots).toEqual(shots);
   });
+
+  it("isolates special-character and 'null' track keys from null parent and forbids prototype pollution", () => {
+    const specialTracks = ["null", "a:b\0c", '["clips","t0"]', "__proto__"];
+    const makeClip = (
+      id: string,
+      track_id: string,
+      timeline_start: number,
+    ) => ({
+      id,
+      track_id,
+      source_id: null,
+      source_start: 0,
+      source_end: 5,
+      timeline_start,
+      timeline_end: timeline_start + 5,
+      fade_in_ms: 0,
+      fade_out_ms: 0,
+      join_in_mode: "cut",
+      source_duration_sec: 10,
+      recording_key: null,
+    });
+    const before = minimalProject({
+      clips: {
+        clip_count: specialTracks.length,
+        tracks: Object.fromEntries(
+          specialTracks.map((tr) => [tr, [makeClip(`c-${tr}`, tr, 0)]]),
+        ),
+      },
+      effects_by_track: Object.fromEntries(
+        specialTracks.map((tr) => [
+          tr,
+          [{ effect: "eq", params: { id: `fx-${tr}` } }],
+        ]),
+      ),
+    });
+    const header = {
+      base_seq: 1,
+      base_token: "b".repeat(64),
+      audience: "host",
+      projection: "detail",
+    };
+    const delta = parseProjectionDelta({
+      ...header,
+      operations: [
+        {
+          type: "rows",
+          section: "clip_rows",
+          parent: "null",
+          before_count: 1,
+          splices: [],
+          updates: [{ index: 0, set: { timeline_start: 2.5 }, unset: [] }],
+        },
+        {
+          type: "rows",
+          section: "effect_rows",
+          parent: "a:b\0c",
+          before_count: 1,
+          splices: [],
+          updates: [{ index: 0, set: { enabled: false }, unset: [] }],
+        },
+        {
+          type: "replace",
+          section: "clip_rows",
+          parent: "__proto__",
+          value: [{ id: "safe", timeline_start: 1 }],
+        },
+      ],
+    });
+    const after = applyProjectionDelta(before, delta);
+    expect(after.clips.tracks.null?.[0]?.timeline_start).toBe(2.5);
+    expect(after.effects_by_track["a:b\0c"]).toEqual([
+      { effect: "eq", params: { id: "fx-a:b\0c" }, enabled: false },
+    ]);
+    expect(Object.hasOwn(after.clips.tracks, "__proto__")).toBe(true);
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(() =>
+      parseProjectionDelta({
+        ...header,
+        operations: [{ type: "remove", section: "clip_rows", parent: null }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseProjectionDelta({
+        ...header,
+        operations: [{ type: "remove", section: "comments", parent: "null" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseProjectionDelta({
+        ...header,
+        operations: [
+          { type: "remove", section: "clip_rows", parent: "null" },
+          { type: "remove", section: "clip_rows", parent: "null" },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("handles ASCII and surrogate-pair emoji code-point slicing in textSpan and update.text", () => {
+    const before = minimalProject({
+      transcript: {
+        utterances: [
+          {
+            track_id: "host",
+            speaker: "Host",
+            start: 0,
+            end: 2,
+            text: "hi 🦊 café 👨‍👩‍👧‍👦 end",
+            words: [],
+          },
+          {
+            track_id: "host",
+            speaker: "Host",
+            start: 2,
+            end: 4,
+            text: "plain ascii utterance",
+            words: [],
+          },
+        ],
+      },
+    });
+    const header = {
+      base_seq: 2,
+      base_token: "c".repeat(64),
+      audience: "host",
+      projection: "detail",
+    };
+    const delta = parseProjectionDelta({
+      ...header,
+      operations: [
+        {
+          type: "rows",
+          section: "utterances",
+          parent: null,
+          before_count: 2,
+          row_encoding: "predecessor-spans",
+          splices: [
+            {
+              index: 2,
+              delete: 0,
+              insert: [
+                {
+                  header: {
+                    track_id: "host",
+                    speaker: "Host",
+                    start: 4,
+                    end: 5,
+                  },
+                  // Code points: "hi "(3) + "🦊"(1) + " "(1) + "café"(4) = 9 -> slice "🦊 café" (6 code points)
+                  text: { row: 0, index: 3, count: 6 },
+                },
+                {
+                  header: {
+                    track_id: "host",
+                    speaker: "Host",
+                    start: 5,
+                    end: 6,
+                  },
+                  text: { row: 1, index: 6, count: 5 },
+                },
+              ],
+            },
+          ],
+          updates: [
+            {
+              index: 0,
+              set: {},
+              unset: [],
+              // Replace "🦊" at code-point index 3 (len 1) with "🦉"
+              text: { index: 3, delete: 1, insert: "🦉" },
+            },
+            {
+              index: 1,
+              set: {},
+              unset: [],
+              text: { index: 6, delete: 5, insert: "ASCII" },
+            },
+          ],
+        },
+      ],
+    });
+    const after = applyProjectionDelta(before, delta);
+    const utts = after.transcript!.utterances;
+    expect(utts[0]!.text).toBe("hi 🦉 café 👨‍👩‍👧‍👦 end");
+    expect(utts[1]!.text).toBe("plain ASCII utterance");
+    expect(utts[2]!.text).toBe("🦊 café");
+    expect(utts[3]!.text).toBe("ascii");
+  });
+
+  it("matches code-point reference across randomized splice and text deltas without mutating before", () => {
+    let seed = 0xabcdef01;
+    const rand = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % n;
+    };
+    const words = ["hello", "world", "🦊", "café", "🎙️", "um", "podcast"];
+    const makeText = () =>
+      Array.from({ length: 3 + rand(5) }, () => words[rand(words.length)]).join(
+        " ",
+      );
+
+    const makeClip = (
+      id: string,
+      track_id: string,
+      timeline_start: number,
+    ) => ({
+      id,
+      track_id,
+      source_id: null,
+      source_start: 0,
+      source_end: 5,
+      timeline_start,
+      timeline_end: timeline_start + 5,
+      fade_in_ms: 0,
+      fade_out_ms: 0,
+      join_in_mode: "cut",
+      source_duration_sec: 10,
+      recording_key: null,
+    });
+    let current = minimalProject({
+      clips: {
+        clip_count: 4,
+        tracks: {
+          t0: [makeClip("c0", "t0", 0), makeClip("c1", "t0", 5)],
+          t1: [makeClip("c2", "t1", 1), makeClip("c3", "t1", 6)],
+        },
+      },
+      transcript: {
+        utterances: Array.from({ length: 10 }, (_, i) => ({
+          track_id: i % 2 === 0 ? "t0" : "t1",
+          speaker: `S${i % 2}`,
+          start: i,
+          end: i + 0.8,
+          text: makeText(),
+          words: [],
+        })),
+      },
+    });
+
+    for (let step = 0; step < 15; step++) {
+      const saved = structuredClone(current);
+      const utts = current.transcript!.utterances;
+      const spliceAt = rand(utts.length);
+      const delCount = Math.min(2, utts.length - spliceAt);
+      const srcRow = rand(utts.length);
+      const srcChars = Array.from(utts[srcRow]!.text);
+      const spanIdx = rand(Math.max(1, srcChars.length - 2));
+      const spanCnt = Math.min(4, srcChars.length - spanIdx);
+      const nextCount = utts.length - delCount + 1;
+      const updIdx = rand(nextCount);
+      const expectedTargetText =
+        updIdx < spliceAt
+          ? utts[updIdx]!.text
+          : updIdx === spliceAt
+            ? srcChars.slice(spanIdx, spanIdx + spanCnt).join("")
+            : utts[updIdx - 1 + delCount]!.text;
+      const updChars = Array.from(expectedTargetText);
+      const tIdx = rand(Math.max(1, updChars.length));
+      const tDel = Math.min(2, updChars.length - tIdx);
+      const tIns = words[rand(words.length)]!;
+
+      const raw = {
+        base_seq: step,
+        base_token: "d".repeat(64),
+        audience: "host",
+        projection: "detail",
+        operations: [
+          {
+            type: "replace",
+            section: "timeline_duration_sec",
+            parent: null,
+            value: 100 + step,
+          },
+          {
+            type: "rows",
+            section: "clip_rows",
+            parent: "t0",
+            before_count: current.clips.tracks.t0!.length,
+            splices: [],
+            updates: [
+              { index: 0, set: { timeline_start: step * 0.5 }, unset: [] },
+            ],
+          },
+          {
+            type: "rows",
+            section: "utterances",
+            parent: null,
+            before_count: utts.length,
+            row_encoding: "predecessor-spans",
+            splices: [
+              {
+                index: spliceAt,
+                delete: delCount,
+                insert: [
+                  {
+                    header: {
+                      track_id: "t0",
+                      speaker: "S0",
+                      start: step,
+                      end: step + 1,
+                    },
+                    text: { row: srcRow, index: spanIdx, count: spanCnt },
+                  },
+                ],
+              },
+            ],
+            updates: [
+              {
+                index: updIdx,
+                set: { start: step + 10 },
+                unset: [],
+                text: { index: tIdx, delete: tDel, insert: tIns },
+              },
+            ],
+          },
+        ],
+      };
+      const next = applyProjectionDelta(current, parseProjectionDelta(raw));
+      expect(current).toEqual(saved);
+      expect(next.timeline_duration_sec).toBe(100 + step);
+      expect(next.clips.tracks.t0![0]!.timeline_start).toBe(step * 0.5);
+      expect(next.clips.tracks.t1).toBe(current.clips.tracks.t1);
+      expect(next.transcript!.utterances).toHaveLength(nextCount);
+      expect(next.transcript!.utterances[updIdx]!.text).toBe(
+        updChars.slice(0, tIdx).join("") +
+          tIns +
+          updChars.slice(tIdx + tDel).join(""),
+      );
+      current = next;
+    }
+  });
 });

@@ -5,6 +5,46 @@ import type {
 } from "../../system/scriptPieces";
 import { isUnspaced, lettersOnly } from "../../utils/wordSpacing";
 
+const LEADING_EDGE = /^[\p{P}\s]+/u;
+const TRAILING_EDGE = /[\p{P}\s]+$/u;
+const LEADING_EDGE_STAR = /^[\p{P}\s]*/u;
+const TRAILING_EDGE_STAR = /[\p{P}\s]*$/u;
+const APOSTROPHES = /[\u2018\u2019\u02bc]/g;
+
+const isAsciiAlnum = (code: number) =>
+  (code >= 48 && code <= 57) ||
+  (code >= 65 && code <= 90) ||
+  (code >= 97 && code <= 122);
+
+function isAsciiString(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) >= 128) return false;
+  }
+  return true;
+}
+
+/**
+ * Bare (punctuation-stripped, apostrophe-normalized, NFC) and case-folded
+ * comparison keys for a word, computed in one pass.
+ */
+function bareAndFoldedKeys(text: string): [string, string] {
+  const len = text.length;
+  if (len === 0) return ["", ""];
+  if (isAsciiString(text)) {
+    const bare =
+      isAsciiAlnum(text.charCodeAt(0)) && isAsciiAlnum(text.charCodeAt(len - 1))
+        ? text
+        : text.replace(LEADING_EDGE, "").replace(TRAILING_EDGE, "");
+    return [bare, bare.toLowerCase()];
+  }
+  const bare = text
+    .normalize("NFC")
+    .replace(LEADING_EDGE, "")
+    .replace(TRAILING_EDGE, "")
+    .replace(APOSTROPHES, "'");
+  return [bare, bare.toUpperCase().toLowerCase()];
+}
+
 /**
  * A word as the backend compares it (`transcript_replace.py`): edge
  * punctuation (and a space before it) stripped, a curly apostrophe read as a straight one, then case
@@ -14,52 +54,59 @@ import { isUnspaced, lettersOnly } from "../../utils/wordSpacing";
  * then `toLowerCase` approximates Python's `casefold` (ß is "ss", ς is "σ").
  */
 function matchKey(text: string, caseSensitive: boolean): string {
-  const bare = text
-    .normalize("NFC")
-    .replace(/^[\p{P}\s]+/u, "")
-    .replace(/[\p{P}\s]+$/u, "")
-    .replace(/[\u2018\u2019\u02bc]/g, "'");
-  return caseSensitive ? bare : bare.toUpperCase().toLowerCase();
+  const [bare, folded] = bareAndFoldedKeys(text);
+  return caseSensitive ? bare : folded;
 }
 
 const edges = (text: string): [string, string, string] => {
-  const before = /^[\p{P}\s]*/u.exec(text)?.[0] ?? "";
+  const len = text.length;
+  if (
+    len > 0 &&
+    isAsciiAlnum(text.charCodeAt(0)) &&
+    isAsciiAlnum(text.charCodeAt(len - 1))
+  ) {
+    return ["", text, ""];
+  }
+  const before = LEADING_EDGE_STAR.exec(text)?.[0] ?? "";
   const after =
-    before.length === text.length ? "" : (/[\p{P}\s]*$/u.exec(text)?.[0] ?? "");
-  return [before, text.slice(before.length, text.length - after.length), after];
+    before.length === len ? "" : (TRAILING_EDGE_STAR.exec(text)?.[0] ?? "");
+  return [before, text.slice(before.length, len - after.length), after];
 };
 
 /** A muted word (including one under a pending suggestion) is skipped by the backend and breaks phrases. */
 const isMuted = (word: ScriptWord) =>
   word.mark?.kind === "muted" || word.muted === true;
 
-/** The transcript a word belongs to ("trackId:sourceId" of its key). Words without a key share one. */
-const transcriptOf = (word: ScriptWord) =>
-  word.key === undefined ? "" : word.key.slice(0, word.key.lastIndexOf(":"));
-
-/** Strip the `~N` repeat suffix scriptModel adds when one word straddles two utterances. */
-function canonicalWordKey(key: string | undefined): string | null {
-  if (key === undefined) return null;
+/** Extract transcript owner ("trackId:sourceId") and canonical key (without `~N` repeat suffix) in one scan. */
+function ownerAndCanonical(key: string | undefined): [string, string | null] {
+  if (key === undefined) return ["", null];
   const lastColon = key.lastIndexOf(":");
-  if (lastColon < 0) return key;
+  if (lastColon < 0) return ["", key];
+  const owner = key.slice(0, lastColon);
+  if (key.indexOf("~", lastColon + 1) < 0) return [owner, key];
   const suffix = key.slice(lastColon + 1).replace(/~\d+$/, "");
-  return `${key.slice(0, lastColon + 1)}${suffix}`;
+  return [owner, `${key.slice(0, lastColon + 1)}${suffix}`];
 }
 
-type FoundWord = {
-  index: number;
-  key: string | null;
-  /** The key without marks inside it, for a language without spaces. */
-  letters: string;
+type CachedTurn = {
+  length: number;
+  indices: number[];
+  owners: string[];
+  canonicals: (string | null)[];
+  bareKeys: (string | null)[];
+  foldedKeys: (string | null)[];
 };
-type Found = readonly FoundWord[];
-type FindGroups = ReadonlyMap<string, Found>;
-type TurnEntry = {
-  index: number;
-  owner: string;
-  canonical: string | null;
-  key: string | null;
-  letters: string;
+type TranscriptIndex = {
+  indices: number[];
+  bareKeys: (string | null)[];
+  foldedKeys: (string | null)[];
+  barePostings: Map<string, number[]> | null;
+  foldedPostings: Map<string, number[]> | null;
+  bareLetters: string[] | null;
+  foldedLetters: string[] | null;
+};
+type TurnsIndex = {
+  transcripts: TranscriptIndex[];
 };
 type TurnMeta = {
   minIndex: number;
@@ -77,33 +124,46 @@ type WordLookup =
   | { kind: "turns"; spans: readonly TurnSpan[] }
   | { kind: "map"; map: ReadonlyMap<number, ScriptWord> };
 
-const indexes = new WeakMap<readonly ScriptTurn[], Map<boolean, FindGroups>>();
-const insensitiveTurns = new WeakMap<ScriptTurn, readonly TurnEntry[]>();
-const sensitiveTurns = new WeakMap<ScriptTurn, readonly TurnEntry[]>();
+const turnsIndexCache = new WeakMap<readonly ScriptTurn[], TurnsIndex>();
+const turnCache = new WeakMap<ScriptTurn, CachedTurn>();
 const turnMetas = new WeakMap<ScriptTurn, TurnMeta>();
 const wordLookups = new WeakMap<readonly ScriptTurn[], WordLookup>();
 
-function turnEntriesOf(
-  turn: ScriptTurn,
-  caseSensitive: boolean,
-): readonly TurnEntry[] {
-  const cache = caseSensitive ? sensitiveTurns : insensitiveTurns;
-  const existing = cache.get(turn);
+function cachedTurnOf(turn: ScriptTurn): CachedTurn {
+  const existing = turnCache.get(turn);
   if (existing) return existing;
-  const entries: TurnEntry[] = [];
-  for (const word of turn.words) {
+  const { words } = turn;
+  const indices: number[] = [];
+  const owners: string[] = [];
+  const canonicals: (string | null)[] = [];
+  const bareKeys: (string | null)[] = [];
+  const foldedKeys: (string | null)[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
     if (word.mark?.kind === "cut") continue;
-    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
-    entries.push({
-      index: word.index,
-      owner: transcriptOf(word),
-      canonical: canonicalWordKey(word.key),
-      key,
-      letters: key === null ? "" : lettersOnly(key),
-    });
+    const [owner, canonical] = ownerAndCanonical(word.key);
+    indices.push(word.index);
+    owners.push(owner);
+    canonicals.push(canonical);
+    if (isMuted(word)) {
+      bareKeys.push(null);
+      foldedKeys.push(null);
+    } else {
+      const [bare, folded] = bareAndFoldedKeys(word.text);
+      bareKeys.push(bare);
+      foldedKeys.push(folded);
+    }
   }
-  cache.set(turn, entries);
-  return entries;
+  const cached: CachedTurn = {
+    length: indices.length,
+    indices,
+    owners,
+    canonicals,
+    bareKeys,
+    foldedKeys,
+  };
+  turnCache.set(turn, cached);
+  return cached;
 }
 
 function turnMetaOf(turn: ScriptTurn): TurnMeta {
@@ -210,53 +270,110 @@ function findWordInLookup(
   return undefined;
 }
 
-/** Every findable word's comparison key, by transcript. Built once per turns array and case mode. */
-function findIndexOf(
-  turns: readonly ScriptTurn[],
-  caseSensitive: boolean,
-): FindGroups {
-  let modes = indexes.get(turns);
-  if (!modes) indexes.set(turns, (modes = new Map()));
-  const known = modes.get(caseSensitive);
+/** Every findable word's bare and folded comparison keys, grouped by transcript. Built once per turns array. */
+function turnsIndexOf(turns: readonly ScriptTurn[]): TurnsIndex {
+  const known = turnsIndexCache.get(turns);
   if (known) return known;
-  const byTranscript = new Map<string, FoundWord[]>();
+  const byOwner = new Map<string, TranscriptIndex>();
+  const transcripts: TranscriptIndex[] = [];
   const seenKeys = new Set<string>();
-  for (const turn of turns) {
-    for (const entry of turnEntriesOf(turn, caseSensitive)) {
-      if (entry.canonical !== null) {
-        if (seenKeys.has(entry.canonical)) continue;
-        seenKeys.add(entry.canonical);
+  let lastOwner = "\0";
+  let lastTx: TranscriptIndex | null = null;
+
+  for (let t = 0; t < turns.length; t++) {
+    const ct = cachedTurnOf(turns[t]!);
+    for (let i = 0; i < ct.length; i++) {
+      const canonical = ct.canonicals[i]!;
+      if (canonical !== null) {
+        if (seenKeys.has(canonical)) continue;
+        seenKeys.add(canonical);
       }
-      let group = byTranscript.get(entry.owner);
-      if (!group) {
-        group = [];
-        byTranscript.set(entry.owner, group);
+      const owner = ct.owners[i]!;
+      let tx: TranscriptIndex;
+      if (owner === lastOwner && lastTx !== null) {
+        tx = lastTx;
+      } else {
+        const existing = byOwner.get(owner);
+        if (existing) {
+          tx = existing;
+        } else {
+          tx = {
+            indices: [],
+            bareKeys: [],
+            foldedKeys: [],
+            barePostings: null,
+            foldedPostings: null,
+            bareLetters: null,
+            foldedLetters: null,
+          };
+          byOwner.set(owner, tx);
+          transcripts.push(tx);
+        }
+        lastOwner = owner;
+        lastTx = tx;
       }
-      group.push(entry);
+      tx.indices.push(ct.indices[i]!);
+      tx.bareKeys.push(ct.bareKeys[i]!);
+      tx.foldedKeys.push(ct.foldedKeys[i]!);
     }
   }
-  modes.set(caseSensitive, byTranscript);
-  return byTranscript;
+  const index: TurnsIndex = { transcripts };
+  turnsIndexCache.set(turns, index);
+  return index;
 }
 
-/** How many words from `at` on read as the words of `tokens`, one each, or 0. */
-const spacedRun = (group: Found, at: number, tokens: readonly string[]) =>
-  tokens.every((token, offset) => group[at + offset]?.key === token)
-    ? tokens.length
-    : 0;
+function getPostings(
+  tx: TranscriptIndex,
+  caseSensitive: boolean,
+): Map<string, number[]> {
+  const existing = caseSensitive ? tx.barePostings : tx.foldedPostings;
+  if (existing) return existing;
+  const keys = caseSensitive ? tx.bareKeys : tx.foldedKeys;
+  const postings = new Map<string, number[]>();
+  for (let pos = 0; pos < keys.length; pos++) {
+    const key = keys[pos];
+    if (key == null || key === "") continue;
+    const list = postings.get(key);
+    if (list === undefined) postings.set(key, [pos]);
+    else list.push(pos);
+  }
+  if (caseSensitive) tx.barePostings = postings;
+  else tx.foldedPostings = postings;
+  return postings;
+}
+
+function getWordLetters(tx: TranscriptIndex, caseSensitive: boolean): string[] {
+  const existing = caseSensitive ? tx.bareLetters : tx.foldedLetters;
+  if (existing) return existing;
+  const keys = caseSensitive ? tx.bareKeys : tx.foldedKeys;
+  const out = new Array<string>(keys.length);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    out[i] = key == null ? "" : lettersOnly(key);
+  }
+  if (caseSensitive) tx.bareLetters = out;
+  else tx.foldedLetters = out;
+  return out;
+}
 
 /**
  * How many whole words from `at` on read as `letters` when joined, or 0. Each
  * word that fits takes letters away, so a start costs no more than the query.
  */
-function unspacedRun(group: Found, at: number, letters: string): number {
+function unspacedRun(
+  keys: readonly (string | null)[],
+  wordLetters: readonly string[],
+  at: number,
+  letters: string,
+): number {
   let read = 0;
-  for (let end = at; end < group.length; end++) {
-    const word = group[end];
-    if (word?.key == null || !letters.startsWith(word.letters, read)) return 0;
+  for (let end = at; end < keys.length; end++) {
+    if (keys[end] == null) return 0;
+    const wl = wordLetters[end]!;
+    if (!letters.startsWith(wl, read)) return 0;
     // A mark on its own has no letters, so no hit starts there.
-    if (word.letters === "" && read === 0) return 0;
-    read += word.letters.length;
+    if (wl === "" && read === 0) return 0;
+    read += wl.length;
     if (read === letters.length) return end - at + 1;
   }
   return 0;
@@ -271,8 +388,7 @@ function unspacedRun(group: Found, at: number, letters: string): number {
  * when overlaid by a pending edit), and ignores duplicate renders of a word
  * straddling two utterances (`~2`). A query with letters of a language that has
  * no spaces between words (Chinese, Thai) is found in any run of whole words
- * that reads the same, whatever its spaces. Hits do not overlap. The cost is the
- * transcript's words (a query of k tokens costs at most k comparisons per word).
+ * that reads the same, whatever its spaces. Hits do not overlap.
  */
 export function findMatches(
   turns: readonly ScriptTurn[],
@@ -286,24 +402,84 @@ export function findMatches(
   const letters = lettersOnly(needle.join(""));
   const unspaced = isUnspaced(letters);
   if (letters === "" || (!unspaced && needle.includes(""))) return [];
-  const runAt = unspaced
-    ? (group: Found, at: number) => unspacedRun(group, at, letters)
-    : (group: Found, at: number) => spacedRun(group, at, needle);
-  const byTranscript = findIndexOf(turns, caseSensitive);
+  const index = turnsIndexOf(turns);
   const hits: FindHit[] = [];
-  for (const group of byTranscript.values()) {
-    let at = 0;
-    while (at < group.length) {
-      const length = runAt(group, at);
-      const first = length > 0 ? group[at]?.index : undefined;
-      if (first !== undefined) {
-        const rest = group.slice(at + 1, at + length).map((word) => word.index);
-        hits.push({ indices: [first, ...rest] });
+  let prevFirstIndex = Number.NEGATIVE_INFINITY;
+  let alreadySorted = true;
+
+  if (unspaced) {
+    for (const tx of index.transcripts) {
+      const keys = caseSensitive ? tx.bareKeys : tx.foldedKeys;
+      const wordLetters = getWordLetters(tx, caseSensitive);
+      const { indices } = tx;
+      let at = 0;
+      while (at < keys.length) {
+        const length = unspacedRun(keys, wordLetters, at, letters);
+        if (length > 0) {
+          const matchIndices = new Array<number>(length);
+          for (let j = 0; j < length; j++) {
+            matchIndices[j] = indices[at + j]!;
+          }
+          const firstWordIdx = matchIndices[0]!;
+          if (firstWordIdx < prevFirstIndex) alreadySorted = false;
+          prevFirstIndex = firstWordIdx;
+          hits.push({ indices: matchIndices as [number, ...number[]] });
+          at += length;
+        } else {
+          at += 1;
+        }
       }
-      at += Math.max(1, length);
+    }
+    return alreadySorted
+      ? hits
+      : hits.sort((a, b) => a.indices[0] - b.indices[0]);
+  }
+
+  const firstToken = needle[0]!;
+  const needleLen = needle.length;
+  for (const tx of index.transcripts) {
+    const postings = getPostings(tx, caseSensitive);
+    const positions = postings.get(firstToken);
+    if (!positions) continue;
+    const keys = caseSensitive ? tx.bareKeys : tx.foldedKeys;
+    const { indices } = tx;
+    const len = keys.length;
+    if (needleLen === 1) {
+      for (let p = 0; p < positions.length; p++) {
+        const wordIdx = indices[positions[p]!]!;
+        if (wordIdx < prevFirstIndex) alreadySorted = false;
+        prevFirstIndex = wordIdx;
+        hits.push({ indices: [wordIdx] });
+      }
+    } else {
+      let nextAllowedPos = 0;
+      for (let p = 0; p < positions.length; p++) {
+        const pos = positions[p]!;
+        if (pos < nextAllowedPos) continue;
+        if (pos + needleLen > len) break;
+        let matched = true;
+        for (let j = 1; j < needleLen; j++) {
+          if (keys[pos + j] !== needle[j]) {
+            matched = false;
+            break;
+          }
+        }
+        if (!matched) continue;
+        const matchIndices = new Array<number>(needleLen);
+        for (let j = 0; j < needleLen; j++) {
+          matchIndices[j] = indices[pos + j]!;
+        }
+        const firstWordIdx = matchIndices[0]!;
+        if (firstWordIdx < prevFirstIndex) alreadySorted = false;
+        prevFirstIndex = firstWordIdx;
+        hits.push({ indices: matchIndices as [number, ...number[]] });
+        nextAllowedPos = pos + needleLen;
+      }
     }
   }
-  return hits.sort((a, b) => a.indices[0] - b.indices[0]);
+  return alreadySorted
+    ? hits
+    : hits.sort((a, b) => a.indices[0] - b.indices[0]);
 }
 
 /**
@@ -348,34 +524,64 @@ export function replacementChanges(
   const next = replacement.split(/\s+/).filter((token) => token !== "");
   const nextEdges = next.map((token) => edges(token));
   const lookup = wordLookupOf(turns);
-  return hits.filter((hit) => {
-    const old = hit.indices.map(
-      (index) => findWordInLookup(lookup, index)?.text ?? "",
-    );
-    const parts = old.map(edges);
-    const firstBefore = parts[0]?.[0] ?? "";
-    const lastAfter = parts.at(-1)?.[2] ?? "";
-    const made =
-      old.length === next.length
-        ? next.map((token, at) => {
-            const [before, , after] = nextEdges[at]!;
-            const part = parts[at];
-            return (
-              (before ? "" : (part?.[0] ?? "")) +
-              token +
-              (after ? "" : (part?.[2] ?? ""))
-            );
-          })
-        : next.map((token, at) => {
-            const [before, , after] = nextEdges[at]!;
-            return (
-              (at === 0 && !before ? firstBefore : "") +
-              token +
-              (at === next.length - 1 && !after ? lastAfter : "")
-            );
-          });
-    return (
-      made.length !== old.length || made.some((text, at) => text !== old[at])
-    );
-  });
+  if (next.length === 1) {
+    const token = next[0]!;
+    const [nextBefore, , nextAfter] = nextEdges[0]!;
+    const out: FindHit[] = [];
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i]!;
+      if (hit.indices.length === 1) {
+        const oldText = findWordInLookup(lookup, hit.indices[0])?.text ?? "";
+        const [oldBefore, , oldAfter] = edges(oldText);
+        const made =
+          (nextBefore ? "" : oldBefore) + token + (nextAfter ? "" : oldAfter);
+        if (made !== oldText) out.push(hit);
+      } else {
+        if (hitDiffers(lookup, hit, next, nextEdges)) out.push(hit);
+      }
+    }
+    return out;
+  }
+  const out: FindHit[] = [];
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i]!;
+    if (hitDiffers(lookup, hit, next, nextEdges)) out.push(hit);
+  }
+  return out;
+}
+
+function hitDiffers(
+  lookup: WordLookup,
+  hit: FindHit,
+  next: readonly string[],
+  nextEdges: readonly [string, string, string][],
+): boolean {
+  const old = hit.indices.map(
+    (index) => findWordInLookup(lookup, index)?.text ?? "",
+  );
+  const parts = old.map(edges);
+  const firstBefore = parts[0]?.[0] ?? "";
+  const lastAfter = parts.at(-1)?.[2] ?? "";
+  const made =
+    old.length === next.length
+      ? next.map((token, at) => {
+          const [before, , after] = nextEdges[at]!;
+          const part = parts[at];
+          return (
+            (before ? "" : (part?.[0] ?? "")) +
+            token +
+            (after ? "" : (part?.[2] ?? ""))
+          );
+        })
+      : next.map((token, at) => {
+          const [before, , after] = nextEdges[at]!;
+          return (
+            (at === 0 && !before ? firstBefore : "") +
+            token +
+            (at === next.length - 1 && !after ? lastAfter : "")
+          );
+        });
+  return (
+    made.length !== old.length || made.some((text, at) => text !== old[at])
+  );
 }

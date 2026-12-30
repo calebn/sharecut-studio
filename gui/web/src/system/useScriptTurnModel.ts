@@ -31,6 +31,7 @@ function slicePerRange<T>(
   touches: (item: T, lo: number, hi: number) => boolean,
   none: readonly T[],
 ): (readonly T[])[] {
+  if (items.length === 0) return ranges.map(() => none);
   return ranges.map(({ lo, hi }) => {
     const hit = items.filter((item) => touches(item, lo, hi));
     return hit.length > 0 ? hit : none;
@@ -50,6 +51,7 @@ export function useScriptTurnModel({
   currentMatch,
   canSeekTurn,
   canSpeaker,
+  skipUnsure = false,
 }: {
   turns: readonly ScriptTurn[];
   showCutText: boolean;
@@ -62,6 +64,7 @@ export function useScriptTurnModel({
   currentMatch: number | undefined;
   canSeekTurn: boolean;
   canSpeaker: boolean;
+  skipUnsure?: boolean;
 }) {
   const span = useMemo(() => spanOf(selection), [selection]);
 
@@ -73,17 +76,17 @@ export function useScriptTurnModel({
   );
   const piecesByTurn = useMemo(
     () =>
-      basePieces.map((pieces) =>
-        withEditing(
-          pieces,
-          editStart === undefined || editEnd === undefined
-            ? null
-            : { start: editStart, end: editEnd },
-        ),
-      ),
+      editStart === undefined || editEnd === undefined
+        ? basePieces
+        : basePieces.map((pieces) =>
+            withEditing(pieces, { start: editStart, end: editEnd }),
+          ),
     [basePieces, editStart, editEnd],
   );
   const { editTurn, editSlot } = useMemo(() => {
+    if (editStart === undefined || editEnd === undefined) {
+      return { editTurn: -1, editSlot: null };
+    }
     const slots = piecesByTurn.flatMap((pieces, turn) =>
       pieces.flatMap((piece) =>
         piece.kind === "editing"
@@ -100,7 +103,7 @@ export function useScriptTurnModel({
           ? { start: firstSlot.start, end: lastSlot.end }
           : null,
     };
-  }, [piecesByTurn]);
+  }, [piecesByTurn, editStart, editEnd]);
   const { stops, stopPos, ranges, markTurns } = useMemo(() => {
     const all = piecesByTurn.flatMap(stopsOf);
     const marks = new Map<string, Set<number>>();
@@ -140,14 +143,17 @@ export function useScriptTurnModel({
     });
     return { margin: byTurn, marginAt: byStop };
   }, [turns, piecesByTurn, stops, stopPos, canSpeaker, canSeekTurn]);
-  const unsure = useMemo(
-    () =>
-      turns.reduce(
-        (sum, turn) => sum + turn.words.filter((w) => w.lowConfidence).length,
-        0,
-      ),
-    [turns],
-  );
+  const unsure = useMemo(() => {
+    if (skipUnsure) return 0;
+    let sum = 0;
+    for (let t = 0; t < turns.length; t++) {
+      const { words } = turns[t]!;
+      for (let w = 0; w < words.length; w++) {
+        if (words[w]!.lowConfidence) sum++;
+      }
+    }
+    return sum;
+  }, [turns, skipUnsure]);
 
   const playingList = useMemo(
     () =>
@@ -198,16 +204,18 @@ export function useScriptTurnModel({
   );
   const foundByTurn = useMemo(
     () =>
-      slicePerRange(
-        matches.map((match, at) => ({
-          ...match,
-          current: at === currentMatch,
-        })),
-        ranges,
-        (match, lo, hi) =>
-          match.indices.some((index) => index >= lo && index <= hi),
-        NO_FOUND,
-      ),
+      matches.length === 0
+        ? ranges.map(() => NO_FOUND)
+        : slicePerRange(
+            matches.map((match, at) => ({
+              ...match,
+              current: at === currentMatch,
+            })),
+            ranges,
+            (match, lo, hi) =>
+              match.indices.some((index) => index >= lo && index <= hi),
+            NO_FOUND,
+          ),
     [matches, currentMatch, ranges],
   );
   const summary = useMemo(
