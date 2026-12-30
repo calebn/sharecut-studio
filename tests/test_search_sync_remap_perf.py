@@ -67,14 +67,36 @@ def _reference_places(forms: list[str], hidden: list[bool], asked: str) -> list[
 
 def test_places_fuzz_parity_200_cases() -> None:
     rng = random.Random(7424_01)
-    tokens = ["", "", "a", "b", "c", "ab", "ba", "new york", " a", "b ", "  ", "foo", "bar"]
-    queries = ["a", "b", "ab", "a b", "b c", "foo bar", " b ", "a  b", ""]
-    for _ in range(200):
+    tokens = [
+        "",
+        "",
+        "a",
+        "b",
+        "c",
+        "ab",
+        "ba",
+        "b a b",
+        "a b a",
+        "new",
+        "new york",
+        "york new york",
+        " a",
+        "b ",
+        "  ",
+        "foo",
+        "bar",
+    ]
+    queries = ["a", "b", "ab", "a b", "b c", "new york", "foo bar", " b ", "a  b", ""]
+    for _ in range(1000):
         n = rng.randint(0, 45)
         forms = [rng.choice(tokens) for _ in range(n)]
         hidden = [rng.random() < 0.15 for _ in range(n)]
         asked = rng.choice(queries)
         assert list(_places(forms, hidden, asked, False)) == _reference_places(forms, hidden, asked)
+
+    # Explicit multi-word token shrink cases (#7424 review)
+    assert list(_places(["a", "b a b"], [False, False], "a b", False)) == [(1, 1)]
+    assert list(_places(["new", "york new york"], [False, False], "new york", False)) == [(1, 1)]
 
 
 def test_places_span_16_boundary_with_empty_forms() -> None:

@@ -432,8 +432,11 @@ def _iter_segment_matches(
     for seg_text, word_indices, char_starts, char_ends in segments:
         pos = seg_text.find(asked)
         while pos >= 0:
-            m_first = bisect_right(char_ends, pos)
             m_last = bisect_right(char_ends, pos + q_len - 1)
+            m_first = bisect_right(char_ends, pos)
+            if m_first < m_last:
+                tail_pos = seg_text.rfind(asked, pos, char_ends[m_last])
+                m_first = bisect_right(char_ends, tail_pos)
             first = word_indices[m_first]
             last = word_indices[m_last]
             if last - first < 16:
