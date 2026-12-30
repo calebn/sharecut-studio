@@ -15,7 +15,7 @@ from typing import Protocol
 from podcast_mcp import settings
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
-from podcast_mcp.util.bind_address import local_address
+from podcast_mcp.util.bind_address import local_address, network_address
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
 
@@ -62,6 +62,8 @@ class GuiLaunchResult:
     tls: bool = False
     tls_certfile: str | None = None
     tls_fingerprint_sha256: str | None = None
+    network_url: str | None = None
+    """The URL other devices open, for a viewer bound to every interface."""
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -172,6 +174,8 @@ class _ViewerLaunchContext:
     hint: str | None
     tls: bool = False
     tls_cert: LocalTlsCert | None = None
+    network_host: str | None = None
+    network_url: str | None = None
 
 
 def _launch_failure(
@@ -250,6 +254,10 @@ def _prepare_launch_context(
         )
 
     url = viewer_url(host, port, path, session_token=session_token, tls=tls)
+    lan = network_address(host)
+    network_url = (
+        None if lan is None else viewer_url(lan, port, path, session_token=session_token, tls=tls)
+    )
     dist = resolve_gui_static_root()
     static_built = static_bundle_ready(dist)
     missing_hint = None if static_built else missing_bundle_message(dist)
@@ -263,6 +271,8 @@ def _prepare_launch_context(
         hint=missing_hint,
         tls=tls,
         tls_cert=tls_cert,
+        network_host=lan,
+        network_url=network_url,
     )
 
 
@@ -319,6 +329,7 @@ def _await_viewer_ready(
                 tls_fingerprint_sha256=(
                     None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256
                 ),
+                network_url=ctx.network_url,
             )
         time.sleep(0.15)
 
@@ -362,6 +373,20 @@ def ensure_viewer(
         return _launch_failure(host, port, str(validated), str(exc), tls=tls)
 
     if _health_up(ctx):
+        # A viewer on loopback alone also passes that check, so ask at the network address.
+        if ctx.network_host is not None and not _port_in_use(ctx.network_host, port):
+            return _launch_failure(
+                host,
+                port,
+                ctx.project_path,
+                f"The Studio already on port {port} answers only this computer, so other "
+                "devices cannot reach it. Stop it, or use a different port.",
+                url=ctx.url,
+                static_built=ctx.static_built,
+                hint=ctx.hint,
+                tls=ctx.tls,
+                tls_cert=ctx.tls_cert,
+            )
         opened = bool(webbrowser.open(ctx.url)) if open_browser else False
         return GuiLaunchResult(
             ok=True,
@@ -378,6 +403,7 @@ def ensure_viewer(
             tls_fingerprint_sha256=(
                 None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256
             ),
+            network_url=ctx.network_url,
         )
 
     if _port_in_use(local_address(host), port):

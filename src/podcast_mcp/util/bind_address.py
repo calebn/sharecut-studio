@@ -28,19 +28,24 @@ def local_address(bind_host: str) -> str:
 
 
 def network_address(bind_host: str) -> str | None:
-    """The address other devices use for an IPv4 wildcard bind, or None.
+    """The address other devices use for a wildcard bind, or None.
 
-    It is this computer's address on its default route. ``::`` returns None, because whether
-    it also accepts IPv4 depends on the operating system.
+    It is this computer's address on its default route: IPv4 for ``0.0.0.0`` or a blank host,
+    IPv6 for ``::``, since whether ``::`` also accepts IPv4 depends on the operating system.
     """
-    if not is_wildcard_bind(bind_host) or ":" in bind_host:
+    if not is_wildcard_bind(bind_host):
         return None
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        try:
-            # Connecting a datagram socket only picks a route; nothing is sent.
-            sock.connect(("192.0.2.1", 9))
+    # Documentation addresses: connecting a datagram socket only picks a route; nothing is sent.
+    family, probe = socket.AF_INET, "192.0.2.1"
+    if ":" in bind_host:
+        family, probe = socket.AF_INET6, "2001:db8::1"
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.connect((probe, 9))
             address = str(sock.getsockname()[0])
-        except OSError:
-            return None
+    except OSError:
+        return None
     parsed = ipaddress.ip_address(address)
-    return None if parsed.is_loopback or parsed.is_unspecified else address
+    # An IPv6 link-local address only opens with an interface name added on the other device.
+    unusable = parsed.is_loopback or parsed.is_unspecified
+    return None if unusable or (parsed.version == 6 and parsed.is_link_local) else address

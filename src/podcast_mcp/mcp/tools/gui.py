@@ -21,6 +21,9 @@ def open_gui_tool(
     Pass ``tls=True`` to serve HTTPS using a local self-signed TLS certificate
     covering ``host`` (required for iPhone/Safari audio playback on a LAN IP).
 
+    Binding every interface (``0.0.0.0`` or ``::``) also returns ``network_url``,
+    the address other devices open, when this computer has one.
+
     Loopback binds run immediately. Non-loopback binds obey the shared
     delegated-sharing authorization policy: they run directly for the host or
     under an active scoped host approval; otherwise, at either ``agent_review``

@@ -30,6 +30,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 from podcast_mcp.services.collaboration.share_page import share_public_origin
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD, share_is_usable
 from podcast_mcp.services.collaboration.tunnel_status import TunnelState, read_tunnel_status
+from podcast_mcp.util.bind_address import is_wildcard_bind, network_address
 from podcast_mcp.util.coded_error import CodedKeyError
 from podcast_mcp.util.qr import render_qr_svg, render_qr_terminal
 
@@ -531,6 +532,22 @@ def _resolve_delivery_origin(
 ) -> tuple[str, str | None, str | None, LanLaunchSummary | None]:
     if lan_host is not None and lan_host.strip():
         bind_host = lan_host.strip()
+        # A wildcard is an address to listen on; the link names one other devices can open.
+        named = network_address(bind_host) if is_wildcard_bind(bind_host) else bind_host
+        if named is None:
+            unreachable: LanLaunchSummary = {
+                "ok": False,
+                "url": "",
+                "host": bind_host,
+                "port": lan_port,
+                "already_running": False,
+                "tls": tls,
+                "tls_fingerprint_sha256": None,
+                "error": f"This computer has no network address to put in a link for {bind_host}.",
+                "hint": "Connect to a network, or pass this computer's address on your network "
+                "as the LAN host.",
+            }
+            return "", None, None, unreachable
         launched = launch_viewer_for_sharing(
             ws.path,
             host=bind_host,
@@ -539,7 +556,7 @@ def _resolve_delivery_origin(
             tls=tls,
             surface=surface,
         )
-        origin = _format_origin(bind_host, lan_port, tls=launched.tls)
+        origin = _format_origin(named, lan_port, tls=launched.tls)
         # Never embed an owner session_token in LanLaunchSummary["url"]; expose the clean origin.
         summary: LanLaunchSummary = {
             "ok": launched.ok,

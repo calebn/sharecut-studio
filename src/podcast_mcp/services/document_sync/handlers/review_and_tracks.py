@@ -158,19 +158,20 @@ def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
     )
     payload: dict[str, Any] = asdict(result)
     # Never persist a live owner session_token in the sync.db command journal.
-    raw_url = payload.get("url")
-    if isinstance(raw_url, str) and raw_url:
-        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    for key in ("url", "network_url"):
+        raw_url = payload.get(key)
+        if isinstance(raw_url, str) and raw_url:
+            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-        parts = urlsplit(raw_url)
-        filtered = [
-            (k, v)
-            for k, v in parse_qsl(parts.query, keep_blank_values=True)
-            if k != "session_token"
-        ]
-        payload["url"] = urlunsplit(
-            (parts.scheme, parts.netloc, parts.path, urlencode(filtered), "")
-        )
+            parts = urlsplit(raw_url)
+            filtered = [
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                if k != "session_token"
+            ]
+            payload[key] = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, urlencode(filtered), "")
+            )
     if grant_id is not None:
         payload["grant_id"] = grant_id
     return payload
