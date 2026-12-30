@@ -1,20 +1,36 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import WebSocket
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.routes import guest_ws_common, record_share
-from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR, guest_ws_error
+from podcast_mcp.gui.routes.record_ws_guest import (
+    GuestRecordSocket,
+    RecordAdmission,
+    RecordSocketPorts,
+)
 from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ProjectWorkspace, QuiesceRefused, WorkspaceQuiescingError
-from podcast_mcp.services.collaboration import ShareService
+from podcast_mcp.services.collaboration import (
+    SHARE_KIND_RECORD,
+    ShareService,
+    lookup_share,
+    share_id_of,
+)
 from podcast_mcp.services.record import (
+    GuestRecordAttachment,
+    GuestRecordTurns,
     LeaseInUseError,
     RecordAuthzError,
     RecordSessionService,
@@ -615,3 +631,188 @@ def test_teardown_waits_for_workers_before_freeing_the_seat_and_slot(room, monke
     with _connect(room) as socket:
         _joined(socket)
     assert calls == ["wait_in_flight", "seat", "slot"]
+
+
+def test_send_gate_suppresses_outbound_frames_when_participant_removed_in_runtime(
+    room, monkeypatch
+):
+    started: list[guest_ws_common.GuestWsGuard] = []
+    start = guest_ws_common.GuestWsConnection.start
+
+    async def capture_guard(self, still_valid, **kwargs):
+        guard = await start(self, still_valid, **kwargs)
+        started.append(guard)
+        return guard
+
+    monkeypatch.setattr(guest_ws_common.GuestWsConnection, "start", capture_guard)
+    with _connect(room) as socket:
+        _joined(socket)
+        assert len(started) == 1
+        monkeypatch.setattr(
+            RecordSessionService, "participant_not_removed_in_runtime", lambda *_a: False
+        )
+        room[2].portal.call(started[0].send_json, {"plane": "record", "type": "Keepalive"})
+        with pytest.raises(WebSocketDisconnect) as failure:
+            socket.receive_json()
+        assert (failure.value.code, failure.value.reason) == (4403, "participant removed")
+
+
+def test_rate_limit_exempts_headphones_ack(room, monkeypatch):
+    monkeypatch.setenv("PODCAST_RATE_LIMIT", "1")
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_BURST", "1")
+    monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_RPM", "0")
+    reset_host_limiters_for_tests()
+    try:
+        with _connect(room) as socket:
+            _joined(socket)
+            socket.send_json(_record("Start", seq=2))
+            assert socket.receive_json() == _error("rate_limited")
+            for seq in (3, 4, 5):
+                socket.send_json(_record("HeadphonesAck", {"ok": True}, seq=seq))
+                while True:
+                    frame = socket.receive_json()
+                    assert frame.get("type") != "Error", frame
+                    if frame.get("type") == "Echo" and frame.get("command_type") == "HeadphonesAck":
+                        break
+            socket.send_json(_record("Start", seq=6))
+            assert socket.receive_json() == _error("rate_limited")
+    finally:
+        reset_host_limiters_for_tests()
+
+
+def test_refused_watch_skips_loops_and_releases_resources(
+    room, one_slot, monkeypatch, cleanup_calls
+):
+    started: list[str] = []
+    released_attachments: list[bool] = []
+    release_attachment = GuestRecordAttachment.release
+
+    async def fail_pump(*_args, **_kwargs):
+        started.append("_pump")
+
+    async def fail_keepalive(*_args, **_kwargs):
+        started.append("_keepalive")
+
+    async def fail_read(*_args, **_kwargs):
+        started.append("_read_frames")
+
+    async def spy_attachment_release(self, *, left: bool):
+        released_attachments.append(left)
+        await release_attachment(self, left=left)
+
+    monkeypatch.setattr(RecordSessionService, "watch", lambda *_args: None)
+    monkeypatch.setattr(GuestRecordSocket, "_pump", fail_pump)
+    monkeypatch.setattr(GuestRecordSocket, "_keepalive", fail_keepalive)
+    monkeypatch.setattr(GuestRecordSocket, "_read_frames", fail_read)
+    monkeypatch.setattr(GuestRecordAttachment, "release", spy_attachment_release)
+    with _connect(room, "producer", "?observe=1") as socket:
+        assert _closed(socket) == (4429, "too many looking in")
+    assert started == []
+    assert released_attachments == [False]
+    assert cleanup_calls == []
+    assert _released(room, "producer")
+
+
+class _StubWs:
+    def __init__(self) -> None:
+        self.sent: list[object] = []
+        self.closed: list[tuple[int, str]] = []
+
+    async def send_json(self, payload: object) -> None:
+        self.sent.append(payload)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.closed.append((code, reason))
+
+
+@pytest.mark.asyncio
+async def test_pump_exits_cleanly_when_relay_sees_closed_guard(tmp_workspace: Path):
+    reset_record_runtime_for_tests()
+    project = EpisodeProject.create("pin_pump", str(tmp_workspace))
+    project.ensure_dirs()
+    workspace = ProjectWorkspace.open(save_project(project))
+    created = ShareService(workspace).create_record_room()
+    token = created["guest"]["token"]
+    share_id = share_id_of(lookup_share(token, kind=SHARE_KIND_RECORD))
+    svc = RecordSessionService(workspace.project, session_id=created["session_id"])
+    echo, snap = svc.join(
+        share_id=share_id,
+        role="guest",
+        display_name="Ava",
+        client_id="c1",
+        connection_id="conn1",
+        capabilities=["join", "monitor"],
+    )
+    attachment = GuestRecordAttachment(
+        workspace.project,
+        session_id=created["session_id"],
+        share_id=share_id,
+        role="guest",
+        client_id="c1",
+        connection_id="conn1",
+        name="Ava",
+        capabilities=["join", "monitor"],
+        assistant_made=False,
+        watching=False,
+    )
+    attachment.record = svc
+    attachment.seat(echo, snap)
+
+    ws = _StubWs()
+    websocket = cast(WebSocket, ws)
+    guard = guest_ws_common.GuestWsGuard(websocket, lambda: True)
+    await guard.close(1000, "already closed")
+    assert guard.closed is True
+
+    send_lock = asyncio.Lock()
+    turns = GuestRecordTurns(
+        attachment,
+        guard,
+        run=lambda fn, *a, **kw: asyncio.to_thread(fn, *a, **kw),
+        send_lock=send_lock,
+        token=token,
+        connection_id="conn1",
+        classify=lambda exc: guest_ws_error(
+            exc, logger=logging.getLogger(__name__), operation="test"
+        ),
+    )
+    conn = guest_ws_common.GuestWsConnection(
+        websocket, token, share_id=share_id, gate=None, log_label="record ws"
+    )
+    admission = RecordAdmission(
+        row={"share_id": share_id},
+        ws_proj=workspace,
+        share_id=share_id,
+        role="guest",
+        session_id=created["session_id"],
+        conn=conn,
+    )
+    ports = RecordSocketPorts(
+        session_service=RecordSessionService,
+        share_valid=lambda: True,
+        hub=get_hub(),
+        send_lock=send_lock,
+        keepalive_s=3.0,
+        log=logging.getLogger(__name__),
+    )
+    participant = WsQuiesceParticipant(
+        participant_id="record-ws:pin",
+        loop=asyncio.get_running_loop(),
+    )
+    sock = GuestRecordSocket(
+        websocket,
+        participant,
+        admission,
+        attachment,
+        token=token,
+        connection_id="conn1",
+        ports=ports,
+    )
+    queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    queue.put_nowait({"plane": "record", "type": "Applied"})
+    queue.put_nowait({"plane": "record", "type": "Applied"})
+
+    await asyncio.wait_for(sock._pump(turns, guard, queue), timeout=1.0)
+    assert queue.qsize() == 1
+    assert ws.sent == []
+    assert ws.closed == [(1000, "already closed")]

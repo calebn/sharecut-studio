@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.routes import review_share
 from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
-from podcast_mcp.gui.routes.guest_ws_common import GuestWsConnection
+from podcast_mcp.gui.routes.guest_ws_common import GUEST_MALFORMED_LIMIT, GuestWsConnection
+from podcast_mcp.gui.routes.review_ws_guest import GuestResources
 from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
@@ -248,10 +249,13 @@ def test_the_twenty_first_malformed_frame_closes(workspace):
     token = _share(workspace)
     bad = ["not json", "[1]", json.dumps({"type": "Command"}), "x" * 100_000]
     with _connect(token) as (socket, wire):
-        _hello(socket)
-        for index in range(20):
+        session, _document = _hello(socket)
+        for index in range(GUEST_MALFORMED_LIMIT):
             socket.send_text(bad[index % len(bad)])
-        _roster(socket)
+        roster = _roster(socket)
+        assert [row["client_id"] for row in roster["clients"]] == [session["client_id"]]
+        assert wire.closes() == []
+        assert not wire.finished.is_set()
         socket.send_text("{")
         assert _closed(socket) == (4400, "too many malformed frames")
         assert wire.finished.wait(5)
@@ -376,4 +380,44 @@ def test_a_relocation_drain_closes_1001_and_leaves_the_presence_row(workspace):
             assert wire.finished.wait(5)
             quiesced.resume_original()
     assert _clients(workspace) == [session["client_id"]]
+    _assert_released(workspace, token)
+
+
+def test_pre_lease_snapshot_failure_runs_outer_release(workspace, monkeypatch):
+    token = _share(workspace)
+    calls: list[tuple[str, bool]] = []
+    real_resources_release = GuestResources.release
+    real_conn_release = GuestWsConnection.release
+    real_mark_drained = WsQuiesceParticipant.mark_drained
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    async def spy_resources_release(self, guard):
+        calls.append(("resources.release", guard is not None))
+        await real_resources_release(self, guard)
+
+    def spy_conn_release(self):
+        calls.append(("conn.release", True))
+        real_conn_release(self)
+
+    def spy_mark_drained(self):
+        calls.append(("mark_drained", True))
+        real_mark_drained(self)
+
+    monkeypatch.setattr(review_share, "snapshot_for_share", boom)
+    monkeypatch.setattr(GuestResources, "release", spy_resources_release)
+    monkeypatch.setattr(GuestWsConnection, "release", spy_conn_release)
+    monkeypatch.setattr(WsQuiesceParticipant, "mark_drained", spy_mark_drained)
+
+    with _connect(token) as (socket, wire):
+        assert _closed(socket) == (1011, GUEST_INTERNAL_ERROR)
+        assert wire.finished.wait(5)
+    assert wire.closes() == [(1011, GUEST_INTERNAL_ERROR)]
+    assert calls == [
+        ("resources.release", True),
+        ("conn.release", True),
+        ("mark_drained", True),
+    ]
+    assert _clients(workspace) == []
     _assert_released(workspace, token)
